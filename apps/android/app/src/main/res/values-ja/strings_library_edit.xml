@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_edit.xml. -->
+<resources>
+    <string name="library_edit">編集</string>
+    <string name="library_edit_done">完了</string>
+    <string name="library_edit_field">ファイルのテキスト</string>
+    <string name="library_edit_too_long">このファイルは長すぎるため、スマートフォンでは編集できません。パソコンで編集してください。</string>
+    <string name="library_edit_sending">変更を送信中…</string>
+    <string name="library_edit_saved">保存しました。アクセスできる全員に表示されます</string>
+    <string name="library_edit_current">最新です</string>
+    <string name="library_edit_updated">最新バージョンに更新しました</string>
+    <string name="library_edit_gone">共有は終了しました。最後に開いたバージョンです</string>
+    <string name="library_edit_not_sent">未送信</string>
+    <string name="library_edit_conflict">ほかの人が同じ行を変更しました。あなたの変更はここに保存され、まだ送信されていません。</string>
+    <string name="library_edit_refused">このファイルはもう編集できません。最後の変更はこのスマートフォンにのみあります。</string>
+    <string name="library_edit_gone_unsent">共有は終了しました。最後の変更はこのスマートフォンにのみあります。</string>
+    <string name="library_edit_offline">変更はここに保存され、Nekko Cloud につながると送信されます。</string>
+    <string name="library_edit_sign_in">変更はここに保存されています。送信するには、共有相手のアカウントでサインインしてください。</string>
+    <string name="library_edit_keep_mine">自分の変更を残す</string>
+    <string name="library_edit_use_theirs">相手の変更を使う</string>
+    <string name="library_edit_theirs_now">相手のバージョンになりました。</string>
+    <string name="library_edit_yours_back">自分のバージョンに戻しました。</string>
+    <string name="library_edit_discard_title">未送信の変更を削除しますか？</string>
+    <string name="library_edit_discard_body">“%1$s”への変更はこのスマートフォンにのみあります。</string>
+    <string name="library_edit_discard_keep">残す</string>
+    <string name="library_edit_arrived">“%1$s”に共有相手からの編集があります。</string>
+    <string name="library_edit_undone">全員の編集を取り消しました</string>
+    <string name="library_edit_own">共有相手の編集が含まれています。%1$sのファイルは変わっていません。</string>
+    <string name="library_edit_own_conflict">%1$sのファイルと共有相手が同じ行を変更しました。</string>
+    <string name="library_edit_computers">パソコンのファイルを使う</string>
+    <string name="library_edit_computers_now">全員がパソコンのファイルになりました。</string>
+    <string name="library_edit_computers_here">パソコンのファイルになりました。</string>
+    <string name="library_edit_edits_back">相手の編集を戻しました。</string>
+    <string name="library_share_they_can">できること</string>
+    <string name="library_share_view">閲覧</string>
+    <string name="library_share_edit">編集</string>
+    <string name="library_share_link_edit_line">編集にはアプリとアカウントが必要です</string>
+</resources>

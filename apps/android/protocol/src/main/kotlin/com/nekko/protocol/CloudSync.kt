@@ -1105,6 +1105,7 @@ class CloudSync(
         files?.remove()
         synced = false
         clearLibrary()
+        library?.forget()
     }
 
     /** Forget sync (keys already gone), keeping the sign-in. */

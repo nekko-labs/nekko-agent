@@ -1,7 +1,10 @@
 package com.nekko.android.data
 
 import android.content.Context
+import com.nekko.protocol.KeptCopy
+import com.nekko.protocol.SharedCopies
 import com.nekko.protocol.SharedCopy
+import com.nekko.protocol.SharedEdits
 import com.nekko.protocol.SharedFile
 import com.nekko.protocol.SharedLink
 import com.nekko.protocol.SharedLinks
@@ -21,7 +24,7 @@ import kotlinx.coroutines.withContext
  * as a link's (22 URL-safe characters), so no name from a file or a server reaches the disk. `index.json` holds what a
  * Library row shows and the link's key, which opens only that one share, whose unlocked bytes already sit beside it.
  */
-class SharedCopyStore(context: Context) {
+class SharedCopyStore(context: Context) : SharedCopies {
     private val dir = File(context.noBackupFilesDir, "shared-with-you")
     private val index get() = File(dir, "index.json")
     private val lock = Mutex()
@@ -35,6 +38,9 @@ class SharedCopyStore(context: Context) {
         return File(dir, "$id.bin")
     }
 
+    /** For a file this phone shared: the synced file its shared version was last brought together with. */
+    private fun base(id: String) = File(dir, "${file(id).name}.base")
+
     suspend fun load() = lock.withLock { loadLocked() }
 
     private suspend fun loadLocked() {
@@ -45,25 +51,63 @@ class SharedCopyStore(context: Context) {
     }
 
     /** Keeps [file] as [link]'s copy and lists it; answers its Library entry key. */
-    suspend fun keep(link: SharedLink, revision: Long, file: SharedFile, now: Long = System.currentTimeMillis()): String = lock.withLock {
+    suspend fun keep(link: SharedLink, revision: Long, file: SharedFile, now: Long = System.currentTimeMillis(), role: String = ""): String {
+        put(KeptCopy(SharedCopy(link.id, link.key, file.name, file.type, revision, now.toDouble(), file.bytes.size.toLong(), role, SharedEdits.digestOf(file.bytes)), file.bytes))
+        return SharedLinks.entryKey(link.id)
+    }
+
+    override suspend fun all(): List<SharedCopy> = lock.withLock { loadLocked(); mutable.value }
+
+    override suspend fun read(id: String): KeptCopy? = lock.withLock { readLocked(id) }
+
+    private suspend fun readLocked(id: String): KeptCopy? {
         loadLocked()
-        val copy = SharedCopy(link.id, link.key, file.name, file.type, revision, now.toDouble(), file.bytes.size.toLong())
-        val next = SharedLinks.keep(mutable.value, copy)
+        val copy = mutable.value.firstOrNull { it.id == id } ?: return null
+        return withContext(Dispatchers.IO) {
+            val bytes = runCatching { file(id).readBytes() }.getOrNull() ?: return@withContext null
+            KeptCopy(copy, bytes, if (copy.own == null) null else runCatching { base(id).readBytes() }.getOrNull())
+        }
+    }
+
+    override suspend fun change(id: String, step: (KeptCopy) -> KeptCopy?): Boolean = lock.withLock {
+        val was = readLocked(id) ?: return false
+        val now = step(was) ?: return false
+        save(now, was)
+        true
+    }
+
+    override suspend fun put(kept: KeptCopy) = lock.withLock {
+        loadLocked()
+        save(kept, null)
+    }
+
+    /** The bytes first: cut short after them, a copy reads as an edit not sent yet, and nothing is lost. */
+    private suspend fun save(now: KeptCopy, was: KeptCopy?) {
+        val id = now.copy.id
+        val next = SharedLinks.keep(mutable.value, now.copy)
         withContext(Dispatchers.IO) {
             dir.mkdirs()
-            write(file(link.id), file.bytes)
+            if (was == null || !was.bytes.contentEquals(now.bytes)) write(file(id), now.bytes)
+            val base = now.base
+            if (base == null) base(id).delete() else if (was?.base == null || !was.base.contentEquals(base)) write(base(id), base)
             write(index, SharedLinks.encode(next).toByteArray(Charsets.UTF_8))
         }
         mutable.value = next
-        SharedLinks.entryKey(link.id)
     }
 
+    /**
+     * The account's keys left this phone: the shared versions of its own files leave too. Files people shared with you
+     * stay. Signing out alone keeps both, hidden, as they may hold the only copy of what someone wrote.
+     */
+    suspend fun removeOwn() = all().filter { it.own != null }.forEach { remove(it.id) }
+
     /** Remove from Library: forgets the copy; the link opens it again. */
-    suspend fun remove(id: String) = lock.withLock {
+    override suspend fun remove(id: String) = lock.withLock {
         loadLocked()
         val next = mutable.value.filter { it.id != id }
         withContext(Dispatchers.IO) {
             file(id).delete()
+            base(id).delete()
             dir.mkdirs()
             write(index, SharedLinks.encode(next).toByteArray(Charsets.UTF_8))
         }

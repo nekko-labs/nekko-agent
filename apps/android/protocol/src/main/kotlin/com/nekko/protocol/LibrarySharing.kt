@@ -2,7 +2,6 @@ package com.nekko.protocol
 
 import java.io.File
 import java.net.URLEncoder
-import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +43,7 @@ enum class ShareAccess(val wire: String) {
     }
 }
 
-/** Someone a share is addressed to. The phone adds people as viewers, and leaves a role made elsewhere as it is. */
+/** Someone a share is addressed to: `viewer` or `editor`. */
 data class SharePerson(val email: String, val name: String? = null, val role: String = "viewer", val opened: Boolean = false) {
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: email
     /** The letter on their face. */
@@ -156,6 +155,8 @@ object ShareableFile {
     const val MAX_PICTURE = 8_000_000
 
     fun fileName(e: LibraryEntry) = e.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { e.name }
+    /** Whether a file with this name is text, so people it is shared with can change it. Pictures are replaced whole, by their owner. */
+    fun isText(name: String) = type(name)?.let { it == "image/svg+xml" || !it.startsWith("image/") } == true
     fun type(name: String): String? = if ('.' in name) TYPES[name.substringAfterLast('.').lowercase()] else null
 
     internal fun make(name: String, bytes: ByteArray): SharedFile {
@@ -186,7 +187,7 @@ sealed interface ShareJoin {
 }
 
 /** The account's shares made from this phone. [file] answers a Library entry's bytes on disk. Call it from [CloudSync]'s own thread. */
-class CloudShares(internal val cloud: CloudSync, private val file: (LibraryEntry) -> File?) {
+class CloudShares(internal val cloud: CloudSync, val edits: SharedEdits, private val file: (LibraryEntry) -> File?) {
     private val refreshing = Mutex()
 
     internal fun record(e: LibraryEntry) = cloud.shareRecord(e.key)
@@ -194,61 +195,151 @@ class CloudShares(internal val cloud: CloudSync, private val file: (LibraryEntry
     /** The bytes to share, read and checked off the main thread, with their digest. */
     private suspend fun read(e: LibraryEntry): Pair<SharedFile, String> = withContext(Dispatchers.IO) {
         val bytes = runCatching { file(e)?.readBytes() }.getOrNull() ?: throw ShareRefused(ShareRefusal.MISSING)
-        ShareableFile.make(ShareableFile.fileName(e), bytes) to SyncCrypto.base64url(MessageDigest.getInstance("SHA-256").digest(bytes))
+        ShareableFile.make(ShareableFile.fileName(e), bytes) to SharedEdits.digestOf(bytes)
     }
 
-    private suspend fun seal(file: SharedFile, key: ByteArray) = withContext(Dispatchers.Default) { ShareSeal.seal(file, key) }
-
     /** Shares a file for the first time, with the access chosen, and remembers it. */
-    internal suspend fun create(e: LibraryEntry, access: ShareAccess, orgId: String?): ShareRecord {
-        val (file, digest) = read(e)
+    internal suspend fun create(e: LibraryEntry, access: ShareAccess, orgId: String?, linkRole: String): ShareRecord {
+        val (synced, digest) = read(e)
+        // Edits people made before sharing was stopped are still what this phone shows, so they are what is shared.
+        val edited = own(e.key)?.let { edits.copies.read(it.id) }
+        val file = if (edited == null) synced else ShareableFile.make(synced.name, edited.bytes)
         val raw = SyncCrypto.randomBytes(32)
-        val blob = seal(file, raw)
+        val blob = edits.seal(file, SyncCrypto.base64url(raw))
         val v = cloud.shareCall("POST", "/v1/shares", buildJsonObject {
-            put("blob", blob); put("access", access.wire); put("linkRole", "viewer")
+            put("blob", blob); put("access", access.wire); put("linkRole", linkRole)
             if (access == ShareAccess.ORG && orgId != null) put("orgId", orgId)
         })
         val id = v.str("id")?.takeIf(SharedLink::validId) ?: throw CloudError("Nekko Cloud didn't say where the file is.")
-        return ShareRecord(id, SyncCrypto.base64url(raw), v.long("revision") ?: 1, digest).also { cloud.setShareRecord(e.key, it) }
+        val record = ShareRecord(id, SyncCrypto.base64url(raw), v.long("revision") ?: 1, digest)
+        if (edited != null) {
+            edits.copies.put(edited.with(edited.copy.copy(id = id, key = record.key, revision = record.revision, sent = SharedEdits.digestOf(edited.bytes))))
+            if (edited.copy.id != id) edits.copies.remove(edited.copy.id)
+        }
+        cloud.setShareRecord(e.key, record)
+        return record
     }
 
+    /** The Library entry this phone shared as [id], while it lists it. */
+    fun entryOf(id: String): String? = cloud.view.value.let { v -> v.library.firstOrNull { v.shares[it.key]?.id == id }?.key }
+
+    /** The shared version of a file this phone shared, once someone changed it. */
+    suspend fun own(entry: String): SharedCopy? = edits.copies.all().firstOrNull { it.own == entry }
+
     /**
-     * Brings the shared copy up to the file as this phone has it now, as a new version with the same link. Nothing is
-     * sent when the file has not changed. One at a time, so two never send the same change.
+     * Brings a shared file and what people changed in it together (#5727); [latest] is the newest version when the
+     * caller already knows it. Nothing is sent when nothing changed. One at a time, so two never send the same change.
+     *
+     * The phone can't write to the computer a file came from. So while only that file changes, it goes up as the next
+     * version, as before; once someone with Can edit saved one, this phone keeps the shared version as a copy of its own
+     * ([SharedCopy.own]), shows that, and merges what the computer changes into it. Neither is ever put on top of the other.
      */
-    internal suspend fun refresh(e: LibraryEntry): ShareRecord? = refreshing.withLock {
+    internal suspend fun refresh(e: LibraryEntry, latest: Long = 0): ShareRecord? = refreshing.withLock {
         val record = record(e) ?: return null
         val (file, digest) = read(e)
-        if (digest == record.digest) return record
-        val blob = seal(file, SyncCrypto.fromBase64url(record.key))
-        suspend fun put(revision: Long) = cloud.shareCall("PUT", "/v1/shares/${record.id}", buildJsonObject { put("blob", blob); put("revision", revision) })
-            .long("revision") ?: (revision + 1)
-        val revision = try {
-            put(record.revision)
-        } catch (c: CloudError) {
-            if (c.code != "conflict") throw c
-            // A newer version is there: put this one on top of it, as the desktop does.
-            put(detail(record.id).revision)
+        if (edits.copies.read(record.id)?.copy?.own == null) {
+            if (latest <= record.revision || !ShareableFile.isText(file.name)) {
+                if (digest == record.digest) return record
+                suspend fun put(revision: Long) = edits.seal(file, record.key).let { blob ->
+                    cloud.shareCall("PUT", "/v1/shares/${record.id}", buildJsonObject { put("blob", blob); put("revision", revision) }).long("revision") ?: (revision + 1)
+                }
+                val revision = try {
+                    put(record.revision)
+                } catch (c: CloudError) {
+                    if (c.code != "conflict") throw c
+                    // A picture is replaced whole. Text someone changed is brought together below.
+                    if (ShareableFile.isText(file.name)) null else put(detail(record.id).revision)
+                }
+                if (revision != null) return settle(e, record) { it.copy(revision = revision, digest = digest) }
+            }
+            // What both started from: this file if it hasn't changed since, else the version it was (kept 30 days).
+            val base = if (digest == record.digest) file.bytes else edits.version(record.id, record.key, record.revision)?.bytes
+            // With nothing to start from, their version is what is kept, and any difference is asked about.
+            val newest = if (base == null) cloud.fetchShare(record.id) else null
+            val start = base ?: edits.open(newest!!.blob, record.key)?.bytes ?: throw SharedLinkError(SharedProblem.DAMAGED)
+            edits.copies.put(KeptCopy(
+                SharedCopy(record.id, record.key, file.name, file.type, newest?.revision ?: record.revision, System.currentTimeMillis().toDouble(), start.size.toLong(),
+                    SharedEdits.EDITOR, SharedEdits.digestOf(start), e.key),
+                start, base,
+            ))
         }
-        // The people may have changed meanwhile, and the share may have been stopped.
+        if (!join(e, record.id, file)) return record(e)
+        edits.sync(record.id)
+        val revision = edits.copies.read(record.id)?.copy?.revision ?: record.revision
+        return settle(e, record) { it.copy(revision = revision, digest = digest) }
+    }
+
+    /** The people may have changed meanwhile, and the share may have been stopped. */
+    private suspend fun settle(e: LibraryEntry, record: ShareRecord, change: (ShareRecord) -> ShareRecord): ShareRecord? {
         val now = record(e)?.takeIf { it.id == record.id } ?: return null
-        now.copy(revision = revision, digest = digest).also { cloud.setShareRecord(e.key, it) }
+        return change(now).also { if (it != now) cloud.setShareRecord(e.key, it) }
+    }
+
+    /** Merges what the computer changed into the shared version kept here. False when both changed the same lines: that is asked about first. */
+    private suspend fun join(e: LibraryEntry, id: String, file: SharedFile, choose: Keep? = null): Boolean {
+        val kept = edits.copies.read(id) ?: return true
+        if (kept.base != null && kept.base.contentEquals(file.bytes)) return true
+        val mine = file.bytes.toString(Charsets.UTF_8)
+        val other = TextMerge.endingsLike(kept.text, mine)
+        val merged = when {
+            choose == Keep.THEIRS || mine == other -> TextMerge.Merged(kept.text, false)
+            kept.base == null -> TextMerge.Merged(mine, true)
+            else -> withContext(Dispatchers.Default) { TextMerge.merge(TextMerge.endingsLike(kept.base.toString(Charsets.UTF_8), mine), mine, other) }
+        }
+        if (merged.conflict && choose == null) {
+            edits.note(id, CopyCheck.Conflict)
+            return false
+        }
+        val bytes = merged.text.toByteArray(Charsets.UTF_8)
+        val took = edits.copies.change(id) { k -> if (!k.bytes.contentEquals(kept.bytes)) null else KeptCopy(if (merged.text == kept.text) k.copy else k.copy.copy(size = bytes.size.toLong(), keptAt = System.currentTimeMillis().toDouble()), bytes, file.bytes) }
+        // Changed meanwhile: start over from what is there now.
+        return took || join(e, id, file, choose)
+    }
+
+    /** Settles both having changed the same lines: the computer's stay ([Keep.MINE]), or what people wrote does. */
+    suspend fun choose(e: LibraryEntry, which: Keep) {
+        val copy = own(e.key) ?: return
+        val (file, _) = read(e)
+        val waiting = edits.copies.read(copy.id)?.base?.contentEquals(file.bytes) != true
+        if (waiting) refreshing.withLock { join(e, copy.id, file, which) } else edits.sync(copy.id, which)
+        if (record(e) == null) edits.note(copy.id, CopyCheck.Current) else quietly { refresh(e) }
+    }
+
+    /** Goes back to the file as it is on the computer; the answer brings back what people wrote. */
+    suspend fun useComputers(e: LibraryEntry): (suspend () -> Unit)? {
+        val copy = own(e.key) ?: return null
+        val was = edits.copies.read(copy.id)?.text ?: return null
+        val (file, _) = read(e)
+        suspend fun set(text: String) {
+            // While it is shared this is an edit like any other. Once it isn't, nothing is left to send it to.
+            if (record(e)?.id == copy.id) edits.replace(copy.id, text) else edits.keep(copy.id, text)
+        }
+        set(file.bytes.toString(Charsets.UTF_8))
+        return { set(was) }
     }
 
     /**
-     * Brings every file this phone shared up to date with what it last synced.
+     * Brings every file this phone shared up to date: what it last synced, and what people changed.
      * shortcut: reads every shared file each time Library opens, fine for dozens; compare dates if people share hundreds.
      */
     suspend fun refreshAll() {
         val v = cloud.view.value
         if (ShareGate.of(v) != ShareGate.READY) return
-        for (e in v.library) if (e.key in v.shares) try {
-            refresh(e)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            // It waits for the next time; Share says what is wrong.
+        val latest = if (v.shares.isEmpty()) emptyMap() else try {
+            cloud.shareCall("GET", "/v1/shares").list("shares").associate { it.str("id").orEmpty() to (it.long("revision") ?: 0) }
+        } catch (_: CloudError) {
+            emptyMap()
         }
+        for (e in v.library) quietly {
+            val record = v.shares[e.key]
+            // It waits for the next time when it fails; Share says what is wrong.
+            if (record != null) refresh(e, latest[record.id] ?: 0)
+            else own(e.key)?.let { if (join(e, it.id, read(e).first)) edits.note(it.id, CopyCheck.Current) }
+        }
+    }
+
+    private suspend fun quietly(work: suspend () -> Unit) {
+        try { work() } catch (c: CancellationException) { throw c } catch (_: Exception) { }
     }
 
     internal suspend fun detail(id: String) = ShareDetail(cloud.shareCall("GET", "/v1/shares/$id"))
@@ -341,6 +432,8 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
         val fresh: Set<String> = emptySet(),
         val access: ShareAccess = ShareAccess.PEOPLE,
         val orgId: String? = null,
+        /** What anyone let in by the link or the organization may do. */
+        val linkRole: String = SharedEdits.VIEWER,
         val orgs: List<ShareOrg> = emptyList(),
         val busy: Boolean = false,
         val trouble: Trouble? = null,
@@ -357,7 +450,6 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
     val view: StateFlow<View> = mutable.asStateFlow()
     private val now get() = mutable.value
     private val cloud get() = shares.cloud
-    private var linkRole = "viewer"
     /** The last Send got no answer, so it may have gone through. */
     private var unsure = false
 
@@ -391,7 +483,7 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
             }
             take(detail)
             // Opening Share brings the shared copy up to the file as it is now.
-            shares.refresh(entry)
+            shares.refresh(entry, detail.revision)
         }
     }
 
@@ -400,13 +492,12 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
     }
 
     private suspend fun take(d: ShareDetail) {
-        linkRole = d.linkRole
         shares.notePeople(entry, d.people)
         set { v ->
             // The server's list, then the people still waiting for Send.
             val waiting = v.freshPeople.filter { p -> d.people.none { it.email == p.email } }
             v.copy(
-                people = d.people + waiting, fresh = waiting.map { it.email }.toSet(), access = d.access, orgId = d.org?.id,
+                people = d.people + waiting, fresh = waiting.map { it.email }.toSet(), access = d.access, orgId = d.org?.id, linkRole = d.linkRole,
                 orgs = if (d.org != null && v.orgs.none { it.id == d.org.id }) v.orgs + d.org else v.orgs,
             )
         }
@@ -456,7 +547,7 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
             }
         }
         shares.forget(entry)
-        set { it.copy(face = Face.Main, fresh = it.people.map(SharePerson::email).toSet(), access = ShareAccess.PEOPLE, orgId = null, trouble = Trouble.Stopped) }
+        set { it.copy(face = Face.Main, fresh = it.people.map(SharePerson::email).toSet(), access = ShareAccess.PEOPLE, orgId = null, linkRole = SharedEdits.VIEWER, trouble = Trouble.Stopped) }
     }
 
     // ---- People ----
@@ -484,6 +575,17 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
         set { it.copy(people = it.people + SharePerson(address, s.name), fresh = it.fresh + address) }
     }
 
+    /** Pictures are replaced whole and designs change by a new version, so nobody else edits them in place. */
+    val editable = SharedEdits.editable(ShareableFile.fileName(entry), entry.kind)
+
+    /** What someone may do. Someone still waiting for Send gets it with their invite; anyone else has it at once. */
+    suspend fun setRole(person: SharePerson, role: String) {
+        val people = now.people.map { if (it.email == person.email) it.copy(role = role) else it }
+        val record = shares.record(entry)
+        if (record == null || person.email in now.fresh) return set { it.copy(people = people) }
+        run { take(shares.setPeople(record, people.filter { it.email !in now.fresh })) }
+    }
+
     /** Takes someone off. For someone already on it, the answer puts them back. */
     suspend fun remove(person: SharePerson): (suspend () -> Boolean)? {
         val record = shares.record(entry)
@@ -506,14 +608,14 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
     fun show(face: Face) = set { it.copy(face = face, trouble = null) }
 
     /** Chooses who can open it. A file already shared changes at once; a new one is made with it. */
-    suspend fun setAccess(access: ShareAccess, orgId: String?) {
-        val record = shares.record(entry) ?: return set { it.copy(access = access, orgId = orgId, face = Face.Main) }
+    suspend fun setAccess(access: ShareAccess, orgId: String?, linkRole: String = SharedEdits.VIEWER) {
+        val record = shares.record(entry) ?: return set { it.copy(access = access, orgId = orgId, linkRole = linkRole, face = Face.Main) }
         if (run { take(shares.setAccess(record.id, access, linkRole, orgId)) }) set { it.copy(face = Face.Main) }
     }
 
     // ---- Send, Copy link, Stop ----
 
-    private suspend fun ensure() = shares.record(entry) ?: shares.create(entry, now.access, now.orgId)
+    private suspend fun ensure() = shares.record(entry) ?: shares.create(entry, now.access, now.orgId, now.linkRole)
 
     /** Gives the new people access and emails each the link. A failed Send keeps everyone where they are, and Try again sends the same invite. */
     suspend fun send(): Sent? {
@@ -557,7 +659,7 @@ class ShareSheet(val entry: LibraryEntry, private val shares: CloudShares) {
     suspend fun stop(): (suspend () -> Boolean)? {
         var undo: (suspend () -> Unit)? = null
         if (!run { undo = shares.stop(entry) }) return null
-        set { it.copy(people = emptyList(), fresh = emptySet(), access = ShareAccess.PEOPLE, orgId = null) }
+        set { it.copy(people = emptyList(), fresh = emptySet(), access = ShareAccess.PEOPLE, orgId = null, linkRole = SharedEdits.VIEWER) }
         val back = undo ?: return null
         return { try { back(); true } catch (c: CancellationException) { throw c } catch (_: Exception) { false } }
     }

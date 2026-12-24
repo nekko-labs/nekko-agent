@@ -33,6 +33,8 @@ tasks.test {
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/live-card.json")).withPropertyName("liveCardFixture")
     // ClaudePlanTest holds the catalog to the desktop's (#2465): same.
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/claude-plan-models.json")).withPropertyName("claudePlanFixture")
+    // TextMergeTest holds merging to the desktop's (#5727): same.
+    inputs.file(rootDir.resolve("../../scripts/fixtures/text-merge-vectors.json")).withPropertyName("textMergeFixture")
     listOf("NEKKO_ITEST", "NEKKO_E2E_OUT").forEach { key ->
         System.getenv(key)?.let { environment(key, it) }
     }

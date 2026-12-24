@@ -66,6 +66,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Replies](https://nekkoagent.com/docs/replies.md): How a reply looks while Nekko writes it, and the sources it read.
 - [Verification and PR progress](https://nekkoagent.com/docs/chat-progress.md): Follow verification checklists, device activity, CI checks and resolved or unresolved review threads in chat.
 - [What shows](https://nekkoagent.com/docs/simple-and-expert.md): Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Advanced.
+- [Plugins](https://nekkoagent.com/docs/plugins.md): Add themes, panels, skills, connectors and layouts to the desktop app: what the Style, Mod and Full access levels mean, and how to install, move and remove a plugin.
 - [Fonts and text](https://nekkoagent.com/docs/fonts-and-text.md): Text size, the interface and code fonts, and adding your own fonts.
 - [Accessibility](https://nekkoagent.com/docs/accessibility.md): Reduce motion in Nekko on its own, on the desktop and the iPhone.
 - [Browser automation](https://nekkoagent.com/docs/browser-automation.md): Chat-owned browser actions, security boundaries and native driver migration status.
@@ -94,6 +95,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Nekko Agent in CarPlay](https://nekkoagent.com/docs/carplay.md): Hear what your agents are doing and tell them what to do by voice from your car's screen.
 - [Encrypted sync](https://nekkoagent.com/docs/sync-encryption.md): The design of chat sync on Pro and Enterprise, and its status.
 - [CLI and MCP](https://nekkoagent.com/docs/cli.md): Use Nekko Agent from the terminal, or as an MCP server inside Claude Code, Codex and Cursor.
+- [Build a plugin](https://nekkoagent.com/docs/build-a-plugin.md): Make a Nekko Agent plugin from a working template: the nekko.json manifest, the sandboxed pages and their bridge, permissions, checking and sharing.
 - [Automations](https://nekkoagent.com/docs/automations.md): Ready-made automations, run results and notifications, and pausing them all.
 - [Scheduled task runs](https://nekkoagent.com/docs/workflows.md): Pick a scheduled task's model, keep it on local models, and control what its unattended runs may do.
 - [Local CI runner](https://nekkoagent.com/docs/local-ci-runner.md): Run a GitHub or GitLab repo's builds and tests on your own machine.
