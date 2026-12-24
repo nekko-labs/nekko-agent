@@ -12,8 +12,9 @@ import UIKit
 ///
 /// A share link (#4729): `-uiTestSharedLink` opens one over the list, against a stand-in Nekko Cloud that answers
 /// the share-format vector (`scripts/fixtures/share-v1-vector.json`), each step held long enough to photograph.
-/// `-uiTestSharedLinkSignIn` answers `sign-in` (a share for certain people, signed out), and
-/// `-uiTestSharedLinkDamaged` a blob with one byte changed.
+/// `-uiTestSharedLinkSignIn` asks who they are (a share for certain people, signed out),
+/// `-uiTestSharedLinkDenied` refuses the account signed in, and `-uiTestSharedLinkDamaged` answers a blob with one
+/// byte changed. Sharing and joining answer from `LibraryShareFixture`.
 struct LibraryFixture: View {
     private struct Sample {
         let id: String
@@ -44,14 +45,16 @@ struct LibraryFixture: View {
     private let page: LibraryGate.Page
     @State private var path: [Route] = []
     @State private var shared: SharedWithYou?
+    @State private var cloud: CloudSync
 
     /// The share-format vector every app pins: `checkout-design.html`, sealed with a fixed key never used for a real share.
-    static let vectorKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-    static let vectorBlob = "AcjJysvMzc7P0NHS0xF4Yff97pUCTh581ntlgHuV88HMYRjBQ4OHU5W3_YnF7vgInLBrT9JG0CzT3XsjneOQf9fneY5gfjgu4cw-eQCuzpoHTShBquOUJ1TI94DpDnODCkSiRq-6gyxGATSnJoA"
+    nonisolated static let vectorKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+    nonisolated static let vectorBlob = "AcjJysvMzc7P0NHS0xF4Yff97pUCTh581ntlgHuV88HMYRjBQ4OHU5W3_YnF7vgInLBrT9JG0CzT3XsjneOQf9fneY5gfjgu4cw-eQCuzpoHTShBquOUJ1TI94DpDnODCkSiRq-6gyxGATSnJoA"
     static let shareId = "FixtureShare0000000001"
 
     init() {
         let args = ProcessInfo.processInfo.arguments
+        _cloud = State(initialValue: LibraryShareFixture.cloud(args))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("library-fixture", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -104,6 +107,7 @@ struct LibraryFixture: View {
                           },
                           fileURL: { $0.thumbOnly ? nil : folder.appendingPathComponent($0.fileName) })
         }
+        .environment(cloud)
         .task { await openSharedLink() }
     }
 
@@ -116,14 +120,18 @@ struct LibraryFixture: View {
         files.removeAll()
         // Each step stays up long enough for the UI test to see and photograph it; the last one (the file's name
         // on the card) longest, since a query on the simulator can take seconds.
+        // Joining asks first, so its card's steps run at the app's own pace.
+        let asks = args.contains("-uiTestSharedLinkSignIn") || args.contains("-uiTestSharedLinkDenied")
         let steps = StepCount()
         let made = SharedWithYou(files: files, index: nil, pace: {
+            if asks { try? await Task.sleep(nanoseconds: SharedWithYou.stageNanos); return }
             try? await Task.sleep(nanoseconds: steps.next() >= 3 ? 10_000_000_000 : 2_000_000_000)
         })
         shared = made
         try? await Task.sleep(nanoseconds: 500_000_000)
-        await made.open(link) { _ in
-            if args.contains("-uiTestSharedLinkSignIn") { throw CloudError(status: 401, code: "sign-in", message: "") }
+        let cloud = self.cloud
+        await made.open(link) { id in
+            if asks { return try await cloud.fetchShare(id) }
             var blob = Self.vectorBlob
             if args.contains("-uiTestSharedLinkDamaged") {
                 // One byte of the sealed file changed (the 61st character, inside the ciphertext): the key no longer opens it.

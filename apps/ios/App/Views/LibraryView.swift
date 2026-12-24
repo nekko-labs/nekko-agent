@@ -35,7 +35,11 @@ struct LibraryView: View {
                 if page.state == .needsPlan, LibraryGate.isUnitedStates(storefront) { trialDays = await cloud.trialDays() }
             }
             // The list follows each sync the phone already runs; opening it asks once more.
-            .task { await cloud.syncQuietly() }
+            .task {
+                await cloud.syncQuietly()
+                // A file shared from here changes for the people on it when it changes here (#5711).
+                await cloud.refreshShares()
+            }
     }
 
     private func act(_ action: LibraryGate.Action) {
@@ -91,12 +95,8 @@ struct LibraryScreen: View {
             LibraryItemView(entry: entry, url: url(entry), thumbnail: entry.isShared ? nil : thumbnail(entry), shared: shared)
         }
         .overlay {
-            if let opening = shared?.opening {
-                SharedFileCard(opening: opening, close: { shared?.dismiss() }, signIn: {
-                    shared?.dismiss()
-                    act(.signIn)
-                })
-                .transition(.opacity)
+            if let shared, let opening = shared.opening {
+                SharedFileCard(opening: opening, shared: shared, close: { shared.dismiss() }).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: shared?.opening == nil)
@@ -121,16 +121,7 @@ struct LibraryScreen: View {
         }
         .onChange(of: welcomes, initial: true) { _, on in if on { present(true) } }
         .overlay(alignment: .bottom) {
-            if let toast {
-                Text(toast).font(.subheadline).foregroundStyle(palette.ink)
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
-                    .padding(.horizontal, 20).padding(.bottom, 20)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
-                    .accessibilityIdentifier("library.toast")
-            }
+            if let toast { LibraryToast(text: toast) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
     }
@@ -448,7 +439,12 @@ struct LibraryItemView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(CloudSync.self) private var cloud: CloudSync?
     @State private var content: Content?
+    @State private var sharing = false
+    @State private var toast: LibraryShareSheet.Done?
+    @State private var toastCount = 0
 
     private enum Content {
         case image(UIImage)
@@ -498,13 +494,64 @@ struct LibraryItemView: View {
                         } label: { Label("More", systemImage: "ellipsis.circle") }
                             .accessibilityIdentifier("library.item.more")
                     } else if let url, !entry.thumbOnly {
-                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                            .accessibilityIdentifier("library.item.share")
+                        if let cloud {
+                            HStack(spacing: 8) {
+                                if let people = cloud.shareRecords[entry.id]?.people, !people.isEmpty {
+                                    ShareFaces(people: people, ring: palette.paper)
+                                }
+                                Button {
+                                    toast = nil
+                                    sharing = true
+                                } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                                    .labelStyle(.iconOnly)
+                                    .accessibilityIdentifier("library.item.share")
+                            }
+                        } else {
+                            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                                .accessibilityIdentifier("library.item.share")
+                        }
                     }
                 }
             }
         }
         .task { content = await load() }
+        .sheet(isPresented: $sharing) {
+            if let cloud {
+                LibraryShareSheet(entry: entry, url: url, cloud: cloud) { show($0) }.environment(\.palette, palette)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                LibraryToast(text: toast.text, undo: undoToast)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toastCount)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast == nil)
+    }
+
+    /// What Share did. A line with Undo stays longer: it is the only way back on this page.
+    private func show(_ done: LibraryShareSheet.Done) {
+        toast = done
+        toastCount += 1
+        let mine = toastCount
+        UIAccessibility.post(notification: .announcement, argument: done.text)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(done.undo != nil || done.stays ? 8 : 4))
+            if mine == toastCount { toast = nil }
+        }
+    }
+
+    private var undoToast: (() -> Void)? {
+        guard let undo = toast?.undo else { return nil }
+        return { Task { await take(back: undo) } }
+    }
+
+    private func take(back undo: @escaping @MainActor () async -> Bool) async {
+        if await undo() {
+            show(LibraryShareSheet.Done(text: String(localized: "Shared again")))
+        } else {
+            show(LibraryShareSheet.Done(text: String(localized: "Couldn’t reach Nekko Cloud. Check the connection and try again."), undo: undo))
+        }
     }
 
     @ViewBuilder private func view(_ content: Content) -> some View {
