@@ -44,7 +44,7 @@ An update installs quietly unless it asks for more or adds something new that ca
 - **Themes:** in **Plugins › Themes**, under **From your plugins**.
 - **Panels:** where the panel says: on the Agents wall (the **+** menu, **From plugins**), under the message box, in the Monitors panel, on the plugin's own page in **Plugins**, or as a page of its own. A panel that can sit in more than one place can be moved in **Settings › Look and layout › Edit layout**.
 - **Status bar items:** in the bar along the bottom of the window. The bar is off until you turn it on in **Settings › Look and layout › What shows**.
-- **Layouts:** in **Settings › Look and layout › Layout**.
+- **Layouts:** in **Plugins › Layouts**.
 - **Skills and saved prompts:** in the message box's **/** and **+** menus.
 - **Connectors:** in **Plugins › Connectors**, on while the plugin is on.
 
