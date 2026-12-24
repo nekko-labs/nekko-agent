@@ -1119,6 +1119,13 @@ impl Turns {
                 "detail": detail,
             }))
         };
+        if crate::harness::SHELL_TOOLS.contains(&tool.as_str())
+            && let Some(command) = str_at(&input, "command")
+            && let Some(no) = crate::simulators::refuse_boot(session_id, command).await
+        {
+            note("denied", json!({ "via": "simulator limit" }));
+            return deny(&no);
+        }
         // The folders as they stand now, so a folder added or removed mid-chat
         // is allowed or revoked at once; the bridge's own roots are the fallback.
         let roots = self.live_roots(session_id, roots);
@@ -4897,6 +4904,12 @@ impl TurnTools {
             && NATIVE.contains(&name)
             && (is_ported(name) || PROCESS_TOOLS.contains(&name))
         {
+            if (name == "bash" || name == "start_process")
+                && let Some(command) = str_at(&input, "command")
+                && let Some(no) = crate::simulators::refuse_boot(&self.shared.session_id, command).await
+            {
+                return Ok(error(id, no));
+            }
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
             // Clone the shared context and stamp this call's id so the command
             // log can emit per-call output events for the transcript card.

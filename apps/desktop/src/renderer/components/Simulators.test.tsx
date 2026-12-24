@@ -64,6 +64,14 @@ describe('Simulators group in the Hardware monitor', () => {
     for (const label of ['Never', 'After 5 min', 'After 15 min', 'After 30 min', 'After 1 hour', 'After 4 hours']) expect(html).toContain(`>${label}<`);
   });
 
+  it('says how many an agent may have booted at once, 2 unless changed', () => {
+    const html = renderToStaticMarkup(<SimulatorRows state={STATE} />);
+    const limit = html.slice(html.indexOf('data-simulator-limit'));
+    expect(limit).toContain('Most at once');
+    expect(limit).toMatch(/<option value="2" selected="">2</);
+    expect(limit).toContain('>No limit<');
+  });
+
   it('Open opens the chat that used the device and the device’s window', () => {
     const simulatorsOpen = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('window', { nekko: { simulatorsOpen } });

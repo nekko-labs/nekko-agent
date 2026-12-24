@@ -24,6 +24,13 @@ days, and held the load average above 80 (#2814).
 - Name a device you create after the task (`Nekko-<issue>-<what>`), so a person reading
   the Hardware monitor knows what it is for.
 
+## When you are refused a boot
+
+Nekko Agent allows 2 booted simulators at once unless the user changed it (**Most at once**, under
+Simulators in the Running monitor), and refuses the command that would boot another. Do other work
+or wait for one to shut down, then run it again. Do not get around it with a script, and do not shut
+down a device you did not boot.
+
 ## Never boot a new iOS 27.0 device
 
 A fresh iOS 27.0 simulator can crash Apple's wallpaper service, which puts "PosterBoard quit
@@ -31,6 +38,10 @@ unexpectedly" over the user's desktop (#5380). Create devices on iOS 27.2
 (`com.apple.CoreSimulator.SimRuntime.iOS-27-2`), as `scripts/ios-evidence-local.mjs` does, and
 give `xcodebuild` that device's id: a destination by name alone may pick or clone a 27.0 one.
 Matching CI's 27.0 runtime is the only reason not to; tell the user first.
+
+27.2 is not immune: on 2026-12-24 a 27.2 device's `WidgetRenderer_Default` was killed twice for
+taking over 10 seconds to start while the Mac was at 100% CPU. Keep heavy builds and tests off the
+Mac while a device boots.
 
 ## Boot headless
 
