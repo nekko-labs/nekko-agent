@@ -39,6 +39,30 @@ export function pathForShare(id: string): string | null {
 export const oneAtATime = <T>(run: () => Promise<T>, name = 'nekko.shares'): Promise<T> =>
   (globalThis.navigator?.locks ? navigator.locks.request(name, run) as Promise<T> : run());
 
+/**
+ * Shares being edited together right now (#2751), and what to do when their file may have changed on
+ * disk. The room saves for everyone, so the ordinary sending holds off, in every window of the app.
+ */
+const liveShares = new Map<string, Set<() => void>>();
+export function holdForLive(id: string, fileMayHaveChanged: () => void): () => void {
+  const all = liveShares.get(id) ?? new Set();
+  liveShares.set(id, all.add(fileMayHaveChanged));
+  return () => { all.delete(fileMayHaveChanged); if (!all.size) liveShares.delete(id); };
+}
+/** Whether this window has the share open live, which already shows who is there. */
+export const liveHere = (id: string) => liveShares.has(id);
+export const liveLock = (id: string) => `nekko.live.${id}`;
+export async function isLive(id: string): Promise<boolean> {
+  if (liveShares.has(id)) return true;
+  const held = await globalThis.navigator?.locks?.query?.().catch(() => null);
+  return !!held?.held?.some((l) => l.name === liveLock(id));
+}
+/** Which stored version this file last matched, and its digest: `text` as the share holds it. */
+export async function noteStored(path: string, revision: number, text: string): Promise<void> {
+  const rec = shareRecord(path);
+  if (rec) remember(path, { ...rec, revision, digest: await digest(new TextEncoder().encode(text)), updatedAt: new Date().toISOString() });
+}
+
 /** Drops what this computer knows about a share that is gone, so the file can be shared again. */
 export function forgetShare(path: string) { remember(path, null); }
 function remember(path: string, rec: ShareRecord | null) {
@@ -136,6 +160,7 @@ export const refreshShare = (path: string, latest?: number) => oneAtATime(() => 
 async function refresh(path: string, latest = 0): Promise<ShareRecord | null> {
   const rec = shareRecord(path);
   if (!rec) return null;
+  if (await isLive(rec.id)) { liveShares.get(rec.id)?.forEach((look) => look()); return rec; }
   const file = await readForShare(path);
   const now = await digest(file.bytes);
   if (latest > rec.revision) return bringBack(path, rec, file, now);

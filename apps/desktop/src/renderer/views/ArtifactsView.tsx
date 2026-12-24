@@ -459,9 +459,9 @@ export function ArtifactsView() {
   }, [loadSharedCopies, sharedId]);
   useEffect(() => { setUnsent(false); }, [sharedId]);
   useEffect(() => {
-    if (!sharedId || !canEdit) return;
+    if (!sharedId) return;
     const off = onSharedEditSent((id, result) => { if (id === sharedId) void settled(result); });
-    const look = setInterval(() => {
+    const look = !canEdit ? undefined : setInterval(() => {
       if (!document.hidden) void syncSharedEdit(sharedId).then((r) => (r.state === 'current' ? undefined : settled(r))).catch(() => {});
     }, LOOK_EVERY_MS);
     return () => { off(); clearInterval(look); };
@@ -729,7 +729,8 @@ export function ArtifactsView() {
                   ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
                   // Another computer's file is a copy: it changes there, never here. So is a file shared with you, unless you may edit it.
-                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined} />}
+                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
+                    live={sharedCopy && selected.kind !== 'design' ? { id: sharedCopy.id, key: sharedCopy.key, own: false, writes: canEdit } : undefined} />}
               </div>
             </>
           ) : loading ? (

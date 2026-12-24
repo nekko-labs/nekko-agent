@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { shareRecord } from '../shareService.js';
+import { liveHere, shareRecord } from '../shareService.js';
 
 // Only mounted by open files, never the cards in a Library grid. A closed or
 // hidden reader stops renewing; the server forgets the lease after 15 seconds.
@@ -17,7 +17,7 @@ function usePresence(path?: string, sharedId?: string) {
           await window.nekko.cloudApi('POST', '/v1/s/' + sharedId + '/viewers', { visit });
         } else if (path) {
           const id = shareRecord(path)?.id;
-          const data = id ? await window.nekko.cloudApi('GET', '/v1/shares/' + id + '/viewers') as { viewers: string[] } : null;
+          const data = id && !liveHere(id) ? await window.nekko.cloudApi('GET', '/v1/shares/' + id + '/viewers') as { viewers: string[] } : null;
           if (!stopped) setNames(old => data?.viewers ?? (old.length ? [] : old));
         }
       } catch {

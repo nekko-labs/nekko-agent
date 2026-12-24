@@ -8,7 +8,7 @@
 import type { SharedCopy, SharedCopyMeta } from '@nekko-agent/shared';
 import { artifactKind } from './artifactsIndex.js';
 import { digest, openSealed } from './shareCrypto.js';
-import { isSharedText, oneAtATime, sealAgain, shareArrived, sharedType } from './shareService.js';
+import { isLive, isSharedText, oneAtATime, sealAgain, shareArrived, sharedType } from './shareService.js';
 import { appDeps, copyMeta, problemOf, refreshSharedCopy, type CopyCheck, type Sealed } from './sharedLinkOpen.js';
 import { lineEndingsLike, mergeText } from './textMerge.js';
 
@@ -37,6 +37,9 @@ export const keepSharedEdit = (id: string, text: string) => onDisk(async () => {
   await window.nekko.saveSharedCopy!(id, c.name, bytesOf(lineEndingsLike(text, await textOf(c))), { key: c.key, revision: c.revision, role: c.role, sent: c.sent });
 });
 
+/** Which stored version this copy last matched, for an edit made together with others. */
+export const noteCopyStored = async (id: string, revision: number, text: string) => note(id, { revision, sent: await digest(bytesOf(text)) });
+
 const isUnsent = async (c: SharedCopy, text: string) => !!c.sent && await digest(bytesOf(text)) !== c.sent;
 
 /**
@@ -48,6 +51,7 @@ export const syncSharedEdit = (id: string, choose?: 'mine' | 'theirs'): Promise<
 async function sync(id: string, choose?: 'mine' | 'theirs', tries = 3): Promise<CopyCheck> {
   const copy = await find(id);
   if (!copy) return { state: 'gone' };
+  if (await isLive(id)) return { state: 'current' };
   const mine = await textOf(copy);
   if (!await isUnsent(copy, mine)) {
     // An editor may ask which version is newest without fetching the file; anything unexpected takes the full look.

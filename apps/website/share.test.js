@@ -5,6 +5,7 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {TERMS_SHOWN, appLink, handOff, linkParts, openSealed, pace, run} from './share.js';
 import {useToken} from './account/session.js';
 import {startReview} from './review.js';
+import {drawn, startLive} from './live.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const vector = JSON.parse(read('../../scripts/fixtures/share-v1-vector.json'));
@@ -435,6 +436,53 @@ describe('what a chat app shows for the link', () => {
     const image = new URL(meta('og:image'));
     expect(image.origin).toBe('https://nekkoagent.com');
     expect(readFileSync(new URL('.' + image.pathname, import.meta.url)).length).toBeGreaterThan(10_000);
+  });
+});
+
+describe('a file people are editing now', () => {
+  const dana = {id: '1', person: 'a', name: 'Dana', role: 'editor'};
+  const sam = {id: '2', person: 'b', name: 'Sam', role: 'editor'};
+  const draw = (text, cursors) => {
+    const box = document.createElement('pre');
+    box.append(drawn(document, text, cursors.map((c) => ({at: Date.now(), ...c})), ['a', 'b']));
+    return box;
+  };
+  test('carets stand in their places and a selection is marked, whichever way it was made', () => {
+    const box = draw('one two three', [{peer: dana, anchor: 7, head: 4}, {peer: sam, anchor: 13, head: 13}]);
+    expect(box.querySelector('mark').textContent).toBe('two');
+    const [first, second] = box.querySelectorAll('.live-caret');
+    expect(first.previousSibling.textContent).toBe('one ');
+    expect(second.nextSibling).toBeNull();
+    expect(first.style.getPropertyValue('--who')).not.toBe(second.style.getPropertyValue('--who'));
+    for (const caret of [first, second]) caret.remove();
+    expect(box.textContent).toBe('one two three');
+  });
+  test('markup, in the text or in a name, is only ever text', () => {
+    const box = draw('<img src=x>', [{peer: {...dana, name: '<b>Dana</b>'}, anchor: 0, head: 99}]);
+    expect(box.querySelector('img, b')).toBeNull();
+    expect(box.querySelector('.live-caret span').textContent).toBe('<b>Dana</b>');
+  });
+  test('shows the words as they come, hands Download the same ones, and leaves with the page', async () => {
+    let room;
+    class LiveShare {
+      constructor(o) { room = this; Object.assign(this, {o, me: 'me', status: 'joining', text: o.text, peers: [], cursors: [], leave: vi.fn()}); }
+    }
+    const view = document.querySelector('main');
+    const pre = document.createElement('pre');
+    pre.textContent = 'saved';
+    view.append(pre);
+    const file = {bytes: new TextEncoder().encode('saved')};
+    vi.stubGlobal('requestAnimationFrame', (f) => { f(); return 1; });
+    await startLive(view, pre, {id: ID, key: vector.key}, file, async () => ({LiveShare, LiveRefused: Error}));
+    expect(view.querySelector('.live-chip').hidden).toBe(true);
+    Object.assign(room, {status: 'live', text: 'saved and more', peers: [{id: 'me', person: 'z', name: 'Guest', role: 'viewer'}, dana]});
+    room.o.on();
+    expect(pre.textContent).toBe('saved and more');
+    expect(new TextDecoder().decode(file.bytes)).toBe('saved and more');
+    expect(view.querySelector('.live-chip').textContent).toBe('Live with Dana');
+    view.remove();
+    room.o.on();
+    expect(room.leave).toHaveBeenCalled();
   });
 });
 
