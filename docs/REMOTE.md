@@ -390,6 +390,13 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;
 > how much of the memory for models they take; and this chat's context. The monitor is read every
 > few seconds only while Advanced mode is on and a chat is open.
+> **Advanced Configurations** (iPhone and Android): in a chat, the Configurations sheet's Advanced view has every row of the
+> desktop's Advanced panel, in its groups. *Environment*: where it runs, **Use worktrees**, **Folders** (add one, or remove one
+> other than the main folder) and **Memory**. *Run with every chat*: **Skills** and **Saved prompt**. *Privacy*: **Incognito**,
+> **Read other chats**, **Internet access**, **Approvals**, **Tools**, **MCP servers** and **Connectors**. *Approach*:
+> **Orchestration mode** (No subagents, Swarm only, Optimized) and **Code mode**. A row that can't change with the chat's
+> settings stays and says why, as on the desktop: for example Use worktrees once the chat has started, or Code mode for
+> Claude Code. Where a chat runs is set when it starts; start a new chat to run it elsewhere.
 > **The agent's plan** (iPhone): as on the desktop, the agent's plan sits behind the top of the
 > message box. Folded, it shows the step being worked (its kind, such as Build or Verify, and
 > *2 of 4*) and chips for it: sub-agents, its check, the PR it opened with its CI, and the task it
@@ -799,9 +806,10 @@ changes how the computer itself is set up:
   the computer's hardware readings, the Model Server's loaded models and a chat's context size,
   and unload a model; load a model, unload them all, and choose how many stay loaded, when an idle
   one unloads and whether a chat may load one, while the Model Server lets connected devices choose
-  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield
-  and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
-  or the screen lock;
+  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield,
+  the skills and saved prompts it always runs, its orchestration mode, which MCP servers and connectors it uses,
+  whether it may read your other chats, and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
+  or the screen lock (a phone sees only an MCP server's name and whether it is on, never its command or address);
   git in a chat's folder and its terminals and SSH (below); a chat's or saved folder's files and the computer's logs (below);
   and a few settings (below).
 - **Never allowed from a phone:** wiping data or resetting settings, remote access itself (pairing,

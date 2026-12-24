@@ -113,13 +113,20 @@ When enabled, authenticated web reviewers see cursors and can highlight, draw an
 
 ## Multiplayer (#2751)
 
-Planned, behind `library-multiplayer` (off). The switch exists in Nekko Cloud; the service reports the feature unavailable, whatever the switch says, until it runs the relay: a room per shared document over WebSocket that relays only sealed edits and cursor positions, edits merging as a CRDT, each person's caret and selection shown with their name and colour.
+People with Can edit work on one text at the same time and see each other's carets. It is behind `library-multiplayer`, off by default, and follows the share's **owner**: on for the team, a team member can try it with anyone they share with.
+
+- `[implemented; protocol tests; not deployed]` **Nekko Cloud**: a room per shared file over WebSocket that passes on sealed edits and cursor places it can't read. The service decides who may write. Removing someone, making them a viewer or stopping the share takes effect before the owner's change answers. With the switch off nothing connects and no answer mentions it.
+- `[implemented; tested with the service]` **The apps' client** (`packages/shared/src/live-share.ts`): Yjs text, sealing, reconnecting, and merging what was typed while away.
+- `[planned]` The desktop editor, the shared file's web page (watching only) and the phones.
+
+The wire format, sealing, limits and what the service can and can't see are in [Live editing protocol](../../docs/library-live-protocol.md). Phones build from that page and its test vector.
 
 ## Privacy and security
 
 - The service stores ciphertext, sizes, revisions and times. It never receives a share's key or an edit link's secret in a form it keeps (the secret is checked against its SHA-256 when presented).
 - Share ids are 128-bit random. Anyone holding a link to an Anyone-with-the-link share can read the file until the owner stops sharing; anyone holding an edit link can change it. A restricted share also needs an admitted, signed-in account.
 - The service knows the emails a file is shared with and when each first opened it, never its name or content, except the name and link inside an invite while it is sent (decision 0174).
+- While people edit together, the service also sees who is connected, their role, and the time, size and kind of each sealed frame. It can't read the text or where anyone's caret is. Rooms are kept in memory only.
 - Public reads carry no cookies or account, are not cached, and are rate-limited with the sync routes.
 
 ## Thumbnails in synced Library records (#3044)
@@ -228,4 +235,4 @@ Hosted viewing (#5285) needs no Pro plan. Desktop uses its signed-in identity fi
 - Implemented and tested against PGlite (`apps/nekko-agent-api`, `src/shares.ts`, migration `0017`, `shares.test.ts`): both switches, share create, read, list, change, stop, restore, delete for good, versions and going back, edit links, storage limits, Library revision history, the 30-day purge.
 - Syncing Library files (#2748): implemented in the engine and the desktop app, see Sync above.
 - Thumbnails in synced records (#3044): implemented; see Thumbnails section above.
-- Share in Library and the web viewer are implemented. Production invite redemption requires the API from #4709. A live end-to-end invitation remains unverified. The versions and recently deleted lists and multiplayer relay and editor remain separate work.
+- Share in Library and the web viewer are implemented. Production invite redemption requires the API from #4709. A live end-to-end invitation remains unverified. The versions and recently deleted lists remain separate work. Editing together has its service and client; see Multiplayer above for what is left.

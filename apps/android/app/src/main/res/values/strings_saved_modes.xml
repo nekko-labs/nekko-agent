@@ -24,16 +24,12 @@
     <string name="mode_sheet_save_as_new" translatable="false">Save as new</string>
     <string name="mode_sheet_approvals" translatable="false">Approvals</string>
     <string name="mode_sheet_approvals_sandbox" translatable="false">Always ask in a Sandbox</string>
-    <string name="mode_sheet_where" translatable="false">Where it runs</string>
-    <string name="mode_sheet_worktree" translatable="false">Worktree</string>
-    <string name="mode_sheet_worktree_detail" translatable="false">A copy of the folder on a new branch</string>
     <string name="mode_sheet_sandbox" translatable="false">Sandbox</string>
     <string name="mode_sheet_sandbox_detail" translatable="false">A container with no network</string>
     <string name="mode_sheet_tools" translatable="false">Tools</string>
     <string name="mode_sheet_models" translatable="false">Models</string>
     <string name="mode_sheet_approach" translatable="false">Approach</string>
     <string name="mode_sheet_privacy" translatable="false">Privacy</string>
-    <string name="mode_sheet_more" translatable="false">Skills, MCP servers and connectors</string>
     <string name="mode_sheet_on_computer" translatable="false">Set on the computer</string>
     <string name="mode_sheet_needs_computer" translatable="false">This configuration runs in a Sandbox, which is set up on the computer. The chat keeps its other settings.</string>
     <string name="mode_sheet_too_old" translatable="false">This computer has no saved configurations yet. Update Nekko Agent on it to use them.</string>
@@ -55,5 +51,4 @@
     <string name="mode_approvals_ask" translatable="false">Always ask</string>
     <string name="mode_approvals_guardrails" translatable="false">When it matters</string>
     <string name="mode_approvals_yolo" translatable="false">No restrictions</string>
-    <string name="mode_sheet_worktree_switch" translatable="false">Separate Git branch</string>
 </resources>

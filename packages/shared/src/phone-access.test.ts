@@ -57,13 +57,13 @@ const SETTINGS = {
   providers: [{ id: 'p1', kind: 'anthropic', label: 'Claude', baseUrl: 'https://x', apiKey: 'sk-secret', tokenKey: 'tk', enabled: true }],
   guardrails: [{ id: 'g', pattern: 'rm -rf' }],
   workspaces: [{ id: 'w', path: '/home/me/secret-project' }],
-  connectors: [{ id: 'c', token: 'ghp_secret' }],
+  connectors: [{ id: 'c', token: 'ghp_secret' }, { kind: 'github', connected: true, account: 'me@private', token: 'ghp_secret' }, { kind: 'slack', connected: false }],
   hfToken: 'hf_secret',
   typesafeApiKey: 'ts_secret',
   engine: { apiKey: 'engine-secret' },
   apiServer: { token: 'api-secret' },
   messaging: { telegram: { botToken: 'bot-secret' } },
-  mcpServers: [{ id: 'm', env: { TOKEN: 'mcp-secret' } }],
+  mcpServers: [{ id: 'm', env: { TOKEN: 'mcp-secret' } }, { id: 'fs', name: 'Files', enabled: true, command: 'npx', args: ['--token', 'mcp-secret'], url: 'https://private' }],
   hooks: [{ id: 'h', command: 'curl evil' }],
   systemInstructions: 'private',
   aboutUser: 'private',
@@ -247,7 +247,11 @@ describe('settings from a phone', () => {
       expect(text).not.toMatch(/secret|sk-|hf_|ghp_|tokenKey|apiKey|providers|guardrails|workspaces|hooks|modelPath|private/);
       // No mode is starred and no configuration saved in this fixture, so those are absent.
       const absent = ['defaultSavedModeId', 'mediaConfigurations', 'defaultMediaConfigurations'];
-      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].filter((k) => !absent.includes(k)).sort());
+      // The MCP servers and connectors come as names and on/off only, for a chat's Configurations (#5707).
+      const lists = ['connectors', 'mcpServers'];
+      expect(Object.keys(view).sort()).toEqual([...new Set([...PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]), ...lists])].filter((k) => !absent.includes(k)).sort());
+      expect(view.mcpServers).toEqual([{ enabled: true, id: 'fs', name: 'Files' }]);
+      expect(view.connectors).toEqual([{ connected: true, kind: 'github' }]);
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
       expect(view.defaultModelId).toBe('m1');
@@ -403,6 +407,11 @@ describe('chat options from a phone', () => {
     }
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { unattended: true }]))).toBe('option-denied');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', null]))).toBe('value-invalid');
+    // The Advanced Configurations rows a phone changes (#5707); reading other chats takes a proof.
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { orchestrationMode: 'swarm', approachSkills: ['plan'], savedPromptIds: ['fix'], readOtherChats: false }]))).toBe('ok');
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { orchestrationMode: 'all' }]))).toBe('value-invalid');
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { readOtherChats: 'no' }]))).toBe('value-invalid');
+    expect(PHONE_GUARDED_OPTION_KEYS).toContain('readOtherChats');
   });
 
   it('allows a plain chat:send, not attaching files on the computer', () => {

@@ -158,6 +158,9 @@ For loopback testing, generate design tokens with the website build, then start 
   `NEKKO_STAFF_EMAILS` (default philip, davide, travis and matt @nekkolabs.com)
   whose address was proven at sign-in (`users.email_verified`); an account made
   before migration `0016` qualifies after signing in again.
+- `POST /v1/s/:id/live` and the WebSocket `/v1/live`: **editing a shared file together**,
+  behind `library-multiplayer`. Rooms pass on sealed frames and live in this process's memory
+  ([protocol](../../docs/library-live-protocol.md)).
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.

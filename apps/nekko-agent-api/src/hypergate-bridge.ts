@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import rateLimit from "@fastify/rate-limit";
-import websocket, { type WebSocket } from "@fastify/websocket";
+import type { WebSocket } from "@fastify/websocket";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { SignInConfig } from "./account.js";
 import { accountAllowed, authenticate, authenticateToken } from "./auth.js";
@@ -35,7 +35,7 @@ const AUTH_MS = 5_000;
 const PING_MS = 25_000;
 const PING_FRAME = JSON.stringify({ t: "ping" });
 const DEADLINE_MS = 55_000;
-const MAX_FRAME_BYTES = 5 * 1024 * 1024;
+export const MAX_FRAME_BYTES = 5 * 1024 * 1024;
 /** Each socket that has not signed in yet can buffer a whole frame, and the memory gate doesn't see sockets. */
 const MAX_UNAUTHED = 8;
 /** /mcp: per IP before auth (random bearers share it), then per token. */
@@ -66,7 +66,6 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
   // The Mac asked: no need to tell it back.
   hub.onRevoke = (userId, appKey) => revokeApp(db, userId, appKey);
   const constraints = { host: opts.host };
-  await app.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
   await app.register(async (oauth) => registerHypergateOAuth(oauth, db, features, opts, hub, signIn));
 
   app.get("/", { constraints }, async (_req, reply) => reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(HOME));

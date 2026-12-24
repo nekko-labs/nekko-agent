@@ -30,7 +30,8 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             configurations.tap()
             XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
             XCTAssertLessThan(app.buttons["configurations.detail.simple"].frame.minX, app.frame.width / 4, "the switch is at the sheet's top left")
-            XCTAssertEqual(app.descendants(matching: .any)["configurations.folders"].firstMatch.exists, !expert)
+            // Folders is in both views: a value in Simple, a list to change in Advanced (#5707).
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.folders"].firstMatch.exists)
             XCTAssertEqual(app.buttons["configurations.pill.phils"].exists, expert, "Simple has no saved configurations")
             if !expert {
                 XCTAssertTrue(app.descendants(matching: .any)["configurations.runsOn"].firstMatch.isHittable, "all of Simple fits without scrolling")
@@ -81,6 +82,67 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         }
     }
 
+    /// #5707: Advanced shows every row of the desktop's Advanced panel, in its groups and order, and each one changes
+    /// the chat. The shots scroll down the sheet, then open MCP servers and Skills.
+    func testAdvancedShowsEveryDesktopOption() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
+            let chip = app.buttons["chat.configurations"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 15))
+            _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
+            chip.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+            let any = app.descendants(matching: .any)
+            let rows = ["configurations.runOn", "run.gitIsolation", "configurations.folders", "run.memory", "configurations.skills", "configurations.prompts",
+                        "run.incognito", "run.readOtherChats", "run.offline", "configurations.approvals", "run.disabledTools", "configurations.mcp",
+                        "configurations.connectors", "run.orchestrationMode", "run.toolApproach"]
+            let sheet = app.collectionViews.firstMatch
+            var page = 0
+            attach(app, "advanced-\(theme)-\(page)")
+            for id in rows {
+                var tries = 0
+                while !(any[id].firstMatch.exists && any[id].firstMatch.isHittable) && tries < 6 {
+                    sheet.swipeUp(velocity: .slow)
+                    tries += 1
+                    page += 1
+                    attach(app, "advanced-\(theme)-\(page)")
+                }
+                XCTAssertTrue(any[id].firstMatch.exists, "\(id) is in Advanced")
+            }
+            // The chat's own choices read back: one skill, one saved prompt, Browser off of three servers (Figma is off everywhere).
+            XCTAssertTrue((any["configurations.skills"].firstMatch.label).contains("1 added"))
+            XCTAssertTrue((any["configurations.mcp"].firstMatch.label).contains("1 of 3 on"))
+            XCTAssertTrue((any["configurations.connectors"].firstMatch.label).contains("2 of 2 on"))
+            // Read other chats: on by default, and the switch reaches the chat.
+            let read = app.switches["run.readOtherChats"]
+            reveal(read, in: sheet)
+            XCTAssertEqual(read.value as? String, "1")
+            read.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: read)
+            XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+            attach(app, "advanced-\(theme)-read-other-chats-off")
+            reveal(app.buttons["configurations.mcp"], in: sheet)
+            app.buttons["configurations.mcp"].tap()
+            XCTAssertTrue(app.switches["switch.files"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.switches["switch.browser"].value as? String, "0")
+            XCTAssertFalse(app.switches["switch.figma"].isEnabled, "a server off on the computer stays off here")
+            app.switches["switch.browser"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: app.switches["switch.browser"])
+            XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
+            attach(app, "advanced-\(theme)-mcp-servers")
+            app.navigationBars["MCP servers"].buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["configurations.skills"].waitForExistence(timeout: 5))
+            reveal(app.buttons["configurations.skills"], in: sheet)
+            app.buttons["configurations.skills"].tap()
+            XCTAssertTrue(app.buttons["pick.plan"].waitForExistence(timeout: 5))
+            app.buttons["pick.plan"].tap()
+            let picked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: app.buttons["pick.plan"])
+            XCTAssertEqual(XCTWaiter.wait(for: [picked], timeout: 5), .completed)
+            attach(app, "advanced-\(theme)-skills")
+            app.terminate()
+        }
+    }
+
     /// The chip never shows setting icons, in Advanced or Simple (2026-12-24): switching keeps it the same width.
     func testTheChipShowsNoIconsInEitherView() {
         let app = launch("light", true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
@@ -97,6 +159,14 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         XCTAssertTrue(simple.waitForNonExistence(timeout: 5))
         attach(app, "chip-simple")
         XCTAssertEqual(chip.frame.width, advanced, accuracy: 1, "Advanced showed no extra icons")
+    }
+
+    /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above (or scrolled away).
+    /// It only swipes down while something is above, so the sheet is never pulled shut.
+    private func reveal(_ element: XCUIElement, in list: XCUIElement) {
+        for _ in 0..<8 where !(element.exists && element.isHittable) {
+            if element.exists && element.frame.minY > list.frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+        }
     }
 
     private func launch(_ theme: String, _ expert: Bool, _ extra: [String]) -> XCUIApplication {

@@ -989,6 +989,7 @@
  ],
  "sessionOptionKeys": [
   "allowedMcpTools",
+  "approachSkills",
   "archivedAt",
   "autoModel",
   "autoProviderSwitch",
@@ -1014,10 +1015,13 @@
   "modelId",
   "offline",
   "orchestrate",
+  "orchestrationMode",
   "order",
   "pinned",
   "privacy",
   "providerId",
+  "readOtherChats",
+  "savedPromptIds",
   "tags",
   "thinking",
   "title",
@@ -1038,7 +1042,8 @@
   "knownRecipients",
   "memory",
   "offline",
-  "privacy"
+  "privacy",
+  "readOtherChats"
  ],
  "optionValues": {
   "autoQuality": [
@@ -1067,6 +1072,11 @@
    "off",
    "project"
   ],
+  "orchestrationMode": [
+   "balanced",
+   "solo",
+   "swarm"
+  ],
   "toolApproach": [
    "code",
    "list"
@@ -1086,7 +1096,8 @@
   "gitIsolation",
   "incognito",
   "offline",
-  "orchestrate"
+  "orchestrate",
+  "readOtherChats"
  ],
  "engineKeys": [
   "autoStart",
@@ -1190,6 +1201,15 @@
   "body",
   "id",
   "name"
+ ],
+ "mcpServerView": [
+  "enabled",
+  "id",
+  "name"
+ ],
+ "connectorView": [
+  "connected",
+  "kind"
  ],
  "taskView": [
   "createdAt",
