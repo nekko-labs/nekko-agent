@@ -55,7 +55,7 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
-### Winter snow and aurora move on one shared tick (2026-12-24)
+### #5704 Winter snow and aurora move on one shared tick (2026-12-24)
 Area: renderer
 Result: improvement
 Conditions: Apple M1 Max, macOS 27.2.1, Playwright Chromium 1255 (new headless, Metal), 1728x1080 at 2x, the real `WinterBackground` under six panels, two of them frosted as the composer is; GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 8 s, three runs, on a Mac busy with other builds
