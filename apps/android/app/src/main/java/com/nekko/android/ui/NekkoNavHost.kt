@@ -735,17 +735,15 @@ private fun PhoneComputerHome(
 
     // First run (IO-31): step 1 before pairing, step 3 right after the first pairing.
     if (firstRunStep(repo, phonePrefs)) return
-    if (mode != PaneMode.ONE) {
-        NextUpPanelHost(repo) { Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh) }
-        return
-    }
     // The slim bar on Agents is the composer: it opens in place, over the list, never as a pushed screen.
+    // It is hosted over the two panes as well, so turning or unfolding the phone keeps the open composer as it is.
     val morph = com.nekko.android.ui.chat.rememberComposerMorph()
     com.nekko.android.ui.chat.ComposerMorphHost(
         morph = morph,
         agents = { barHidden ->
             NextUpPanelHost(repo, enabled = !barHidden) {
-                ChatsScreen(
+                if (mode != PaneMode.ONE) Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh)
+                else ChatsScreen(
                     repo = repo,
                     barHidden = barHidden,
                     onOpenChat = { nav.navigate(Routes.chat(it)) },

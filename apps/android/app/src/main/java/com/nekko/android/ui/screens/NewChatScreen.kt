@@ -936,7 +936,7 @@ private fun OfflineNewChat(
     val p = Nekko.palette
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
-    var text by rememberSaveable { mutableStateOf(saved.text.ifEmpty { shared.orEmpty() }) }
+    var text by rememberSaveable { mutableStateOf(shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text) }
     // The model can't be listed offline: the one this chat came back with, else the phone's default for this computer.
     val pick = saved.providerId?.let { pid -> saved.modelId?.let { ModelPick(pid, it) } } ?: phonePick
     var skill by remember { mutableStateOf(saved.skill) }
@@ -1102,7 +1102,8 @@ private fun NewChatComposer(
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.
-    var draft by remember { mutableStateOf(shared ?: saved.text) }
+    val opening = remember { shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text }
+    var draft by remember { mutableStateOf(opening) }
     var draftSkill by remember { mutableStateOf(saved.skill.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }) }
     val owner = remember { repo.drafts.computerId }
     LaunchedEffect(draft, draftSkill, photoState.photos, workspaceId) {
@@ -1148,7 +1149,7 @@ private fun NewChatComposer(
             queued = emptyList(),
             onSend = onStart,
             onStop = {},
-            initialText = shared ?: saved.text,
+            initialText = opening,
             attach = attach,
             mic = mic,
             onVoiceConversation = mic?.onTalk?.let { gateTalk ->

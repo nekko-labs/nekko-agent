@@ -160,14 +160,14 @@ class DraftsTest {
         File(dir, "$name-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private class MemoryStore : SecureStore {
+    internal class MemoryStore : SecureStore {
         private val map = HashMap<String, String>()
         override suspend fun get(key: String) = map[key]
         override suspend fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
     }
 
     /** One chat, whose title, pin and mode follow `session:setOptions`; the computer's default mode is Guardrails. */
-    private class FakeComputer {
+    internal class FakeComputer {
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var title = "Tidy the release notes"
         @Volatile var pinned = false
