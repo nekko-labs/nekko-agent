@@ -382,12 +382,15 @@ To get that memory back, set **VMs kept ready** to 0: a VM then starts when a jo
 
 **The saved VM** keeps that start short. While the runner is idle, Nekko boots one VM, lets it warm
 up, saves it to disk and powers it off; the runner shows **Preparing a saved VM** meanwhile, for
-about SAVEMIN minutes. Each macOS job then starts from its own copy, which is deleted after the job as
-before. It holds no memory, takes about 2 GB of disk, and never had a job or a token in it. Nekko makes it again when the
-image, the VM's CPU or memory, or macOS changes. If a copy doesn't start, the job gets a normal
-boot instead, so there is nothing to set up or fix. macOS can't open a saved VM while the screen is
-locked, so jobs that arrive then boot normally too. If your Mac is locked whenever it runs jobs and
-you want them to start at once, keep 1 VM ready.
+about 15 minutes. Each macOS job then starts from its own copy, which is deleted after the job as
+before. It holds no memory, takes about 2 GB of disk, and never had a job or a token in it. Nekko
+makes it again when the image, the VM's CPU or memory, or macOS changes. To save the most time, use
+the newest iPhone Pro simulator the image already has: it was started once before the save, so it
+boots in well under a minute. A simulator your job creates still takes minutes to boot the first
+time. If a copy doesn't start, the job gets a normal boot instead, so there is nothing to set up or
+fix. macOS can't open a saved VM while the screen is locked, so jobs that arrive then boot normally
+too. If your Mac is locked whenever it runs jobs and you want them to start at once, keep 1 VM
+ready.
 
 ## Keep awake
 
