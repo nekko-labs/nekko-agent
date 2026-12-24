@@ -4,7 +4,6 @@
     <string name="library_title">Biblioteca</string>
     <string name="library_back">Voltar</string>
     <string name="library_search">Pesquisar na biblioteca</string>
-    <string name="library_kind_all">Todos</string>
     <string name="library_kind_doc">Documentos</string>
     <string name="library_kind_web">Páginas</string>
     <string name="library_kind_design">Designs</string>

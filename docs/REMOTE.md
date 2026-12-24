@@ -321,14 +321,14 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > swiping right past **Menu** to **Pin** it instead; you feel each step. Android works the same way. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
-> **Library** (iPhone): what your agents make on computers with Nekko Cloud sync on, as cards grouped
+> **Library** (iPhone and Android): what your agents make on computers with Nekko Cloud sync on, as cards grouped
 > by kind, Designs first. The chips under the search jump between groups and follow as you scroll;
 > each group shows 12 cards, and **Show more** adds up to 100 and says how many. Pictures load as a
 > card comes near the screen. The first time Library has files, Nekko welcomes you and offers a short
 > tour he runs one tap at a time, on an example file (nothing real is opened, shared or sent): tap
 > anywhere or **Next** to go on, **Back** to go back, **Skip** to leave. **Watch the tour** in the
-> **•••** menu plays it again. With Reduce Motion the welcome starts finished and the tour cuts
-> between steps; VoiceOver reads each step and stops only on Back, Next and Skip.
+> **•••** menu plays it again. With Reduce Motion (Android: Remove animations) the welcome starts finished and the
+> tour cuts between steps; VoiceOver or TalkBack reads each step and stops only on Back, Next and Skip.
 >
 > **Sharing a file** (iPhone): open it in Library and tap **Share**. Add people by name or email and
 > **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the iPhone and

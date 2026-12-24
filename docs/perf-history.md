@@ -2767,6 +2767,8 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- Android Library cards (#5710): each card's picture is decoded off the main thread at the size the card shows it, into a 40 MB least-recently-used cache that empties when Android asks for memory back, and only as the lazy list comes near the card (half a screen ahead). Before, there was no capped cache: a row that came back on screen decoded its picture again. JVM tests check the decode size and the cache's cap and eviction; scroll frame times and memory on a phone with a real account's thumbnails were not measured.
+
 - iPhone Library cards (#5709): each card's picture is read and decoded off the main thread at the size the card shows it (ImageIO thumbnail of just enough pixels to fill it), into a 40 MB least-recently-used cache that empties on a memory warning, and only as the lazy grid builds the card. Before, each row read its thumbnail on the main thread on every redraw and decoded it at full size. Unit tests check the decode size and the cache's cap and eviction; scroll frame times, main-thread time and memory on a device with a real account's thumbnails were not measured.
 
 - iPhone typing (#5535): coalesce full-draft Markdown styling after a 150 ms pause; do not rewrite plain text attributes on every edit. Tests check immediate text, selection and stale update handling, not hardware key-to-display latency. Recheck sustained typing and IME on a physical iPhone.
