@@ -512,7 +512,9 @@ class LibrarySharingDeviceTest {
     private fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     private fun wait(tag: String) = compose.waitUntil("waiting for $tag", 8_000) { has(tag) }
     private fun text(words: String) = assertTrue(words, compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty())
+    /** The keyboard moves the card and the sheet as it comes up: a tap waits until they are still. */
     private fun tap(tag: String) {
+        settle()
         val node = compose.onNodeWithTag(tag)
         runCatching { node.performScrollTo() }
         node.performClick()

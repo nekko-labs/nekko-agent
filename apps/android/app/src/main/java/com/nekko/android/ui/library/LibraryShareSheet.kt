@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -90,7 +91,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.R
 import com.nekko.android.ui.screens.BrowserSignIn
@@ -500,12 +500,14 @@ private val FACES = listOf(0xFFE0A44A, 0xFF7CC4A0, 0xFF8FB4F0, 0xFFD49CC8, 0xFFE
 @Composable
 private fun ShareFace(person: SharePerson, faint: Boolean = false, size: Int = 32) {
     val p = Nekko.palette
+    // The circle is drawn at a fixed size, so its letter is too, at any font size.
+    val letter = with(LocalDensity.current) { (size * 0.44f).dp.toSp() }
     val color = FACES[person.email.sumOf { it.code } % FACES.size]
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(if (faint) p.surface2 else color).then(if (faint) Modifier.border(1.5.dp, color, CircleShape) else Modifier)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
-    ) { Text(person.initial, fontSize = (size * 0.44f).sp, fontWeight = FontWeight.SemiBold, color = if (faint) p.inkSoft else Color(0xFF17171D)) }
+    ) { Text(person.initial, fontSize = letter, lineHeight = letter, fontWeight = FontWeight.SemiBold, color = if (faint) p.inkSoft else Color(0xFF17171D)) }
 }
 
 /** Up to three faces of the people a file is shared with, on its card and beside its Share button. */
