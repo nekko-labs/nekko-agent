@@ -229,6 +229,7 @@ public final class RelayClient: @unchecked Sendable {
     public let config: RelayConfig
     private let transport: WsTransport
     private let prober: RouteProber?
+    private let presence: RoomPresenceProbe?
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "nekko.relay")
@@ -264,6 +265,11 @@ public final class RelayClient: @unchecked Sendable {
     /// One probe loop at a time; bumped to stop the running one.
     private var probeGeneration = 0
     private var probing = false
+    /// The relay's last word is that the computer isn't connected to it (`agent-offline`,
+    /// the room-presence answer), and it hasn't answered since. Redials and route moves
+    /// then stay `offline` instead of `connecting`, and calls fail at once instead of
+    /// waiting for a computer that isn't there. `agent-online` or a welcome clears it.
+    private var relaySaidOffline = false
 
     /// Status changes, events and the welcome, delivered on a background queue in order.
     private let handlerLock = NSLock()
@@ -272,11 +278,12 @@ public final class RelayClient: @unchecked Sendable {
     private var _onWelcome: (@Sendable (WelcomedDevice) -> Void)?
     private var _onControl: (@Sendable (RelayControl) -> Void)?
 
-    public init(config: RelayConfig, transport: WsTransport, prober: RouteProber? = nil,
+    public init(config: RelayConfig, transport: WsTransport, prober: RouteProber? = nil, presence: RoomPresenceProbe? = nil,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.config = config
         self.transport = transport
         self.prober = prober
+        self.presence = presence
         self.now = now
         self.pairCode = config.pairCode
         routes = RouteSupervisor(routes: config.routes, rules: config.routeRules, now: now())
@@ -288,7 +295,12 @@ public final class RelayClient: @unchecked Sendable {
     /// The phone moved to another network: start again from the best route
     /// for it (the LAN only on Wi-Fi), and dial a fresh socket now.
     public func networkChanged(_ path: NetworkPath) {
-        locked { _ = routes.pathChanged(path, now: now()) }
+        // On the new network the relay is asked again: a phone that lost its signal
+        // shouldn't keep saying the computer is offline on the old answer.
+        locked {
+            _ = routes.pathChanged(path, now: now())
+            relaySaidOffline = false
+        }
         reconnect()
     }
 
@@ -337,6 +349,7 @@ public final class RelayClient: @unchecked Sendable {
     public func close() {
         let c: WsConnection? = locked {
             stopped = true
+            relaySaidOffline = false
             cancelRetryLocked()
             stopProbesLocked()
             resetHandshakeLocked()
@@ -483,10 +496,12 @@ public final class RelayClient: @unchecked Sendable {
         if isReady { return }
         let s = state
         if !settled { throw RelayError(s == .offline ? "Your computer is offline." : "Could not reach your computer.") }
+        if s == .offline { throw RelayError("Your computer is offline.") }
         throw RelayError(s == .denied ? "This phone is no longer paired." : "Not connected.")
     }
 
-    /// Resolves true when the state becomes online, denied or idle; false on timeout.
+    /// Resolves true when the state becomes online, denied or idle, or the relay says the
+    /// computer is offline (no wait for one that isn't there); false on timeout.
     /// A cancelled caller stops waiting at once (the handler resumes its waiter).
     private func waitForSettledStatus(timeout: TimeInterval) async -> Bool {
         let id: Int = locked {
@@ -497,7 +512,7 @@ public final class RelayClient: @unchecked Sendable {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 let waiting: Bool = locked {
-                    if [.online, .denied, .idle].contains(_status.state) { return false }
+                    if settledLocked { return false }
                     waiters[id] = cont
                     return true
                 }
@@ -513,7 +528,12 @@ public final class RelayClient: @unchecked Sendable {
         } onCancel: {
             takeWaiter(id)?.resume()
         }
-        return [.online, .denied, .idle].contains(state)
+        return locked { settledLocked }
+    }
+
+    /// Nothing left to wait for: online, refused, closed, or offline in the relay's own word.
+    private var settledLocked: Bool {
+        [.online, .denied, .idle].contains(_status.state) || (_status.state == .offline && relaySaidOffline)
     }
 
     private func takeWaiter(_ id: Int) -> CheckedContinuation<Void, Never>? {
@@ -570,6 +590,7 @@ public final class RelayClient: @unchecked Sendable {
         // Published before it dials, so every callback finds it current.
         guard keep else { return }
         c.start()
+        if plan.early { askRelayPresence(c, box) }
         // A LAN address on another Wi-Fi doesn't refuse, it hangs: with a
         // fallback behind it, give it a few seconds, not the transport's 20.
         if plan.early {
@@ -583,6 +604,44 @@ public final class RelayClient: @unchecked Sendable {
                 guard mine else { return }
                 c.close(code: 1000, reason: "route timed out")
                 self.routeFailed("\(Pairing.relayHost(plan.route)) didn’t answer")
+            }
+        }
+    }
+
+    /// While dialing a direct address (LAN, tailnet) with the hosted relay behind it, ask that
+    /// relay whether the computer is there. Offline: say so now, and if the direct socket hasn't
+    /// opened, leave it for the relay, which announces the computer the moment it comes back.
+    /// A direct socket that opened stays: the computer may be reachable here and not online.
+    private func askRelayPresence(_ c: WsConnection, _ box: ConnBox) {
+        guard let presence else { return }
+        let target: String? = locked {
+            guard RelayRoute.of(routes.url) != .internet, let i = routes.relayFallback else { return nil }
+            return routes.routes[i]
+        }
+        guard let target else { return }
+        let room = config.room
+        let auth = E2E.relayAuth(secret: config.key, room: room)
+        let timeout = config.routeRules.openTimeout
+        Task { [weak self] in
+            let answer = await presence.online(target, room: room, auth: auth, timeout: timeout)
+            guard let self, let answer else { return }
+            // nil: nothing to do; .some(nil): say offline; .some(socket): leave it for the relay.
+            let act: WsConnection?? = self.locked {
+                guard self.conn === c, !self.stopped, !self.welcomed else { return nil }
+                self.relaySaidOffline = !answer
+                guard !answer else { return nil }
+                guard !box.isOpen, self.routes.fallBackToRelay(now: self.now()) else { return .some(nil) }
+                self.conn = nil
+                self.resetHandshakeLocked()
+                return .some(c)
+            }
+            guard let act else { return }
+            if let left = act {
+                // conn is already nil, so this socket's late onClosed is ignored.
+                left.close(code: 1000, reason: "computer offline")
+                self.dial()
+            } else {
+                self.setStatus(RelayStatus(.offline))
             }
         }
     }
@@ -625,6 +684,7 @@ public final class RelayClient: @unchecked Sendable {
             scheduleRetry(RelayStatus.badPairingKey, offline: true)
         } else if believed && code == 1008 && r.contains("agent offline") {
             // The relay answered on this route: the computer is away, not the path.
+            locked { relaySaidOffline = true }
             setStatus(RelayStatus(.offline, route: route))
             scheduleRetry(nil, offline: true)
         } else {
@@ -784,6 +844,7 @@ public final class RelayClient: @unchecked Sendable {
             if let stranger {
                 abandon(stranger, reason: "agent offline", what: "sent no handshake")
             } else {
+                locked { relaySaidOffline = true }
                 setStatus(RelayStatus(.offline))
             }
         case "agent-online":
@@ -791,7 +852,11 @@ public final class RelayClient: @unchecked Sendable {
             // challenge already came and was answered. Where a stranger could
             // say this, it would only put off the end of the wait.
             let url = route
-            let c: WsConnection? = locked { welcomed || helloSent || !isBelieved(url, welcomed: welcomed) ? nil : conn }
+            let c: WsConnection? = locked {
+                guard !welcomed, !helloSent, isBelieved(url, welcomed: welcomed) else { return nil }
+                relaySaidOffline = false
+                return conn
+            }
             if let c {
                 setStatus(RelayStatus(.connecting))
                 awaitChallenge(c)
@@ -806,6 +871,7 @@ public final class RelayClient: @unchecked Sendable {
         case "welcome":
             locked {
                 welcomed = true
+                relaySaidOffline = false
                 routesRefused = []
                 handshakeGeneration += 1
                 retry = 0
@@ -926,10 +992,15 @@ public final class RelayClient: @unchecked Sendable {
     private func setStatus(_ status: RelayStatus) {
         let (s, woken): (RelayStatus, [CheckedContinuation<Void, Never>]) = locked {
             // Every status but idle names the route it is about.
-            let s = status.route == nil && status.state != .idle
-                ? RelayStatus(status.state, detail: status.detail, denied: status.denied, route: routes.url) : status
+            // A redial or route move while the relay says the computer is away stays offline:
+            // the computer hasn't come back, so neither "connecting" nor a fresh wait is true.
+            // Why a dial failed is no news then either.
+            let held = status.state == .connecting && relaySaidOffline
+            let shown = held ? RelayState.offline : status.state
+            let s = RelayStatus(shown, detail: held ? nil : status.detail, denied: status.denied,
+                                route: status.route == nil && shown != .idle ? routes.url : status.route)
             _status = s
-            guard [.online, .denied, .idle].contains(s.state) else { return (s, []) }
+            guard settledLocked else { return (s, []) }
             let w = Array(waiters.values)
             waiters.removeAll()
             return (s, w)

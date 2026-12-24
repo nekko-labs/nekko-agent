@@ -149,7 +149,7 @@ final class AppModel {
         self.offlineFiles = offlineFiles
         let computers = ComputersStore(
             store: keychain,
-            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber()) },
+            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber(), presence: HTTPRoomPresence()) },
             deviceName: { deviceName },
             app: Bundle.main.bundleIdentifier,
             offlineFiles: offlineFiles,

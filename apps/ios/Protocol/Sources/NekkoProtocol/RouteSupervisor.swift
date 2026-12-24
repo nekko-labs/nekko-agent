@@ -120,6 +120,22 @@ public struct RouteSupervisor: Sendable, Equatable {
         return (true, ready)
     }
 
+    /// The hosted relay behind the route in use: the first eligible internet
+    /// address after it. Nil on that relay already, or when there is none.
+    public var relayFallback: Int? {
+        routes.indices.first { $0 > current && eligible($0) && RelayRoute.of(routes[$0]) == .internet }
+    }
+
+    /// The hosted relay said the computer is offline: go to it now, to hear it come
+    /// back, without waiting out the dials before it. The routes skipped don't cool
+    /// down; once the computer is back, probes move up to them as usual.
+    @discardableResult
+    public mutating func fallBackToRelay(now: Date) -> Bool {
+        guard let r = relayFallback else { return false }
+        move(to: r, now: now)
+        return true
+    }
+
     /// On the best route this network allows: nothing to move back to.
     public var onBest: Bool { !routes.indices.contains { $0 < current && eligible($0) } }
 
