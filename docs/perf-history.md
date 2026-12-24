@@ -2767,6 +2767,8 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- iPhone Library cards (#5709): each card's picture is read and decoded off the main thread at the size the card shows it (ImageIO thumbnail of just enough pixels to fill it), into a 40 MB least-recently-used cache that empties on a memory warning, and only as the lazy grid builds the card. Before, each row read its thumbnail on the main thread on every redraw and decoded it at full size. Unit tests check the decode size and the cache's cap and eviction; scroll frame times, main-thread time and memory on a device with a real account's thumbnails were not measured.
+
 - iPhone typing (#5535): coalesce full-draft Markdown styling after a 150 ms pause; do not rewrite plain text attributes on every edit. Tests check immediate text, selection and stale update handling, not hardware key-to-display latency. Recheck sustained typing and IME on a physical iPhone.
 
 - Agents panel (#5408): replaced animated blurred shadows and background fades on chat hover with a flat wash so scrolling past rows does not keep painting their transitions. Selection measures only on a switch. Frame times and GPU cost not measured.
