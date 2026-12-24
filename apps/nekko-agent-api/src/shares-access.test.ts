@@ -153,6 +153,16 @@ describe("roles", () => {
     expect((await call(aiko.token, "GET", `/v1/shares/${id}/versions`)).statusCode).toBe(200);
   });
 
+  it("someone added with Can edit is told so when anyone with the link can read", async () => {
+    const philip = await setup();
+    const aiko = await user("aiko@acme.co");
+    const dan = await user("dan@client.com");
+    const id = await share(philip.token, { access: "link", linkRole: "viewer" });
+    await call(philip.token, "PUT", `/v1/shares/${id}/people`, { people: [{ email: aiko.email, role: "editor" }] });
+    const role = async (token: string | null) => (await call(token, "GET", `/v1/s/${id}`)).json().role;
+    expect([await role(aiko.token), await role(philip.token), await role(dan.token), await role(null)]).toEqual(["editor", "editor", "viewer", "viewer"]);
+  });
+
   it("a link that can edit lets any signed-in account save, never an anonymous one", async () => {
     const philip = await setup();
     const someone = await user("someone@example.com");

@@ -62,7 +62,7 @@ The owner sees initial avatars in the open file header for active viewers, not a
 - **A restricted file** asks the visitor for the email address it was shared with and sends a code, by email only: a Google, GitHub or Apple round trip would come back without the key. A Nekko Cloud account behind that address is simply signed in.
 - **Invited, no account yet** (decision 0177, requested 2026-12-11): after the code, the page asks "You're invited" and offers **Create account and open** first (a free account for that address, past the waitlist, with "By creating an account you agree to the Terms and Privacy policy, and confirm you are 16 or older" under the button and the versions recorded) or **Just open the file** (no account is made and the sign-in the code made is deleted; the browser is remembered, below). An address the file wasn't shared with gets neither. `[implemented 2026-12-11; API tests, page tests and a headless Chromium run against a stand-in for the API and Supabase; not yet tried against the live service or with a real invite email]` Design: frames 11 and 12 of [artifact-sharing-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/artifact-sharing-design-v2.html).
 - It says plainly when a link is cut short, the key doesn't fit, the account isn't admitted, the file is no longer shared, or Nekko Cloud can't be reached.
-- Planned: saving a new version from the app as someone with Can edit, and the sharer's name on the page.
+- Planned: the sharer's name on the page.
 
 ### Open in Nekko Agent or View on the web (#4719)
 
@@ -207,9 +207,21 @@ Hosted viewing (#5285) needs no Pro plan. Desktop uses its signed-in identity fi
 
 - **Listed.** Each copy kept when a link opened is one of Library's files, under its kind like any other, newest first by when it was kept. Where a chat's name would be it says *Shared with you*. It is never backed up by Library sync (it is not this computer's file) and has no cloud badge.
 - **Kept with it.** Beside the copy, `shared-with-you/<share id>/.share.json` holds the link's key and the version the copy is (Nekko Cloud's `revision`). The key opens only that one share, whose unlocked bytes already sit beside it. A copy kept before this has no manifest and is not listed until its link opens again.
-- **Read-only.** Opened, the header shows a *Shared with you* pill where the path would be, the file pane is view-only, and **Open file**, **Share**, **Copy link** and the right-click menu are gone: the file changes only where it was shared from. In their place: **View on the web** (the share link) and **Remove from Library** (forgets the copy; the link opens it again).
+- **Read-only, unless you were given [Can edit](#can-edit-in-the-app-4678).** Opened, the header shows a *Shared with you* pill where the path would be, the file pane is view-only, and **Open file**, **Share**, **Copy link** and the right-click menu are gone: the file changes only where it was shared from. In their place: **View on the web** (the share link) and **Remove from Library** (forgets the copy; the link opens it again).
 - **Newer versions.** Each time a copy is opened, Library asks Nekko Cloud for the share (at most once a minute per share) and the line beside the pill says what it found: *Checking for a newer version…*, *Up to date*, *Updated to the newest version* (the newer version is unlocked and kept, under its new name if it has one, and the open file follows it), *No longer shared. This is the last version you opened* (the copy stays), *Sign in as someone it was shared with to get newer versions*, or *Couldn't check for a newer version*.
 - Not yet: a check that runs without opening the copy. The phones list a kept copy as Shared with you, read-only, but do not check it for a newer version yet (#4729).
+
+### Can edit in the app (#4678)
+
+`[implemented 2026-12-24 on desktop; unit tests with an owner's and an editor's app against one stand-in Nekko Cloud, and a hidden capture of every state; not yet tried with two real accounts]`
+
+- **Who.** Someone given Can edit by name, or signed in on a link or organization share that says Can edit. The app learns it from the `role` in `GET /v1/s/<id>`, which on a share open to anyone with the link now also answers `editor` to the owner and to people added with Can edit. Text only: Markdown, plain text, CSV, JSON, code, web pages. Pictures and designs stay view-only.
+- **Saving.** The open file says *Can edit*. What you type is kept in this computer's copy as you pause, then sealed and sent as the share's next version after 10 quiet seconds, on Ctrl+S or when the file closes. The header says *Sending your changes…*, then *Saved. Everyone with access sees it*. An edit made offline or cut short is kept and goes out on the next start, return to the app or reconnect.
+- **Two people at once.** Edits are merged by line over the version both started from (Nekko Cloud keeps it 30 days). If both changed the same lines nothing is sent: the file says so and offers **Keep mine** (theirs stays in the versions) or **Use theirs** (with Undo).
+- **Losing Can edit** sends nothing more. The last changes stay on that computer and the file says so.
+- **The owner's file takes an editor's version**, within a minute while the app is in view, on returning to it, or before the owner's own next save, which used to go on top. A file unchanged here takes it as it is, with Undo; one changed here is merged; where both changed the same lines the owner's stay and the editor's whole version is saved beside it as `<name> (shared edit <time>)`. An open file updates in place, under what is being typed. Line endings follow the owner's file.
+- **Privacy** is unchanged: merging happens on the two computers, and Nekko Cloud only ever holds sealed versions.
+- **Not covered.** A replaced picture is not written back to the owner's file (it stays as a version). An app from before this still saves on top. The phones open these files read-only.
 
 ## Status
 

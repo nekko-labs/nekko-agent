@@ -11,6 +11,8 @@ import { startUsageBurst } from './usageBurst.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
 import { refreshSessionsSoon } from './sessionListRead.js';
 import { startShareRefresh } from './shareService.js';
+import { sendUnsentEdits } from './sharedEdit.js';
+import { startShareArrivalNotes } from './shareArrivalNotes.js';
 import { startAgentSubscription } from './agentSubscription.js';
 import { startDesktopNotifications } from './notifications.js';
 import { startCompactionStatus } from './compactionStatus.js';
@@ -184,6 +186,14 @@ export function App() {
   }, []);
   useEffect(() => startSessionSummaryRefresh(refreshSessionsSoon), []);
   useEffect(() => startShareRefresh(), []);
+  useEffect(() => startShareArrivalNotes(), []);
+  useEffect(() => {
+    void sendUnsentEdits();
+    const again = () => void sendUnsentEdits();
+    window.addEventListener('online', again);
+    window.addEventListener('focus', again);
+    return () => { window.removeEventListener('online', again); window.removeEventListener('focus', again); };
+  }, []);
   // Take only the streams of the chats this window shows (agentSubscription.ts);
   // every chat's start, waits and end still arrive for the sidebar and board.
   useEffect(() => startAgentSubscription({ list: () => useStore.getState().sessions, watch: (fn) => useStore.subscribe(fn) }), []);

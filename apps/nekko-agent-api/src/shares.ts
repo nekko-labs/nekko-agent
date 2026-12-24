@@ -480,6 +480,11 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       return reply.code(401).send({ error: "sign-in", access: "link", guest: true });
     }
     let role: Role = share.link_role;
+    if (share.access === "link" && role === "viewer" && req.headers.authorization) {
+      // Someone added by name with Can edit keeps it when the link is open to anyone to read.
+      const caller = await authenticate(db, req);
+      if (caller) role = better(role, await admitted(caller, share)) ?? role;
+    }
     if (share.access !== "link") {
       // A restricted share answers only a signed-in account it admits; the page asks the visitor to sign in.
       const caller = await authenticate(db, req);

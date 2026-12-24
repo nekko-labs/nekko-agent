@@ -54,7 +54,7 @@ describe('opening it', () => {
     expect(d.fetchSealed).toHaveBeenCalledWith(ID);
     expect(new TextDecoder().decode((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][2])).toBe(vector.text);
     // The key and the version are kept beside the copy, for Library's Shared with you (#4728).
-    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toEqual({ key: link.key, revision: 4 });
+    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toMatchObject({ role: 'viewer', sent: expect.any(String), key: link.key, revision: 4 });
   });
 
   it('opens your own file when this computer shared it, fetching nothing', async () => {
@@ -96,7 +96,7 @@ describe('a kept copy follows newer versions (#4728)', () => {
   it('keeps a newer version and says so', async () => {
     const { d } = deps({ fetchSealed: vi.fn(async () => ({ blob: vector.blob as string, revision: 5 })) });
     expect(await refreshSharedCopy(copy, d)).toEqual({ state: 'updated', path: `/data/shared-with-you/${ID}/${vector.name}`, revision: 5 });
-    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toEqual({ key: link.key, revision: 5 });
+    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toMatchObject({ role: 'viewer', sent: expect.any(String), key: link.key, revision: 5 });
   });
 
   it('leaves the copy alone when it is the newest', async () => {
