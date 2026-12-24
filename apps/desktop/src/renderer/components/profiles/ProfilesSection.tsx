@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Profile, ProfileCopy } from '@nekko-agent/shared';
+import { tx, useTexts } from '../../texts.js';
 import { useStore } from '../../store.js';
 import { activeProfile, chatsOfProfile, deleteProfileWords, profileChange, profilesEnabled, profilesOf, saveProfile, switchProfile, useProfilesInfo } from '../../profiles.js';
 import { PlusIcon } from '../../icons.js';
@@ -16,6 +17,7 @@ import { chatCountLabel, nextProfileDraft } from './profileDraft.js';
  * Experimental.
  */
 export function ProfilesSection() {
+  useTexts();
   const settings = useStore((s) => s.settings);
   const sessions = useStore((s) => s.sessions);
   const pushToast = useStore((s) => s.pushToast);
@@ -53,7 +55,7 @@ export function ProfilesSection() {
   const keeps = info?.isolated && info.legacyProfileId === selected.id;
 
   return (
-    <SettingsSection bare id="profiles" title="Profiles" help={info?.isolated
+    <SettingsSection bare id="profiles" title={tx('Profiles')} help={info?.isolated
       ? 'Personal, Work, a client: each keeps its own chats, settings, connectors and sign-ins. New chats go to the active profile.'
       : 'Personal, Work, a client: each with its own icon and colour. New chats go to the active profile. Each profile gets a folder of its own the next time Nekko Agent starts.'}>
       <ul className="profile-cards">
@@ -66,16 +68,16 @@ export function ProfilesSection() {
               <span>{chatCountLabel(count)}</span>
               <span className="profile-card-foot">
                 {p.id === active.id
-                  ? <span className="inline-flex items-center gap-1.5 text-ink-soft"><StatusDot tone="success" size={7} />In use</span>
-                  : <button type="button" className="btn" aria-label={`Switch to ${p.name}`} onClick={() => void switchProfile(p.id)}>Switch</button>}
-                <button type="button" className="btn btn-quiet" aria-label={`Edit ${p.name}`} aria-expanded={editorOpen && !draft?.isNew && p.id === selected.id} onClick={() => { setSelectedId(p.id); setDraft(null); setConfirming(false); setEditorOpen(!(editorOpen && !draft?.isNew && p.id === selected.id)); }}>Edit</button>
+                  ? <span className="inline-flex items-center gap-1.5 text-ink-soft"><StatusDot tone="success" size={7} />{tx('In use')}</span>
+                  : <button type="button" className="btn" aria-label={tx('Switch to {name}', { name: p.name })} onClick={() => void switchProfile(p.id)}>{tx('Switch')}</button>}
+                <button type="button" className="btn btn-quiet" aria-label={tx('Edit {name}', { name: p.name })} aria-expanded={editorOpen && !draft?.isNew && p.id === selected.id} onClick={() => { setSelectedId(p.id); setDraft(null); setConfirming(false); setEditorOpen(!(editorOpen && !draft?.isNew && p.id === selected.id)); }}>{tx('Edit')}</button>
               </span>
             </li>
           );
         })}
         <li className="contents">
           <button type="button" className="profile-card profile-card-new" onClick={() => { setDraft({ profile: nextProfileDraft(profiles), isNew: true, copy: [] }); setEditorOpen(true); }}>
-            <PlusIcon className="h-4 w-4" /> New profile
+            <PlusIcon className="h-4 w-4" /> {tx('New profile')}
           </button>
         </li>
       </ul>
@@ -85,24 +87,24 @@ export function ProfilesSection() {
           {editing.isNew && info?.isolated && <ProfileCopyChoices from={active.name} value={editing.copy} onChange={(copy) => setDraft({ ...editing, copy })} />}
           {dirty && (
             <div className="flex gap-2">
-              <button type="button" className="btn btn-primary px-3 py-1 text-xs" onClick={() => void save()}>{editing.isNew ? 'Create profile' : 'Save'}</button>
-              <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => { setDraft(null); if (editing.isNew) setEditorOpen(false); }}>Cancel</button>
+              <button type="button" className="btn btn-primary px-3 py-1 text-xs" onClick={() => void save()}>{editing.isNew ? tx('Create profile') : tx('Save')}</button>
+              <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => { setDraft(null); if (editing.isNew) setEditorOpen(false); }}>{tx('Cancel')}</button>
             </div>
           )}
           {!dirty && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
               <span>{chatCountLabel(chats.filter((s) => !s.parentSessionId).length)}</span>
               <span className="flex-1" />
-              {keeps && profiles.length > 1 && <span title="It holds this computer's Nekko Cloud sign-in and connected computers for now.">Kept while it holds the Nekko Cloud sign-in</span>}
-              {profiles.length > 1 && !confirming && !keeps && <button type="button" className="btn btn-quiet-danger" onClick={() => setConfirming(true)}>Delete profile…</button>}
+              {keeps && profiles.length > 1 && <span title="It holds this computer's Nekko Cloud sign-in and connected computers for now.">{tx('Kept while it holds the Nekko Cloud sign-in')}</span>}
+              {profiles.length > 1 && !confirming && !keeps && <button type="button" className="btn btn-quiet-danger" onClick={() => setConfirming(true)}>{tx('Delete profile…')}</button>}
             </div>
           )}
           {confirming && (
             <div className="flex flex-col gap-2 text-xs" role="alertdialog" aria-label={`Delete ${selected.name}?`}>
               <p>{deleteProfileWords(selected, profiles, chats.filter((s) => !s.parentSessionId).length, info?.isolated === true)}</p>
               <div className="flex gap-2">
-                <button type="button" className="btn btn-confirm-danger" onClick={() => void remove()}>Delete</button>
-                <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setConfirming(false)}>Keep it</button>
+                <button type="button" className="btn btn-confirm-danger" onClick={() => void remove()}>{tx('Delete')}</button>
+                <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setConfirming(false)}>{tx('Keep it')}</button>
               </div>
             </div>
           )}

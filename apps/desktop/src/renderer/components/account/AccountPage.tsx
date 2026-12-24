@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, CloudStatus } from '@nekko-agent/shared';
+import { msg, tx, useTexts } from '../../texts.js';
 import { useStore } from '../../store.js';
 import { activeProfile, profilesEnabled } from '../../profiles.js';
 import { fleetGate } from '../../fleet.js';
@@ -36,9 +37,9 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, {
 /** The Plan panel's line: the plan, and the next date that matters. */
 export function planLine(status: CloudStatus | null, billing: BillingGlance | null): string {
   const plan = planWord(status?.account?.plan);
-  if (billing?.status === 'past_due') return 'Payment failed';
-  if (billing?.status === 'trialing' && billing.trialEndsAt) return `Trial, ends ${shortDate(billing.trialEndsAt)}`;
-  if (billing?.status === 'active' && billing.currentPeriodEnd) return `${plan}, ${billing.cancelAtPeriodEnd ? 'ends' : 'renews'} ${shortDate(billing.currentPeriodEnd)}`;
+  if (billing?.status === 'past_due') return tx('Payment failed');
+  if (billing?.status === 'trialing' && billing.trialEndsAt) return tx('Trial, ends {date}', { date: shortDate(billing.trialEndsAt) });
+  if (billing?.status === 'active' && billing.currentPeriodEnd) return tx(billing.cancelAtPeriodEnd ? msg('{plan}, ends {date}') : msg('{plan}, renews {date}'), { plan, date: shortDate(billing.currentPeriodEnd) });
   return plan;
 }
 
@@ -71,10 +72,10 @@ function PlanIncludes({ status }: { status: CloudStatus }) {
   const word = (on: boolean, yes: string, no: string) => <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={on ? 'success' : 'neutral'} size={7} />{on ? yes : no}</span>;
   const limit = status.sync.usage?.limit ?? 0;
   return (
-    <SettingsSection bare id="plan-includes" title="What you have">
-      <SettingRow title="Sync" detail="Your chats, on every device" control={word(!!status.account?.canSync, 'Included', 'Not included')} />
-      <SettingRow title="Fleet" detail="Send work to any of your computers" control={word(paid, 'Included', 'Not included')} />
-      {limit > 0 && <SettingRow title="Encrypted storage" control={<span className="text-xs text-ink-soft">{formatBytes(limit, true)}</span>} />}
+    <SettingsSection bare id="plan-includes" title={tx('What you have')}>
+      <SettingRow title={tx('Sync')} detail={tx('Your chats, on every device')} control={word(!!status.account?.canSync, tx('Included'), tx('Not included'))} />
+      <SettingRow title={tx('Fleet')} detail={tx('Send work to any of your computers')} control={word(paid, tx('Included'), tx('Not included'))} />
+      {limit > 0 && <SettingRow title={tx('Encrypted storage')} control={<span className="text-xs text-ink-soft">{formatBytes(limit, true)}</span>} />}
     </SettingsSection>
   );
 }
@@ -89,6 +90,7 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
   /** This page is the one on screen. */
   active: boolean; searching: boolean; goTo: (page: string) => void;
 }) {
+  useTexts();
   const [status, setStatus] = useCloudStatus(true);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [billing, setBilling] = useState<BillingGlance | null>(null);
@@ -145,13 +147,13 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
       <MembershipCard status={status} name={name} memberSince={profile?.createdAt} trialEndsAt={billing?.status === 'trialing' ? billing.trialEndsAt : null}
         fleet={fleet} firstChatAt={firstChatAt} chats={mine.length}
         action={signedIn
-          ? <button type="button" className="btn" onClick={editName}>Edit</button>
-          : <button type="button" className="btn btn-primary" onClick={() => startSignIn(!hasBeenWelcomed())} data-testid="account-sign-in">{pendingCode ? 'Enter your sign-in code' : 'Sign up or sign in'}</button>} />
+          ? <button type="button" className="btn" onClick={editName}>{tx('Edit')}</button>
+          : <button type="button" className="btn btn-primary" onClick={() => startSignIn(!hasBeenWelcomed())} data-testid="account-sign-in">{pendingCode ? tx('Enter your sign-in code') : tx('Sign up or sign in')}</button>} />
       {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
       <ErrorBoundary label="Milestones"><Milestones cloud={status} active={active} /></ErrorBoundary>
 
       {signedIn && status && (
-        <Panel {...panel('plan')} title="Plan and billing" line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
+        <Panel {...panel('plan')} title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
           <PlanIncludes status={status} />
           {sells && <ErrorBoundary label="Plan and billing"><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
           {/* Decision 0092: how Nekko staff turn billing features on (team accounts only). */}
@@ -159,11 +161,11 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
         </Panel>
       )}
 
-      <Panel {...panel('cloud')} title="Sync" line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
+      <Panel {...panel('cloud')} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
         <ErrorBoundary label="Sync">{syncs ? <SyncSettings /> : <CloudInvite kind="sync" {...invite} />}</ErrorBoundary>
       </Panel>
 
-      <Panel {...panel('fleet')} title="Fleet" Icon={GfServerIcon} line={fleet?.computers ? `${fleet.online} of ${fleet.computers} online` : hasFleet || ownFleet ? 'Ready' : 'Off'}>
+      <Panel {...panel('fleet')} title={tx('Fleet')} Icon={GfServerIcon} line={fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off')}>
         <ErrorBoundary label="Fleet">
           {gate !== 'signed-out' && gate !== 'needs-plan' ? <OrganizationSettings />
             : ownFleet ? <FleetOnOwnServer settings={settings} update={update} />
@@ -171,25 +173,25 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
         </ErrorBoundary>
       </Panel>
 
-      <Panel {...panel('hosting')} title="Server" line={hostingLine(remote, status)} Icon={GlobeIcon}>
+      <Panel {...panel('hosting')} title={tx('Server')} line={hostingLine(remote, status)} Icon={GlobeIcon}>
         <ErrorBoundary label="Server">
           <ServerPanel cloud={status} remote={remote} setRemote={setRemote} open={active && panel('hosting').shown} onSignIn={() => startSignIn(!hasBeenWelcomed())} onSeePlans={seePlans} />
         </ErrorBoundary>
       </Panel>
 
-      <Panel {...panel('profile')} title={profilesEnabled(settings) ? 'Profiles' : 'About you'} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
+      <Panel {...panel('profile')} title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
         <ErrorBoundary label="Profiles"><ProfilesSection /></ErrorBoundary>
         <AboutYouSection settings={settings} update={update} />
       </Panel>
 
-      <Panel {...panel('storage')} title="Storage" line={usage && usage.limit > 0 ? `${formatBytes(usage.bytes + (usage.parts?.shares ?? 0), true)} of ${formatBytes(usage.limit, true)}` : 'This computer'} Icon={ArchiveIcon}>
+      <Panel {...panel('storage')} title={tx('Storage')} line={usage && usage.limit > 0 ? tx('{n} of {total}', { n: formatBytes(usage.bytes + (usage.parts?.shares ?? 0), true), total: formatBytes(usage.limit, true) }) : tx('This computer')} Icon={ArchiveIcon}>
         <ErrorBoundary label="Storage">
           <StorageSettings active={active && panel('storage').shown} goTo={goTo} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} />
         </ErrorBoundary>
       </Panel>
 
       {signedIn && status && (
-        <Panel {...panel('data')} title="Privacy and data" Icon={ShieldIcon}>
+        <Panel {...panel('data')} title={tx('Privacy and data')} Icon={ShieldIcon}>
           <ErrorBoundary label="Account">
             <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
             <AccountDataSection />
@@ -198,7 +200,7 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
         </Panel>
       )}
 
-      <Panel {...panel('support')} title="Help out the Nekko team" Icon={WandIcon}>
+      <Panel {...panel('support')} title={tx('Help out the Nekko team')} Icon={WandIcon}>
         <ErrorBoundary label="Usage reports"><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
         <ErrorBoundary label="GitHub support"><GitHubStarSupport /></ErrorBoundary>
       </Panel>

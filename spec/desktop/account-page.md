@@ -5,7 +5,7 @@ area: desktop
 
 # Settings: one Account page, and your account at the foot of the rail
 
-`[implemented 2026-12-25 (#5762, #5763, #5764, #5765); desktop unit tests, and layout, menu and keyboard checks of the full App in a hidden renderer, dark and light, 1180, 780 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, and the live Nekko Cloud service]`
+`[implemented 2026-12-25 (#5762, #5763, #5764, #5765); desktop unit tests, and layout, menu and keyboard checks of the full App in a hidden renderer, dark and light, English and German, 1180, 780 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, and the live Nekko Cloud service]`
 
 **User intent (Philip, 2026-12-24):** everything that belongs to you sits on one page. Someone with nothing set up sees what Sync and Fleet are for and can start with Nekko Cloud or a server of their own. The plan is something to appreciate, not a row to read. Deleting is quiet and to the right; the main action looks like the main action.
 

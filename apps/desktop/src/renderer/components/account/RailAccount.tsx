@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PendingInput } from '@nekko-agent/shared';
+import { tx, useTexts } from '../../texts.js';
 import { useStore } from '../../store.js';
 import { useT } from '../../i18n.js';
 import { openSettingsGroup } from '../../settingsIndex.js';
@@ -22,6 +23,7 @@ import './railAccount.css';
  * feedback. A dot on your picture says sync is well, or that it needs you.
  */
 export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
+  useTexts();
   const t = useT();
   const settings = useStore((s) => s.settings);
   const view = useStore((s) => s.view);
@@ -34,7 +36,7 @@ export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
   const signedIn = !!status?.signedIn;
   const sync = syncGlance(status);
   const line = accountLine(status);
-  const name = settings?.userName?.trim() || status?.account?.email.split('@')[0] || (profilesOn ? profile.name : signedIn ? 'You' : 'Sign in');
+  const name = settings?.userName?.trim() || status?.account?.email.split('@')[0] || (profilesOn ? profile.name : signedIn ? tx('You') : tx('Sign in'));
 
   useEffect(() => {
     if (!open) return;
@@ -63,19 +65,19 @@ export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
   return (
     <div ref={root} className="rail-foot" data-open={open || undefined} onKeyDown={onKeyDown}>
       {open && (
-        <div className="rail-menu" role="menu" aria-label="Account" id="rail-account-menu">
+        <div className="rail-menu" role="menu" aria-label={tx('Account')} id="rail-account-menu">
           {profilesOn && <ProfileRows onPick={(id) => pick(() => void switchProfile(id))()} />}
-          <MenuItem Icon={UserIcon} label="Profile" note={profilesOn ? undefined : settings?.userName?.trim()} onClick={pick(() => openSettingsGroup('profile'))} />
-          <MenuItem Icon={StarIcon} label="Plan" note={signedIn ? planWord(status?.account?.plan) : 'Free'} onClick={pick(() => openSettingsGroup(signedIn ? 'plan' : 'account'))} />
-          <MenuItem Icon={CloudIcon} label="Sync" note={sync.text} attention={sync.tone === 'attention'} onClick={pick(() => openSettingsGroup('cloud'))} />
-          <MenuItem Icon={SlidersIcon} label="Customization" onClick={pick(openCustomize)} />
-          <MenuItem Icon={GfGaugeIcon} label="Usage and limits" onClick={pick(() => setView('models'))} />
+          <MenuItem Icon={UserIcon} label={tx('Profile')} note={profilesOn ? undefined : settings?.userName?.trim()} onClick={pick(() => openSettingsGroup('profile'))} />
+          <MenuItem Icon={StarIcon} label={tx('Plan')} note={signedIn ? planWord(status?.account?.plan) : tx('Free')} onClick={pick(() => openSettingsGroup(signedIn ? 'plan' : 'account'))} />
+          <MenuItem Icon={CloudIcon} label={tx('Sync')} note={sync.text} attention={sync.tone === 'attention'} onClick={pick(() => openSettingsGroup('cloud'))} />
+          <MenuItem Icon={SlidersIcon} label={tx('Customization')} onClick={pick(openCustomize)} />
+          <MenuItem Icon={GfGaugeIcon} label={tx('Usage and limits')} onClick={pick(() => setView('models'))} />
           <MenuItem Icon={FeedbackIcon} label={t('nav.feedback')} testId="rail-feedback" onClick={pick(() => openFeedback('rail'))} />
         </div>
       )}
       <div className="rail-foot-row">
         <button ref={anchor} type="button" className="rail-account" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? 'rail-account-menu' : undefined}
-          aria-label={`Account: ${name}. ${line}`} title={`${name}. ${line}`} onClick={() => setOpen(!open)} data-testid="rail-account">
+          aria-label={`${tx('Account')}: ${name}. ${line}`} title={`${name}. ${line}`} onClick={() => setOpen(!open)} data-testid="rail-account">
           <span className="rail-account-mark">
             <ProfileMark profile={profile} size={28} title="" />
             {signedIn && sync.tone !== 'quiet' && <span className="rail-account-dot" data-tone={sync.tone} aria-hidden="true" />}
@@ -95,8 +97,8 @@ function MenuItem({ Icon, label, note, attention = false, testId, onClick }: {
   return (
     <button type="button" role="menuitem" className="rail-menu-item" onClick={onClick} data-testid={testId}>
       <Icon className="h-4 w-4 shrink-0 text-ink-soft" />
-      <span className="truncate">{label}</span>
-      {note && <span className={`ml-auto shrink-0 pl-2 text-xs ${attention ? 'text-warning-text' : 'text-ink-faint'}`}>{note}</span>}
+      <span className="shrink-0">{label}</span>
+      {note && <span className={`ml-auto min-w-0 truncate pl-2 text-xs ${attention ? 'text-warning-text' : 'text-ink-faint'}`}>{note}</span>}
     </button>
   );
 }
@@ -116,7 +118,7 @@ function ProfileRows({ onPick }: { onPick: (id: string) => void }) {
   }, []);
   if (profiles.length < 2) return null;
   return (
-    <div role="group" aria-label="Switch profile" className="rail-menu-profiles">
+    <div role="group" aria-label={tx('Switch profile')} className="rail-menu-profiles">
       {profiles.map((p, i) => {
         const on = p.id === active.id;
         const status = profileStatusLine(chatsOfProfile(sessions, profiles, p), running, pending);

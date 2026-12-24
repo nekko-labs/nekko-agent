@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { CloudStatus } from '@nekko-agent/shared';
+import { tx, useTexts } from '../../texts.js';
 import { useStore } from '../../store.js';
 import { profilesOf } from '../../profiles.js';
 import {
@@ -17,6 +18,7 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'n
 
 /** The row of milestones on its own, so it can be drawn from any facts. */
 export function MilestonesView({ earned, facts, onHide }: { earned: Earned; facts: MilestoneFacts; onHide: () => void }) {
+  useTexts();
   const [all, setAll] = useState(false);
   const rows = milestoneRows(earned, facts);
   const got = rows.filter((r) => r.earnedAt !== undefined);
@@ -25,11 +27,11 @@ export function MilestonesView({ earned, facts, onHide }: { earned: Earned; fact
   return (
     <section className="milestones" aria-labelledby="milestones-heading" data-testid="milestones">
       <div className="flex items-center gap-2">
-        <h3 id="milestones-heading" className="text-sm font-semibold text-ink">Milestones</h3>
-        <span className="text-xs text-ink-faint">{got.length} of {MILESTONES.length}</span>
+        <h3 id="milestones-heading" className="text-sm font-semibold text-ink">{tx('Milestones')}</h3>
+        <span className="text-xs text-ink-faint">{tx('{n} of {total}', { n: got.length, total: MILESTONES.length })}</span>
         <span className="ml-auto flex gap-2">
-          <button type="button" className="btn btn-quiet" onClick={onHide}>Hide</button>
-          <button type="button" className="btn btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'See all'}</button>
+          <button type="button" className="btn btn-quiet" onClick={onHide}>{tx('Hide')}</button>
+          <button type="button" className="btn btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? tx('Show fewer') : tx('See all')}</button>
         </span>
       </div>
       <ul className="milestone-grid">
@@ -38,13 +40,13 @@ export function MilestonesView({ earned, facts, onHide }: { earned: Earned; fact
           return (
             <li key={m.id} data-milestone={m.id} data-earned={m.earnedAt !== undefined}>
               <span className="milestone-icon" aria-hidden="true"><Icon /></span>
-              <span>{m.title}</span>
-              <small>{m.earnedAt !== undefined ? day(m.earnedAt) : m.progress && m.done > 0 ? `${m.done} of ${m.goal}` : 'Not yet'}</small>
+              <span>{tx(m.title)}</span>
+              <small>{m.earnedAt !== undefined ? day(m.earnedAt) : m.progress && m.done > 0 ? tx('{n} of {total}', { n: m.done, total: m.goal }) : tx('Not yet')}</small>
             </li>
           );
         })}
       </ul>
-      {all && <p className="text-xs text-ink-faint">Counted on this computer. Never sent anywhere.</p>}
+      {all && <p className="text-xs text-ink-faint">{tx('Counted on this computer. Never sent anywhere.')}</p>}
     </section>
   );
 }
@@ -78,6 +80,6 @@ export function Milestones({ cloud, active }: { cloud: CloudStatus | null; activ
   }, [active, hidden, earned, facts]);
 
   const set = (v: boolean) => { hideMilestones(v); setHidden(v); };
-  if (hidden) return <div className="milestones flex justify-end"><button type="button" className="btn btn-quiet" onClick={() => set(false)}>Show milestones</button></div>;
+  if (hidden) return <div className="milestones flex justify-end"><button type="button" className="btn btn-quiet" onClick={() => set(false)}>{tx('Show milestones')}</button></div>;
   return <MilestonesView earned={earned} facts={facts} onHide={() => set(true)} />;
 }

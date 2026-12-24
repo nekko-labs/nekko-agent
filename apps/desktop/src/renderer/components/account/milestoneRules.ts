@@ -1,4 +1,5 @@
 import type { CloudStatus, SessionSummary } from '@nekko-agent/shared';
+import { msg } from '../../texts.js';
 
 /**
  * Milestones (#5765): small firsts worth noticing, worked out from what is on
@@ -38,18 +39,18 @@ const daysIn = (f: MilestoneFacts) => (f.sessions.length ? Math.floor((f.now - o
 const synced = (f: MilestoneFacts) => !!f.cloud?.signedIn && ['idle', 'syncing', 'paused'].includes(f.cloud.sync.phase);
 
 export const MILESTONES: readonly Milestone[] = [
-  { id: 'chat', title: 'First chat', icon: 'chat', goal: 1, count: (f) => f.sessions.length, at: nth(1) },
-  { id: 'automation', title: 'First automation', icon: 'automation', goal: 1, count: (f) => f.automations },
-  { id: 'plugin', title: 'First plugin', icon: 'plugin', goal: 1, count: (f) => f.plugins },
-  { id: 'skill', title: 'First skill', icon: 'agent', goal: 1, count: (f) => f.skills },
-  { id: 'chats-50', title: '50 chats', icon: 'chat', goal: 50, count: (f) => f.sessions.length, at: nth(50), progress: true },
-  { id: 'month', title: 'A month in', icon: 'library', goal: 30, count: daysIn, at: (f) => oldest(f) + 30 * 86_400_000, progress: true },
-  { id: 'sync', title: 'Synced', icon: 'sync', goal: 1, count: (f) => (synced(f) ? 1 : 0) },
-  { id: 'devices', title: 'Two devices', icon: 'model', goal: 2, count: (f) => (synced(f) ? f.cloud!.sync.devices.filter((d) => d.trusted && !d.revoked).length : 0), progress: true },
-  { id: 'phone', title: 'Phone paired', icon: 'settings', goal: 1, count: (f) => f.phones },
-  { id: 'fleet', title: 'First fleet', icon: 'fleet', goal: 1, count: (f) => (f.hasFleet ? 1 : 0) },
-  { id: 'profile', title: 'Second profile', icon: 'code', goal: 2, count: (f) => f.profiles },
-  { id: 'chats-500', title: '500 chats', icon: 'chat', goal: 500, count: (f) => f.sessions.length, at: nth(500), progress: true },
+  { id: 'chat', title: msg('First chat'), icon: 'chat', goal: 1, count: (f) => f.sessions.length, at: nth(1) },
+  { id: 'automation', title: msg('First automation'), icon: 'automation', goal: 1, count: (f) => f.automations },
+  { id: 'plugin', title: msg('First plugin'), icon: 'plugin', goal: 1, count: (f) => f.plugins },
+  { id: 'skill', title: msg('First skill'), icon: 'agent', goal: 1, count: (f) => f.skills },
+  { id: 'chats-50', title: msg('50 chats'), icon: 'chat', goal: 50, count: (f) => f.sessions.length, at: nth(50), progress: true },
+  { id: 'month', title: msg('A month in'), icon: 'library', goal: 30, count: daysIn, at: (f) => oldest(f) + 30 * 86_400_000, progress: true },
+  { id: 'sync', title: msg('Synced'), icon: 'sync', goal: 1, count: (f) => (synced(f) ? 1 : 0) },
+  { id: 'devices', title: msg('Two devices'), icon: 'model', goal: 2, count: (f) => (synced(f) ? f.cloud!.sync.devices.filter((d) => d.trusted && !d.revoked).length : 0), progress: true },
+  { id: 'phone', title: msg('Phone paired'), icon: 'settings', goal: 1, count: (f) => f.phones },
+  { id: 'fleet', title: msg('First fleet'), icon: 'fleet', goal: 1, count: (f) => (f.hasFleet ? 1 : 0) },
+  { id: 'profile', title: msg('Second profile'), icon: 'code', goal: 2, count: (f) => f.profiles },
+  { id: 'chats-500', title: msg('500 chats'), icon: 'chat', goal: 500, count: (f) => f.sessions.length, at: nth(500), progress: true },
 ];
 
 export type Earned = Record<string, number>;

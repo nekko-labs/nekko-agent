@@ -7,11 +7,13 @@ import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
 import { SyncVisual } from './SyncVisual.js';
 import { useDevicePoll } from './devicePoll.js';
 import './cloud.css';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * The Sync panel of Settings > Account: encrypted sync, its devices and the recovery key.
  */
 export function SyncSettings() {
+  useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [recovery, setRecovery] = useState<{ key: string | null } | null>(null);
   const [error, setError] = useState('');
@@ -72,8 +74,8 @@ export function SyncSettings() {
     <>
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
-        <SettingsSection bare id="sync" title="Sync" aria-label="Sync" data-testid="sync-settings"
-          help="Your chats on every device."
+        <SettingsSection bare id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings"
+          help={tx('Your chats on every device.')}
           meta={<PhasePill status={status} />}>
           <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
 
@@ -86,7 +88,7 @@ export function SyncSettings() {
           {phase === 'off' && (
             <div className="sync-row">
               <p className="text-sm text-ink-soft">Turn sync on to encrypt your chats on this computer and keep a copy only your devices can open. You'll get a recovery key to save.</p>
-              <button className="btn btn-primary shrink-0" disabled={!!busy} onClick={() => void turnOn()} data-testid="sync-turn-on">{busy === 'on' ? 'Setting up…' : 'Turn on sync'}</button>
+              <button className="btn btn-primary shrink-0" disabled={!!busy} onClick={() => void turnOn()} data-testid="sync-turn-on">{busy === 'on' ? tx('Setting up…') : tx('Turn on sync')}</button>
             </div>
           )}
 
@@ -99,7 +101,7 @@ export function SyncSettings() {
               {!status.sync.recoveryConfirmed && (
                 <div className="sync-row mt-(--q-inline) rounded-xl px-4" style={{ background: 'var(--warning-soft)' }} role="status">
                   <p className="text-xs text-ink">You haven't confirmed your recovery key yet. Without it, losing every device means losing your synced chats.</p>
-                  <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => setRecovery({ key: null })}>Confirm it</button>
+                  <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => setRecovery({ key: null })}>{tx('Confirm it')}</button>
                 </div>
               )}
               <div className="sync-row" ref={shownRef}>
@@ -108,8 +110,8 @@ export function SyncSettings() {
                   <div className="mt-(--q-tight) text-xs text-ink-faint">{detailLine(status)}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <button className="btn btn-ghost py-1! text-xs!" disabled={phase === 'syncing' || !status.sync.enabled} onClick={() => void act('now', () => window.nekko.syncNow())} data-testid="sync-now">Sync now</button>
-                  <Toggle label="Sync this computer" value={status.sync.enabled} onChange={(on) => void act('enable', () => window.nekko.syncSetEnabled(on))} />
+                  <button className="btn btn-ghost py-1! text-xs!" disabled={phase === 'syncing' || !status.sync.enabled} onClick={() => void act('now', () => window.nekko.syncNow())} data-testid="sync-now">{tx('Sync now')}</button>
+                  <Toggle label={tx('Sync this computer')} value={status.sync.enabled} onChange={(on) => void act('enable', () => window.nekko.syncSetEnabled(on))} />
                 </div>
               </div>
               <SyncKinds status={status} busy={!!busy} act={act} />
@@ -132,7 +134,7 @@ export function SyncSettings() {
         <div id="sync-danger" className="mt-(--q-group) flex justify-end" data-testid="sync-danger-zone">
           <button className="btn btn-quiet-danger" disabled={!!busy}
             onClick={() => { if (window.confirm('Delete every synced chat, key and device from Nekko Cloud? Chats on your devices stay. This can\'t be undone.')) void act('delete', () => window.nekko.syncDeleteAll()); }}>
-            Delete everything synced
+            {tx('Delete everything synced')}
           </button>
         </div>
       )}
@@ -150,21 +152,21 @@ function JoinSetup({ status, busy, act }: { status: CloudStatus; busy: string; a
   return (
     <div className="sync-row flex-col items-stretch! gap-3" data-testid="sync-join-setup">
       <div>
-        <h3 className="text-sm font-medium text-ink">Set up encrypted sync on this computer</h3>
+        <h3 className="text-sm font-medium text-ink">{tx('Set up encrypted sync on this computer')}</h3>
         <p className="mt-(--q-tight) text-xs text-ink-faint">You’re signed in. You set up encryption on another device, so this computer needs the same key to sync your chats.</p>
       </div>
       {recovery ? (
         <form onSubmit={(e) => { e.preventDefault(); if (!busy && key.replace(/[\s-]/g, '').length >= 55) void act('restore', () => window.nekko.syncRestore(key)); }}>
-          <label htmlFor="sync-restore-key" className="block text-sm font-medium">Recovery key</label>
+          <label htmlFor="sync-restore-key" className="block text-sm font-medium">{tx('Recovery key')}</label>
           <textarea id="sync-restore-key" autoFocus className="quiet-field mt-(--q-tight) h-16 w-full resize-none font-mono text-xs" placeholder="XXXXX-XXXXX-…" value={key} onChange={(e) => setKey(e.target.value)} readOnly={checking} spellCheck={false} autoComplete="off" data-testid="sync-restore-key" />
           <div className="mt-(--q-inline) flex flex-wrap gap-2">
             <button className="btn btn-primary" type="submit" disabled={!!busy || key.replace(/[\s-]/g, '').length < 55} aria-busy={checking} data-testid="sync-restore">
               {checking && <span aria-hidden="true" className="mr-1.5 inline-block h-3 w-3 rounded-full border border-current border-r-transparent align-[-2px] motion-safe:animate-spin" />}
-              {checking ? 'Checking recovery key…' : 'Unlock'}
+              {checking ? tx('Checking recovery key…') : tx('Unlock')}
             </button>
-            <button className="btn btn-ghost" type="button" disabled={!!busy} onClick={() => { setKey(''); setRecovery(false); }} data-testid="sync-recovery-back">Back to device approval</button>
+            <button className="btn btn-ghost" type="button" disabled={!!busy} onClick={() => { setKey(''); setRecovery(false); }} data-testid="sync-recovery-back">{tx('Back to device approval')}</button>
           </div>
-          <span role="status" className="sr-only">{checking ? 'Checking recovery key…' : ''}</span>
+          <span role="status" className="sr-only">{checking ? tx('Checking recovery key…') : ''}</span>
         </form>
       ) : (
         <>
@@ -177,11 +179,11 @@ function JoinSetup({ status, busy, act }: { status: CloudStatus; busy: string; a
           ) : <p className="text-xs text-ink-faint">Approve this computer from one that already syncs, or use your recovery key if you can’t access it.</p>}
           <div className="flex flex-wrap gap-2">
             {awaiting ? (
-              <button className="btn btn-primary" disabled={!!busy} onClick={() => void act('now', () => window.nekko.syncNow())}>{busy === 'now' ? 'Checking…' : 'Check approval'}</button>
+              <button className="btn btn-primary" disabled={!!busy} onClick={() => void act('now', () => window.nekko.syncNow())}>{busy === 'now' ? tx('Checking…') : tx('Check approval')}</button>
             ) : (
-              <button className="btn btn-primary" disabled={!!busy} onClick={() => void act('join', () => window.nekko.syncRequestJoin())} data-testid="sync-request-join">{busy === 'join' ? 'Preparing code…' : 'Approve from another device'}</button>
+              <button className="btn btn-primary" disabled={!!busy} onClick={() => void act('join', () => window.nekko.syncRequestJoin())} data-testid="sync-request-join">{busy === 'join' ? tx('Preparing code…') : tx('Approve from another device')}</button>
             )}
-            <button className="btn btn-ghost" disabled={!!busy} onClick={() => setRecovery(true)} data-testid="sync-recovery-open">Use my recovery key</button>
+            <button className="btn btn-ghost" disabled={!!busy} onClick={() => setRecovery(true)} data-testid="sync-recovery-open">{tx('Use my recovery key')}</button>
           </div>
         </>
       )}
@@ -199,23 +201,23 @@ export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: bo
   const paused = !status.sync.enabled;
   const row = (kind: SyncKind, title: string, on: React.ReactNode, off: string) => (
     <SettingRow title={title} disabled={paused} data-sync-kind={kind}
-      detail={paused ? 'Paused while Sync this computer is off.' : kinds[kind] ? on : off}
-      control={<Toggle label={`Sync ${title}`} value={kinds[kind] === true} disabled={paused || busy}
+      detail={paused ? tx('Paused while Sync this computer is off.') : kinds[kind] ? on : off}
+      control={<Toggle label={tx('Sync {title}', { title })} value={kinds[kind] === true} disabled={paused || busy}
         onChange={(v) => void act(`kind-${kind}`, () => window.nekko.syncSetKind(kind, v))} />} />
   );
   return (
     <div className="sync-row flex-col items-stretch!" data-testid="sync-kinds">
-      <div className="quiet-group-label">What syncs</div>
-      {row('chats', 'Chats',
+      <div className="quiet-group-label">{tx('What syncs')}</div>
+      {row('chats', tx('Chats'),
         <>Every chat except incognito ones. To keep one chat here, turn off <strong className="font-medium text-ink-soft">Sync</strong> beside the message box in that chat.</>,
         'Chats stay on this computer. Turn this back on to catch up.')}
-      {status.account?.features?.libraryCloud && row('library', 'Library',
+      {status.account?.features?.libraryCloud && row('library', tx('Library'),
         'Files Library lists here, and read-only copies of your other computers’ files.',
         'Library files stay on this computer. Turn this back on to catch up.')}
-      {typeof kinds.reusable === 'boolean' && row('reusable', 'Saved prompts, modes and skills',
+      {typeof kinds.reusable === 'boolean' && row('reusable', tx('Saved prompts, modes and skills'),
         'With your Next up to-dos and notes. Installed and workspace skills stay here.',
         'These stay on this computer. Turn this back on to catch up.')}
-      {typeof kinds.prefs === 'boolean' && row('prefs', 'Your look',
+      {typeof kinds.prefs === 'boolean' && row('prefs', tx('Your look'),
         'What shows, the theme, the side bar and where you moved things. A computer that joins keeps what it already set its own way.',
         'Your look stays on this computer. Turn this back on to follow your other computers again.')}
     </div>
@@ -227,7 +229,7 @@ function Devices({ devices, pending, busy, act }: { devices: SyncDevice[]; pendi
   if (!live.length) return null;
   return (
     <div className="sync-row flex-col items-stretch!">
-      <div className="quiet-group-label">Devices</div>
+      <div className="quiet-group-label">{tx('Devices')}</div>
       {pending.length > 0 && (
         <p className="mt-(--q-tight) text-xs text-ink-soft">A device is waiting to join. Approve it only if it's yours: type the code its screen shows.</p>
       )}
@@ -235,13 +237,13 @@ function Devices({ devices, pending, busy, act }: { devices: SyncDevice[]; pendi
         {live.filter((d) => d.trusted || d.thisDevice || d.askedToJoin).map((d) => (
           <li key={d.id} className="quiet-row min-h-(--q-row) flex-wrap justify-between gap-3 px-2!" data-quiet-row>
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-ink">{d.label ?? 'Device'}{d.thisDevice && <span className="ml-2 text-xs font-normal text-ink-faint">this computer</span>}</div>
+              <div className="truncate text-sm font-medium text-ink">{d.label ?? tx('Device')}{d.thisDevice && <span className="ml-2 text-xs font-normal text-ink-faint">{tx('this computer')}</span>}</div>
               <div className="font-mono text-2xs tracking-wider text-ink-faint">{d.fingerprint}</div>
             </div>
             {!d.thisDevice && (d.trusted ? (
               <button className="btn btn-quiet-danger" disabled={busy}
                 onClick={() => { if (window.confirm(`Remove ${d.label ?? 'this device'} from sync? It keeps what it already has but can't read anything synced from now on.`)) void act('revoke', () => window.nekko.syncRevoke(d.id)); }}>
-                Remove
+                {tx('Remove')}
               </button>
             ) : (
               <ApproveWithCode device={d} busy={busy} act={act} />
@@ -261,7 +263,7 @@ function ApproveWithCode({ device, busy, act }: { device: SyncDevice; busy: bool
   if (!open) {
     return (
       <button className="btn btn-primary py-1! text-xs!" disabled={busy} data-testid="sync-approve" onClick={() => setOpen(true)}>
-        Approve
+        {tx('Approve')}
       </button>
     );
   }
@@ -269,10 +271,10 @@ function ApproveWithCode({ device, busy, act }: { device: SyncDevice; busy: bool
     <form className="flex w-full items-center gap-2" data-testid="sync-approve-form"
       onSubmit={(e) => { e.preventDefault(); void act('approve', () => window.nekko.syncApprove(device.id, code)); }}>
       <input className="quiet-field min-w-0 flex-1 py-1.5 font-mono tracking-wider uppercase" autoFocus spellCheck={false} autoComplete="off"
-        aria-label={`Join code shown on ${device.label ?? 'the new device'}`} placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={24}
+        aria-label={tx('Join code shown on {device}', { device: device.label ?? tx('the new device') })} placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={24}
         value={code} onChange={(e) => setCode(e.target.value)} data-testid="sync-approve-code" />
-      <button type="submit" className="btn btn-primary py-1! text-xs!" disabled={busy || clean.length !== 16}>Approve</button>
-      <button type="button" className="btn btn-ghost py-1! text-xs!" onClick={() => { setOpen(false); setCode(''); }}>Cancel</button>
+      <button type="submit" className="btn btn-primary py-1! text-xs!" disabled={busy || clean.length !== 16}>{tx('Approve')}</button>
+      <button type="button" className="btn btn-ghost py-1! text-xs!" onClick={() => { setOpen(false); setCode(''); }}>{tx('Cancel')}</button>
     </form>
   );
 }
@@ -280,15 +282,15 @@ function ApproveWithCode({ device, busy, act }: { device: SyncDevice; busy: bool
 function PhasePill({ status }: { status: CloudStatus | null }) {
   const phase = status?.sync.phase ?? 'signed-out';
   const [tone, text] = ({
-    'signed-out': ['neutral', 'Signed out'],
-    'needs-plan': ['neutral', 'Not included'],
-    off: ['neutral', 'Off'],
-    'needs-join': ['warning', 'Add this computer'],
-    'awaiting-approval': ['warning', 'Waiting for approval'],
-    syncing: ['info', status?.sync.progress ? `Syncing ${status.sync.progress.done}/${status.sync.progress.total}` : 'Syncing'],
-    idle: ['success', 'Up to date'],
-    paused: ['neutral', 'Paused'],
-    error: ['danger', 'Needs attention'],
+    'signed-out': ['neutral', tx('Signed out')],
+    'needs-plan': ['neutral', tx('Not included')],
+    off: ['neutral', tx('Off')],
+    'needs-join': ['warning', tx('Add this computer')],
+    'awaiting-approval': ['warning', tx('Waiting for approval')],
+    syncing: ['info', status?.sync.progress ? tx('Syncing {done}/{total}', { done: status.sync.progress.done, total: status.sync.progress.total }) : tx('Syncing')],
+    idle: ['success', tx('Up to date')],
+    paused: ['neutral', tx('Paused')],
+    error: ['danger', tx('Needs attention')],
   } as const)[phase];
   // A dot and a word; the word takes the state's colour only when it needs you.
   const word = tone === 'warning' ? 'text-warning-text' : tone === 'danger' ? 'text-danger-text' : 'text-ink-soft';
@@ -296,27 +298,27 @@ function PhasePill({ status }: { status: CloudStatus | null }) {
 }
 
 function syncLine(s: CloudStatus) {
-  if (s.sync.phase === 'syncing') return 'Syncing…';
-  if (s.sync.phase === 'paused') return 'Sync is paused on this computer';
-  if (!s.sync.lastSyncAt) return 'Not synced yet';
-  return `Synced ${ago(s.sync.lastSyncAt)}`;
+  if (s.sync.phase === 'syncing') return tx('Syncing…');
+  if (s.sync.phase === 'paused') return tx('Sync is paused on this computer');
+  if (!s.sync.lastSyncAt) return tx('Not synced yet');
+  return tx('Synced {ago}', { ago: ago(s.sync.lastSyncAt) });
 }
 
 function detailLine(s: CloudStatus) {
-  const parts = [`${s.sync.chats} chat${s.sync.chats === 1 ? '' : 's'}`];
-  if (s.sync.usage) parts.push(`${bytes(s.sync.usage.bytes)} of ${bytes(s.sync.usage.limit)} encrypted storage`);
+  const parts = [s.sync.chats === 1 ? tx('1 chat') : tx('{n} chats', { n: s.sync.chats })];
+  if (s.sync.usage) parts.push(tx('{used} of {limit} encrypted storage', { used: bytes(s.sync.usage.bytes), limit: bytes(s.sync.usage.limit) }));
   const tooLarge = s.sync.skipped.tooLarge ?? 0;
-  if (tooLarge) parts.push(`${tooLarge} over 16 MB, not synced`);
+  if (tooLarge) parts.push(tx('{n} over 16 MB, not synced', { n: tooLarge }));
   return parts.join(' · ');
 }
 
 function ago(ms: number) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 45) return 'just now';
+  if (s < 45) return tx('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return m === 1 ? tx('1 min ago') : tx('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  return h < 24 ? `${h} h ago` : new Date(ms).toLocaleDateString();
+  return h < 24 ? tx('{n} h ago', { n: h }) : new Date(ms).toLocaleDateString();
 }
 
 function bytes(n: number) {

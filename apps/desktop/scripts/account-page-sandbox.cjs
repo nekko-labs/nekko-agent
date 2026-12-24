@@ -35,14 +35,14 @@ app.whenReady().then(async () => {
   const run = (s) => win.webContents.executeJavaScript(s, true);
   const shot = async (name) => { win.webContents.invalidate(); await sleep(350); const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
   const check = async (name, expression) => report.checks.push({ name, ok: !!(await run(expression)) });
-  const open = async (status, { account = profile, bill = billing, fleets = true, theme = 'dark' } = {}) => {
+  const open = async (status, { account = profile, bill = billing, fleets = true, theme = 'dark', language = 'en' } = {}) => {
     await run(`(async () => { const f = layoutFixture, b = f.bridge, s = ${js(status)};
       b.cloudStatus = async () => s; b.cloudRefresh = async () => s; f.emitCloud(s);
       b.cloudApi = async (m, p) => p.endsWith('/profile') ? ${js(account)} : p.endsWith('/billing/account') ? ${js(bill)} : p.endsWith('/invoices') ? { invoices: [] } : null;
       b.orgList = async () => (${fleets} && s.signedIn ? { orgs: [${js(org)}], invites: [] } : { orgs: [], invites: [] }); b.orgGet = async () => (${js(detail)}); b.fleetList = async () => (${js(fleet)});
       b.getStorageUsage = async () => (${js(storage)}); b.listRunnerImages = async () => []; b.getRemoteStatus = async () => ({ enabled: false, devices: [] });
       b.importBatches = async () => []; b.listPlugins = async () => [{ id: 'x' }]; b.listWorkflows = async () => ({ workflows: [{}], runs: [] }); b.connectionsStatus = async () => ({ connections: [] }); b.telemetryStatus = async () => ({ configured: true });
-      Object.assign(f.settings, { guardrails: [], userName: 'Alex', profiles: ${js(profiles)}, activeProfileId: 'p1', experimental: { profiles: true }, theme: '${theme}', themePreset: '${theme === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' });
+      Object.assign(f.settings, { language: '${language}', guardrails: [], userName: 'Alex', profiles: ${js(profiles)}, activeProfileId: 'p1', experimental: { profiles: true }, theme: '${theme}', themePreset: '${theme === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' });
       const st = f.store.getState(); f.store.setState({ view: 'artifacts', hasFleet: ${fleets} && s.signedIn, settings: { ...f.settings }, sessions: st.sessions.map((x, i) => ({ ...x, createdAt: ${now} - (i + 1) * 12 * ${DAY} })) });
       f.store.getState().applyTheme(); f.panels.setState({ open: null }); })()`);
     await sleep(250);
@@ -79,6 +79,9 @@ app.whenReady().then(async () => {
     await open(signedIn('team')); await only(null); await shot('team');
     await open(signedIn('pro'), { theme: 'light' }); await only(null); await shot('pro-light'); await only('fleet'); await shot('p-fleet-light');
     await open(signedOut, { fleets: false, theme: 'light' }); await shot('out-light');
+    await open(signedOut, { fleets: false, language: 'de' }); await only('fleet'); await shot('out-de'); await fits('German, signed out');
+    await open(signedIn('pro'), { language: 'de' }); await only(null); await run("document.querySelector('[data-testid=rail-account]').click()"); await sleep(400); await shot('menu-de'); await fits('German');
+    await run("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
     await open(signedIn('pro')); win.setContentSize(780, 560); await sleep(400); await only(null); await shot('short');
     await check('short window: the foot stays clear of the destinations', "document.querySelector('.rail-destinations').getBoundingClientRect().bottom <= document.querySelector('.rail-foot').getBoundingClientRect().top");
     win.setContentSize(400, 860); await sleep(400); await only('fleet'); await shot('narrow'); await fits('narrow'); await still('narrow');

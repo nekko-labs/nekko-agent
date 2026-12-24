@@ -1,4 +1,5 @@
 import React from 'react';
+import { msg, tx, useTexts } from '../../texts.js';
 import './account.css';
 
 const CAT = 'M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z';
@@ -53,14 +54,14 @@ export function FleetArtwork() {
 
 const INVITES = {
   sync: {
-    Art: SyncArtwork, title: 'Start here, finish anywhere', lead: 'Your chats, files and look on every device, locked so only you can open them.',
-    points: [['Pick up anywhere', 'Begin on your computer, answer from your phone.'], ['Never start over', 'A new computer brings your chats back.'], ['Private by design', 'Encrypted here first. We can’t read it.']],
-    note: 'Sync runs on Nekko Cloud. Your own server covers remote access and Fleet.',
+    Art: SyncArtwork, title: msg('Start here, finish anywhere'), lead: msg('Your chats, files and look on every device, locked so only you can open them.'),
+    points: [[msg('Pick up anywhere'), msg('Begin on your computer, answer from your phone.')], [msg('Never start over'), msg('A new computer brings your chats back.')], [msg('Private by design'), msg('Encrypted here first. We can’t read it.')]],
+    note: msg('Sync runs on Nekko Cloud. Your own server covers remote access and Fleet.'),
   },
   fleet: {
-    Art: FleetArtwork, title: 'Put every computer to work', lead: 'Send a chat to whichever computer is free, from wherever you are.',
-    points: [['Use what you own', 'That spare PC can do the heavy work.'], ['Keep yours quick', 'Big jobs run somewhere else.'], ['Nobody interrupted', 'Fleet steps aside when someone sits down.']],
-    note: 'With your own server, Fleet is free. You keep the relay running.',
+    Art: FleetArtwork, title: msg('Put every computer to work'), lead: msg('Send a chat to whichever computer is free, from wherever you are.'),
+    points: [[msg('Use what you own'), msg('That spare PC can do the heavy work.')], [msg('Keep yours quick'), msg('Big jobs run somewhere else.')], [msg('Nobody interrupted'), msg('Fleet steps aside when someone sits down.')]],
+    note: msg('With your own server, Fleet is free. You keep the relay running.'),
   },
 } as const;
 
@@ -70,19 +71,20 @@ export function CloudInvite({ kind, signedIn, onStart, onSignIn, onOwnServer }: 
   /** Absent when signed in and plans are not on sale to this account yet. */
   onStart?: () => void; onSignIn: () => void; onOwnServer: () => void;
 }) {
+  useTexts();
   const { Art, title, lead, points, note } = INVITES[kind];
   return (
     <div className="cloud-invite" data-testid={`invite-${kind}`}>
       <Art />
-      <h3>{title}</h3>
-      <p>{lead}</p>
-      <ul>{points.map(([head, text]) => <li key={head}><b>{head}</b><span>{text}</span></li>)}</ul>
+      <h3>{tx(title)}</h3>
+      <p>{tx(lead)}</p>
+      <ul>{points.map(([head, text]) => <li key={head}><b>{tx(head)}</b><span>{tx(text)}</span></li>)}</ul>
       <div className="cloud-invite-actions">
-        {onStart && <button type="button" className="btn btn-primary" onClick={onStart}>{signedIn ? 'See plans' : 'Start with Nekko Cloud'}</button>}
-        {!signedIn && <button type="button" className="btn" onClick={onSignIn}>Sign in</button>}
-        <button type="button" className="btn btn-quiet" onClick={onOwnServer}>Use your own server</button>
+        {onStart && <button type="button" className="btn btn-primary" onClick={onStart}>{signedIn ? tx('See plans') : tx('Start with Nekko Cloud')}</button>}
+        {!signedIn && <button type="button" className="btn" onClick={onSignIn}>{tx('Sign in')}</button>}
+        <button type="button" className="btn btn-quiet" onClick={onOwnServer}>{tx('Use your own server')}</button>
       </div>
-      <small>{signedIn && !onStart ? 'Part of Nekko Cloud Pro and Enterprise. ' : ''}{note}</small>
+      <small>{signedIn && !onStart ? `${tx('Part of Nekko Cloud Pro and Enterprise.')} ` : ''}{tx(note)}</small>
     </div>
   );
 }

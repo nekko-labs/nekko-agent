@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { type BillingPlan, type ReferralInfo, type TeamFeatureState, type TeamFeatures, cloudError } from '@nekko-agent/shared';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { attributeSavedReferral, clearOffer, normalizeOfferCode, readOffer, saveOffer } from '../../offerCode.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * Settings > Nekko Cloud, under the account (#2724). Shown only when billing is
@@ -10,6 +11,7 @@ import { attributeSavedReferral, clearOffer, normalizeOfferCode, readOffer, save
  * window comes back.
  */
 export function PlanRow({ plan }: { plan: string }) {
+  useTexts();
   const paid = plan === 'pro' || plan === 'team';
   const [pro, setPro] = useState<BillingPlan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,29 +51,29 @@ export function PlanRow({ plan }: { plan: string }) {
       <div className="min-w-0 text-sm">
         {paid ? (
           <>
-            <div className="font-medium text-ink">Billing</div>
-            <div className="mt-(--q-tight) text-xs text-ink-faint">Change your card, see invoices or cancel, on Stripe.</div>
+            <div className="font-medium text-ink">{tx('Billing')}</div>
+            <div className="mt-(--q-tight) text-xs text-ink-faint">{tx('Change your card, see invoices or cancel, on Stripe.')}</div>
           </>
         ) : (
           <>
             <div className="font-medium text-ink">Nekko Cloud Pro{pro && <span className="ml-2 font-normal text-ink-soft" data-testid="billing-price">{price(pro)}</span>}</div>
-            <div className="mt-(--q-tight) text-xs text-ink-faint">Synced chats, Nekko Cloud machines, organizations and, soon, sharing artifacts and designs by link. For Enterprise, email hello@nekkoagent.com.</div>
+            <div className="mt-(--q-tight) text-xs text-ink-faint">{tx('Synced chats, Nekko Cloud machines, organizations and, soon, sharing artifacts and designs by link. For Enterprise, email hello@nekkoagent.com.')}</div>
             {code ? (
               <div className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-offer">
                 Offer <b>{code}</b> applies at checkout.{' '}
-                <button className="underline" onClick={() => { clearOffer(); setCode(null); }}>Remove</button>
+                <button className="underline" onClick={() => { clearOffer(); setCode(null); }}>{tx('Remove')}</button>
               </div>
             ) : entering ? (
               <form className="mt-(--q-tight) flex gap-2" onSubmit={(e) => {
                 e.preventDefault();
                 const saved = saveOffer(typing);
-                if (saved) { setCode(saved); setEntering(false); setTyping(''); } else setError('That is not a valid code.');
+                if (saved) { setCode(saved); setEntering(false); setTyping(''); } else setError(tx('That is not a valid code.'));
               }}>
-                <input className="input py-1 text-xs" aria-label="Offer code" value={typing} onChange={(e) => setTyping(e.target.value)} data-testid="billing-code-input" />
-                <button className="btn btn-ghost py-1! text-xs!" type="submit" disabled={!normalizeOfferCode(typing)}>Apply</button>
+                <input className="input py-1 text-xs" aria-label={tx('Offer code')} value={typing} onChange={(e) => setTyping(e.target.value)} data-testid="billing-code-input" />
+                <button className="btn btn-ghost py-1! text-xs!" type="submit" disabled={!normalizeOfferCode(typing)}>{tx('Apply')}</button>
               </form>
             ) : (
-              <button className="mt-(--q-tight) text-xs text-ink-faint underline" onClick={() => setEntering(true)} data-testid="billing-have-code">Have a code?</button>
+              <button className="mt-(--q-tight) text-xs text-ink-faint underline" onClick={() => setEntering(true)} data-testid="billing-have-code">{tx('Have a code?')}</button>
             )}
           </>
         )}
@@ -79,11 +81,11 @@ export function PlanRow({ plan }: { plan: string }) {
       </div>
       {paid ? (
         <button className="btn btn-ghost shrink-0 py-1! text-xs!" disabled={busy} onClick={() => void open(() => window.nekko.cloudBillingPortal())} data-testid="billing-manage">
-          {busy ? 'Opening…' : 'Manage billing'}
+          {busy ? tx('Opening…') : tx('Manage billing')}
         </button>
       ) : (
         <button className="btn btn-primary shrink-0 py-1! text-xs!" disabled={busy || !pro} onClick={() => void open(() => window.nekko.cloudBillingCheckout('pro', code ?? undefined))} data-testid="billing-upgrade">
-          {busy ? 'Opening…' : 'Upgrade'}
+          {busy ? tx('Opening…') : tx('Upgrade')}
         </button>
       )}
     </div>
@@ -97,6 +99,7 @@ export function PlanRow({ plan }: { plan: string }) {
  * up to a yearly cap (the terms come from the service's settings).
  */
 export function InviteFriends({ plan }: { plan: string }) {
+  useTexts();
   const paid = plan === 'pro' || plan === 'team';
   const [info, setInfo] = useState<ReferralInfo | null>(null);
   const [copied, setCopied] = useState(false);
@@ -119,28 +122,29 @@ export function InviteFriends({ plan }: { plan: string }) {
   return (
     <div className="sync-row" data-testid="invite-friends">
       <div className="min-w-0 text-sm">
-        <div className="font-medium text-ink">Invite friends</div>
+        <div className="font-medium text-ink">{tx('Invite friends')}</div>
         <div className="mt-(--q-tight) text-xs text-ink-faint">
           {info.friendTrialDays > 0 ? `They get their first ${info.friendTrialDays} days of Pro free. ` : ''}You get credit for each friend who subscribes, up to {info.capPerYear} a year.
         </div>
         <div className="mt-(--q-tight) select-all truncate text-xs text-ink-soft" data-testid="invite-link">{info.link}</div>
         <div className="mt-(--q-tight) text-xs text-ink-faint" data-testid="invite-count">
-          {info.referred === 1 ? '1 friend joined' : `${info.referred} friends joined`}, {info.creditedThisYear} of {info.capPerYear} credits earned this year.
+          {info.referred === 1 ? tx('1 friend joined, {n} of {cap} credits earned this year.', { n: info.creditedThisYear, cap: info.capPerYear }) : tx('{friends} friends joined, {n} of {cap} credits earned this year.', { friends: info.referred, n: info.creditedThisYear, cap: info.capPerYear })}
         </div>
       </div>
-      <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => void copy()} data-testid="invite-copy">{copied ? 'Copied' : 'Copy link'}</button>
+      <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => void copy()} data-testid="invite-copy">{copied ? tx('Copied') : tx('Copy link')}</button>
     </div>
   );
 }
 
 const STATES: { value: TeamFeatureState; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'team', label: 'Team only' },
-  { value: 'on', label: 'Everyone' },
+  { value: 'off', label: msg('Off') },
+  { value: 'team', label: msg('Team only') },
+  { value: 'on', label: msg('Everyone') },
 ];
 
 /** Nekko team accounts only (decision 0092): switch unreleased Cloud features. */
 export function TeamSwitches() {
+  useTexts();
   const [team, setTeam] = useState<TeamFeatures | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -168,21 +172,21 @@ export function TeamSwitches() {
   return (
     <div className="sync-row flex-wrap" data-testid="team-switches">
       <div className="min-w-0 text-sm">
-        <div className="font-medium text-ink">Plans and billing <span className="ml-1 text-xs font-normal text-ink-faint">Nekko team</span></div>
+        <div className="font-medium text-ink">{tx('Plans and billing')} <span className="ml-1 text-xs font-normal text-ink-faint">{tx('Nekko team')}</span></div>
         <div className="mt-(--q-tight) text-xs text-ink-faint">
-          {team && !available ? 'Stripe isn\'t set up on Nekko Cloud yet, so this stays hidden whatever it\'s set to.' : 'Who sees Upgrade and Manage billing. Only the Nekko team sees this switch.'}
+          {team && !available ? tx("Stripe isn't set up on Nekko Cloud yet, so this stays hidden whatever it's set to.") : tx('Who sees Upgrade and Manage billing. Only the Nekko team sees this switch.')}
         </div>
         {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
       </div>
-      <QuietTabs role="radiogroup" label="Who sees plans and billing" className="shrink-0"
-        items={STATES.map((s) => ({ ...s, disabled: busy || !team }))}
+      <QuietTabs role="radiogroup" label={tx('Who sees plans and billing')} className="shrink-0"
+        items={STATES.map((s) => ({ ...s, label: tx(s.label), disabled: busy || !team }))}
         value={team?.features.billing ?? null} onChange={(s) => void set(s)} />
     </div>
   );
 }
 
 export function planLabel(plan?: string) {
-  return plan === 'team' ? 'Nekko Cloud Enterprise' : plan === 'pro' ? 'Nekko Cloud Pro' : 'Free plan';
+  return plan === 'team' ? 'Nekko Cloud Enterprise' : plan === 'pro' ? 'Nekko Cloud Pro' : tx('Free plan');
 }
 
 export function price(p: BillingPlan) {

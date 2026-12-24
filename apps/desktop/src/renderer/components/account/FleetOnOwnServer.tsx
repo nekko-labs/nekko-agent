@@ -1,4 +1,5 @@
 import type { AppSettings } from '@nekko-agent/shared';
+import { tx, useTexts } from '../../texts.js';
 import { useStore, viewEnabled } from '../../store.js';
 import { railItemVisible } from '../../nav-order.js';
 import { StatusDot } from '../primitives/index.js';
@@ -22,14 +23,15 @@ export function useFleetInSidebar(settings: AppSettings | null) {
 
 /** Fleet for someone who runs their own server and has no fleet on an account: their connected computers. */
 export function FleetOnOwnServer({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => unknown }) {
+  useTexts();
   const computers = useStore((s) => s.computers);
   const sidebar = useFleetInSidebar(settings);
   return (
-    <SettingsSection bare id="own-fleet" title="Fleet" help="Your computers, through your own server." data-testid="own-fleet"
-      actions={sidebar.reachable ? <button type="button" className="btn btn-primary" onClick={() => useStore.getState().setView('fleet')}>Open Fleet</button> : undefined}>
-      <SettingRow title="Show Fleet in the sidebar" control={<Toggle label="Show Fleet in the sidebar" value={sidebar.on} onChange={(on) => void update(sidebar.patch(on))} />} />
+    <SettingsSection bare id="own-fleet" title={tx('Fleet')} help={tx('Your computers, through your own server.')} data-testid="own-fleet"
+      actions={sidebar.reachable ? <button type="button" className="btn btn-primary" onClick={() => useStore.getState().setView('fleet')}>{tx('Open Fleet')}</button> : undefined}>
+      <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={sidebar.on} onChange={(on) => void update(sidebar.patch(on))} />} />
       {computers.map((c) => (
-        <SettingRow key={c.id} title={c.name} control={<span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={c.state === 'online' ? 'success' : 'neutral'} size={7} />{c.state === 'online' ? 'Online' : 'Offline'}</span>} />
+        <SettingRow key={c.id} title={c.name} control={<span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={c.state === 'online' ? 'success' : 'neutral'} size={7} />{c.state === 'online' ? tx('Online') : tx('Offline')}</span>} />
       ))}
     </SettingsSection>
   );
