@@ -3,6 +3,7 @@ import type { AppSettings, PendingInput, Profile, ProfileCopy, ProfilesState, Se
 import { sessionLane } from '@nekko-agent/shared';
 import { PROFILE_CATS } from './profileCats.js';
 import { useStore } from './store.js';
+import { tx } from './texts.js';
 
 /**
  * Profiles (spec/platform/profiles.md, decision 0131): the list is read from
@@ -73,7 +74,7 @@ export function switchProfile(id: string): Promise<ProfilesState | null> {
  */
 export async function saveProfile(draft: Profile, isNew: boolean, opts: { copy?: ProfileCopy[]; activate?: boolean } = {}): Promise<string | null> {
   const name = draft.name.trim();
-  if (!name) { useStore.getState().pushToast('error', 'Give the profile a name.'); return null; }
+  if (!name) { useStore.getState().pushToast('error', tx('Give the profile a name.')); return null; }
   if (isNew) {
     const made = await profileChange(async () => {
       const made = await window.nekko.profilesCreate({ name, color: draft.color, icon: draft.icon }, { copy: opts.copy ?? [] });
@@ -189,8 +190,10 @@ export async function moveChatsToProfile(ids: readonly string[], profileId: stri
   if (opts.undo && moved.moved.length > 0) {
     const name = profileOfChat(profilesOf(useStore.getState().settings), profileId).name;
     const top = moved.moved.filter((m) => ids.includes(m.id)).length;
-    pushToast('info', `Moved ${top === 1 ? 'the chat' : `${top} chats`} to ${name}. Add its folders and connectors again there.`, {
-      action: { label: 'Undo', run: () => void undoMove(moved) },
+    pushToast('info', top === 1
+      ? tx('Moved the chat to {name}. Add its folders and connectors again there.', { name })
+      : tx('Moved {n} chats to {name}. Add its folders and connectors again there.', { n: top, name }), {
+      action: { label: tx('Undo'), run: () => void undoMove(moved) },
     });
   }
   return moved;
