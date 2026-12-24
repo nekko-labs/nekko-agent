@@ -42,14 +42,22 @@ concurrent pushes and denied updates require human resolution; no token scopes,
 required checks, performance budgets or ruleset settings are weakened. See the
 [failing-checks runbook](../../docs/runbooks/failing-checks.md).
 
+## Which iPhone tests run when
+
+Implemented in source with workflow regression tests; the nightly issue is not yet seen on a real red night.
+A PR and a merge to `main` run the must-pass suite on two Macs: the unit tests, one screen test per main flow
+and a real pairing with a computer. The aim is under 30 minutes. Every other iPhone test runs nightly on `main`, and
+a red night opens or updates one `ios-nightly` issue that names the failing tests. Whether the must-pass suite
+blocks a merge is the `NATIVE_IOS_BLOCKING` switch, off until the owner approves the list.
+
 ## Native iOS batch completion (#2035)
 
 Implemented in source with local selector, reporting and workflow regression tests;
-hosted macOS/Xcode execution and timeout reduction are not yet verified. Native iOS
+hosted macOS/Xcode execution and timeout reduction are not yet verified. The full suite
 splits the broad fixture suite into four legs by measured time, and runs the themed
 pairing retries and the remaining live journeys as two more isolated required jobs. Every job keeps its 85-minute budget, existing
-assertions/retries, theme scope, build/bundle audits and screenshot diagnostics. The unit and relay tests run once, in the live
-journeys' job, and only the two live jobs build the relay and nekkod.
+assertions/retries, theme scope, build/bundle audits and screenshot diagnostics. The unit and relay tests run once per run, and
+only the two live jobs build the relay and nekkod.
 The fixture selection remains open-ended for newly added non-live suites.
 
 A failure does not cancel the other shards. Only the aggregate reporter may mark

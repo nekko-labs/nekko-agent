@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FIXTURE_LEGS, SUITE_SHARDS, batchState, fixtureSelectors, reportBatch, validateShard } from './ios-suite-shards.mjs';
+import { FIXTURE_LEGS, FULL_SHARDS, MUST_PASS, PR_SHARDS, SUITE_SHARDS, batchState, failedTests, fixtureSelectors, reportBatch, reportNightly, validateShard } from './ios-suite-shards.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ios-native.yml', import.meta.url), 'utf8');
 const suiteJob = workflow.split('  protocol-and-build:\n')[1].split('  report-batch:\n')[0];
@@ -27,7 +27,7 @@ const originalSelectors = [
     'testChatsOnTheComputerAndOnThisIPhoneInOneList', 'testPairFromADeepLink'].map(name => `-only-testing:${live}/${name}`),
 ];
 
-const fixtureRun = suiteJob.match(/^          if \[\[ "\$SHARD" = fixtures\* \]\]; then\n            # The first-run([\s\S]*?)^          fi$/m)[1];
+const fixtureRun = suiteJob.match(/^          if \[\[ "\$SHARD" = fixtures\* \|\| "\$SHARD" = must-pass \]\]; then\n            # The first-run([\s\S]*?)^          fi$/m)[1];
 
 test('live selectors equal the original selection without duplicates or stray invocations', () => {
   const assigned = ['pairing', 'journeys'].flatMap(name => selectors(shardBody(name)));
@@ -85,11 +85,60 @@ test('pairing retains every scoped theme and both fresh-stack attempts; other jo
 
 test('the unit and relay tests run once, and only the live legs build a computer to talk to', () => {
   const step = text => suiteJob.split(/^      - /m).find(s => s.includes(text));
-  for (const text of ['run: swift test', 'run: apps/ios/scripts/itest.sh']) assert.match(step(text), /if: matrix\.shard == 'journeys'\n/, text);
+  // Once in each suite: `must-pass` on a PR and `journeys` at night; `pairing` is in both.
+  assert.match(step('run: swift test'), /if: contains\(fromJSON\('\["must-pass","journeys"\]'\), matrix\.shard\)\n/);
+  assert.match(step('run: apps/ios/scripts/itest.sh'), /if: matrix\.shard == 'pairing'\n/);
   for (const text of ['npm run build:core', 'rust-toolchain@', 'rust-cache@', 'cargo build -p nekkod']) {
     assert.match(step(text), /if: contains\(fromJSON\('\["pairing","journeys"\]'\), matrix\.shard\)\n/, text);
   }
   assert.doesNotMatch(fixtureRun, /itest-stack|NEKKO_ITEST/, 'a fixture leg has no stack to start');
+});
+
+test('the must-pass tests exist, are never quarantined, stay small and also run at night', () => {
+  const dir = new URL('../apps/ios/UITests/', import.meta.url);
+  const source = readdirSync(dir).filter(f => f.endsWith('.swift')).map(f => readFileSync(new URL(f, dir), 'utf8'));
+  const quarantine = readFileSync(new URL('quarantine.txt', dir), 'utf8');
+  for (const name of Object.keys(MUST_PASS)) {
+    const [suite, method] = name.split('/');
+    // A renamed test would silently select nothing.
+    const file = source.find(s => new RegExp(`class ${suite}\\s*:\\s*XCTestCase`).test(s));
+    assert.ok(file?.includes(`func ${method}(`), name);
+    assert.ok(!quarantine.includes(name), `${name} is quarantined`);
+  }
+  const minutes = Object.values(MUST_PASS).reduce((a, b) => a + b, 0) / 60;
+  assert.ok(minutes < 12, `${minutes.toFixed(1)} minutes of screen tests: a PR waits for these, so keep them under 12`);
+  assert.deepEqual(fixtureSelectors('must-pass').slice(0, 2), ['-only-testing:NekkoNativeTests', '-only-testing:NekkoNativeUITests/FirstRunTests/testWelcomeLeadsToPairing']);
+});
+
+test('a red nightly names the failing tests in one issue, and a green one says nothing', () => {
+  const line = (name, verdict) => `2026-12-24T10:00:00Z Test Case '-[NekkoNativeUITests.${name}]' ${verdict} (3.1 seconds).\n`;
+  const log = line('ATests testOne', 'failed') + line('ATests testOne', 'passed') + line('BTests testTwo', 'failed') + line('BTests testTwo', 'failed') + line('CTests testThree', 'passed');
+  assert.deepEqual(failedTests(log), ['BTests/testTwo'], 'a pass on the retry is not a failure');
+  const run = { result: 'failure', repository: 'owner/repo', sha: 'c'.repeat(40), url: 'https://example.test/run/1', runId: '1' };
+  const night = (open, logs) => {
+    const calls = [];
+    const outcome = reportNightly(run, args => {
+      calls.push(args);
+      const path = args.at(-1);
+      if (path.includes('/runs/1/jobs')) return JSON.stringify({ jobs: [
+        { id: 7, name: 'protocol-and-build (fixtures)', conclusion: 'failure' }, { id: 8, name: 'protocol-and-build (pairing)', conclusion: 'success' }, { id: 9, name: 'pick', conclusion: 'skipped' }] });
+      if (path.endsWith('/jobs/7/logs')) return logs(args);
+      return args[1] === 'list' ? open : '';
+    });
+    return { outcome, writes: calls.filter(a => ['create', 'comment'].includes(a[1])), body: calls.at(-1).at(-1) };
+  };
+  const first = night('', () => log);
+  assert.deepEqual(first.writes.map(a => a.slice(0, 2).join(' ')), ['label create', 'issue create']);
+  assert.match(first.body, /\*\*fixtures\*\* \(failure\): `BTests\/testTwo`/);
+  assert.doesNotMatch(first.body, /pairing\*\*/);
+  const second = night('42', args => { if (args.includes('--allow-escape-sequences')) throw new Error('unknown flag'); return log; });
+  assert.deepEqual(second.writes.map(a => a.slice(0, 3).join(' ')), ['issue comment 42']);
+  assert.match(second.body, /BTests\/testTwo/, 'an older gh still reads the log');
+  assert.match(night('42', () => '').body, /its log could not be read/);
+  assert.deepEqual(reportNightly({ ...run, result: 'success' }, () => assert.fail('No requests for a green night')), { reported: false });
+  const job = workflow.split('  report-nightly:\n')[1].split('  report-main:\n')[0];
+  assert.match(job, /github.event_name == 'schedule' && needs.protocol-and-build.result != 'success'/);
+  assert.match(job, /issues: write/);
 });
 
 test('unknown shard and command inputs are refused, never treated as an empty successful shard', () => {
@@ -174,8 +223,11 @@ test('invalid batch input is rejected in full before any status write', () => {
 });
 
 test('workflow requires the complete non-fail-fast matrix before the sole batch reporter', () => {
-  const matrix = suiteJob.match(/shard: \[([^\]]+)\]/)[1].split(', ');
-  assert.deepEqual(matrix, SUITE_SHARDS);
+  const [, when, full, pr] = suiteJob.match(/shard: \$\{\{ fromJSON\(\((.+)\) && '(\[.+?\])' \|\| '(\[.+?\])'\) \}\}/);
+  // Everything at night and on a branch dispatch; a PR, a batch and a merge to main run the must-pass suite.
+  assert.equal(when, "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')");
+  assert.deepEqual(JSON.parse(full), FULL_SHARDS);
+  assert.deepEqual(JSON.parse(pr), PR_SHARDS);
   assert.match(suiteJob, /fail-fast: false/);
   assert.doesNotMatch(suiteJob, /continue-on-error:|exclude:|include:/);
   assert.match(suiteJob, /timeout-minutes: 85/);
@@ -193,7 +245,7 @@ test('workflow requires the complete non-fail-fast matrix before the sole batch 
 });
 
 test('theme scope, audits, screenshot export and distinct per-shard artifacts remain wired', () => {
-  assert.match(suiteJob, /github.event_name == 'schedule'.*workflow_dispatch.*!inputs.batch.*ci:theme/);
+  assert.match(suiteJob, /FORCE: .*github.event_name == 'schedule'.*workflow_dispatch.*!inputs.batch.*ci:theme/);
   assert.match(suiteJob, /git diff HEAD\^1 HEAD -- apps\/ios \| node scripts\/ios-theme-scope.mjs/);
   for (const audit of ['run: swift test', 'node scripts/vendor-mermaid.mjs --check', 'cargo build -p nekkod --locked',
     'run: apps/ios/scripts/itest.sh', 'plutil -lint', 'build-for-testing', 'Verify bundle']) {
