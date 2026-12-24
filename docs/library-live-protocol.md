@@ -6,6 +6,8 @@ How apps edit one shared Library file together ([#2751](https://github.com/nekko
 | --- | --- |
 | Room on Nekko Cloud | `apps/nekko-agent-api/src/share-live.ts` |
 | Client for the desktop app and the web page | `packages/shared/src/live-share.ts` |
+| The desktop editor: room, disk and stored versions | `apps/desktop/src/renderer/liveFile.ts` |
+| The web page, watching only | `apps/website/live.js`, with the client bundled by `scripts/build-live-share.mjs` |
 | Protocol tests (both together) | `apps/nekko-agent-api/src/share-live.test.ts` |
 | Test vector for other apps | `scripts/fixtures/live-share-v1-vector.json` |
 
@@ -102,6 +104,18 @@ Skip a frame that doesn't open or apply, and carry on.
 ## Saving
 
 The room is not storage. The **keeper**, the editor who has been there longest, saves for everyone with the ordinary `PUT /v1/shares/:id`, adding `"live": "<epoch>"`. The others don't save to Nekko Cloud while connected. If a `saved` message has `live: false`, someone saved from outside the room: the keeper reads that version and merges it in.
+
+The desktop keeper saves 10 seconds after the last change, at most a minute after the first unsaved one, when someone presses Save, and when it leaves. If a newer version is there, it merges that in by line and saves again.
+
+## What each app does the same way
+
+- **Before joining**, send what is unsent and take in the newest stored version. Pause ordinary saving to Nekko Cloud until you leave.
+- **Colours** are not on the wire. Sort the different `person` values of everyone here, yourself included, and use the place in that list.
+- **Names** come only from `peers`. A caret's name fades about 2.6 seconds after that person last moved.
+- **A key can land on older text** than the room has. Move the change to where it belongs in the newer text; never replace the whole text.
+- **Changes never split a character** made of two UTF-16 units.
+- **No room for 60 seconds:** leave, and go back to ordinary saving.
+- **Losing Can edit** when every change has its `ack`: nothing is left to send, so don't say it is unsent.
 
 ## When access changes
 

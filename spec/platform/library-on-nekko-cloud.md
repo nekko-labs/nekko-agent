@@ -117,7 +117,10 @@ People with Can edit work on one text at the same time and see each other's care
 
 - `[implemented; protocol tests; not deployed]` **Nekko Cloud**: a room per shared file over WebSocket that passes on sealed edits and cursor places it can't read. The service decides who may write. Removing someone, making them a viewer or stopping the share takes effect before the owner's change answers. With the switch off nothing connects and no answer mentions it.
 - `[implemented; tested with the service]` **The apps' client** (`packages/shared/src/live-share.ts`): Yjs text, sealing, reconnecting, and merging what was typed while away.
-- `[planned]` The desktop editor, the shared file's web page (watching only) and the phones.
+- `[implemented; checked with two and three apps against the service on one computer; not checked on the deployed service]` **The desktop editor**: a shared text file open under **Source** shows who is here, everyone's carets and their selections. Undo takes back only your own words. Typing goes on while the connection is down and joins in on return. Your file on disk follows the shared text, and one app at a time stores versions, so a session is not a pile of them. Losing Can edit stops typing at once and keeps the file. Without the switch, or for any other kind of file, editing works as it did.
+- `[implemented; checked in a browser against the service on one computer; not checked on the deployed service]` **The shared file's web page** follows a text file as it is written, with names and carets, and has nowhere to type. A file with **Allow feedback** on shows the saved version, because marks belong to one.
+- `[planned]` iPhone ([#5721](https://github.com/nekko-labs/nekko-agent/issues/5721)) and Android ([#5722](https://github.com/nekko-labs/nekko-agent/issues/5722)). Until then a phone opens the last stored version.
+- Not live: pages under **Preview**, designs, pictures and other files that aren't text. Rooms live in one API process, so a second one would need a shared bus first.
 
 The wire format, sealing, limits and what the service can and can't see are in [Live editing protocol](../../docs/library-live-protocol.md). Phones build from that page and its test vector.
 

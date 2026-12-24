@@ -5647,6 +5647,10 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .code-paint .hljs-emphasis { font-style: italic; }
 .code-paint .hljs-strong { font-weight: 600; }
 
+/* Someone else's caret in a file edited together: their name shows as they move, then fades. */
+.live-name { white-space: nowrap; line-height: 16px; animation: live-name-rest 2600ms var(--ease-out, ease-out) forwards; }
+@keyframes live-name-rest { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+
 /* The file editor's save status: a quiet spinner while writing, then one flash. */
 .save-spinner { animation: save-spin 700ms linear infinite; }
 @keyframes save-spin { to { transform: rotate(360deg); } }

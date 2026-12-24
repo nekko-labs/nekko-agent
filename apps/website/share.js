@@ -315,12 +315,14 @@ export function show(doc, root, file, link) {
   skeleton.className = 'share-skeleton';
   skeleton.setAttribute('aria-hidden', 'true');
   skeleton.innerHTML = '<span class="share-progress"></span><i></i><i></i><i></i><i class="share-block"></i><i></i><i></i>';
-  let fallback;
+  let fallback, text;
   const drawn = () => {
     if (view.dataset.loaded != null) return;
     clearTimeout(fallback);
     view.dataset.loaded = '';
     if (file.feedback) void startReview(view, link, file.revision);
+    // Marks belong to one saved version, so a file open for feedback stays on it.
+    else if (file.live && text) void import('./live.js').then(({startLive}) => startLive(view, text, link, file)).catch(() => {});
     // A landing page or a downloaded file is not an active viewer.
     if (doc.defaultView.crypto.randomUUID) {
       const visit = doc.defaultView.crypto.randomUUID();
@@ -364,7 +366,8 @@ export function show(doc, root, file, link) {
     img.src = URL.createObjectURL(new Blob([file.bytes], {type: file.type}));
   } else {
     // shortcut: Markdown shows as its text, render it when people share documents more than designs.
-    el('pre', new TextDecoder().decode(file.bytes), view).className = 'share-text';
+    text = el('pre', new TextDecoder().decode(file.bytes), view);
+    text.className = 'share-text';
     drawn();
   }
   bar(doc, file, link, root);
@@ -452,7 +455,7 @@ export async function run(doc, loc) {
       await wait(pace.step);
       await leave(root);
     }
-    ready(doc, root, link, { ...file, feedback: sealed.feedback, revision: sealed.revision, visitor: sealed.visitor?.email, again });
+    ready(doc, root, link, { ...file, feedback: sealed.feedback, live: sealed.live, revision: sealed.revision, visitor: sealed.visitor?.email, again });
   };
   let linkOnly = false; // anyone with the link, once they've proven an address
   const askToSignIn = () => {

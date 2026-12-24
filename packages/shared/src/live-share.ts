@@ -6,8 +6,7 @@ import * as Y from 'yjs';
  * frame with a key made from the link's own key, and talks to a room in Nekko Cloud that passes
  * frames on without being able to read them.
  *
- * Imported as `@nekko-agent/shared/live-share`, apart from the package's index, so only what edits
- * together loads Yjs.
+ * Not in the package's index, so only what edits together loads Yjs.
  */
 
 const utf8 = new TextEncoder();
@@ -57,7 +56,8 @@ export async function liveCipher(share: string, linkKey: string): Promise<LiveCi
 }
 
 export interface LivePeer { id: string; person: string; name: string; role: 'viewer' | 'editor' }
-export interface LiveCursor { peer: LivePeer; anchor: number; head: number }
+/** Where someone is in the text now, and when they last moved there. */
+export interface LiveCursor { peer: LivePeer; anchor: number; head: number; at: number }
 /**
  * `waiting`: connected, and nobody who can edit has opened the text yet (a viewer sees the saved
  * version). `offline`: trying again. `ended`: over, for the reason in `ended`.
@@ -130,7 +130,8 @@ export class LiveShare {
   private agreed: string;
 
   private socket: WebSocket | null = null;
-  private epoch = '';
+  /** The room, for the save that says it came from here. */
+  epoch = '';
   private seq = 0;
   private roomLineage: Uint8Array | null = null;
   /** Doc frames that came before `ready`. */
@@ -141,7 +142,7 @@ export class LiveShare {
   private outbox: Uint8Array[] = [];
   private incoming: Promise<unknown> = Promise.resolve();
   private outgoing: Promise<unknown> = Promise.resolve();
-  private places = new Map<string, { a: Y.RelativePosition; h: Y.RelativePosition }>();
+  private places = new Map<string, { a: Y.RelativePosition; h: Y.RelativePosition; at: number }>();
   private selection: { anchor: number; head: number } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private cursorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -160,7 +161,9 @@ export class LiveShare {
 
   get text(): string { return this.doc ? this.doc.getText('text').toString() : this.loose; }
   /** Whether everything typed here has reached the room. */
-  get settled(): boolean { return this.status === 'live' && !this.sent.size && !this.outbox.length && !this.seeding; }
+  get settled(): boolean { return this.status === 'live' && this.given; }
+  /** Whether the room has everything typed here, connected or not. */
+  get given(): boolean { return !!this.doc && !this.sent.size && !this.outbox.length && !this.seeding; }
   get isKeeper(): boolean { return this.status === 'live' && !!this.me && this.keeper === this.me; }
 
   /** The text box's new contents. */
@@ -177,6 +180,7 @@ export class LiveShare {
   }
   /** Takes back only what was typed here, never someone else's words. */
   undo(): boolean { return !!(this.role === 'editor' && this.undoer?.undo()); }
+  get steps(): { undo: number; redo: number } { return { undo: this.undoer?.undoStack.length ?? 0, redo: this.undoer?.redoStack.length ?? 0 }; }
   redo(): boolean { return !!(this.role === 'editor' && this.undoer?.redo()); }
 
   select(anchor: number, head: number): void {
@@ -190,7 +194,7 @@ export class LiveShare {
       const peer = this.peers.find((p) => p.id === id);
       const a = peer && Y.createAbsolutePositionFromRelativePosition(place.a, this.doc);
       const h = peer && Y.createAbsolutePositionFromRelativePosition(place.h, this.doc);
-      if (peer && a && h) out.push({ peer, anchor: a.index, head: h.index });
+      if (peer && a && h) out.push({ peer, anchor: a.index, head: h.index, at: place.at });
     }
     return out;
   }
@@ -319,7 +323,7 @@ export class LiveShare {
         if (!plain || this.socket !== socket) return;
         try {
           const { a, h } = JSON.parse(new TextDecoder().decode(plain)) as { a: string; h: string };
-          this.places.set(from, { a: Y.decodeRelativePosition(fromB64url(a)), h: Y.decodeRelativePosition(fromB64url(h)) });
+          this.places.set(from, { a: Y.decodeRelativePosition(fromB64url(a)), h: Y.decodeRelativePosition(fromB64url(h)), at: Date.now() });
           this.o.on({ kind: 'cursors' });
         } catch { /* not a place in this text */ }
         return;
