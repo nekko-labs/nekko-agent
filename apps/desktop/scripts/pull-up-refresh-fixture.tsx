@@ -17,7 +17,9 @@ const TALK = [
   ['And the tests?', 'All 14 connection tests pass, and the tablet layout keeps the banner clear of the title.'],
   ['Group the release notes by area and drop the duplicates', '14 notes in 4 areas: Chat, Phone, Models and Settings. I removed 3 duplicates and kept the clearer wording of each.'],
 ];
-const messages = (turns: number) => Array.from({ length: turns }, (_, i) => TALK[i % TALK.length]).flatMap(([q, a], i) => [
+/** A long reply, as real ones are: lists, code and a table to draw again. */
+const LONG = `\n\n## What changed\n\n${Array.from({ length: 8 }, (_, i) => `- **Part ${i + 1}** follows the \`connection\` itself, so it shows on every drop`).join('\n')}\n\n\`\`\`ts\n${Array.from({ length: 24 }, (_, i) => `export const step${i} = (state: Banner) => ({ ...state, seen: ${i}, open: state.open && !state.closed });`).join('\n')}\n\`\`\`\n\n| Area | Notes |\n| --- | --- |\n| Chat | 6 |\n| Phone | 5 |\n\nThe banner leaves when the computer is back.`;
+const messages = (turns: number, heavy: boolean) => Array.from({ length: turns }, (_, i) => TALK[i % TALK.length]).map(([q, a]) => [q, heavy ? a + LONG : a]).flatMap(([q, a], i) => [
   { id: `u${i}`, role: 'user', content: q, createdAt: at + i * 60_000 },
   { id: `a${i}`, role: 'assistant', content: a, createdAt: at + i * 60_000 + 9_000 },
 ]);
@@ -28,7 +30,7 @@ const bridge: any = {
     read.count++;
     await new Promise((done) => setTimeout(done, read.delay));
     if (read.fail) throw new Error('unreachable');
-    return { ...record };
+    return structuredClone(record); // as a read over the bridge does: every object is new
   },
   listModels: async () => models, listSessionSummaries: async () => [], listTerminals: async () => [],
   getUsageSummary: async () => ({ totalInput: 0, totalOutput: 0, totalCost: 0, byModel: {}, byProvider: {}, bySession: {}, bySessionCost: {}, daily: [] }),
@@ -44,9 +46,9 @@ Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if
 function Fixture() {
   const [epoch, setEpoch] = useState(0);
   const [board, setBoard] = useState(false);
-  const reset = ({ turns = 12, theme = 'dark', cat = true, board = false }: { turns?: number; theme?: string; cat?: boolean; board?: boolean } = {}) => {
+  const reset = ({ turns = 12, theme = 'dark', cat = true, board = false, heavy = false }: { turns?: number; theme?: string; cat?: boolean; board?: boolean; heavy?: boolean } = {}) => {
     setBoard(board);
-    record = { id: 'alpha', title: 'Reconnect banner', createdAt: at, updatedAt: at, providerId: 'fixture', modelId: 'fixture-model', mode: 'agent', chatType: 'multimodal', messages: messages(turns), attachments: [], queuedPrompts: [] };
+    record = { id: 'alpha', title: 'Reconnect banner', createdAt: at, updatedAt: at, providerId: 'fixture', modelId: 'fixture-model', mode: 'agent', chatType: 'multimodal', messages: messages(turns, heavy), attachments: [], queuedPrompts: [] };
     localStorage.clear();
     document.documentElement.dataset.theme = theme;
     Object.assign(read, { delay: 900, fail: false });
