@@ -240,7 +240,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
           </Section>
         )}
         {!rows && list.length > 0 && (
-          <Section title={sentence(list.length)} meta={category === 'themes' ? tx('Your own themes are in Look and layout') : undefined}>
+          <Section title={sentence(list.length)} meta={category === 'themes' ? tx('Choose a theme in Plugins › Themes') : undefined}>
             <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}

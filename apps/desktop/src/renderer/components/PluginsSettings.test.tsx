@@ -168,7 +168,7 @@ describe('Settings › Plugins', () => {
     expect(themes).not.toContain('Featured');
     expect(themes).not.toContain('Newly added');
     expect(themes).toContain('2 themes');
-    expect(themes).toContain('Your own themes are in Look and layout');
+    expect(themes).toContain('Choose a theme in Plugins › Themes');
     expect(themes).not.toContain('data-catalog-plugin="nekko.italiano"');
     expect(themes).toContain('aria-pressed="true"');
     const found = browse(list, [], { query: 'italian' });

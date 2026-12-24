@@ -1,4 +1,4 @@
-import { currentPresetAccent, findThemePreset, isPluginThemeId, resolveThemePreset, themePresetOf } from '@nekko-agent/shared';
+import { currentPresetAccent, findThemePreset, isPluginThemeId, pluginThemePresets, resolveThemePreset, themePresetOf } from '@nekko-agent/shared';
 import type { AppSettings, ThemePreset } from '@nekko-agent/shared';
 
 type Mode = 'light' | 'dark';
@@ -62,8 +62,13 @@ export function themePalettePatch(settings: Settings, id: string, prefersDark: b
 
 /** A mode change keeps both the palette and each individually customized channel. */
 export function themeModePatch(settings: Settings, mode: Mode, prefersDark: boolean): Partial<AppSettings> {
-  // A plugin theme is made for one mode: switching mode leaves it for Nekko's own look.
+  // A plugin theme is made for one mode: without one for the other mode, switching leaves it for Nekko's own look.
+  // The plugin's own theme for the other mode comes first (IDE Dark to IDE Light).
   if (isPluginThemeId(themePresetOf(settings))) {
+    const from = findThemePreset(themePresetOf(settings));
+    if (from?.mode === mode) return {};
+    const other = from && pluginThemePresets().find((p) => p.plugin?.id === from.plugin?.id && p.mode === mode);
+    if (other) return { theme: mode, themePreset: other.id, accent: other.accent, accent2: other.accent2 };
     const colors = defaults(variant('system', mode), mode);
     return { theme: mode, themePreset: 'system', accent: colors.accent, accent2: colors.accent2 };
   }

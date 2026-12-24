@@ -13,7 +13,7 @@ import { QuietTabs, StatusDot } from '../components/primitives/index.js';
 import { UpdateProgress, useUpdater } from '../components/UpdateBanner.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
-import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
+import { ThemeLine } from '../components/ThemeGallery.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
 import { ArchiveIcon, ChevronIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, PlugIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
@@ -389,7 +389,7 @@ export function SettingsView() {
               <ErrorBoundary label="Message box"><ComposerStyleSection /></ErrorBoundary>
               <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
               <SettingsSection id="appearance" title="Theme">
-                <ErrorBoundary label="Appearance"><ThemePresetPicker settings={settings} update={update} /></ErrorBoundary>
+                <ErrorBoundary label="Appearance"><ThemeLine settings={settings} /></ErrorBoundary>
                 <SettingRow
                   title="Background animation"
                   detailId="background-animation-hint"
