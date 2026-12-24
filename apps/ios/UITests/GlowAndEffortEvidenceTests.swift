@@ -25,14 +25,14 @@ final class GlowAndEffortEvidenceTests: XCTestCase {
         }
     }
 
-    /// The agent's end breathing (Tide): 4.8 s out, 4.8 s in. The motion itself is in the recording.
-    func testTheGlowBreathes() {
+    /// The agent's end moving like quiet northern lights, over two scenes. The motion itself is in the recording.
+    func testTheGlowMoves() {
         for theme in ["light", "dark"] {
             let app = launch(theme, ["-uiTestChatRefresh", "-refreshStream"])
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Stop")).firstMatch.waitForExistence(timeout: 20))
             for i in 0..<5 {
-                attach(app, "tide-\(theme)-\(i)")
-                Thread.sleep(forTimeInterval: 2.4)
+                attach(app, "curtain-\(theme)-\(i)")
+                Thread.sleep(forTimeInterval: 5)
             }
             app.terminate()
         }

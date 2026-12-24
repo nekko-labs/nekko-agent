@@ -4,8 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.PowerManager
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -33,28 +37,27 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import com.nekko.android.ui.theme.Nekko
 import kotlinx.coroutines.delay
-import kotlin.math.acos
-import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
-/** The accent's share at an end's edge, resting at half when it is not its turn, and what the tide adds at its highest. */
+/** The tone's share at an end's edge, of which half shows when it is not its turn, and the curtain's where it is brightest. */
 internal object GlowShares {
     const val LIGHT_GLOW = .07f
     const val DARK_GLOW = .08f
-    const val LIGHT_TIDE = .068f
-    const val DARK_TIDE = .078f
+    /** The curtain takes the resting glow's place on that end's turn. No brighter than the glow it replaced. */
+    const val LIGHT_CURTAIN = .133f
+    const val DARK_CURTAIN = .135f
     const val REST = .5f
-    /** The bottom breathes this long after a reply lands, then rests. */
-    const val BOTTOM_AWAKE_MS = 12_000L
+    /** The bottom moves this long after a reply lands, then slows to a stop. */
+    const val BOTTOM_AWAKE_MS = 45_000L
 
-    /** The most accent anywhere: the glow with the tide at its highest. */
-    fun strongest(dark: Boolean): Float {
-        val g = if (dark) DARK_GLOW else LIGHT_GLOW
-        val t = if (dark) DARK_TIDE else LIGHT_TIDE
-        return 1 - (1 - g) * (1 - t)
-    }
+    /** The most colour anywhere: the curtain where it is brightest. */
+    fun strongest(dark: Boolean): Float = if (dark) DARK_CURTAIN else LIGHT_CURTAIN
 }
 
 /**
@@ -72,18 +75,20 @@ internal object GlowSize {
         minOf(screen, maxOf(screen * (if (top) .34f else .38f), (reach + past) * 1.35f))
 }
 
-/** Which end breathes: only the end whose turn it is, never with motion off or in Battery Saver. */
-internal fun tideRuns(agentTurn: Boolean, bottomAwake: Boolean, motion: Boolean, powerSave: Boolean): Pair<Boolean, Boolean> {
+/** Which end moves: only the end whose turn it is, never with motion off or in Battery Saver. */
+internal fun curtainRuns(agentTurn: Boolean, bottomAwake: Boolean, motion: Boolean, powerSave: Boolean): Pair<Boolean, Boolean> {
     val allowed = motion && !powerSave
     return (allowed && agentTurn) to (allowed && !agentTurn && bottomAwake)
 }
 
 /**
- * The chat's ground (phone-unified-chat-design-v4.html, Glow, Tide): paper that glows at both ends, the top
- * while the agent works and the bottom when it is your turn. The end whose turn it is is brighter and
- * slowly breathes in and out. The foot runs up both sides of the message box and fades out over it; [boxTop] is the
- * box's top edge in the window, read while drawing. Plain gradients, no blur; everything that changes is read while drawing, so a frame
- * redraws this layer and recomposes nothing. The tide asks for at most 30 frames a second and none at rest.
+ * The chat's ground (phone-chat-northern-lights-glow-design-v2.html, B2): paper that glows at both ends, the top
+ * while the agent works and the bottom when it is your turn. The end whose turn it is moves like quiet northern
+ * lights ([Curtain]); the other rests, still. The foot is the accent with a hint of Petrol, the top Petrol with a hint
+ * of green, as on the iPhone. The foot runs up both sides of the message box and fades out over it; [boxTop] is the
+ * box's top edge in the window, read while drawing. No blur; everything that changes is read while drawing, so a frame
+ * redraws this layer and recomposes nothing. The curtain is a small picture made at most 30 times a second and
+ * stretched, and it asks for no frames at rest.
  */
 @Composable
 fun ChatGlow(agentTurn: Boolean, modifier: Modifier = Modifier, boxTop: () -> Float? = { null }) {
@@ -99,16 +104,14 @@ fun ChatGlow(agentTurn: Boolean, modifier: Modifier = Modifier, boxTop: () -> Fl
     LaunchedEffect(turn) {
         if (turn) bottomAwake = false else { bottomAwake = true; delay(GlowShares.BOTTOM_AWAKE_MS); bottomAwake = false }
     }
-    // Brightening waits 80 ms for the other end to start dimming; the tide fades in after (design v3, handoff).
-    val top by animateFloatAsState(if (turn) 1f else GlowShares.REST, if (turn) tween(300, 80) else tween(220), label = "glowTop")
-    val bottom by animateFloatAsState(if (!turn) 1f else GlowShares.REST, if (!turn) tween(300, 80) else tween(220), label = "glowBottom")
-    val topTide by animateFloatAsState(if (turn) 1f else 0f, if (turn) tween(300, 200) else tween(220), label = "tideTop")
-    val bottomTide by animateFloatAsState(if (!turn) 1f else 0f, if (!turn) tween(300, 200) else tween(220), label = "tideBottom")
-    val (topMoves, bottomMoves) = tideRuns(turn, bottomAwake, motion, powerSave)
-    val topHigh = rememberTide(topMoves, motion)
-    val bottomHigh = rememberTide(bottomMoves, motion)
-    val glow = p.accent.copy(alpha = if (dark) GlowShares.DARK_GLOW else GlowShares.LIGHT_GLOW)
-    val tide = p.accent.copy(alpha = if (dark) GlowShares.DARK_TIDE else GlowShares.LIGHT_TIDE)
+    // Brightening waits 80 ms for the other end to start dimming; the resting glow gives way to the curtain (design v3, handoff).
+    val top by animateFloatAsState(if (turn) 1f else 0f, if (turn) tween(300, 80) else tween(220), label = "glowTop")
+    val bottom by animateFloatAsState(if (!turn) 1f else 0f, if (!turn) tween(300, 80) else tween(220), label = "glowBottom")
+    val (topMoves, bottomMoves) = curtainRuns(turn, bottomAwake, motion, powerSave)
+    val topCurtain = rememberCurtain(turn, topMoves, still = !motion)
+    val bottomCurtain = rememberCurtain(!turn, bottomMoves, still = !motion)
+    val share = if (dark) GlowShares.DARK_GLOW else GlowShares.LIGHT_GLOW
+    val most = GlowShares.strongest(dark)
     val dp = LocalDensity.current.density
     var bottomEdge by remember { mutableFloatStateOf(0f) }
     Box(
@@ -122,10 +125,10 @@ fun ChatGlow(agentTurn: Boolean, modifier: Modifier = Modifier, boxTop: () -> Fl
                 val foot = maxOf(reach, boxTop()?.let { bottomEdge - it } ?: 0f).coerceAtMost(size.height)
                 val topH = GlowSize.height(size.height, reach, GlowSize.PAST_DP * dp, top = true)
                 val footH = GlowSize.height(size.height, foot, GlowSize.PAST_DP * dp, top = false)
-                end(true, topH, reach, glow, top)
-                end(false, footH, foot, glow, bottom)
-                if (topTide > 0f) tide(true, topH, reach, tide, topTide, topHigh.value)
-                if (bottomTide > 0f) tide(false, footH, foot, tide, bottomTide, bottomHigh.value)
+                end(true, topH, reach, p.info.copy(alpha = share), GlowShares.REST * (1 - top))
+                end(false, footH, foot, p.accent.copy(alpha = share), GlowShares.REST * (1 - bottom))
+                if (top > 0f) curtain(topCurtain, true, topH, p.info, p.success, most * top)
+                if (bottom > 0f) curtain(bottomCurtain, false, footH, p.accent, p.info, most * bottom)
             },
     )
 }
@@ -141,48 +144,90 @@ private fun DrawScope.end(top: Boolean, h: Float, reach: Float, color: Color, al
     )
 }
 
-/** The breathing layer: the end's own shape, between 0.86 and 1.1 of its height and 0.55 and 1 of its strength. */
-private fun DrawScope.tide(top: Boolean, h: Float, reach: Float, color: Color, alpha: Float, high: Float) {
-    val tall = TideMotion.height(high)
-    end(top, h * tall, reach * tall, color, alpha * TideMotion.strength(high))
+/** The curtain's small picture, stretched smoothly over its end. */
+private fun DrawScope.curtain(curtain: CurtainState, top: Boolean, h: Float, lead: Color, second: Color, alpha: Float) {
+    val y = if (top) 0f else size.height - h
+    drawImage(
+        curtain.picture(top, lead, second), dstOffset = IntOffset(0, y.roundToInt()),
+        dstSize = IntSize(size.width.roundToInt(), h.roundToInt()), alpha = alpha, filterQuality = FilterQuality.Low,
+    )
 }
 
-/** The glow's breathing: 4.8 s out, 4.8 s in. */
-internal object TideMotion {
-    const val BREATH = 4.8f
+/** Where one end's curtain is, and its picture. Only [seconds] and [seed] ask for a redraw. */
+internal class CurtainState(still: Boolean) {
+    var seconds by mutableDoubleStateOf(0.0)
+    var seed by mutableIntStateOf(1)
+    init { if (still) hold() else renew() }
 
-    /** How high the tide is: 1 at the start, 0 after one breath out, 1 again after the breath in. */
-    fun high(seconds: Float): Float = .5f + .5f * cos(seconds / BREATH * Math.PI.toFloat())
-    fun strength(high: Float): Float = .55f + .45f * high
-    fun height(high: Float): Float = .86f + .24f * high
+    fun renew() { seed = Random.nextInt(1, 10_000); seconds = 0.0 }
+    fun hold() { seed = 1; seconds = 8.0 }
+
+    private val pixels = IntArray(Curtain.COLUMNS * Curtain.ROWS)
+    private var drawn: Any? = null
+    // A picture the chip may still be reading is never written to, so two take turns.
+    private val pictures = Array(2) { Bitmap.createBitmap(Curtain.COLUMNS, Curtain.ROWS, Bitmap.Config.ARGB_8888) }
+    private var current = 0
+
+    fun picture(top: Boolean, lead: Color, second: Color): ImageBitmap {
+        val key = listOf(seconds, seed, lead, second)
+        if (key != drawn) {
+            Curtain.paint(pixels, seconds, seed, top, lead, second)
+            current = 1 - current
+            pictures[current].setPixels(pixels, 0, Curtain.COLUMNS, 0, 0, Curtain.COLUMNS, Curtain.ROWS)
+            drawn = key
+        }
+        return pictures[current].asImageBitmap()
+    }
 }
 
 /**
- * How high the tide is, moved at most 30 times a second while [running]. It starts from its highest and settles back
- * there when it stops, so a glow at rest is always the same. Tests' policy pauses it.
+ * One end's curtain, a new one each time [on] turns true. It moves at most 30 times a second while [running], then
+ * slows to a stop and stays where it is. With motion off ([still]) it is the same still curtain every time. Tests'
+ * policy pauses it.
  */
 @Composable
-private fun rememberTide(running: Boolean, motion: Boolean): State<Float> {
-    val high = remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(running) {
+private fun rememberCurtain(on: Boolean, running: Boolean, still: Boolean): CurtainState {
+    val curtain = remember { CurtainState(still) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(on, still) {
+        // The first one is already new: another here would show as a jump on the second frame.
+        if (first) first = false else if (still) curtain.hold() else if (on) curtain.renew()
+    }
+    var moved by remember { mutableStateOf(false) }
+    LaunchedEffect(running, still) {
+        if (still) return@LaunchedEffect
         if (!running) {
-            if (motion && high.floatValue < 1f) animate(high.floatValue, 1f, animationSpec = tween(1_200)) { v, _ -> high.floatValue = v } else high.floatValue = 1f
+            // Coast to a stop, unless nobody can see it.
+            if (moved && on) {
+                val from = curtain.seconds
+                var start = -1L
+                var x = 0.0
+                while (x < Curtain.SLOWING) {
+                    withInfiniteAnimationFrameNanos { now ->
+                        if (start < 0) start = now
+                        x = (now - start) / 1e9
+                        curtain.seconds = from + Curtain.coasted(x)
+                    }
+                    delay(FRAME_MS)
+                }
+            }
+            moved = false
             return@LaunchedEffect
         }
-        // Go on from where it is, if it was still settling.
-        var seconds = acos((high.floatValue * 2 - 1).coerceIn(-1f, 1f)) / Math.PI.toFloat() * TideMotion.BREATH
+        moved = true
         var last = -1L
         while (true) {
             withInfiniteAnimationFrameNanos { now ->
-                if (last >= 0) seconds += (now - last) / 1e9f
+                if (last >= 0) curtain.seconds += (now - last) / 1e9
                 last = now
-                high.floatValue = TideMotion.high(seconds)
             }
-            delay(33)
+            delay(FRAME_MS)
         }
     }
-    return high
+    return curtain
 }
+
+private const val FRAME_MS = 33L
 
 /** Battery Saver, followed while the chat is on screen. */
 @Composable
