@@ -90,7 +90,7 @@ fn computer(
     std::fs::create_dir_all(&cloud_dir).unwrap();
     let state = json!({
         "account": { "id": "u1", "email": "a@b.c", "plan": "pro", "canSync": true },
-        "enabled": true, "deviceId": "dev-1", "keyId": 1, "cursor": cursor, "zReady": z_ready,
+        "enabled": true, "deviceId": "dev-1", "keyId": 1, "cursor": cursor, "zReady": z_ready, "allKindsOnOnce": true,
         "accountRecord": String::from_utf8(record.to_bytes()).unwrap(),
     });
     std::fs::write(cloud_dir.join("state.json"), state.to_string()).unwrap();

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { isCloudRelay, type CloudStatus, type ComputerStatus } from '@nekko-agent/shared';
 import type { Host, Preference, Tier } from './views/fleetRouting.js';
-import { useStore } from './store.js';
+import { setHasFleet, useStore } from './store.js';
 
 /**
  * Fleet's saved state for one profile (#5130): each computer's part in the
@@ -148,6 +148,29 @@ export function fleetGate(cloud: CloudStatus | null | undefined, computers: Read
 }
 
 export const FLEET_LOCKED = 'Needs Nekko Cloud Pro or a server of your own';
+
+/**
+ * Keep `hasFleet` current (mounted once, in App): asked when an account signs in
+ * or its sync state settles, not on every status event. A failed look-up keeps the
+ * last answer; signing out clears it. Settings reports changes made there itself.
+ */
+export function useHasFleet(): void {
+  useEffect(() => {
+    let live = true;
+    let asked = '';
+    const read = (s: CloudStatus) => {
+      if (!live) return;
+      if (!s.signedIn) { asked = ''; setHasFleet(false); return; }
+      const key = `${s.account?.email ?? ''}|${s.sync.keyEpoch ?? ''}`;
+      if (key === asked) return;
+      asked = key;
+      window.nekko.orgList?.().then((l) => { if (live && asked === key) setHasFleet(l.orgs.length > 0); }).catch(() => { if (asked === key) asked = ''; });
+    };
+    window.nekko.cloudStatus?.().then(read).catch(() => {});
+    const off = window.nekko.onCloudStatus?.(read);
+    return () => { live = false; off?.(); };
+  }, []);
+}
 
 /** Load the active profile's Fleet state; call where Fleet shows. */
 export function useFleetProfile(): void {

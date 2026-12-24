@@ -264,7 +264,6 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        {/* Skills and Connectors moved to the rail's Extras group (2026-12-09). */}
         <div aria-label={tx('Shortcuts')} className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>{tx('Customize')}</button>
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>

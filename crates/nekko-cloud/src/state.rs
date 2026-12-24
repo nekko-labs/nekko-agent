@@ -234,7 +234,6 @@ pub struct State {
     pub reach: Option<crate::reach::ReachSynced>,
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
-    pub reusable_on: bool,
     pub reusable: BTreeMap<String, crate::reusable::Synced>,
     /// The person's look (#4335), per field: what was last taken or sent.
     #[serde(default)]
@@ -282,6 +281,9 @@ pub struct State {
     /// of it are passed over without being applied or remembered; turning it back
     /// on moves the cursor back to where it was turned off, so they are pulled again.
     pub kinds_off: BTreeMap<String, u64>,
+    /// Every kind was turned on here once (2026-12-24), when saved prompts, modes and skills
+    /// stopped being opt-in. A file from before that reads as false; see `turn_all_kinds_on_once`.
+    pub all_kinds_on_once: bool,
     /// Counts the times a kind came back on (and moved the cursor back), so a
     /// pull under way doesn't move the cursor past what it passed over. Not saved.
     #[serde(skip)]
@@ -298,7 +300,23 @@ impl State {
     }
 
     pub fn load(dir: &Path) -> State {
-        std::fs::read(Self::path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut state: State =
+            std::fs::read(Self::path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        state.turn_all_kinds_on_once();
+        state
+    }
+
+    /// Everything syncs by default. A computer from before that turns every kind on, once, and
+    /// pulls from the start so records it passed over arrive. What is turned off later stays off.
+    /// Pausing this computer (`enabled`) and a chat's own Sync switch are separate and untouched.
+    fn turn_all_kinds_on_once(&mut self) {
+        if self.all_kinds_on_once {
+            return;
+        }
+        self.all_kinds_on_once = true;
+        self.kinds_off.clear();
+        self.cursor = 0;
+        self.rewinds += 1;
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
@@ -318,6 +336,7 @@ impl State {
             account: keep.0,
             device_label: keep.1,
             kinds_off,
+            all_kinds_on_once: self.all_kinds_on_once,
             chat_groups,
             rewinds: self.rewinds + 1,
             project_icons_version: self.project_icons_version + 1,
@@ -327,7 +346,7 @@ impl State {
 
     /// This kind of record syncs (see `kinds_off`).
     pub fn kind_on(&self, kind: &str) -> bool {
-        if kind == crate::reusable::COLLECTION { self.reusable_on } else { !self.kinds_off.contains_key(kind) }
+        !self.kinds_off.contains_key(kind)
     }
 
     /// Turn one kind of record on or off. Off remembers the cursor; back on moves
@@ -336,15 +355,6 @@ impl State {
     pub fn set_kind(&mut self, kind: &str, on: bool) -> bool {
         if !KINDS.contains(&kind) {
             return false;
-        }
-        if kind == crate::reusable::COLLECTION {
-            if on && !self.reusable_on {
-                // A previously unaware client could have passed over these records.
-                self.cursor = 0;
-                self.rewinds += 1;
-            }
-            self.reusable_on = on;
-            return true;
         }
         if on {
             if let Some(at) = self.kinds_off.remove(kind) {
@@ -366,7 +376,9 @@ impl State {
             crate::library::LIBRARY => !self.kind_on("library"),
             crate::prefs::COLLECTION => !self.kind_on(crate::prefs::COLLECTION),
             crate::reusable::COLLECTION => {
-                !self.enabled || !self.reusable_on || !self.account.as_ref().is_some_and(|a| a.can_sync)
+                !self.enabled
+                    || !self.kind_on(crate::reusable::COLLECTION)
+                    || !self.account.as_ref().is_some_and(|a| a.can_sync)
             }
             _ => false,
         }
@@ -406,9 +418,28 @@ mod tests {
         let old = br#"{"enabled":true,"keyId":2,"cursor":9}"#;
         let s: State = serde_json::from_slice(old).unwrap();
         assert!(s.kind_on("chats") && s.kind_on("library"));
-        assert!(!s.kind_on(crate::reusable::COLLECTION));
-        assert!(s.skips_collection(crate::reusable::COLLECTION));
+        assert!(s.kind_on(crate::reusable::COLLECTION) && s.kind_on(crate::prefs::COLLECTION));
         assert!(!s.skips_collection(crate::records::CHAT) && !s.skips_collection(crate::library::LIBRARY));
+    }
+
+    #[test]
+    fn an_older_computer_turns_every_kind_on_once_and_a_later_choice_stays() {
+        let dir = std::env::temp_dir().join(format!("nekko-kinds-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = br#"{"enabled":false,"keyId":2,"cursor":9,"reusableOn":false,"kindsOff":{"library":4}}"#;
+        std::fs::write(State::path(&dir), old).unwrap();
+        let mut s = State::load(&dir);
+        assert!(KINDS.iter().all(|k| s.kind_on(k)));
+        // Pulled from the start, and a paused computer stays paused.
+        assert!(s.cursor == 0 && !s.enabled);
+        // Off from now on is the person's choice: it survives a reload and a reset.
+        s.cursor = 12;
+        s.set_kind(crate::reusable::COLLECTION, false);
+        s.reset_sync();
+        s.save(&dir).unwrap();
+        let back = State::load(&dir);
+        assert!(!back.kind_on(crate::reusable::COLLECTION) && back.kind_on("library"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

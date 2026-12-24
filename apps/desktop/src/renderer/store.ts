@@ -95,14 +95,26 @@ export function chatFolderPath(s: { sessions: SessionSummary[]; settings: AppSet
   return '';
 }
 
+const HAS_FLEET_KEY = 'nekko.hasFleet';
+function readHasFleet(): boolean {
+  try { return globalThis.localStorage?.getItem(HAS_FLEET_KEY) === '1'; } catch { return false; }
+}
+/** Record whether the account has a fleet, and remember it so the next launch draws the rail right. */
+export function setHasFleet(on: boolean): void {
+  if (useStore.getState().hasFleet !== on) useStore.setState({ hasFleet: on });
+  try { globalThis.localStorage?.setItem(HAS_FLEET_KEY, on ? '1' : '0'); } catch { /* storage blocked: asked again next launch */ }
+}
+
 /**
  * Whether a nav destination is reachable. Experimental views need their flag
- * on; everything else is always available.
+ * on; everything else is always available. Fleet is also on by itself while
+ * the account has a fleet (`hasFleet`, kept by `useHasFleet` in fleet.ts).
  * Settings that haven't loaded yet
  * count as all-flags-off.
  */
 export function viewEnabled(view: View, settings: AppSettings | null | undefined): boolean {
   if (!(EXPERIMENTAL_VIEWS as readonly string[]).includes(view)) return true;
+  if (view === 'fleet' && useStore.getState().hasFleet) return true;
   return settings?.experimental?.[view as ExperimentalView] === true;
 }
 
@@ -279,6 +291,8 @@ interface UiState {
   devState: DevState | null;
   /** True after the first settings load has finished. */
   settingsLoaded: boolean;
+  /** The signed-in account owns or belongs to a fleet (an organization). Remembered between launches. */
+  hasFleet: boolean;
   /** True once the first load can say whether a provider is set up. Until then an empty `providers` means unknown, not none. */
   providersLoaded: boolean;
   settingsError: string | null;
@@ -860,6 +874,7 @@ export const useStore = create<UiState>((set, get) => ({
   onboardingRun: 0,
   devState: null,
   settingsLoaded: false,
+  hasFleet: readHasFleet(),
   providersLoaded: false,
   settingsError: null,
   mascotMood: 'waving',

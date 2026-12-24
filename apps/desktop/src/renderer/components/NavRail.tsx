@@ -32,15 +32,17 @@ export function hideRailItem(key: RailKey, label: string) {
 
 /**
  * The left rail: icon-only at rest, it widens over the content on hover to show
- * each label. Code and Extras expand in place. Drag (or
+ * each label. Code expands in place. Drag (or
  * Alt+Up / Alt+Down) reorders among siblings; right-click hides an item.
  */
 export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const { view, setView, settings, settingsLoaded } = useStore(useShallow((s) => ({ view: s.view, setView: s.setView, settings: s.settings, settingsLoaded: s.settingsLoaded })));
+  // Read so the rail redraws when Fleet comes or goes (viewEnabled reads it).
+  useStore((s) => s.hasFleet);
   const t = useT();
   const [dragged, setDragged] = useState<RailKey | null>(null);
   const [dropOn, setDropOn] = useState<RailKey | null>(null);
-  const [expanded, setExpanded] = useState<Record<RailGroupId, boolean>>({ code: false, more: false });
+  const [expanded, setExpanded] = useState<Record<RailGroupId, boolean>>({ code: false });
   const rail = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; key: RailKey } | null>(null);
 
