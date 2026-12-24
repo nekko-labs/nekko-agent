@@ -2,6 +2,7 @@ package com.nekko.protocol
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -168,12 +169,15 @@ class LiveFile private constructor(
         val now = System.nanoTime() / 1_000_000
         if (storeBy == 0L) storeBy = now + times.storeMax
         storing?.cancel()
-        storing = scope.launch {
+        // Listed before it runs, or one with no wait left would be cut short by the next change.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             delay(minOf(times.store, storeBy - now).coerceAtLeast(0))
             // From here a new change waits its turn; it never cuts a save short.
             storing = null
             work.withLock { quietly { store() } }
         }
+        storing = job
+        job.start()
     }
 
     private suspend fun store(tries: Int = 3) {

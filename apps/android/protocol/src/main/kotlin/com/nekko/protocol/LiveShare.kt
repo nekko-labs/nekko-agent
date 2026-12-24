@@ -136,7 +136,21 @@ class LiveShare(
     /** The text both sides last had, to merge from when this phone meets a room with other history. */
     private var agreed = base
 
-    private class Link { var ws: WsConnection? = null }
+    private inner class Link {
+        var ws: WsConnection? = null
+            private set
+        private var early: MutableList<Heard>? = mutableListOf()
+        /** Nothing is read until there is a connection to answer on. Called from any thread. */
+        fun hear(h: Heard) { synchronized(this) { early?.add(h) } ?: inbox.trySend(h) }
+        fun opened(on: WsConnection) {
+            ws = on
+            while (true) {
+                val some = synchronized(this) { early!!.toList().also { if (it.isEmpty()) early = null else early!!.clear() } }
+                if (some.isEmpty()) return
+                some.forEach { inbox.trySend(it) }
+            }
+        }
+    }
     private sealed interface Heard {
         val link: Link
         class Message(override val link: Link, val text: String) : Heard
@@ -297,12 +311,13 @@ class LiveShare(
                     if (now() - heardAt > SILENT_MS) { lost(0); break }
                 }
             }
-            l.ws = transport.open(t.url, listOf(t.protocol, "ticket.${t.ticket}"), object : WsListener {
+            val ws = transport.open(t.url, listOf(t.protocol, "ticket.${t.ticket}"), object : WsListener {
                 override fun onOpen() {}
-                override fun onMessage(text: String) { inbox.trySend(Heard.Message(l, text)) }
+                override fun onMessage(text: String) = l.hear(Heard.Message(l, text))
                 // What arrived before the close is read first: it may say why.
-                override fun onClosed(code: Int, reason: String) { inbox.trySend(Heard.Closed(l, code)) }
+                override fun onClosed(code: Int, reason: String) = l.hear(Heard.Closed(l, code))
             })
+            l.opened(ws)
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {

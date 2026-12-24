@@ -2,6 +2,9 @@ package com.nekko.protocol
 
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -112,6 +115,32 @@ class LiveShareTest {
         b.back()
         inStep(a, b)
         assertEquals("first\n${BASE}typed away\n", a.live.text)
+    }
+
+    /** The app runs all this on the main thread, where an answer is read the moment it is heard, even inside `open`. */
+    @Test fun `an answer heard while the connection is still opening loses nothing`() {
+        val executor = Executors.newSingleThreadExecutor()
+        val home = executor.submit<Thread> { Thread.currentThread() }.get()
+        val main = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = Thread.currentThread() !== home
+            override fun dispatch(context: CoroutineContext, block: Runnable) = executor.execute(block)
+        }
+        try {
+            runBlocking(main) {
+                val scope = CoroutineScope(coroutineContext + Job())
+                val a = Person(scope, "Ana")
+                val b = Person(scope, "Ben")
+                inStep(a, b)
+                b.cut()
+                b.live.edit(BASE + "typed away\n")
+                delay(20)
+                // Its own next try, which starts from a timer: `retry` would queue the answers behind it.
+                b.up = true
+                inStep(a, b)
+                assertEquals(BASE + "typed away\n", a.live.text)
+                scope.cancel()
+            }
+        } finally { executor.shutdownNow() }
     }
 
     @Test fun `a room that lost everything is filled again, once`() = together {

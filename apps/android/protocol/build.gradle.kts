@@ -35,6 +35,8 @@ tasks.test {
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/claude-plan-models.json")).withPropertyName("claudePlanFixture")
     // TextMergeTest holds merging to the desktop's (#5727): same.
     inputs.file(rootDir.resolve("../../scripts/fixtures/text-merge-vectors.json")).withPropertyName("textMergeFixture")
+    // The live text is held to Yjs's own answers (#5722): same.
+    listOf("live-text-vectors.json", "live-text-android.json", "live-share-v1-vector.json").forEach { inputs.file(rootDir.resolve("../../scripts/fixtures/$it")).withPropertyName(it) }
     listOf("NEKKO_ITEST", "NEKKO_E2E_OUT").forEach { key ->
         System.getenv(key)?.let { environment(key, it) }
     }

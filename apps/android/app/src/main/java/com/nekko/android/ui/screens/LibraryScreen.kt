@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +31,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -61,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +83,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,6 +112,10 @@ import com.nekko.android.ui.library.LibraryShareSheet
 import com.nekko.android.ui.library.LibrarySharing
 import com.nekko.android.ui.library.LibraryToast
 import com.nekko.android.ui.library.OwnBanner
+import com.nekko.android.ui.library.LiveEditing
+import com.nekko.android.ui.library.LiveFaces
+import com.nekko.android.ui.library.LiveFollowBar
+import com.nekko.android.ui.library.LiveTarget
 import com.nekko.android.ui.library.ShareDone
 import com.nekko.android.ui.library.ShareDoneToast
 import com.nekko.android.ui.library.ShareFaces
@@ -118,6 +127,8 @@ import com.nekko.android.ui.library.ShelfState
 import com.nekko.android.ui.library.checkLine
 import com.nekko.android.ui.library.isHeld
 import com.nekko.android.ui.library.kindLabel
+import com.nekko.android.ui.library.liveLine
+import com.nekko.android.ui.library.liveText
 import com.nekko.android.ui.library.rememberShelfListState
 import com.nekko.android.ui.simple.SlimDivider
 import com.nekko.android.ui.simple.rememberReduceMotion
@@ -135,6 +146,7 @@ import com.nekko.protocol.LibraryTour
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.SharePerson
+import com.nekko.protocol.ShareRecord
 import com.nekko.protocol.ShareSheet
 import com.nekko.protocol.SharedCopy
 import com.nekko.protocol.SharedEdits
@@ -591,7 +603,8 @@ private fun LibraryViewer(
         lateinit var seat: LiveEditing
         seat = LiveEditing(target, edits, sharing.live!!, sharing.scope, sharing.liveTimes, saved = { withContext(Dispatchers.IO) { runCatching { here?.readText() }.getOrNull() } }, events = object : LiveEditing.Events {
             override fun joined() {
-                val ed = editing ?: return
+                // Can edit was just taken away: that editor closes by itself.
+                val ed = editing?.takeIf { target.writes } ?: return
                 seat.takeOver(ed.handOver(), ed.value)
                 written = true
                 editing = null
@@ -663,10 +676,12 @@ private fun LibraryViewer(
         }
     } else     Column(Modifier.fillMaxSize().background(p.paper).testTag("library.viewer")) {
         TopAppBar(
+            // The page is already below the status bar.
+            windowInsets = WindowInsets(0),
             title = {
                 Column {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (shared != null) Text(together?.let { liveLine(it) } ?: checkLine(check, held, mayEdit) ?: stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.viewer.shared"))
+                    if (shared != null) Text(together?.let { liveLine(it) } ?: checkLine(check, held, mayEdit) ?: stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = if (together != null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.viewer.shared"))
                     else if (together != null && together.people.isNotEmpty()) Text(liveLine(together), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.live.line"))
                     else if (e.device.isNotBlank()) Text(stringResource(R.string.library_from, e.device), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
                 }

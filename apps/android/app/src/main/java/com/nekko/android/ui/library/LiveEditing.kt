@@ -432,13 +432,13 @@ internal fun BoxScope.LiveFollowBar(live: LiveEditing, still: Boolean) {
 }
 
 @Composable
-internal fun FollowPill(text: String, color: Color, modifier: Modifier = Modifier, onStop: () -> Unit) = Row(
+internal fun FollowPill(text: String, color: Color, modifier: Modifier = Modifier, stop: Modifier = Modifier, onStop: () -> Unit) = Row(
     modifier.shadow(6.dp, CircleShape).background(color, CircleShape).padding(start = 20.dp, end = 4.dp).heightIn(min = 48.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     Text(text, color = ON_FACE, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
     Box(
-        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onStop).padding(vertical = 4.dp).testTag("library.live.stop"),
+        stop.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onStop).padding(vertical = 4.dp).testTag("library.live.stop"),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.heightIn(min = 40.dp).background(ON_FACE, CircleShape).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
