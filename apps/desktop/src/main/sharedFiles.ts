@@ -25,10 +25,12 @@ export function sharedCopyPath(root: string, id: string, name: string): string {
 /** A manifest the renderer sent, or null when it is not one. */
 function metaOf(v: unknown): SharedCopyMeta | null {
   if (!v || typeof v !== 'object') return null;
-  const { key, revision } = v as Record<string, unknown>;
+  const { key, revision, role, sent } = v as Record<string, unknown>;
   if (typeof key !== 'string' || !SHARE_KEY.test(key)) return null;
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null;
-  return { key, revision };
+  if (role !== undefined && role !== 'viewer' && role !== 'editor') return null;
+  if (sent !== undefined && (typeof sent !== 'string' || !SHARE_KEY.test(sent))) return null; // a SHA-256 is as long as a key
+  return { key, revision, ...(role ? { role } : {}), ...(sent ? { sent } : {}) };
 }
 
 /** Every copy kept under `root` that still has its file and manifest, newest first. */

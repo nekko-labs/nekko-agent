@@ -330,12 +330,17 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **•••** menu plays it again. With Reduce Motion (Android: Remove animations) the welcome starts finished and the
 > tour cuts between steps; VoiceOver or TalkBack reads each step and stops only on Back, Next and Skip.
 >
+> **Sharing a file** (iPhone): open it in Library and tap **Share**. Add people by name or email and
+> **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the iPhone and
+> the key is only in the link. **Stop sharing** ends it at once, with **Undo**. Sharing needs a Nekko
+> Cloud plan that includes it; **Send a copy** hands over the file itself and needs nothing.
+>
 > **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
 > **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
 > then the file opens read-only in the viewer its kind uses. It is unlocked on the phone with the key
 > from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
-> one for certain people asks you to sign in to Nekko Cloud as someone it was shared with, or to view
-> it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
+> one for certain people asks for the address the invite went to and emails it a code, then opens the
+> file with a free account or without one. You can also view it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
 >
 > **Connectors** (iPhone): **Settings → Connectors** (or **Extras → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
