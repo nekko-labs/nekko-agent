@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, SearchIcon } from '../icons.js';
 import { zoomOf } from '../textScale.js';
 import { SHORTCUTS } from '../shortcuts.js';
+import { tx } from '../texts.js';
 
 /**
  * Search within Settings. The "Search settings" row in the Settings rail (or
@@ -179,39 +180,39 @@ export function SettingsSearch({ root, onOpenChange }: { root: React.RefObject<H
   return (
     // The row is excluded from matches (data-settings-search), so its own label never counts as a result.
     <div ref={anchor} className="flex items-center gap-2 px-3 py-2 text-sm text-ink-soft" data-settings-search>
-      <span>Search settings</span>
+      <span className="min-w-0 truncate">{tx('Search settings')}</span>
       {/* While open the button stays, hidden under the box, so the row keeps its height. */}
-      <button type="button" className={`settings-search-btn ml-auto${open ? ' invisible' : ''}`} aria-label="Search settings" title={`Search settings (${SHORTCUTS.findInChat.label})`} onClick={openBox}>
+      <button type="button" className={`settings-search-btn ml-auto${open ? ' invisible' : ''}`} aria-label={tx('Search settings')} title={`${tx('Search settings')} (${SHORTCUTS.findInChat.label})`} onClick={openBox}>
         <SearchIcon className="h-4 w-4" />
       </button>
       {open && createPortal(
         <div
           className="settings-search-pop"
           role="search"
-          aria-label="Search settings"
+          aria-label={tx('Search settings')}
           data-settings-search
           style={pos ? { top: pos.top, left: pos.left, width: pos.width } : { top: 32, right: 16, width: 280 }}
         >
           <input
             ref={input}
             className="settings-search-input"
-            placeholder="Search settings…"
+            placeholder={tx('Search settings…')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKey}
           />
           {query.trim() && (
             <span className="shrink-0 text-2xs tabular-nums text-ink-faint" aria-live="polite">
-              {pending ? '…' : total ? `${shown} of ${total}` : 'No results'}
+              {pending ? '…' : total ? `${shown} of ${total}` : tx('No results')}
             </span>
           )}
-          <button type="button" className="settings-search-btn" aria-label="Previous match" title="Previous match" disabled={!query.trim() || (!pending && total < 2)} onClick={() => step(-1)}>
+          <button type="button" className="settings-search-btn" aria-label={tx('Previous match')} title={tx('Previous match')} disabled={!query.trim() || (!pending && total < 2)} onClick={() => step(-1)}>
             <ChevronUpIcon className="h-3.5 w-3.5" />
           </button>
-          <button type="button" className="settings-search-btn" aria-label="Next match" title="Next match" disabled={!query.trim() || (!pending && total < 2)} onClick={() => step(1)}>
+          <button type="button" className="settings-search-btn" aria-label={tx('Next match')} title={tx('Next match')} disabled={!query.trim() || (!pending && total < 2)} onClick={() => step(1)}>
             <ChevronDownIcon className="h-3.5 w-3.5" />
           </button>
-          <button type="button" className="settings-search-btn" aria-label="Close search" title="Close (Esc)" onClick={close}>
+          <button type="button" className="settings-search-btn" aria-label={tx('Close search')} title={tx('Close (Esc)')} onClick={close}>
             <CloseIcon className="h-3.5 w-3.5" />
           </button>
         </div>,

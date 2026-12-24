@@ -22,12 +22,14 @@ class OkHttpTransport(
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build(),
 ) : WsTransport {
-    override fun open(url: String, listener: WsListener): WsConnection {
+    override fun open(url: String, listener: WsListener): WsConnection = open(url, emptyList(), listener)
+
+    override fun open(url: String, protocols: List<String>, listener: WsListener): WsConnection {
         require(!RelayRoute.publicCleartext(url)) { "plain ws:// to the open internet is refused: use wss://" }
         // OkHttp wants http(s) schemes for the upgrade request.
         val httpUrl = url.replaceFirst(Regex("^ws", RegexOption.IGNORE_CASE), "http")
         val closed = AtomicBoolean(false)
-        val ws = client.newWebSocket(Request.Builder().url(httpUrl).build(), object : WebSocketListener() {
+        val ws = client.newWebSocket(Request.Builder().url(httpUrl).apply { if (protocols.isNotEmpty()) header("Sec-WebSocket-Protocol", protocols.joinToString(", ")) }.build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = listener.onOpen()
             override fun onMessage(webSocket: WebSocket, text: String) = listener.onMessage(text)
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

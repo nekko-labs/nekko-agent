@@ -2,6 +2,8 @@ package com.nekko.android.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,12 +29,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -56,8 +63,8 @@ import kotlinx.coroutines.launch
  * seconds (or Done, or leaving) send it; [SharedEdits] holds those rules. What someone else saved meanwhile goes in
  * under the caret, but never in the middle of a word the keyboard is still composing.
  */
-internal class SharedEditing(private val id: String, private val edits: SharedEdits, private val scope: CoroutineScope, text: String) {
-    var value by mutableStateOf(TextFieldValue(TextMerge.lf(text), TextRange.Zero))
+internal class SharedEditing(private val id: String, private val edits: SharedEdits, private val scope: CoroutineScope, text: String, selection: TextRange = TextRange.Zero) {
+    var value by mutableStateOf(TextFieldValue(TextMerge.lf(text), selection))
         private set
     /** What the copy held when this text was last in step with it. */
     private var from = value.text
@@ -110,6 +117,13 @@ internal class SharedEditing(private val id: String, private val edits: SharedEd
         }
     }
 
+    /** The file goes live (#5722): lets go of it, answering what the copy held when the text here was last in step with it. */
+    fun handOver(): String {
+        pause?.cancel()
+        listening.cancel()
+        return from
+    }
+
     /** Done: keeps and sends, then lets go of the file. */
     suspend fun close() {
         pause?.cancel()
@@ -119,22 +133,46 @@ internal class SharedEditing(private val id: String, private val edits: SharedEd
     }
 }
 
-/** The file's own text, as it is written: what a preview draws from. */
+/**
+ * The file's own text, as it is written: what a preview draws from. With [live] the others' carets are over it, and
+ * whoever only views can read along. One field throughout, so going live never takes the keyboard away.
+ */
 @Composable
-internal fun SharedEditor(editing: SharedEditing, markdown: Boolean, plain: Boolean) {
+internal fun SharedEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, live: LiveEditing?, readOnly: Boolean, typing: Boolean, markdown: Boolean, plain: Boolean, still: Boolean) {
     val p = Nekko.palette
     val focus = remember { FocusRequester() }
+    val manager = LocalFocusManager.current
     val label = stringResource(R.string.library_edit_field)
-    LaunchedEffect(editing) { focus.requestFocus() }
-    BasicTextField(
-        editing.value, editing::change,
-        Modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp, vertical = 12.dp).focusRequester(focus).semantics { contentDescription = label }.testTag("library.edit.field"),
-        textStyle = if (markdown || plain) MaterialTheme.typography.bodyLarge.copy(color = p.ink) else MaterialTheme.typography.bodySmall.copy(color = p.ink, fontFamily = FontFamily.Monospace),
-        cursorBrush = SolidColor(p.accent),
-        keyboardOptions = if (markdown || plain) KeyboardOptions(KeyboardCapitalization.Sentences) else KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false),
-        visualTransformation = if (markdown) remember(p) { MarkdownStyling(p.inkFaint, p.accent, p.code) } else VisualTransformation.None,
-    )
+    LaunchedEffect(Unit) { if (typing) focus.requestFocus() }
+    // Following someone is reading: this phone's own caret must not pull the page back.
+    LaunchedEffect(live?.following) { if (live?.following != null) manager.clearFocus() }
+    val field: @Composable (Modifier, (TextLayoutResult) -> Unit) -> Unit = { modifier, onLayout ->
+        BasicTextField(
+            value, onChange, modifier.focusRequester(focus).semantics { contentDescription = label }.testTag("library.edit.field"),
+            readOnly = readOnly,
+            textStyle = if (markdown || plain) MaterialTheme.typography.bodyLarge.copy(color = p.ink) else MaterialTheme.typography.bodySmall.copy(color = p.ink, fontFamily = FontFamily.Monospace),
+            cursorBrush = SolidColor(p.accent),
+            keyboardOptions = if (markdown || plain) KeyboardOptions(KeyboardCapitalization.Sentences) else KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false),
+            visualTransformation = if (markdown) remember(p) { MarkdownStyling(p.inkFaint, p.accent, p.code) } else VisualTransformation.None,
+            onTextLayout = onLayout,
+        )
+    }
+    // A layout this tall is past what Compose can place, so such a file scrolls inside its field, without carets.
+    val tall = remember(value.text.length / 512) { value.text.count { it == '\n' } + value.text.length / 24 > MAX_ROWS }
+    if (tall) return field(Modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp, vertical = 12.dp)) {}
+    val scroll = rememberScrollState()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val page = maxHeight - 24.dp
+        Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            field(Modifier.fillMaxWidth().heightIn(min = page).liveSelections(live) { layout }) { layout = it }
+            live?.let { LiveCarets(it, layout, still) }
+        }
+        live?.let { LiveFollowing(it, layout, scroll, with(LocalDensity.current) { 12.dp.toPx() }, still) }
+    }
 }
+
+private const val MAX_ROWS = 2_000
 
 /** Whether an edit made here is waiting on something [check] found. */
 internal fun isHeld(check: CopyCheck?, unsent: Boolean) = unsent && (check == CopyCheck.Conflict || check == CopyCheck.Refused || check == CopyCheck.Gone || check is CopyCheck.Unchecked)
