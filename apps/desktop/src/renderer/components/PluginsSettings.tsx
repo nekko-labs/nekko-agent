@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginSlot } from '../mods/PluginSlot.js';
-import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { pluginThemePresets, type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
-import { catalogNews, CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
+import { ThemeGallery, ThemeModeControl } from './ThemeGallery.js';
+import { saveSettings } from '../settingsIndex.js';
+import { resolveThemeAppearance, themePalettePatch } from '../themeMode.js';
+import { catalogNews, CATEGORY, newer, PluginsBrowse, Tile } from './PluginsBrowse.js';
 import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
@@ -41,6 +44,18 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
+/** Puts on a theme the plugin just brought: the one for the mode in use, else its first. False when it brings none. */
+async function wearTheme(plugin: string): Promise<boolean> {
+  await useStore.getState().loadPluginThemes();
+  const mine = pluginThemePresets().filter((p) => p.plugin?.id === plugin);
+  const settings = useStore.getState().settings;
+  if (!mine.length || !settings) return false;
+  const dark = !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const { mode } = resolveThemeAppearance(settings, dark);
+  await saveSettings(themePalettePatch(settings, (mine.find((p) => p.mode === mode) ?? mine[0]).id, dark));
+  return true;
+}
+
 /** How old the kept catalog may be when the page opens before it is read again. */
 const RECENT_MS = 15 * 60_000;
 
@@ -56,6 +71,11 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
   // The plugin whose page is open (#4827); none shows the browse page.
   const [openId, setOpenId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const settings = useStore((s) => s.settings);
+  // Plugins › Themes: the catalog's themes that are not here yet.
+  const moreThemes = catalog && catalog !== 'unavailable'
+    ? catalog.catalog.plugins.filter((c) => c.categories.includes('themes') && c.installed == null && !plugins?.some((p) => p.id === c.id))
+    : [];
 
   const [checking, setChecking] = useState(false);
   const [news, setNews] = useState('');
@@ -112,7 +132,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
       setSheet(null);
       const p = out.plugin;
       // Your own export brings your look back: its theme becomes the one in use.
-      const themed = out.status !== 'unchanged' && await applyExportedTheme(p).catch(() => false);
+      const themed = out.status !== 'unchanged' && (await applyExportedTheme(p).catch(() => false) || (section === 'themes' && out.status === 'installed' && await wearTheme(p.id)));
       toast('success', out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
       await load();
     } catch (e) {
@@ -210,6 +230,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
           : <p className="min-w-0 flex-1 text-xs text-ink-faint">{tx('Themes, languages, panels, skills and connectors. Each one shows how much it can do.')}</p>}
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
           {actions}
+          {section === 'themes' && settings && <ThemeModeControl settings={settings} update={(patch) => void saveSettings(patch)} />}
 <AddPluginMenu kinds={kinds} busy={busy} onPick={addFrom} />
         </div>
       </div>
@@ -217,7 +238,9 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">{tx('Plugins could not be listed: {error}', { error: loadError })}</p>}
       {openId
         ? <PluginPage id={openId} catalog={catalog} plugins={plugins} busy={busy} onBack={() => setOpenId(null)} onAdd={(c) => void addFromCatalog(c)} onRemove={(p) => setSheet({ kind: 'remove', plugin: p })} />
-        : <PluginsBrowse
+        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={moreThemes} onManage={() => useStore.getState().setPluginSection('all')}
+            more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
+        : (<PluginsBrowse
             plugins={plugins}
             catalog={catalog}
             busy={busy}
@@ -229,7 +252,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}
             section={section}
-          />}
+          />)}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'git' && <GitSheet busy={busy} error={sheet.error} onCancel={() => setSheet(null)} onContinue={(url, ref) => void addGit(url, ref)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
