@@ -5219,7 +5219,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .secret-box .quiet-field:focus { background: var(--paper); }
 
 /* One Models workspace, quiet navigation and compact provider actions. */
-/* Models, Settings and Automations share one side menu: inset from the window's
+/* Models, Settings, Automations and Plugins share one side menu: inset from the window's
    edge with no divider, starting at the top of the page beside its content. */
 .models-layout, .settings-panel, .automations-layout { display: flex; gap: 40px; width: 100%; max-width: 112rem; height: 100%; min-height: 0; margin-inline: auto; padding-inline: clamp(20px, 4vw, 80px); }
 /* Models spans the whole window so its scrollbar sits at the window's right
@@ -5234,6 +5234,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .models-rail .view-title, .automations-rail .view-title { margin-bottom: 20px; }
 .automations-filters { margin-top: 20px; }
 .automations-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 0 64px; }
+/* Rows reach 12px past the text on both sides; the scroller has room for them, so the page never scrolls sideways. */
+.plugins-content { margin-inline: -12px; padding-inline: 12px; }
 .models-navigation { display: flex; flex-direction: column; gap: 8px; }
 .models-navigation .settings-nav-item { min-height: 40px; font-size: var(--text-sm); }
 /* The scroller reaches 8px left of the column, padded back in, so rows that bleed
@@ -5343,6 +5345,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .automations-layout { flex-direction: column; gap: 0; padding-inline: 16px; }
   .automations-rail { flex: none; max-height: 40%; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .automations-content { padding-top: 16px; }
+  /* Plugins' list wraps into rows, as Settings' does. */
+  .plugins-rail .models-navigation { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .plugins-rail .settings-nav-item { width: auto; }
   .models-section-local { margin-top: 60px; }
   .models-local-connections { margin-top: 40px; }
   .models-provider-bar { gap: 12px; }
@@ -5399,7 +5404,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .settings-rail .view-title { margin: 0 0 20px; }
 .settings-rail .settings-nav-item { min-height: 40px; }
 /* The page on screen: plum wash and title, as the design system marks what is selected. */
-.settings-rail .settings-nav-item[aria-current] { background: var(--accent-soft); color: var(--accent); }
+.settings-rail .settings-nav-item[aria-current], .plugins-rail .settings-nav-item[aria-current] { background: var(--accent-soft); color: var(--accent); }
 @media (min-width: 768px) { .settings-rail .settings-nav { gap: 8px; } }
 .settings-nav-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border-radius: var(--radius-lg); font-size: var(--text-base); text-align: left; transition: background-color 150ms; }
 @media (hover: hover) {
