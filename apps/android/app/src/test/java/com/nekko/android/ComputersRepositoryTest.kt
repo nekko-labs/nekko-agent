@@ -1269,6 +1269,77 @@ class ComputersRepositoryTest {
         assertFalse(repo.state.value.summaries.single().pinned)
     }
 
+    /** A computer whose gate wants a signature for the guarded settings and the folders, and a step-up when [stepUp]. */
+    private fun guardedComputer(stepUp: Boolean = false, refuse: Boolean = false) = FakeRemotes { c ->
+        fun deny(code: String): Nothing = throw com.nekko.protocol.RelayException("Not allowed from a paired phone ($code): ${c.channel}")
+        val patch = c.args.getOrNull(1) as? kotlinx.serialization.json.JsonObject
+        when (c.channel) {
+            com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+            Channels.SESSION_CREATE -> buildJsonObject { put("id", "made"); put("executionMode", "worktree") }
+            Channels.SESSION_SET_OPTIONS, Channels.SESSION_SET_SUPPORTING_WORKSPACES -> when {
+                refuse -> deny("option-denied")
+                (patch == null || com.nekko.protocol.NewChatStart.needsConfirming(patch)) && c.proof == null -> deny("proof-required")
+                stepUp && c.proof != null && c.stepUp == null -> deny("step-up-required")
+                else -> kotlinx.serialization.json.JsonNull
+            }
+            else -> FakeRemotes.defaultAnswer(c)
+        }
+    }
+
+    private val chosen = com.nekko.android.data.NewChatSpec(
+        "p", "m", "app", mode = "ask", supportingWorkspaceIds = listOf("docs"),
+        options = mapOf("incognito" to JsonPrimitive(true), "offline" to JsonPrimitive(false), "readOtherChats" to JsonPrimitive(false)),
+    )
+
+    @Test
+    fun `New chat's settings go in one signed call with only what the chat doesn't have, then its folders`() = runTest {
+        val remotes = guardedComputer()
+        val repo = repo(remotes = remotes, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertEquals("made", repo.createChat(chosen))
+        val sent = remotes.last.calls.filter { it.channel == Channels.SESSION_SET_OPTIONS }
+        assertEquals("plain, then signed", listOf(false, true), sent.map { it.proof != null })
+        assertEquals("""{"incognito":true,"readOtherChats":false,"providerId":"p","modelId":"m","mode":"ask"}""", sent.last().args[1].toString())
+        val folders = remotes.last.calls.single { it.channel == Channels.SESSION_SET_SUPPORTING_WORKSPACES }
+        assertTrue("folders are always signed", folders.proof != null)
+        assertEquals("""["docs"]""", folders.args[1].toString())
+    }
+
+    @Test
+    fun `New chat's settings ask for the step-up the computer wants, and a refusal is never swallowed`() = runTest {
+        val remotes = guardedComputer(stepUp = true)
+        val repo = repo(remotes = remotes, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        var asked = 0
+        repo.createChat(chosen, ask = { call ->
+            try { call(null) } catch (e: com.nekko.protocol.RelayException) {
+                assertTrue(e.refusal!!.asksForStepUp)
+                asked++
+                call(com.nekko.protocol.StepUpProof.Totp("123456"))
+            }
+        })
+        assertEquals("the settings, then the folders", 2, asked)
+        assertTrue(remotes.last.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.stepUp != null)
+
+        val refusing = guardedComputer(refuse = true)
+        val other = repo(remotes = refusing, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        other.pair(link)
+        refusing.last.goOnline()
+        runCurrent()
+        assertTrue("the screen keeps the draft and says why", runCatching { other.createChat(chosen) }.isFailure)
+        // The person cancelled the fingerprint: the same.
+        val unsigned = guardedComputer()
+        val phone = repo(remotes = unsigned)
+        phone.pair(link)
+        unsigned.last.goOnline()
+        runCurrent()
+        assertTrue(runCatching { phone.createChat(chosen) }.isFailure)
+    }
+
     @Test
     fun `a chat's mode is sent plain to lower it and signed when the computer asks`() = runTest {
         val signer = com.nekko.protocol.SoftwareChangeSigner.generate()

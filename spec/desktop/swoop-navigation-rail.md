@@ -34,6 +34,8 @@ must all open the rail; mobile keeps its existing navigation. Renderer-only,
 with no new permissions, network requests, settings, or data access. This section
 supersedes the historical morph, fill, and label-motion details above.
 
+**Updated 2026-12-25:** Settings and Send feedback left the shape. Your account and the gear sit at the foot of the rail, under it, and feedback is in the account's menu ([One Account page](account-page.md)). The rail's bottom edge leaves at least 104px for them.
+
 ## Tapered ends and Send feedback under the destinations (2026-11-02)
 
 Implemented; 19 rail geometry and source tests and the desktop typecheck pass, with

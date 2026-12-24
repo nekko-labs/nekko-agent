@@ -22,12 +22,9 @@ import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
-import { SyncSettings } from '../components/cloud/SyncSettings.js';
-import { AccountSettings } from '../components/cloud/AccountSettings.js';
-import { OrganizationSettings } from '../components/cloud/OrganizationSettings.js';
+import { AccountPage } from '../components/account/AccountPage.js';
+import { goToAccountPanel, isAccountPanel, settingsPageOf, showAccountPanel } from '../components/account/accountPanels.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
-import { UsageReportsSection } from '../components/UsageReports.js';
-import { GitHubStarSupport } from '../components/GitHubStarSupport.js';
 import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
@@ -46,8 +43,7 @@ import { ProjectManagementToggles, PullRequestToggles } from '../components/Work
 import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
-import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
-import { PluginsSettings } from '../components/PluginsSettings.js';
+import { formatBytes } from '../components/StorageSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
 import { usePluginConnectors, usePluginHooks } from '../components/pluginConnectors.js';
 import { DeleteEverythingDialog, startFresh, wipeEverything } from '../components/DeleteEverythingDialog.js';
@@ -93,22 +89,18 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 ];
 
 /**
- * You first (Profile), then helping the team, then your Nekko Cloud account.
+ * You first: Account holds your plan, sync, fleet, server, profiles, storage and
+ * privacy as panels (components/account/AccountPage.tsx).
  * The rest sit under two rail labels: how Nekko Agent works, then privacy and
  * the devices it reaches, with Developer last. Each group is its own page.
  */
 export const SETTINGS_GROUPS = [
-  { id: 'profile', label: msg('Profile'), icon: UserIcon },
-  { id: 'support', label: msg('Help out the Nekko Team'), icon: WandIcon },
   { id: 'account', label: msg('Account'), icon: UserIcon },
-  { id: 'cloud', label: msg('Sync'), icon: CloudIcon },
   { id: 'general', label: msg('General'), icon: SunIcon, section: msg('Nekko Agent') },
   { id: 'customize', label: msg('Look and layout'), icon: SlidersIcon, section: msg('Nekko Agent') },
   { id: 'agents', label: msg('Agents'), icon: RobotIcon, section: msg('Nekko Agent') },
   { id: 'git', label: msg('Git'), icon: ({ className }: { className: string }) => <GfIcon name="git-merge" className={className} />, section: msg('Nekko Agent') },
   { id: 'tools', label: msg('Tools'), icon: WrenchIcon, section: msg('Nekko Agent') },
-  { id: 'plugins', label: msg('Plugins'), icon: CubeIcon, section: msg('Nekko Agent') },
-  { id: 'storage', label: msg('Storage'), icon: ArchiveIcon, section: msg('Nekko Agent') },
   { id: 'safety', label: msg('Safety'), icon: ShieldIcon, section: msg('Privacy and devices') },
   { id: 'connectors', label: msg('Connectors'), icon: PlugIcon, section: msg('Privacy and devices') },
   { id: 'connections', label: msg('Connections'), icon: GlobeIcon, section: msg('Privacy and devices') },
@@ -116,14 +108,14 @@ export const SETTINGS_GROUPS = [
   { id: 'system', label: msg('System'), icon: SettingsIcon, section: msg('Privacy and devices') },
   { id: 'developer', label: msg('Developer'), icon: CodeIcon, section: msg('Privacy and devices') },
 ] as const;
-/** The rail label a group sits under, if any (the first three have none). */
+/** The rail label a group sits under, if any (Account has none). */
 export const groupSection = (g: (typeof SETTINGS_GROUPS)[number]): string | undefined => ('section' in g ? g.section : undefined);
 /**
  * Server sits in the rail's top block, after Connectors, and leads the page:
  * the agent server is how other programs reach this app, so it is found where
  * the app's own connections are, not on the Models page it used to share.
  */
-export const SERVER_GROUP = { id: 'server', label: msg('Server'), icon: GfServerIcon } as const;
+export const SERVER_GROUP = { id: 'server', label: msg('Agent server'), icon: GfServerIcon } as const;
 type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]['id'] | typeof SERVER_GROUP.id;
 const GROUP_IDS = new Set<string>([SERVER_GROUP.id, ...SETTINGS_GROUPS.map((g) => g.id)]);
 
@@ -180,7 +172,9 @@ export function SettingsView() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActiveState] = useState<SettingsGroupId>(() => {
     const asked = takePendingSettingsPage();
-    if (asked && GROUP_IDS.has(asked)) lastPage = asked as SettingsGroupId;
+    const page = asked && settingsPageOf(asked);
+    if (asked && isAccountPanel(asked)) showAccountPanel(asked);
+    if (page && GROUP_IDS.has(page)) lastPage = page as SettingsGroupId;
     return lastPage;
   });
   const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
@@ -199,8 +193,15 @@ export function SettingsView() {
     if (searching) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' });
     else scroller.scrollTop = 0;
   };
+  /** Any page by id, including the ones that are panels of Account now (Storage, Sync). */
+  const openPage = (id: string) => {
+    const page = settingsPageOf(id);
+    if (!GROUP_IDS.has(page)) return;
+    goTo(page as SettingsGroupId);
+    if (isAccountPanel(id)) goToAccountPanel(id);
+  };
   useEffect(() => {
-    const onPage = (e: Event) => { const id = (e as CustomEvent<string>).detail; takePendingSettingsPage(); if (GROUP_IDS.has(id)) goTo(id as SettingsGroupId); };
+    const onPage = (e: Event) => { const id = (e as CustomEvent<string>).detail; takePendingSettingsPage(); openPage(id); };
     window.addEventListener(SETTINGS_PAGE_EVENT, onPage);
     return () => window.removeEventListener(SETTINGS_PAGE_EVENT, onPage);
   });
@@ -209,6 +210,8 @@ export function SettingsView() {
     const group = el?.closest<HTMLElement>('[data-settings-group]')?.dataset.settingsGroup;
     if (!el || !group || !GROUP_IDS.has(group)) return false;
     setActive(group as SettingsGroupId);
+    const panel = el.closest<HTMLElement>('[data-account-panel]')?.dataset.accountPanel;
+    if (panel && isAccountPanel(panel)) showAccountPanel(panel);
     requestAnimationFrame(() => el.scrollIntoView({ block }));
     return true;
   };
@@ -227,7 +230,7 @@ export function SettingsView() {
       if (!target) return;
       // A section's own id works too (`mcp-servers`), for sections without a `settings-` anchor.
       const el = document.getElementById(`settings-${target}`) ?? document.getElementById(target);
-      if (!showElement(el) && GROUP_IDS.has(target)) setActive(target as SettingsGroupId);
+      if (!showElement(el)) openPage(target);
     };
     open();
     window.addEventListener(SETTINGS_TARGET_EVENT, open);
@@ -264,7 +267,6 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        {/* Skills and Connectors moved to the rail's Extras group (2026-12-09). */}
         <div aria-label={tx('Shortcuts')} className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>{tx('Customize')}</button>
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
@@ -300,21 +302,13 @@ export function SettingsView() {
             <SettingsGroup id="server">
               <ErrorBoundary label="Agent server"><AgentServerSection /></ErrorBoundary>
             </SettingsGroup>
-            <SettingsGroup id="profile">
-              <ErrorBoundary label="Profiles"><ProfilesSection /></ErrorBoundary>
-              <AboutYouSection settings={settings} update={update} />
-            </SettingsGroup>
-            <SettingsGroup id="support">
-              <ErrorBoundary label="Usage reports"><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="GitHub support"><GitHubStarSupport /></ErrorBoundary>
-            </SettingsGroup>
             <SettingsGroup id="account">
-              {/* Account overview, Plan and billing, Privacy and data, Close account. */}
-              <ErrorBoundary label="Account"><AccountSettings /></ErrorBoundary>
-            </SettingsGroup>
-            <SettingsGroup id="cloud" label={tx('Sync')}>
-              {/* Sync, Fleet management and the recovery key. Account and danger zone moved to Account page. */}
-              <ErrorBoundary label="Sync"><SyncSettings fleet={<ErrorBoundary label="Fleet management"><OrganizationSettings /></ErrorBoundary>} /></ErrorBoundary>
+              <ErrorBoundary label="Account">
+                <AccountPage settings={settings} update={update} active={active === 'account'} searching={searching} goTo={(page) => {
+                  if (page === 'git') setWorktreesOpen(true);
+                  openPage(page);
+                }} />
+              </ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
               <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
@@ -364,7 +358,7 @@ export function SettingsView() {
               <ErrorBoundary label="Voice settings"><VoiceSettings /></ErrorBoundary>
               <ErrorBoundary label="Voice downloads"><VoicePacksSection /></ErrorBoundary>
               <SettingsSection id="chat-history" title={tx('Chat history')}>
-                <SettingRow title={tx('Chat history moved to Storage.')} detail={tx('Its size and cleanup sit beside everything else Nekko keeps on this computer.')} control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('storage')}>{tx('Open Storage')}</button>} />
+                <SettingRow title={tx('Chat history moved to Storage.')} detail={tx('Its size and cleanup sit beside everything else Nekko keeps on this computer.')} control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => openPage('storage')}>{tx('Open Storage')}</button>} />
               </SettingsSection>
               <section className="card mt-5 p-5" data-repo-folder>
                 <h2 className="font-semibold">{tx('Repositories folder')}</h2>
@@ -537,15 +531,6 @@ export function SettingsView() {
               <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
               </AdvancedFold>
             </SettingsGroup>
-            <SettingsGroup id="plugins">
-              <ErrorBoundary label="Plugins"><PluginsSettings /></ErrorBoundary>
-            </SettingsGroup>
-            <SettingsGroup id="storage">
-              <ErrorBoundary label="Storage"><StorageSettings active={active === 'storage'} goTo={(g) => {
-                if (g === 'git') setWorktreesOpen(true);
-                goTo(g as SettingsGroupId);
-              }} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
-            </SettingsGroup>
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
@@ -681,7 +666,7 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
                 )}
                 <div className="ml-auto flex items-center gap-2">
                   <Toggle aria-label={`Hook ${h.name || 'enabled'}`} on={h.enabled !== false} onChange={(v) => edit(h.id, { enabled: v })} />
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" aria-label="Remove hook" onClick={() => save(hooks.filter((x) => x.id !== h.id))}>Remove</button>
+                  <button className="btn btn-quiet-danger" aria-label="Remove hook" onClick={() => save(hooks.filter((x) => x.id !== h.id))}>Remove</button>
                 </div>
               </div>
               <input className="quiet-field mt-(--q-inline) w-full py-1 font-mono text-xs" placeholder="Command, e.g. node scripts/check-tool.js" aria-label="Hook command" defaultValue={h.command} onBlur={(e) => edit(h.id, { command: e.target.value })} />
@@ -703,7 +688,7 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
                 title={h.name || h.command}
                 detail={<>From {h.pluginName} · {ev.label}{tools} · <span className="font-mono">{h.command}</span></>}
                 control={
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => useStore.getState().openPlugins('installed')}>
                     Manage
                   </button>
                 }
@@ -851,7 +836,7 @@ function DataSection({ onSettings }: { onSettings: (s: AppSettings) => void }) {
       <SettingRow
         title="Delete everything"
         detail="Chats, to-dos, plugins, settings, sign-ins, keys, tasks, remote access and logs. Downloaded models only if you choose."
-        control={<button className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} data-wipe onClick={() => setWiping(true)}>Delete everything</button>}
+        control={<button className="btn btn-quiet-danger" disabled={busy} data-wipe onClick={() => setWiping(true)}>Delete everything</button>}
       />
       {wiping && <DeleteEverythingDialog busy={busy} onCancel={() => setWiping(false)} onConfirm={(models) => void wipe(models)} />}
     </SettingsSection>
@@ -988,7 +973,7 @@ export function McpSection({
                   </span>
                 )}
                 <div className="ml-auto flex items-center gap-2">
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => remove(s.id)}>Remove</button>
+                  <button className="btn btn-quiet-danger" onClick={() => remove(s.id)}>Remove</button>
                   <Toggle aria-label={`MCP server ${s.name}`} on={s.enabled} onChange={(v) => edit(s.id, { enabled: v })} />
                 </div>
               </div>
@@ -1025,7 +1010,7 @@ export function McpSection({
                       {st.connected ? `${st.tools.length} tools` : 'offline'}
                     </span>
                   )}
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => useStore.getState().openPlugins('installed')}>
                     Manage
                   </button>
                 </>}
@@ -1102,7 +1087,7 @@ export function WorktreeGroups({ worktrees, busy, onRemove }: { worktrees: ChatW
                   </div>
                   <div className="mt-(--q-tight) truncate font-mono text-2xs text-ink-faint" title={w.root}>{detail}</div>
                 </div>
-                <button className="btn btn-ghost quiet-row-action shrink-0 py-1 text-xs text-danger-text" disabled={!!blocked || busy === w.root} title={blocked || tx('Remove this worktree folder')} onClick={() => onRemove(w)}>
+                <button className="btn btn-quiet-danger shrink-0" disabled={!!blocked || busy === w.root} title={blocked || tx('Remove this worktree folder')} onClick={() => onRemove(w)}>
                   {busy === w.root ? tx('Removing...') : tx('Remove')}
                 </button>
               </div>

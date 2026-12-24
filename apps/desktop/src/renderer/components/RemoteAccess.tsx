@@ -8,6 +8,7 @@ import { RouterIcon, LogOutIcon } from '../gentleface-icons.js';
 import { CheckIcon, ComputerIcon, GlobeIcon, PhoneIcon } from '../icons.js';
 import { SECURITY_SECTION_ID } from './security/SecuritySettings.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * Settings card for phone remote control: expose this machine over a relay,
@@ -101,7 +102,7 @@ export function pairingRoutes(main: string, also: string[], lanAlts: string[], r
   return { relayUrl: ordered[0] ?? main, alts: ordered.slice(1) };
 }
 
-const SELF_HOST_DOCS = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/REMOTE.md';
+export const SELF_HOST_DOCS = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/REMOTE.md';
 const TAILSCALE_DOWNLOAD = 'https://tailscale.com/download';
 
 /**
@@ -117,7 +118,7 @@ export async function relayToEnable(
 ): Promise<{ url?: string; started?: LocalRelayStatus; problem?: string }> {
   if (!fallback.local || url !== fallback.url || local?.running) return { url };
   const started = await start();
-  if (!started.running || !started.url) return { started, problem: started.error ?? 'The relay on this computer did not start.' };
+  if (!started.running || !started.url) return { started, problem: started.error ?? tx('The relay on this computer did not start.') };
   return { url: started.url, started };
 }
 
@@ -168,6 +169,7 @@ export async function pairingQr(link: string): Promise<string> {
 }
 
 export function RemoteAccess() {
+  useTexts();
   const [status, setStatus] = useState<RemoteStatus>({ enabled: false });
   const [relayUrl, setRelayUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -298,7 +300,7 @@ export function RemoteAccess() {
         tailnetUrl = t.url;
       }
       const target = routeTargets(next, tailnetUrl, status.alsoRelays ?? []);
-      if (!target) return setUrlProblem('Tailscale isn’t connected on this computer.');
+      if (!target) return setUrlProblem(tx('Tailscale isn’t connected on this computer.'));
       let s = status;
       const turningOn = !s.enabled;
       if (!s.enabled || s.relayUrl !== target.main) s = await window.nekko.enableRemote(target.main);
@@ -361,11 +363,11 @@ export function RemoteAccess() {
 
   return (
     <SettingsSection
-      title="Remote access"
+      title={tx('Remote access')}
       meta={status.enabled && (
         <span className={`inline-flex items-center gap-1.5 ${status.online ? '' : 'text-warning-text'}`}>
           <StatusDot tone={status.online ? 'success' : 'warning'} size={7} />
-          {status.online ? 'online' : status.error ? 'relay error' : 'connecting…'}
+          {status.online ? tx('online') : status.error ? tx('relay error') : tx('connecting…')}
         </span>
       )}
       help={<>
@@ -390,7 +392,7 @@ export function RemoteAccess() {
             onUpgrade={() => void upgrade()}
           />
           <button className="btn btn-primary mt-(--q-inline) py-1 text-xs disabled:opacity-50" onClick={() => void applyPicks(draftUsable)} disabled={busy || (!draftUsable.tailscale && !draftUsable.cloud)}>
-            {busy ? 'Connecting…' : 'Turn on remote access'}
+            {busy ? tx('Connecting…') : tx('Turn on remote access')}
           </button>
           {urlProblem && <p className="mt-(--q-inline) text-xs text-danger-text">{urlProblem}</p>}
           <OwnRelay
@@ -409,9 +411,9 @@ export function RemoteAccess() {
           {!NEKKO_CLOUD_LIVE && offer === 'hidden' && status.relayUrl === MANAGED_RELAY_URL && <CloudGoneBanner busy={busy} onChange={() => void change()} />}
           {ownRelay ? (
             <div className="flex items-end gap-2 text-xs">
-              <Field label="Connected through" value={status.relayUrl!} />
+              <Field label={tx('Connected through')} value={status.relayUrl!} />
               <button className="btn btn-ghost py-1 text-xs" onClick={() => void change()} disabled={busy}>
-                Change
+                {tx('Change')}
               </button>
             </div>
           ) : (
@@ -431,15 +433,15 @@ export function RemoteAccess() {
           {/* Paired devices */}
           <div data-shot="phone-pairing">
             <div className="flex items-center justify-between">
-              <h3 className="quiet-group-label">Paired devices</h3>
+              <h3 className="quiet-group-label">{tx('Paired devices')}</h3>
               <button className="btn btn-primary py-1 text-xs" onClick={() => void pair()}>
-                + Pair a device
+                {tx('+ Pair a device')}
               </button>
             </div>
             {twoRoutes && (
               <DeviceRoutePicks
-                label="The next device connects through"
-                caption="The next device connects through"
+                label={tx('The next device connects through')}
+                caption={msg('The next device connects through')}
                 value={pairRoute}
                 onChange={(r) => void pair(r)}
               />
@@ -450,30 +452,30 @@ export function RemoteAccess() {
                 {qr && (
                   <img
                     src={qr}
-                    alt="Pairing QR"
+                    alt={tx('Pairing QR')}
                     width={PAIRING_QR_SIZE}
                     height={PAIRING_QR_SIZE}
                     className="shrink-0 rounded-lg"
                   />
                 )}
                 <div className="min-w-0">
-                  <div className="text-sm font-medium">Scan with your phone's camera to connect.</div>
+                  <div className="text-sm font-medium">{tx("Scan with your phone's camera to connect.")}</div>
                   <div
                     className="mt-(--q-inline) inline-flex items-baseline gap-2"
-                    aria-label={`Code expires in ${Math.floor(secsLeft / 60)} minutes ${secsLeft % 60} seconds`}
+                    aria-label={tx('Code expires in {minutes} minutes {seconds} seconds', { minutes: Math.floor(secsLeft / 60), seconds: secsLeft % 60 })}
                   >
-                    <span className="text-2xs text-ink-faint">Expires in</span>
+                    <span className="text-2xs text-ink-faint">{tx('Expires in')}</span>
                     <span className={`font-mono text-xl font-semibold tabular-nums ${secsLeft < 60 ? 'text-warning-text' : ''}`}>
                       {Math.floor(secsLeft / 60)}:{String(secsLeft % 60).padStart(2, '0')}
                     </span>
                   </div>
                   <details className="mt-(--q-tight)">
-                    <summary className="w-fit cursor-pointer text-xs text-ink-faint transition-colors duration-(--dur-fast) hover:text-ink">Can’t scan? Show the link</summary>
+                    <summary className="w-fit cursor-pointer text-xs text-ink-faint transition-colors duration-(--dur-fast) hover:text-ink">{tx('Can’t scan? Show the link')}</summary>
                     <code className="mt-(--q-tight) block break-all rounded-lg px-2 py-1 font-mono text-2xs" style={{ background: 'var(--surface-2)' }}>
                       {link}
                     </code>
                     <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => navigator.clipboard?.writeText(link)}>
-                      Copy link
+                      {tx('Copy link')}
                     </button>
                   </details>
                 </div>
@@ -481,7 +483,7 @@ export function RemoteAccess() {
             )}
             {active.length === 0 ? (
               <p className="mt-(--q-inline) text-xs text-ink-faint">
-                Nothing paired yet. Hit “Pair a device” and scan the QR from your phone.
+                {tx('Nothing paired yet. Hit “Pair a device” and scan the QR from your phone.')}
               </p>
             ) : (
               <ul className="-mx-2 mt-(--q-inline)">
@@ -501,25 +503,25 @@ export function RemoteAccess() {
                           onBlur={() => saveRename(d.id)}
                         />
                       ) : (
-                        <button className="text-sm font-medium hover:underline" title="Rename" onClick={() => {
+                        <button className="text-sm font-medium hover:underline" title={tx('Rename')} onClick={() => {
                           setRenaming(d.id);
                           setRenameText(d.name);
                         }}>
                           {d.name}
                         </button>
                       )}
-                      <StatusDot tone={connected.has(d.id) ? 'success' : 'neutral'} title={connected.has(d.id) ? 'Connected now' : 'Offline'} />
-                      <span className="ml-auto text-ink-faint">{connected.has(d.id) ? 'connected' : `seen ${ago(d.lastSeenAt, now)}`}</span>
+                      <StatusDot tone={connected.has(d.id) ? 'success' : 'neutral'} title={connected.has(d.id) ? tx('Connected now') : tx('Offline')} />
+                      <span className="ml-auto text-ink-faint">{connected.has(d.id) ? tx('connected') : tx('seen {ago}', { ago: ago(d.lastSeenAt, now) })}</span>
                       {(twoRoutes || d.route) && (
                         <DeviceRoutePicks
-                          label={`How ${d.name} connects`}
+                          label={tx('How {name} connects', { name: d.name })}
                           value={d.route ?? 'auto'}
                           onChange={(r) => void setRoute(d, r)}
                         />
                       )}
-                      <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => void pair(d.route ?? 'auto')} aria-label={`Re-pair ${d.name}`}>Re-pair</button>
-                      <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => revoke(d)}>
-                        Revoke
+                      <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => void pair(d.route ?? 'auto')} aria-label={tx('Re-pair {name}', { name: d.name })}>{tx('Re-pair')}</button>
+                      <button className="btn btn-quiet-danger" onClick={() => revoke(d)}>
+                        {tx('Revoke')}
                       </button>
                     </li>
                   ))}
@@ -529,7 +531,7 @@ export function RemoteAccess() {
           </div>
 
           <div className="text-xs">
-            <Field label="Room" value={status.room!} mono />
+            <Field label={tx('Room')} value={status.room!} mono />
           </div>
           {picks.tailscale && <LocalRelayCard inUse={status.relayUrl} onStatus={setLocalRelay} />}
           {cloud?.signedIn && <AccountDevicesSwitch on={status.accountDevices !== false} onChanged={setStatus} />}
@@ -541,10 +543,10 @@ export function RemoteAccess() {
 
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-ghost py-1 text-xs" onClick={disable} disabled={busy}>
-              Disable remote access
+              {tx('Disable remote access')}
             </button>
-            <button className="btn btn-ghost py-1 text-xs text-danger-text" title="Re-keys the room with a new secret; every phone must pair again" onClick={rotate}>
-              <LogOutIcon className="mr-1 h-3.5 w-3.5" />Sign out all phones…
+            <button className="btn btn-quiet-danger ml-auto" title="Re-keys the room with a new secret; every phone must pair again" onClick={rotate}>
+              <LogOutIcon className="mr-1 h-3.5 w-3.5" />{tx('Sign out all phones…')}
             </button>
           </div>
         </div>
@@ -625,46 +627,46 @@ export function ConnectThroughView({
     on && ticked && r ? (
       <span className={`inline-flex items-center gap-1.5 text-xs ${r.online ? 'text-ink-soft' : 'text-warning-text'}`}>
         <StatusDot tone={r.online ? 'success' : 'warning'} size={7} />
-        {r.online ? 'online' : r.error ? 'not connected' : 'connecting…'}
+        {r.online ? tx('online') : r.error ? tx('not connected') : tx('connecting…')}
       </span>
     ) : null;
   return (
     <div data-shot="connect-through">
-      <h3 className="quiet-group-label">Phones connect through</h3>
-      <div role="group" aria-label="Phones connect through" className="-mx-3 mt-(--q-inline)">
+      <h3 className="quiet-group-label">{tx('Phones connect through')}</h3>
+      <div role="group" aria-label={tx('Phones connect through')} className="-mx-3 mt-(--q-inline)">
         {offersTailscale && (
           <RouteCheckRow
             title="Tailscale"
-            meta="Free"
+            meta={tx('Free')}
             checked={picks.tailscale}
             disabled={busy || (!picks.tailscale && !tailnet) || (lastOne && picks.tailscale)}
             onToggle={() => onChange({ ...picks, tailscale: !picks.tailscale })}
             state={state(picks.tailscale, live?.tailscale)}
             detail={
               tailnet ? (
-                <>Straight to this computer over your tailnet: <span className="font-mono">{local!.tailnetName ?? local!.tailnetIp}</span>. Needs the Tailscale app on the phone too.{down(picks.tailscale, live?.tailscale)}</>
+                <>{tx('Straight to this computer over your tailnet: {address}. Needs the Tailscale app on the phone too.').split('{address}')[0]}<span className="font-mono">{local!.tailnetName ?? local!.tailnetIp}</span>{tx('Straight to this computer over your tailnet: {address}. Needs the Tailscale app on the phone too.').split('{address}')[1]}{down(picks.tailscale, live?.tailscale)}</>
               ) : (
-                <>Tailscale isn’t on here. <a className="underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Get Tailscale</a> and sign in on this computer and your phone.{down(picks.tailscale, live?.tailscale)}</>
+                <>{tx('Tailscale isn’t on here. {link} and sign in on this computer and your phone.').split('{link}')[0]}<a className="underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{tx('Get Tailscale')}</a>{tx('Tailscale isn’t on here. {link} and sign in on this computer and your phone.').split('{link}')[1]}{down(picks.tailscale, live?.tailscale)}</>
               )
             }
           />
         )}
         <RouteCheckRow
           title="Nekko Cloud Relay"
-          meta={cloud === 'soon' ? 'Coming soon' : 'Pro'}
+          meta={cloud === 'soon' ? tx('Coming soon') : 'Pro'}
           checked={picks.cloud}
           disabled={busy || cloud === 'soon' || (cloud === 'upgrade' && !picks.cloud) || (lastOne && picks.cloud)}
           onToggle={() => onChange({ ...picks, cloud: !picks.cloud })}
           state={state(picks.cloud, live?.cloud)}
-          action={cloud === 'upgrade' && !picks.cloud ? <button className="btn btn-ghost py-1 text-xs" onClick={onUpgrade} disabled={busy}>Upgrade to Pro</button> : undefined}
+          action={cloud === 'upgrade' && !picks.cloud ? <button className="btn btn-ghost py-1 text-xs" onClick={onUpgrade} disabled={busy}>{tx('Upgrade to Pro')}</button> : undefined}
           detail={<>
             From anywhere, nothing to install. End-to-end encrypted: the relay passes along messages it can’t read.
-            {cloud === 'soon' && ' Not running yet.'}
+            {cloud === 'soon' && ` ${tx('Not running yet.')}`}
             {down(picks.cloud, live?.cloud)}
           </>}
         />
       </div>
-      {lastOne && <p className="mt-(--q-tight) text-xs text-ink-faint">At least one way stays on. To stop phones connecting, disable remote access.</p>}
+      {lastOne && <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('At least one way stays on. To stop phones connecting, disable remote access.')}</p>}
     </div>
   );
 }
@@ -711,7 +713,7 @@ function RouteCheckRow({ title, meta, checked, disabled, onToggle, detail, state
  * How one device connects, or the next one will (decision 0116): the same two
  * ticks, at least one on. Both is *either way*; the computer enforces it at HELLO.
  */
-export function DeviceRoutePicks({ label, caption = 'Connects through', value, onChange }: { label: string; caption?: string; value: DeviceRoute; onChange: (r: DeviceRoute) => void }) {
+export function DeviceRoutePicks({ label, caption = msg('Connects through'), value, onChange }: { label: string; caption?: string; value: DeviceRoute; onChange: (r: DeviceRoute) => void }) {
   const p = picksOf(value);
   const set = (next: RoutePicks) => (next.tailscale || next.cloud) && onChange(routeOf(next));
   const item = (key: keyof RoutePicks, name: string) => {
@@ -723,7 +725,7 @@ export function DeviceRoutePicks({ label, caption = 'Connects through', value, o
         role="checkbox"
         aria-checked={checked}
         aria-disabled={last || undefined}
-        title={last ? 'At least one way stays on' : undefined}
+        title={last ? tx('At least one way stays on') : undefined}
         className={`btn btn-ghost gap-1 py-0.5 text-xs ${checked ? 'text-accent' : 'text-ink-soft'} ${last ? 'cursor-default' : ''}`}
         onClick={() => !last && set({ ...p, [key]: !checked })}
       >
@@ -734,7 +736,7 @@ export function DeviceRoutePicks({ label, caption = 'Connects through', value, o
   };
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs" role="group" aria-label={label}>
-      <span className="text-ink-faint">{caption}</span>
+      <span className="text-ink-faint">{tx(caption)}</span>
       {item('tailscale', ROUTE_LABEL.direct)}
       {item('cloud', ROUTE_LABEL.cloud)}
     </span>
@@ -745,16 +747,16 @@ export function DeviceRoutePicks({ label, caption = 'Connects through', value, o
 function OwnRelay({ relayUrl, busy, onRelayUrl, onConnect }: { relayUrl: string; busy?: boolean; onRelayUrl: (url: string) => void; onConnect: () => void }) {
   return (
     <details className="mt-(--q-group) text-xs text-ink-faint">
-      <summary className="w-fit cursor-pointer transition-colors duration-(--dur-fast) hover:text-ink">Use your own relay</summary>
+      <summary className="w-fit cursor-pointer transition-colors duration-(--dur-fast) hover:text-ink">{tx('Use your own relay')}</summary>
       <div className="mt-(--q-inline) flex gap-2">
         <input className="quiet-field py-1.5 text-sm" placeholder="wss://relay.example.com" value={relayUrl} onChange={(e) => onRelayUrl(e.target.value)} />
         <button className="btn btn-ghost py-1 text-xs" onClick={onConnect} disabled={busy || !relayUrl.trim()}>
           <RouterIcon className="mr-1 h-4 w-4" />
-          Connect
+          {tx('Connect')}
         </button>
       </div>
       <p className="mt-(--q-tight)">
-        <a className="underline" href={SELF_HOST_DOCS} target="_blank" rel="noreferrer">Self-host the relay</a> with one Docker command.
+        {tx('{link} with one Docker command.').split('{link}')[0]}<a className="underline" href={SELF_HOST_DOCS} target="_blank" rel="noreferrer">{tx('Self-host the relay')}</a>{tx('{link} with one Docker command.').split('{link}')[1]}
       </p>
     </details>
   );
@@ -834,13 +836,13 @@ export function LocalRelayView({
   return (
     <div data-shot="local-relay" className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">Relay on this computer</h3>
+        <h3 className="text-sm font-medium">{tx('Relay on this computer')}</h3>
         <span className={`inline-flex items-center gap-1.5 text-xs ${!relay.running && !relay.tailnetIp ? 'text-warning-text' : 'text-ink-soft'}`}>
           <StatusDot tone={relay.running ? 'success' : relay.tailnetIp ? 'neutral' : 'warning'} size={7} />
-          {relay.running ? 'running' : relay.enabled ? 'waiting' : 'Tailscale'}
+          {relay.running ? tx('running') : relay.enabled ? tx('waiting') : 'Tailscale'}
         </span>
         <button className="btn btn-ghost ml-auto py-1 text-xs" onClick={onToggle} disabled={busy}>
-          {busy ? (relay.enabled ? 'Stopping…' : 'Starting…') : relay.enabled ? 'Stop' : 'Start relay'}
+          {busy ? (relay.enabled ? tx('Stopping…') : tx('Starting…')) : relay.enabled ? tx('Stop') : tx('Start relay')}
         </button>
       </div>
       <p className="mt-(--q-tight) text-xs text-ink-faint">
@@ -851,16 +853,16 @@ export function LocalRelayView({
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs">
           <StatusDot tone="success" size={7} />
           <span className="text-ink-soft">
-            Tailscale connected: <span className="font-mono">{where}</span>
+            {tx('Tailscale connected: {address}').split('{address}')[0]}<span className="font-mono">{where}</span>{tx('Tailscale connected: {address}').split('{address}')[1]}
           </span>
         </div>
       ) : (
         <p className="mt-(--q-inline) text-xs text-ink-soft">
-          Tailscale isn’t connected on this computer.{' '}
+          {(relay.enabled ? tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and the relay starts by itself.') : tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and start the relay.')).split('{link}')[0]}
           <a className="underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer">
-            Get Tailscale
+            {tx('Get Tailscale')}
           </a>
-          , sign in on this computer and your phone, and {relay.enabled ? 'the relay starts by itself.' : 'start the relay.'}
+          {(relay.enabled ? tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and the relay starts by itself.') : tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and start the relay.')).split('{link}')[1]}
         </p>
       )}
       {relay.running && relay.url && (
@@ -870,11 +872,11 @@ export function LocalRelayView({
           </code>
           {usedHere ? (
             <span className="text-xs text-ink-faint">
-              {onUse ? 'Remote access will use this relay.' : 'Remote access is using this relay.'}
+              {onUse ? tx('Remote access will use this relay.') : tx('Remote access is using this relay.')}
             </span>
           ) : onUse ? (
             <button className="btn btn-primary py-1 text-xs" onClick={() => onUse(relay.url!)}>
-              Use this relay
+              {tx('Use this relay')}
             </button>
           ) : null}
         </div>
@@ -882,7 +884,7 @@ export function LocalRelayView({
       {onLan && (
         <div className="mt-(--q-inline) flex items-start gap-4 py-(--q-inline)">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">Also on this Wi-Fi</div>
+            <div className="text-sm font-medium">{tx('Also on this Wi-Fi')}</div>
             <p className="mt-(--q-tight) text-xs text-ink-faint">
               A phone on the same network connects over the LAN and moves to Tailscale by itself when it leaves. Only
               private addresses (192.168.x.x, 10.x.x.x, 172.16.x.x to 172.31.x.x), never the internet. Pair again after changing this.
@@ -897,7 +899,7 @@ export function LocalRelayView({
               </div>
             )}
           </div>
-          <Toggle value={relay.lan !== false} onChange={onLan} disabled={busy} label="Also on this Wi-Fi" />
+          <Toggle value={relay.lan !== false} onChange={onLan} disabled={busy} label={tx('Also on this Wi-Fi')} />
         </div>
       )}
       {relay.error && relay.tailnetIp && (
@@ -924,15 +926,15 @@ function platformIcon(platform: string): React.ReactNode {
 
 function ago(ts: number, now: number): string {
   const s = Math.max(0, Math.floor((now - ts) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return tx('just now');
   const m = Math.floor(s / 60);
-  if (s < 3600) return `${m} min${m === 1 ? '' : 's'} ago`;
+  if (s < 3600) return m === 1 ? tx('1 min ago') : tx('{n} mins ago', { n: m });
   const h = Math.floor(s / 3600);
-  if (s < 86400) return `${h} hr${h === 1 ? '' : 's'} ago`;
+  if (s < 86400) return h === 1 ? tx('1 hr ago') : tx('{n} hrs ago', { n: h });
   const d = Math.floor(s / 86400);
-  if (d < 30) return `${d} day${d === 1 ? '' : 's'} ago`;
+  if (d < 30) return d === 1 ? tx('1 day ago') : tx('{n} days ago', { n: d });
   const mo = Math.floor(d / 30);
-  return `${mo} month${mo === 1 ? '' : 's'} ago`;
+  return mo === 1 ? tx('1 month ago') : tx('{n} months ago', { n: mo });
 }
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
@@ -980,19 +982,19 @@ export function NetworkVisibilityView({ vis, busy, onChange }: { vis: NetworkVis
     <SettingRow
       data-shot="network-visibility"
       className="items-start"
-      title="Visible on this network"
+      title={tx('Visible on this network')}
       detail={<>
         Phones on the same Wi-Fi can find this computer by name. Anyone on the network can see the name
         {vis.relayUrl ? ' and this computer’s relay address' : ''}, nothing else. Pairing still takes this computer’s QR code or link.
         {vis.enabled && vis.advertising && vis.name && (
           <span className="mt-(--q-tight) block text-ink-soft">
-            Showing as <span className="font-medium">{vis.name}</span>
+            {tx('Showing as {name}').split('{name}')[0]}<span className="font-medium">{vis.name}</span>{tx('Showing as {name}').split('{name}')[1]}
             {vis.addresses?.length ? <span className="font-mono"> ({vis.addresses.join(', ')})</span> : null}
           </span>
         )}
         {vis.enabled && vis.error && <span className="mt-(--q-tight) block text-danger-text">{vis.error}</span>}
       </>}
-      control={<Toggle value={vis.enabled} onChange={onChange} disabled={busy} label="Visible on this network" />}
+      control={<Toggle value={vis.enabled} onChange={onChange} disabled={busy} label={tx('Visible on this network')} />}
     />
   );
 }
@@ -1001,32 +1003,32 @@ export function NetworkVisibilityView({ vis, busy, onChange }: { vis: NetworkVis
 export function activityReason(reason: string | undefined): string {
   switch (reason) {
     case undefined:
-      return 'Done';
+      return tx('Done');
     case 'change-off':
-      return 'Refused: Change is off';
+      return tx('Refused: Change is off');
     case 'proof-required':
     case 'proof-invalid':
     case 'proof-stale':
     case 'proof-replayed':
     case 'key-missing':
     case 'key-invalid':
-      return 'Refused: no fresh Face ID or passcode';
+      return tx('Refused: no fresh Face ID or passcode');
     case 'key-mismatch':
-      return 'Refused: the phone’s key changed (pair it again)';
+      return tx('Refused: the phone’s key changed (pair it again)');
     case 'failed':
-      return 'Failed on this computer';
+      return tx('Failed on this computer');
     case 'legacy-protocol':
-      return 'Refused: update the app on the phone';
+      return tx('Refused: update the app on the phone');
     default:
-      return `Refused (${reason})`;
+      return tx('Refused ({reason})', { reason });
   }
 }
 
 /** What a channel name means, for the activity list. */
 function activityAction(channel: string): string {
-  if (channel === PHONE_KEY_CHANNEL) return 'Set up Face ID for changes';
+  if (channel === PHONE_KEY_CHANNEL) return tx('Set up Face ID for changes');
   // The daemon writes this when a phone connects with an app from before relay replay protection.
-  if (channel === 'relay:hello') return 'Connected with an older app';
+  if (channel === 'relay:hello') return tx('Connected with an older app');
   return channel;
 }
 
@@ -1089,7 +1091,7 @@ export function PhoneAccessView({
   if (devices.length === 0) return null;
   return (
     <div data-shot="phone-access">
-      <div className="text-sm font-medium">What phones can do</div>
+      <div className="text-sm font-medium">{tx('What phones can do')}</div>
       <p className="mt-(--q-tight) text-xs text-ink-faint">
         <span className="font-medium text-ink-soft">Read</span>: see chats, files, git, logs and boards.{' '}
         <span className="font-medium text-ink-soft">Change</span>: send prompts, approve tools, run automations, edit
@@ -1108,27 +1110,27 @@ export function PhoneAccessView({
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {d.name}
                   {d.legacyProtocol && (
-                    <span className="ml-2 text-xs font-normal text-ink-faint">Older app: update it on the phone</span>
+                    <span className="ml-2 text-xs font-normal text-ink-faint">{tx('Older app: update it on the phone')}</span>
                   )}
                 </span>
                 <label className="flex items-center gap-2 text-ink-soft">
-                  Read
-                  <Toggle value={access.read} onChange={(v) => onSet(d.id, { read: v })} disabled={busyId === d.id} label={`Read from ${d.name}`} />
+                  {tx('Read')}
+                  <Toggle value={access.read} onChange={(v) => onSet(d.id, { read: v })} disabled={busyId === d.id} label={tx('Read from {name}', { name: d.name })} />
                 </label>
                 <label className="flex items-center gap-2 text-ink-soft">
-                  Change
-                  <Toggle value={access.change} onChange={(v) => onSet(d.id, { change: v })} disabled={busyId === d.id} label={`Change from ${d.name}`} />
+                  {tx('Change')}
+                  <Toggle value={access.change} onChange={(v) => onSet(d.id, { change: v })} disabled={busyId === d.id} label={tx('Change from {name}', { name: d.name })} />
                 </label>
                 <button className="btn btn-ghost py-1 text-xs" aria-expanded={open} onClick={() => onOpen(d.id)}>
-                  {open ? 'Hide activity' : 'Activity'}
+                  {open ? tx('Hide activity') : tx('Activity')}
                 </button>
               </div>
               {open && (
                 <div className="mt-(--q-inline)" data-shot="phone-activity">
                   {!list ? (
-                    <p className="text-xs text-ink-faint">Loading…</p>
+                    <p className="text-xs text-ink-faint">{tx('Loading…')}</p>
                   ) : list.length === 0 ? (
-                    <p className="text-xs text-ink-faint">No changes from this phone yet.</p>
+                    <p className="text-xs text-ink-faint">{tx('No changes from this phone yet.')}</p>
                   ) : (
                     <ul className="space-y-1">
                       {list
@@ -1180,13 +1182,13 @@ export function AccountDeviceRows({ rows }: { rows: NonNullable<RemoteStatus['fl
   const mine = rows.filter((r) => r.account);
   if (!mine.length) return null;
   return (
-    <ul className="mt-(--q-inline)" aria-label="Connected from your Nekko Cloud account">
+    <ul className="mt-(--q-inline)" aria-label={tx('Connected from your Nekko Cloud account')}>
       {mine.map((r) => (
         <li key={r.id} className="quiet-row text-xs">
           {r.computer ? <ComputerIcon className="h-4 w-4 text-ink-faint" /> : <PhoneIcon className="h-4 w-4 text-ink-faint" />}
-          <span className="text-sm font-medium">{r.name || (r.computer ? 'Computer' : 'Phone')}</span>
-          <StatusDot tone="success" title="Connected now" />
-          <span className="ml-auto text-ink-faint">connected, from your Nekko Cloud account</span>
+          <span className="text-sm font-medium">{r.name || (r.computer ? tx('Computer') : tx('Phone'))}</span>
+          <StatusDot tone="success" title={tx('Connected now')} />
+          <span className="ml-auto text-ink-faint">{tx('connected, from your Nekko Cloud account')}</span>
         </li>
       ))}
     </ul>
@@ -1202,9 +1204,9 @@ export function PhoneChangesSwitch() {
   };
   return (
     <SettingRow
-      title="Let phones see changes"
+      title={tx('Let phones see changes')}
       detail="Paired phones can read the diff of files the agent changed in a chat. Read only: phones can’t accept or revert changes, open other files or terminals. Secret files like .env and keys are hidden."
-      control={<Toggle value={on} onChange={set} label="Let phones see changes" />}
+      control={<Toggle value={on} onChange={set} label={tx('Let phones see changes')} />}
     />
   );
 }
@@ -1218,10 +1220,10 @@ export function CloudGoneBanner({ busy, onChange }: { busy?: boolean; onChange: 
   return (
     <div data-shot="cloud-gone" role="alert" className="flex flex-wrap items-center gap-2 rounded-xl px-4 py-2 text-xs text-ink" style={{ background: 'var(--danger-soft)' }}>
       <span className="min-w-0 flex-1">
-        Nekko Cloud isn’t running yet, so phones can’t reach this computer through it. Switch to Tailscale, then pair your phone again.
+        {tx('Nekko Cloud isn’t running yet, so phones can’t reach this computer through it. Switch to Tailscale, then pair your phone again.')}
       </span>
       <button className="btn btn-primary py-1 text-xs" onClick={onChange} disabled={busy}>
-        Change
+        {tx('Change')}
       </button>
     </div>
   );
@@ -1266,9 +1268,9 @@ export function LockPhonesView({ devices, busy, onChange }: { devices: RemoteDev
   return (
     <SettingRow
       data-shot="lock-phones"
-      title="Lock phones"
+      title={tx('Lock phones')}
       detail="Every paired phone can still read, but can’t change anything: no prompts, approvals, file or git changes. Turn it off to give each phone its Change switch back."
-      control={<Toggle value={locked} onChange={onChange} disabled={busy} label="Lock phones" />}
+      control={<Toggle value={locked} onChange={onChange} disabled={busy} label={tx('Lock phones')} />}
     />
   );
 }
@@ -1292,9 +1294,9 @@ export function QuitFromPhoneView({ on, onChange }: { on: boolean; onChange: (v:
   return (
     <SettingRow
       data-shot="quit-from-phone"
-      title="Let a phone quit Nekko Agent"
+      title={tx('Let a phone quit Nekko Agent')}
       detail="A paired phone can quit the app on this computer in an emergency; running chats stop and you start it again here. Stopping remote access from a phone always works, with this on or off."
-      control={<Toggle value={on} onChange={onChange} label="Let a phone quit Nekko Agent" />}
+      control={<Toggle value={on} onChange={onChange} label={tx('Let a phone quit Nekko Agent')} />}
     />
   );
 }
@@ -1333,20 +1335,20 @@ export function ProtectComputerPrompt() {
 export function ProtectComputerPromptView({ onSetUp, onDismiss }: { onSetUp: () => void; onDismiss: () => void }) {
   return (
     <div data-shot="protect-computer" className="min-w-0">
-      <div className="text-sm font-medium">Protect this computer</div>
+      <div className="text-sm font-medium">{tx('Protect this computer')}</div>
       <p className="mt-(--q-tight) text-xs text-ink-faint">
         Remote access is on. Add a security key so pairing a phone, signing phones out, changing what a phone may do or
         touching a provider key needs the key in your hand, not only this computer’s login.
       </p>
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-3 text-xs">
         <button className="btn btn-ghost py-1 text-xs" onClick={onSetUp}>
-          Set up in Security
+          {tx('Set up in Security')}
         </button>
         <a className="underline" href={PROTECT_COMPUTER_DOCS_URL} target="_blank" rel="noreferrer">
-          How it works
+          {tx('How it works')}
         </a>
         <button className="btn btn-ghost py-1 text-xs" onClick={onDismiss}>
-          Not now
+          {tx('Not now')}
         </button>
       </div>
     </div>
@@ -1374,17 +1376,17 @@ export function ComputerName() {
       await window.nekko.updateSettings({ machineName: text.trim().slice(0, 40) });
       await refreshSettings();
     } catch {
-      setError('Could not save the computer name. Try again.');
+      setError(tx('Could not save the computer name. Try again.'));
     } finally { setBusy(false); }
   };
   return <div className="mt-(--q-group)">
-    <label htmlFor="computer-name" className="block text-sm font-medium">Computer name</label>
+    <label htmlFor="computer-name" className="block text-sm font-medium">{tx('Computer name')}</label>
     <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-      <input id="computer-name" className="quiet-field min-w-0 flex-1 py-1.5 text-sm" maxLength={40} placeholder={hostname || 'Computer name'} value={text}
+      <input id="computer-name" className="quiet-field min-w-0 flex-1 py-1.5 text-sm" maxLength={40} placeholder={hostname || tx('Computer name')} value={text}
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void save(); }} />
-      <button className="btn btn-ghost py-1 text-xs" disabled={busy || text.trim() === name} onClick={() => void save()}>Save name</button>
+      <button className="btn btn-ghost py-1 text-xs" disabled={busy || text.trim() === name} onClick={() => void save()}>{tx('Save name')}</button>
     </div>
-    <p className="mt-(--q-tight) text-xs text-ink-faint">Shown on paired phones. Leave blank to use {hostname || 'this computer’s system name'}. You can also rename it just on your phone.</p>
+    <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('Shown on paired phones. Leave blank to use {name}. You can also rename it just on your phone.', { name: hostname || tx('this computer’s system name') })}</p>
     {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
   </div>;
 }

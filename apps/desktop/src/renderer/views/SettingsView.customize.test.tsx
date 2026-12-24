@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'git', 'tools', 'plugins', 'storage', 'safety', 'connectors', 'connections', 'phone', 'system', 'developer']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'general', 'customize', 'agents', 'git', 'tools', 'safety', 'connectors', 'connections', 'phone', 'system', 'developer']);
     // The id stays customize so links into it keep working; the rail says Look and layout.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
@@ -36,14 +36,15 @@ describe('Settings Customize section', () => {
       expect(customize).toContain(label);
       expect(general).not.toContain(label);
     }
-    // Who you are lives in Profile, the first group, not Customize.
-    const profile = groups.find(group => group.startsWith('<div id="settings-profile"'))!;
+    // Who you are lives in Account, the first group, not Customize.
+    const profile = groups.find(group => group.startsWith('<div id="settings-account"'))!;
     for (const label of ['What Nekko calls you', 'Email for updates', 'What you mostly do', 'More about you']) {
       expect(profile).toContain(label);
       expect(customize).not.toContain(label);
     }
-    expect(html.indexOf('data-settings-group="profile"')).toBeLessThan(html.indexOf('data-settings-group="support"'));
-    expect(html.indexOf('data-settings-group="support"')).toBeLessThan(html.indexOf('data-settings-group="cloud"'));
+    // What used to be pages of their own are panels of Account, in this order, under their old anchors.
+    const panels = [...profile.matchAll(/<section id="settings-([a-z]+)" class="account-fold"/g)].map((m) => m[1]);
+    expect(panels).toEqual(['cloud', 'fleet', 'hosting', 'profile', 'storage', 'support']);
     for (const id of ['settings-style', 'settings-animations', 'what-shows', 'settings-sidebar']) {
       expect(customize).toContain(`id="${id}"`);
       expect(html.split(`id="${id}"`)).toHaveLength(2);
@@ -54,23 +55,23 @@ describe('Settings Customize section', () => {
     expect(customize).not.toContain('System prompt');
     expect(agents).toContain('id="customization"');
     expect(general).toContain('Desktop notifications');
-    for (const id of ['profile', 'cloud', 'phone', 'safety', 'connections', 'system']) {
+    for (const id of ['account', 'phone', 'safety', 'connections', 'system']) {
       expect(groups.some(group => group.startsWith(`<div id="settings-${id}"`))).toBe(true);
       expect(customize).not.toContain(`data-settings-group="${id}"`);
     }
     expect(html.indexOf('Search settings')).toBeLessThan(html.indexOf('data-settings-group="general"'));
   });
 
-  it('shows one page at a time: Profile first, every other group mounted but hidden', () => {
+  it('shows one page at a time: Account first, every other group mounted but hidden', () => {
     const html = renderToStaticMarkup(<UpdateProvider><SettingsView /></UpdateProvider>);
     const open = [...html.matchAll(/<div id="settings-([a-z]+)" data-settings-group=[^>]*>/g)];
     expect(open.length).toBeGreaterThan(10);
-    for (const [tag, id] of open) expect(tag.includes('hidden=""')).toBe(id !== 'profile');
+    for (const [tag, id] of open) expect(tag.includes('hidden=""')).toBe(id !== 'account');
     // The rail labels the second and third blocks, and marks the page on screen.
     expect(html).toContain('<div class="settings-nav-label">Nekko Agent</div>');
     expect(html).toContain('<div class="settings-nav-label">Privacy and devices</div>');
     const current = html.split('aria-current="page"');
     expect(current).toHaveLength(2);
-    expect(current[1].slice(0, current[1].indexOf('</button>'))).toContain('Profile');
+    expect(current[1].slice(0, current[1].indexOf('</button>'))).toContain('Account');
   });
 });

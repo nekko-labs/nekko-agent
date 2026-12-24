@@ -37,6 +37,7 @@ import { cloudApi } from '../../cloudApiHelper.js';
 import { setBillingNotices, useBillingNotices, type BillingNotice as ApiNotice } from '../../billingNotices.js';
 import { BillingNoticeList } from './BillingNoticeList.js';
 import { readOffer, saveOffer, clearOffer, normalizeOfferCode } from '../../offerCode.js';
+import { tx, useTexts } from '../../texts.js';
 
 // ----- API types (mirror billing-provider.ts, kept local) -----
 
@@ -95,17 +96,21 @@ function fmtDisplayPrice(dp: DisplayPrice): string {
 }
 
 function statusLabel(ba: BillingAccount): string {
-  if (ba.status === 'none') return 'Free plan';
-  if (ba.status === 'trialing') return ba.paymentMethod ? 'Trial (card on file)' : 'Free trial';
-  if (ba.status === 'past_due') return 'Payment failed';
-  if (ba.status === 'canceled') return 'Canceled';
-  if (ba.status === 'active' && ba.cancelAtPeriodEnd) return 'Active (cancels at period end)';
-  return 'Active';
+  if (ba.status === 'none') return tx('Free plan');
+  if (ba.status === 'trialing') return ba.paymentMethod ? tx('Trial (card on file)') : tx('Free trial');
+  if (ba.status === 'past_due') return tx('Payment failed');
+  if (ba.status === 'canceled') return tx('Canceled');
+  if (ba.status === 'active' && ba.cancelAtPeriodEnd) return tx('Active (cancels at period end)');
+  return tx('Active');
 }
 
 // ----- main component -----
 
-export function AccountBilling({ status }: { status: CloudStatus }) {
+/** What the Account page says about billing without opening it. */
+export type BillingGlance = Pick<BillingAccount, 'status' | 'trialEndsAt' | 'currentPeriodEnd' | 'cancelAtPeriodEnd'>;
+
+export function AccountBilling({ status, onBilling }: { status: CloudStatus; onBilling?: (b: BillingGlance) => void }) {
+  useTexts();
   const [billing, setBilling] = useState<BillingAccount | null>(null);
   const [billingError, setBillingError] = useState('');
   const [busy, setBusy] = useState('');
@@ -121,26 +126,27 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
   }, [status.signedIn]);
 
   useEffect(() => { void loadBilling(); }, [loadBilling]);
+  useEffect(() => { if (billing) onBilling?.(billing); }, [billing, onBilling]);
 
   if (billingError) {
     return (
-      <SettingsSection id="account-billing" title="Plan and billing" data-testid="account-billing">
+      <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
         <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{billingError}</p>
-        <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => void loadBilling()}>Try again</button>
+        <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => void loadBilling()}>{tx('Try again')}</button>
       </SettingsSection>
     );
   }
 
   if (!billing) {
     return (
-      <SettingsSection id="account-billing" title="Plan and billing" data-testid="account-billing">
-        <p className="mt-(--q-inline) text-xs text-ink-faint">Loading…</p>
+      <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
+        <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>
       </SettingsSection>
     );
   }
 
   return (
-    <SettingsSection id="account-billing" title="Plan and billing" data-testid="account-billing">
+    <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
       <BillingOverview billing={billing} email={status.account?.email} busy={busy} setBusy={setBusy} setBilling={setBilling} onReload={loadBilling} />
       <BillingDetailsSection billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} />
       <InvoicesSection billing={billing} />
@@ -203,19 +209,19 @@ function WithdrawButton({ billing, onReload }: {
       {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
       <div className="mt-(--q-inline) flex gap-2">
         <button
-          className="btn btn-ghost py-1! text-xs! text-danger-text!"
+          className="btn btn-confirm-danger"
           disabled={busy}
           onClick={() => void doWithdraw()}
           data-testid="billing-withdraw-confirm-btn"
         >
-          {busy ? 'Withdrawing…' : 'Confirm withdrawal'}
+          {busy ? tx('Withdrawing…') : 'Confirm withdrawal'}
         </button>
         <button
           className="btn btn-ghost py-1! text-xs!"
           disabled={busy}
           onClick={() => setConfirming(false)}
         >
-          Cancel
+          {tx('Cancel')}
         </button>
       </div>
     </div>
@@ -301,7 +307,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
       <div data-testid="billing-status-none">
         {noticeList}
         <SettingRow
-          title="Current plan"
+          title={tx('Current plan')}
           detail={statusLabel(billing)}
           data-testid="billing-plan-label"
         />
@@ -310,25 +316,25 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
         <div className="mt-(--q-tight)">
           {offerCode ? (
             <p className="text-xs text-ink-faint" data-testid="offer-code-saved">
-              Offer code <strong className="text-ink">{offerCode}</strong> saved.{' '}
-              <button className="underline" type="button" onClick={() => { clearOffer(); setOfferCode(''); }}>Remove</button>
+              {tx('Offer code {code} saved.').split('{code}')[0]}<strong className="text-ink">{offerCode}</strong>{tx('Offer code {code} saved.').split('{code}')[1]}{' '}
+              <button className="underline" type="button" onClick={() => { clearOffer(); setOfferCode(''); }}>{tx('Remove')}</button>
             </p>
           ) : showOfferInput ? (
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const c = normalizeOfferCode(offerInput); if (c) { saveOffer(c); setOfferCode(c); setShowOfferInput(false); setOfferInput(''); } }}>
               <input
                 className="quiet-field w-32 py-0.5 text-xs"
-                placeholder="Enter code"
+                placeholder={tx('Enter code')}
                 value={offerInput}
                 onChange={(e) => setOfferInput(e.target.value)}
                 autoFocus
                 data-testid="offer-code-input"
               />
-              <button type="submit" className="btn btn-ghost py-0.5! text-xs!" disabled={!normalizeOfferCode(offerInput)}>Apply</button>
-              <button type="button" className="btn btn-ghost py-0.5! text-xs!" onClick={() => { setShowOfferInput(false); setOfferInput(''); }}>Cancel</button>
+              <button type="submit" className="btn btn-ghost py-0.5! text-xs!" disabled={!normalizeOfferCode(offerInput)}>{tx('Apply')}</button>
+              <button type="button" className="btn btn-ghost py-0.5! text-xs!" onClick={() => { setShowOfferInput(false); setOfferInput(''); }}>{tx('Cancel')}</button>
             </form>
           ) : (
             <button className="text-xs text-ink-faint underline" type="button" onClick={() => setShowOfferInput(true)} data-testid="offer-code-toggle">
-              Have a code?
+              {tx('Have a code?')}
             </button>
           )}
         </div>
@@ -342,10 +348,10 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
     return (
       <div data-testid="billing-status-trialing">
         {noticeList}
-        <SettingRow title="Current plan" detail="Trial" data-testid="billing-plan-label" />
+        <SettingRow title={tx('Current plan')} detail={tx('Trial')} data-testid="billing-plan-label" />
         {trialEndsAt && (
           <SettingRow
-            title="Trial ends"
+            title={tx('Trial ends')}
             detail={fmtDate(trialEndsAt)}
             data-testid="billing-trial-ends"
           />
@@ -375,14 +381,14 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
         )}
         {paymentMethod && (
           <SettingRow
-            title="Payment method"
-            detail={<>{describeMethod(paymentMethod)}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
+            title={tx('Payment method')}
+            detail={tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` })}
             data-testid="billing-payment-method"
           />
         )}
         {billing.upcomingInvoice && (
           <SettingRow
-            title="Next charge"
+            title={tx('Next charge')}
             detail={`${fmt(billing.upcomingInvoice.totalMinor, billing.upcomingInvoice.currency)} on ${fmtDate(billing.upcomingInvoice.date)}`}
             data-testid="billing-upcoming"
           />
@@ -399,12 +405,12 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
     return (
       <div data-testid={`billing-status-active${cancelAtPeriodEnd ? '-cancels' : ''}`}>
         {noticeList}
-        <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
+        <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
         <SettingRow
-          title="Billing interval"
+          title={tx('Billing interval')}
           detail={
             <>
-              {interval === 'year' ? 'Yearly' : 'Monthly'}
+              {interval === 'year' ? tx('Yearly') : tx('Monthly')}
               {activeDisplay && activeDisplay.taxLabel && (
                 <span className="ml-2 text-xs text-ink-faint" data-testid="billing-price-display">
                   {fmtDisplayPrice(activeDisplay)}
@@ -420,7 +426,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
                 onClick={() => void loadPreview('pro', 'year')}
                 data-testid="billing-switch-yearly"
               >
-                Switch to yearly and save
+                {tx('Switch to yearly and save')}
               </button>
             ) : (
               <button
@@ -429,7 +435,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
                 onClick={() => void loadPreview('pro', 'month')}
                 data-testid="billing-switch-monthly"
               >
-                Switch to monthly
+                {tx('Switch to monthly')}
               </button>
             )
           }
@@ -437,22 +443,22 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
         />
         {currentPeriodEnd && (
           <SettingRow
-            title={cancelAtPeriodEnd ? 'Access until' : 'Next renewal'}
+            title={cancelAtPeriodEnd ? tx('Access until') : tx('Next renewal')}
             detail={fmtDate(currentPeriodEnd)}
             data-testid="billing-period-end"
           />
         )}
         {billing.upcomingInvoice && !cancelAtPeriodEnd && (
           <SettingRow
-            title="Next charge"
+            title={tx('Next charge')}
             detail={`${fmt(billing.upcomingInvoice.totalMinor, billing.upcomingInvoice.currency)} on ${fmtDate(billing.upcomingInvoice.date)}`}
             data-testid="billing-upcoming"
           />
         )}
         {paymentMethod && (
           <SettingRow
-            title="Payment method"
-            detail={<>{describeMethod(paymentMethod)}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
+            title={tx('Payment method')}
+            detail={tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` })}
             control={<AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} inline />}
             data-testid="billing-payment-method"
           />
@@ -461,7 +467,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
         {/* Change plan preview modal-like area */}
         {changePreview && (
           <div className="mt-(--q-inline) rounded-xl border border-(--border) bg-(--surface) px-(--q-pad) py-(--q-inline)" data-testid="billing-change-preview">
-            <p className="text-sm font-medium text-ink">Confirm plan change</p>
+            <p className="text-sm font-medium text-ink">{tx('Confirm plan change')}</p>
             <p className="mt-(--q-tight) text-xs text-ink-soft">{changePreview.note}</p>
             {changePreview.immediateChargeMinor > 0 && (
               <p className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-change-charge">
@@ -480,9 +486,9 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
             {changeError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{changeError}</p>}
             <div className="mt-(--q-inline) flex gap-2">
               <button className="btn btn-primary" disabled={!!busy || (billing.requiresWithdrawalWaiver && !trialLegal.waiverAccepted)} onClick={() => void applyChange()} data-testid="billing-change-confirm">
-                {busy === 'change' ? 'Applying…' : 'Confirm'}
+                {busy === 'change' ? tx('Applying…') : tx('Confirm')}
               </button>
-              <button className="btn btn-ghost" disabled={!!busy} onClick={() => setChangePreview(null)} data-testid="billing-change-cancel">Cancel</button>
+              <button className="btn btn-ghost" disabled={!!busy} onClick={() => setChangePreview(null)} data-testid="billing-change-cancel">{tx('Cancel')}</button>
             </div>
           </div>
         )}
@@ -500,7 +506,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
               </p>
               {cancelError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{cancelError}</p>}
               <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" disabled={!!busy} onClick={() => void resume()} data-testid="billing-resume">
-                {busy === 'resume' ? 'Reactivating…' : 'Reactivate subscription'}
+                {busy === 'resume' ? tx('Reactivating…') : tx('Reactivate subscription')}
               </button>
             </>
           ) : showCancel ? (
@@ -509,17 +515,17 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
                 Cancel at the end of this period ({currentPeriodEnd ? fmtDate(currentPeriodEnd) : 'next renewal'})? You keep access until then.
               </p>
               {cancelError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{cancelError}</p>}
-              <div className="mt-(--q-inline) flex gap-2">
-                <button className="btn btn-ghost py-1! text-xs! text-danger-text!" disabled={!!busy} onClick={() => void cancel()} data-testid="billing-cancel-confirm-btn">
-                  {busy === 'cancel' ? 'Canceling…' : 'Yes, cancel at period end'}
+              <div className="mt-(--q-inline) flex flex-wrap justify-end gap-2">
+                <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setShowCancel(false)}>{tx('Keep subscription')}</button>
+                <button className="btn btn-confirm-danger" disabled={!!busy} onClick={() => void cancel()} data-testid="billing-cancel-confirm-btn">
+                  {busy === 'cancel' ? tx('Canceling…') : tx('Yes, cancel at period end')}
                 </button>
-                <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setShowCancel(false)}>Keep subscription</button>
               </div>
             </div>
           ) : (
-            <button className="btn btn-ghost py-1! text-xs! text-ink-faint!" onClick={() => setShowCancel(true)} data-testid="billing-cancel">
-              Cancel subscription
-            </button>
+            <div className="flex justify-end">
+              <button className="btn btn-quiet-danger" onClick={() => setShowCancel(true)} data-testid="billing-cancel">{tx('Cancel subscription')}</button>
+            </div>
           )}
         </div>
       </div>
@@ -531,7 +537,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
     return (
       <div data-testid="billing-status-past-due">
         {noticeList}
-        <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
+        <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
         <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
       </div>
     );
@@ -541,8 +547,8 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
   return (
     <div data-testid="billing-status-canceled">
         {noticeList}
-      <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
-      <p className="mt-(--q-inline) text-xs text-ink-soft">Your subscription has ended. Start a new trial to get back on Pro.</p>
+      <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
+      <p className="mt-(--q-inline) text-xs text-ink-soft">{tx('Your subscription has ended. Start a new trial to get back on Pro.')}</p>
     </div>
   );
 }
@@ -579,7 +585,7 @@ function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: 
   if (inline) {
     return (
       <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => void addCard()} data-testid="billing-update-pm">
-        {busy === 'pm' ? 'Updating…' : 'Update card'}
+        {busy === 'pm' ? tx('Updating…') : tx('Update card')}
       </button>
     );
   }
@@ -588,7 +594,7 @@ function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: 
     <div className="mt-(--q-inline)" data-testid="billing-add-pm">
       {billing.mode === 'simulated' && (
         <div className="mb-(--q-tight) flex items-center gap-2">
-          <span className="text-2xs text-ink-faint">Test card:</span>
+          <span className="text-2xs text-ink-faint">{tx('Test card:')}</span>
           <select className="quiet-field py-0.5 text-2xs" value={simToken} onChange={(e) => setSimToken(e.target.value)} data-testid="billing-sim-token">
             {TEST_CARDS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
@@ -596,7 +602,7 @@ function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: 
       )}
       {pmError && <p role="alert" className="mb-(--q-tight) text-xs text-danger-text">{pmError}</p>}
       <button className="btn btn-primary py-1! text-xs!" disabled={!!busy} onClick={() => void addCard()} data-testid="billing-add-pm-btn">
-        {busy === 'pm' ? 'Saving…' : 'Add payment card'}
+        {busy === 'pm' ? tx('Saving…') : tx('Add payment card')}
       </button>
     </div>
   );
@@ -629,7 +635,7 @@ function BillingDetailsSection({ billing, busy, setBusy, setBilling }: {
   const hasSomething = bd && (bd.invoiceName || bd.companyName || bd.addressCity || bd.addressCountry);
 
   return (
-    <SettingsSection id="account-billing-details" title="Billing details" data-testid="billing-details">
+    <SettingsSection id="account-billing-details" title={tx('Billing details')} data-testid="billing-details">
       {!editing ? (
         <>
           <div className="mt-(--q-inline) text-xs text-ink-soft" data-testid="billing-details-preview">
@@ -640,80 +646,80 @@ function BillingDetailsSection({ billing, busy, setBusy, setBilling }: {
                 {bd?.invoiceEmail && <div>{bd.invoiceEmail}</div>}
                 {bd?.addressCity && <div>{[bd.addressCity, bd.addressRegion, bd.addressPostal].filter(Boolean).join(', ')}</div>}
                 {bd?.addressCountry && <div>{bd.addressCountry}</div>}
-                {bd?.taxIdValue && <div>Tax ID: {bd.taxIdType} {bd.taxIdValue}</div>}
+                {bd?.taxIdValue && <div>{tx('Tax ID: {value}', { value: `${bd.taxIdType ?? ''} ${bd.taxIdValue}` })}</div>}
               </>
             ) : (
-              <span className="text-ink-faint">Not set. Used on invoices.</span>
+              <span className="text-ink-faint">{tx('Not set. Used on invoices.')}</span>
             )}
           </div>
           <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" onClick={openEdit} data-testid="billing-details-edit">
-            {hasSomething ? 'Edit details' : 'Add billing details'}
+            {hasSomething ? tx('Edit details') : tx('Add billing details')}
           </button>
         </>
       ) : (
         <form className="mt-(--q-inline) space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="billing-details-form">
           <label className="block">
-            <span className="text-xs text-ink-soft">Invoice name</span>
-            <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.invoiceName ?? ''} onChange={(e) => setDraft({ ...draft, invoiceName: e.target.value || null })} placeholder="Your name" data-testid="billing-details-name" />
+            <span className="text-xs text-ink-soft">{tx('Invoice name')}</span>
+            <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.invoiceName ?? ''} onChange={(e) => setDraft({ ...draft, invoiceName: e.target.value || null })} placeholder={tx('Your name')} data-testid="billing-details-name" />
           </label>
           <label className="block">
-            <span className="text-xs text-ink-soft">Invoice email (defaults to your account email)</span>
+            <span className="text-xs text-ink-soft">{tx('Invoice email (defaults to your account email)')}</span>
             <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" type="email" value={draft.invoiceEmail ?? ''} onChange={(e) => setDraft({ ...draft, invoiceEmail: e.target.value || null })} placeholder="billing@example.com" data-testid="billing-details-email" />
           </label>
           <label className="flex items-center gap-2 text-xs">
-            <Toggle label="This is a company" value={draft.isCompany ?? false} onChange={(v) => setDraft({ ...draft, isCompany: v })} data-testid="billing-details-company" />
-            Company billing
+            <Toggle label={tx('This is a company')} value={draft.isCompany ?? false} onChange={(v) => setDraft({ ...draft, isCompany: v })} data-testid="billing-details-company" />
+            {tx('Company billing')}
           </label>
           {draft.isCompany && (
             <>
               <label className="block">
-                <span className="text-xs text-ink-soft">Company name</span>
+                <span className="text-xs text-ink-soft">{tx('Company name')}</span>
                 <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.companyName ?? ''} onChange={(e) => setDraft({ ...draft, companyName: e.target.value || null })} data-testid="billing-details-company-name" />
               </label>
               <div className="flex gap-2">
                 <label className="block flex-1">
-                  <span className="text-xs text-ink-soft">Tax ID type</span>
-                  <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.taxIdType ?? ''} onChange={(e) => setDraft({ ...draft, taxIdType: e.target.value || null })} placeholder="e.g. eu_vat" data-testid="billing-details-tax-type" />
+                  <span className="text-xs text-ink-soft">{tx('Tax ID type')}</span>
+                  <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.taxIdType ?? ''} onChange={(e) => setDraft({ ...draft, taxIdType: e.target.value || null })} placeholder={tx('e.g. eu_vat')} data-testid="billing-details-tax-type" />
                 </label>
                 <label className="block flex-1">
-                  <span className="text-xs text-ink-soft">Tax ID number</span>
-                  <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.taxIdValue ?? ''} onChange={(e) => setDraft({ ...draft, taxIdValue: e.target.value || null })} placeholder="e.g. DE123456789" data-testid="billing-details-tax-id" />
+                  <span className="text-xs text-ink-soft">{tx('Tax ID number')}</span>
+                  <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.taxIdValue ?? ''} onChange={(e) => setDraft({ ...draft, taxIdValue: e.target.value || null })} placeholder={tx('e.g. DE123456789')} data-testid="billing-details-tax-id" />
                 </label>
               </div>
             </>
           )}
           <label className="block">
-            <span className="text-xs text-ink-soft">Address line 1</span>
+            <span className="text-xs text-ink-soft">{tx('Address line 1')}</span>
             <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.addressLine1 ?? ''} onChange={(e) => setDraft({ ...draft, addressLine1: e.target.value || null })} />
           </label>
           <label className="block">
-            <span className="text-xs text-ink-soft">Address line 2</span>
+            <span className="text-xs text-ink-soft">{tx('Address line 2')}</span>
             <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.addressLine2 ?? ''} onChange={(e) => setDraft({ ...draft, addressLine2: e.target.value || null })} />
           </label>
           <div className="flex gap-2">
             <label className="block flex-1">
-              <span className="text-xs text-ink-soft">City</span>
+              <span className="text-xs text-ink-soft">{tx('City')}</span>
               <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.addressCity ?? ''} onChange={(e) => setDraft({ ...draft, addressCity: e.target.value || null })} />
             </label>
             <label className="block flex-1">
-              <span className="text-xs text-ink-soft">Region / State</span>
+              <span className="text-xs text-ink-soft">{tx('Region / State')}</span>
               <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.addressRegion ?? ''} onChange={(e) => setDraft({ ...draft, addressRegion: e.target.value || null })} />
             </label>
             <label className="block w-24">
-              <span className="text-xs text-ink-soft">Postal code</span>
+              <span className="text-xs text-ink-soft">{tx('Postal code')}</span>
               <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.addressPostal ?? ''} onChange={(e) => setDraft({ ...draft, addressPostal: e.target.value || null })} />
             </label>
           </div>
           <label className="block">
-            <span className="text-xs text-ink-soft">Country (ISO 2-letter)</span>
-            <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" maxLength={2} value={draft.addressCountry ?? ''} onChange={(e) => setDraft({ ...draft, addressCountry: e.target.value.toUpperCase() || null })} placeholder="e.g. DE" />
+            <span className="text-xs text-ink-soft">{tx('Country (ISO 2-letter)')}</span>
+            <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" maxLength={2} value={draft.addressCountry ?? ''} onChange={(e) => setDraft({ ...draft, addressCountry: e.target.value.toUpperCase() || null })} placeholder={tx('e.g. DE')} />
           </label>
           {saveError && <p role="alert" className="text-xs text-danger-text">{saveError}</p>}
           <div className="flex gap-2 pt-(--q-tight)">
             <button type="submit" className="btn btn-primary py-1! text-xs!" disabled={!!busy} data-testid="billing-details-save">
-              {busy === 'details' ? 'Saving…' : 'Save'}
+              {busy === 'details' ? tx('Saving…') : tx('Save')}
             </button>
-            <button type="button" className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setEditing(false)}>{tx('Cancel')}</button>
           </div>
         </form>
       )}
@@ -747,15 +753,15 @@ function InvoicesSection({ billing }: { billing: BillingAccount }) {
   if (billing.status === 'none') return null;
 
   return (
-    <SettingsSection id="account-billing-invoices" title="Invoices" data-testid="billing-invoices">
+    <SettingsSection id="account-billing-invoices" title={tx('Invoices')} data-testid="billing-invoices">
       {!invoices && !loading && (
         <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" onClick={() => void load()} data-testid="billing-invoices-load">
-          Load invoices
+          {tx('Load invoices')}
         </button>
       )}
-      {loading && <p className="mt-(--q-inline) text-xs text-ink-faint">Loading…</p>}
+      {loading && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>}
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
-      {invoices && invoices.length === 0 && <p className="mt-(--q-inline) text-xs text-ink-faint">No invoices yet.</p>}
+      {invoices && invoices.length === 0 && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('No invoices yet.')}</p>}
       {invoices && invoices.length > 0 && (
         <ul className="-mx-2 mt-(--q-inline)" data-testid="billing-invoices-list">
           {invoices.map((inv) => (
@@ -767,7 +773,7 @@ function InvoicesSection({ billing }: { billing: BillingAccount }) {
                 </span>
               </div>
               <button className="btn btn-ghost quiet-row-action py-1! text-xs!" onClick={() => void openInvoice(inv.id)} data-testid={`billing-invoice-${inv.id}`}>
-                Open
+                {tx('Open')}
               </button>
             </li>
           ))}

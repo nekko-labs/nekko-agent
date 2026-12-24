@@ -196,7 +196,7 @@ function FleetChoice({ gate, on, count, busy, row, onPick, onClose }: {
         <span className="min-w-0 flex-1"><span className="block text-ink-faint">{tx('Fleet')}</span><span className="block text-2xs text-ink-faint">{FLEET_LOCKED}</span></span>
       </div>
       <div className="flex gap-4 pb-1 pl-7 text-xs">
-        <button type="button" className="font-medium text-accent hover:underline" data-fleet-see-plans onClick={() => { onClose(); openSettingsGroup('account'); }}>{tx('See plans')}</button>
+        <button type="button" className="font-medium text-accent hover:underline" data-fleet-see-plans onClick={() => { onClose(); openSettingsGroup('plan'); }}>{tx('See plans')}</button>
         <button type="button" className="font-medium text-accent hover:underline" data-fleet-own-server onClick={() => { onClose(); void window.nekko.openPath(OWN_SERVER_URL).catch(() => {}); }}>{tx('Use my own server')}</button>
       </div>
     </div>;

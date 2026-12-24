@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import './chatGroupTagPicker.css';
 import './pillList.css';
 import { CloseIcon } from '../icons.js';
+import { lowerLabel, tx } from '../texts.js';
 
 export interface PickerItem {
   id: string;
@@ -34,7 +35,7 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
   /** Names the picker for assistive tech and its search field: "Skills". */
   label: string;
   /** One item: "skill", "prompt". */
-  noun: string;
+  noun: 'skill' | 'prompt';
   items: readonly PickerItem[];
   /** The picked ids, in the order picked. */
   selectedIds: readonly string[];
@@ -62,7 +63,7 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
   const [activeId, setActiveId] = useState<string | null>(null);
   const refocus = useRef(false);
   const known = new Map(items.map((i) => [i.id, i]));
-  const picked = selectedIds.map((id) => known.get(id) ?? { id, name: id, description: `No longer saved. Remove it.` });
+  const picked = selectedIds.map((id) => known.get(id) ?? { id, name: id, description: tx('No longer saved. Remove it.') });
   const chosen = new Set(selectedIds);
   const pickedShown = filterPickerItems(picked, query);
   const unpicked = items.filter((i) => !chosen.has(i.id));
@@ -140,8 +141,8 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
         <button
           type="button"
           className="pill-list-pop-x chat-picker-row-x"
-          aria-label={`Remove ${item.name}`}
-          title={`Remove ${noun}`}
+          aria-label={tx('Remove {name}', { name: item.name })}
+          title={noun === 'skill' ? tx('Remove skill') : tx('Remove prompt')}
           data-picker-remove={item.id}
           onClick={() => activate(item, true)}
         >
@@ -156,11 +157,11 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
       {note && <p className="pill-picker-note">{note}</p>}
       <input
         type="text"
-        aria-label={`Search ${label.toLowerCase()}`}
+        aria-label={tx('Search {name}', { name: lowerLabel(label) })}
         id={`${uid}-search`}
         aria-controls={`${uid}-list`}
         className="quiet-field w-full text-xs"
-        placeholder={`Search ${label.toLowerCase()}`}
+        placeholder={tx('Search {name}', { name: lowerLabel(label) })}
         value={query}
         data-picker-search
         onChange={(e) => setQuery(e.target.value)}
@@ -172,18 +173,18 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
       <div ref={listRef} id={`${uid}-list`} role="listbox" aria-label={label} aria-multiselectable="true" className="chat-picker-list">
         {nothingSaved && <p className="chat-picker-empty">{emptyText}</p>}
         {pickedShown.length > 0 && (
-          <div role="group" aria-label={`Added ${label.toLowerCase()}`} className="chat-picker-section" data-picker-section="added">
-            <div className="chat-picker-label">Added</div>
+          <div role="group" aria-label={tx('Added {name}', { name: lowerLabel(label) })} className="chat-picker-section" data-picker-section="added">
+            <div className="chat-picker-label">{tx('Added')}</div>
             {pickedShown.map((i) => row(i, true))}
           </div>
         )}
         {available.length > 0 && (
-          <div role="group" aria-label={`Add ${label.toLowerCase()}`} className="chat-picker-section" data-picker-section="available">
+          <div role="group" aria-label={tx('Add {name}', { name: lowerLabel(label) })} className="chat-picker-section" data-picker-section="available">
             {available.map((i) => row(i, false))}
           </div>
         )}
-        {hidden > 0 && <p className="pill-picker-note" data-picker-more>Search to find {hidden} more.</p>}
-        {nothingMatches && <p className="chat-picker-empty">Nothing matches.</p>}
+        {hidden > 0 && <p className="pill-picker-note" data-picker-more>{tx('Search to find {n} more.', { n: hidden })}</p>}
+        {nothingMatches && <p className="chat-picker-empty">{tx('Nothing matches.')}</p>}
       </div>
       <button type="button" className="pill-picker-link" data-picker-manage onClick={onManage}>{manageLabel}</button>
     </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppConfigAction, AppConfigStatus } from '@nekko-agent/shared';
 import { AppConfigDialog } from '../appconfig/AppConfigDialog.js';
 import { ProviderMark } from '../providers/ProviderMark.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * "Use with OpenClaw", beside the Model Server's address: writes Nekko's
@@ -9,6 +10,7 @@ import { ProviderMark } from '../providers/ProviderMark.js';
  * and puts it back on Undo (#3774). The daemon does the work; this only asks.
  */
 export function UseWithOpenClaw() {
+  useTexts();
   const [status, setStatus] = useState<AppConfigStatus | null>(null);
   const [dialog, setDialog] = useState<AppConfigAction | null>(null);
 
@@ -27,15 +29,15 @@ export function UseWithOpenClaw() {
         <button
           type="button"
           className="btn btn-ghost gap-2 text-xs"
-          title={applied ? 'Update the Nekko provider in OpenClaw' : "Add Nekko's models to OpenClaw's config"}
+          title={applied ? tx('Update the Nekko provider in OpenClaw') : tx("Add Nekko's models to OpenClaw's config")}
           onClick={() => setDialog('use-nekko')}
         >
           <ProviderMark kind="openclaw" inline />
-          {applied ? 'Update OpenClaw' : 'Use with OpenClaw'}
+          {applied ? tx('Update OpenClaw') : tx('Use with OpenClaw')}
         </button>
         {applied && (
           <button type="button" className="btn btn-ghost text-xs text-ink-soft" onClick={() => setDialog('undo:use-nekko')}>
-            Undo
+            {tx('Undo')}
           </button>
         )}
       </span>
@@ -43,9 +45,9 @@ export function UseWithOpenClaw() {
         <AppConfigDialog
           app="openclaw"
           action={dialog}
-          title={dialog === 'undo:use-nekko' ? 'Undo Nekko in OpenClaw' : 'Use Nekko in OpenClaw'}
-          confirm={dialog === 'undo:use-nekko' ? 'Undo' : 'Write to OpenClaw'}
-          toggle={dialog === 'use-nekko' ? { key: 'makeDefault', label: "Make Nekko's model OpenClaw's default" } : undefined}
+          title={dialog === 'undo:use-nekko' ? tx('Undo Nekko in OpenClaw') : tx('Use Nekko in OpenClaw')}
+          confirm={dialog === 'undo:use-nekko' ? tx('Undo') : tx('Write to OpenClaw')}
+          toggle={dialog === 'use-nekko' ? { key: 'makeDefault', label: tx("Make Nekko's model OpenClaw's default") } : undefined}
           onClose={() => setDialog(null)}
           onDone={refresh}
         />

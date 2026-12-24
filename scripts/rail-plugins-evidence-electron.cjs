@@ -13,15 +13,11 @@ try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sle
 for(const theme of ['light','dark']){await run(`evidence.theme('${theme}')`);
 await run("evidence.view('command')");await sleep(400);await stable();
 report[theme+'Rail']=await run(rail);
+await run("document.querySelector('nav .rail').setAttribute('data-open','')");await sleep(400);
 if(kind==='after'){
-await check(theme+' Plugins under More, right after Connectors',`(()=>{const r=${rail};return r.indexOf('plugins')===r.indexOf('connectors')+1&&r.indexOf('more')<r.indexOf('plugins')})()`);
-await capture(`rail-more-open-${theme}`);
-await run("evidence.view('plugins')");await sleep(500);await stable();
-await check(theme+' Plugins page lists the installed plugins',`document.body.innerText.includes('GPU kit')&&document.body.innerText.includes('Dusk theme')`);
+await check(theme+' Fleet right below Plugins, no Extras',`(()=>{const r=${rail};return r.indexOf('fleet')===r.indexOf('plugins')+1&&!r.includes('more')})()`);
 await check(theme+' no horizontal overflow',`document.documentElement.scrollWidth<=innerWidth+1`);
-await capture(`plugins-page-${theme}`);
-}else{
-await check(theme+' no Plugins in the rail before',`!${rail}.includes('plugins')`);
-await capture(`rail-more-open-${theme}`);}}
+}else await check(theme+' no Fleet in the rail before',`!${rail}.includes('fleet')`);
+await capture(`rail-fleet-${theme}`);}
 report.background={focused:win.isFocused(),bounds:win.getBounds()};
 }catch(e){report.errors.push(String(e));try{await capture('failure-debug')}catch{}}finally{fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(report,null,2));console.log(kind,JSON.stringify({checks:report.checks.length,failed:report.checks.filter(x=>!x.passed),errors:report.errors,captures:report.captures.length,rail:report.lightRail},null,2));win.destroy();app.exit(report.errors.length||report.checks.some(c=>!c.passed)?1:0)}});

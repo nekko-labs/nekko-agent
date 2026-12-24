@@ -810,14 +810,14 @@ class ChatViewModel(
 
     fun restored() { _restore.value = null }
 
-    /** *Waiting to send* → Edit: back into the box. */
-    fun editWaiting(id: String) { repo.outbox.takeBack(id) }
+    /** *Waiting to send* → Edit: back into the box, or to New chat (true) while its settings still wait for the fingerprint. */
+    fun editWaiting(id: String): Boolean = repo.outbox.takeBack(id) == com.nekko.protocol.DraftStore.NEW_CHAT
 
     /** *Waiting to send* → Delete. */
     fun deleteWaiting(id: String) { repo.outbox.remove(id) }
 
     /** *Waiting to send* → Send now: try again at once. */
-    fun sendWaitingNow() = repo.outbox.flushSoon()
+    fun sendWaitingNow() = repo.outbox.flushSoon(asking = true)
 
     /** The refusal note was read: drop it from the draft. */
     fun dismissRefusal() {

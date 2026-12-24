@@ -1693,6 +1693,8 @@ export interface NekkoApi {
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
   readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
+  /** A file the agent linked in this chat, by its absolute path on the chat's computer. Nothing else can be read this way. */
+  readLinkedFile(sessionId: string, path: string): Promise<import('./files.js').LinkedFile>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.
@@ -1795,7 +1797,7 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
-  /** Plugins: the engine reads, checks and installs them; Settings › Plugins only shows what it answers. */
+  /** Plugins: the engine reads, checks and installs them; the Plugins page only shows what it answers. */
   listPlugins(): Promise<import('./plugins.js').InstalledPlugin[]>;
   inspectPlugin(pkg: import('./plugins.js').PluginPackageRef): Promise<import('./plugins.js').PluginInspection>;
   /** `approve` is the fingerprint the person was shown; without it a new plugin comes back as `needsApproval`. */

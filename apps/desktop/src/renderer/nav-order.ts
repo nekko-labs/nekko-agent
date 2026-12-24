@@ -16,9 +16,9 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
  * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
  * 3: the Code and Extras groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
  * 5: Models above Code (2026-12-11). 6: Plugins on the rail itself, above Extras, with Skills and
- * Connectors inside it (#5461).
+ * Connectors inside it (#5461). 7: Extras is gone, Fleet right below Plugins (2026-12-24).
  */
-export const NAV_ORDER_VERSION = 6;
+export const NAV_ORDER_VERSION = 7;
 
 /** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
 export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
@@ -32,6 +32,7 @@ export function upgradeNavOrder<T extends string>(order: readonly T[], savedVers
     next = next.filter((k) => k !== 'plugins');
     next.splice(next.indexOf('more' as T), 0, 'plugins' as T);
   }
+  if (savedVersion < 7) next = placeAfter(next.filter((k) => k !== 'more'), 'fleet' as T, 'plugins' as T);
   return next;
 }
 
@@ -62,19 +63,17 @@ export function rememberedRail<T extends string>(all: readonly T[], storage: Pic
   }
 }
 
-export type RailGroupId = 'code' | 'more';
+export type RailGroupId = 'code';
 
 /**
- * The rail's two groups, as the phone's side panel has them (2026-12-09): Code
- * for the work around code, Extras for everything else. Each expands below its heading.
- * Extras was called More until 2026-12-11; saved settings still hold its id, `more`.
+ * The rail's group: Code, for the work around code. It expands below its heading.
+ * A second group, Extras (id `more` in older saved settings), went away on 2026-12-24.
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
   code: ['git', 'workflows'],
-  more: ['fleet', 'training', 'design', 'memory'],
 };
 
-export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';
+export const isRailGroup = (key: string): key is RailGroupId => key === 'code';
 
 /** The group a destination sits in, or null for one on the rail itself. */
 export function railGroupOf(key: string): RailGroupId | null {
@@ -120,12 +119,10 @@ export function placeAfter<T extends string>(order: readonly T[], key: T, anchor
   return next;
 }
 
-/** Code right after Library and Extras right before Settings, everything else where it was. */
+/** Code right after Library, everything else where it was. */
 export function placeRailGroups<T extends string>(order: readonly T[]): T[] {
   const next = order.filter((v) => !isRailGroup(v));
   const library = next.indexOf('artifacts' as T);
   next.splice(library < 0 ? Math.min(1, next.length) : library + 1, 0, 'code' as T);
-  const settings = next.indexOf('settings' as T);
-  next.splice(settings < 0 ? next.length : settings, 0, 'more' as T);
   return next;
 }

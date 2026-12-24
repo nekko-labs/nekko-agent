@@ -14,10 +14,13 @@ const now = Date.now();
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
 const session = (id: string, title: string, workspaceId?: string) => ({ id, title, createdAt: now, updatedAt: now - 3600e3, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: 'multimodal', workspaceId, messages: [], attachments: [], queuedPrompts: [] });
 const records = [session('a', 'Persist quota history'), session('b', 'Diagnose failed build'), session('c', 'Audit sandbox policy'), session('d', 'New chat')];
-const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
+const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, guardrails: [], ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
 const agentListeners = new Set<(event: any) => void>();
 const emitAgent = (event: any) => { for (const listener of agentListeners) listener(event); };
+const cloudListeners = new Set<(status: any) => void>();
+const emitCloud = (status: any) => { for (const listener of cloudListeners) listener(status); };
 const bridge: any = {
+  onCloudStatus: (listener: (status: any) => void) => { cloudListeners.add(listener); return () => cloudListeners.delete(listener); },
   onAgentEvent: (listener: (event: any) => void) => { agentListeners.add(listener); return () => agentListeners.delete(listener); },
   sendChat: async (opts: any) => { (window as any).layoutFixture.lastSend = opts; },
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
@@ -27,6 +30,9 @@ const bridge: any = {
   listRunners: async (): Promise<import('@nekko-agent/shared').RunnerView[]> => [],
   getSession: async (id: string) => records.find(s => s.id === id), listModels: async () => [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }],
   createSession: async () => { const s = session('n' + records.length, 'New chat'); records.push(s); return s; },
+  // Settings mounts every page at once, so these lists are asked for as soon as it opens.
+  listComputers: async () => [], engineModels: async () => [], listRunnerImages: async () => [], telemetryStatus: async () => ({ configured: false }), importBatches: async () => [], getRemoteStatus: async () => ({ enabled: false, devices: [] }),
+  getStorageUsage: async () => ({ measuring: true, measuredAt: null, disk: null, categories: [] }),
   listTerminals: async () => [], listRunners: async () => [],
   listSkillSources: async () => [], skillTargets: async () => [],
   listConnectors: async () => [], getMessagingStatus: async () => ({}),
@@ -51,7 +57,9 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   document.documentElement.dataset.theme = 'dark';
   const root = createRoot(document.getElementById('root')!);
   root.render(React.createElement(UpdateProvider, null, React.createElement(App)));
-  (window as any).layoutFixture = { store: useStore, records, bridge, settings, putCachedSession, emitAgent, showSubagentPanel: async () => {
+  // Settings > Account's panels, for account-page-sandbox.cjs (absent in an older source).
+  const panels = await import('../src/renderer/components/account/accountPanels').then((m) => m.useAccountPanels, () => undefined);
+  (window as any).layoutFixture = { panels, store: useStore, records, bridge, settings, putCachedSession, emitAgent, emitCloud, showSubagentPanel: async () => {
     const { AgentSidebar } = await import('../src/renderer/views/WorkspacesView');
     root.render(React.createElement('div', { style: { height: '100vh', position: 'relative', display: 'flex' } },
       React.createElement(AgentSidebar, { selectedId: 'a', onOpenChat: id => { (window as any).layoutFixture.openedChild = id; }, onOpenTerminal: () => {}, onCreate: async () => {} })));

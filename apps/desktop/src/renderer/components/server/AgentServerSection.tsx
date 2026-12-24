@@ -19,6 +19,7 @@ import { Badge, StatusDot, Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon, TerminalIcon } from '../../icons.js';
 import { SettingsIcon } from '../../gentleface-icons.js';
 import { SettingRow } from '../SettingsSection.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * The agent server, in Settings > Server: Nekko Agent as something other
@@ -38,6 +39,7 @@ import { SettingRow } from '../SettingsSection.js';
 const POLL_MS = 4000;
 
 export function AgentServerSection() {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [status, setStatus] = useState<ApiServerStatus | null>(null);
   const [open, setOpen] = useState(false);
@@ -78,7 +80,7 @@ export function AgentServerSection() {
   // otherwise the bound one. Present even while stopped, because it describes
   // where the server *will* be.
   const url = status.clientUrl;
-  const word = busy ? 'Working…' : running ? 'Running' : 'Stopped';
+  const word = busy ? tx('Working…') : running ? tx('Running') : tx('Stopped');
 
   return (
     <section id="agent-server" aria-labelledby="agent-server-heading" className="settings-section min-w-0" data-agent-server>
@@ -86,20 +88,20 @@ export function AgentServerSection() {
           (should it be), which is the setting the backend acts on. */}
       <div className="flex min-w-0 items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h2 id="agent-server-heading" className="text-base font-semibold">Agent server</h2>
+          <h2 id="agent-server-heading" className="text-base font-semibold">{tx('Agent server')}</h2>
           <p className="mt-(--q-tight) text-xs text-ink-faint">
-            Lets the <span className="font-mono">nekko-agent</span> CLI, scripts and other agents (over MCP) drive this app.
+            {tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[0]}<span className="font-mono">nekko-agent</span>{tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[1]}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2" data-agent-server-status>
           <StatusDot tone={busy ? 'warning' : running ? 'success' : 'neutral'} />
-          <span className="text-sm text-ink-soft">{canToggle ? word : 'Serving this page'}</span>
+          <span className="text-sm text-ink-soft">{canToggle ? word : tx('Serving this page')}</span>
           {canToggle && (
             <Toggle
               value={running}
               onChange={() => void save({ enabled: !settings.enabled })}
               disabled={busy}
-              label={running ? 'Stop the agent server' : 'Start the agent server'}
+              label={running ? tx('Stop the agent server') : tx('Start the agent server')}
             />
           )}
         </div>
@@ -107,10 +109,10 @@ export function AgentServerSection() {
 
       {running && (
         <div className="mt-(--q-inline) flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <CopyPill value={`${url}/api`} title="Copy the address other tools should point at" />
+          <CopyPill value={`${url}/api`} title={tx('Copy the address other tools should point at')} />
           <span className="text-xs text-ink-faint">
-            {status.requests} request{status.requests === 1 ? '' : 's'}
-            {status.clients > 0 ? ` · ${status.clients} listening` : ''}
+            {status.requests === 1 ? tx('1 request') : tx('{n} requests', { n: status.requests })}
+            {status.clients > 0 ? ` · ${tx('{n} listening', { n: status.clients })}` : ''}
           </span>
         </div>
       )}
@@ -131,8 +133,8 @@ export function AgentServerSection() {
         onClick={() => setOpen((v) => !v)}
       >
         <SettingsIcon className="h-4 w-4 shrink-0 text-ink-soft" />
-        <span className="text-sm font-medium">Configure</span>
-        <span className="min-w-0 truncate text-xs text-ink-faint">Address, token, CLI and MCP</span>
+        <span className="text-sm font-medium">{tx('Configure')}</span>
+        <span className="min-w-0 truncate text-xs text-ink-faint">{tx('Address, token, CLI and MCP')}</span>
         <ChevronIcon className={`ml-auto h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-(--dur-med) ease-(--ease-out) ${open ? 'rotate-90' : ''}`} />
       </button>
       <div id="agent-server-configure" className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
@@ -141,36 +143,34 @@ export function AgentServerSection() {
             <div className="space-y-(--q-group) pb-1 pl-6 pt-(--q-inline)">
               {canToggle && (
                 <SettingRow
-                  title="Start with Nekko"
-                  detail="Bring the agent server up when the app opens."
+                  title={tx('Start with Nekko')}
+                  detail={tx('Bring the agent server up when the app opens.')}
                   control={
                     <Toggle
                       value={settings.startOnLaunch !== false}
                       onChange={(v) => void save({ startOnLaunch: v })}
                       disabled={busy}
-                      label="Start the agent server with Nekko"
+                      label={tx('Start the agent server with Nekko')}
                     />
                   }
                 />
               )}
               <div>
-                <p className="quiet-group-label mb-(--q-heading)">Connection</p>
+                <p className="quiet-group-label mb-(--q-heading)">{tx('Connection')}</p>
                 {canToggle ? (
                   <ServerTab status={status} busy={busy} onSave={save} />
                 ) : (
                   <p className="text-xs text-ink-soft">
-                    This edition already is the Nekko Agent server: it is serving this page. Point the CLI and MCP
-                    clients at <span className="font-mono">{url}</span> with the token that server was started with
-                    (<span className="font-mono">NEKKO_TOKEN</span>).
+                    {tx('This edition already is the Nekko Agent server: it is serving this page. Point the CLI and MCP clients at {url} with the token that server was started with ({variable}).').split(/(\{url\}|\{variable\})/).map((part) => part === '{url}' ? <span key={part} className="font-mono">{url}</span> : part === '{variable}' ? <span key={part} className="font-mono">NEKKO_TOKEN</span> : part)}
                   </p>
                 )}
               </div>
               <div>
-                <p className="quiet-group-label mb-(--q-heading)">Command line</p>
+                <p className="quiet-group-label mb-(--q-heading)">{tx('Command line')}</p>
                 <CliTab running={running} />
               </div>
               <div>
-                <p className="quiet-group-label mb-(--q-heading)">MCP clients</p>
+                <p className="quiet-group-label mb-(--q-heading)">{tx('MCP clients')}</p>
                 <McpTab url={url} token={settings.token} running={running} />
               </div>
             </div>
@@ -216,7 +216,7 @@ function ServerTab({
           fields; the second is empty (= the first) almost always. */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field
-          label="Reachable from"
+          label={tx('Reachable from')}
           hint={
             draft.bind === 'lan'
               ? 'Anything on your network that has the token can run the agent here.'
@@ -228,33 +228,33 @@ function ServerTab({
           <select
             className="input w-44 py-1 text-xs"
             value={draft.bind}
-            aria-label="Reachable from"
+            aria-label={tx('Reachable from')}
             onChange={(e) => setDraft({ ...draft, bind: e.target.value as ApiServerBind })}
           >
-            <option value="local">This computer only</option>
-            <option value="lan">This computer and my network</option>
-            <option value="custom">A specific address</option>
+            <option value="local">{tx('This computer only')}</option>
+            <option value="lan">{tx('This computer and my network')}</option>
+            <option value="custom">{tx('A specific address')}</option>
           </select>
         </Field>
 
-        <Field label="Port" hint="Where the server listens.">
+        <Field label={tx('Port')} hint={tx('Where the server listens.')}>
           <input
             type="number"
             className="input w-28 py-1 text-xs"
             min={1024}
             max={65535}
-            aria-label="Port"
+            aria-label={tx('Port')}
             value={draft.port}
             onChange={(e) => setDraft({ ...draft, port: Number(e.target.value) })}
           />
         </Field>
 
         {draft.bind === 'custom' && (
-          <Field label="Address to listen on" hint="An interface on this machine, e.g. 192.168.1.20 or ::1.">
+          <Field label={tx('Address to listen on')} hint={tx('An interface on this machine, e.g. 192.168.1.20 or ::1.')}>
             <input
               className="input w-44 py-1 font-mono text-xs"
               placeholder="192.168.1.20"
-              aria-label="Address to listen on"
+              aria-label={tx('Address to listen on')}
               value={draft.host ?? ''}
               onChange={(e) => setDraft({ ...draft, host: e.target.value })}
             />
@@ -262,13 +262,13 @@ function ServerTab({
         )}
 
         <Field
-          label="Address clients use"
-          hint="Only when it differs from where it listens: a tunnel, a container port, a Tailscale name."
+          label={tx('Address clients use')}
+          hint={tx('Only when it differs from where it listens: a tunnel, a container port, a Tailscale name.')}
         >
           <input
             className="input w-52 py-1 font-mono text-xs"
             placeholder={apiServerUrl(draft)}
-            aria-label="Address clients use"
+            aria-label={tx('Address clients use')}
             value={draft.advertisedUrl ?? ''}
             onChange={(e) => setDraft({ ...draft, advertisedUrl: e.target.value })}
           />
@@ -277,17 +277,17 @@ function ServerTab({
 
       <div>
         <div className="flex items-center justify-between gap-3">
-          <label className="text-xs">Token</label>
+          <label className="text-xs">{tx('Token')}</label>
           <div className="flex items-center gap-2">
             <code className="max-w-[220px] truncate rounded-md px-2 py-1 font-mono text-2xs" style={{ background: 'var(--surface-2)' }}>
-              {status.settings.token ? (revealed ? status.settings.token : '•'.repeat(18)) : 'generated when it starts'}
+              {status.settings.token ? (revealed ? status.settings.token : '•'.repeat(18)) : tx('generated when it starts')}
             </code>
             {status.settings.token && (
               <>
                 <button className="text-2xs text-ink-faint hover:text-ink" onClick={() => setRevealed((v) => !v)}>
-                  {revealed ? 'Hide' : 'Show'}
+                  {revealed ? tx('Hide') : tx('Show')}
                 </button>
-                <CopyPill value={status.settings.token} title="Copy the token" compact />
+                <CopyPill value={status.settings.token} title={tx('Copy the token')} compact />
               </>
             )}
           </div>
@@ -302,10 +302,10 @@ function ServerTab({
           onClick={async () => {
             if (!window.confirm('Roll the token? Anything you configured by hand with the old one stops working.')) return;
             await window.nekko.apiServerNewToken();
-            pushToast('success', 'New token. The CLI and the MCP entries this app wrote already have it.');
+            pushToast('success', tx('New token. The CLI and the MCP entries this app wrote already have it.'));
           }}
         >
-          Roll the token
+          {tx('Roll the token')}
         </button>
       </div>
 
@@ -317,11 +317,11 @@ function ServerTab({
           onClick={() => onSave(draft)}
           disabled={!dirty || busy || !!refusal}
         >
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? tx('Saving…') : tx('Save')}
         </button>
         {dirty && (
           <button className="btn btn-ghost py-1 text-xs" onClick={() => setDraft(status.settings)}>
-            Discard
+            {tx('Discard')}
           </button>
         )}
       </div>
@@ -331,7 +331,7 @@ function ServerTab({
           their own; these lines are for pointing anything else at it. */}
       <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
         <div className="mb-1 flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-ink-soft">Environment</p>
+          <p className="text-xs font-medium text-ink-soft">{tx('Environment')}</p>
           <div className="flex gap-1">
             <TabButton active={shell === 'posix'} onClick={() => setShell('posix')}>bash / zsh</TabButton>
             <TabButton active={shell === 'powershell'} onClick={() => setShell('powershell')}>PowerShell</TabButton>
@@ -339,14 +339,13 @@ function ServerTab({
         </div>
         <Command value={shownEnv.join('\n')} copyValue={env.join('\n')} />
         <p className="mt-1 text-2xs text-ink-faint">
-          Not needed for the <span className="font-mono">nekko-agent</span> command or the MCP entries this app
-          added: they read the address and token from the app. Use these for scripts and anything else.
+          {tx('Not needed for the {cli} command or the MCP entries this app added: they read the address and token from the app. Use these for scripts and anything else.').split('{cli}')[0]}<span className="font-mono">nekko-agent</span>{tx('Not needed for the {cli} command or the MCP entries this app added: they read the address and token from the app. Use these for scripts and anything else.').split('{cli}')[1]}
         </p>
       </div>
 
       {status.lastRequestAt && (
         <p className="border-t pt-3 text-xs text-ink-faint" style={{ borderColor: 'var(--line)' }}>
-          Last request {new Date(status.lastRequestAt).toLocaleTimeString()}.
+          {tx('Last request {time}.', { time: new Date(status.lastRequestAt).toLocaleTimeString() })}
         </p>
       )}
     </div>
@@ -375,7 +374,7 @@ function CliTab({ running }: { running: boolean }) {
       const next = await window.nekko.cliInstall();
       setCli(next);
       if (next.installed) {
-        pushToast('success', next.needsRestart ? 'Installed. Open a new terminal to use it.' : 'Installed.');
+        pushToast('success', next.needsRestart ? tx('Installed. Open a new terminal to use it.') : tx('Installed.'));
       } else if (next.message) {
         pushToast('error', next.message);
       }
@@ -392,30 +391,28 @@ function CliTab({ running }: { running: boolean }) {
   return (
     <div className="space-y-3">
       <p className="text-xs text-ink-soft">
-        The same agent, from a terminal. It drives this app while the server is on, and your local data directory
-        when it is off.
+        {tx('The same agent, from a terminal. It drives this app while the server is on, and your local data directory when it is off.')}
       </p>
 
       {cli === null ? (
-        <p className="text-xs text-ink-faint">Checking the command…</p>
+        <p className="text-xs text-ink-faint">{tx('Checking the command…')}</p>
       ) : bundled ? (
         <div className="flex min-h-(--q-row) flex-wrap items-center gap-2 py-(--q-inline)" data-quiet-row>
           <TerminalIcon className="h-4 w-4 shrink-0 text-ink-faint" />
           <span className="font-mono text-xs">nekko-agent</span>
           {cli.installed && cli.onPath ? (
-            <Badge tone="success" variant="soft">On your PATH</Badge>
+            <Badge tone="success" variant="soft">{tx('On your PATH')}</Badge>
           ) : cli.installed ? (
-            <span className="chip">{cli.needsRestart ? 'installed, open a new terminal' : 'installed, not on PATH'}</span>
+            <span className="chip">{cli.needsRestart ? tx('installed, open a new terminal') : tx('installed, not on PATH')}</span>
           ) : (
-            <span className="chip">not installed</span>
+            <span className="chip">{tx('not installed')}</span>
           )}
           <button className="btn btn-outline ml-auto py-1 text-xs" disabled={installing} onClick={install}>
-            {installing ? 'Installing…' : cli.installed ? 'Reinstall' : 'Install'}
+            {installing ? tx('Installing…') : cli.installed ? tx('Reinstall') : tx('Install')}
           </button>
           {cli.binDir && (
             <p className="w-full text-2xs text-ink-faint">
-              Shipped inside the app and linked from <span className="font-mono">{cli.binDir}</span>. No Node or npm
-              needed.
+              {tx('Shipped inside the app and linked from {folder}. No Node or npm needed.').split('{folder}')[0]}<span className="font-mono">{cli.binDir}</span>{tx('Shipped inside the app and linked from {folder}. No Node or npm needed.').split('{folder}')[1]}
             </p>
           )}
           {cli.message && (
@@ -425,12 +422,12 @@ function CliTab({ running }: { running: boolean }) {
           )}
         </div>
       ) : (
-        <Step n={1} label="Install it">
+        <Step n={1} label={tx('Install it')}>
           <Command value="npm install -g nekko-agent" />
         </Step>
       )}
 
-      <Step n={bundled ? 1 : 2} label="Use it">
+      <Step n={bundled ? 1 : 2} label={tx('Use it')}>
         <Command
           value={[
             `${command} status`,
@@ -440,13 +437,12 @@ function CliTab({ running }: { running: boolean }) {
         />
         {!running && (
           <p className="mt-1 text-2xs" style={{ color: 'var(--warning)' }}>
-            The server is off, so these run against your local data directory instead of this window.
+            {tx('The server is off, so these run against your local data directory instead of this window.')}
           </p>
         )}
       </Step>
       <p className="text-2xs text-ink-faint">
-        <span className="font-mono">{command} --help</span> lists every command: sessions, workspaces, tasks, skills,
-        scheduled tasks and training runs.
+        {tx('{command} lists every command: sessions, workspaces, tasks, skills, scheduled tasks and training runs.').split('{command}')[0]}<span className="font-mono">{command} --help</span>{tx('{command} lists every command: sessions, workspaces, tasks, skills, scheduled tasks and training runs.').split('{command}')[1]}
       </p>
     </div>
   );
@@ -480,8 +476,8 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
       const res = await window.nekko.installSubagent(id);
       setTools(res.tools);
       pushToast(res.ok ? 'success' : 'error', res.ok
-        ? `Added. Restart ${res.tools.find((t) => t.id === id)?.label ?? id} to pick it up.`
-        : res.message ?? 'Install failed.');
+        ? tx('Added. Restart {name} to pick it up.', { name: res.tools.find((t) => t.id === id)?.label ?? id })
+        : res.message ?? tx('Install failed.'));
     } catch (e) {
       pushToast('error', (e as Error).message);
     } finally {
@@ -492,26 +488,24 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
   return (
     <div className="space-y-3">
       <p className="text-xs text-ink-soft">
-        Nekko Agent is also an MCP server, so Claude Code, Codex, Cursor or Windsurf can use it as a subagent: your
-        workspaces, skills and sessions become tools they can call. Each entry is written pointing at this app, with
-        its address and token, and kept up to date when they change.
+        {tx('Nekko Agent is also an MCP server, so Claude Code, Codex, Cursor or Windsurf can use it as a subagent: your workspaces, skills and sessions become tools they can call. Each entry is written pointing at this app, with its address and token, and kept up to date when they change.')}
       </p>
 
       <div className="space-y-2">
-        {tools === null && <p className="text-xs text-ink-faint">Checking which tools are installed…</p>}
+        {tools === null && <p className="text-xs text-ink-faint">{tx('Checking which tools are installed…')}</p>}
         {tools?.length === 0 && (
-          <p className="text-xs text-ink-faint">None of the supported tools are installed on this machine.</p>
+          <p className="text-xs text-ink-faint">{tx('None of the supported tools are installed on this machine.')}</p>
         )}
         {tools?.map((t) => (
           <div key={t.id} className="flex min-h-(--q-row) flex-wrap items-center gap-2 py-(--q-inline)" data-quiet-row>
             <TerminalIcon className="h-4 w-4 shrink-0 text-ink-faint" />
             <span className="text-xs font-medium">{t.label}</span>
             {t.installed ? (
-              <Badge tone="success" variant="soft">Added</Badge>
+              <Badge tone="success" variant="soft">{tx('Added')}</Badge>
             ) : t.detected ? (
-              <span className="chip">installed, not added</span>
+              <span className="chip">{tx('installed, not added')}</span>
             ) : (
-              <span className="chip">not found</span>
+              <span className="chip">{tx('not found')}</span>
             )}
             <span className="ml-auto flex items-center gap-2">
               <button
@@ -521,7 +515,7 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
                   setSnippet(s ? { ...s, id: t.id } : null);
                 }}
               >
-                Show snippet
+                {tx('Show snippet')}
               </button>
               {!t.installed && t.detected && (
                 <button
@@ -529,7 +523,7 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
                   disabled={installing !== null}
                   onClick={() => install(t.id)}
                 >
-                  {installing === t.id ? 'Adding…' : 'Add'}
+                  {installing === t.id ? tx('Adding…') : tx('Add')}
                 </button>
               )}
             </span>
@@ -539,15 +533,14 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
 
       {snippet && (
         <div>
-          <p className="mb-1 text-2xs text-ink-faint">Paste into {snippet.target}</p>
+          <p className="mb-1 text-2xs text-ink-faint">{tx('Paste into {target}', { target: snippet.target })}</p>
           <Command value={snippet.snippet} />
         </div>
       )}
 
       <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
         <p className="mb-1 text-xs text-ink-soft">
-          Anything else that speaks MCP takes this. With the server on it drives this window; without it, a separate
-          copy on your data directory.
+          {tx('Anything else that speaks MCP takes this. With the server on it drives this window; without it, a separate copy on your data directory.')}
         </p>
         {/* Masked on screen, whole on copy, like the Server tab's env block. */}
         <Command
@@ -556,7 +549,7 @@ function McpTab({ url, token, running }: { url: string; token: string; running: 
         />
         {!running && (
           <p className="mt-1 text-2xs" style={{ color: 'var(--warning)' }}>
-            The server is off, so the two env lines have nothing to reach yet.
+            {tx('The server is off, so the two env lines have nothing to reach yet.')}
           </p>
         )}
       </div>
@@ -599,8 +592,8 @@ function Command({ value, copyValue }: { value: string; copyValue?: string }) {
       </pre>
       <button
         className="absolute right-1.5 top-1.5 rounded-md p-1 text-ink-faint opacity-0 transition-opacity hover:text-ink group-hover:opacity-100 touch:opacity-100 focus:opacity-100"
-        title="Copy"
-        aria-label="Copy"
+        title={tx('Copy')}
+        aria-label={tx('Copy')}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(copyValue ?? value);

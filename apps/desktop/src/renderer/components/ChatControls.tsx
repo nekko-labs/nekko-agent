@@ -161,7 +161,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
                   <div
                     key={c.id}
                     className="flex w-full items-center gap-2 px-3 py-1"
-                    title={tx('Comes with {plugin}: turn it off in Settings › Plugins', { plugin: c.pluginName })}
+                    title={tx('Comes with {plugin}: turn it off in Plugins › Installed', { plugin: c.pluginName })}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
                     <span className="min-w-0 flex-1">

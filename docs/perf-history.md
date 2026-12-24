@@ -55,6 +55,22 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5757 CI jobs start from a saved VM (2026-12-25)
+Area: CI runner
+Result: improvement in idle memory and time to take a job; no effect measured on Native iOS's own simulator boot
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, real GitHub jobs through the real supervisor. The Mac was in use and often ran a second VM or a simulator (load average 5 to 187), so times are not comparable to the second. One cold run at load 217 is left out (107 s).
+
+| Metric | Before (normal boot) | After (restored) |
+|---|---|---|
+| Idle runner's memory, Balanced | about 5 GB (one VM kept ready) | 0 |
+| VM started to job running, s | 45.6, 42.6, 43.7 | 12.1, 12.1, 12.0, 24.1, 23.8, 11.4 |
+| New iPhone simulator, first boot, s | 204, 202 | 243 |
+| The image's own iPhone Pro, warmed before the save, s | not measured | 36 (a new one in the same VM: 313) |
+| Making the saved VM, min | n/a | 12.7, 15.5, 12.6 |
+| Saved memory file, GB | n/a | 2.0 |
+
+Why: the guest has already started macOS, signed in and loaded the runner when it is saved. A simulator's slow first start is its own data migration, so only a device that was started before the save skips it. The first version warmed the image's first iPhone, which is the iPhone Duo with an iOS runtime of its own; it now warms the newest iPhone Pro.
+
 ### #5704 Winter snow and aurora move on one shared tick (2026-12-24)
 Area: renderer
 Result: improvement
@@ -66,6 +82,20 @@ Conditions: Apple M1 Max, macOS 27.2.1, Playwright Chromium 1255 (new headless, 
 | GPU, snow and aurora (night) | 8.47%, 7.47%, 8.36% | 1.52%, 1.74%, 1.59% |
 
 Why: every flake moved on every frame, and each move redraws the whole window. The flakes and the aurora now move 12 times a second, together. Together is what counts: in a prototype at 12 a second with each flake on its own tick the GPU stayed at 7.23% and 7.04%. With no frosted panel on the page the GPU process reads 0% either way. Not measured in the app, where a ProMotion display runs at up to 120 frames a second.
+### #712 The app's words in other languages: opening a chat and typing (2026-12-24)
+Area: renderer
+Result: no difference seen when opening a chat; a small cost per key, removed.
+Conditions: Apple M5 Max, macOS, headless Google Chrome, production web builds, one release nekkod for all, a Mac in normal use. `node scripts/perf/run.mjs --only latency --no-gpu --report-only`. Before is `aba69c00a`, after is `72aa77273` (#5747), fixed is after plus `currentLang`. Two sets: before / after / after / before / after / before / before / after, then before / after / fixed / fixed / after / before.
+
+| Mean, ms (samples) | Before | After | Fixed |
+|---|---:|---:|---:|
+| Cold chat, frame painted, set 1 | 11.8 (132) | 11.2 (132) | - |
+| Cold chat, frame painted, set 2 | 11.0 (66) | 12.4 (66) | 11.4 (66) |
+| Key to paint in the message box, set 1 | 2.94 (600) | 3.10 (600) | - |
+| Key to paint in the message box, set 2 | 2.96 (300) | 3.01 (300) | 2.95 (300) |
+
+Why: the two sets disagree on cold chats, so what #5747 showed on Linux (1.5 ms at p95 in both pairs) was not reproduced, nor ruled out for a slower computer. Each text worked out the language again from the setting and the computer's list, and the message box draws again on each key. It is now worked out once and kept until either changes.
+
 ### #5661 ChatGPT reconnect: isolate chat rendering cost (2026-12-24)
 Area: renderer
 Result: a small local cold-paint increase in both pairs, not a reproduction of the larger Linux gap.

@@ -79,6 +79,7 @@ import com.nekko.protocol.LocalProviders
 import com.nekko.protocol.ModeState
 import com.nekko.protocol.OrchestrationChoice
 import com.nekko.protocol.PcSettings.ChatMode
+import com.nekko.protocol.RelayState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -128,7 +129,8 @@ private enum class Opened { SKILLS, PROMPTS, TOOLS, MCP, CONNECTORS, FOLDERS, GR
 /**
  * Advanced's own settings for a chat: every row of the desktop's Advanced Configurations panel, in its order and
  * groups (Environment, Privacy, Approach), each changeable from the phone (#5707). A row that can't change from here,
- * or not with these settings, stays and says why, as the desktop's does. The iPhone's twin is `AdvancedChatSettings`.
+ * or not with these settings, stays and says why, as the desktop's does. New chat shows it too, before there is a chat
+ * (#5724), with [runOn] and [mainFolder] still to pick. The iPhone's twin is `AdvancedChatSettings`.
  */
 @Composable
 internal fun AdvancedSettings(
@@ -140,6 +142,10 @@ internal fun AdvancedSettings(
     busy: Boolean,
     onApprovals: (ChatMode) -> Unit,
     onFailure: (String) -> Unit,
+    /** New chat's Run on menu, in place of the row that says where a started chat runs. */
+    runOn: (@Composable () -> Unit)? = null,
+    /** New chat's main folder menu, first in the folders' sheet. */
+    mainFolder: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -156,7 +162,10 @@ internal fun AdvancedSettings(
     fun text(key: String) = (ro[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     Section(stringResource(R.string.adv_environment))
-    AdvRow(
+    if (runOn != null) {
+        runOn()
+        if (f.sandbox) AdvRow(Icons.Outlined.ViewInAr, stringResource(R.string.mode_sheet_sandbox), stringResource(R.string.adv_starts_in_sandbox), tag = "mode.adv.sandbox")
+    } else AdvRow(
         if (f.sandbox) Icons.Outlined.ViewInAr else Icons.Outlined.Laptop, stringResource(R.string.adv_run_on),
         stringResource(if (f.sandbox) R.string.adv_run_on_sandbox_detail else R.string.adv_run_on_detail),
         value = if (f.sandbox) stringResource(R.string.mode_sheet_sandbox) else computers.computers.firstOrNull { it.id == computers.activeId }?.name.orEmpty(),
@@ -237,31 +246,33 @@ internal fun AdvancedSettings(
     AdvSwitch(Icons.Outlined.AutoAwesome, stringResource(R.string.adv_auto_model), null, checked = on("autoModel"), enabled = !busy, tag = "mode.adv.autoModel") { set("autoModel", JsonPrimitive(it)) }
     AdvSwitch(Icons.Outlined.Cloud, stringResource(R.string.adv_cloud_only), null, checked = on("cloudOnly"), enabled = !busy, tag = "mode.adv.cloudOnly") { set("cloudOnly", JsonPrimitive(it)) }
 
+    // New chat opens offline too: a list the phone could not read is not an empty one.
+    val away = if (computers.conn == RelayState.ONLINE) null else stringResource(R.string.adv_reconnect_list)
     when (opened) {
         Opened.SKILLS -> PickSheet(
-            stringResource(R.string.adv_skills), stringResource(R.string.adv_skills_note), stringResource(R.string.adv_skills_empty),
+            stringResource(R.string.adv_skills), stringResource(R.string.adv_skills_note), away ?: stringResource(R.string.adv_skills_empty),
             chat.skills.map { PickItem(it.name, "/${it.name}", it.description) }, chat.approachSkills, { opened = null },
         ) { id, on -> actions.setApproachSkill(id, on) }
         Opened.PROMPTS -> PickSheet(
-            stringResource(R.string.adv_saved_prompt), stringResource(if (promptsLock != null) R.string.adv_prompts_note_sandbox else R.string.adv_prompts_note), stringResource(R.string.adv_prompts_empty),
+            stringResource(R.string.adv_saved_prompt), stringResource(if (promptsLock != null) R.string.adv_prompts_note_sandbox else R.string.adv_prompts_note), away ?: stringResource(R.string.adv_prompts_empty),
             computers.pcSettings.prompts.map { PickItem(it.id, it.name, it.body.replace('\n', ' ')) }, chat.savedPromptIds, { opened = null },
         ) { id, on -> actions.setSavedPrompt(id, on) }
         Opened.TOOLS -> ToolsSheet(chat.disabledTools, actions.tools, actions.setTool, onDismiss = { opened = null })
         Opened.MCP -> SwitchSheet(
             stringResource(R.string.adv_mcp),
             stringResource(if (f.sandbox) R.string.adv_mcp_note_sandbox else if (f.offline) R.string.adv_mcp_note_offline else R.string.adv_mcp_note),
-            stringResource(if (servers == null) R.string.adv_mcp_old else R.string.adv_mcp_empty),
+            away ?: stringResource(if (servers == null) R.string.adv_mcp_old else R.string.adv_mcp_empty),
             servers.orEmpty().map { SwitchItem(it.id, it.name, if (it.enabled) null else stringResource(R.string.adv_mcp_off_everywhere), locked = !it.enabled || outside != null) },
             on = { it !in chat.disabledMcpServers }, onDismiss = { opened = null },
         ) { id, on -> actions.setMcpServer(id, on) }
         Opened.CONNECTORS -> SwitchSheet(
             stringResource(R.string.adv_connectors),
             stringResource(if (f.sandbox) R.string.adv_connectors_note_sandbox else if (f.offline) R.string.adv_connectors_note_offline else R.string.adv_connectors_note),
-            stringResource(if (kinds == null) R.string.adv_connectors_old else R.string.adv_connectors_empty),
+            away ?: stringResource(if (kinds == null) R.string.adv_connectors_old else R.string.adv_connectors_empty),
             kinds.orEmpty().map { SwitchItem(it, ChatConfigurationRules.connectorName(it), null, locked = outside != null) },
             on = { it !in chat.disabledConnectors }, onDismiss = { opened = null },
         ) { id, on -> actions.setConnector(id, on) }
-        Opened.FOLDERS -> FoldersSheet(chat, computers, actions, onDismiss = { opened = null })
+        Opened.FOLDERS -> FoldersSheet(chat, computers, actions, mainFolder, onDismiss = { opened = null })
         Opened.GRANTS -> GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, actions.revokeTool, actions.forgetRecipient, onDismiss = { opened = null })
         null -> Unit
     }
@@ -385,10 +396,10 @@ private fun SwitchSheet(title: String, note: String, empty: String, items: List<
     }
 }
 
-/** The chat's folders: the main one first (set when the chat starts), then the others, each with a remove button; Add a folder opens the picker. */
+/** The chat's folders: the main one first (set when the chat starts, so New chat can still pick it), then the others, each with a remove button; Add a folder opens the picker. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FoldersSheet(chat: ChatUi, computers: ComputersState, actions: ModeSheetActions, onDismiss: () -> Unit) {
+private fun FoldersSheet(chat: ChatUi, computers: ComputersState, actions: ModeSheetActions, mainFolder: (@Composable () -> Unit)?, onDismiss: () -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -398,7 +409,8 @@ private fun FoldersSheet(chat: ChatUi, computers: ComputersState, actions: ModeS
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).verticalScroll(rememberScrollState()).testTag("mode.adv.foldersSheet")) {
             Text(stringResource(R.string.adv_folders), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(horizontal = 20.dp)) }
-            chat.workspaceId?.let { SettingRow(Icons.Outlined.Folder, name(it), stringResource(R.string.adv_main_folder), Modifier.testTag("folders.main")) }
+            if (mainFolder != null) mainFolder()
+            else chat.workspaceId?.let { SettingRow(Icons.Outlined.Folder, name(it), stringResource(R.string.adv_main_folder), Modifier.testTag("folders.main")) }
             chat.supportingWorkspaceIds.forEach { id ->
                 val label = stringResource(R.string.adv_remove_folder, name(id))
                 SettingRow(Icons.Outlined.Folder, name(id), null, Modifier.testTag("folders.$id")) {

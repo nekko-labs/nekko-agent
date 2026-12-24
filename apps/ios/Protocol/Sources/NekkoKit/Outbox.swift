@@ -11,15 +11,26 @@ public struct NewChatSpec: Equatable, Sendable {
     public let effort: String?
     /// The saved configuration picked for it; nil for the computer's starred one.
     public let savedModeId: String?
+    /// The chat's other folders, beside `workspaceId`.
+    public let supportingWorkspaceIds: [String]
+    /// Its Advanced settings, by their `session:setOptions` key (`NewChatStart.toSend`).
+    public let options: [String: JSONValue]
 
-    public init(providerId: String, modelId: String, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, savedModeId: String? = nil) {
+    public init(providerId: String, modelId: String, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, savedModeId: String? = nil,
+                supportingWorkspaceIds: [String] = [], options: [String: JSONValue] = [:]) {
         self.providerId = providerId
         self.modelId = modelId
         self.workspaceId = workspaceId
         self.mode = mode
         self.effort = effort
         self.savedModeId = savedModeId
+        self.supportingWorkspaceIds = supportingWorkspaceIds
+        self.options = options
     }
+
+    /// Some of it can only be set with Face ID or the passcode: the prompt waits for that rather than go
+    /// out in a chat that may touch or read more than was chosen.
+    var needsConfirming: Bool { !supportingWorkspaceIds.isEmpty || NewChatStart.needsConfirming(options) }
 
     var json: JSONValue {
         var o: [String: JSONValue] = ["providerId": .string(providerId), "modelId": .string(modelId)]
@@ -27,12 +38,16 @@ public struct NewChatSpec: Equatable, Sendable {
         if let mode { o["mode"] = .string(mode) }
         if let effort { o["effort"] = .string(effort) }
         if let savedModeId { o["savedModeId"] = .string(savedModeId) }
+        if !supportingWorkspaceIds.isEmpty { o["supportingWorkspaceIds"] = .array(supportingWorkspaceIds.map(JSONValue.string)) }
+        if !options.isEmpty { o["options"] = .object(options) }
         return .object(o)
     }
 
     static func from(_ v: JSONValue?) -> NewChatSpec? {
         guard let v, let p = v.str("providerId"), let m = v.str("modelId") else { return nil }
-        return NewChatSpec(providerId: p, modelId: m, workspaceId: v.str("workspaceId"), mode: v.str("mode"), effort: v.str("effort"), savedModeId: v.str("savedModeId"))
+        return NewChatSpec(providerId: p, modelId: m, workspaceId: v.str("workspaceId"), mode: v.str("mode"), effort: v.str("effort"), savedModeId: v.str("savedModeId"),
+                           supportingWorkspaceIds: (v["supportingWorkspaceIds"]?.array ?? []).compactMap(\.string),
+                           options: NewChatStart.known(v["options"]?.object ?? [:]))
     }
 }
 
@@ -77,13 +92,20 @@ public struct OutboxItem: Equatable, Sendable, Identifiable {
 
     /// The draft this prompt becomes when it is taken back (Edit) or refused.
     func asDraft(refusal: String? = nil) -> Draft {
-        Draft(text: text, skill: skill, images: images, providerId: chatId == nil ? newChat?.providerId : nil,
-              modelId: chatId == nil ? newChat?.modelId : nil, workspaceId: chatId == nil ? newChat?.workspaceId : nil,
-              mode: chatId == nil ? newChat?.mode : nil, effort: chatId == nil ? newChat?.effort : nil, refusal: refusal, savedModeId: chatId == nil ? newChat?.savedModeId : nil)
+        let start = startsOver ? newChat : nil
+        let others = start?.supportingWorkspaceIds ?? []
+        return Draft(text: text, skill: skill, images: images, providerId: start?.providerId, modelId: start?.modelId,
+                     workspaceId: start?.workspaceId, mode: start?.mode, effort: start?.effort, refusal: refusal,
+                     useDefaultFolders: others.isEmpty ? nil : false, supportingWorkspaceIds: others,
+                     savedModeId: start?.savedModeId, options: start?.options ?? [:])
     }
 
-    /// Where that draft goes: the chat's composer, or New chat's while the chat doesn't exist.
-    var draftKey: String { chatId ?? DraftStore.newChat }
+    /// Taken back or refused, it goes to New chat: its chat doesn't exist, or may not have its settings yet
+    /// (they wait for Face ID), and the prompt must not land in that chat's box without them.
+    var startsOver: Bool { chatId == nil || newChat?.needsConfirming == true }
+
+    /// Where that draft goes: the chat's composer, or New chat's (`startsOver`).
+    var draftKey: String { startsOver ? DraftStore.newChat : chatId ?? DraftStore.newChat }
 
     var json: JSONValue {
         var o: [String: JSONValue] = ["id": .string(id), "chatKey": .string(chatKey), "text": .string(text), "createdAt": .int(createdAt)]
@@ -134,6 +156,14 @@ public final class Outbox {
     /// The prompt being delivered now: its Edit and Delete wait until it is settled.
     public private(set) var sendingId: String?
     public private(set) var flushing = false
+    /// Prompts waiting for Face ID or the passcode, which their chat's settings need.
+    public private(set) var unconfirmed: Set<String> = []
+    /// The ones the person said no to: asked again only by Send now (`flush(asking: true)`).
+    @ObservationIgnored private var declined: Set<String> = []
+    /// Sends a call signed by this phone, asking for Face ID; nil when it can't sign.
+    @ObservationIgnored public var confirm: ((String, [JSONValue]) async throws -> JSONValue)?
+    /// Whether the person can be asked now: nobody sees Face ID while the app is in the background.
+    @ObservationIgnored public var canConfirm: () -> Bool = { true }
     /// Prompts an open chat is sending itself right now. They are on disk like
     /// the rest (a crash mid-send loses nothing) but not shown as waiting, and
     /// the outbox leaves them alone unless the send drops (`endDirect`).
@@ -202,6 +232,8 @@ public final class Outbox {
         created = [:]
         lastErrors = [:]
         direct = []
+        unconfirmed = []
+        declined = []
         guard let computerId, let v = files?.load(computerId, Self.file), v.long("v") == Self.version else {
             items = []
             return
@@ -320,12 +352,19 @@ public final class Outbox {
         case later(String)
         /// Try again now (the chat started running: it goes in the queue).
         case again
+        /// Its chat's settings need Face ID, which wasn't given: it waits, with any prompt after it in that chat.
+        case unconfirmed(String)
     }
+
+    /// The person wasn't asked, or said no.
+    private struct Unconfirmed: Error { let reason: String }
 
     /// Deliver what is waiting, oldest first, one at a time. Stops at the first
     /// prompt that can't get through now; the next connect, foreground or
-    /// network change tries again.
-    public func flush() async {
+    /// network change tries again. One whose chat needs Face ID holds back only
+    /// its own chat. `asking` (Send now) asks again after a no.
+    public func flush(asking: Bool = false) async {
+        if asking { declined = [] }
         guard !flushing, !waiting.isEmpty, let c = caller() else { return }
         flushing = true
         defer {
@@ -333,7 +372,8 @@ public final class Outbox {
             sendingId = nil
         }
         var again = 0
-        while let item = items.first(where: { !direct.contains($0.id) }) {
+        var held: Set<String> = []
+        while let item = items.first(where: { !direct.contains($0.id) && !held.contains($0.chatKey) && !held.contains($0.chatId ?? "") }) {
             guard caller() === c else { return }
             sendingId = item.id
             let outcome = await deliver(item, c)
@@ -359,8 +399,58 @@ public final class Outbox {
             case .later(let why):
                 update(item.id) { $0.lastError = why }
                 return
+            case .unconfirmed(let why):
+                unconfirmed.insert(item.id)
+                held.insert(item.chatKey)
+                if let made = items.first(where: { $0.id == item.id })?.chatId { held.insert(made) }
+                update(item.id) { $0.lastError = why }
             }
+            if !held.contains(item.chatKey) { unconfirmed.remove(item.id) }
             again = 0
+        }
+    }
+
+    /// A call the computer may want signed: plain first (unless it always is), then with Face ID.
+    private func ask(_ item: OutboxItem, _ c: Caller, _ channel: String, _ args: [JSONValue]) async throws -> JSONValue {
+        if !Channels.change.contains(channel) {
+            do {
+                return try await c.call(channel, args)
+            } catch let e as RelayError where e.fromComputer && PhoneRefusal(e.message)?.code == "proof-required" {}
+        }
+        guard let confirm, canConfirm(), !declined.contains(item.id) else { throw Unconfirmed(reason: Self.needsConfirming) }
+        do {
+            return try await confirm(channel, args)
+        } catch let e as RelayError {
+            throw e
+        } catch let e as ChangeRefused {
+            declined.insert(item.id)
+            throw Unconfirmed(reason: e.message)
+        } catch {
+            // Face ID was cancelled or failed.
+            declined.insert(item.id)
+            throw Unconfirmed(reason: Self.needsConfirming)
+        }
+    }
+
+    /// Sets up a chat started offline whose settings need Face ID: all of it as chosen, or nothing is sent.
+    private func setUp(_ spec: NewChatSpec, _ item: OutboxItem, _ chatId: String, _ c: Caller) async throws {
+        guard var chat = Session.from(try await c.call(Channels.sessionGet, [.string(chatId)])) else { return }
+        // Sent before (the answer was lost): nothing left to confirm.
+        if chat.clientMessageIds.contains(item.id) { return }
+        if let id = spec.savedModeId, id != chat.savedModeId {
+            _ = try await ask(item, c, Channels.savedModesApply, SavedModes.applyArgs(sessionId: chatId, modeId: id))
+            guard let now = Session.from(try await c.call(Channels.sessionGet, [.string(chatId)])) else { return }
+            chat = now
+        }
+        var o = NewChatStart.missing(spec.options, from: chat)
+        o["providerId"] = .string(spec.providerId)
+        o["modelId"] = .string(spec.modelId)
+        if let mode = spec.mode { o["mode"] = .string(mode) }
+        if let effort = spec.effort { o["effort"] = .string(effort) }
+        _ = try await ask(item, c, Channels.sessionSetOptions, [.string(chatId), .object(o)])
+        if spec.supportingWorkspaceIds.sorted() != chat.supportingWorkspaceIds.sorted() {
+            _ = try await ask(item, c, Channels.sessionSetSupportingWorkspaces,
+                              [.string(chatId), .array(spec.supportingWorkspaceIds.map(JSONValue.string))])
         }
     }
 
@@ -368,6 +458,8 @@ public final class Outbox {
         var chatId = item.chatId
         if chatId == nil {
             guard let spec = item.newChat else { return .refused("This prompt has no chat to go to.") }
+            // Nobody to ask: it stays a chat to start, so Edit still opens it in New chat with its settings.
+            if spec.needsConfirming, confirm == nil || !canConfirm() { return .unconfirmed(Self.needsConfirming) }
             do {
                 let made = try await c.call(Channels.sessionCreate, spec.workspaceId.map { [.string($0)] } ?? [])
                 guard let s = Session.from(made) else { return .refused("Your computer didn’t create the chat.") }
@@ -384,7 +476,9 @@ public final class Outbox {
         }
         guard let chatId else { return .refused("This prompt has no chat to go to.") }
         do {
-            if let spec = item.newChat {
+            if let spec = item.newChat, spec.needsConfirming {
+                try await setUp(spec, item, chatId, c)
+            } else if let spec = item.newChat {
                 // A chat started offline: its model and tool policy (again on a retry, which changes nothing).
                 if let id = spec.savedModeId {
                     do {
@@ -397,6 +491,7 @@ public final class Outbox {
                 var o: [String: JSONValue] = ["providerId": .string(spec.providerId), "modelId": .string(spec.modelId)]
                 if let mode = spec.mode { o["mode"] = .string(mode) }
                 if let effort = spec.effort { o["effort"] = .string(effort) }
+                o.merge(spec.options) { mine, _ in mine }
                 do {
                     _ = try await c.call(Channels.sessionSetOptions, [.string(chatId), .object(o)])
                 } catch let e as RelayError where e.fromComputer && o["mode"] != nil
@@ -475,6 +570,8 @@ public final class Outbox {
                 }
                 if Date().timeIntervalSince(started) >= confirmTimeout { return .later("No answer from your computer yet.") }
             }
+        } catch let e as Unconfirmed {
+            return .unconfirmed(e.reason)
         } catch {
             return Self.outcome(error)
         }
@@ -499,6 +596,9 @@ public final class Outbox {
 
     /// A chat started offline asked for fewer approvals than the computer's default.
     public static let modeNotRaised = "Sent with your computer’s default approvals: allowing fewer needs Face ID, which a queued prompt can’t ask for. Change it in the chat."
+
+    /// A waiting chat's settings the computer takes only with Face ID.
+    public static let needsConfirming = "This chat’s settings need Face ID or your passcode. Tap Send now to confirm them."
 
     private func update(_ id: String, _ change: (inout OutboxItem) -> Void) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }

@@ -15,6 +15,7 @@ import { RunOptionsSection } from './RunOptionsSection.js';
 import { FoldSub } from './FoldSub.js';
 import { SpeedFigure } from './SpeedFigure.js';
 import { speedFigure } from './recommendationText.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * One model's own page.
@@ -53,6 +54,7 @@ export function ModelDetail({
   onQueued: () => void;
   embedded?: boolean;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [model, setModel] = useState<CatalogModelDetail | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
@@ -139,22 +141,21 @@ export function ModelDetail({
     <div className={embedded ? 'min-w-0 pt-2' : 'mx-auto max-w-4xl px-8 py-8'}>
       {!embedded && <button className="text-xs text-ink-faint hover:text-ink" onClick={onBack}>
         <ChevronIcon className="mr-1 inline h-3 w-3 rotate-180" />
-        Back to models
+        {tx('Back to models')}
       </button>}
 
-      {state === 'loading' && <p className="mt-6 text-sm text-ink-faint">Reading the model page…</p>}
+      {state === 'loading' && <p className="mt-6 text-sm text-ink-faint">{tx('Reading the model page…')}</p>}
 
       {state === 'missing' && (
         <div className="card mt-4 p-5">
           <h1 className="text-xl font-semibold">{modelId}</h1>
           <p className="mt-1 text-sm text-ink-faint">
-            Hugging Face has nothing to show for this repository. It may have been renamed or made private, or the
-            search that found it may be out of date.
+            {tx('Hugging Face has nothing to show for this repository. It may have been renamed or made private, or the search that found it may be out of date.')}
           </p>
         </div>
       )}
 
-      {recommendRuntime && <div className="mt-4 border-b border-line pb-4"><p className="text-sm">This is an image model. Install the optional image generation runtime to generate here, or press Download again to get only the model.</p><DiffusionInstallCard install={imageInstall} onChanged={() => void refreshImageRuntime()} /></div>}
+      {recommendRuntime && <div className="mt-4 border-b border-line pb-4"><p className="text-sm">{tx('This is an image model. Install the optional image generation runtime to generate here, or press Download again to get only the model.')}</p><DiffusionInstallCard install={imageInstall} onChanged={() => void refreshImageRuntime()} /></div>}
 
       {model && (
         <>
@@ -162,14 +163,14 @@ export function ModelDetail({
           <header className={embedded ? undefined : 'mt-4'}>
             {!embedded && <h1 className="text-2xl font-semibold">{model.name}</h1>}
             <div className={`${embedded ? '' : 'mt-1 '}flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint`} data-model-facts-line>
-              {model.dependent && <Badge tone="neutral" variant="soft">{model.quants.some(q => q.companion?.kind === 'draft') ? 'Draft model' : 'Needs a base model'}</Badge>}
-              {installed.length > 0 && <Badge tone="success" variant="soft" title="Already in your library"><CheckIcon className="h-3 w-3" /> downloaded</Badge>}
-              {model.gated && <Badge tone="warning" variant="soft" title="This repository needs accepted terms or a token">gated</Badge>}
+              {model.dependent && <Badge tone="neutral" variant="soft">{model.quants.some(q => q.companion?.kind === 'draft') ? tx('Draft model') : tx('Needs a base model')}</Badge>}
+              {installed.length > 0 && <Badge tone="success" variant="soft" title={tx('Already in your library')}><CheckIcon className="h-3 w-3" /> {tx('downloaded')}</Badge>}
+              {model.gated && <Badge tone="warning" variant="soft" title={tx('This repository needs accepted terms or a token')}>{tx('gated')}</Badge>}
               <span>{[
                 !model.dependent && model.parameterSize,
-                model.downloads !== undefined && `${compact(model.downloads)} downloads`,
-                model.likes !== undefined && `${compact(model.likes)} likes`,
-                model.updatedAt && `updated ${ago(model.updatedAt)}`,
+                model.downloads !== undefined && tx('{n} downloads', { n: compact(model.downloads) }),
+                model.likes !== undefined && tx('{n} likes', { n: compact(model.likes) }),
+                model.updatedAt && tx('updated {when}', { when: ago(model.updatedAt) }),
                 model.license,
               ].filter(Boolean).join(' · ')}</span>
               <a className="inline-flex items-center gap-1 hover:text-ink" href={`https://huggingface.co/${model.id}`} target="_blank" rel="noreferrer noopener">
@@ -180,23 +181,24 @@ export function ModelDetail({
           </header>
 
           <section className="mt-(--q-group)">
-            <h2 className="quiet-group-label">Builds</h2>
+            <h2 className="quiet-group-label">{tx('Builds')}</h2>
             {model.dependent ? null : <p className="mt-0.5 text-xs text-ink-faint">
-              Same model, compressed differently. Lower numbers are smaller files that need less memory and answer a
-              little worse; higher numbers keep more of the model and cost disk and RAM.{' '}
+              {tx('Same model, compressed differently. Lower numbers are smaller files that need less memory and answer a little worse; higher numbers keep more of the model and cost disk and RAM.')}{' '}
               {picks.balanced && picks.best && picks.balanced !== picks.best
-                ? <>Two are marked below: <strong>{quantOf(picks.balanced)}</strong>, balanced for speed, and <strong>{quantOf(picks.best)}</strong>, the best quality this machine holds.</>
+                ? tx('Two are marked below: {balanced}, balanced for speed, and {best}, the best quality this machine holds.').split(/(\{balanced\}|\{best\})/).map((part) =>
+                  part === '{balanced}' ? <strong key="balanced">{quantOf(picks.balanced!)}</strong> : part === '{best}' ? <strong key="best">{quantOf(picks.best!)}</strong> : part)
                 : picks.best
-                  ? <><strong>{quantOf(picks.best)}</strong> is our pick for this machine, marked below.</>
-                  : <>{memory && !picks.balanced ? 'None of these fits this machine\'s memory. ' : ''}<strong>Q4_K_M</strong> is the usual choice{picks.balanced ? ', marked below' : ''}.</>}
+                  ? tx('{best} is our pick for this machine, marked below.').split('{best}').flatMap((part, i) => (i ? [<strong key="best">{quantOf(picks.best!)}</strong>, part] : [part]))
+                  : <>{memory && !picks.balanced ? `${tx("None of these fits this machine's memory.")} ` : ''}{(picks.balanced ? tx('{model} is the usual choice, marked below.') : tx('{model} is the usual choice.'))
+                      .split('{model}').flatMap((part, i) => (i ? [<strong key="model">Q4_K_M</strong>, part] : [part]))}</>}
             </p>}
             {releasesOf(model.quants).map(({ variant, quants }) => (
             <Group
               key={variant ?? ''}
               as="div"
               className="mt-2"
-              title={variant === undefined ? undefined : variant || 'Original'}
-              meta={variant === undefined ? undefined : `${quants.length} build${quants.length === 1 ? '' : 's'}`}
+              title={variant === undefined ? undefined : variant || tx('Original')}
+              meta={variant === undefined ? undefined : quants.length === 1 ? tx('1 build') : tx('{n} builds', { n: quants.length })}
             >
               {quants.map((q) => {
                 const have = installed.find((m) => isInstalledBuild(m, q, variant !== undefined));
@@ -208,10 +210,10 @@ export function ModelDetail({
                   ? (q === picks.balanced ? 'balanced' : q === picks.best ? 'best quality' : null)
                   : q === picks.balanced ? 'our pick' : null;
                 return (
-                  <div key={q.label} className="flex flex-wrap items-center gap-2 py-2 text-xs" onClick={() => { if (!have) void readBuild(q.file); }} title={have ? undefined : 'Click to check that this build runs on your engine'}>
+                  <div key={q.label} className="flex flex-wrap items-center gap-2 py-2 text-xs" onClick={() => { if (!have) void readBuild(q.file); }} title={have ? undefined : tx('Click to check that this build runs on your engine')}>
                     <span className="w-24 shrink-0 font-mono font-medium" title={q.file}>{quantOf(q)}</span>
                     <span className="w-20 shrink-0 tabular-nums text-ink-faint">
-                      {q.sizeBytes ? formatBytes(q.sizeBytes) : 'size unknown'}
+                      {q.sizeBytes ? formatBytes(q.sizeBytes) : tx('size unknown')}
                     </span>
                     {speeds && Object.keys(speeds.estimates).length > 0 && (
                       <span className="w-28 shrink-0" onClick={e => e.stopPropagation()}>
@@ -222,8 +224,8 @@ export function ModelDetail({
                     {pick && (
                       <span className="inline-flex shrink-0 items-center gap-1">
                         <PickChip label={pick} />
-                        {pick !== 'best quality' && <HoverTip label={PICK_TIP} multiline side="top">
-                          <span role="button" tabIndex={0} className="mode-info" aria-label="How speed and quality trade off" onClick={(e) => e.stopPropagation()}><HelpIcon /></span>
+                        {pick !== 'best quality' && <HoverTip label={PICK_TIP.map((line) => tx(line)).join(' ')} multiline side="top">
+                          <span role="button" tabIndex={0} className="mode-info" aria-label={tx('How speed and quality trade off')} onClick={(e) => e.stopPropagation()}><HelpIcon /></span>
                         </HoverTip>}
                       </span>
                     )}
@@ -246,18 +248,18 @@ export function ModelDetail({
                         }}
                         title={
                           fit === 'fits'
-                            ? 'Room to spare in this machine\'s memory'
+                            ? tx("Room to spare in this machine's memory")
                             : fit === 'tight'
-                              ? 'Runs, but close to this machine\'s limit'
-                              : 'Bigger than this machine can hold'
+                              ? tx("Runs, but close to this machine's limit")
+                              : tx('Bigger than this machine can hold')
                         }
                       >
-                        {gpuGuidance(q.sizeBytes, memory)}{memory?.kind !== 'ram' ? ' (estimated)' : ''}
+                        {gpuGuidance(q.sizeBytes, memory)}{memory?.kind !== 'ram' ? tx(' (estimated)') : ''}
                       </span>
                     )}
                     {have ? (
                       <Badge tone="success" variant="soft" title={have.path}>
-                        <CheckIcon className="h-3 w-3" /> in your library
+                        <CheckIcon className="h-3 w-3" /> {tx('in your library')}
                       </Badge>
                     ) : (
                       <ModelDownloadButton modelId={modelId} quant={q.label} variant={waysHavePrimary || !runOptions ? 'quiet' : 'primary'} prepare={() => prepareDownload(q)} onResult={(res) => {
@@ -276,25 +278,25 @@ export function ModelDetail({
             <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} onPrimary={setWaysHavePrimary} />
           )}
 
-          <FoldSub className="mt-(--q-group)" title="About this repository" meta={model.owner} data-model-about>
+          <FoldSub className="mt-(--q-group)" title={tx('About this repository')} meta={model.owner} data-model-about>
             <dl className="grid text-xs grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-              <Row label="Published by" value={model.owner} />
-              <Row label="License" value={model.license ?? 'not declared'} />
-              <Row label="Task" value={model.pipelineTag ?? '—'} />
-              <Row label={model.dependent ? 'Publisher’s base model' : 'Converted from'} value={model.baseModel ?? '—'} mono />
-              <Row label="First published" value={model.createdAt ? new Date(model.createdAt).toLocaleDateString() : '—'} />
-              <Row label="Last updated" value={model.updatedAt ? new Date(model.updatedAt).toLocaleDateString() : '—'} />
+              <Row label={tx('Published by')} value={model.owner} />
+              <Row label={tx('License')} value={model.license ?? tx('not declared')} />
+              <Row label={tx('Task')} value={model.pipelineTag ?? '—'} />
+              <Row label={model.dependent ? tx('Publisher’s base model') : tx('Converted from')} value={model.baseModel ?? '—'} mono />
+              <Row label={tx('First published')} value={model.createdAt ? new Date(model.createdAt).toLocaleDateString() : '—'} />
+              <Row label={tx('Last updated')} value={model.updatedAt ? new Date(model.updatedAt).toLocaleDateString() : '—'} />
             </dl>
           </FoldSub>
 
-          <FoldSub title="Model card" meta="As the publisher wrote it" data-model-card>
+          <FoldSub title={tx('Model card')} meta={tx('As the publisher wrote it')} data-model-card>
             <div>
               {model.readmeError ? (
                 <p style={{ color: 'var(--warning)' }}>{model.readmeError}</p>
               ) : model.readme ? (
                 <Markdown source={model.readme} />
               ) : (
-                <p className="text-ink-faint">This repository has no model card.</p>
+                <p className="text-ink-faint">{tx('This repository has no model card.')}</p>
               )}
             </div>
           </FoldSub>
@@ -546,12 +548,12 @@ const compact = formatCount;
 /** "3 months ago", for the is-this-maintained question. */
 function ago(ms: number): string {
   const days = Math.floor((Date.now() - ms) / 86_400_000);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 30) return `${days}d ago`;
+  if (days <= 0) return tx('today');
+  if (days === 1) return tx('yesterday');
+  if (days < 30) return tx('{n}d ago', { n: days });
   const months = Math.round(days / 30);
-  if (months < 18) return `${months}mo ago`;
-  return `${Math.round(days / 365)}y ago`;
+  if (months < 18) return tx('{n}mo ago', { n: months });
+  return tx('{n}y ago', { n: Math.round(days / 365) });
 }
 
 /**
@@ -605,28 +607,28 @@ function CompanionBuild({ quant, modelId, have, onResult }: {
   const base = companion?.base;
   // A draft can come first: its base is found in the list and downloaded when wanted.
   const canDownload = !!companion && !companion.reason && (companion.kind === 'draft' || !!(installed || base));
-  const size = quant.sizeBytes ? formatBytes(quant.sizeBytes) : 'Size unknown';
-  const kind = companion?.kind === 'lora' ? 'LoRA adapter' : companion?.kind === 'draft' ? (/dflash/i.test(`${modelId} ${quant.file}`) ? 'DFlash2 draft' : 'Draft model') : 'Companion weights';
+  const size = quant.sizeBytes ? formatBytes(quant.sizeBytes) : tx('Size unknown');
+  const kind = companion?.kind === 'lora' ? tx('LoRA adapter') : companion?.kind === 'draft' ? (/dflash/i.test(`${modelId} ${quant.file}`) ? tx('DFlash2 draft') : tx('Draft model')) : tx('Companion weights');
   return <div className="grid min-w-0 gap-2 py-2 text-xs" data-companion-build={companion?.kind ?? 'unsupported'}>
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="font-medium">{kind}</span>
       <span className="font-mono text-ink-soft">{quantOf(quant)}</span>
       <span className="tabular-nums text-ink-faint">{size}</span>
-      {have && <Badge tone="success" variant="soft" title={have.path}><CheckIcon className="h-3 w-3" /> in your library</Badge>}
+      {have && <Badge tone="success" variant="soft" title={have.path}><CheckIcon className="h-3 w-3" /> {tx('in your library')}</Badge>}
     </div>
     <div className="min-w-0 space-y-1 break-words text-ink-soft">
-      {installed ? <p>Uses your installed base: <strong>{installed.name}</strong>.</p>
-        : base ? <p>Compatible base: <strong>{base.repo}</strong> · {base.quant} · {formatBytes(base.sizeBytes)} download.</p>
-        : companion?.baseRepo ? <p>Required checkpoint: <strong>{companion.baseRepo}</strong>.</p> : null}
-      {companion?.kind === 'draft' && <p>{installed || base ? 'Pick it as the draft in the base model’s setup once both are here.' : 'Download it now; pick it as the draft in its base model’s setup once that is here too.'}</p>}
-      {companion?.kind === 'lora' && canDownload && <p>Load the adapter from its row under the installed base.</p>}
-      {!canDownload && <p>{companion?.reason ?? 'No compatible base could be verified.'}</p>}
+      {installed ? <p>{tx('Uses your installed base: {name}.').split('{name}').flatMap((part, i) => (i ? [<strong key="name">{installed.name}</strong>, part] : [part]))}</p>
+        : base ? <p>{tx('Compatible base: {repo} · {quant} · {size} download.', { quant: base.quant, size: formatBytes(base.sizeBytes) }).split('{repo}').flatMap((part, i) => (i ? [<strong key="repo">{base.repo}</strong>, part] : [part]))}</p>
+        : companion?.baseRepo ? <p>{tx('Required checkpoint: {repo}.').split('{repo}').flatMap((part, i) => (i ? [<strong key="repo">{companion.baseRepo}</strong>, part] : [part]))}</p> : null}
+      {companion?.kind === 'draft' && <p>{installed || base ? tx('Pick it as the draft in the base model’s setup once both are here.') : tx('Download it now; pick it as the draft in its base model’s setup once that is here too.')}</p>}
+      {companion?.kind === 'lora' && canDownload && <p>{tx('Load the adapter from its row under the installed base.')}</p>}
+      {!canDownload && <p>{companion?.reason ?? tx('No compatible base could be verified.')}</p>}
     </div>
     {!have && canDownload && <div className="flex flex-wrap items-start gap-2">
       <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
-        label={companion.kind === 'draft' ? (installed || base ? 'Download draft only' : 'Download draft') : 'Download adapter only'} choice={{ file: quant.file }} onResult={onResult} />
+        label={companion.kind === 'draft' ? (installed || base ? tx('Download draft only') : tx('Download draft')) : tx('Download adapter only')} choice={{ file: quant.file }} onResult={onResult} />
       {!installed && base && <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
-        label={quant.sizeBytes ? `Download both (${formatBytes(quant.sizeBytes + base.sizeBytes)})` : 'Download both'}
+        label={quant.sizeBytes ? tx('Download both ({size})', { size: formatBytes(quant.sizeBytes + base.sizeBytes) }) : tx('Download both')}
         choice={{ file: quant.file, base }} onResult={onResult} />}
     </div>}
   </div>;
@@ -640,14 +642,18 @@ export function isInstalledBuild(m: LocalModel, q: CatalogQuant, releases: boole
   return m.quantization?.toUpperCase() === q.label.toUpperCase();
 }
 
-const PICK_TIP = 'Bigger builds answer a little better, but load and reply more slowly and take more memory. '
-  + 'Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast. '
-  + 'Best quality is the largest build this machine holds with room to spare: the best answers, a bit slower.';
+const PICK_TIP = [
+  msg('Bigger builds answer a little better, but load and reply more slowly and take more memory.'),
+  msg('Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast.'),
+  msg('Best quality is the largest build this machine holds with room to spare: the best answers, a bit slower.'),
+];
 
-function PickChip({ label }: { label: string }) {
+const PICK_LABELS = { balanced: msg('balanced'), 'best quality': msg('best quality'), 'our pick': msg('our pick') } as const;
+
+function PickChip({ label }: { label: keyof typeof PICK_LABELS }) {
   return (
     <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'color-mix(in srgb, var(--accent) 16%, transparent)', color: 'var(--accent)' }}>
-      {label}
+      {tx(PICK_LABELS[label])}
     </span>
   );
 }
@@ -681,5 +687,5 @@ export function recommendedBuilds(quants: CatalogQuant[], memory: EngineMemory |
 
 /** A build's chip when the engine has a word about it, in the library rows' own words. */
 export function buildCheckLabel(check: ModelLoadCheck, sizeBytes: number | undefined, memory: EngineMemory | undefined): string {
-  return check.level === 'blocked' ? gpuGuidance(sizeBytes, memory, { loadCheck: check } as LibraryModel) : 'May not run here';
+  return check.level === 'blocked' ? gpuGuidance(sizeBytes, memory, { loadCheck: check } as LibraryModel) : tx('May not run here');
 }

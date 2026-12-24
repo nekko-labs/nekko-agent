@@ -5,6 +5,7 @@ import type { EngineInstall, EngineSettings } from '@nekko-agent/shared';
 import { ENGINE_BACKEND_LABELS, ENGINE_PORT_DEFAULT, OVERLOAD_RESERVE_MB_DEFAULT, engineBaseUrl } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Toggle } from '../primitives/index.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * The server tab: what every other local model server puts in its own app.
@@ -27,6 +28,7 @@ export function EngineServerSettings({
   running: boolean;
   onChanged: () => void;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const changed = useRef(onChanged);
   changed.current = onChanged;
@@ -54,16 +56,16 @@ export function EngineServerSettings({
         <span
           className="h-2 w-2 rounded-full"
           style={{ background: running ? 'var(--success)' : 'var(--ink-faint)' }}
-          title={running ? 'Listening' : 'Not listening'}
+          title={running ? tx('Listening') : tx('Not listening')}
         />
         <code className="font-mono text-xs">{engineBaseUrl(draft)}</code>
         <span className="text-2xs text-ink-faint">
-          {running ? 'listening now' : 'not listening — starts when a model loads'}
+          {running ? tx('listening now') : tx('not listening — starts when a model loads')}
         </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3">
-        <Field label="Port" hint={`Default ${ENGINE_PORT_DEFAULT}. The address other apps point at.`}>
+        <Field label={tx('Port')} hint={tx('Default {port}. The address other apps point at.', { port: ENGINE_PORT_DEFAULT })}>
           <input
             type="number"
             className="input w-28 py-1 text-xs"
@@ -75,7 +77,7 @@ export function EngineServerSettings({
         </Field>
 
         <Field
-          label="Reachable from"
+          label={tx('Reachable from')}
           hint={
             draft.bind === 'lan'
               ? 'Anything on your network with the key below can use these models. The engine will not listen without one.'
@@ -87,12 +89,12 @@ export function EngineServerSettings({
             value={draft.bind}
             onChange={(e) => setDraft(withBind(draft, e.target.value as EngineSettings['bind']))}
           >
-            <option value="local">This computer only</option>
-            <option value="lan">This computer and my network</option>
+            <option value="local">{tx('This computer only')}</option>
+            <option value="lan">{tx('This computer and my network')}</option>
           </select>
         </Field>
 
-        <Field label="API key" hint="Required as a Bearer token when set. Leave empty on a loopback-only server; one is generated when you pick your network.">
+        <Field label={tx('API key')} hint="Required as a Bearer token when set. Leave empty on a loopback-only server; one is generated when you pick your network.">
           <input
             type="password"
             className="input w-64 py-1 font-mono text-xs"
@@ -102,7 +104,7 @@ export function EngineServerSettings({
           />
         </Field>
 
-        <Field label="Browser origins (CORS)" hint="Comma-separated origins allowed to call it from a web page. Empty blocks browsers.">
+        <Field label={tx('Browser origins (CORS)')} hint="Comma-separated origins allowed to call it from a web page. Empty blocks browsers.">
           <input
             className="input w-64 py-1 font-mono text-xs"
             value={draft.corsOrigins ?? ''}
@@ -111,7 +113,7 @@ export function EngineServerSettings({
           />
         </Field>
 
-        <Field label="Models resident at once" hint="Loading past this evicts whichever model was used least recently.">
+        <Field label={tx('Models resident at once')} hint={tx('Loading past this evicts whichever model was used least recently.')}>
           <input
             type="number"
             className="input w-20 py-1 text-xs"
@@ -122,7 +124,7 @@ export function EngineServerSettings({
           />
         </Field>
 
-        <Field label="Unload when idle" hint="Seconds without a request before a model is evicted. 0 keeps models loaded.">
+        <Field label={tx('Unload when idle')} hint={tx('Seconds without a request before a model is evicted. 0 keeps models loaded.')}>
           <input
             type="number"
             className="input w-24 py-1 text-xs"
@@ -134,27 +136,27 @@ export function EngineServerSettings({
           />
         </Field>
 
-        <Field label="Let connected computers use these models" hint="Off, computers connected to this one can't run your local models. They can still run agents here, and this setting can only be changed on this computer.">
-          <Toggle value={draft.shareWithComputers !== false} onChange={(v) => setDraft({ ...draft, shareWithComputers: v })} label="Let connected computers use these models" />
+        <Field label={tx('Let connected computers use these models')} hint="Off, computers connected to this one can't run your local models. They can still run agents here, and this setting can only be changed on this computer.">
+          <Toggle value={draft.shareWithComputers !== false} onChange={(v) => setDraft({ ...draft, shareWithComputers: v })} label={tx('Let connected computers use these models')} />
         </Field>
 
-        <Field label="Connected devices choose model settings" hint="On, a connected computer or phone can set context, temperature and how a model loads. Off, this server's saved settings are used, and they can only be changed here.">
-          <Toggle value={draft.clientModelSettings !== false} onChange={(v) => setDraft({ ...draft, clientModelSettings: v })} label="Connected devices choose model settings" />
+        <Field label={tx('Connected devices choose model settings')} hint="On, a connected computer or phone can set context, temperature and how a model loads. Off, this server's saved settings are used, and they can only be changed here.">
+          <Toggle value={draft.clientModelSettings !== false} onChange={(v) => setDraft({ ...draft, clientModelSettings: v })} label={tx('Connected devices choose model settings')} />
         </Field>
 
-        <Field label="Load on demand" hint="A request for a model that is not loaded loads it, the way LM Studio does.">
-          <Toggle value={draft.jitLoad} onChange={(v) => setDraft({ ...draft, jitLoad: v })} label="Load on demand" />
+        <Field label={tx('Load on demand')} hint={tx('A request for a model that is not loaded loads it, the way LM Studio does.')}>
+          <Toggle value={draft.jitLoad} onChange={(v) => setDraft({ ...draft, jitLoad: v })} label={tx('Load on demand')} />
         </Field>
 
         <Field
-          label="Overload protection"
+          label={tx('Overload protection')}
           hint={`Stops a load before it leaves less than ${reserveMB} MB of graphics or system memory free, and releases what it took, so the computer does not freeze.`}
         >
-          <Toggle value={guardOn} onChange={(v) => setDraft({ ...draft, overloadGuard: v })} label="Overload protection" />
+          <Toggle value={guardOn} onChange={(v) => setDraft({ ...draft, overloadGuard: v })} label={tx('Overload protection')} />
         </Field>
 
         {guardOn && (
-          <Field label="Keep free" hint="Megabytes overload protection keeps free in graphics and system memory.">
+          <Field label={tx('Keep free')} hint="Megabytes overload protection keeps free in graphics and system memory.">
             <input
               type="number"
               className="input w-24 py-1 text-xs"
@@ -162,7 +164,7 @@ export function EngineServerSettings({
               max={16_384}
               step={128}
               value={reserveMB}
-              aria-label="Megabytes to keep free"
+              aria-label={tx('Megabytes to keep free')}
               onChange={(e) => setDraft({ ...draft, overloadReserveMB: Number(e.target.value) })}
             />
           </Field>
@@ -171,12 +173,12 @@ export function EngineServerSettings({
 
       <p className="text-2xs text-ink-faint">
         {(settings.autoload?.length ?? 0) > 0
-          ? `${settings.autoload!.length} model${settings.autoload!.length === 1 ? '' : 's'} marked "on start" load with the engine.`
-          : 'No models are marked "on start"; mark them in the Models tab.'}
+          ? (settings.autoload!.length === 1 ? tx('1 model marked "on start" load with the engine.') : tx('{n} models marked "on start" load with the engine.', { n: settings.autoload!.length }))
+          : tx('No models are marked "on start"; mark them in the Models tab.')}
       </p>
 
       <div>
-        <label className="text-xs">Where downloads are kept</label>
+        <label className="text-xs">{tx('Where downloads are kept')}</label>
         <input
           className="input mt-1 w-full font-mono text-xs"
           value={draft.modelsDir ?? ''}
@@ -185,26 +187,26 @@ export function EngineServerSettings({
           onChange={(e) => setDraft({ ...draft, modelsDir: e.target.value })}
         />
         <p className="mt-0.5 text-2xs text-ink-faint">
-          The one folder Nekko Agent writes to. To read models out of folders another app fills — Ollama, LM Studio,
-          a Hugging Face cache — use <strong>Folders</strong>. Files are never moved.
+          {tx('The one folder Nekko Agent writes to. To read models out of folders another app fills — Ollama, LM Studio, a Hugging Face cache — use {folders}. Files are never moved.')
+            .split('{folders}').flatMap((part, i) => (i ? [<strong key="folders">{tx('Folders')}</strong>, part] : [part]))}
         </p>
       </div>
 
       <p role="status" className="text-2xs text-ink-faint">
-        {error ?? (saveStatus === 'saving' ? 'Saving…' : saveStatus === 'pending' ? 'Changes save automatically.' : 'All changes saved.')}
-        {saveStatus === 'error' && <button className="ml-2 underline" onClick={() => void autosave.flush()}>Retry</button>}
+        {error ?? (saveStatus === 'saving' ? tx('Saving…') : saveStatus === 'pending' ? tx('Changes save automatically.') : tx('All changes saved.'))}
+        {saveStatus === 'error' && <button className="ml-2 underline" onClick={() => void autosave.flush()}>{tx('Retry')}</button>}
       </p>
 
       <div className="border-t pt-3" style={{ borderColor: 'var(--line)' }}>
         <p className="text-xs text-ink-faint">
-          Engine: {install.version ?? 'unknown build'}
+          {tx('Engine: {version}', { version: install.version ?? tx('unknown build') })}
           {install.backend ? ` · ${ENGINE_BACKEND_LABELS[install.backend]}` : ''}
-          {install.source === 'external' ? ' · yours, not managed by Nekko Agent' : ''}
+          {install.source === 'external' ? ` · ${tx('yours, not managed by Nekko Agent')}` : ''}
         </p>
         {install.binPath && <p className="mt-0.5 truncate font-mono text-2xs text-ink-faint">{install.binPath}</p>}
         {install.source === 'managed' && (
           <button className="mt-2 text-xs text-ink-faint hover:text-ink" onClick={removeEngine}>
-            Remove the downloaded engine
+            {tx('Remove the downloaded engine')}
           </button>
         )}
       </div>
