@@ -12,6 +12,7 @@ import {
   zoomKey, zoomKeyAction,
   type CanvasSize, type CanvasView,
 } from './designCanvasView.js';
+import { tx, useTexts } from '../../texts.js';
 
 /** When to ask a loaded design what is moving: once it settles, and again to catch a script-driven loop. */
 const PROBES_MS = [400, 1400, 3000];
@@ -52,6 +53,7 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
   versions?: readonly DesignVersion[];
   onVersion: (path: string) => void;
 }) {
+  useTexts();
   const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [served, setServed] = useState<HtmlPreviewServed | null>(null);
@@ -317,7 +319,7 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
   const linkMenu = useArtifactMenu(path, title);
   if (failed) return <FilePane path={path} />;
 
-  const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: `Version ${v.version}`, content: `v${v.version}` }));
+  const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: tx('Version {n}', { n: v.version }), content: `v${v.version}` }));
   const percent = Math.round((view?.z ?? 1) * 100);
   const placed = view ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined;
   const dots = view ? dotSpacing(view.z) : 18;
@@ -325,22 +327,22 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
     <div className="flex h-full min-h-0 flex-col" data-design-view onContextMenu={linkMenu.onContextMenu}>
       {linkMenu.menu}
       <div className="flex flex-wrap items-center gap-4 px-5 py-2 text-xs" data-design-controls>
-        {versionOptions.length > 1 && <SlideToggle label="Version" options={versionOptions} value={path} onChange={onVersion} />}
-        <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>Hold Space or middle-drag to pan</span>
+        {versionOptions.length > 1 && <SlideToggle label={tx('Version')} options={versionOptions} value={path} onChange={onVersion} />}
+        <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>{tx('Hold Space or middle-drag to pan')}</span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className="ctl-toggle text-2xs" data-design-highlight aria-pressed={highlight} onClick={toggleHighlight}
-            title={highlight ? 'Stop outlining what can be clicked' : 'Outline the links, buttons and fields in the design'}>
-            <span className="ctl-dot" /> Highlight clickable
+            title={highlight ? tx('Stop outlining what can be clicked') : tx('Outline the links, buttons and fields in the design')}>
+            <span className="ctl-dot" /> {tx('Highlight clickable')}
           </button>
           {motion.animating && (
             <button type="button" className="btn btn-ghost" data-design-playback onClick={() => send(motion.paused ? 'play' : 'pause')}
-              title={motion.paused ? 'Resume the design’s motion' : 'Hold the design’s motion where it is'}>
-              {motion.paused ? 'Play' : 'Pause'}
+              title={motion.paused ? tx('Resume the design’s motion') : tx('Hold the design’s motion where it is')}>
+              {motion.paused ? tx('Play') : tx('Pause')}
             </button>
           )}
-          <button type="button" className="btn btn-ghost" aria-label="Zoom out" title="Zoom out" disabled={(view?.z ?? 1) <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)}>−</button>
-          <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={`Zoom ${percent}%. Fit to the window`} title="Fit to the window" onClick={fit}>{percent}%</button>
-          <button type="button" className="btn btn-ghost" aria-label="Zoom in" title="Zoom in" disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
+          <button type="button" className="btn btn-ghost" aria-label={tx('Zoom out')} title={tx('Zoom out')} disabled={(view?.z ?? 1) <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)}>−</button>
+          <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={tx('Zoom {n}%. Fit to the window', { n: percent })} title={tx('Fit to the window')} onClick={fit}>{percent}%</button>
+          <button type="button" className="btn btn-ghost" aria-label={tx('Zoom in')} title={tx('Zoom in')} disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
         </div>
       </div>
       <div
@@ -381,7 +383,7 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
                 width: size.width, height: size.height, pointerEvents: hand || dragging ? 'none' : 'auto', visibility: view ? 'visible' : 'hidden',
                 transform: placed,
               }} />
-          : <LinesSkeleton label="Loading the design" className="p-5" />}
+          : <LinesSkeleton label={tx('Loading the design')} className="p-5" />}
         {served && highlight && (
           // Drawn by the canvas over the design, never inside it; the pointer passes through.
           <div ref={layer} className="design-canvas-targets" data-design-targets aria-hidden="true"

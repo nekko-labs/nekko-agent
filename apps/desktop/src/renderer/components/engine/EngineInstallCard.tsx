@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ENGINE_BACKEND_LABELS, type EngineInstall } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { DownloadIcon } from '../../icons.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * Getting an engine, before there is one.
@@ -25,6 +26,7 @@ export function EngineInstallCard({
   install: EngineInstall;
   onChanged: () => void;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const download = useDownloadAction({ runtime: 'llama' });
   const busy = download.active;
@@ -44,22 +46,22 @@ export function EngineInstallCard({
     if (!path) return;
     await window.nekko.updateSettings({ engineBinPath: path });
     onChanged();
-    pushToast('success', 'Using your own llama-server.');
+    pushToast('success', tx('Using your own llama-server.'));
   };
 
   return (
     <div className="rounded-xl border p-4" style={{ borderColor: 'var(--line)' }}>
-      <h3 className="text-sm font-semibold">Run models without installing anything else</h3>
+      <h3 className="text-sm font-semibold">{tx('Run models without installing anything else')}</h3>
       <p className="mt-1 text-xs text-ink-faint">
         {install.reason ??
-          'Nekko Agent can download a small engine and serve models itself, so you do not need LM Studio, Ollama, or vLLM.'}
+          tx('Nekko Agent can download a small engine and serve models itself, so you do not need LM Studio, Ollama, or vLLM.')}
       </p>
 
       {install.recommended ? (
         <>
           <div className="mt-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
             <label className="text-xs font-medium text-ink-soft">
-              Build for this machine
+              {tx('Build for this machine')}
             </label>
             <select
               className="input mt-1 w-full text-xs"
@@ -70,7 +72,7 @@ export function EngineInstallCard({
               {install.available.map((b, i) => (
                 <option key={b.id} value={b.id}>
                   {ENGINE_BACKEND_LABELS[b.backend]}
-                  {i === 0 ? ' · recommended for this machine' : ''}
+                  {i === 0 ? tx(' · recommended for this machine') : ''}
                 </option>
               ))}
             </select>
@@ -82,27 +84,26 @@ export function EngineInstallCard({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button className="btn btn-primary py-1 text-xs" onClick={start} disabled={busy}>
               <DownloadIcon className="mr-1 inline h-3.5 w-3.5" />
-              {busy ? 'Downloading…' : 'Download the engine'}
+              {busy ? tx('Downloading…') : tx('Download the engine')}
             </button>
             <button className="btn btn-ghost py-1 text-xs" onClick={() => setShowOther((v) => !v)}>
-              I already have llama.cpp
+              {tx('I already have llama.cpp')}
             </button>
           </div>
           <p className="mt-2 text-2xs text-ink-faint">
-            From llama.cpp's own GitHub releases: tens of megabytes for Vulkan or CPU, several hundred for CUDA.
-            Nothing is downloaded until you press the button.
+            {tx("From llama.cpp's own GitHub releases: tens of megabytes for Vulkan or CPU, several hundred for CUDA. Nothing is downloaded until you press the button.")}
           </p>
         </>
       ) : (
         <p className="mt-3 text-xs" style={{ color: 'var(--warning)' }}>
-          There is no published build for this platform. Point Nekko Agent at a llama-server you built yourself.
+          {tx('There is no published build for this platform. Point Nekko Agent at a llama-server you built yourself.')}
         </p>
       )}
 
       {(showOther || !install.recommended) && (
         <div className="mt-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }}>
           <label className="text-xs font-medium text-ink-soft">
-            Path to llama-server
+            {tx('Path to llama-server')}
           </label>
           <div className="mt-1 flex gap-2">
             <input
@@ -113,11 +114,11 @@ export function EngineInstallCard({
               spellCheck={false}
             />
             <button className="btn btn-outline py-1 text-xs" onClick={useOwn} disabled={!ownPath.trim()}>
-              Use it
+              {tx('Use it')}
             </button>
           </div>
           <p className="mt-1 text-2xs text-ink-faint">
-            A binary you point at is yours: Nekko Agent runs it but never updates or removes it.
+            {tx('A binary you point at is yours: Nekko Agent runs it but never updates or removes it.')}
           </p>
         </div>
       )}

@@ -12,6 +12,7 @@ import { KeyFlow, type KeyCheck } from './KeyFlow.js';
 import { ProviderMark } from './ProviderMark.js';
 import { CLAUDE_API_KINDS, ClaudeSetup, WizardOption, isClaudeKind, type ClaudeChoice, type ClaudeConnected } from '../claude/ClaudeSetup.js';
 import { GooglePlanSetup } from '../google/GooglePlanSetup.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /** Provider kinds offered by the generic add form, local servers first. */
 export const ADD_PROVIDER_KINDS: ProviderKind[] = [
@@ -36,7 +37,7 @@ export const ADD_PROVIDER_KINDS: ProviderKind[] = [
  *  (`CLAUDE_APPROVED_CLIENT`) is filled, which it is not. */
 /** Where a Claude API account lives, as the API form's choices name it. */
 const API_SOURCE: Partial<Record<ProviderKind, string>> = {
-  anthropic: 'Anthropic API key',
+  anthropic: msg('Anthropic API key'),
   bedrock: 'Amazon Bedrock',
   vertex: 'Google Vertex AI',
   foundry: 'Microsoft Foundry',
@@ -143,6 +144,7 @@ export function AddProvider({
   onCancel?: () => void;
   scope?: 'all' | 'cloud' | 'local';
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const startKind = fixedKind ?? initialKind;
   const [choice, setChoice] = useState<ProviderSetupKind>(startKind ?? (scope === 'cloud' ? 'gemini' : 'ollama'));
@@ -253,12 +255,12 @@ export function AddProvider({
     pushToast(
       'success',
       status.provider === 'openrouter'
-        ? 'OpenRouter key connected.'
-        : `Signed in with your ${chatgpt ? 'ChatGPT' : 'Claude'} subscription.`,
+        ? tx('OpenRouter key connected.')
+        : tx('Signed in with your {name} subscription.', { name: chatgpt ? 'ChatGPT' : 'Claude' }),
     );
     onDone();
     } catch (error) {
-      setResult({ ok: false, message: `Could not save connection: ${String(error)}` });
+      setResult({ ok: false, message: tx('Could not save connection: {error}', { error: String(error) }) });
     }
   };
 
@@ -275,8 +277,8 @@ export function AddProvider({
   });
 
   const validInput = (key = apiKey) => {
-    const message = preset && preset.keyRequired !== false && !key.trim() ? `Enter your ${preset.label} API key.`
-      : kind === 'vertex' && (!googleProject.trim() || !/^[a-z0-9-]+$/.test(googleProject.trim()) || !/^[a-z0-9-]+$/.test(googleLocation.trim())) ? 'Enter a Google Cloud project ID and a valid location.' : undefined;
+    const message = preset && preset.keyRequired !== false && !key.trim() ? tx('Enter your {name} API key.', { name: preset.label })
+      : kind === 'vertex' && (!googleProject.trim() || !/^[a-z0-9-]+$/.test(googleProject.trim()) || !/^[a-z0-9-]+$/.test(googleLocation.trim())) ? tx('Enter a Google Cloud project ID and a valid location.') : undefined;
     if (message) { setResult({ ok: false, message }); return false; }
     return true;
   };
@@ -285,7 +287,7 @@ export function AddProvider({
   const aware = (check: { ok: boolean; message: string }) => {
     if (claw && !check.ok && /HTTP 404(?!\d)/.test(check.message)) {
       setAnswered404(true);
-      return { ok: false, message: 'The gateway answered 404: its chat endpoint is off.' };
+      return { ok: false, message: tx('The gateway answered 404: its chat endpoint is off.') };
     }
     if (claw && check.ok) setAnswered404(false);
     return check;
@@ -313,16 +315,16 @@ export function AddProvider({
       const check = await window.nekko.testProviderConfig(config);
       if (!check.ok) {
         const shown = aware(check);
-        const message = shown.message || `Could not connect ${config.label}.`;
+        const message = shown.message || tx('Could not connect {name}.', { name: config.label });
         if (guided) setKeyCheck({ state: 'failed', message });
         else { setResult(shown); pushToast('error', message); }
         return;
       }
       await window.nekko.saveProvider(config);
-      pushToast('success', `${config.label} connected.`);
+      pushToast('success', tx('{name} connected.', { name: config.label }));
       if (claude) {
         // Stay on the Claude panel so the user sees it connected.
-        setClaudeConnected({ title: 'Claude is connected', detail: `Using ${config.label} (${API_SOURCE[config.kind] ?? 'API'}), billed to that account.` });
+        setClaudeConnected({ title: tx('Claude is connected'), detail: tx('Using {name} ({source}), billed to that account.', { name: config.label, source: tx(API_SOURCE[config.kind] ?? 'API') }) });
         setClaudeApiOpen(false);
         setResult(null);
         setKeyCheck({ state: 'idle' });
@@ -340,14 +342,15 @@ export function AddProvider({
     } catch (error) {
       const message = String(error);
       if (guided) setKeyCheck({ state: 'failed', message });
-      else { setResult({ ok: false, message }); pushToast('error', `Could not save: ${message}`); }
+      else { setResult({ ok: false, message }); pushToast('error', tx('Could not save: {error}', { error: message })); }
     } finally { setTesting(false); }
   };
 
   // Where the kind has a sign-in, the key flow waits behind "Use a key instead".
   const signInFirst = oauthProvider !== undefined && !useApiKey;
   const keySource = showFields && defaults.needsKey && !signInFirst ? KEY_SOURCES[choice] : undefined;
-  const line = googleCard ? 'Gemini on your Google AI plan, or with an AI Studio API key.' : KEY_SOURCES[choice]?.line ?? SETUP_LINES[choice] ?? preset?.description;
+  const kindLine = KEY_SOURCES[choice]?.line ?? SETUP_LINES[choice] ?? preset?.description;
+  const line = googleCard ? tx('Gemini on your Google AI plan, or with an AI Studio API key.') : kindLine && tx(kindLine);
   const title = kind === 'anthropic' && choice === 'anthropic' ? 'Claude API' : defaults.label;
   const plainKeyField = (defaults.needsKey || optionalKey) && !keySource && !signInFirst;
 
@@ -360,28 +363,28 @@ export function AddProvider({
         )}
         {kind === 'vertex' && <div className="min-w-0 space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <label className="block min-w-0 text-xs font-medium text-ink-soft">Google Cloud project ID
+            <label className="block min-w-0 text-xs font-medium text-ink-soft">{tx('Google Cloud project ID')}
               <input className="quiet-field mt-2" value={googleProject} placeholder="my-google-project" onChange={(e) => { setGoogleProject(e.target.value); setBaseUrl(vertexEndpoint(e.target.value, googleLocation)); }} />
             </label>
-            <label className="block min-w-0 text-xs font-medium text-ink-soft">Google Cloud location
+            <label className="block min-w-0 text-xs font-medium text-ink-soft">{tx('Google Cloud location')}
               <input className="quiet-field mt-2" value={googleLocation} placeholder="global" onChange={(e) => { setGoogleLocation(e.target.value); setBaseUrl(vertexEndpoint(googleProject, e.target.value)); }} />
             </label>
           </div>
           <div className="space-y-2">
-            <p className="text-xs text-ink-soft">On the computer running Nekko Agent, sign in to Google:</p>
+            <p className="text-xs text-ink-soft">{tx('On the computer running Nekko Agent, sign in to Google:')}</p>
             <pre className="provider-setup-code">gcloud auth application-default login</pre>
-            <a className="text-xs text-accent hover:underline" href="https://cloud.google.com/docs/authentication/provide-credentials-adc" target="_blank" rel="noreferrer" title="Or set GOOGLE_APPLICATION_CREDENTIALS on that computer. Enable Vertex AI and Claude in your project first. Nekko uses your Google credentials, never Claude Code credentials.">Other ways to sign in to Google</a>
+            <a className="text-xs text-accent hover:underline" href="https://cloud.google.com/docs/authentication/provide-credentials-adc" target="_blank" rel="noreferrer" title="Or set GOOGLE_APPLICATION_CREDENTIALS on that computer. Enable Vertex AI and Claude in your project first. Nekko uses your Google credentials, never Claude Code credentials.">{tx('Other ways to sign in to Google')}</a>
           </div>
         </div>}
         {CLAUDE_API_KINDS.includes(kind) && <label className="min-w-0 text-xs font-medium text-ink-soft">
-          Connection name
-          <input className="quiet-field mt-2" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Work API, Personal, or Client A" />
-          <span className="mt-1 block text-2xs font-normal text-ink-faint">Its name in the model picker. Each API connection is billed separately.</span>
+          {tx('Connection name')}
+          <input className="quiet-field mt-2" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={tx('Work API, Personal, or Client A')} />
+          <span className="mt-1 block text-2xs font-normal text-ink-faint">{tx('Its name in the model picker. Each API connection is billed separately.')}</span>
         </label>}
         {/* Before the key: the key flow connects as soon as a key lands. */}
         {kind === 'anthropic' && !signInFirst && (
           <label className="min-w-0 text-xs font-medium text-ink-soft">
-            Workspace ID (optional)
+            {tx('Workspace ID (optional)')}
             <input
               className="quiet-field mt-2"
               value={workspaceId}
@@ -389,7 +392,7 @@ export function AddProvider({
               placeholder="wrkspc_…"
             />
             <span className="mt-1 block font-normal text-ink-faint">
-              Only for an organization-level key.
+              {tx('Only for an organization-level key.')}
             </span>
           </label>
         )}
@@ -405,8 +408,8 @@ export function AddProvider({
         )}
         {plainKeyField && (
           <label className="min-w-0 text-xs font-medium text-ink-soft">
-            {preset?.keyLabel ?? 'API key'}{(optionalKey && !defaults.needsKey) || preset?.keyRequired === false ? ' (optional)' : ''}
-            <input className="quiet-field mt-2" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset ? preset.keyPlaceholder ?? `${preset.label} API key` : 'sk-…'} />
+            {preset?.keyLabel ? tx(preset.keyLabel) : tx('API key')}{(optionalKey && !defaults.needsKey) || preset?.keyRequired === false ? tx(' (optional)') : ''}
+            <input className="quiet-field mt-2" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset ? preset.keyPlaceholder ? tx(preset.keyPlaceholder) : tx('{name} API key', { name: preset.label }) : 'sk-…'} />
           </label>
         )}
         {claw && (
@@ -423,18 +426,18 @@ export function AddProvider({
             className="self-start text-xs text-ink-soft hover:text-ink"
             onClick={() => { setUseApiKey((v) => !v); setKeyCheck({ state: 'idle' }); }}
           >
-            {useApiKey ? (oauthProvider === 'openrouter' ? 'Sign in instead' : 'Back to subscription sign-in') : 'Use a key you already have'}
+            {useApiKey ? (oauthProvider === 'openrouter' ? tx('Sign in instead') : tx('Back to subscription sign-in')) : tx('Use a key you already have')}
           </button>
         )}
         <details className="provider-setup-more min-w-0">
-          <summary>Connection settings</summary>
+          <summary>{tx('Connection settings')}</summary>
           <div className="mt-4 grid grid-cols-2 gap-4">
             {!CLAUDE_API_KINDS.includes(kind) && <label className="min-w-0 text-xs font-medium text-ink-soft">
-              Name
+              {tx('Name')}
               <input className="quiet-field mt-2" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={defaults.label} />
             </label>}
             <label className="min-w-0 text-xs font-medium text-ink-soft">
-              Server address
+              {tx('Server address')}
               <input className="quiet-field mt-2" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
             </label>
           </div>
@@ -451,19 +454,19 @@ export function AddProvider({
             {result && (
               <span className={`inline-flex items-center gap-2 ${result.ok ? 'text-success-text' : 'text-danger-text'}`} role={result.ok ? 'status' : 'alert'}>
                 {result.ok && <CheckIcon className="h-3.5 w-3.5" />}
-                {result.ok ? 'Connected' : result.message}
+                {result.ok ? tx('Connected') : result.message}
               </span>
             )}
           </div>
           <div className="flex min-w-0 flex-wrap gap-2">
-            {onCancel && <button className="btn btn-ghost" onClick={onCancel}>Cancel</button>}
+            {onCancel && <button className="btn btn-ghost" onClick={onCancel}>{tx('Cancel')}</button>}
             {showFields && !keySource && !signInFirst && (
               <>
                 <button className="btn" onClick={test} disabled={testing}>
-                  {testing ? 'Testing…' : 'Test connection'}
+                  {testing ? tx('Testing…') : tx('Test connection')}
                 </button>
                 <button className="btn btn-primary" onClick={() => void save()} disabled={testing}>
-                  {testing ? 'Connecting…' : 'Connect'}
+                  {testing ? tx('Connecting…') : tx('Connect')}
                 </button>
               </>
             )}
@@ -497,15 +500,15 @@ export function AddProvider({
           <div className="provider-setup-heading">
             <ProviderMark kind={choice} tile />
             <div className="min-w-0">
-              <h2 className="text-base font-semibold">{title}</h2>
+              <h2 className="text-base font-semibold">{tx(title)}</h2>
               {line && <p className="text-xs text-ink-faint">{line}</p>}
             </div>
           </div>
         )}
         {googleCard && (
-          <div className="claude-wiz-options" role="radiogroup" aria-label="How to use Gemini">
-            <WizardOption id="plan" on={googleWay === 'plan'} label="Google AI plan" detail="Pro or Ultra. Billed to your plan." onPick={setGoogleWay} />
-            <WizardOption id="key" on={googleWay === 'key'} label="AI Studio API key" detail="Billed per token, separately from a plan." onPick={setGoogleWay} />
+          <div className="claude-wiz-options" role="radiogroup" aria-label={tx('How to use Gemini')}>
+            <WizardOption id="plan" on={googleWay === 'plan'} label={tx('Google AI plan')} detail={tx('Pro or Ultra. Billed to your plan.')} onPick={setGoogleWay} />
+            <WizardOption id="key" on={googleWay === 'key'} label={tx('AI Studio API key')} detail={tx('Billed per token, separately from a plan.')} onPick={setGoogleWay} />
           </div>
         )}
         {claude ? claudeWizard : googlePlan ? <GooglePlanSetup onDone={onDone} /> : showFields && fields}
@@ -515,8 +518,8 @@ export function AddProvider({
         <AppConfigDialog
           app="openclaw"
           action={clawDialog}
-          title={clawDialog === 'enable-gateway' ? "Turn on OpenClaw's chat endpoint" : "Turn off OpenClaw's chat endpoint"}
-          confirm={clawDialog === 'enable-gateway' ? 'Write to OpenClaw' : 'Undo'}
+          title={clawDialog === 'enable-gateway' ? tx("Turn on OpenClaw's chat endpoint") : tx("Turn off OpenClaw's chat endpoint")}
+          confirm={clawDialog === 'enable-gateway' ? tx('Write to OpenClaw') : tx('Undo')}
           onClose={() => setClawDialog(null)}
           onDone={() => { setAnswered404(false); setResult(null); refreshClaw(); }}
         />

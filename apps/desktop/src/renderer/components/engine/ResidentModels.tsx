@@ -8,6 +8,7 @@ import { StatusDot } from '../primitives/index.js';
 import { GfBeachIcon } from '../../gentleface-icons.js';
 import { vramFill } from './loadingVram.js';
 import { LiveMemory } from './LiveMemory.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * The models actually in memory right now.
@@ -48,6 +49,7 @@ export function ResidentModels({
   settings: EngineSettings;
   onChanged: () => void;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -85,9 +87,9 @@ export function ResidentModels({
     setBusy(id);
     const res = await window.nekko
       .unloadModel(providerId, id)
-      .catch(() => ({ ok: false, message: "Couldn't unload it." }));
+      .catch(() => ({ ok: false, message: tx("Couldn't unload it.") }));
     setBusy(null);
-    pushToast(res.ok ? 'info' : 'error', res.message ?? 'Unloaded.');
+    pushToast(res.ok ? 'info' : 'error', res.message ?? tx('Unloaded.'));
     onChanged();
   };
 
@@ -106,14 +108,16 @@ export function ResidentModels({
       {/* The first group in the Model server panel: what is in memory is the
           first thing the server answers. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="quiet-group-label">Loaded models</h3>
+        <h3 className="quiet-group-label">{tx('Loaded models')}</h3>
         {(resident.length > 0 || loadingRows.length > 0) && (
           <p className="text-xs text-ink-faint">
             {[
               resident.length > 0
-                ? `${resident.length} of ${Math.max(1, settings.maxLoaded)} slot${Math.max(1, settings.maxLoaded) === 1 ? '' : 's'}`
+                ? Math.max(1, settings.maxLoaded) === 1
+                  ? tx('{n} of {max} slot', { n: resident.length, max: 1 })
+                  : tx('{n} of {max} slots', { n: resident.length, max: Math.max(1, settings.maxLoaded) })
                 : null,
-              loadingRows.length ? `${loadingRows.length} loading` : null,
+              loadingRows.length ? tx('{n} loading', { n: loadingRows.length }) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -136,11 +140,11 @@ export function ResidentModels({
         <div className="mt-(--q-heading) flex items-center gap-3 py-(--q-inline)" data-icon-hover data-loaded-empty>
           <GfBeachIcon className="h-6 w-6 shrink-0 text-ink-soft" />
           <div className="min-w-0">
-            <p className="text-sm font-medium">No models loaded</p>
+            <p className="text-sm font-medium">{tx('No models loaded')}</p>
             <p className="mt-(--q-tight) text-xs text-ink-faint">
               {settings.jitLoad
-                ? 'Load one below, or one loads itself when a request arrives.'
-                : 'Load one below. Load on demand is off.'}
+                ? tx('Load one below, or one loads itself when a request arrives.')
+                : tx('Load one below. Load on demand is off.')}
             </p>
           </div>
         </div>
@@ -183,10 +187,14 @@ export function ResidentModels({
                   <p className="mt-(--q-tight) text-xs text-ink-faint">
                     {[
                       formatBytes(r.vramBytes ?? r.sizeBytes ?? 0),
-                      r.contextLength ? `${formatTokens(r.contextLength)}${model?.maxContext ? ` of ${formatTokens(model.maxContext)}` : ''} context` : undefined,
+                      r.contextLength
+                        ? model?.maxContext
+                          ? tx('{tokens} of {max} context', { tokens: formatTokens(r.contextLength), max: formatTokens(model.maxContext) })
+                          : tx('{tokens} context', { tokens: formatTokens(r.contextLength) })
+                        : undefined,
                       model?.modality && model.modality !== 'chat' ? model.modality : undefined,
-                      idleFor > 20_000 ? `idle ${formatAge(idleFor)}` : 'in use',
-                      evictIn !== undefined ? `unloads in ${formatAge(Math.max(0, evictIn))}` : 'stays loaded',
+                      idleFor > 20_000 ? tx('idle {age}', { age: formatAge(idleFor) }) : tx('in use'),
+                      evictIn !== undefined ? tx('unloads in {age}', { age: formatAge(Math.max(0, evictIn)) }) : tx('stays loaded'),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -207,10 +215,10 @@ export function ResidentModels({
                     <button
                       className={`btn btn-ghost py-1 text-xs ${open === r.id ? 'text-accent' : ''}`}
                       aria-expanded={open === r.id}
-                      title="Adjust this model's settings and reload it"
+                      title={tx("Adjust this model's settings and reload it")}
                       onClick={() => { setJumped(null); setOpen(open === r.id ? null : r.id); }}
                     >
-                      Settings
+                      {tx('Settings')}
                     </button>
                   )}
                   <button
@@ -218,19 +226,19 @@ export function ResidentModels({
                     disabled={busy === r.id}
                     title={
                       kept
-                        ? `Unload after ${settings.idleTtlSeconds}s idle instead of staying resident`
-                        : 'Keep this model loaded until you unload it'
+                        ? tx('Unload after {n}s idle instead of staying resident', { n: settings.idleTtlSeconds })
+                        : tx('Keep this model loaded until you unload it')
                     }
                     onClick={() => void setTtl(r.id, kept ? settings.idleTtlSeconds : 0)}
                   >
-                    {kept ? 'Use idle limit' : 'Keep loaded'}
+                    {kept ? tx('Use idle limit') : tx('Keep loaded')}
                   </button>
                   <button
                     className="btn btn-ghost py-1 text-xs"
                     disabled={busy === r.id}
                     onClick={() => void unload(r.id)}
                   >
-                    {busy === r.id ? 'Unloading…' : 'Unload'}
+                    {busy === r.id ? tx('Unloading…') : tx('Unload')}
                   </button>
                 </div>
               </div>
@@ -265,11 +273,11 @@ function formatAge(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min`;
+  if (m < 60) return tx('{n} min', { n: m });
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h} hr${h === 1 ? '' : 's'}${m % 60 ? ` ${m % 60} min` : ''}`;
+  if (h < 48) return `${h === 1 ? tx('1 hr') : tx('{n} hrs', { n: h })}${m % 60 ? ` ${tx('{n} min', { n: m % 60 })}` : ''}`;
   const d = Math.floor(h / 24);
-  return `${d} day${d === 1 ? '' : 's'}`;
+  return d === 1 ? tx('1 day') : tx('{n} days', { n: d });
 }
 
 /**
@@ -301,7 +309,7 @@ function LoadingRow({
         <StatusDot color="var(--accent)" pulse />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
         <span className="shrink-0 font-mono text-2xs text-ink-faint">
-          {load.phase === 'queued' ? 'queued' : pct === null ? 'loading' : `${pct}%`}
+          {load.phase === 'queued' ? tx('queued') : pct === null ? tx('loading') : `${pct}%`}
         </span>
       </div>
       {vram ? (
@@ -311,7 +319,7 @@ function LoadingRow({
           className="mt-(--q-tight) ml-5 h-1.5 overflow-hidden rounded-full bg-surface-2"
           role="progressbar"
           aria-valuenow={pct ?? undefined}
-          aria-label={`Loading ${name}`}
+          aria-label={tx('Loading {name}', { name })}
         >
           <div
             className="h-full w-full origin-left rounded-full transition-transform duration-200 ease-(--ease-out)"
@@ -326,8 +334,8 @@ function LoadingRow({
       {!vram && (
         <p className="mt-(--q-tight) ml-5 text-xs text-ink-faint">
           {load.phase === 'queued'
-            ? 'Loads run one at a time; this starts when the one ahead of it finishes.'
-            : `Reading the file into memory · ${formatAge(elapsedMs)} so far`}
+            ? tx('Loads run one at a time; this starts when the one ahead of it finishes.')
+            : tx('Reading the file into memory · {age} so far', { age: formatAge(elapsedMs) })}
         </p>
       )}
     </div>
@@ -353,7 +361,7 @@ function VramFillMeter({
   unified: boolean;
 }) {
   const v = vramFill(vram, reserveBytes);
-  const what = unified ? 'memory' : 'graphics memory';
+  const what = unified ? tx('memory') : tx('graphics memory');
   const warn = v.over !== 'none';
   const seg = 'block h-full transition-[width] duration-(--dur-slow) ease-(--ease-out)';
   return (
@@ -361,7 +369,7 @@ function VramFillMeter({
       <div
         className="relative mt-(--q-tight) ml-5 flex h-2 overflow-hidden rounded-full bg-surface-2"
         role="meter"
-        aria-label={`${name} filling ${what}`}
+        aria-label={tx('{name} filling {pool}', { name, pool: what })}
         aria-valuemin={0}
         aria-valuemax={v.totalBytes}
         aria-valuenow={v.totalBytes - v.freeBytes}
@@ -381,10 +389,12 @@ function VramFillMeter({
       </div>
       <p className={`mt-(--q-tight) ml-5 text-xs ${warn ? 'text-warning-text' : 'text-ink-faint'}`}>
         {!warn
-          ? `${formatBytes(v.landedBytes)} of about ${formatBytes(v.needBytes)} in · ${formatBytes(v.freeBytes)} of ${formatBytes(v.totalBytes)} ${what} free`
-          : `Needs about ${formatBytes(v.needBytes)} ${v.over === 'full' ? 'with only' : 'of the'} ${formatBytes(vram.beforeBytes)} of ${what} free. ` +
+          ? tx('{loaded} of about {needed} in · {free} of {total} {pool} free', { loaded: formatBytes(v.landedBytes), needed: formatBytes(v.needBytes), free: formatBytes(v.freeBytes), total: formatBytes(v.totalBytes), pool: what })
+          : `${v.over === 'full'
+              ? tx('Needs about {needed} with only {free} of {pool} free.', { needed: formatBytes(v.needBytes), free: formatBytes(vram.beforeBytes), pool: what })
+              : tx('Needs about {needed} of the {free} of {pool} free.', { needed: formatBytes(v.needBytes), free: formatBytes(vram.beforeBytes), pool: what })} ` +
             (reserveBytes === null
-              ? 'The rest spills into slower memory.'
+              ? tx('The rest spills into slower memory.')
               : `Overload protection stops it if less than ${formatBytes(reserveBytes)} is left.`)}
       </p>
     </>

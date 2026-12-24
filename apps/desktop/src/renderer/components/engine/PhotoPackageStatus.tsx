@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DownloadJob, EngineStatus, ImageCompanionStatus } from '@nekko-agent/shared';
 import { formatBytes } from '../runtimes/verdict.js';
 import { FoldSub } from './FoldSub.js';
+import { tx, useTexts } from '../../texts.js';
 
 export function photoReadyLabel(runtime: boolean, companions: ImageCompanionStatus | null): string {
-  if (!runtime || !companions?.ready) return 'Finish photo setup';
+  if (!runtime || !companions?.ready) return tx('Finish photo setup');
   const capabilities = companions.capabilities ?? [];
-  if (capabilities.includes('video')) return 'Ready to make short clips (experimental)';
-  return capabilities.includes('create') && capabilities.includes('edit') ? 'Ready to create and edit photos'
-    : capabilities.includes('edit') ? 'Ready to edit photos' : 'Ready to create pictures';
+  if (capabilities.includes('video')) return tx('Ready to make short clips (experimental)');
+  return capabilities.includes('create') && capabilities.includes('edit') ? tx('Ready to create and edit photos')
+    : capabilities.includes('edit') ? tx('Ready to edit photos') : tx('Ready to create pictures');
 }
 
 function OfficialDecoder({ offer, busy, onInstall }: {
@@ -17,9 +18,9 @@ function OfficialDecoder({ offer, busy, onInstall }: {
   onInstall: () => void;
 }) {
   const [accepted, setAccepted] = useState(false);
-  return <FoldSub title="Official VAE (optional)" meta={formatBytes(offer.bytes)}>
+  return <FoldSub title={tx('Official VAE (optional)')} meta={formatBytes(offer.bytes)}>
     <div className="space-y-2">
-      <a href={offer.licenseUrl} target="_blank" rel="noreferrer" className="text-accent underline">Read the license terms</a>
+      <a href={offer.licenseUrl} target="_blank" rel="noreferrer" className="text-accent underline">{tx('Read the license terms')}</a>
       <label className="flex items-start gap-2 text-ink-soft">
         <input type="checkbox" className="mt-0.5 accent-accent" checked={accepted} disabled={busy} onChange={e => setAccepted(e.target.checked)} />
         <span>I’ll use the official VAE only for noncommercial research, and I accept the license terms.</span>
@@ -28,7 +29,7 @@ function OfficialDecoder({ offer, busy, onInstall }: {
         if (!accepted || busy) return;
         setAccepted(false);
         onInstall();
-      }}>Download official VAE</button>
+      }}>{tx('Download official VAE')}</button>
     </div>
   </FoldSub>;
 }
@@ -38,6 +39,7 @@ function OfficialDecoder({ offer, busy, onInstall }: {
 export function PhotoPackageStatus({ modelId, onChanged, onDefaults }: {
   modelId: string; onChanged: () => void; onDefaults: (d: ImageCompanionStatus['defaults']) => void;
 }) {
+  useTexts();
   const [setup, setSetup] = useState<{ engine: EngineStatus; files: ImageCompanionStatus | null } | null>(null);
   const [error, setError] = useState('');
   const [installing, setInstalling] = useState<'default' | 'official' | null>(null);
@@ -51,7 +53,7 @@ export function PhotoPackageStatus({ modelId, onChanged, onDefaults }: {
   }, [modelId]);
   useEffect(() => {
     live.current = true;
-    void refresh().catch(e => { if (live.current) setError(`Could not check photo setup. ${e.message}`); });
+    void refresh().catch(e => { if (live.current) setError(tx('Could not check photo setup. {message}', { message: e.message })); });
     const off = window.nekko.onDownloadsUpdated(() => { void refresh().catch(() => {}); });
     return () => { live.current = false; off(); };
   }, [refresh]);
@@ -74,7 +76,7 @@ export function PhotoPackageStatus({ modelId, onChanged, onDefaults }: {
     try {
       if (!runtime) {
         const build = setup.engine.diffusionInstall?.recommended;
-        if (!build) throw Error('No image engine is available for this computer. Check Models → Runtimes.');
+        if (!build) throw Error(tx('No image engine is available for this computer. Check Models → Runtimes.'));
         const result = await window.nekko.engineInstall(build.id, 'diffusion');
         if (!result.ok) throw Error(result.message);
       }
@@ -85,30 +87,30 @@ export function PhotoPackageStatus({ modelId, onChanged, onDefaults }: {
         if (!result.ok) throw Error(result.message);
       }
       await refresh(); onChanged();
-    } catch (e) { if (live.current) setError(`${(e as Error).message} Downloaded files are kept; retry to finish setup.`); }
+    } catch (e) { if (live.current) setError(`${(e as Error).message} ${tx('Downloaded files are kept; retry to finish setup.')}`); }
     finally { lock.current = false; if (live.current) setInstalling(null); }
   };
   return <div className="text-xs" data-photo-package>
-    <p className="text-sm font-medium">{setup ? photoReadyLabel(runtime, setup.files) : 'Checking photo setup…'}</p>
-    <p className="mt-1 text-ink-soft">A photo model needs a few parts. Nekko handles them together: the model, supporting files that understand your words and make the picture, and the image engine that runs it.</p>
+    <p className="text-sm font-medium">{setup ? photoReadyLabel(runtime, setup.files) : tx('Checking photo setup…')}</p>
+    <p className="mt-1 text-ink-soft">{tx('A photo model needs a few parts. Nekko handles them together: the model, supporting files that understand your words and make the picture, and the image engine that runs it.')}</p>
     <p className="mt-2 text-ink-faint">Generation runs on your Nekko computer. Setup downloads files from Hugging Face and GitHub; it does not send them your prompts or photos.</p>
-    {setup && <ul className="mt-3 space-y-1" aria-label="Photo setup checklist">
-      <li>✓ Photo model · on this computer</li>
-      <li>{runtime ? '✓' : '○'} Image engine · {runtime ? 'installed' : 'download needed'}</li>
-      <li>{setup.files?.ready ? '✓' : '○'} Supporting files · {setup.files?.ready ? 'on this computer' : setup.files ? `${formatBytes(setup.files.missingBytes)} to download` : 'custom setup — not automatically verified'}</li>
+    {setup && <ul className="mt-3 space-y-1" aria-label={tx('Photo setup checklist')}>
+      <li>{tx('✓ Photo model · on this computer')}</li>
+      <li>{runtime ? '✓' : '○'} {runtime ? tx('Image engine · installed') : tx('Image engine · download needed')}</li>
+      <li>{setup.files?.ready ? '✓' : '○'} {setup.files?.ready ? tx('Supporting files · on this computer') : setup.files ? tx('Supporting files · {size} to download', { size: formatBytes(setup.files.missingBytes) }) : tx('Supporting files · custom setup — not automatically verified')}</li>
     </ul>}
-    {!ready && setup && (!runtime || setup.files) && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void install('default')}>{installing === 'default' || (active && !installing) ? 'Setting up…' : 'Finish photo setup'}</button>}
+    {!ready && setup && (!runtime || setup.files) && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void install('default')}>{installing === 'default' || (active && !installing) ? tx('Setting up…') : tx('Finish photo setup')}</button>}
     {offer && <div className="mt-2">
       <OfficialDecoder key={offer.licenseUrl} offer={offer} busy={busy} onInstall={() => void install('official')} />
     </div>}
-    {installing === 'official' && !active && <p role="status" className="mt-2">Setting up official VAE…</p>}
-    {active && <p role="status" className="mt-2">Downloading setup files… You can follow progress or cancel at the top of the Models list.</p>}
-    {stopped && !busy && (!ready || offer) && !error && <p role="status" className="mt-2">Setup stopped. Downloaded files are kept; retry to finish the missing parts.</p>}
-    {!ready && setup?.files && <p className="mt-2 text-ink-faint">Supporting-file size excludes the image engine. Downloads and cancellation are at the top of the Models list.</p>}
+    {installing === 'official' && !active && <p role="status" className="mt-2">{tx('Setting up official VAE…')}</p>}
+    {active && <p role="status" className="mt-2">{tx('Downloading setup files… You can follow progress or cancel at the top of the Models list.')}</p>}
+    {stopped && !busy && (!ready || offer) && !error && <p role="status" className="mt-2">{tx('Setup stopped. Downloaded files are kept; retry to finish the missing parts.')}</p>}
+    {!ready && setup?.files && <p className="mt-2 text-ink-faint">{tx('Supporting-file size excludes the image engine. Downloads and cancellation are at the top of the Models list.')}</p>}
     {error && <p role="alert" className="mt-2 text-danger-text">{error}</p>}
-    {!setup && error && <button type="button" className="btn mt-2" onClick={() => { setError(''); void refresh().catch(e => setError(e.message)); }}>Check again</button>}
-    {setup?.files && <details className="mt-3 text-ink-faint"><summary className="cursor-pointer">Package details</summary><ul className="mt-2 space-y-1">
-      {setup.files.files.map(f => <li className="break-words" key={f.role}>{f.role} · {f.path ? 'On this computer' : formatBytes(f.bytes)}{f.gated ? ' · license approval required' : ''}{f.usingFallback ? ' · compact fallback; detail may be softer' : ''}</li>)}
+    {!setup && error && <button type="button" className="btn mt-2" onClick={() => { setError(''); void refresh().catch(e => setError(e.message)); }}>{tx('Check again')}</button>}
+    {setup?.files && <details className="mt-3 text-ink-faint"><summary className="cursor-pointer">{tx('Package details')}</summary><ul className="mt-2 space-y-1">
+      {setup.files.files.map(f => <li className="break-words" key={f.role}>{f.role} · {f.path ? tx('On this computer') : formatBytes(f.bytes)}{f.gated ? ` · ${tx('license approval required')}` : ''}{f.usingFallback ? ` · ${tx('compact fallback; detail may be softer')}` : ''}</li>)}
     </ul></details>}
   </div>;
 }
