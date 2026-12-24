@@ -3080,7 +3080,10 @@ mod tests {
             }
             assert!(set(json!({ "unattended": true })).unwrap_err().contains("option-denied"));
             // The Advanced Configurations rows a phone changes (#5707).
-            assert!(set(json!({ "orchestrationMode": "solo", "approachSkills": ["plan"], "savedPromptIds": ["p1"] })).is_ok());
+            assert!(
+                set(json!({ "orchestrationMode": "solo", "approachSkills": ["plan"], "savedPromptIds": ["p1"] }))
+                    .is_ok()
+            );
             assert!(set(json!({ "orchestrationMode": "everything" })).unwrap_err().contains("value-invalid"));
             assert!(set(json!({ "readOtherChats": "no" })).unwrap_err().contains("value-invalid"));
             for guarded in [
