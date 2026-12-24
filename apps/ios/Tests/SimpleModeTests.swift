@@ -208,6 +208,21 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(EffortSlider.dots(shown: nil, count: 3), [0, 1, 2], "computer default has no handle")
     }
 
+    func testAReplyWaitsForTheFirstMessageToLand() {
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: false, arrived: true), "a fast reply waits for the bubble")
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: true, arrived: false))
+        XCTAssertTrue(ChatStart.showsChat(starting: true, landed: true, arrived: true))
+        XCTAssertTrue(ChatStart.showsChat(starting: false, landed: false, arrived: false), "any other chat shows at once")
+    }
+
+    func testTheNewestLineRestsPastTheMiddleAndACardLeavesItThere() {
+        let chat = CGRect(x: 0, y: 0, width: 400, height: 800)
+        XCTAssertEqual(ReadingLine.tail(floor: 700, chat: chat), 220, accuracy: 0.01, "the line is at 480")
+        XCTAssertEqual(520 - ReadingLine.tail(floor: 520, chat: chat), 480, accuracy: 0.01, "a card that fits moves nothing")
+        XCTAssertEqual(ReadingLine.tail(floor: 300, chat: chat), ReadingLine.least, "the keyboard: just over the box")
+        XCTAssertEqual(ReadingLine.tail(floor: 700, chat: .zero), ReadingLine.least, "not measured yet")
+    }
+
     func testTheEffortSliderSnapsToTheNearestLevel() {
         // Four levels on a 200 pt bar: a column of 50 pt each, the stop in its middle.
         XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 2, "the first stop is half the handle in")

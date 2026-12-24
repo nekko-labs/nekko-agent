@@ -534,7 +534,7 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
     val list = key(chat.id) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.messages.isNotEmpty())
     Box(Modifier.fillMaxSize().testTag("phone.conversation").onGloballyPositioned { topDp = with(density) { it.positionInWindow().y.toDp().value } }) {
-        ChatColumns(top = 0.dp, tabletop = tabletop, transcript = { modifier ->
+        ChatColumns(top = 0.dp, tabletop = tabletop, transcript = { modifier, tail ->
         Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             // One subtitle, model ⟶ This phone, instead of a "no tools" banner (#2950, the iPhone's #2921).
@@ -551,7 +551,7 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 Modifier.fillMaxSize().nextUpPull().nestedScroll(follow).padding(horizontal = 20.dp).testTag("phone.transcript"),
-                state = list, verticalArrangement = Arrangement.spacedBy(20.dp),
+                state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = tail), verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)

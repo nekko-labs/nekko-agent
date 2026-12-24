@@ -54,8 +54,8 @@ pub use map::{
 };
 pub use plan::{PLAN_TOOLS, PlanCall, plan_call};
 pub use session::{
-    Answer, LaunchSpec, LineWriter, PendingControl, PermissionMode, STDIO_PROMPTS, Session, SessionStart,
-    control_error_line, control_success_line, interrupt_line, is_passive, launch_args, new_session_id,
+    Answer, Controls, LaunchSpec, LineWriter, PendingControl, PermissionMode, STDIO_PROMPTS, Session, SessionStart,
+    Watcher, control_error_line, control_success_line, interrupt_line, is_passive, launch_args, new_session_id,
     set_effort_request, set_model_request, set_permission_mode_request, user_line,
 };
 pub use subagent_log::{

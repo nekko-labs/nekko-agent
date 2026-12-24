@@ -59,6 +59,9 @@ impl Placement {
 /// `asks` is the Approvals piece, where the agent's questions about a tool appear (#5456).
 pub const ALWAYS_SHOWN_PIECES: &[&str] = &["asks"];
 
+/// Status bar items one plugin may add. Each one's page runs for as long as the bar shows.
+pub const MAX_STATUS_ITEMS: usize = 3;
+
 /// Every key `contributes` may hold, in the order the schema and the types list them,
 /// with where each one goes.
 pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
@@ -67,6 +70,7 @@ pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
     ("savedPrompts", Placement::Level(Level::Style)),
     ("panels", Placement::Level(Level::Mod)),
     ("monitors", Placement::Level(Level::Mod)),
+    ("statusItems", Placement::Level(Level::Mod)),
     ("commands", Placement::Level(Level::Mod)),
     ("settings", Placement::Level(Level::Mod)),
     ("layouts", Placement::Level(Level::Mod)),
@@ -349,6 +353,8 @@ pub struct Contributes {
     pub saved_prompts: Vec<SavedPrompt>,
     pub panels: Vec<Surface>,
     pub monitors: Vec<Surface>,
+    /// Items in the status bar: a page that only gives Nekko the text to draw (#4976).
+    pub status_items: Vec<Surface>,
     pub commands: Vec<Command>,
     /// The page of the plugin's own settings section.
     pub settings: Option<String>,
@@ -366,6 +372,7 @@ impl Contributes {
             "savedPrompts" => !self.saved_prompts.is_empty(),
             "panels" => !self.panels.is_empty(),
             "monitors" => !self.monitors.is_empty(),
+            "statusItems" => !self.status_items.is_empty(),
             "commands" => !self.commands.is_empty(),
             "settings" => self.settings.is_some(),
             "layouts" => !self.layouts.is_empty(),
@@ -447,6 +454,7 @@ fn plain_name(key: &str) -> &'static str {
         "savedPrompts" => "saved prompts",
         "panels" => "panels",
         "monitors" => "monitors",
+        "statusItems" => "status bar items",
         "commands" => "commands",
         "settings" => "a settings page",
         "layouts" => "custom layouts",
@@ -964,10 +972,14 @@ impl Reader {
             Some(SavedPrompt { id: id?, label: label?, text: text? })
         });
 
-        // Panels and monitors share one id space: both are surfaces in the registry.
+        // Panels, monitors and status bar items share one id space: all are surfaces in the registry.
         let mut seen = Vec::new();
         out.panels = self.surfaces(c, "panels", &mut seen, crate::surfaces::PANEL_SLOTS);
         out.monitors = self.surfaces(c, "monitors", &mut seen, crate::surfaces::MONITOR_SLOTS);
+        out.status_items = self.surfaces(c, "statusItems", &mut seen, crate::surfaces::STATUS_ITEM_SLOTS);
+        if out.status_items.len() > MAX_STATUS_ITEMS {
+            self.err(format!("\"contributes.statusItems\" may list at most {MAX_STATUS_ITEMS} items"));
+        }
 
         let mut seen = Vec::new();
         out.commands = self.list(c, "commands", &["id", "label", "shortcut"], |r, w, o| {
@@ -1419,6 +1431,7 @@ mod tests {
             ("savedPrompts", Placement::Level(Level::Style)),
             ("panels", Placement::Level(Level::Mod)),
             ("monitors", Placement::Level(Level::Mod)),
+            ("statusItems", Placement::Level(Level::Mod)),
             ("commands", Placement::Level(Level::Mod)),
             ("settings", Placement::Level(Level::Mod)),
             ("layouts", Placement::Level(Level::Mod)),
@@ -1428,6 +1441,29 @@ mod tests {
         ];
         assert_eq!(CONTRIBUTIONS, &expected);
         assert_eq!(Placement::Connector.level(), None);
+    }
+
+    #[test]
+    fn status_items_are_mod_sit_only_in_the_bar_and_are_few() {
+        let item = |id: &str, slot: &str| json!({ "id": id, "label": "Builds", "slots": [slot], "entry": "s.html" });
+        let m = ok(with(json!({ "contributes": { "statusItems": [item("a", "statusbar.end")] } })));
+        assert_eq!(m.level, Level::Mod);
+        assert_eq!(level_reasons(&m.contributes, &[])[0].because, "status bar items");
+        assert_eq!(
+            errs(with(json!({ "contributes": { "statusItems": [item("a", "main")] } }))),
+            [
+                "contributes.statusItems[0].slots: \"main\" is not a slot plugins can use here (use statusbar.start, statusbar.end)"
+            ]
+        );
+        let four: Vec<Value> = ["a", "b", "c", "d"].iter().map(|id| item(id, "statusbar.start")).collect();
+        assert_eq!(
+            errs(with(json!({ "contributes": { "statusItems": four } }))),
+            ["\"contributes.statusItems\" may list at most 3 items"]
+        );
+        // One id space with panels: a placement names a surface by its id.
+        let twice = json!({ "panels": [{ "id": "a", "label": "P", "slots": ["main"], "entry": "p.html" }],
+            "statusItems": [item("a", "statusbar.end")] });
+        assert_eq!(errs(with(json!({ "contributes": twice }))), ["contributes.statusItems[0].id \"a\" is used twice"]);
     }
 
     #[test]

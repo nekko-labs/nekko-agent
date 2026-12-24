@@ -27,9 +27,22 @@ data class AgentWatch(
     val lastError: String? = null,
     /** A clip's stage: `waiting`, `loading`, `generating`, `step:3/20`; absent until it reports one. */
     val clipStage: String? = null,
+    /** A background watcher's name, as Claude Code gave it; empty or null when it gave none. */
+    val name: String? = null,
+    /** When a background watcher was started. Milliseconds since the epoch. */
+    val startedAt: Long? = null,
+    /** Armed by Nekko itself on a PR the chat opened, not by the agent. */
+    val auto: Boolean = false,
+    /** A PR watch's checks as the computer last read them. */
+    val checks: Checks? = null,
 ) {
-    enum class Kind { TIMER, PR, CLIP }
+    /** `BACKGROUND`: a background task of the chat's Claude Code that watches something. */
+    enum class Kind { TIMER, PR, CLIP, BACKGROUND }
+    enum class Checks { PASSING, FAILING, PENDING, NONE }
     enum class Status { ACTIVE, DONE, CANCELLED, ERROR }
+
+    /** Whether the chat wakes at [deadlineAt]. A clip's is only a safety net and a background watcher has none: they wake it when they end. */
+    val isTimedWakeUp: Boolean get() = kind == Kind.TIMER || kind == Kind.PR
 
     companion object {
         fun list(e: JsonElement?): List<AgentWatch> = e.arr()?.mapNotNull { v ->
@@ -44,6 +57,10 @@ data class AgentWatch(
                 failures = (w.long("failures") ?: 0).toInt(),
                 lastError = w.str("lastError"),
                 clipStage = w.str("clipStage"),
+                name = w.str("name"),
+                startedAt = w.long("startedAt"),
+                auto = w.bool("auto"),
+                checks = enumOf<Checks>(w.str("checks")),
             )
         }.orEmpty()
 
@@ -96,7 +113,7 @@ object AgentRows {
         val raw = when (kind) {
             AgentWatch.Kind.TIMER -> input.num("delay_seconds") ?: 300.0
             AgentWatch.Kind.PR -> input.num("timeout_seconds") ?: 3600.0
-            AgentWatch.Kind.CLIP, null -> null
+            AgentWatch.Kind.CLIP, AgentWatch.Kind.BACKGROUND, null -> null
         }
         var id = if (!failed && output != null) ARMED.find(output)?.groupValues?.get(1) else null
         if (id == null && action == WatchCall.Action.CANCEL) id = input.str("id")
@@ -140,6 +157,7 @@ object AgentRows {
             }
             AgentWatch.Kind.TIMER -> "Timer watch · wakes after " + limit.ifEmpty { "its delay" }
             AgentWatch.Kind.CLIP -> "Making a clip"
+            AgentWatch.Kind.BACKGROUND -> "Background watcher"
             null -> "Agent watch"
         }
     }
@@ -187,6 +205,7 @@ object AgentRows {
         AgentWatch.Kind.CLIP -> "Making a clip"
         AgentWatch.Kind.PR -> "PR watcher"
         AgentWatch.Kind.TIMER -> "Timer watcher"
+        AgentWatch.Kind.BACKGROUND -> "Background watcher"
     }
 
     /** The stage line beside an active clip, null once it has finished its work or when it is not a clip (`watchProgress`). */
@@ -203,6 +222,10 @@ object AgentRows {
             } else {
                 Clock("in progress", Tone.NORMAL, "Made on this computer; the chat wakes when the clip is ready. Cancel, or the chat’s Stop, stops it.", true)
             }
+        }
+        // Nor has a background watcher: it says how long it has run.
+        if (view.kind == AgentWatch.Kind.BACKGROUND && view.status == AgentWatch.Status.ACTIVE) {
+            return Clock(view.startedAt?.let { "running ${span((now - it).toDouble())}" } ?: "running", Tone.NORMAL, "A background task of this chat’s Claude Code. It wakes the chat when it ends.", true)
         }
         when (view.status) {
             AgentWatch.Status.DONE -> return Clock("triggered", Tone.QUIET, "This watch fired and woke the chat.", false)

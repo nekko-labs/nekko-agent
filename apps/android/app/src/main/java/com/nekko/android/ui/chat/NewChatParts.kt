@@ -43,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
@@ -59,19 +58,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.R
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.ui.components.PixelCat
 import com.nekko.android.ui.theme.Nekko
-import com.nekko.protocol.Channels
 import com.nekko.protocol.ConnectChecklist
 import com.nekko.protocol.LimitLine
 import com.nekko.protocol.PhoneRateLimits
-import com.nekko.protocol.ProviderLimits
 import com.nekko.protocol.providerLimits
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * One quiet line under the model (#2950, the iPhone's `LimitLineView`, #2923): a 3 dp meter and the
@@ -135,37 +131,22 @@ fun PhoneLimitLine(limits: PhoneRateLimits?, modifier: Modifier = Modifier, swit
 }
 
 /**
- * The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
- * while it shows and only while the computer is online. Nothing until the computer reports a window.
- * A Claude plan chat on Fable adds how the plan pays for it (#2465, the desktop's composer note):
- * close to its weekly cap, or on usage credits. Informs; never blocks.
+ * The limit line for a provider on the active computer, from the shared reading ([ComputersRepository.watchProvider]).
+ * Nothing until the computer reports a window. A Claude plan chat on Fable adds how the plan pays for it (#2465, the
+ * desktop's composer note): close to its weekly cap, or on usage credits. Informs; never blocks.
  */
 @Composable
 fun ComputerLimitLine(
     repo: ComputersRepository,
     providerId: String?,
-    activeId: String?,
-    online: Boolean,
     modifier: Modifier = Modifier,
     /** The chat's provider and model, for scoped windows and the plan note. */
     provider: com.nekko.protocol.PublicProvider? = null,
     modelId: String? = null,
     switchModel: (() -> Unit)? = null,
 ) {
-    var limits by remember(activeId, providerId, modelId, online) { mutableStateOf<ProviderLimits?>(null) }
-    LaunchedEffect(activeId, providerId, modelId, online) {
-        if (providerId == null || !online) return@LaunchedEffect
-        while (true) {
-            limits = try {
-                ProviderLimits.from(repo.remote().call(Channels.LIMITS_GET, JsonPrimitive(providerId)))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                limits
-            }
-            delay(30_000)
-        }
-    }
+    val computers by repo.state.collectAsStateWithLifecycle()
+    val limits = providerId?.let { computers.limits[it] }
     val line = LimitLine.tightest(limits, modelId)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }

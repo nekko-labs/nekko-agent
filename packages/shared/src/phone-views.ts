@@ -190,9 +190,10 @@ export function phoneWorkflowsView(snapshot: unknown): Obj[] {
  * what each watches, when it wakes and how that went, so the phone's rows
  * can show the same live chip as the desktop. The continuation prompt is not
  * a field of the view (the desktop channel never returns it either; the
- * transcript holds it in the arming call). `lastError` is cut to `textChars`.
+ * transcript holds it in the arming call). `lastError` and a background
+ * watcher's `name` are cut to `textChars`.
  */
-export const PHONE_WATCH_VIEW = ['id', 'kind', 'url', 'status', 'deadlineAt', 'nextPollAt', 'pending', 'failures', 'lastError', 'clipStage'] as const;
+export const PHONE_WATCH_VIEW = ['id', 'kind', 'url', 'status', 'deadlineAt', 'nextPollAt', 'pending', 'failures', 'lastError', 'clipStage', 'name', 'startedAt', 'auto', 'checks'] as const;
 
 /**
  * `machine:summary` for a phone (2026-10-24): the computer's version and
@@ -221,6 +222,7 @@ export function phoneWatchesView(result: unknown): Obj[] {
   return result.filter(isObj).map((w) => {
     const view = pickKeys(w, PHONE_WATCH_VIEW);
     cutField(view, 'lastError');
+    cutField(view, 'name');
     return view;
   });
 }

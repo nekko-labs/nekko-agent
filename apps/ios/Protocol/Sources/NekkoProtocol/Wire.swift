@@ -18,6 +18,8 @@ public enum Channels {
     public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
     public static let sessionGet = "session:get"
+    /// The same chat a page at a time, newest first (#3439). Served to phones; this app still reads the whole chat.
+    public static let sessionPage = "session:page"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
     public static let sessionPhoto = "session:photo"
     /// A clip from the phone in pieces (#2777, the iPhone side is #2635): (chatId, uploadId, name, offset, total, base64 chunk).
@@ -186,7 +188,7 @@ public enum Channels {
     public static let all = [
         chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
         chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
-        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
+        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
@@ -223,6 +225,8 @@ public enum Events {
     public static let runnerAlert = "runners:fleetAlert"
     /// Next up's to-dos or notes changed, from any window, a phone or sync; payload is the whole notebook.
     public static let notebookChanged = "notebook:changed"
+    /// A sign-in's plan limits were read again; payload `{ tokenKey, limits }`.
+    public static let limitsUpdated = "limits:updated"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -233,7 +237,9 @@ public let autoModelId = "__auto__"
 /// One durable `agent_watch` of a chat as the computer reports it
 /// (`PHONE_WATCH_VIEW`): joined to the arming call by `id`.
 public struct AgentWatch: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case timer, pr, clip }
+    /// `background`: a background task of the chat's Claude Code that watches something.
+    public enum Kind: String, Sendable { case timer, pr, clip, background }
+    public enum Checks: String, Sendable { case passing, failing, pending, none }
     public enum Status: String, Sendable { case active, done, cancelled, error }
     public let id: String
     public let kind: Kind
@@ -247,13 +253,27 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
     public let lastError: String?
     /// A clip's stage as the media job reports it (`waiting`, `loading`, `generating`, `step:3/20`).
     public let clipStage: String?
+    /// A background watcher's name, as Claude Code gave it; empty or nil when it gave none.
+    public let name: String?
+    /// When a background watcher was started. Milliseconds since the epoch.
+    public let startedAt: Int64?
+    /// Armed by Nekko itself on a PR the chat opened, not by the agent.
+    public let auto: Bool
+    /// A PR watch's checks as the computer last read them.
+    public let checks: Checks?
 
-    /// Whether the chat wakes at `deadlineAt`. A clip's deadline is only a safety net: it wakes the
-    /// chat when it ends, so nothing may say "sleeping, will check in" for it.
-    public var isTimedWakeUp: Bool { kind != .clip }
+    /// Whether the chat wakes at `deadlineAt`. A clip's deadline is only a safety net and a
+    /// background watcher has none: they wake the chat when they end, so nothing may say
+    /// "sleeping, will check in" for them.
+    public var isTimedWakeUp: Bool { kind == .timer || kind == .pr }
 
-    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil, clipStage: String? = nil) {
+    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil, clipStage: String? = nil,
+                name: String? = nil, startedAt: Int64? = nil, auto: Bool = false, checks: Checks? = nil) {
         self.clipStage = clipStage
+        self.name = name
+        self.startedAt = startedAt
+        self.auto = auto
+        self.checks = checks
         self.id = id
         self.kind = kind
         self.url = url
@@ -269,7 +289,8 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
             guard let id = w.str("id"), let kind = w.str("kind").flatMap(Kind.init(rawValue:)),
                   let status = w.str("status").flatMap(Status.init(rawValue:)), let deadline = w.long("deadlineAt") else { return nil }
             return AgentWatch(id: id, kind: kind, url: w.str("url"), status: status, deadlineAt: deadline, pending: w.flag("pending"),
-                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"), clipStage: w.str("clipStage"))
+                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"), clipStage: w.str("clipStage"),
+                              name: w.str("name"), startedAt: w.long("startedAt"), auto: w.flag("auto"), checks: w.str("checks").flatMap(Checks.init(rawValue:)))
         }
     }
 }

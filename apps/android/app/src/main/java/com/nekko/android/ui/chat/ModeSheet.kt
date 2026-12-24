@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Laptop
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -72,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -90,36 +90,38 @@ import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ApplyResult
-import com.nekko.protocol.Effort
 import com.nekko.protocol.ModeState
-import com.nekko.protocol.ModelScope
 import com.nekko.protocol.PcSettings.ChatMode
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RunOption
 import com.nekko.protocol.SavedMode
 import com.nekko.protocol.SavedModes
 import com.nekko.protocol.StepUpProof
-import com.nekko.protocol.catalogEffort
+import com.nekko.protocol.ToolInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** What the Mode sheet does on the computer. Each call may be refused for want of a proof or a step-up (the sheet asks, then sends again). */
+/** What the Configurations sheet does on the computer. Each call may be refused for want of a proof or a step-up (the sheet asks, then sends again). */
 internal class ModeSheetActions(
     val apply: suspend (modeId: String, stepUp: StepUpProof?) -> ApplyResult,
     val edit: suspend (op: JsonObject, stepUp: StepUpProof?) -> Unit,
     val setApprovals: suspend (mode: ChatMode, stepUp: StepUpProof?) -> Unit,
-    val setEffort: suspend (Effort) -> Unit,
     val setRunOption: suspend (key: String, value: JsonElement) -> Unit,
     val stopReply: () -> Unit,
-    val openModel: () -> Unit,
+    /** The computer's tools, and one switched on or off for this chat. */
+    val tools: suspend () -> List<ToolInfo>,
+    val setTool: suspend (name: String, on: Boolean) -> Unit,
+    /** Take back what this chat stopped asking about (decisions 0054, 0063). */
+    val revokeTool: suspend (tool: String) -> Unit,
+    val forgetRecipient: suspend (recipient: String) -> Unit,
 )
 
 /**
- * The Mode sheet, in two views the slider at its top left switches between (the phone's own Simple and Advanced).
- * Simple is [SimpleSettings]. Advanced (design v3, section 4) is the desktop's Mode panel sized for a phone. One "Modes" list of pills in the
+ * The Configurations sheet, in two views the slider at its top left switches between (the phone's own Simple and Advanced).
+ * Simple is [SimpleSettings]. Advanced (design v3, section 4) is the desktop's Mode panel sized for a phone. One list of configurations as pills in the
  * computer's order (the star marks the mode new chats start in), the chat's own settings under it, and, once the chat
  * is edited, Update "X" and Save as new. Touch and hold a pill for Start new chats in it, Rename, Duplicate and Delete:
  * the same for every mode, starters included. While a reply runs one line on top says it keeps the mode it started
@@ -258,7 +260,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun Section(text: String) {
+internal fun Section(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = Nekko.palette.accent, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp))
 }
 
@@ -287,7 +289,7 @@ private fun SheetButton(text: String, primary: Boolean, enabled: Boolean, tag: S
 }
 
 /** The one list of modes as pills; touch and hold one for its menu. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModeList(
     view: ModeSheetState,
@@ -304,27 +306,7 @@ private fun ModeList(
         view.pills.forEach { pill ->
             var menu by remember { mutableStateOf(false) }
             Box {
-                val shape = RoundedCornerShape(24.dp)
-                Row(
-                    Modifier
-                        .heightIn(min = 48.dp).clip(shape)
-                        .then(
-                            when (pill.style) {
-                                PillStyle.ACTIVE -> Modifier.background(p.accentSoft, shape).border(1.dp, p.accent, shape)
-                                PillStyle.EDITED -> Modifier.border(1.dp, p.accent, shape)
-                                PillStyle.PLAIN -> Modifier.background(p.surface2, shape)
-                            },
-                        )
-                        .combinedClickable(role = Role.Button, onClick = { onPick(pill.mode) }, onLongClick = { menu = true })
-                        .padding(horizontal = 14.dp)
-                        .testTag("mode.pill.${pill.mode.id}")
-                        .semantics(mergeDescendants = true) { if (pill.starred) contentDescription = pill.mode.name + ", " + "starts new chats" },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (pill.starred) Icon(Icons.Filled.Star, contentDescription = null, tint = p.warning, modifier = Modifier.size(14.dp))
-                    Text(pill.mode.name, style = Nekko.chip, color = if (pill.style == PillStyle.PLAIN) p.ink else p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                ConfigurationPill(pill, "mode.pill.${pill.mode.id}", onLongClick = { menu = true }) { onPick(pill.mode) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.testTag("mode.menu")) {
                     val star = starRow(pill.mode, if (pill.starred) pill.mode.id else null)
                     DropdownMenuItem(
@@ -350,9 +332,40 @@ private fun ModeList(
     }
 }
 
+/** One configuration as a pill: washed and ringed while in use, ringed alone once edited, a star on the one new chats start in. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ConfigurationPill(pill: ModePill, tag: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    val p = Nekko.palette
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier
+            .heightIn(min = 48.dp).clip(shape)
+            .then(
+                when (pill.style) {
+                    PillStyle.ACTIVE -> Modifier.background(p.accentSoft, shape).border(1.dp, p.accent, shape)
+                    PillStyle.EDITED -> Modifier.border(1.dp, p.accent, shape)
+                    PillStyle.PLAIN -> Modifier.background(p.surface2, shape)
+                },
+            )
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 14.dp)
+            .testTag(tag)
+            .semantics(mergeDescendants = true) {
+                selected = pill.style == PillStyle.ACTIVE
+                if (pill.starred) contentDescription = pill.mode.name + ", " + "starts new chats"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (pill.starred) Icon(Icons.Filled.Star, contentDescription = null, tint = p.warning, modifier = Modifier.size(14.dp))
+        Text(pill.mode.name, style = Nekko.chip, color = if (pill.style == PillStyle.PLAIN) p.ink else p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** A row of the sheet: an icon, a title, an optional second line, and what is on the right. */
 @Composable
-private fun SettingRow(icon: ImageVector?, title: String, detail: String? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+internal fun SettingRow(icon: ImageVector?, title: String, detail: String? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     val p = Nekko.palette
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (icon != null) Icon(icon, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp))
@@ -366,7 +379,7 @@ private fun SettingRow(icon: ImageVector?, title: String, detail: String? = null
 
 /** Simple or Advanced: a slider whose accent knob slides, the same as the desktop panel's. */
 @Composable
-private fun ViewSwitch(advanced: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewSwitch(advanced: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val p = Nekko.palette
     val half = 104.dp
     val still = rememberReduceMotion()
@@ -424,26 +437,7 @@ private fun SimpleSettings(
     ValueRow(Icons.Outlined.Folder, stringResource(R.string.mode_simple_folders), names.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, "mode.simple.folders")
     if (LocalSimple.current.shown("asks")) {
         Section(stringResource(R.string.mode_sheet_approvals))
-        Column(Modifier.selectableGroup()) {
-            ChatMode.entries.forEach { m ->
-                val on = ms.current.mode == m
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .selectable(selected = on, enabled = !view.approvalsLocked && !busy, role = Role.RadioButton) { if (!on) onApprovals(m) }
-                        .padding(horizontal = 20.dp, vertical = 6.dp).testTag("mode.simple.approvals.${m.wire}"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    RadioButton(selected = on, onClick = null, enabled = !view.approvalsLocked, colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.inkSoft))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(asksTitleRes(m)), style = MaterialTheme.typography.bodyLarge, color = if (on) p.accent else if (view.approvalsLocked) p.inkFaint else p.ink)
-                        Text(
-                            stringResource(if (on && view.approvalsLocked) R.string.mode_sheet_approvals_sandbox else asksDetailRes(m)),
-                            style = MaterialTheme.typography.bodySmall, color = if (view.approvalsLocked && !on) p.inkFaint else p.inkSoft,
-                        )
-                    }
-                }
-            }
-        }
+        ApprovalRows(ms.current.mode, view.approvalsLocked, !busy, onApprovals)
     }
     val sandbox = ms.current.executionMode == "sandbox"
     ValueRow(
@@ -484,49 +478,11 @@ private fun Settings(
     onApprovals: (ChatMode) -> Unit,
     onFailure: (String) -> Unit,
 ) {
-    val p = Nekko.palette
+    val simple = LocalSimple.current
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
-    Section(stringResource(R.string.mode_sheet_model))
-    SettingRow(
-        Icons.Outlined.Speed, chat.modelName ?: stringResource(R.string.model_choose), chat.modelId?.takeIf { it != chat.modelName },
-        Modifier.clickable(role = Role.Button, onClick = actions.openModel).testTag("mode.model"),
-    ) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint) }
-    if (modelEffort?.levels.orEmpty().isNotEmpty()) chat.modelId?.let { model ->
-        Column(Modifier.padding(horizontal = 20.dp).testTag("mode.effort")) {
-            PickerEffort(model, ms.current.effort, null, enabled = !busy, modelEffort = modelEffort) { e ->
-                scope.launch {
-                    try { actions.setEffort(e) } catch (x: CancellationException) { throw x } catch (x: Exception) { onFailure(x.message ?: resources.getString(R.string.chat_change_failed)) }
-                }
-            }
-        }
-    }
     Section(stringResource(R.string.mode_sheet_approvals))
-    val shown = ms.current.mode
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).background(p.surface2, RoundedCornerShape(16.dp)).padding(3.dp).selectableGroup().testTag("mode.approvals"),
-    ) {
-        ChatMode.entries.forEach { m ->
-            val on = shown == m
-            Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (on) p.surface else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(13.dp))
-                    .selectable(selected = on, enabled = !view.approvalsLocked && !busy, role = Role.RadioButton) { if (!on) onApprovals(m) }
-                    .padding(horizontal = 4.dp).testTag("chat.toolMode.${m.wire}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (on) PermissionIcon(m)
-                    Text(
-                        stringResource(when (m) { ChatMode.ASK -> R.string.mode_approvals_ask; ChatMode.GUARDRAILS -> R.string.mode_approvals_guardrails; ChatMode.YOLO -> R.string.mode_approvals_yolo }),
-                        style = MaterialTheme.typography.labelMedium, color = if (on) p.ink else p.inkSoft, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-    if (view.approvalsLocked) Text(stringResource(R.string.mode_sheet_approvals_sandbox), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    ApprovalSegments(ms.current.mode, view.approvalsLocked, !busy, onApprovals)
 
     Section(stringResource(R.string.mode_sheet_where))
     if (ms.current.executionMode == "sandbox") {
@@ -544,22 +500,90 @@ private fun Settings(
             )
         }
     }
-    SettingRow(null, stringResource(R.string.mode_sheet_models), stringResource(modelScopeText(ms.current.models)), Modifier.clickable(role = Role.Button, onClick = actions.openModel).testTag("mode.models")) {
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
+    // The model and its effort are on the message box; here is what they may be.
+    if (simple.shown("run-settings")) {
+        Section(stringResource(R.string.mode_sheet_models))
+        runOptions(listOf("autoModel", "cloudOnly"), chat, actions, onFailure)
+        Section(stringResource(R.string.mode_sheet_privacy))
+        runOptions(listOf("incognito", "offline", "privacy"), chat, actions, onFailure)
+        Section(stringResource(R.string.mode_sheet_approach))
+        runOptions(listOf("workMode", "orchestrate", "toolApproach", "memory", "guidance"), chat, actions, onFailure)
+        var choosingTools by remember { mutableStateOf(false) }
+        LinkRow(stringResource(R.string.mode_sheet_tools), chat.disabledTools.size.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_tools_off, it) }, "run.disabledTools") { choosingTools = true }
+        if (choosingTools) ToolsSheet(chat.disabledTools, actions.tools, actions.setTool, onDismiss = { choosingTools = false })
     }
-
-    Section(stringResource(R.string.mode_sheet_privacy))
-    runOptions(listOf("incognito", "offline"), chat, actions, onFailure)
-    Section(stringResource(R.string.mode_sheet_approach))
-    runOptions(listOf("toolApproach", "memory", "guidance"), chat, actions, onFailure)
+    // Whatever the controls shown: taking one back is a safety action, not a run setting.
+    if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
+        var choosingGrants by remember { mutableStateOf(false) }
+        LinkRow(stringResource(R.string.grants_title), "${chat.allowedMcpTools.size + chat.knownRecipients.size}", "run.grants") { choosingGrants = true }
+        if (choosingGrants) GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, actions.revokeTool, actions.forgetRecipient, onDismiss = { choosingGrants = false })
+    }
     SettingRow(null, stringResource(R.string.mode_sheet_more), stringResource(R.string.mode_sheet_on_computer), Modifier.testTag("mode.moreOnComputer"))
 }
 
-private fun modelScopeText(scope: ModelScope?): Int = when (scope) {
-    ModelScope.CLOUD -> R.string.mode_sheet_models_cloud
-    ModelScope.FUSION -> R.string.mode_sheet_models_fusion
-    ModelScope.LOCAL -> R.string.mode_sheet_models_local
-    null -> R.string.mode_sheet_models_any
+/** A row that opens a list of its own, with what is set at its end. */
+@Composable
+private fun LinkRow(title: String, value: String?, tag: String, onClick: () -> Unit) {
+    val p = Nekko.palette
+    SettingRow(null, title, null, Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag)) {
+        value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft) }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
+    }
+}
+
+/** Simple's Approvals: one row per level, each saying what it does. [locked]: a sandbox always asks. */
+@Composable
+internal fun ApprovalRows(selection: ChatMode, locked: Boolean, enabled: Boolean, onPick: (ChatMode) -> Unit) {
+    val p = Nekko.palette
+    Column(Modifier.selectableGroup()) {
+        ChatMode.entries.forEach { m ->
+            val on = selection == m
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .selectable(selected = on, enabled = !locked && enabled, role = Role.RadioButton) { if (!on) onPick(m) }
+                    .padding(horizontal = 20.dp, vertical = 6.dp).testTag("mode.simple.approvals.${m.wire}"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                RadioButton(selected = on, onClick = null, enabled = !locked, colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.inkSoft))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(asksTitleRes(m)), style = MaterialTheme.typography.bodyLarge, color = if (on) p.accent else if (locked) p.inkFaint else p.ink)
+                    Text(
+                        stringResource(if (on && locked) R.string.mode_sheet_approvals_sandbox else asksDetailRes(m)),
+                        style = MaterialTheme.typography.bodySmall, color = if (locked && !on) p.inkFaint else p.inkSoft,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Advanced's Approvals: the three levels side by side. */
+@Composable
+internal fun ApprovalSegments(selection: ChatMode, locked: Boolean, enabled: Boolean, onPick: (ChatMode) -> Unit) {
+    val p = Nekko.palette
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).background(p.surface2, RoundedCornerShape(16.dp)).padding(3.dp).selectableGroup().testTag("mode.approvals"),
+    ) {
+        ChatMode.entries.forEach { m ->
+            val on = selection == m
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp))
+                    .background(if (on) p.surface else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(13.dp))
+                    .selectable(selected = on, enabled = !locked && enabled, role = Role.RadioButton) { if (!on) onPick(m) }
+                    .padding(horizontal = 4.dp).testTag("chat.toolMode.${m.wire}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (on) PermissionIcon(m)
+                    Text(
+                        approvalsName(m),
+                        style = MaterialTheme.typography.labelMedium, color = if (on) p.ink else p.inkSoft, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+    if (locked) Text(stringResource(R.string.mode_sheet_approvals_sandbox), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
 }
 
 /** The run settings that are part of a mode, as the model sheet's rows (a switch, or a choice of its values). */
@@ -625,3 +649,8 @@ private fun NameDialog(title: String, initial: String, confirm: String, onDismis
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) } },
     )
 }
+
+/** An Approvals level's name, as the Configurations sheet and an older computer's chip say it. */
+@Composable
+internal fun approvalsName(mode: ChatMode): String =
+    stringResource(when (mode) { ChatMode.ASK -> R.string.mode_approvals_ask; ChatMode.GUARDRAILS -> R.string.mode_approvals_guardrails; ChatMode.YOLO -> R.string.mode_approvals_yolo })

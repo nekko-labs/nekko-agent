@@ -125,7 +125,7 @@ final class PawPull {
         return PawPose()
     }
 
-    /// The same lifecycle for system pull-down, transcript pull-up, and accessible refresh.
+    /// The same lifecycle for system pull-down and accessible refresh.
     /// Cancellation on navigation cleans up without playing a false success smile.
     func reload(action: @MainActor () async -> Void) async {
         guard !animating, !Task.isCancelled else { return }

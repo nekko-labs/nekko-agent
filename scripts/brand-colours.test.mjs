@@ -68,8 +68,11 @@ test('Android 12+ opens on the plain brand plum, and the opening draws the white
 });
 
 test('the Android pixel cat is Nekko black with a pale line', () => {
-  assert.match(read('apps/android/app/src/main/java/com/nekko/android/ui/components/PairSuccess.kt'),
-    /fill: Color = Color\(0xFF16161C\),\s*line: Color = Color\(0xFFF3E8EE\),/);
+  const cat = read('apps/android/app/src/main/java/com/nekko/android/ui/components/PairSuccess.kt');
+  assert.match(cat, /val NEKKO_FACE = Color\(0xFF16161C\)/);
+  assert.match(cat, /val NEKKO_LINE = Color\(0xFFF3E8EE\)/);
+  // Both ways to draw him: the view, and the one under a chat's page.
+  assert.equal(cat.match(/fill: Color = NEKKO_FACE,\s*line: Color = NEKKO_LINE,/g)?.length, 2);
 });
 
 test('the desktop pixel mascot is Nekko black with a pale line', () => {

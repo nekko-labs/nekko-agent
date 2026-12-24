@@ -25,6 +25,7 @@ final class StreamingStabilityTests: XCTestCase {
         XCTAssertTrue(latest.waitForExistence(timeout: 15))
         let chip = app.buttons["Scroll to latest"]
         XCTAssertFalse(chip.exists)
+        let rest = latest.frame.maxY
         let transcript = app.scrollViews["chat.transcript"]
         transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.1, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
@@ -34,6 +35,8 @@ final class StreamingStabilityTests: XCTestCase {
         chip.tap()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
         XCTAssertTrue(latest.waitForExistence(timeout: 5) && latest.isHittable)
+        Thread.sleep(forTimeInterval: 1) // The scroll to the end is animated.
+        XCTAssertEqual(latest.frame.maxY, rest, accuracy: 4, "back on the reading line, not down at the message box")
     }
 
     func testStreamingFollowsGrowthAndLetsTheReaderScrollBack() {

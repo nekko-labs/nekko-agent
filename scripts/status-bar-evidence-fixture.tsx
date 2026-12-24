@@ -1,8 +1,10 @@
+import './mod-frames-evidence-shell';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SessionSummary } from '@nekko-agent/shared';
 import { StatusBar } from '../apps/desktop/src/renderer/components/StatusBar';
 import { useStore } from '../apps/desktop/src/renderer/store';
+import { setPlacement } from '../apps/desktop/src/renderer/placements';
 import { setChoice } from '../apps/desktop/src/renderer/simpleMode';
 import '../apps/desktop/src/renderer/styles.css';
 
@@ -19,7 +21,18 @@ Object.assign(window, {
 useStore.setState({
   view: 'command', activeSessionId: 's1', sessions: [session],
   models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', contextLength: 1024 * 1024 }] as never,
+  pluginGrants: { 'com.example.ci': [] },
   settings: { workspaces: [{ id: 'w1', name: 'sync-client', path: '/code/sync-client', addedAt: 0 }] } as never,
+});
+
+// A plugin's items (#4976): its page is scripts/status-bar-evidence-plugin, in its real sandboxed frame.
+const item = (n: number) => ({
+  id: `com.example.ci:builds${n || ''}`, kind: 'statusitem', label: 'Builds', slots: ['statusbar.start', 'statusbar.end'], platforms: ['desktop'], entry: 'status.html',
+  from: { plugin: 'com.example.ci', name: 'CI kit', version: '1.0.0', level: 'mod', verified: false },
+});
+Object.assign(window, {
+  __plugins: (n: number) => useStore.setState({ pluginSurfaces: Array.from({ length: n }, (_, i) => item(i)) as never }),
+  __move: (slot: string | null) => setPlacement('com.example.ci:builds', slot),
 });
 
 function Fixture() {

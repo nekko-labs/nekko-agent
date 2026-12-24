@@ -84,6 +84,9 @@ export interface WatchClock { text: string; tone: WatchTone; title: string; tick
  */
 export function watchClock(w: WatchCall, view: AgentWatchView | undefined, now: number): WatchClock | null {
   if (!view) return null;
+  if (view.kind === 'background') {
+    return { text: view.startedAt ? `running ${fmtSpan(now - view.startedAt)}` : 'running', tone: 'normal', title: 'A background task of this chat’s Claude Code. It wakes the chat when it ends.', ticking: true };
+  }
   // A clip has no clock to show: it wakes the chat when it ends, which takes minutes.
   if (view.kind === 'clip' && view.status === 'active') {
     return view.pending
@@ -145,6 +148,7 @@ export function clipStage(stage: string | undefined): string | null {
 /** The chip's name for a watch. */
 export function watchName(view: AgentWatchView): string {
   if (view.kind === 'clip') return 'Making a clip';
+  if (view.kind === 'background') return view.name || 'Background watcher';
   if (view.kind === 'pr') return view.auto ? 'Watching until merge-ready' : 'PR watcher';
   return 'Timer watcher';
 }
@@ -195,7 +199,7 @@ const POLL_MS = 15_000;
 /**
  * Which agent events can change a chat's watches: an `agent_watch` tool result
  * (armed or cancelled), a turn's end (the host arms its own PR watches, and a
- * firing watch ends one). Every other tool result cannot, so it
+ * firing watch ends one), or Claude Code's background tasks changing. Every other tool result cannot, so it
  * no longer triggers a read. Each listener keeps its own call-name memory, as
  * a result carries only its call's id.
  */
@@ -212,7 +216,7 @@ export function watchEventFilter(): (event: AgentEvent) => boolean {
       names.delete(event.result.toolCallId);
       return name === 'agent_watch';
     }
-    return event.type === 'done' || event.type === 'error';
+    return event.type === 'done' || event.type === 'error' || event.type === 'claude_code_background';
   };
 }
 

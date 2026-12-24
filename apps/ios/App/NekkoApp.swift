@@ -111,7 +111,7 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -172,6 +172,8 @@ private struct NativeAppContent: View {
             LibraryFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestNextUp") {
             NextUpFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestWatchers") {
+            WatchersFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestSyncStates") {
             SyncStatesFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestChatStatus") {

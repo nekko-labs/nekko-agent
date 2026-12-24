@@ -5,8 +5,8 @@ import { useStore } from '../store.js';
 import { movables, placeWord, setPlacement, usePlacements, type Movable } from '../placements.js';
 
 /*
- * Settings › Look and layout › Edit layout (#4336). Plugin panels and
- * monitors, and Effort, can sit in more than one place: each row says where
+ * Settings › Look and layout › Edit layout (#4336). Plugin panels,
+ * monitors and status bar items, and Effort, can sit in more than one place: each row says where
  * it is and moves it. A move is a placement in the person's look, so it
  * follows their other computers when Moved pieces does. The app's own pages
  * and panels stay where they are.
@@ -58,7 +58,7 @@ export function EditLayoutSection() {
             </span>}
           />
         ))}
-        {plugins.length === 0 && <p className="text-xs text-ink-faint" data-edit-layout-no-plugins>Plugin panels that can sit in more than one place show here once their plugin is on.</p>}
+        {plugins.length === 0 && <p className="text-xs text-ink-faint" data-edit-layout-no-plugins>Plugin pieces that can sit in more than one place show here once their plugin is on.</p>}
       </div>
     </SettingsSection>
   );

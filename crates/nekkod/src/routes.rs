@@ -897,11 +897,13 @@ impl Table {
             &["session:cancelWatch"],
             handler!(|ctx, channel, args| {
                 let id = str_arg(&args, 0).unwrap_or_default();
-                ctx.profiles
-                    .stores_of(id)
-                    .watches
-                    .tool(id, &json!({ "action": "cancel", "id": str_arg(&args, 1).unwrap_or_default() }))
-                    .await?;
+                let watch = str_arg(&args, 1).unwrap_or_default();
+                match ctx.turns.stop_background_watcher(id, watch) {
+                    Some(true) => return Ok(Value::Null),
+                    Some(false) => return Err("Claude Code is no longer running for this chat".into()),
+                    None => {}
+                }
+                ctx.profiles.stores_of(id).watches.tool(id, &json!({ "action": "cancel", "id": watch })).await?;
                 Ok(Value::Null)
             }),
         );
@@ -909,7 +911,11 @@ impl Table {
             &["session:watches"],
             handler!(|ctx, channel, args| {
                 let id = str_arg(&args, 0).unwrap_or_default();
-                Ok(ctx.profiles.stores_of(id).watches.views(id))
+                let mut views = ctx.profiles.stores_of(id).watches.views(id);
+                if let Some(all) = views.as_array_mut() {
+                    all.extend(ctx.turns.harness.background_watcher_views(id));
+                }
+                Ok(views)
             }),
         );
         if native {
@@ -2206,7 +2212,15 @@ mod tests {
         let watches =
             crate::watches::Watches::new(&crate::profiles::ProfileScope::flat(tmp.path()), store.clone(), Hub::new());
         let harness = crate::harness::Harness::new();
-        harness.note_background("s3", 3, 2);
+        let watcher = |id: &str| nekko_harness::Watcher { id: id.into(), name: "CI".into(), started_at: 7 };
+        harness.note_background("s3", 3, &[watcher("t1"), watcher("t2")]);
+        assert!(harness.has_background_watcher("s3", "t2") && !harness.has_background_watcher("s2", "t2"));
+        let views = harness.background_watcher_views("s3");
+        assert_eq!(views.len(), 2);
+        assert_eq!(
+            (&views[0]["id"], &views[0]["kind"], &views[0]["startedAt"]),
+            (&json!("t1"), &json!("background"), &json!(7))
+        );
         for channel in ["sessions:list", "sessions:summaries"] {
             let got =
                 session_op(store.clone(), None, Some(watches.clone()), Some(harness.clone()), None, channel, vec![])
@@ -2247,7 +2261,7 @@ mod tests {
         }
         // Counts are live even when the session summaries came from the cache.
         std::fs::write(path, "[]").unwrap();
-        harness.note_background("s3", 0, 0);
+        harness.note_background("s3", 0, &[]);
         let got =
             session_op(store, None, Some(watches), Some(harness), None, "sessions:summaries", vec![]).await.unwrap();
         assert!(got.as_array().unwrap().iter().all(|s| s["activeWatchCount"] == 0 && s["backgroundWatchCount"] == 0));

@@ -1,5 +1,6 @@
 package com.nekko.android.data
 
+import com.nekko.protocol.AgentWatch
 import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.SavedModeList
 import com.nekko.protocol.SavedModes
@@ -8,6 +9,7 @@ import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
 import com.nekko.protocol.RunnerAlert
 import com.nekko.protocol.Tailnet
+import com.nekko.protocol.Watchers
 import com.nekko.protocol.RelayHint
 import com.nekko.protocol.DenyReason
 import com.nekko.protocol.AccountIdentity
@@ -125,6 +127,8 @@ class ComputersRepository(
     private val summariesDebounceMs: Long = 600,
     /** One provider's model list may take this long, like the desktop picker (MODEL_LIST_TIMEOUT_MS). */
     private val modelListTimeoutMs: Long = 6_000,
+    /** One provider's limits are asked for at most this often, however many views show them. */
+    private val limitsIntervalMs: Long = 10_000,
     /** A computer was forgotten: drop what the phone kept about it elsewhere (New chat defaults). */
     private val onForget: (id: String) -> Unit = {},
     /** How long a safety exit waits for the computer's answer before counting on the next connection. */
@@ -534,7 +538,7 @@ class ComputersRepository(
             _state.update {
                 it.copy(
                     computers = next, activeId = activeId, summaries = emptyList(), providers = emptyList(),
-                    models = emptyMap(), modelErrors = emptyMap(), workspaces = emptyList(), denied = if (wasActive) null else it.denied,
+                    models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), workspaces = emptyList(), denied = if (wasActive) null else it.denied,
                 )
             }
             if (wasActive) activeId else null
@@ -578,7 +582,7 @@ class ComputersRepository(
         _state.update {
             it.copy(
                 activeId = id, conn = RelayState.CONNECTING, denied = null, connDetail = null,
-                summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), activity = emptyMap(), attention = AttentionState(),
+                summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), activity = emptyMap(), attention = AttentionState(),
                 // Another computer, or the same one later: its settings are unknown until it answers.
                 pcSettings = PcSettings(),
                 quitFromPhone = false,
@@ -672,6 +676,10 @@ class ComputersRepository(
                         _notebook.emit(com.nekko.protocol.Notebook.from(payload))
                         return@collect
                     }
+                    if (channel == Events.LIMITS_UPDATED) {
+                        limitsChanged()
+                        return@collect
+                    }
                     if (channel != Events.AGENT_EVENT) return@collect
                     val e = AgentEvent.from(payload) ?: return@collect
                     outbox.onEvent(e)
@@ -720,6 +728,8 @@ class ComputersRepository(
      */
     private fun release(next: String) {
         connectionSequence.incrementAndGet()
+        limitsJob?.cancel(); limitsJob = null
+        limitsReadAt.clear()
         val c = client
         val s = _state.value
         val previous = s.activeId
@@ -1228,6 +1238,23 @@ class ComputersRepository(
         _state.update { s -> s.copy(summaries = s.summaries.map { if (it.id == sessionId) it.copy(pinned = pinned) else it }) }
     }
 
+    /** What a chat is watching, for the list's Cancel watchers. */
+    suspend fun activeWatches(sessionId: String): List<AgentWatch> =
+        Watchers.active(AgentWatch.list(remote().call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))))
+
+    /**
+     * Cancel a chat's watchers ([ids] null: all of them, Mark as done) without stopping or archiving
+     * it, and wait until they are gone. The list moves the chat once the computer's count is read again.
+     */
+    suspend fun cancelWatches(sessionId: String, ids: List<String>? = null): List<AgentWatch> {
+        val r = remote()
+        val chat = JsonPrimitive(sessionId)
+        return Watchers.cancel(
+            ids, list = { AgentWatch.list(r.call(Channels.SESSION_WATCHES, chat)) },
+            cancel = { callRaising(r, Channels.SESSION_CANCEL_WATCH, listOf(chat, JsonPrimitive(it))) },
+        ).also { scheduleSummaries() }
+    }
+
     /**
      * Change one chat's tool policy. A raise is signed ([callRaising]); a
      * `step-up-required` refusal is thrown for the step-up sheet, which calls
@@ -1502,6 +1529,73 @@ class ComputersRepository(
             }
         }.awaitAll()
         if (client === c && connectionSequence.get() == connection) modelGroups(_state.value) else emptyList()
+    }
+
+    /** How many views show each provider's limits, and when each was last asked for. */
+    private val limitWatchers = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val limitsReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var limitsJob: Job? = null
+
+    /**
+     * Keep one provider's models and plan limits current for as long as a view shows them. Every view shares the one
+     * reading: the computer says when limits change (`limits:updated`), and a slow look every five minutes covers what
+     * it did not say. Start it again when the computer or its connection changes.
+     */
+    suspend fun watchProvider(id: String) {
+        limitWatchers.merge(id, 1, Int::plus)
+        try {
+            coroutineScope {
+                while (client != null) {
+                    launch { try { loadModels(id) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() } catch (_: Exception) { } }
+                    readLimits(id)
+                    // A model list that didn't come is asked for again soon: the chip needs its name and effort.
+                    delay(LIST_RETRY_MS)
+                    if (_state.value.models[id] != null) delay(LIMITS_LOOK_MS - LIST_RETRY_MS)
+                }
+            }
+        } finally {
+            limitWatchers.computeIfPresent(id) { _, n -> if (n > 1) n - 1 else null }
+        }
+    }
+
+    /** Every enabled provider's limits, once: the model picker blocks what a spent limit blocks. */
+    suspend fun loadAllLimits() = coroutineScope {
+        _state.value.providers.filter { it.enabled }.forEach { pr -> launch { readLimits(pr.id) } }
+    }
+
+    /** What the model picker shows: every enabled provider's models and limits. A provider that failed says so in its own row. */
+    suspend fun loadPicker(force: Boolean) = coroutineScope {
+        launch { loadAllLimits() }
+        try { loadAllModels(force) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
+    /** Ask once per [limitsIntervalMs] at most, however many views want it. A failed read keeps the last answer. */
+    private suspend fun readLimits(id: String) {
+        val c = client ?: return
+        val at = now()
+        if (at - (limitsReadAt[id] ?: Long.MIN_VALUE / 2) < limitsIntervalMs) return
+        limitsReadAt[id] = at
+        val reading = try {
+            com.nekko.protocol.ProviderLimits.from(c.call(Channels.LIMITS_GET, JsonPrimitive(id)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        _state.update { s ->
+            if (client !== c || s.limits[id] == reading) s
+            else s.copy(limits = if (reading == null) s.limits - id else s.limits + (id to reading))
+        }
+    }
+
+    /** The event names a sign-in, not a provider, so it only prompts a read of what is on screen. The computer answers from its own cache. */
+    private fun limitsChanged() {
+        if (limitWatchers.isEmpty() || limitsJob?.isActive == true) return
+        val c = client
+        limitsJob = scope.launch {
+            delay(limitsIntervalMs)
+            if (client === c) limitWatchers.keys.forEach { readLimits(it) }
+        }
     }
 
     /** The live list, as the phone's saved copy (only when the user keeps one). */
@@ -1814,6 +1908,9 @@ class ComputersRepository(
         /** The service section's reads, and its changes (an install may take a while to be accepted), as on the iPhone. */
         const val SERVICE_READ_TIMEOUT_MS = 10_000L
         const val SERVICE_CHANGE_TIMEOUT_MS = 60_000L
+        /** [watchProvider]: how soon a model list that didn't come is asked for again, and the slow look at the limits. */
+        private const val LIST_RETRY_MS = 30_000L
+        private const val LIMITS_LOOK_MS = 300_000L
         /** The id of a computer shown from the account (decision 0128): never a pairing's id. */
         const val ACCOUNT_PREFIX = "account:"
         fun secretKey(id: String) = "nekko.computer.$id"

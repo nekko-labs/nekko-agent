@@ -275,11 +275,12 @@ async fn a_plugins_panels_monitors_and_commands_join_the_surface_registry() {
         "contributes": {
             "panels": [{ "id": "wall", "label": "GPU wall", "slots": ["board.pane", "main"], "entry": "panel.html" }],
             "monitors": [{ "id": "temp", "label": "GPU heat", "slots": ["dock.monitors"], "entry": "temp.html" }],
+            "statusItems": [{ "id": "load", "label": "GPU load", "slots": ["statusbar.end"], "entry": "load.html" }],
             "commands": [{ "id": "refresh", "label": "Refresh GPUs" }]
         }
     });
     w.write_all(manifest.to_string().as_bytes()).unwrap();
-    for f in ["panel.html", "temp.html"] {
+    for f in ["panel.html", "temp.html", "load.html"] {
         w.start_file(f, SimpleFileOptions::default()).unwrap();
         w.write_all(b"<p>gpu</p>").unwrap();
     }
@@ -297,13 +298,14 @@ async fn a_plugins_panels_monitors_and_commands_join_the_surface_registry() {
         [
             ("com.example.gpu:wall", "panel"),
             ("com.example.gpu:temp", "monitor"),
+            ("com.example.gpu:load", "statusitem"),
             ("com.example.gpu:refresh", "command")
         ]
     );
     assert_eq!(items[official]["slots"], json!(["board.pane", "main"]));
     assert_eq!(items[official]["from"]["plugin"], "com.example.gpu");
     assert!(items[official]["path"].as_str().unwrap().ends_with("panel.html"));
-    assert_eq!(items[official + 2]["slots"], json!(["palette"]));
+    assert_eq!(items[official + 3]["slots"], json!(["palette"]));
 
     // The frame's files come from the engine, only for an active plugin (#4333).
     let (_, page) = post(d.port, "plugins:asset", json!(["com.example.gpu", "panel.html"]), Some(TOKEN)).await;
