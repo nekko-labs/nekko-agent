@@ -387,6 +387,10 @@ interface UiState {
   /** Which section the Plugins page shows (#5461): a group of plugins, or everything. */
   pluginSection: PluginSection;
   setPluginSection: (section: PluginSection) => void;
+  /** Go to the Plugins page, on one section; `installed` opens All on what is installed. Works with Plugins off the side bar too. */
+  openPlugins: (section?: PluginSection | 'installed') => void;
+  /** All opens on what is installed: set by `openPlugins`, until another section is picked. */
+  pluginsInstalled: boolean;
   /** Go to the Skills page, on one of its tabs. */
   openSkillsPage: (tab?: SkillsTab) => void;
 
@@ -1014,7 +1018,7 @@ export const useStore = create<UiState>((set, get) => ({
   // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
   setView: (v) => set((s) => {
     const section: PluginSection = v === 'skills' || v === 'connectors' ? v : 'all';
-    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, skillsTab: 'library' };
+    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, pluginsInstalled: false, skillsTab: 'library' };
   }),
   pluginPage: null,
   setPluginPage: (id) => set({ pluginPage: id }),
@@ -1141,7 +1145,9 @@ export const useStore = create<UiState>((set, get) => ({
     set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
   skillsTab: 'library',
   pluginSection: 'all',
-  setPluginSection: (pluginSection) => set({ pluginSection, skillsTab: 'library' }),
+  pluginsInstalled: false,
+  setPluginSection: (pluginSection) => set({ pluginSection, pluginsInstalled: false, skillsTab: 'library' }),
+  openPlugins: (to = 'all') => set({ view: 'plugins', pluginPage: null, pluginSection: to === 'installed' ? 'all' : to, pluginsInstalled: to === 'installed', skillsTab: 'library' }),
   openSkillsPage: (tab = 'library') => {
     get().setView('skills');
     set({ skillsTab: tab });

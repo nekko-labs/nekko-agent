@@ -49,4 +49,4 @@ No new permissions, credentials, network calls or stored data beyond the `sideba
 
 ## Plugins under Extras (2026-12-10, #4666)
 
-**User intent (Davide, 2026-12-10):** the plugin manager gets its own rail entry under Extras, right after Connectors, like Skills and Connectors. It opens the same manager as Settings › Plugins, which stays where it is. Plugin pages (the icons plugins add to the rail) are not moved. A rail order saved before this change gets Plugins placed after Connectors once (`navOrderVersion` 4); after that the person's order is kept.
+**User intent (Davide, 2026-12-10):** the plugin manager gets its own rail entry under Extras, right after Connectors, like Skills and Connectors. It opens the same manager as Settings › Plugins, which stays where it is. (Settings › Plugins is gone since #5784.) Plugin pages (the icons plugins add to the rail) are not moved. A rail order saved before this change gets Plugins placed after Connectors once (`navOrderVersion` 4); after that the person's order is kept.

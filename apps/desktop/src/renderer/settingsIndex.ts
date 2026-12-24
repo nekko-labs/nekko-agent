@@ -99,7 +99,6 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'connectors', label: 'Connectors', keywords: 'accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
-  { group: 'plugins', label: 'Plugins', keywords: 'browse install update remove catalog featured newly added languages panels commands skills connectors layouts mod full access nekko labs search from file' },
   { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged' },
   { group: 'tools', label: 'Tools', keywords: 'project management pull requests terminal shell mcp servers' },
   { group: 'system', label: 'System', keywords: 'updates backup data privacy' },

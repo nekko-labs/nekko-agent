@@ -137,7 +137,7 @@ export function ThemeLine({ settings }: { settings: AppSettings }) {
         <span className="block truncate text-sm font-medium">{name}</span>
         <span className="mt-(--q-tight) block text-xs text-ink-faint">{tx('Light and dark, colours and themes from plugins are in Plugins › Themes.')}</span>
       </span>
-      <button type="button" className="btn shrink-0" onClick={() => { const s = useStore.getState(); s.setView('plugins'); s.setPluginSection('themes'); }} data-theme-change>{tx('Change theme')}</button>
+      <button type="button" className="btn shrink-0" onClick={() => useStore.getState().openPlugins('themes')} data-theme-change>{tx('Change theme')}</button>
     </div>
   );
 }

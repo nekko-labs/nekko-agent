@@ -24,6 +24,7 @@ export function PluginsView() {
   useTexts();
   const section = useStore((s) => s.pluginSection);
   const setSection = useStore((s) => s.setPluginSection);
+  const installed = useStore((s) => s.pluginsInstalled);
   const contentRef = useRef<HTMLDivElement>(null);
   return (
     <div className="automations-layout" onWheel={(e) => forwardWheelToContent(e, contentRef.current)} data-plugins-page={section}>
@@ -47,8 +48,8 @@ export function PluginsView() {
           })}
         </nav>
       </aside>
-      {/* Keyed, so another section starts at its top. */}
-      <div key={section} ref={contentRef} className="automations-content plugins-content @container">
+      {/* Keyed, so another section, or a jump to what is installed, starts at its top. */}
+      <div key={`${section}${installed}`} ref={contentRef} className="automations-content plugins-content @container">
         <ErrorBoundary label={labelOf(section)}>
           {section === 'skills' ? <SkillsSection /> : section === 'connectors' ? <ConnectorsSection /> : section === 'all' ? <AllPlugins /> : <PluginsSettings section={section} />}
         </ErrorBoundary>
