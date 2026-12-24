@@ -27,7 +27,7 @@ class DraftStoreTest {
     private val skill = SkillSummary("plan", "Plan it", "Planning", "builtin")
 
     @Test fun `a draft round-trips, the skill without its instructions`() {
-        val d = Draft("Fix the build", skill, listOf("data:image/jpeg;base64,AAAA"), providerId = "p", modelId = "m", refusal = "No model")
+        val d = Draft("Fix the build", skill, listOf("data:image/jpeg;base64,AAAA"), providerId = "p", modelId = "m", refusal = "No model", savedModeId = "reviews")
         assertEquals(d, Draft.from(d.json()))
         assertFalse(d.json().toString().contains("template"))
     }
@@ -36,6 +36,7 @@ class DraftStoreTest {
         assertTrue(Draft().isEmpty)
         assertTrue(Draft(text = "  \n").isEmpty)
         assertFalse(Draft(modelId = "m").isEmpty)
+        assertFalse("a picked configuration is worth keeping", Draft(savedModeId = "reviews").isEmpty)
         assertFalse(Draft(modelId = "m").hasContent)
         assertTrue(Draft(images = listOf("x")).hasContent)
     }

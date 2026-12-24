@@ -12,6 +12,7 @@ import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.OfflineFiles
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RemoteDefaults
+import com.nekko.protocol.SavedModes
 import com.nekko.protocol.Session
 import com.nekko.protocol.SkillSummary
 import com.nekko.protocol.json
@@ -45,6 +46,8 @@ data class NewChatSpec(
     val workspaceId: String? = null,
     val mode: String? = null,
     val effort: String? = null,
+    /** The saved configuration picked for it; null for the computer's starred one. */
+    val savedModeId: String? = null,
 ) {
     fun json(): JsonObject = buildJsonObject {
         put("providerId", providerId)
@@ -52,6 +55,7 @@ data class NewChatSpec(
         workspaceId?.let { put("workspaceId", it) }
         mode?.let { put("mode", it) }
         effort?.let { put("effort", it) }
+        savedModeId?.let { put("savedModeId", it) }
     }
 
     companion object {
@@ -59,7 +63,7 @@ data class NewChatSpec(
             val o = e as? JsonObject ?: return null
             val p = o.string("providerId") ?: return null
             val m = o.string("modelId") ?: return null
-            return NewChatSpec(p, m, o.string("workspaceId"), o.string("mode"), o.string("effort"))
+            return NewChatSpec(p, m, o.string("workspaceId"), o.string("mode"), o.string("effort"), o.string("savedModeId"))
         }
     }
 }
@@ -97,7 +101,7 @@ data class OutboxItem(
     /** The draft this prompt becomes when it is taken back (Edit) or refused. */
     fun asDraft(refusal: String? = null): Draft {
         val n = newChat.takeIf { chatId == null }
-        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal)
+        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal, n?.savedModeId)
     }
 
     /** Where that draft goes: the chat's message box, or New chat's while the chat doesn't exist. */
@@ -402,6 +406,16 @@ class Outbox(
         val id = chatId ?: return Outcome.Refused(NO_CHAT)
         try {
             item.newChat?.let { spec ->
+                spec.savedModeId?.let { mode ->
+                    // The configuration goes on first, so what was set on top of it still wins.
+                    try {
+                        c.call(Channels.SAVED_MODES_APPLY, *SavedModes.applyArgs(id, mode).toTypedArray())
+                    } catch (e: RelayException) {
+                        if (!e.fromComputer) throw e
+                        // It needs the fingerprint or screen lock, or was deleted meanwhile: the prompt still goes, and says so.
+                        update(item.id) { it.copy(lastError = if (e.refusal?.code == "proof-required") MODE_NOT_RAISED else e.message) }
+                    }
+                }
                 // A chat started offline: its model and tool policy (again on a retry, which changes nothing).
                 val withMode = buildJsonObject {
                     put("providerId", spec.providerId)
