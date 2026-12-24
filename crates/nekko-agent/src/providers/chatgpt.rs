@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn ask_user_opts_out_of_implicit_strict_schema_on_the_wire() {
         let config = serde_json::from_value(json!({
-            "id": "p", "kind": "chatgpt", "baseUrl": "https://example.test", "accountId": "account"
+            "id": "p", "kind": "chatgpt", "baseUrl": "https://example.test", "accountId": "account", "apiKey": "token"
         }))
         .unwrap();
         let provider = super::ChatGptProvider::new(config, super::Io::default());
@@ -511,7 +511,7 @@ mod tests {
     fn resolved_catalog_default_and_future_rung_reach_the_wire_exactly() {
         use crate::types::{ChatRequest, EffortLevel, ModelEffort};
         let config = serde_json::from_value(json!({
-            "id":"p", "kind":"chatgpt", "baseUrl":"https://example.test", "accountId":"account"
+            "id":"p", "kind":"chatgpt", "baseUrl":"https://example.test", "accountId":"account", "apiKey":"token"
         }))
         .unwrap();
         let provider = super::ChatGptProvider::new(config, super::Io::default());
