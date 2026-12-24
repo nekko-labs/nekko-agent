@@ -41,6 +41,7 @@ import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
 import { useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * The Automations tab's Scheduled tasks section (code name: workflows): automation modelled on GitHub Actions, where a step can be
@@ -55,11 +56,11 @@ import { forwardWheelToContent } from '../railWheel.js';
  */
 
 const STATUS_TONE: Record<WorkflowRunStatus, { color: string; label: string }> = {
-  queued: { color: STATUS.neutral, label: 'queued' },
-  running: { color: STATUS.running, label: 'running' },
-  success: { color: STATUS.success, label: 'passed' },
-  failure: { color: STATUS.danger, label: 'failed' },
-  cancelled: { color: STATUS.neutral, label: 'cancelled' },
+  queued: { color: STATUS.neutral, label: msg('queued') },
+  running: { color: STATUS.running, label: msg('running') },
+  success: { color: STATUS.success, label: msg('passed') },
+  failure: { color: STATUS.danger, label: msg('failed') },
+  cancelled: { color: STATUS.neutral, label: msg('cancelled') },
 };
 
 /** Rows drawn per group before the "show all" toggle, so hundreds stay fast. */
@@ -70,9 +71,9 @@ const ROWS_PER_GROUP = 12;
  * plain terms instead of a flat list of kinds.
  */
 const TRIGGER_FAMILIES: Array<{ label: string; kinds: WorkflowTriggerKind[] }> = [
-  { label: 'You start it', kinds: ['manual', 'cli'] },
-  { label: 'On a schedule', kinds: ['schedule'] },
-  { label: 'On an event', kinds: ['git', 'slack', 'connector', 'webhook'] },
+  { label: msg('You start it'), kinds: ['manual', 'cli'] },
+  { label: msg('On a schedule'), kinds: ['schedule'] },
+  { label: msg('On an event'), kinds: ['git', 'slack', 'connector', 'webhook'] },
 ];
 
 /**
@@ -86,6 +87,7 @@ const isRunnerRun = (r: WorkflowRun): boolean =>
   r.triggerKind === 'git' || r.triggerKind === 'connector' || r.triggerKind === 'webhook';
 
 export function WorkflowsView() {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const installedSkills = useStore((s) => s.installedSkillDefs);
   /** What a skill step can run: built-in, installs, other tools' and Claude Code plugins' (read when the editor or a template opens). */
@@ -158,9 +160,9 @@ export function WorkflowsView() {
   const togglePaused = async (next: boolean) => {
     try {
       await setAutomationsPaused(next);
-      pushToast('info', next ? 'Automations paused. Running ones were stopped.' : 'Automations resumed.');
+      pushToast('info', next ? tx('Automations paused. Running ones were stopped.') : tx('Automations resumed.'));
     } catch (e) {
-      pushToast('error', `Could not ${next ? 'pause' : 'resume'} automations: ${(e as Error).message}`);
+      pushToast('error', next ? tx('Could not pause automations: {error}', { error: (e as Error).message }) : tx('Could not resume automations: {error}', { error: (e as Error).message }));
     }
   };
 
@@ -190,11 +192,11 @@ export function WorkflowsView() {
     setBusyId(wf.id);
     try {
       const run = await window.nekko.runWorkflow(wf.id);
-      if (!run) pushToast('error', `"${wf.name}" didn't start. It may already be running, or have no steps.`);
-      else if (run.status === 'success') pushToast('success', `"${wf.name}" passed.`);
+      if (!run) pushToast('error', tx("\"{name}\" didn't start. It may already be running, or have no steps.", { name: wf.name }));
+      else if (run.status === 'success') pushToast('success', tx('"{name}" passed.', { name: wf.name }));
       else pushToast('error', `"${wf.name}" ${run.status}${run.message ? `: ${run.message}` : ''}`);
     } catch (e) {
-      pushToast('error', `Could not run "${wf.name}": ${(e as Error).message}`);
+      pushToast('error', tx('Could not run "{name}": {error}', { name: wf.name, error: (e as Error).message }));
     } finally {
       setBusyId(null);
     }
@@ -208,7 +210,7 @@ export function WorkflowsView() {
   const duplicate = async (wf: Workflow) => {
     const copy = await window.nekko.duplicateWorkflow(wf.id);
     if (copy) {
-      pushToast('info', `Copied as "${copy.name}", disabled until you turn it on.`);
+      pushToast('info', tx('Copied as "{name}", disabled until you turn it on.', { name: copy.name }));
       setExpanded(copy.id);
     }
   };
@@ -226,12 +228,12 @@ export function WorkflowsView() {
     <div className="automations-layout" onWheel={(e) => forwardWheelToContent(e, contentRef.current)}>
       {/* Automations' sections, then the scheduled tasks list's filters */}
       <aside className="automations-rail">
-        {!hasAppChrome && <h1 className="view-title">Automations</h1>}
-        <nav aria-label="Automations sections" className="models-navigation" data-workflows-subnav>
+        {!hasAppChrome && <h1 className="view-title">{tx('Automations')}</h1>}
+        <nav aria-label={tx('Automations sections')} className="models-navigation" data-workflows-subnav>
           {([
-            { id: 'tasks', label: 'Scheduled tasks', Icon: WorkflowIcon },
-            ...(ciShown ? [{ id: 'ci', label: 'CI runners', Icon: GfServerIcon }] as const : []),
-            { id: 'system', label: 'System automations', Icon: ComputerIcon },
+            { id: 'tasks', label: tx('Scheduled tasks'), Icon: WorkflowIcon },
+            ...(ciShown ? [{ id: 'ci', label: tx('CI runners'), Icon: GfServerIcon }] as const : []),
+            { id: 'system', label: tx('System automations'), Icon: ComputerIcon },
           ] as const).map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -247,32 +249,32 @@ export function WorkflowsView() {
         {page === 'tasks' && workflows.length > 0 && <div className="automations-filters">
         <input
           className="input w-full text-xs"
-          placeholder="Search scheduled tasks…"
+          placeholder={tx('Search scheduled tasks…')}
           value={filter.query ?? ''}
           onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value || undefined }))}
         />
 
-        <FilterGroup label="Group by">
+        <FilterGroup label={tx('Group by')}>
           <div className="flex gap-1">
             {(['category', 'listener'] as WorkflowGrouping[]).map((g) => (
               <button
                 key={g}
                 title={
                   g === 'category'
-                    ? 'Group by what each task is for (Code review, Maintenance…)'
-                    : 'Group by what starts it: "what runs when a PR opens"'
+                    ? tx('Group by what each task is for (Code review, Maintenance…)')
+                    : tx('Group by what starts it: "what runs when a PR opens"')
                 }
                 className={`flex-1 rounded-lg border px-2 py-1 text-xs transition ${grouping === g ? 'border-transparent' : 'border-line text-ink-faint'}`}
                 style={grouping === g ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : undefined}
                 onClick={() => setGrouping(g)}
               >
-                {g === 'category' ? 'Category' : 'Trigger'}
+                {g === 'category' ? tx('Category') : tx('Trigger')}
               </button>
             ))}
           </div>
         </FilterGroup>
 
-        <FilterGroup label="State">
+        <FilterGroup label={tx('State')}>
           <div className="flex gap-1">
             {([undefined, 'enabled', 'disabled'] as const).map((s) => (
               <button
@@ -281,16 +283,16 @@ export function WorkflowsView() {
                 style={filter.state === s ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : undefined}
                 onClick={() => setFilter((f) => ({ ...f, state: s }))}
               >
-                {s ? s[0].toUpperCase() + s.slice(1) : 'All'}
+                {s === 'enabled' ? tx('Enabled') : s === 'disabled' ? tx('Disabled') : tx('All')}
               </button>
             ))}
           </div>
         </FilterGroup>
 
-        <FilterGroup label="Starts when">
+        <FilterGroup label={tx('Starts when')}>
           {TRIGGER_FAMILIES.map((fam) => (
             <div key={fam.label} className="mb-2">
-              <p className="mb-1 text-2xs text-ink-faint">{fam.label}</p>
+              <p className="mb-1 text-2xs text-ink-faint">{tx(fam.label)}</p>
               <div className="flex flex-wrap gap-1">
                 {fam.kinds.map((kind) => {
                   const k = WORKFLOW_TRIGGER_KINDS.find((x) => x.kind === kind)!;
@@ -312,9 +314,9 @@ export function WorkflowsView() {
           ))}
         </FilterGroup>
 
-        <FilterGroup label={`Categories (${categories.length})`}>
+        <FilterGroup label={tx('Categories ({n})', { n: categories.length })}>
           <div className="space-y-0.5">
-            <CategoryRow label="All" count={workflows.length} active={!filter.category} onClick={() => setFilter((f) => ({ ...f, category: undefined }))} />
+            <CategoryRow label={tx('All')} count={workflows.length} active={!filter.category} onClick={() => setFilter((f) => ({ ...f, category: undefined }))} />
             {categories.map(([name, count]) => (
               <CategoryRow
                 key={name}
@@ -331,67 +333,63 @@ export function WorkflowsView() {
 
       {/* List */}
       <div ref={contentRef} className="automations-content">
-        {page === 'system' ? <SystemAutomations /> : page === 'ci' ? <div className="mx-auto max-w-5xl"><CiRunnersView /></div> : !loaded ? <p className="p-4 text-sm text-ink-soft" role="status">{loadFailed ? 'Could not load scheduled tasks. Reopen this tab to try again.' : 'Loading scheduled tasks…'}</p> : workflows.length === 0 ? (<>
+        {page === 'system' ? <SystemAutomations /> : page === 'ci' ? <div className="mx-auto max-w-5xl"><CiRunnersView /></div> : !loaded ? <p className="p-4 text-sm text-ink-soft" role="status">{loadFailed ? tx('Could not load scheduled tasks. Reopen this tab to try again.') : tx('Loading scheduled tasks…')}</p> : workflows.length === 0 ? (<>
           <FirstWorkflowWizard onCreate={(seed) => setCreating({ seed })} onBrowse={() => setPicking(true)} />
         </>) : <div className="mx-auto max-w-5xl">
           <div className="flex flex-wrap items-baseline gap-2">
-            {!hasAppChrome && <h2 className="view-title">Scheduled tasks</h2>}
+            {!hasAppChrome && <h2 className="view-title">{tx('Scheduled tasks')}</h2>}
             <span className="text-xs text-ink-faint">
               {visible.length === workflows.length
-                ? `${workflows.length} total`
-                : `${visible.length} of ${workflows.length}`}
+                ? tx('{n} total', { n: workflows.length })
+                : tx('{n} of {total}', { n: visible.length, total: workflows.length })}
             </span>
             <label
               className="ml-auto flex items-center gap-2 text-xs text-ink-soft"
-              title="Stops schedules, events and polls from starting runs, and stops what is running now. Run buttons still work."
+              title={tx('Stops schedules, events and polls from starting runs, and stops what is running now. Run buttons still work.')}
             >
-              Pause all automations
-              <Toggle value={paused} onChange={(v) => void togglePaused(v)} label="Pause all automations" />
+              {tx('Pause all automations')}
+              <Toggle value={paused} onChange={(v) => void togglePaused(v)} label={tx('Pause all automations')} />
             </label>
             <button className="btn btn-primary py-1!" onClick={() => setPicking(true)}>
-              <WorkflowIcon className="h-3.5 w-3.5" /> New scheduled task
+              <WorkflowIcon className="h-3.5 w-3.5" /> {tx('New scheduled task')}
             </button>
           </div>
           <p className="mt-1 text-xs text-ink-soft">
-            A scheduled task is a small automation: named steps run in order and can loop back. A trigger is what starts it:
-            by hand, on a schedule, or when something happens.
+            {tx('A scheduled task is a small automation: named steps run in order and can loop back. A trigger is what starts it: by hand, on a schedule, or when something happens.')}
           </p>
 
           {paused && <AutomationsPausedLine className="mt-2" onResume={() => void togglePaused(false)} />}
 
           <details className="mt-2 rounded-xl border px-3 py-2 text-xs text-ink-soft" style={{ borderColor: 'var(--line)' }} open={workflows.length === 0}>
-            <summary className="cursor-pointer font-medium text-ink-faint">How scheduled tasks work</summary>
+            <summary className="cursor-pointer font-medium text-ink-faint">{tx('How scheduled tasks work')}</summary>
             <dl className="mt-2 space-y-1">
               <div className="flex gap-2">
-                <dt className="w-32 shrink-0 font-medium">Automation</dt>
+                <dt className="w-32 shrink-0 font-medium">{tx('Automation')}</dt>
                 <dd className="text-ink-faint">
-                  The whole thing: steps (an agent prompt, a shell command, a skill, another scheduled task) plus the triggers
-                  that set them off. A verify step that finds problems can send the run back to build and try again.
+                  {tx('The whole thing: steps (an agent prompt, a shell command, a skill, another scheduled task) plus the triggers that set them off. A verify step that finds problems can send the run back to build and try again.')}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-32 shrink-0 font-medium">Manual trigger</dt>
+                <dt className="w-32 shrink-0 font-medium">{tx('Manual trigger')}</dt>
                 <dd className="text-ink-faint">
                   Started by you: the <strong>Run</strong> button, or <code className="font-mono text-2xs">nekko-agent scheduled-task run</code> in a
-                  terminal. Every scheduled task can run by hand, even one whose other triggers are off.
+                  terminal. {tx('Every scheduled task can run by hand, even one whose other triggers are off.')}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-32 shrink-0 font-medium">Schedule trigger</dt>
+                <dt className="w-32 shrink-0 font-medium">{tx('Schedule trigger')}</dt>
                 <dd className="text-ink-faint">
-                  A schedule trigger: a cron expression or a plain interval ("every night", "every 15 minutes"). This
-                  machine must be awake when it fires.
+                  {tx('A schedule trigger: a cron expression or a plain interval ("every night", "every 15 minutes"). This machine must be awake when it fires.')}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-32 shrink-0 font-medium">Event triggers</dt>
+                <dt className="w-32 shrink-0 font-medium">{tx('Event triggers')}</dt>
                 <dd className="text-ink-faint">
-                  Something else starts it: a pull request or push (git), a Slack message, a poll of a connector like
-                  Linear, or a webhook another service calls.
+                  {tx('Something else starts it: a pull request or push (git), a Slack message, a poll of a connector like Linear, or a webhook another service calls.')}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-32 shrink-0 font-medium">Groupings</dt>
+                <dt className="w-32 shrink-0 font-medium">{tx('Groupings')}</dt>
                 <dd className="text-ink-faint">
                   The sidebar sorts the list two ways: <strong>Category</strong> is what a task is for
                   ("Code review"); <strong>Trigger</strong> is what starts it ("GitHub · pull request"), so one heading
@@ -403,8 +401,8 @@ export function WorkflowsView() {
 
           {workflows.length > 0 && visible.length === 0 && (
             <EmptyHint className="mt-4">
-              Nothing matches those filters.{' '}
-              <button className="underline" onClick={() => setFilter({})}>Clear them</button>.
+              {tx('Nothing matches those filters.')}{' '}
+              <button className="underline" onClick={() => setFilter({})}>{tx('Clear them')}</button>.
             </EmptyHint>
           )}
 
@@ -453,7 +451,7 @@ export function WorkflowsView() {
             const fresh = await window.nekko.listWorkflows();
             setSnapshot(fresh);
             const next = fresh.workflows.find((w) => w.id === created.id)?.nextRunAt;
-            pushToast('success', `"${created.name}" is on.${next ? ` First run ${relative(next)}.` : ''}`);
+            pushToast('success', next ? tx('"{name}" is on. First run {when}.', { name: created.name, when: relative(next) }) : tx('"{name}" is on.', { name: created.name }));
           }}
         />
       )}
@@ -550,7 +548,7 @@ function WorkflowGroupBlock({
           ))}
           {hidden > 0 && (
             <button className="btn btn-ghost w-full py-1! text-xs text-ink-soft" onClick={() => setShowAll(true)}>
-              Show {hidden} more
+              {tx('Show {n} more', { n: hidden })}
             </button>
           )}
         </div>
@@ -584,11 +582,11 @@ function WorkflowRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
         <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onExpand} aria-expanded={expanded}>
           <span className="w-3 shrink-0 text-2xs text-ink-faint">{expanded ? '▾' : '▸'}</span>
-          <StatusDot color={tone?.color ?? STATUS.neutral} pulse={!!live} title={tone?.label ?? 'never run'} />
+          <StatusDot color={tone?.color ?? STATUS.neutral} pulse={!!live} title={tone ? tx(tone.label) : tx('never run')} />
           <span className={`truncate text-sm font-medium ${wf.enabled ? '' : 'text-ink-faint'}`}>{wf.name}</span>
-          {!wf.enabled && <Badge tone="neutral">off</Badge>}
+          {!wf.enabled && <Badge tone="neutral">{tx('off')}</Badge>}
           <span className="shrink-0 font-mono text-2xs text-ink-faint">
-            {wf.steps.length} step{wf.steps.length === 1 ? '' : 's'}
+            {wf.steps.length === 1 ? tx('1 step') : tx('{n} steps', { n: wf.steps.length })}
           </span>
         </button>
 
@@ -603,47 +601,47 @@ function WorkflowRow({
         </span>
 
         <span className="flex shrink-0 items-center gap-2 text-2xs text-ink-faint">
-          {!live && last && isRunnerRun(last) && <Badge tone="info" title="Fired by an external event">runner</Badge>}
+          {!live && last && isRunnerRun(last) && <Badge tone="info" title={tx('Fired by an external event')}>{tx('runner')}</Badge>}
           {!live && wf.waitingSince && (
             <span data-workflow-waiting>
               <Badge
                 tone="info"
-                title={`Its schedule came due ${relative(wf.waitingSince)}. It runs once nobody is using this computer, or after 2 hours. Run starts it now.`}
+                title={tx('Its schedule came due {when}. It runs once nobody is using this computer, or after 2 hours. Run starts it now.', { when: relative(wf.waitingSince) })}
               >
-                waiting for you to be away
+                {tx('waiting for you to be away')}
               </Badge>
             </span>
           )}
           {live
-            ? 'running now'
+            ? tx('running now')
             : last
-              ? `${STATUS_TONE[last.status].label} ${relative(last.startedAt)} · ${formatDuration(runDurationMs(last))}${last.triggerLabel ? ` · ${last.triggerLabel}` : ''}`
+              ? `${tx(STATUS_TONE[last.status].label)} ${relative(last.startedAt)} · ${formatDuration(runDurationMs(last))}${last.triggerLabel ? ` · ${last.triggerLabel}` : ''}`
               : wf.nextRunAt
-                ? `next ${relative(wf.nextRunAt)}`
-                : 'never run'}
+                ? tx('next {when}', { when: relative(wf.nextRunAt) })
+                : tx('never run')}
         </span>
 
         <span className="flex shrink-0 items-center gap-1">
           {live ? (
             <button className="btn btn-outline py-1! text-xs" onClick={() => void window.nekko.cancelWorkflowRun(live.id)}>
-              Stop
+              {tx('Stop')}
             </button>
           ) : (
             <button
               className="btn btn-outline py-1! text-xs"
               disabled={busy || wf.steps.length === 0}
-              title="Run it now, a manual trigger; works even when the task's other triggers are off"
+              title={tx("Run it now, a manual trigger; works even when the task's other triggers are off")}
               onClick={onRun}
             >
-              {busy ? 'Running…' : 'Run'}
+              {busy ? tx('Running…') : tx('Run')}
             </button>
           )}
-          <button className="btn btn-ghost py-1! text-xs" onClick={onEdit}>Edit</button>
-          <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title={wf.enabled ? 'Disable' : 'Enable'} onClick={onToggle}>
+          <button className="btn btn-ghost py-1! text-xs" onClick={onEdit}>{tx('Edit')}</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title={wf.enabled ? tx('Disable') : tx('Enable')} onClick={onToggle}>
             {wf.enabled ? '◉' : '○'}
           </button>
-          <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title="Duplicate" onClick={onDuplicate}>⧉</button>
-          <button className="btn btn-ghost px-2! py-1! text-xs text-danger" title="Delete" onClick={onDelete}>✕</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title={tx('Duplicate')} onClick={onDuplicate}>⧉</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs text-danger" title={tx('Delete')} onClick={onDelete}>✕</button>
         </span>
       </div>
 
@@ -664,10 +662,10 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
     sessionId && (
       <button
         className="btn btn-ghost shrink-0 px-2! py-0.5! text-2xs text-ink-soft"
-        title="Open this step's transcript"
+        title={tx("Open this step's transcript")}
         onClick={() => { openChat(sessionId); setView('command'); }}
       >
-        Transcript
+        {tx('Transcript')}
       </button>
     );
 
@@ -682,7 +680,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
             tone={t.enabled === false ? 'neutral' : 'info'}
             title={
               t.enabled === false
-                ? 'Not armed: this trigger never starts the task. The Run button still does.'
+                ? tx('Not armed: this trigger never starts the task. The Run button still does.')
                 : (WORKFLOW_TRIGGER_KINDS.find((k) => k.kind === t.kind)?.hint ?? undefined)
             }
           >
@@ -696,7 +694,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
 
       <div className="mt-3">
         <p className="mb-1 text-xs font-medium text-ink-soft">
-          {shownRun ? `Steps · ${STATUS_TONE[shownRun.status].label} run` : 'Steps'}
+          {shownRun ? tx('Steps · {status} run', { status: tx(STATUS_TONE[shownRun.status].label) }) : tx('Steps')}
         </p>
         <WorkflowCanvas steps={wf.steps} run={shownRun} />
       </div>
@@ -705,15 +703,15 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
         <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_220px]">
           <div>
             <p className="mb-1 text-xs font-medium text-ink-soft">
-              This run · {STATUS_TONE[shownRun.status].label}
-              {shownRun.status !== 'running' && ` in ${formatDuration(runDurationMs(shownRun))}`} · {relative(shownRun.startedAt)}
+              {tx('This run · {status}', { status: tx(STATUS_TONE[shownRun.status].label) })}
+              {shownRun.status !== 'running' && ` ${tx('in {duration}|took', { duration: formatDuration(runDurationMs(shownRun)) })}`} · {relative(shownRun.startedAt)}
               {runPolicyNote(shownRun.lowPriority, shownRun.waitedMs) && ` · ${runPolicyNote(shownRun.lowPriority, shownRun.waitedMs)}`}
             </p>
             {outcome.failed && (
               <div className="mb-2 rounded-lg border px-3 py-2" style={{ borderColor: STATUS.danger }} data-run-failure>
                 <div className="flex items-start gap-2">
                   <span className="min-w-0 flex-1 text-xs">
-                    <span className="font-semibold" style={{ color: STATUS.danger }}>Failed at "{outcome.failed.name}"</span>
+                    <span className="font-semibold" style={{ color: STATUS.danger }}>{tx('Failed at "{step}"', { step: outcome.failed.name })}</span>
                     {outcome.failed.text && (
                       <span className="mt-0.5 block max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-2xs text-ink-soft">
                         {outcome.failed.text.slice(-600)}
@@ -728,7 +726,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
               <div className="mb-2 rounded-lg border border-line bg-(--surface) px-3 py-2" data-run-result>
                 <div className="flex items-start gap-2">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-medium text-ink-soft">Result</span>
+                    <span className="block text-xs font-medium text-ink-soft">{tx('Result')}</span>
                     <span className="mt-0.5 block max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-snug">{outcome.result.text}</span>
                   </span>
                   {transcript(outcome.result.sessionId)}
@@ -749,7 +747,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                     <StatusDot color={t.color} pulse={entry.status === 'running'} className="mt-1" />
                     <span className="min-w-0 flex-1">
                       <span className="font-medium">{step?.name ?? entry.stepId}</span>
-                      {entry.attempt > 1 && <span className="ml-1 font-mono text-2xs text-ink-faint">attempt {entry.attempt}</span>}
+                      {entry.attempt > 1 && <span className="ml-1 font-mono text-2xs text-ink-faint">{tx('attempt {n}', { n: entry.attempt })}</span>}
                       {step && <span className="ml-2 text-ink-faint">{stepSummary(step)}</span>}
                       {entry.error && <span className="block text-2xs" style={{ color: STATUS.danger }}>{entry.error}</span>}
                       {entry.output && !entry.error && (
@@ -762,12 +760,12 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                   </div>
                 );
               })}
-              {shownRun.steps.length === 0 && <p className="text-xs text-ink-faint">No steps recorded yet.</p>}
+              {shownRun.steps.length === 0 && <p className="text-xs text-ink-faint">{tx('No steps recorded yet.')}</p>}
             </div>
           </div>
 
           <div>
-            <p className="mb-1 text-xs font-medium text-ink-soft">History</p>
+            <p className="mb-1 text-xs font-medium text-ink-soft">{tx('History')}</p>
             <div className="space-y-0.5">
               {runs.slice(0, 10).map((r) => {
                 const failedAt = runOutcome(r, wf.steps).failed?.name;
@@ -782,10 +780,10 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{r.triggerLabel || r.triggerKind}</span>
                       <span className="block truncate text-2xs text-ink-faint">
-                        {isRunnerRun(r) && <span title="Fired by an external event">runner · </span>}
-                        {STATUS_TONE[r.status].label}
+                        {isRunnerRun(r) && <span title={tx('Fired by an external event')}>{tx('runner ·')} </span>}
+                        {tx(STATUS_TONE[r.status].label)}
                         {r.status !== 'running' && ` · ${formatDuration(runDurationMs(r))}`}
-                        {failedAt && ` · at ${failedAt}`}
+                        {failedAt && ` · ${tx('at {step}', { step: failedAt })}`}
                         {runPolicyNote(r.lowPriority, r.waitedMs) && <span data-run-policy-note>{` · ${runPolicyNote(r.lowPriority, r.waitedMs)}`}</span>}
                       </span>
                     </span>
@@ -793,7 +791,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                   </button>
                 );
               })}
-              {runs.length === 0 && <p className="text-xs text-ink-faint">No runs yet.</p>}
+              {runs.length === 0 && <p className="text-xs text-ink-faint">{tx('No runs yet.')}</p>}
             </div>
           </div>
         </div>
@@ -807,7 +805,7 @@ function relative(at: number): string {
   const delta = at - Date.now();
   const abs = Math.abs(delta);
   const mins = Math.round(abs / 60_000);
-  const text = mins < 1 ? 'just now' : mins < 60 ? `${mins}m` : abs < 86_400_000 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
-  if (text === 'just now') return text;
-  return delta > 0 ? `in ${text}` : `${text} ago`;
+  if (mins < 1) return tx('just now');
+  const time = mins < 60 ? tx('{n}m', { n: mins }) : abs < 86_400_000 ? tx('{n}h', { n: Math.round(mins / 60) }) : tx('{n}d', { n: Math.round(mins / 1440) });
+  return delta > 0 ? tx('in {time}', { time }) : tx('{time} ago', { time });
 }

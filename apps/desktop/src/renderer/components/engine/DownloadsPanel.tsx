@@ -3,6 +3,7 @@ import { CloseIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { eta, fileRole, groupDownloads, isActive, type DownloadGroup } from './downloadGroups.js';
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * What is coming down the wire, as the first rows of the Models list.
@@ -20,12 +21,12 @@ import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
  */
 
 const STATE_LABEL: Record<DownloadJob['state'], string> = {
-  queued: 'Queued',
-  downloading: 'Downloading',
-  verifying: 'Checking the file',
-  done: 'Done',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
+  queued: msg('Queued'),
+  downloading: msg('Downloading'),
+  verifying: msg('Checking the file'),
+  done: msg('Done'),
+  failed: msg('Failed'),
+  cancelled: msg('Cancelled'),
 };
 
 function stateTone(state: DownloadJob['state']): string {
@@ -34,7 +35,7 @@ function stateTone(state: DownloadJob['state']): string {
 
 function progressLine(p: { receivedBytes: number; totalBytes?: number; bytesPerSecond?: number }): string {
   return [
-    `${formatBytes(p.receivedBytes)}${p.totalBytes ? ` of ${formatBytes(p.totalBytes)}` : ''}`,
+    p.totalBytes ? tx('{received} of {total}', { received: formatBytes(p.receivedBytes), total: formatBytes(p.totalBytes) }) : formatBytes(p.receivedBytes),
     p.bytesPerSecond ? `${formatBytes(p.bytesPerSecond)}/s` : null,
     eta(p),
   ]
@@ -56,10 +57,12 @@ export function downloadMatches(group: DownloadGroup, query: string): boolean {
 
 /** The download rows, for the jobs given; nothing when none is going or failed. */
 export function DownloadsPanel({ jobs, onChanged }: { jobs: DownloadJob[]; onChanged: () => void }) {
+  useTexts();
   return <DownloadRows groups={listedDownloads(jobs)} onChanged={onChanged} />;
 }
 
 export function DownloadRows({ groups, onChanged }: { groups: DownloadGroup[]; onChanged: () => void }) {
+  useTexts();
   if (!groups.length) return null;
   return (
     <div data-download-rows>
@@ -88,7 +91,7 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
   const active = isActive(group.state);
   const pct = percentOf(group.receivedBytes, group.totalBytes);
   const multi = group.jobs.length > 1;
-  const status = group.state === 'downloading' && pct !== null ? `${STATE_LABEL.downloading} ${Math.round(pct)}%` : STATE_LABEL[group.state];
+  const status = group.state === 'downloading' && pct !== null ? `${tx(STATE_LABEL.downloading)} ${Math.round(pct)}%` : tx(STATE_LABEL[group.state]);
 
   return (
     <div className="-mx-2 rounded-lg px-2 py-(--q-inline) transition-colors duration-(--dur-fast) hover:bg-(--q-wash)" data-download-group={group.id} data-download-state={group.state}>
@@ -99,8 +102,8 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
         </span>
         <button
           className="btn btn-ghost shrink-0 px-2 py-1 text-ink-faint hover:text-ink"
-          title={active ? (multi ? 'Cancel this download (every file)' : 'Cancel this download') : 'Remove from the list'}
-          aria-label={active ? 'Cancel download' : 'Remove from the list'}
+          title={active ? (multi ? tx('Cancel this download (every file)') : tx('Cancel this download')) : tx('Remove from the list')}
+          aria-label={active ? tx('Cancel download') : tx('Remove from the list')}
           onClick={async () => {
             await removeGroup(group.jobs, window.nekko);
             onChanged();
@@ -118,7 +121,7 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
 
       {multi && (
         <details className="mt-(--q-tight) text-xs">
-          <summary className="cursor-pointer text-ink-faint hover:text-ink">{group.jobs.length} files</summary>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">{tx('{n} files', { n: group.jobs.length })}</summary>
           <ul className="models-open-in mt-(--q-inline) space-y-1 pl-3">
             {group.jobs.map((job) => (
               <FileRow key={job.id} job={job} />
@@ -153,7 +156,7 @@ function FileRow({ job }: { job: DownloadJob }) {
           {job.state === 'done' ? formatBytes(job.totalBytes ?? job.receivedBytes) : progressLine({ ...job, bytesPerSecond: undefined })}
         </span>
         <span className={`shrink-0 text-2xs tabular-nums ${stateTone(job.state)}`}>
-          {job.state === 'downloading' && pct !== null ? `${Math.round(pct)}%` : STATE_LABEL[job.state]}
+          {job.state === 'downloading' && pct !== null ? `${Math.round(pct)}%` : tx(STATE_LABEL[job.state])}
         </span>
       </div>
       <p className="text-2xs text-ink-faint">{job.state === 'failed' && job.message ? job.message : role.purpose}</p>
