@@ -203,6 +203,31 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         }
     }
 
+    /// #5724: with the computer offline and its settings never read, New chat's Advanced still has every row, and a
+    /// list that lives on the computer says to reconnect.
+    func testNewChatAdvancedHasEveryRowWhileOffline() {
+        let app = launch("dark", true, ["-uiTestNewChat"])
+        let chip = app.buttons["newChat.configurations"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 15))
+        attach(app, "new-chat-offline-composer")
+        chip.tap()
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+        let sheet = app.collectionViews.firstMatch
+        attach(app, "new-chat-offline-advanced-0")
+        for (i, id) in ["newChat.computer", "run.gitIsolation", "configurations.folders", "run.memory", "configurations.skills", "configurations.prompts",
+                        "run.incognito", "run.readOtherChats", "run.offline", "configurations.approvals", "run.disabledTools", "configurations.mcp",
+                        "configurations.connectors", "run.orchestrationMode", "run.toolApproach"].enumerated() {
+            for _ in 0..<6 where !(any[id].firstMatch.exists && any[id].firstMatch.isHittable) { sheet.swipeUp(velocity: .slow) }
+            XCTAssertTrue(any[id].firstMatch.exists, "\(id) is in New chat's Advanced while offline")
+            if i == 9 || i == 14 { attach(app, "new-chat-offline-advanced-\(i == 9 ? 1 : 2)") }
+        }
+        reveal(app.buttons["configurations.mcp"], in: sheet)
+        app.buttons["configurations.mcp"].tap()
+        XCTAssertTrue(app.staticTexts["Reconnect to the computer to see this list."].waitForExistence(timeout: 5))
+        attach(app, "new-chat-offline-mcp")
+    }
+
     /// The chip never shows setting icons, in Advanced or Simple (2026-12-24): switching keeps it the same width.
     func testTheChipShowsNoIconsInEitherView() {
         let app = launch("light", true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
