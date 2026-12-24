@@ -64,9 +64,14 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
     private var streamed = ""
     private var stopped = false
     private var event: (@Sendable (String, JSONValue) -> Void)?
+    private var status: (@Sendable (RelayStatus) -> Void)?
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
-                     onWelcome: (@Sendable (WelcomedDevice) -> Void)?) { lock.withLock { event = onEvent } }
-    func connect() {}
+                     onWelcome: (@Sendable (WelcomedDevice) -> Void)?) { lock.withLock { event = onEvent; status = onStatus } }
+    /// `-refreshOnline`: the computer answers, so a stopped reply offers Continue and Edit.
+    func connect() {
+        guard ProcessInfo.processInfo.arguments.contains("-refreshOnline") else { return }
+        lock.withLock { status }?(RelayStatus(.online))
+    }
     func close() {}
     func nudge() {}
     func reconnect() {}

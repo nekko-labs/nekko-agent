@@ -7,7 +7,7 @@ final class StopReplyTests: XCTestCase {
     func testStopEndsTheReplyAndOffersToContinue() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestChatRefresh", "-refreshStream", "-uiTestReset", "YES", "-onboarded", "YES", "-splash", "NO", "-appLock", "NO",
+        app.launchArguments = ["-uiTestChatRefresh", "-refreshStream", "-refreshOnline", "-uiTestReset", "YES", "-onboarded", "YES", "-splash", "NO", "-appLock", "NO",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let stop = app.buttons.matching(NSPredicate(format: "label == %@", "Stop")).firstMatch
@@ -18,7 +18,9 @@ final class StopReplyTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["stoppedReply"].firstMatch.waitForExistence(timeout: 15), "the chat says it stopped")
         XCTAssertFalse(stop.exists, "nothing is running any more")
         XCTAssertTrue(words.exists, "what it wrote stays")
-        XCTAssertEqual(app.buttons["stoppedReply.resume"].label, "Continue")
+        let resume = app.buttons["stoppedReply.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "the reply can be continued")
+        XCTAssertEqual(resume.label, "Continue")
         XCTAssertTrue(app.buttons["stoppedReply.edit"].exists, "the message can be edited and sent again")
     }
 }
