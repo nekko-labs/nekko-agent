@@ -118,14 +118,19 @@ final class LibraryTests: XCTestCase {
         let more = app.buttons["library.more.design"]
         XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
         XCTAssertTrue(more.waitForExistence(timeout: 5), "Designs has 41 files, so a Show more")
-        for _ in 0..<8 where !more.isHittable { app.swipeUp() }
+        // Well clear of the search field at the foot of the page, which takes a tap meant for what is under it.
+        for _ in 0..<12 where more.frame.midY > app.frame.height * 0.7 { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(more.label.contains("29"), "says how many are coming: \(more.label)")
         XCTAssertTrue(more.label.contains("12 of 41"), "and how many are built: \(more.label)")
         sleep(1)
         attach(app, "library-show-more")
         more.tap()
         XCTAssertTrue(more.waitForNonExistence(timeout: 5), "every design built, so no more Show more")
-        XCTAssertTrue(app.buttons["library.more.doc"].exists, "Documents still has its own")
+        // Documents still has its own, past the designs that were just built.
+        app.buttons["library.chip.doc"].tap()
+        let docs = app.buttons["library.more.doc"]
+        for _ in 0..<6 where !docs.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(docs.exists, "Documents still has its own")
     }
 
     /// The first visit: the welcome (Nekko shelves, Kitt picks one, they finish it), then the tour of steps 1 to 6

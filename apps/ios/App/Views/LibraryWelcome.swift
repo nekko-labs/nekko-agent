@@ -45,6 +45,8 @@ struct LibraryWelcome: View {
         .padding(.bottom, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.paper.ignoresSafeArea())
+        // A name on a plain stack goes to everything in it, over their own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.welcome")
     }
 }

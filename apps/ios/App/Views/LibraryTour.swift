@@ -120,6 +120,7 @@ struct LibraryTourView: View {
             }
         }
         .onDisappear { run?.cancel() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.tour")
     }
 
