@@ -33,13 +33,14 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 - **Models:** the page, adding a provider, Claude, ChatGPT and Google sign-in, the model picker, and local models: engines, downloads, load settings, memory and recommendations.
 - **Library:** the page, a file's window, its menus, preview and sharing.
 - **Automations:** the page, the editor, runs, templates and the first-automation steps.
+- **Settings, sections of their own:** Storage, chat history, Remote access and pairing, Account, plans and billing, Sync, organizations and Model Server.
 - **Settings › Connections and Customize:** what each connection is for, Working steps, Tone and What shows, with its sample chat.
 - **Configurations:** a chat's panel, its guide, sub-agent models, Fusion, prompt sizes, and what fills the context.
 - **Guides:** the first-visit guides of Plugins, Skills, Design, Connectors, Memory and Library, zones, Photo and Video, the first chat and always-on dictation. The voice commands themselves are English.
 
 ## Not yet
 
-- Sync, Storage, Remote access, Account and Model Server in Settings, a chat's title and the rest of its cards, the pages of Skills, Memory, Connectors and Design, the Configurations of voice and photo chats and menus, notifications and errors.
+- A chat's title and the rest of its cards, the pages of Skills, Memory, Connectors and Design, the Configurations of voice and photo chats and menus, notifications and errors.
 - In chats: what a permission mode does, and what blocking the internet or a sandbox doesn't protect. In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
 - For the same reason, in the parts above: consent, encryption and recovery keys, what a paired phone may do, opening the server to the network, prices and legal terms, and warnings before something is deleted; what each connection sends, what the approval modes and the plugin levels allow, incognito, reading other chats, and the promise about your voice.
 - A native speaker's review of the texts above.

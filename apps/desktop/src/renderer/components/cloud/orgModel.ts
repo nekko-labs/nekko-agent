@@ -1,4 +1,5 @@
 import { cloudError, type CloudStatus, type FleetComputerView, type FleetList, type FleetModel, type NekkoApi, type Org, type OrgDetail, type OrgList, type OrgRole, type OrgSummary, type Session } from '@nekko-agent/shared';
+import { tx } from '../../texts.js';
 
 /** How often the Computers list is refreshed while the Organization section is on screen. */
 export const FLEET_POLL_MS = 15_000;
@@ -55,25 +56,25 @@ const UNKNOWN_CHANNEL = /unknown (channel|command|method)|no such channel|no han
  */
 export function orgErrorText(e: unknown): string {
   const raw = cloudError(e);
-  if (UNKNOWN_CHANNEL.test(raw)) return 'Organizations are not available in this version of Nekko Agent yet. Update the app and try again.';
-  if (/orgs-not-available/.test(raw)) return 'Organizations are not available for your account yet.';
-  if (/plan-required/.test(raw)) return 'Creating an organization needs Nekko Cloud Pro or Enterprise.';
-  if (/last-owner/.test(raw)) return 'An organization needs at least one owner.';
-  if (/needs-synced-device/.test(raw)) return 'Unlock your account on this computer to see this organization\'s computers.';
-  return raw || 'Something went wrong. Try again.';
+  if (UNKNOWN_CHANNEL.test(raw)) return tx('Organizations are not available in this version of Nekko Agent yet. Update the app and try again.');
+  if (/orgs-not-available/.test(raw)) return tx('Organizations are not available for your account yet.');
+  if (/plan-required/.test(raw)) return tx('Creating an organization needs Nekko Cloud Pro or Enterprise.');
+  if (/last-owner/.test(raw)) return tx('An organization needs at least one owner.');
+  if (/needs-synced-device/.test(raw)) return tx("Unlock your account on this computer to see this organization's computers.");
+  return raw || tx('Something went wrong. Try again.');
 }
 
 /** Unlike a detail lookup, the fleet list does not address a particular organization. */
 export function orgListErrorText(e: unknown): string {
   const raw = cloudError(e);
-  if (/^That organization wasn't found\.$|^404\b/i.test(raw)) return 'Fleet management is not available on Nekko Cloud right now.';
+  if (/^That organization wasn't found\.$|^404\b/i.test(raw)) return tx('Fleet management is not available on Nekko Cloud right now.');
   return orgErrorText(e);
 }
 
 export const canManage = (role: OrgRole | undefined) => role === 'owner' || role === 'admin';
 
 export function roleLabel(role: OrgRole): string {
-  return role === 'owner' ? 'Owner' : role === 'admin' ? 'Admin' : 'Member';
+  return role === 'owner' ? tx('Owner') : role === 'admin' ? tx('Admin') : tx('Member');
 }
 
 /** "an owner", "an admin", "a member". */
@@ -91,15 +92,15 @@ export function osLabel(os: string): string {
 /** "Last seen 5 min ago" from a timestamp the engine gives as epoch milliseconds or an RFC 3339 string. */
 export function lastSeen(seenAt: number | string | null, now = Date.now()): string {
   const ms = typeof seenAt === 'string' ? Date.parse(seenAt) : seenAt;
-  if (ms == null || Number.isNaN(ms)) return 'Offline';
+  if (ms == null || Number.isNaN(ms)) return tx('Offline');
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 90) return 'Last seen just now';
+  if (s < 90) return tx('Last seen just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `Last seen ${m} min ago`;
+  if (m < 60) return tx('Last seen {n} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `Last seen ${h} h ago`;
+  if (h < 24) return tx('Last seen {n} h ago', { n: h });
   const d = Math.round(h / 24);
-  return d < 8 ? `Last seen ${d} d ago` : `Last seen ${new Date(ms).toLocaleDateString()}`;
+  return d < 8 ? tx('Last seen {n} d ago', { n: d }) : tx('Last seen {date}', { date: new Date(ms).toLocaleDateString() });
 }
 
 /** The first few local model names, and how many are folded away. */
@@ -175,7 +176,7 @@ export function reachNote(c: Pick<FleetComputerView, 'you' | 'online' | 'reach' 
   if (c.you || !c.online) return null;
   switch (c.reach) {
     case 'other-account': return `Shared by ${c.ownerEmail ?? 'another member'}. Only they can open chats on it.`;
-    case 'no-remote': return `Turn on Remote access on ${c.name} to open chats on it from here.`;
+    case 'no-remote': return tx('Turn on Remote access on {name} to open chats on it from here.', { name: c.name });
     case 'unverified': return 'Not verified against your account, so it can\'t be opened from here.';
     case 'locked': return 'This computer needs your account\'s newest key first. Open Sync.';
     default: return null;
@@ -186,10 +187,11 @@ export function reachNote(c: Pick<FleetComputerView, 'you' | 'online' | 'reach' 
 export function runnerLines(c: Pick<FleetComputerView, 'online' | 'runners'>): string[] {
   if (!c.online) return [];
   return (c.runners ?? []).map((r) => {
+    const total = Math.max(r.slots, r.busy);
     const what = r.busy > 0
-      ? `running ${r.busy === 1 ? 'a job' : `${r.busy} jobs`} (${r.busy} of ${Math.max(r.slots, r.busy)} VMs)`
-      : { off: 'off', waiting: 'waiting', ready: `ready (${r.slots} ${r.slots === 1 ? 'VM' : 'VMs'})`, running: 'starting a job', draining: 'finishing a job', cleaning: 'cleaning up', error: 'needs attention' }[r.state] ?? r.state;
-    return `CI runner ${r.label}: ${what}`;
+      ? (r.busy === 1 ? tx('running a job (1 of {total} VMs)', { total }) : tx('running {n} jobs ({n} of {total} VMs)', { n: r.busy, total }))
+      : { off: tx('off'), waiting: tx('waiting'), ready: r.slots === 1 ? tx('ready (1 VM)') : tx('ready ({n} VMs)', { n: r.slots }), running: tx('starting a job'), draining: tx('finishing a job'), cleaning: tx('cleaning up'), error: tx('needs attention') }[r.state] ?? r.state;
+    return tx('CI runner {name}: {state}', { name: r.label, state: what });
   });
 }
 
