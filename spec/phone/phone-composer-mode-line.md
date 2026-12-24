@@ -66,6 +66,8 @@ Why the original #5177 glow is fainter than the design: v3 drew the glow at 15% 
 
 **As tall as the message box (both phones, [#5614](https://github.com/nekko-labs/nekko-agent/issues/5614), 2026-12-24):** Philip: the glow for who is talking should be "a little bigger (not brighter) so it's alongside the composer". The foot now reaches up both sides of the box and fades out 40 past its top (pt on iPhone, dp on Android). It follows the box as a draft grows and as the keyboard lifts it. On iPhone the colour in the 14 pt gutters beside the box is the edge colour that was already there, and the top reaches as far past the title. On Android the foot is an even gradient across the width instead of an ellipse, which was gone before it reached the box's sides. No share of colour went up on either phone, so the contrast measurements above still hold. Implemented; unit-tested on Android (`ChatGlowTest`), checked in simulator screenshots on iPhone, not on a physical phone.
 
+**The glow breathes: Tide (both phones, [#5695](https://github.com/nekko-labs/nekko-agent/issues/5695), 2026-12-24):** Philip chose the design's Tide style over Smoke (`nekko-designs/phone-unified-chat-design-v5.html`, section 1). The three smoke puffs are gone from the chat. Instead the glow of the end whose turn it is breathes: 4.8 s out and 4.8 s in, between 0.86 and 1.1 of its height and 0.55 and 1 of its strength. On iPhone the edge colour beside the message box breathes with it. It starts from its highest and settles back there when it stops, so a resting glow always looks the same. The most colour behind text is what glow and smoke had together, so the contrast measurements above still hold (`testChatGlowStaysWithinTheWashsContrast`, `ChatGlowTest`). When it moves, for how long, and what stops it did not change. The still smoke in the backdrop outside the chat stays.
+
 ## Starting a chat: the message goes to the top (both phones, [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186), 2026-12-24)
 
 User intent (Philip, 2026-12-23): after the first message is sent, a fluid animation moves the person's bubble up to the top, and the response fades in next. Before, the first message sat at the bottom.
@@ -99,6 +101,6 @@ Outside the chat, the app's coloured ground (`AppBackdrop`) gains still smoke: t
 | New chat's box with the mode line | Designed, not built | Designed, not built |
 | Saved modes in the sheet (one list) | Designed; waits for the phone gate (#5135) | In progress under #5135 |
 | Still smoke backdrop | Built 2026-12-17 | Not planned yet (iPhone first) |
-| Chat glows at both ends, smoke on the turn's end | Paired chat (#5177); all three surfaces and listening motion (#5524), physical verification pending | Paired chat (#5177); follow-up #5525 |
+| Chat glows at both ends, the turn's end breathes (Tide; smoke until 2026-12-24) | Paired chat (#5177); all three surfaces and listening motion (#5524), physical verification pending | Paired chat (#5177); follow-up #5525 |
 
 Not verified: a physical iPhone, VoiceOver order on the new line, Dynamic Type at the largest sizes, and the iPad's split views.

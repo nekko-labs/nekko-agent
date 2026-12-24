@@ -130,8 +130,9 @@ class ChatStartDeviceTest {
         if (before) return
         assertTrue("just past the middle: $resting of ${height()}", resting > height() * 0.5f && resting < height() * 0.68f)
         assertTrue("the question opens under it", top("Which city first?")!! > resting)
-        // This card is a little taller than the empty space, so the line gives way only by the difference.
-        assertTrue("and uses the space first", resting - top("Latest saved reply")!! < height() * 0.1f)
+        // This card is taller than the empty space, so the line gives way, but only by the difference.
+        val card = compose.onNode(hasText("Submit")).fetchSemanticsNode().boundsInRoot.bottom - top("Skip")!!
+        assertTrue("and uses the space first", resting - top("Latest saved reply")!! < card * 0.8f)
     }
 
     private fun top(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top

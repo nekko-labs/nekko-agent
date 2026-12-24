@@ -7,6 +7,8 @@ package com.nekko.android.ui.chat
 internal object ReadingLine {
     /** The newest line's place, as a share of the chat's height from its top. */
     const val SHARE = .6f
+    /** Extra room above the first message, under the header. */
+    const val TOP_DP = 10
 
     /**
      * The space to leave under the newest line, at least [least] (a card, a tall draft or the keyboard can take the

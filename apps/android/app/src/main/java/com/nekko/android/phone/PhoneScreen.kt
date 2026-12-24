@@ -551,7 +551,7 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 Modifier.fillMaxSize().nextUpPull().nestedScroll(follow).padding(horizontal = 20.dp).testTag("phone.transcript"),
-                state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = tail), verticalArrangement = Arrangement.spacedBy(20.dp),
+                state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = com.nekko.android.ui.chat.ReadingLine.TOP_DP.dp, bottom = tail), verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)

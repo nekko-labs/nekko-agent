@@ -712,7 +712,7 @@ private fun ChatScreenContent(
             val header = padding.calculateTopPadding()
             val transcript: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { transcriptModifier, tail ->
                 Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom; places.page = it.boundsInRoot() }) {
-                    val top = pill.topInset(simple.pill, otherwise = HeaderFade.TOP_ROOM)
+                    val top = pill.topInset(simple.pill, otherwise = HeaderFade.TOP_ROOM) + com.nekko.android.ui.chat.ReadingLine.TOP_DP.dp
                     com.nekko.android.ui.chat.ChatStartStage(start, arrived = keyed.any { it.second is Block.User }, PaddingValues(start = 16.dp, end = 16.dp, top = top)) { Box(Modifier.fillMaxSize()) { when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
