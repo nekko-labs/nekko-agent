@@ -516,6 +516,139 @@ final class LibraryTests: XCTestCase {
         attach(app, "shared-link-damaged")
     }
 
+    // MARK: Can edit (#5733)
+
+    /// Opens the file someone shared, types at its start and taps Done.
+    private func change(_ app: XCUIApplication, _ text: String, photograph: Bool = false) {
+        XCTAssertTrue(row(app, "osaka-weekend.md").waitForExistence(timeout: 15))
+        row(app, "osaka-weekend.md").tap()
+        let edit = app.buttons["library.item.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Can edit")
+        if photograph { sleep(1); attach(app, "edit-can-edit") }
+        edit.tap()
+        let field = app.textViews["library.edit.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if !focused(field) { field.tap() }
+        field.typeText(text)
+        if photograph { attach(app, "edit-typing") }
+        app.buttons["library.edit.done"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "back to reading")
+    }
+
+    private func line(_ app: XCUIApplication, _ text: String) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: 10)
+    }
+
+    func testChangingAFileSomeoneShared() {
+        let app = launch("-uiTestCanEdit")
+        change(app, "Hotel is booked.\n", photograph: true)
+        XCTAssertTrue(line(app, "Saved. Everyone with access sees it"))
+        attach(app, "edit-saved")
+        auditAccessibility(app, "edit-saved")
+    }
+
+    func testAnEditToAnotherLineIsMerged() {
+        let app = launch("-uiTestCanEditMerged")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(line(app, "Aquarium on Sunday"), "theirs")
+        XCTAssertTrue(line(app, "Hotel is booked."), "and mine")
+        attach(app, "edit-merged")
+    }
+
+    func testTheSameLineChangedTwiceIsAskedAbout() {
+        let app = launch("-uiTestCanEditConflict")
+        change(app, "Our ")
+        XCTAssertTrue(app.buttons["library.edit.mine"].waitForExistence(timeout: 10))
+        XCTAssertTrue(line(app, "Not sent"))
+        attach(app, "edit-conflict")
+        auditAccessibility(app, "edit-conflict")
+        app.buttons["library.edit.theirs"].tap()
+        XCTAssertTrue(toast(app, "You have their version now."))
+        XCTAssertTrue(line(app, "9 to 11 May"))
+        attach(app, "edit-theirs")
+        app.buttons["library.toast.undo"].tap()
+        XCTAssertTrue(toast(app, "Your version is back."))
+    }
+
+    func testCanEditTakenAwayKeepsWhatWasTyped() {
+        let app = launch("-uiTestCanEditRefused")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(app.staticTexts["library.edit.held"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["library.item.edit"].exists)
+        XCTAssertTrue(line(app, "Hotel is booked."), "still here")
+        attach(app, "edit-refused")
+        app.buttons["library.item.more"].tap()
+        app.buttons["Remove from Library"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "asks before losing it")
+        attach(app, "edit-remove-unsent")
+        app.alerts.buttons["Keep"].tap()
+        XCTAssertTrue(app.staticTexts["library.edit.held"].exists)
+    }
+
+    func testOfflineAnEditIsKept() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark", "-uiTestCanEditOffline")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(app.staticTexts["library.edit.held"].waitForExistence(timeout: 10))
+        attach(app, "edit-offline-dark")
+        auditAccessibility(app, "edit-offline-dark")
+    }
+
+    /// Opening Share looks for what people changed; their edit shows on the file.
+    private func shareBringsTheEdit(_ app: XCUIApplication) {
+        share(app)
+        XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 10))
+        app.buttons["library.share.close"].tap()
+        XCTAssertTrue(app.staticTexts["library.edit.own"].waitForExistence(timeout: 10))
+    }
+
+    func testTheOwnerSeesAnEditAndCanGoBackToTheComputersFile() {
+        let app = launch("-uiTestCanEditOwner")
+        shareBringsTheEdit(app)
+        XCTAssertTrue(line(app, "Tell the team, and Ren"))
+        attach(app, "edit-owner")
+        app.buttons["library.edit.computers"].tap()
+        XCTAssertTrue(toast(app, "Everyone has the computer’s file now."))
+        XCTAssertTrue(app.staticTexts["library.edit.own"].waitForNonExistence(timeout: 5))
+        app.buttons["library.toast.undo"].tap()
+        XCTAssertTrue(toast(app, "Their edits are back."))
+    }
+
+    func testTheOwnerIsAskedWhenTheComputerChangedTheSameLine() {
+        let app = launch("-uiTestCanEditOwnerConflict")
+        shareBringsTheEdit(app)
+        XCTAssertTrue(app.buttons["library.edit.theirs"].exists)
+        attach(app, "edit-owner-conflict")
+        app.buttons["library.edit.theirs"].tap()
+        XCTAssertTrue(line(app, "Ship on Thursday"))
+    }
+
+    func testGivingCanEditInTheShareSheet() {
+        let app = launch("-uiTestShareInvited")
+        share(app)
+        let role = app.buttons.matching(identifier: "library.share.role").element(boundBy: 0)
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        sleep(1)
+        role.tap()
+        XCTAssertTrue(app.buttons["Can edit"].waitForExistence(timeout: 5))
+        attach(app, "edit-role-menu")
+        app.buttons["Can edit"].tap()
+        let now = app.buttons.matching(NSPredicate(format: "identifier == 'library.share.role' AND label CONTAINS 'Can edit'")).firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        app.buttons["library.share.access"].tap()
+        XCTAssertTrue(app.buttons["library.share.access.link"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Edit"].exists, "people you add each have their own")
+        app.buttons["library.share.access.link"].tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(line(app, "Editing needs the app and an account"))
+        attach(app, "edit-link-role")
+        auditAccessibility(app, "edit-link-role")
+        app.buttons["library.share.access.done"].tap()
+        XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 5))
+        attach(app, "edit-roles")
+    }
+
     func testAPlanThatDoesNotSyncShowsNoOfferOutsideTheUnitedStates() {
         let app = launch("-uiTestLibraryPlan")
         XCTAssertTrue(app.buttons["library.action"].waitForExistence(timeout: 15))

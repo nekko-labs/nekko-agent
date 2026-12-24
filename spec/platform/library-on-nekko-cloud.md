@@ -231,7 +231,7 @@ Hosted viewing (#5285) needs no Pro plan. Desktop uses its signed-in identity fi
 - **Losing Can edit** sends nothing more. The last changes stay on that computer and the file says so.
 - **The owner's file takes an editor's version**, within a minute while the app is in view, on returning to it, or before the owner's own next save, which used to go on top. A file unchanged here takes it as it is, with Undo; one changed here is merged; where both changed the same lines the owner's stay and the editor's whole version is saved beside it as `<name> (shared edit <time>)`. An open file updates in place, under what is being typed. Line endings follow the owner's file.
 - **Privacy** is unchanged: merging happens on the two computers, and Nekko Cloud only ever holds sealed versions.
-- **Not covered.** A replaced picture is not written back to the owner's file (it stays as a version). An app from before this still saves on top. The iPhone opens these files read-only; [Android](../phone/phone-library.md#can-edit-android-5727) can edit them.
+- **Not covered.** A replaced picture is not written back to the owner's file (it stays as a version). An app from before this still saves on top. [The phones](../phone/phone-library.md#can-edit-5727-5733) can edit them too.
 
 ## Status
 

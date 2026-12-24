@@ -1,9 +1,4 @@
 import Foundation
-#if canImport(CryptoKit)
-import CryptoKit
-#else
-import Crypto
-#endif
 import NekkoProtocol
 import Observation
 
@@ -21,7 +16,7 @@ public enum ShareAccess: String, Equatable, Sendable, CaseIterable {
 public struct SharePerson: Equatable, Sendable, Identifiable {
     public var email: String
     public var name: String?
-    /// `viewer` or `editor`. The phone adds people as viewers, and leaves a role made elsewhere as it is.
+    /// `viewer` or `editor`.
     public var role: String
     public var opened: Bool
 
@@ -145,6 +140,11 @@ public enum ShareableFile {
         name.lastIndex(of: ".").flatMap { types[name[name.index(after: $0)...].lowercased()] }
     }
 
+    /// Whether a file with this name is text, so people it is shared with can change it. Pictures are replaced whole, by their owner.
+    public static func isText(_ name: String) -> Bool {
+        type(name).map { $0 == "image/svg+xml" || !$0.hasPrefix("image/") } ?? false
+    }
+
     static func make(name: String, bytes: Data) throws -> SharedFile {
         guard let type = type(name) else { throw ShareRefusal.kind }
         if type.hasPrefix("image/"), type != "image/svg+xml" {
@@ -187,7 +187,7 @@ extension CloudSync {
         return try await Task.detached {
             guard let bytes = try? Data(contentsOf: url) else { throw ShareRefusal.missing }
             let file = try ShareableFile.make(name: name, bytes: bytes)
-            return (file, SyncCrypto.base64url(Data(SHA256.hash(data: bytes))))
+            return (file, SharedEdits.digest(bytes))
         }.value
     }
 
@@ -197,62 +197,174 @@ extension CloudSync {
     }
 
     /// Shares a file for the first time, with the access chosen, and remembers it.
-    func createShare(_ entry: LibraryEntry, url: URL?, access: ShareAccess, orgId: String?) async throws -> ShareRecord {
-        let (file, digest) = try await Self.read(url, name: entry.fileName)
-        let key = E2E.randomBytes(32)
-        let blob = try await Task.detached { try SharedSeal.seal(file, key: key) }.value
-        var body: [String: JSONValue] = ["blob": .string(blob), "access": .string(access.rawValue), "linkRole": "viewer"]
+    func createShare(_ entry: LibraryEntry, url: URL?, access: ShareAccess, orgId: String?, linkRole: String = SharedEdits.viewer) async throws -> ShareRecord {
+        let (synced, digest) = try await Self.read(url, name: entry.fileName)
+        // Edits people made before sharing was stopped are still what this iPhone shows, so they are what is shared.
+        let edited = sharedEdits?.copies.own(entry.id)
+        let file = try edited.map { try ShareableFile.make(name: synced.name, bytes: $0.bytes) } ?? synced
+        let key = SyncCrypto.base64url(E2E.randomBytes(32))
+        let blob = try await SharedEdits.seal(file, key: key)
+        var body: [String: JSONValue] = ["blob": .string(blob), "access": .string(access.rawValue), "linkRole": .string(linkRole)]
         if access == .org, let orgId { body["orgId"] = .string(orgId) }
         let v = try await shareCall("POST", "/v1/shares", .object(body))
-        guard let id = v.str("id"), SharedLink(id: id, key: SyncCrypto.base64url(key)) != nil else {
+        guard let id = v.str("id"), SharedLink(id: id, key: key) != nil else {
             throw CloudError(message: "Nekko Cloud didn’t say where the file is.")
         }
-        let record = ShareRecord(id: id, key: SyncCrypto.base64url(key), revision: v.long("revision") ?? 1, digest: digest, people: [])
+        let record = ShareRecord(id: id, key: key, revision: v.long("revision") ?? 1, digest: digest, people: [])
+        if var kept = edited, let copies = sharedEdits?.copies {
+            copies.remove(id: kept.copy.id)
+            kept.copy.id = id
+            kept.copy.key = key
+            kept.copy.revision = record.revision
+            kept.copy.sent = SharedEdits.digest(kept.bytes)
+            copies.put(kept)
+        }
         remember(entry.id, record)
         return record
     }
 
-    /// Brings the shared copy up to the file as this iPhone has it now, as a new version with the same link. Nothing
-    /// is sent when the file has not changed.
+    /// Brings a shared file and what people changed in it together (#5733); `latest` is the newest version when the
+    /// caller already knows it. Nothing is sent when nothing changed.
+    ///
+    /// The iPhone can't write to the computer a file came from. So while only that file changes, it goes up as the next
+    /// version; once someone with Can edit saved one, this iPhone keeps the shared version as a copy of its own
+    /// (`SharedCopy.own`), shows that, and merges what the computer changes into it. Neither goes on top of the other.
     @discardableResult
-    func refreshShare(_ entry: LibraryEntry, url: URL?) async throws -> ShareRecord? {
+    func refreshShare(_ entry: LibraryEntry, url: URL?, latest: Int64 = 0) async throws -> ShareRecord? {
         if let running = shareRefreshes[entry.id] { return try await running.value }
-        let task = Task { try await bringUp(entry, url: url) }
+        let task = Task { try await bringTogether(entry, url: url, latest: latest) }
         shareRefreshes[entry.id] = task
         defer { shareRefreshes[entry.id] = nil }
         return try await task.value
     }
 
-    private func bringUp(_ entry: LibraryEntry, url: URL?) async throws -> ShareRecord? {
-        guard var record = shareRecords[entry.id] else { return nil }
+    private func bringTogether(_ entry: LibraryEntry, url: URL?, latest: Int64) async throws -> ShareRecord? {
+        guard let record = shareRecords[entry.id] else { return nil }
         let (file, digest) = try await Self.read(url, name: entry.fileName)
-        guard digest != record.digest else { return record }
-        let key = try SyncCrypto.fromBase64url(record.key)
-        let blob = try await Task.detached { try SharedSeal.seal(file, key: key) }.value
-        func put(_ revision: Int64) async throws -> Int64 {
-            let v = try await shareCall("PUT", "/v1/shares/\(record.id)", .object(["blob": .string(blob), "revision": .int(revision)]))
-            return v.long("revision") ?? revision + 1
+        if sharedEdits?.copies.read(record.id)?.copy.own == nil {
+            if latest <= record.revision || !ShareableFile.isText(file.name) || sharedEdits == nil {
+                guard digest != record.digest else { return record }
+                let blob = try await SharedEdits.seal(file, key: record.key)
+                func put(_ revision: Int64) async throws -> Int64 {
+                    let v = try await shareCall("PUT", "/v1/shares/\(record.id)", .object(["blob": .string(blob), "revision": .int(revision)]))
+                    return v.long("revision") ?? revision + 1
+                }
+                var revision: Int64?
+                do {
+                    revision = try await put(record.revision)
+                } catch let e as CloudError where e.code == "conflict" && sharedEdits != nil {
+                    // A picture is replaced whole. Text someone changed is brought together below.
+                    if !ShareableFile.isText(file.name) { revision = try await put(try await shareDetail(record.id).revision) }
+                }
+                if let revision { return settle(entry.id, record.id, revision: revision, digest: digest) }
+            }
+            try await keepShared(entry, record, file, unchanged: digest == record.digest)
         }
-        do {
-            record.revision = try await put(record.revision)
-        } catch let e as CloudError where e.code == "conflict" {
-            // A newer version is there: put this one on top of it, as the desktop does.
-            record.revision = try await put(try await shareDetail(record.id).revision)
-        }
-        record.digest = digest
-        // The people may have changed meanwhile, and the share may have been stopped.
-        guard let now = shareRecords[entry.id], now.id == record.id else { return nil }
-        record.people = now.people
-        remember(entry.id, record)
-        return record
+        guard let edits = sharedEdits, try await join(record.id, file) else { return shareRecords[entry.id] }
+        await edits.sync(record.id)
+        return settle(entry.id, record.id, revision: edits.copies.read(record.id)?.copy.revision ?? record.revision, digest: digest)
     }
 
-    /// Brings every file this iPhone shared up to date with what it last synced.
+    /// Starts this iPhone's own copy of the shared version, from what both sides started from.
+    private func keepShared(_ entry: LibraryEntry, _ record: ShareRecord, _ file: SharedFile, unchanged: Bool) async throws {
+        guard let edits = sharedEdits else { return }
+        // This file if it hasn't changed since, else the version it was (kept 30 days).
+        let base = unchanged ? file.bytes : try await edits.version(record.id, key: record.key, revision: record.revision)?.bytes
+        var start = base
+        var revision = record.revision
+        if start == nil {
+            // With nothing to start from, their version is what is kept, and any difference is asked about.
+            let newest = try await fetchShare(record.id)
+            revision = newest.revision
+            start = await SharedEdits.unseal(newest.blob, key: record.key)?.bytes
+        }
+        guard let start else { throw CloudError(message: "The shared version could not be opened.") }
+        // Sharing may have been stopped meanwhile.
+        guard shareRecords[entry.id]?.id == record.id else { return }
+        let copy = SharedCopy(id: record.id, key: record.key, name: file.name, type: file.type, kind: entry.kind, revision: revision,
+                              keptAt: edits.copies.stamp, size: Int64(start.count), role: SharedEdits.editor, sent: SharedEdits.digest(start), own: entry.id)
+        edits.copies.put(KeptCopy(copy: copy, bytes: start, base: base))
+    }
+
+    /// The people may have changed meanwhile, and the share may have been stopped.
+    private func settle(_ entryId: String, _ id: String, revision: Int64, digest: String) -> ShareRecord? {
+        guard var now = shareRecords[entryId], now.id == id else { return nil }
+        now.revision = revision
+        now.digest = digest
+        if now != shareRecords[entryId] { remember(entryId, now) }
+        return now
+    }
+
+    /// Merges what the computer changed into the shared version kept here. False when both changed the same lines: that
+    /// is asked about first.
+    private func join(_ id: String, _ file: SharedFile, choose: KeepVersion? = nil) async throws -> Bool {
+        guard let edits = sharedEdits, let kept = edits.copies.read(id) else { return true }
+        if let base = kept.base, base == file.bytes { return true }
+        let mine = String(decoding: file.bytes, as: UTF8.self)
+        let other = TextMerge.endingsLike(kept.text, mine)
+        var merged = TextMerge.Merged(text: kept.text, conflict: false)
+        if choose != .theirs, !TextMerge.same(mine, other) {
+            if let base = kept.base {
+                merged = await SharedEdits.merge(base: TextMerge.endingsLike(String(decoding: base, as: UTF8.self), mine), mine: mine, theirs: other)
+            } else {
+                merged = TextMerge.Merged(text: mine, conflict: true)
+            }
+        }
+        if merged.conflict, choose == nil {
+            edits.note(id, .conflict)
+            return false
+        }
+        let bytes = Data(merged.text.utf8)
+        let took = edits.copies.change(id) { k in
+            guard k.bytes == kept.bytes else { return nil }
+            var next = bytes == k.bytes ? k : k.with(bytes, at: edits.copies.stamp)
+            next.base = file.bytes
+            return next
+        }
+        // Changed meanwhile: start over from what is there now.
+        return took ? true : try await join(id, file, choose: choose)
+    }
+
+    /// Settles both having changed the same lines: the computer's stay (`mine`), or what people wrote does.
+    public func chooseShared(_ entry: LibraryEntry, url: URL?, _ which: KeepVersion) async {
+        guard let edits = sharedEdits, let own = edits.copies.own(entry.id), let (file, _) = try? await Self.read(url, name: entry.fileName) else { return }
+        let id = own.copy.id
+        if own.base != file.bytes {
+            _ = try? await join(id, file, choose: which)
+        } else {
+            await edits.sync(id, choose: which)
+        }
+        if shareRecords[entry.id] == nil { edits.note(id, .current) } else { _ = try? await refreshShare(entry, url: url) }
+    }
+
+    /// Goes back to the file as it is on the computer. The answer brings back what people wrote.
+    public func useComputersFile(_ entry: LibraryEntry, url: URL?) async -> (@MainActor () -> Void)? {
+        guard let edits = sharedEdits, let was = edits.copies.own(entry.id), let (file, _) = try? await Self.read(url, name: entry.fileName) else { return nil }
+        let id = was.copy.id
+        func set(_ text: String) {
+            // While it is shared this is an edit like any other. Once it isn't, nothing is left to send it to.
+            if shareRecords[entry.id]?.id == id { edits.replace(id, text) } else { edits.keep(id, text) }
+        }
+        set(String(decoding: file.bytes, as: UTF8.self))
+        return { set(was.text) }
+    }
+
+    /// Brings every file this iPhone shared up to date: what it last synced, and what people changed.
     /// shortcut: reads every shared file each time Library opens, fine for dozens; compare dates if people share hundreds.
     public func refreshShares() async {
         guard shareGate == .ready else { return }
-        for entry in libraryEntries where shareRecords[entry.id] != nil {
-            _ = try? await refreshShare(entry, url: libraryURL(entry))
+        var latest: [String: Int64] = [:]
+        if !shareRecords.isEmpty, let v = try? await shareCall("GET", "/v1/shares") {
+            for s in v["shares"]?.array ?? [] { if let id = s.str("id") { latest[id] = s.long("revision") } }
+        }
+        for entry in libraryEntries {
+            // One that fails waits for the next time; Share says what is wrong.
+            if let record = shareRecords[entry.id] {
+                _ = try? await refreshShare(entry, url: libraryURL(entry), latest: latest[record.id] ?? 0)
+            } else if let own = sharedEdits?.copies.own(entry.id), let (file, _) = try? await Self.read(libraryURL(entry), name: entry.fileName),
+                      (try? await join(own.copy.id, file)) == true {
+                sharedEdits?.note(own.copy.id, .current)
+            }
         }
     }
 
@@ -365,7 +477,8 @@ public final class ShareSheetModel {
     public private(set) var trouble: Trouble?
     /// Send failed: its button says Try again.
     public private(set) var sendFailed = false
-    private var linkRole = "viewer"
+    /// What anyone let in by the link or the organization may do.
+    public private(set) var linkRole = SharedEdits.viewer
     /// The last Send got no answer, so it may have gone through.
     private var unsure = false
 
@@ -379,6 +492,8 @@ public final class ShareSheetModel {
     public var email: String? { cloud.account?.email }
     public var freshPeople: [SharePerson] { people.filter { fresh.contains($0.email) } }
     public var org: ShareOrg? { orgs.first { $0.id == orgId } }
+    /// Pictures are replaced whole and designs change by a new version, so nobody else edits them in place.
+    public var editable: Bool { SharedEdits.editable(entry.fileName, kind: entry.kind) }
 
     // MARK: Opening it
 
@@ -408,7 +523,7 @@ public final class ShareSheetModel {
             }
             take(detail)
             // Opening Share brings the shared copy up to the file as it is now.
-            try await cloud.refreshShare(entry, url: url)
+            try await cloud.refreshShare(entry, url: url, latest: detail.revision)
         }
     }
 
@@ -453,6 +568,7 @@ public final class ShareSheetModel {
                 fresh = Set(people.map(\.email))
                 access = .people
                 orgId = nil
+                linkRole = SharedEdits.viewer
                 trouble = .stopped
             case (413, _): trouble = .full
             default: trouble = .said(e.message)
@@ -512,6 +628,18 @@ public final class ShareSheetModel {
         }
     }
 
+    /// What someone may do. Someone still waiting for Send gets it with their invite; anyone else has it at once.
+    public func setRole(_ person: SharePerson, _ role: String) async {
+        var list = people
+        guard let at = list.firstIndex(where: { $0.email == person.email }), list[at].role != role else { return }
+        list[at].role = role
+        guard let record = cloud.shareRecords[entry.id], !fresh.contains(person.email) else {
+            people = list
+            return
+        }
+        await run { take(try await cloud.setSharePeople(record, list.filter { !fresh.contains($0.email) })) }
+    }
+
     // MARK: Who else can open it
 
     public func show(_ face: Face) {
@@ -520,10 +648,11 @@ public final class ShareSheetModel {
     }
 
     /// Chooses who can open it. A file already shared changes at once; a new one is made with it.
-    public func setAccess(_ access: ShareAccess, orgId: String?) async {
+    public func setAccess(_ access: ShareAccess, orgId: String?, linkRole: String = SharedEdits.viewer) async {
         guard let record = cloud.shareRecords[entry.id] else {
             self.access = access
             self.orgId = orgId
+            self.linkRole = linkRole
             face = .main
             return
         }
@@ -534,7 +663,7 @@ public final class ShareSheetModel {
 
     private func ensure() async throws -> ShareRecord {
         if let record = cloud.shareRecords[entry.id] { return record }
-        return try await cloud.createShare(entry, url: url, access: access, orgId: orgId)
+        return try await cloud.createShare(entry, url: url, access: access, orgId: orgId, linkRole: linkRole)
     }
 
     /// Gives the new people access and emails each the link. A failed Send keeps everyone where they are, and Try
@@ -584,6 +713,7 @@ public final class ShareSheetModel {
         fresh = []
         access = .people
         orgId = nil
+        linkRole = SharedEdits.viewer
         return {
             do { try await undo(); return true } catch { return false }
         }

@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class LibrarySharingTests: XCTestCase {
     final class SharesCloud: CloudHTTP, @unchecked Sendable {
-        struct Share { var blob: String; var revision: Int64; var access: String; var org: String?; var people: [(email: String, role: String, opened: Bool)]; var deleted = false }
+        struct Share { var blob: String; var revision: Int64; var access: String; var linkRole = "viewer"; var org: String?; var people: [(email: String, role: String, opened: Bool)]; var deleted = false }
         let inner = CloudSyncTests.FakeCloud()
         var shares: [String: Share] = [:]
         var emails: [(to: String, link: String, title: String)] = []
@@ -37,7 +37,7 @@ final class LibrarySharingTests: XCTestCase {
         func detail(_ id: String) -> JSONValue {
             let s = shares[id]!
             return .object(["id": .string(id), "revision": .int(s.revision), "deletedAt": s.deleted ? "2026-12-24T00:00:00Z" : .null,
-                            "access": .string(s.access), "linkRole": "viewer",
+                            "access": .string(s.access), "linkRole": .string(s.linkRole),
                             "org": s.org.map { .object(["id": .string($0), "name": "Acme"]) } ?? .null,
                             "people": .array(s.people.map { .object(["email": .string($0.email), "name": .null, "role": .string($0.role),
                                                                    "openedAt": $0.opened ? "2026-12-24T00:00:00Z" : .null]) })])
@@ -56,8 +56,9 @@ final class LibrarySharingTests: XCTestCase {
                               "orgs": .array([.object(["id": "org-1", "name": "Acme"])])])
             }
             if p == "/v1/shares" {
+                if method == "GET" { return (200, ["shares": .array(shares.map { .object(["id": .string($0.key), "revision": .int($0.value.revision)]) })]) }
                 let id = "Share" + String(repeating: "0", count: 16) + "\(shares.count + 1)"
-                shares[id] = Share(blob: b.str("blob") ?? "", revision: 1, access: b.str("access") ?? "", org: b.str("orgId"), people: [])
+                shares[id] = Share(blob: b.str("blob") ?? "", revision: 1, access: b.str("access") ?? "", linkRole: b.str("linkRole") ?? "viewer", org: b.str("orgId"), people: [])
                 return (201, ["id": .string(id), "revision": 1])
             }
             let parts = p.split(separator: "/").map(String.init)
@@ -74,6 +75,7 @@ final class LibrarySharingTests: XCTestCase {
                 return (200, ["id": .string(id), "revision": .int(s.revision)])
             case ("PUT", "access"):
                 s.access = b.str("access") ?? s.access
+                s.linkRole = b.str("linkRole") ?? s.linkRole
                 s.org = b.str("orgId")
                 shares[id] = s
                 return (200, detail(id))
@@ -237,12 +239,50 @@ final class LibrarySharingTests: XCTestCase {
         await s.load()
         XCTAssertEqual(server.shares[id]?.revision, 1, "nothing is sent while the file is the same")
         try Data("# Q4, again\n".utf8).write(to: file)
-        server.shares[id]?.revision = 5 // Someone saved a version since.
         await s.load()
         let share = try XCTUnwrap(server.shares[id])
-        XCTAssertEqual(share.revision, 6, "on top of the newer one")
+        XCTAssertEqual(share.revision, 2, "the next version, at the same link")
         let key = try XCTUnwrap(p.shareRecords["entry-1"]?.key)
         XCTAssertEqual(String(decoding: try SharedSeal.open(blob: share.blob, key: key).bytes, as: UTF8.self), "# Q4, again\n")
+    }
+
+    // MARK: Can edit (#5733)
+
+    func testARoleGoesWithTheInviteOrAtOnceForSomeoneAlreadyOnIt() async throws {
+        let s = sheet(try await phone())
+        await s.load()
+        XCTAssertTrue(s.editable)
+        s.add(ShareSuggestion(email: "mika@acme.example", name: nil))
+        await s.setRole(s.people[0], "editor")
+        XCTAssertTrue(server.shares.isEmpty, "nothing is shared by choosing a role")
+        _ = await s.send()
+        let id = try XCTUnwrap(server.shares.keys.first)
+        XCTAssertEqual(server.shares[id]?.people.map(\.role), ["editor"])
+        s.add(ShareSuggestion(email: "ren@acme.example", name: nil))
+        await s.setRole(s.people[0], "viewer")
+        XCTAssertEqual(server.shares[id]?.people.map(\.role), ["viewer"], "at once, and only for who is already on it")
+        XCTAssertEqual(server.emails.count, 1, "changing a role emails nobody")
+        XCTAssertEqual(s.freshPeople.map(\.email), ["ren@acme.example"])
+    }
+
+    func testTheLinksRole() async throws {
+        let s = sheet(try await phone())
+        await s.load()
+        await s.setAccess(.link, orgId: nil, linkRole: "editor")
+        _ = await s.link()
+        let id = try XCTUnwrap(server.shares.keys.first)
+        XCTAssertEqual(server.shares[id]?.linkRole, "editor")
+        await s.setAccess(.link, orgId: nil, linkRole: "viewer")
+        XCTAssertEqual(server.shares[id]?.linkRole, "viewer")
+        XCTAssertEqual(s.linkRole, "viewer")
+    }
+
+    func testPicturesAndDesignsOfferNoEditing() {
+        for (name, kind, yes) in [("notes.md", "doc", true), ("page.html", "web", true), ("a.svg", "image", true), ("a.png", "image", false),
+                                  ("checkout.html", "design", false), ("checkout-design.html", "web", false), ("design.v2.1.html", "web", false),
+                                  ("designer.html", "web", true), ("design.md", "doc", true)] {
+            XCTAssertEqual(SharedEdits.editable(name, kind: kind), yes, name)
+        }
     }
 
     // MARK: When it doesn't go to plan

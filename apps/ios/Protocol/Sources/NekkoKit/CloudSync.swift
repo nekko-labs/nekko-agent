@@ -145,6 +145,8 @@ public final class CloudSync {
     public internal(set) var shareRecords: [String: ShareRecord] = [:]
     /// The copies being brought up to date now, so two never send the same change.
     @ObservationIgnored var shareRefreshes: [String: Task<ShareRecord?, Error>] = [:]
+    /// Changing shared files, and the shared versions of this iPhone's own (#5733).
+    @ObservationIgnored weak var sharedEdits: SharedEdits?
     /// The clock, replaced by tests.
     var now: @Sendable () -> Date = Date.init
     /// The one sync running now: a second call (view task, pull to refresh, Check now) shares it.
@@ -1167,6 +1169,7 @@ public final class CloudSync {
         joinCode = nil
         shareRecords = [:]
         secrets.set("cloud.shares", nil)
+        sharedEdits?.copies.removeOwn()
         chats = []
         clearLibrary()
         files?.remove("cloud")
@@ -1452,7 +1455,9 @@ public final class CloudSync {
             v = try await request("POST", path("/v1/s/\(id)/open"), json: .object(body))
         }
         if v["choose"]?.bool == true { return .choose(email: v.str("email") ?? "") }
-        if let blob = v.str("blob") { return .file(SharedFetch(blob: blob, revision: v.long("revision") ?? 0)) }
+        if let blob = v.str("blob") {
+            return .file(SharedFetch(blob: blob, revision: v.long("revision") ?? 0, role: v.str("role") == SharedEdits.editor ? SharedEdits.editor : SharedEdits.viewer))
+        }
         guard let token = v.str("token") else { throw CloudError(message: "Nekko Cloud sent no file.") }
         if token.hasPrefix("visitor_") { secrets.set("cloud.visitor", token) } else { try await finishSession(v) }
         return .joined

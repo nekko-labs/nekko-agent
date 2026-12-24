@@ -337,7 +337,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
 > **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
-> then the file opens read-only in the viewer its kind uses. It is unlocked on the phone with the key
+> then the file opens in the viewer its kind uses. It is unlocked on the phone with the key
 > from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
 > one for certain people asks for the address the invite went to and emails it a code, then opens the
 > file with a free account or without one. You can also view it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
@@ -365,7 +365,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > code, then opens the file with a free account or without one.
 > The copy stays in Library under **Shared with you** until you remove it.
 >
-> **Editing a shared file** (Android): with **Can edit**, a text file shared with you has **Edit**. What you type is kept on
+> **Editing a shared file** (iPhone and Android): with **Can edit**, a text file shared with you has **Edit**. What you type is kept on
 > the phone and sent when you pause, tap **Done** or leave. If someone else changed the same lines, choose **Keep mine** or
 > **Use theirs**. To let someone edit your file, tap their role under **Share**, or pick **Edit** under **Who can open it**.
 > Their edits show on your phone; the file on your computer doesn't change.
