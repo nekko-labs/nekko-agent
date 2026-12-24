@@ -16,14 +16,11 @@
   "(first workspace)": "（第一个工作区）",
   "(itself)": "（自身）",
   "(no text)": "（无文字）",
-<<<<<<< HEAD
   "(preview unavailable)": "（预览不可用）",
-=======
   "(read from this machine)": "（从这台机器读取）",
   "(recommended)": "（推荐）",
   "(unnamed)": "（未命名）",
   "(uses the default model)": "（使用默认模型）",
->>>>>>> origin/main
   "(where it starts)": "（初始位置）",
   "+ Add account": "+ 添加账户",
   "+ Add another account on this login": "+ 在此登录上添加另一个账户",
@@ -44,14 +41,11 @@
   "1 item": "1 项",
   "1 language": "1 种语言",
   "1 layout": "1 个布局",
-<<<<<<< HEAD
-  "1 month": "1 个月",
-=======
   "1 model": "1 个模型",
   "1 model in your library needs a newer engine.": "你的库中有 1 个模型需要更新的引擎。",
   "1 model marked \"on start\" load with the engine.": "1 个标记为“启动时加载”的模型会随引擎加载。",
   "1 model needs a llama.cpp build newer than this app ships.": "1 个模型需要比此应用自带版本更新的 llama.cpp。",
->>>>>>> origin/main
+  "1 month": "1 个月",
   "1 new plugin": "1 个新插件",
   "1 panel or command": "1 个面板或命令",
   "1 plugin": "1 个插件",
@@ -65,14 +59,11 @@
   "1 step can never run: nothing routes to {names}.": "1 个步骤永远不会运行：没有任何路径通向 {names}。",
   "1 theme": "1 个主题",
   "1 update": "1 个更新",
-<<<<<<< HEAD
   "1 week": "1 周",
+  "2 updates worth a look": "2 条值得一看的更新",
   "2 weeks": "2 周",
   "3 months": "3 个月",
-=======
-  "2 updates worth a look": "2 条值得一看的更新",
   "42 seconds": "42 秒",
->>>>>>> origin/main
   "A .nekko or .zip file": ".nekko 或 .zip 文件",
   "A better {task} model is in this version's list for your {device}": "此版本的列表中有适合你 {device} 的更好{task}模型",
   "A better {task} model now fits your {device}": "现在有更好的{task}模型能在你的 {device} 上运行",
@@ -88,14 +79,11 @@
   "A Google Cloud project": "一个 Google Cloud 项目",
   "A key is saved. Paste a new one to replace it.": "已保存一个密钥。粘贴新密钥即可替换。",
   "A little more Nekko. All optional.": "再多一点 Nekko。全部可选。",
-<<<<<<< HEAD
-  "A new version is available": "有新版本可用",
-=======
   "A mixture of experts sized from its name: the experts each word uses are read from it, not from the file.": "按名称推算大小的混合专家模型：每个词用到的专家数从名称读取，而非从文件读取。",
   "A model is a stack of layers. Each one on the graphics card makes it faster and uses more graphics memory.": "模型由多层堆叠而成。放在显卡上的层越多，速度越快，占用的显存也越多。",
   "A model with web tools. Review sources before relying on the results.": "带网页工具的模型。依赖结果前请核查来源。",
   "A name is required.": "必须填写名称。",
->>>>>>> origin/main
+  "A new version is available": "有新版本可用",
   "A newer build is ready.": "新版本已就绪。",
   "A photo model needs a few parts. Nekko handles them together: the model, supporting files that understand your words and make the picture, and the image engine that runs it.": "照片模型需要几个部分。Nekko 会一并处理：模型、理解你的文字并生成图片的辅助文件，以及运行它的图像引擎。",
   "A plugin on this computer": "这台电脑上的插件",
@@ -103,9 +91,6 @@
   "A repository on GitHub or elsewhere": "GitHub 或其他地方的仓库",
   "A request for a model that is not loaded loads it, the way LM Studio does.": "请求未加载的模型时会自动加载它，与 LM Studio 的做法相同。",
   "A rounded box over the conversation. The default.": "浮在对话上方的圆角输入框。这是默认样式。",
-<<<<<<< HEAD
-  "About": "关于",
-=======
   "A schedule trigger: a cron expression or a plain interval (\"every night\", \"every 15 minutes\"). This machine must be awake when it fires.": "时间表触发器：cron 表达式或简单的间隔（“每晚”“每 15 分钟”）。触发时此机器必须处于唤醒状态。",
   "A scheduled task is a small automation: named steps run in order and can loop back. A trigger is what starts it: by hand, on a schedule, or when something happens.": "计划任务是一个小型自动化：命名步骤按顺序运行，并可循环返回。触发器决定它如何启动：手动、按时间表，或在某事发生时。",
   "A scheduled task needs at least one step.": "计划任务至少需要一个步骤。",
@@ -113,13 +98,13 @@
   "A typical reply: reading {read} new tokens, then writing {write}, {context} into a conversation.": "一次典型回复：在对话进行到 {context} 时，读取 {read} 个新令牌，再写出 {write} 个。",
   "A useful report. No publishing.": "一份有用的报告。不发布任何内容。",
   "A vLLM server you already run.": "你已在运行的 vLLM 服务器。",
+  "About": "关于",
   "About drafters": "关于草稿模型",
   "About this repository": "关于此仓库",
   "About {name}": "关于 {name}",
   "About {n} tokens a second": "每秒约 {n} 个令牌",
   "About {size} of disk space": "约 {size} 磁盘空间",
   "about {time}": "约 {time}",
->>>>>>> origin/main
   "Accessibility": "辅助功能",
   "Account": "账户",
   "Account added": "账户已添加",
@@ -189,11 +174,8 @@
   "Advanced: custom files and memory": "高级：自定义文件和内存",
   "Agent": "智能体",
   "Agent activity animation": "智能体活动动画",
-<<<<<<< HEAD
   "Agent activity refreshed. Cloud sync is not active.": "智能体活动已刷新。云同步未启用。",
-=======
   "Agent file": "智能体文件",
->>>>>>> origin/main
   "Agent loop": "智能体循环",
   "Agent panel view": "智能体面板视图",
   "Agents": "智能体",
@@ -255,28 +237,22 @@
   "App default": "应用默认值",
   "App updates": "应用更新",
   "Applied server-side to each user turn without altering the saved user message. Titles and plans use app tools when available.": "在服务器端应用于每轮对话，不会改动已保存的消息。标题和计划会在可用时使用应用工具。",
-<<<<<<< HEAD
+  "Applies to native text chats. A workflow command overrides this for one message.": "适用于原生文字聊天。工作流命令会针对单条消息覆盖此设置。",
   "Approve": "批准",
   "Archive": "归档",
-=======
-  "Applies to native text chats. A workflow command overrides this for one message.": "适用于原生文字聊天。工作流命令会针对单条消息覆盖此设置。",
->>>>>>> origin/main
   "Archive (default)": "归档（默认）",
   "Archive ({keys})": "归档 ({keys})",
   "Archive idle agents after": "多久后归档闲置的智能体",
   "Archive keeps the chat under Archived until you delete it.": "归档会把聊天保留在“已归档”中，直到你删除它。",
   "Archived 1 agent idle for over {time}. Find it under Show archived.": "已归档 1 个闲置超过 {time} 的智能体。可在“显示已归档”中找到它。",
   "Archived and read-only.": "已归档，只读。",
-<<<<<<< HEAD
   "Archived {n} agents idle for over {time}. Find them under Show archived.": "已归档 {n} 个闲置超过 {time} 的智能体。可在“显示已归档”中找到它们。",
-=======
   "Arguments": "参数",
   "Armed": "已就绪",
   "Artifact": "产物",
   "Artifacts": "产物",
   "As many experts on the graphics card as fit at this context; the rest wait in system memory. The fastest hybrid.": "在此上下文下尽可能多地把专家放在显卡上，其余留在系统内存中。最快的混合方式。",
   "As the publisher wrote it": "发布者原文",
->>>>>>> origin/main
   "Ascending": "升序",
   "Ask a question or hand over a task. Use / for skills and prompts, @ to attach files, + for photos, videos and folders. Paste or drop any file.": "提出问题或交代任务。用 / 选择技能和提示词，用 @ 附加文件，用 + 添加照片、视频和文件夹。可粘贴或拖入任何文件。",
   "Ask me": "询问我",
@@ -335,9 +311,6 @@
   "Backing up 1 file": "正在备份 1 个文件",
   "Backing up {n} files": "正在备份 {n} 个文件",
   "Backup & restore": "备份与恢复",
-<<<<<<< HEAD
-  "Billing notice": "账单通知",
-=======
   "balanced": "均衡",
   "Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast.": "均衡版（通常是 Q4_K_M）以小得多的体积保留大部分质量，因此回复很快。",
   "Basalt pack": "Basalt 包",
@@ -358,7 +331,7 @@
   "Bigger builds answer a little better, but load and reply more slowly and take more memory.": "更大的版本回答略好，但加载和回复更慢，占用内存更多。",
   "Bigger than this machine can hold": "超出这台机器的承载能力",
   "Billed per token, separately from a plan.": "按令牌计费，与方案分开结算。",
->>>>>>> origin/main
+  "Billing notice": "账单通知",
   "Billing notifications": "账单通知",
   "Binary file, can't display as text.": "二进制文件，无法以文本显示。",
   "Blank scheduled task": "空白计划任务",
@@ -385,18 +358,15 @@
   "Can't run here": "无法在此运行",
   "Cancel": "取消",
   "Cancel download": "取消下载",
-<<<<<<< HEAD
-  "Cancel watchers…": "取消监视项…",
-  "Cancel {label}": "取消{label}",
-=======
   "Cancel this download": "取消此下载",
   "Cancel this download (every file)": "取消此下载（所有文件）",
+  "Cancel watchers…": "取消监视项…",
+  "Cancel {label}": "取消{label}",
   "Cancel {name}": "取消 {name}",
   "Cancelled": "已取消",
   "cancelled": "已取消",
   "Cannot read {format} files": "无法读取 {format} 文件",
   "Canvas": "画布",
->>>>>>> origin/main
   "Card": "卡片",
   "Card details": "卡片详情",
   "Carry on": "继续",
@@ -415,21 +385,15 @@
   "Channel": "频道",
   "channel id": "频道 ID",
   "Chat": "聊天",
-<<<<<<< HEAD
-  "Chat archived. Find it under Show archived in the left panel until you delete it.": "聊天已归档。在你删除之前，可在左侧面板的“显示已归档”中找到它。",
-=======
   "Chat & approvals": "聊天和审批",
->>>>>>> origin/main
+  "Chat archived. Find it under Show archived in the left panel until you delete it.": "聊天已归档。在你删除之前，可在左侧面板的“显示已归档”中找到它。",
   "Chat checkouts": "聊天的工作副本",
   "Chat details": "聊天详情",
   "Chat history": "聊天记录",
   "Chat history moved to Storage.": "聊天记录已移至“存储”。",
-<<<<<<< HEAD
   "Chat ID:": "聊天 ID：",
-  "Chat no longer exists": "聊天已不存在",
-=======
   "Chat models": "聊天模型",
->>>>>>> origin/main
+  "Chat no longer exists": "聊天已不存在",
   "Chat pane top-right action": "聊天右上角的操作",
   "Chat template": "聊天模板",
   "Chat with your OpenClaw agent from Nekko. The gateway needs its chat endpoint turned on.": "在 Nekko 中与你的 OpenClaw 智能体聊天。网关需要开启其聊天端点。",
@@ -439,13 +403,10 @@
   "Check access": "检查访问权限",
   "Check again": "重新检查",
   "Check for updates": "检查更新",
-<<<<<<< HEAD
   "Check for updates. Current version {version}, latest.": "检查更新。当前版本 {version}，已是最新。",
   "Check for updates. Current version {version}.": "检查更新。当前版本 {version}。",
-=======
   "Check if a product is in stock": "检查商品是否有货",
   "Check key": "检查密钥",
->>>>>>> origin/main
   "Check now": "立即检查",
   "Check out the pull request": "检出拉取请求",
   "Check project health": "检查项目健康状况",
@@ -473,12 +434,9 @@
   "Choose a chat model": "选择聊天模型",
   "Choose a local model": "选择本地模型",
   "Choose a model": "选择模型",
-<<<<<<< HEAD
-  "Choose a specific model before continuing this chat.": "请先选择一个具体的模型，再继续此聊天。",
-=======
   "Choose a model provider": "选择模型服务商",
   "Choose a model with web tools": "选择带网页工具的模型",
->>>>>>> origin/main
+  "Choose a specific model before continuing this chat.": "请先选择一个具体的模型，再继续此聊天。",
   "Choose a theme in Plugins › Themes": "在“插件 › 主题”中选择主题",
   "Choose an idea": "选择一个创意",
   "Choose how many layers go on the graphics card.": "选择放在显卡上的层数。",
@@ -488,25 +446,16 @@
   "Choose local Whisper .bin model": "选择本地 Whisper .bin 模型",
   "Choose one with the model button under the message box, or let Auto pick per message.": "用消息框下方的模型按钮选择一个，或让 Auto 为每条消息选择。",
   "Choose the folders and repositories this agent works in": "选择此智能体工作的文件夹和仓库",
-<<<<<<< HEAD
-  "Choose what the sidebar shows…": "选择侧边栏显示什么…",
-=======
   "Choose Watch a web page for updates under Shopping & web browsing. Enter the page URL and continue to the editor.": "在“购物和网页浏览”下选择“关注网页更新”。输入页面网址，然后继续前往编辑器。",
   "Choose what runs this file.": "选择运行此文件的引擎。",
+  "Choose what the sidebar shows…": "选择侧边栏显示什么…",
   "Choose where your agent gets its AI. Use an account you already have, or connect models on your computer.": "选择智能体的 AI 来源。使用你已有的账户，或连接你电脑上的模型。",
->>>>>>> origin/main
   "Choose…": "选择…",
   "CI runners": "CI 运行器",
   "Claude Code chooses the version when the chat starts": "聊天开始时由 Claude Code 选择版本",
   "Claude Code found": "已找到 Claude Code",
   "Claude Code is signed in as {who}.": "Claude Code 已以 {who} 的身份登录。",
   "Claude Code is signed in.": "Claude Code 已登录。",
-<<<<<<< HEAD
-  "Claude plan": "Claude 方案",
-  "Clear": "清除",
-  "Clear default": "清除默认",
-  "Clear terminal": "清空终端",
-=======
   "Claude Code sign-in": "Claude Code 登录",
   "Claude Code sign-in ({account})": "Claude Code 登录（{account}）",
   "Claude Code signed in": "Claude Code 已登录",
@@ -516,6 +465,7 @@
   "Claude on Vertex AI": "Vertex AI 上的 Claude",
   "Claude on your Google Cloud project": "你的 Google Cloud 项目中的 Claude",
   "Claude on your Google Cloud project, billed to Google Cloud.": "你的 Google Cloud 项目中的 Claude，费用计入 Google Cloud。",
+  "Claude plan": "Claude 方案",
   "Claude subscription": "Claude 订阅",
   "Claude subscription connected as {who}.": "Claude 订阅已以 {who} 的身份连接。",
   "Claude subscription connected.": "Claude 订阅已连接。",
@@ -525,8 +475,8 @@
   "Claude, built in": "Claude，内置",
   "Clear": "清除",
   "Clear default": "清除默认",
+  "Clear terminal": "清空终端",
   "Clear them": "清除筛选",
->>>>>>> origin/main
   "Click a dotted area to show or hide it.": "点击虚线区域可显示或隐藏它。",
   "Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels": "点击页面中的任意文字即可修改；Enter 保存到文件，Escape 取消",
   "Click text to change it · Enter saves · Esc cancels": "点击文字修改 · Enter 保存 · Esc 取消",
@@ -538,25 +488,19 @@
   "Clipboard access failed. Use the keyboard shortcut or allow clipboard access.": "无法访问剪贴板。请使用键盘快捷键或允许访问剪贴板。",
   "Close": "关闭",
   "Close (Esc)": "关闭 (Esc)",
-<<<<<<< HEAD
   "Close ({keys})": "关闭 ({keys})",
-  "Close image": "关闭图片",
-=======
   "Close full window": "关闭完整窗口",
+  "Close image": "关闭图片",
   "Close provider setup": "关闭服务商设置",
->>>>>>> origin/main
   "Close search": "关闭搜索",
   "Close window picker": "关闭窗口选择器",
   "Close zone": "关闭区域",
   "Close {name}": "关闭 {name}",
-<<<<<<< HEAD
-  "Cloud sync couldn’t refresh: {error}": "云同步无法刷新：{error}",
-  "Cloud sync is still running and will finish in the background.": "云同步仍在运行，将在后台完成。",
-=======
   "Cloud": "云端",
   "Cloud models": "云端模型",
   "Cloud providers": "云服务商",
->>>>>>> origin/main
+  "Cloud sync couldn’t refresh: {error}": "云同步无法刷新：{error}",
+  "Cloud sync is still running and will finish in the background.": "云同步仍在运行，将在后台完成。",
   "Cluster by chat group": "按聊天组归类",
   "Code": "代码",
   "Code font": "代码字体",
@@ -566,14 +510,11 @@
   "Colour {n}": "颜色 {n}",
   "Comes up with these saved settings every time the engine does.": "每次引擎启动时，都按这些已保存的设置加载。",
   "Comes with {plugin}: turn it off in Settings › Plugins": "随 {plugin} 提供：可在“设置 › 插件”中关闭",
-<<<<<<< HEAD
-  "Command palette": "命令面板",
-=======
   "Command": "命令",
   "Command from {plugin} · {dir}": "来自 {plugin} 的命令 · {dir}",
+  "Command palette": "命令面板",
   "Comment on this line": "评论此行",
   "Comment on this line for the agent…": "就此行给智能体留评论…",
->>>>>>> origin/main
   "Committed HEAD (recommended)": "已提交的 HEAD（推荐）",
   "Community": "社区",
   "Community catalog": "社区目录",
@@ -596,29 +537,23 @@
   "Configuration memory": "配置内存",
   "Configuration total": "配置总计",
   "Configurations": "配置",
-<<<<<<< HEAD
+  "Configure": "配置",
   "Confirm deletion": "确认删除",
   "Confirm deletions": "删除前确认",
   "Confirm?": "确认？",
-=======
-  "Configure": "配置",
-  "Confirm deletions": "删除前确认",
   "Connect": "连接",
   "Connect an existing vLLM server": "连接现有的 vLLM 服务器",
   "Connect another {name} account: an organization seat, another plan, or an API key": "连接另一个 {name} 账户：组织席位、另一个方案或 API 密钥",
->>>>>>> origin/main
   "Connect GitHub or GitLab in Connectors": "在“连接器”中连接 GitHub 或 GitLab",
   "Connect it": "连接它",
   "Connect Ollama on your computer": "连接你电脑上的 Ollama",
   "Connect repositories": "连接仓库",
-<<<<<<< HEAD
-  "connect your first model in Models →": "在“模型”中连接你的第一个模型 →",
-  "Connected computers took too long to answer.": "已连接的电脑响应时间过长。",
-=======
   "Connect your account": "连接你的账户",
+  "connect your first model in Models →": "在“模型”中连接你的第一个模型 →",
   "Connect your LM Studio server": "连接你的 LM Studio 服务器",
   "Connect {name}": "连接 {name}",
   "Connected": "已连接",
+  "Connected computers took too long to answer.": "已连接的电脑响应时间过长。",
   "Connected devices choose model settings": "由连接的设备选择模型设置",
   "Connected local servers": "已连接的本地服务器",
   "Connected servers": "已连接的服务器",
@@ -626,7 +561,6 @@
   "Connecting…": "正在连接…",
   "Connection name": "连接名称",
   "Connection settings": "连接设置",
->>>>>>> origin/main
   "Connections": "连接",
   "Connector": "连接器",
   "Connectors": "连接器",
@@ -660,137 +594,111 @@
   "Continue to my agent": "继续前往我的智能体",
   "Continue with changes": "带上更改继续",
   "Continuing sends approximately {n} input context tokens.": "继续会发送约 {n} 个输入上下文令牌。",
-<<<<<<< HEAD
-  "Copied": "已复制",
-=======
   "Converted from": "转换自",
+  "Copied": "已复制",
   "Copied as \"{name}\", disabled until you turn it on.": "已复制为“{name}”，在你启用前处于停用状态。",
->>>>>>> origin/main
   "Copy": "复制",
   "Copy chat": "复制聊天",
   "Copy code": "复制代码",
   "Copy image": "复制图片",
   "Copy image address": "复制图片地址",
-<<<<<<< HEAD
-  "Copy link": "复制链接",
-  "Copy message": "复制消息",
-  "Copy prompt": "复制提示词",
-=======
   "Copy it and come back. Nekko picks it up.": "复制后返回这里，Nekko 会自动读取。",
   "Copy link": "复制链接",
   "Copy Mermaid source": "复制 Mermaid 源码",
+  "Copy message": "复制消息",
   "Copy path": "复制路径",
+  "Copy prompt": "复制提示词",
   "Copy selection (or the whole file)": "复制所选内容（或整个文件）",
   "Copy source": "复制源码",
   "Copy the address other tools should point at": "复制其他工具应指向的地址",
->>>>>>> origin/main
   "Copy this chat into a new one you can reply in": "把此聊天复制为可回复的新聊天",
   "Copy this chat to this computer and carry it on here": "把此聊天复制到这台电脑并在这里继续",
   "Cores used while the model reads a long message or file, separate from writing the reply.": "模型读取长消息或文件时使用的核心数，与撰写回复时分开设置。",
   "Could not add window: {error}": "无法添加窗口：{error}",
-<<<<<<< HEAD
+  "Could not add {email} back.": "无法重新添加 {email}。",
   "Could not archive the chat: could not check whether its sub-agents are still working. Try again.": "无法归档聊天：无法确认它的子智能体是否仍在工作。请重试。",
   "Could not archive the chat: {error}": "无法归档聊天：{error}",
-=======
-  "Could not add {email} back.": "无法重新添加 {email}。",
   "Could not bring your version back.": "无法恢复你的版本。",
->>>>>>> origin/main
   "Could not cancel the continue: {error}": "无法取消继续：{error}",
   "Could not cancel the download.": "无法取消下载。",
   "Could not carry on: {error}": "无法继续：{error}",
   "Could not change it: {error}": "无法更改：{error}",
   "Could not change the engine download.": "无法更改引擎下载。",
   "Could not check image setup. Try again or open Model Server.": "无法检查图像设置。请重试或打开模型服务器。",
-<<<<<<< HEAD
+  "Could not check photo setup. {message}": "无法检查照片设置。{message}",
+  "Could not check the sign-in: {message}": "无法检查登录状态：{message}",
   "Could not close terminal: {error}": "无法关闭终端：{error}",
   "Could not connect Hypergate: {error}": "无法连接 Hypergate：{error}",
+  "Could not connect {name}.": "无法连接 {name}。",
+  "Could not copy the link.": "无法复制链接。",
   "Could not create an agent in {name}: {error}": "无法在 {name} 中创建智能体：{error}",
   "Could not delete the chat: {error}": "无法删除聊天：{error}",
   "Could not download a complete copy of this file.": "无法下载此文件的完整副本。",
+  "Could not download this file.": "无法下载此文件。",
+  "Could not load scheduled tasks. Reopen this tab to try again.": "无法加载计划任务。重新打开此标签页重试。",
+  "Could not load this account's models.": "无法加载此账户的模型。",
   "Could not open a terminal in {name}: {error}": "无法在 {name} 中打开终端：{error}",
   "Could not open a terminal: {error}": "无法打开终端：{error}",
   "Could not open Claude Code: {error}": "无法打开 Claude Code：{error}",
+  "Could not pause automations: {error}": "无法暂停自动化：{error}",
   "Could not pin the chat: {error}": "无法固定聊天：{error}",
+  "Could not preview this PDF. Try opening the original file.": "无法预览此 PDF。请尝试打开原始文件。",
   "Could not read image": "无法读取图片",
   "Could not read that file: {error}": "无法读取该文件：{error}",
   "Could not read the original": "无法读取原图",
   "Could not read the page": "无法读取页面",
   "Could not refresh chats: {error}": "无法刷新聊天：{error}",
   "Could not refresh the chat.": "无法刷新聊天。",
+  "Could not reload it.": "无法重新加载。",
   "Could not remove {name}: {error}": "无法移除 {name}：{error}",
   "Could not rename the chat: {error}": "无法重命名聊天：{error}",
   "Could not restore the chat: {error}": "无法恢复聊天：{error}",
+  "Could not resume automations: {error}": "无法恢复自动化：{error}",
+  "Could not run \"{name}\": {error}": "无法运行“{name}”：{error}",
   "Could not save confirmation preference: {error}": "无法保存确认偏好设置：{error}",
+  "Could not save connection: {error}": "无法保存连接：{error}",
+  "Could not save: {error}": "无法保存：{error}",
   "Could not schedule the continue: {error}": "无法安排继续：{error}",
+  "Could not share it again.": "无法重新共享。",
+  "Could not share: {error}": "无法共享：{error}",
   "Could not split this conversation.": "无法拆分此对话。",
+  "Could not start the download.": "无法开始下载。",
   "Could not stop agent and watchers: {error}": "无法停止智能体和监视项：{error}",
   "Could not stop this reply. Try again.": "无法停止此回复。请重试。",
   "Could not turn {name} off: {error}": "无法停用 {name}：{error}",
   "Could not turn {name} on: {error}": "无法启用 {name}：{error}",
   "Could not undo that edit.": "无法撤销该编辑。",
   "Could not unpin the chat: {error}": "无法取消固定聊天：{error}",
-=======
-  "Could not check photo setup. {message}": "无法检查照片设置。{message}",
-  "Could not check the sign-in: {message}": "无法检查登录状态：{message}",
-  "Could not connect {name}.": "无法连接 {name}。",
-  "Could not copy the link.": "无法复制链接。",
-  "Could not download this file.": "无法下载此文件。",
-  "Could not load scheduled tasks. Reopen this tab to try again.": "无法加载计划任务。重新打开此标签页重试。",
-  "Could not load this account's models.": "无法加载此账户的模型。",
-  "Could not open a terminal: {error}": "无法打开终端：{error}",
-  "Could not pause automations: {error}": "无法暂停自动化：{error}",
-  "Could not preview this PDF. Try opening the original file.": "无法预览此 PDF。请尝试打开原始文件。",
-  "Could not read that file: {error}": "无法读取该文件：{error}",
-  "Could not reload it.": "无法重新加载。",
-  "Could not remove {name}: {error}": "无法移除 {name}：{error}",
-  "Could not resume automations: {error}": "无法恢复自动化：{error}",
-  "Could not run \"{name}\": {error}": "无法运行“{name}”：{error}",
-  "Could not save connection: {error}": "无法保存连接：{error}",
-  "Could not save: {error}": "无法保存：{error}",
-  "Could not schedule the continue: {error}": "无法安排继续：{error}",
-  "Could not share it again.": "无法重新共享。",
-  "Could not share: {error}": "无法共享：{error}",
-  "Could not start the download.": "无法开始下载。",
-  "Could not stop this reply. Try again.": "无法停止此回复。请重试。",
-  "Could not turn {name} off: {error}": "无法停用 {name}：{error}",
-  "Could not turn {name} on: {error}": "无法启用 {name}：{error}",
   "Couldn't change startup loading.": "无法更改启动时加载设置。",
   "Couldn't change the engine.": "无法更换引擎。",
->>>>>>> origin/main
   "Couldn't copy chat.": "无法复制聊天。",
   "Couldn't copy text.": "无法复制文字。",
   "Couldn't copy that image.": "无法复制该图片。",
   "Couldn't copy the address.": "无法复制地址。",
-<<<<<<< HEAD
-  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "无法加载差异。该 PR 可能是私有的，或无法访问 gh/GitHub，请改在 GitHub 上打开。",
-  "Couldn't load the image from {host}.": "无法从 {host} 加载图片。",
-=======
   "Couldn't list models.": "无法列出模型。",
   "Couldn't list models: {error}": "无法列出模型：{error}",
   "Couldn't load it.": "无法加载。",
+  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "无法加载差异。该 PR 可能是私有的，或无法访问 gh/GitHub，请改在 GitHub 上打开。",
+  "Couldn't load the image from {host}.": "无法从 {host} 加载图片。",
   "Couldn't load the model.": "无法加载模型。",
   "Couldn't load {id}.": "无法加载 {id}。",
->>>>>>> origin/main
   "Couldn't reach the clipboard.": "无法访问剪贴板。",
   "Couldn't read the clipboard.": "无法读取剪贴板。",
   "Couldn't read what it adds: {error}": "无法读取它添加的内容：{error}",
   "Couldn't save that image.": "无法保存该图片。",
-<<<<<<< HEAD
-  "Couldn’t check connected computers.": "无法检查已连接的电脑。",
-  "Couldn’t refresh all agent activity.": "无法刷新全部智能体活动。",
-  "Couldn’t refresh: {names}. Check Settings → Computers.": "无法刷新：{names}。请查看“设置 → 电脑”。",
-=======
   "Couldn't save {name}.": "无法保存 {name}。",
   "Couldn't unload it.": "无法卸载。",
   "Couldn't unload {id}.": "无法卸载 {id}。",
   "Couldn't work out a split that fits.": "无法算出能放得下的分配方案。",
+  "Couldn’t check connected computers.": "无法检查已连接的电脑。",
   "Couldn’t check for a newer version": "无法检查新版本",
   "Couldn’t open the shared file": "无法打开共享文件",
+  "Couldn’t refresh all agent activity.": "无法刷新全部智能体活动。",
+  "Couldn’t refresh: {names}. Check Settings → Computers.": "无法刷新：{names}。请查看“设置 → 电脑”。",
   "Couldn’t save settings for {model}.": "无法保存 {model} 的设置。",
   "Couldn’t save the setup for {model}.": "无法保存 {model} 的设置。",
   "CPU only": "仅 CPU",
   "CPU only is on (set under Expert). Pick GPU only or Hybrid to use the graphics card.": "“仅 CPU”已开启（在“专家”中设置）。选择“仅 GPU”或“混合”即可使用显卡。",
->>>>>>> origin/main
   "CPU threads": "CPU 线程",
   "Create a research briefing": "制作研究简报",
   "Create new": "新建",
@@ -817,15 +725,12 @@
   "Dataset": "数据集",
   "Date": "日期",
   "Date created": "创建日期",
-<<<<<<< HEAD
-  "Decline": "拒绝",
-=======
   "days": "天",
   "Decide": "判断",
   "Deciding…": "正在判断…",
   "Decision models": "决策模型",
   "Decision provider": "决策服务商",
->>>>>>> origin/main
+  "Decline": "拒绝",
   "Default": "默认",
   "Default ({label})": "默认（{label}）",
   "Default for chats. No subagents blocks delegation in all Nekko chats.": "聊天的默认设置。“无子智能体”会在所有 Nekko 聊天中禁止委派。",
@@ -858,13 +763,9 @@
   "Designs are kept as versions: ask an agent for a new version to change one": "设计按版本保存：要修改请让智能体生成新版本",
   "Desktop behavior": "桌面行为",
   "Desktop notifications": "桌面通知",
-<<<<<<< HEAD
-  "Details": "详情",
-=======
   "Desktop · 1280": "桌面 · 1280",
   "Details": "详情",
   "Detected language": "检测到的语言",
->>>>>>> origin/main
   "Developer": "开发者",
   "DFlash2 draft": "DFlash2 草稿模型",
   "DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.": "DFlash2 为实验性功能，测试中更慢，且可能改变贪心解码的输出。需要 mlx-vlm 0.8.1。“无”使用常规 MLX。",
@@ -878,15 +779,12 @@
   "disabled": "已停用",
   "Disabled": "已停用",
   "Disabled — click to enable": "已停用：点击启用",
-<<<<<<< HEAD
-  "Disk drop": "磁盘空间骤降",
-=======
   "Disabled. Nekko Agent won't check, list, or start this provider, and it is hidden from model pickers. Turn it on to use it again.": "已停用。Nekko Agent 不会检查、列出或启动此服务商，并在模型选择器中隐藏它。开启后即可重新使用。",
   "Disabled: never contacted or launched. Click to enable.": "已停用：绝不连接或启动。点击启用。",
   "Discard these edits": "放弃这些修改",
   "discovered": "已发现",
   "Disk": "磁盘",
->>>>>>> origin/main
+  "Disk drop": "磁盘空间骤降",
   "Dismiss": "关闭",
   "Dismiss {name}": "关闭 {name}",
   "Do not publish anything.": "不要发布任何内容。",
@@ -927,9 +825,7 @@
   "Downloading the CUDA engine. Nekko switches to it once it finishes.": "正在下载 CUDA 引擎。完成后 Nekko 会切换到它。",
   "Downloading v{version}": "正在下载 v{version}",
   "Downloading…": "正在下载…",
-<<<<<<< HEAD
   "Downloading… {percent}%": "正在下载… {percent}%",
-=======
   "Downloads": "下载",
   "Downloads go here": "下载到这里",
   "Draft": "草稿",
@@ -937,22 +833,18 @@
   "Draft: {name}": "草稿模型：{name}",
   "Drafter docs": "草稿模型文档",
   "Drafts": "草稿模型",
->>>>>>> origin/main
   "Drag in an agent chat or start a new one below.": "把智能体聊天拖到这里，或在下方新建一个。",
   "Drag to move this zone. Right-click to rename, recolour or close it.": "拖动可移动此区域。右键可重命名、改颜色或关闭。",
   "Drag to resize the message box · double-click to reset": "拖动调整消息框大小 · 双击重置",
   "Drag to resize · double-click to reset": "拖动调整大小 · 双击重置",
   "Drawn by": "绘制者",
   "Drop .ttf, .otf, .woff or .woff2 files into your fonts folder, then press Reload. Each file appears in the lists above under its file name.": "把 .ttf、.otf、.woff 或 .woff2 文件放入字体文件夹，然后按“重新加载”。每个文件会以其文件名显示在上方列表中。",
-<<<<<<< HEAD
-  "Edit group": "编辑分组",
-=======
   "Duplicate": "复制",
   "e.g. Nightly test run": "例如：每晚测试运行",
   "Each is a different balance of speed, reliability and what you need installed.": "每种方式在速度、可靠性和所需安装内容上各有取舍。",
   "Each of the {n} gets {tokens}.": "{n} 个会话各分得 {tokens}。",
   "Edit": "编辑",
->>>>>>> origin/main
+  "Edit group": "编辑分组",
   "Edit layout": "编辑布局",
   "Edit message": "编辑消息",
   "Edit scheduled task": "编辑计划任务",
@@ -1040,17 +932,14 @@
   "Favorite {name}": "收藏 {name}",
   "Feature": "功能",
   "Featured": "精选",
-<<<<<<< HEAD
-  "Feedback": "反馈",
-=======
   "Feed-forward layers in RAM": "内存中的前馈层",
   "feed-forward of {n} layers in RAM": "{n} 层的前馈部分在内存中",
+  "Feedback": "反馈",
   "Fetch companion files": "获取配套文件",
   "Fetch it": "获取",
   "Fetch it now": "立即获取",
   "Fetching the latest llama.cpp release. The server stops while it swaps in; switch it back on once it finishes.": "正在获取最新的 llama.cpp 发行版。替换期间服务器会停止，完成后请重新打开。",
   "few": "少",
->>>>>>> origin/main
   "File": "文件",
   "File not found": "未找到文件",
   "Files on GitHub": "GitHub 上的文件",
@@ -1158,26 +1047,20 @@
   "Get a concise report of changes to a page.": "获取页面变化的简要报告。",
   "Get a key from {site}": "从 {site} 获取密钥",
   "Get more": "获取更多",
-<<<<<<< HEAD
-  "Get started:": "开始使用：",
-=======
   "Get newest llama.cpp": "获取最新版 llama.cpp",
+  "Get started:": "开始使用：",
   "Get the free engine that runs models": "获取运行模型的免费引擎",
->>>>>>> origin/main
   "Get {what}": "获取 {what}",
   "Ghostty (experimental)": "Ghostty（实验性）",
   "Git": "Git",
   "Git branch": "Git 分支",
   "Git keeps worktrees with local changes and only deletes merged branches.": "Git 会保留有本地修改的工作树，只删除已合并的分支。",
-<<<<<<< HEAD
-  "Give the profile a name.": "请给配置档案命名。",
-=======
   "GitHub access and a project folder. Add a GitHub pull-request trigger in the editor for automatic reviews.": "GitHub 访问权限和一个项目文件夹。在编辑器中添加 GitHub 拉取请求触发器即可自动评审。",
   "GitHub repository": "GitHub 仓库",
   "GitHub username (anyone)": "GitHub 用户名（任何人）",
   "Give it a target and clear instructions. This is only a draft.": "给它一个目标和清晰的指令。这只是草稿。",
   "Give the file the whole of Library": "让文件占满整个库",
->>>>>>> origin/main
+  "Give the profile a name.": "请给配置档案命名。",
   "Go back to starting with the current project's folder": "恢复为从当前项目的文件夹开始",
   "Go to: {name}": "前往：{name}",
   "Goal started as a background task, track it on the Agents wall.": "目标已作为后台任务启动，可在智能体墙上跟踪。",
@@ -1199,15 +1082,12 @@
   "graphics memory": "显存",
   "Graphics memory (VRAM)": "显存（VRAM）",
   "Group by": "分组方式",
-<<<<<<< HEAD
-  "Groups and Tags": "分组和标签",
-=======
   "Group by computer": "按电脑分组",
   "Group by kind": "按类型分组",
   "Group by what each task is for (Code review, Maintenance…)": "按每个任务的用途分组（代码评审、维护…）",
   "Group by what starts it: \"what runs when a PR opens\"": "按启动方式分组：“PR 打开时运行什么”",
   "Groupings": "分组方式",
->>>>>>> origin/main
+  "Groups and Tags": "分组和标签",
   "Groups with no active agents": "没有活动智能体的分组",
   "Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.": "根据聊天中已有的文字猜测接下来的几个词，并一步完成核对。重复现有代码的编辑会快好几倍。",
   "Guessing ahead": "提前猜测",
@@ -1224,13 +1104,10 @@
   "Hide how it works": "隐藏工作原理",
   "Hide the agent panel": "隐藏智能体面板",
   "Hide the model, mode and tool controls": "隐藏模型、模式和工具控件",
-<<<<<<< HEAD
   "Hide watchers": "隐藏监视项",
   "Hide {name}": "隐藏 {name}",
   "Hide {name} and what is in it": "隐藏 {name} 及其中内容",
-=======
   "Hide {n} more from Hugging Face": "隐藏 Hugging Face 上的另外 {n} 个",
->>>>>>> origin/main
   "Hide: {detail}": "隐藏：{detail}",
   "Higher detects quieter speech but may pick up background noise. This does not change model accuracy.": "数值越高，越能检测到较轻的声音，但可能拾取背景噪音。这不会改变模型的准确度。",
   "Highlight clickable": "高亮可点击项",
@@ -1238,16 +1115,13 @@
   "Hold Space or middle-drag to pan": "按住空格键或用鼠标中键拖动以平移",
   "Hold the design’s motion where it is": "让设计的动画停在当前位置",
   "Homepage": "主页",
-<<<<<<< HEAD
   "Host file previews are unavailable in Sandbox": "沙盒中无法预览主机文件",
   "Host image previews are unavailable in Sandbox": "沙盒中无法预览主机图片",
-=======
   "Hosted models · Ollama Cloud API key": "托管模型 · Ollama Cloud API 密钥",
   "Hosted · key saved": "托管 · 已保存密钥",
   "Hosted · needs a key": "托管 · 需要密钥",
   "hours": "小时",
   "How a conversation is laid out for the model (roles, turns, tool calls).": "对话如何为模型排版（角色、轮次、工具调用）。",
->>>>>>> origin/main
   "How agent chats track their work. A change bound for a PR gets an issue first, and the PR links to it.": "智能体聊天如何记录工作。准备提交 PR 的更改会先创建 issue，并在 PR 中链接它。",
   "How do you pay for Claude?": "你如何为 Claude 付费？",
   "How do you want future downloads to run?": "你希望以后的下载如何进行？",
@@ -1267,11 +1141,6 @@
   "How the Agents page shows open chats": "“智能体”页面如何显示打开的聊天",
   "How the box you type in is drawn. Kept on this computer.": "你输入文字的框的样式。仅保存在这台电脑上。",
   "How to add fonts": "如何添加字体",
-<<<<<<< HEAD
-  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate 已连接：1 个服务器，其工具现在可用于每个聊天。",
-  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate 已连接：{n} 个服务器，其工具现在可用于每个聊天。",
-  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate 未在端口 {port} 上运行。请启动它后重新连接。",
-=======
   "How to split it": "如何分配",
   "How to use Gemini": "如何使用 Gemini",
   "Hugging Face has nothing to show for this repository. It may have been renamed or made private, or the search that found it may be out of date.": "Hugging Face 上没有此仓库的内容。它可能已改名或设为私有，也可能是找到它的搜索结果已过时。",
@@ -1279,7 +1148,9 @@
   "Hundreds of models on one account. You pay for what you use.": "一个账户使用数百种模型。按用量付费。",
   "Hybrid": "混合",
   "Hybrid: the graphics card and system memory share the model, so bigger models fit. Choose how below.": "混合：显卡和系统内存共同承载模型，因此能放下更大的模型。在下方选择方式。",
->>>>>>> origin/main
+  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate 已连接：1 个服务器，其工具现在可用于每个聊天。",
+  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate 已连接：{n} 个服务器，其工具现在可用于每个聊天。",
+  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate 未在端口 {port} 上运行。请启动它后重新连接。",
   "Hypergate: local-first, secure MCP server management": "Hypergate：本地优先、安全的 MCP 服务器管理",
   "I already have llama.cpp": "我已经有 llama.cpp",
   "idle {age}": "已闲置 {age}",
@@ -1338,12 +1209,9 @@
   "Installed companions for {name}": "{name} 已安装的配套文件",
   "Installed {name} and switched to its theme.": "已安装 {name} 并切换到它的主题。",
   "Installed {name}.": "已安装 {name}。",
-<<<<<<< HEAD
-  "Installing v{version}": "正在安装 v{version}",
-=======
   "Installing Claude Code": "正在安装 Claude Code",
   "Installing the latest llama.cpp release from GitHub may fix it.": "从 GitHub 安装最新的 llama.cpp 发行版可能会解决此问题。",
->>>>>>> origin/main
+  "Installing v{version}": "正在安装 v{version}",
   "Installing v{version} and restarting.": "正在安装 v{version} 并重启。",
   "Installing…": "正在安装…",
   "Installs Claude Code": "将安装 Claude Code",
@@ -1410,12 +1278,9 @@
   "Last reply time": "上次回复时间",
   "Last reported usage · may be out of date": "上次报告的用量 · 可能已过时",
   "Last updated": "最近更新",
-<<<<<<< HEAD
   "latest": "最新",
-=======
   "Laya (local)": "Laya（本地）",
   "Layers on the graphics card": "显卡上的层数",
->>>>>>> origin/main
   "Layout": "布局",
   "Layouts": "布局",
   "Layouts from plugins show here once their plugin is on.": "插件的布局会在其插件启用后显示在这里。",
@@ -1435,16 +1300,11 @@
   "License": "许可证",
   "license approval required": "需要同意许可证",
   "Light and dark, colours and themes from plugins are in Plugins › Themes.": "浅色与深色、颜色以及插件主题都在“插件 › 主题”中。",
-<<<<<<< HEAD
-  "Link copied.": "链接已复制。",
-  "Links": "链接",
-  "Load image": "加载图片",
-  "Loading image…": "正在加载图片…",
-  "Loading original…": "正在加载原图…",
-=======
   "Line {n}": "第 {n} 行",
+  "Link copied.": "链接已复制。",
   "Link copied. Everyone with access can open it.": "链接已复制。所有有访问权限的人都能打开。",
   "Link copied. It opens this file in Nekko Agent on your computers.": "链接已复制。它会在你电脑上的 Nekko Agent 中打开此文件。",
+  "Links": "链接",
   "List": "列表",
   "Listening": "正在监听",
   "listening now": "正在监听",
@@ -1454,6 +1314,7 @@
   "load": "加载",
   "Load a model first": "请先加载模型",
   "Load from internet": "从互联网加载",
+  "Load image": "加载图片",
   "Load Laya above first.": "请先在上方加载 Laya。",
   "Load model": "加载模型",
   "Load on demand": "按需加载",
@@ -1473,13 +1334,14 @@
   "Loaded models": "已加载的模型",
   "Loaded.": "已加载。",
   "loading": "加载中",
+  "Loading image…": "正在加载图片…",
   "Loading models…": "正在加载模型…",
+  "Loading original…": "正在加载原图…",
   "Loading past this evicts whichever model was used least recently.": "加载超过此数量时，会移出最久未使用的模型。",
   "Loading scheduled tasks…": "正在加载计划任务…",
   "Loading the design": "正在加载设计",
   "Loading the preview": "正在加载预览",
   "Loading this file": "正在加载此文件",
->>>>>>> origin/main
   "Loading worktrees": "正在加载工作树",
   "Loading {name}": "正在加载 {name}",
   "loading · {loaded} of about {total} in": "正在加载 · 约 {total} 中已载入 {loaded}",
@@ -1498,16 +1360,13 @@
   "Long context and repeatability": "长上下文和可复现性",
   "Longest context this model supports.": "此模型支持的最长上下文。",
   "Look and layout": "外观和布局",
-<<<<<<< HEAD
-  "Low disk": "磁盘空间不足",
-=======
   "Looking for Claude Code": "正在查找 Claude Code",
   "Looking for {name}…": "正在查找 {name}…",
   "Lookup table on disk": "查找表放在磁盘上",
   "Lookup table: {size} on SSD.": "查找表：SSD 上 {size}。",
   "loops back": "循环返回",
   "LoRA adapter": "LoRA 适配器",
->>>>>>> origin/main
+  "Low disk": "磁盘空间不足",
   "Made outside Nekko": "在 Nekko 之外创建",
   "Mailbox or email source": "邮箱或邮件来源",
   "main": "主要",
@@ -1522,17 +1381,14 @@
   "Manage": "管理",
   "Manage Fleet": "管理机群",
   "Manage servers securely with {product}": "用 {product} 安全地管理服务器",
-<<<<<<< HEAD
-  "Mark as done": "标记为完成",
-  "Markdown formatting": "Markdown 格式",
-=======
   "Managed": "由 Nekko 管理",
   "Manual trigger": "手动触发",
   "Many models · pay for what you use": "多种模型 · 按用量付费",
   "mapped from the file": "从文件映射",
   "Maps the model file instead of copying it in. Starts faster and lets a model bigger than RAM run from your SSD. Off reads it all in first.": "映射模型文件而不是复制到内存。启动更快，并能让大于内存的模型直接从 SSD 运行。关闭则先全部读入。",
+  "Mark as done": "标记为完成",
   "Markdown column width": "Markdown 栏宽",
->>>>>>> origin/main
+  "Markdown formatting": "Markdown 格式",
   "Match system": "跟随系统",
   "Max nesting depth": "最大嵌套深度",
   "Maximum": "最大值",
@@ -1553,10 +1409,6 @@
   "Measured with this exact file on this kind of hardware.": "在同类硬件上用此文件实测。",
   "measured with this file on this kind of hardware": "在同类硬件上用此文件实测",
   "Media": "媒体",
-<<<<<<< HEAD
-  "Merge": "合并",
-  "Merge on GitHub": "在 GitHub 上合并",
-=======
   "Megabytes to keep free": "要保留的空闲内存（MB）",
   "memory": "内存",
   "Memory": "内存",
@@ -1565,10 +1417,11 @@
   "Memory at {context}": "{context} 时的内存",
   "Memory breakdown": "内存明细",
   "Memory precision": "记忆精度",
+  "Merge": "合并",
+  "Merge on GitHub": "在 GitHub 上合并",
   "Mermaid diagram": "Mermaid 图表",
   "Mermaid diagram, full window": "Mermaid 图表，完整窗口",
   "Mermaid source": "Mermaid 源码",
->>>>>>> origin/main
   "Message box": "消息框",
   "Message Nekko Agent…  (/ for prompts, @ to attach files)": "给 Nekko Agent 发消息…  （/ 选择提示词，@ 附加文件）",
   "Metadata": "元数据",
@@ -1577,11 +1430,8 @@
   "Microphone accessible": "麦克风可用",
   "Microphone level": "麦克风音量",
   "min": "分钟",
-<<<<<<< HEAD
   "Minimize ({keys})": "最小化 ({keys})",
-=======
   "Minimum": "最小值",
->>>>>>> origin/main
   "minutes": "分钟",
   "Minutes an agent's question waits before the agent picks the most reasonable option itself and says so. 0 waits for ever. Approvals of risky commands never time out.": "智能体的问题等待多少分钟后，由它自己选择最合理的选项并告诉你。0 表示一直等待。高风险命令的批准永不超时。",
   "Minutes without keyboard, mouse or touch input, with no chat of yours replying, before you count as away.": "没有键盘、鼠标或触摸输入，且没有聊天正在回复，经过多少分钟后视为离开。",
@@ -1616,21 +1466,17 @@
   "Models sections": "模型分区",
   "Models {size}": "模型 {size}",
   "Monitors panel": "监视器面板",
-<<<<<<< HEAD
-  "More image actions": "更多图片操作",
-  "More…": "更多…",
-  "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "把推理强度和插件面板移到它们可以放置的其他位置。如果“移动过的部件”跟随其他电脑，这些移动也会跟随。",
-  "Move to profile": "移至配置档案",
-=======
   "More": "更多",
   "More controls": "更多控制项",
+  "More image actions": "更多图片操作",
   "More providers": "更多服务商",
+  "More…": "更多…",
   "Most reliable": "最可靠",
   "Most stable": "最稳定",
   "Move down": "下移",
   "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "把推理强度和插件面板移到它们可以放置的其他位置。如果“移动过的部件”跟随其他电脑，这些移动也会跟随。",
+  "Move to profile": "移至配置档案",
   "Move up": "上移",
->>>>>>> origin/main
   "Moved pieces": "移动过的部件",
   "Moved the chat to {name}. Add its folders and connectors again there.": "已将聊天移至 {name}。请在那里重新添加其文件夹和连接器。",
   "Moved {n} chats to {name}. Add its folders and connectors again there.": "已将 {n} 个聊天移至 {name}。请在那里重新添加它们的文件夹和连接器。",
@@ -1680,24 +1526,16 @@
   "New agents start with these folders checked": "新智能体启动时会选中这些文件夹",
   "New chat": "新聊天",
   "New chat checkout": "新聊天的工作副本",
-<<<<<<< HEAD
   "New chat starts from this PR in its own worktree.": "新聊天将基于此 PR，在其独立的工作树中开始。",
   "New group": "新建分组",
-=======
   "New key": "新密钥",
   "New release notes and an updated guide.": "新的发行说明和一篇更新过的指南。",
   "New scheduled task": "新建计划任务",
->>>>>>> origin/main
   "New terminal": "新终端",
   "New zone": "新区域",
   "Newly added": "最近添加",
   "Next match": "下一个匹配项",
-<<<<<<< HEAD
   "Next photo": "下一张照片",
-  "Nightly": "Nightly",
-  "No active watchers loaded.": "没有已加载的活动监视项。",
-  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "没有可用的命令输出。这里只显示 shell 命令；新的命令日志会与此会话一起保存。",
-=======
   "Next reply": "下一条回复",
   "Next step": "下一步",
   "Next step ({name})": "下一步（{name}）",
@@ -1705,11 +1543,12 @@
   "Next, choose a model and give your agent its first task.": "接下来，选择模型并给智能体布置第一个任务。",
   "Next: {when}": "下次：{when}",
   "Nightly": "Nightly",
+  "No active watchers loaded.": "没有已加载的活动监视项。",
+  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "没有可用的命令输出。这里只显示 shell 命令；新的命令日志会与此会话一起保存。",
   "No compatible base could be verified.": "无法验证兼容的基础模型。",
   "No context fits now.": "目前任何上下文都放不下。",
   "No estimate yet": "暂无估算",
   "No events picked, so any event from this provider starts it.": "未选择事件，因此此服务商的任何事件都会启动它。",
->>>>>>> origin/main
   "No existing chats.": "没有已有聊天。",
   "No existing terminals.": "没有已有终端。",
   "No experiments yet — they appear here live as the agent tries ideas.": "还没有实验。智能体尝试想法时会实时显示在这里。",
@@ -1755,20 +1594,15 @@
   "No provider configured.": "尚未配置服务商。",
   "No reply yet": "还没有回复",
   "No results": "没有结果",
-<<<<<<< HEAD
   "No resumable progress was saved. Retry uses the saved conversation.": "没有保存可恢复的进度。“重试”会使用已保存的对话。",
+  "No room for context in {place}": "{place}中没有空间容纳上下文",
+  "No runs yet.": "还没有运行记录。",
   "No saved copy of that page.": "没有该页面的已保存副本。",
   "No saved prompts yet.": "还没有已保存的提示词。",
   "No saved prompts yet. Use Save prompt to add one.": "还没有已保存的提示词。用“保存提示词”添加一个。",
   "No shell command output yet.": "还没有 shell 命令输出。",
-=======
-  "No room for context in {place}": "{place}中没有空间容纳上下文",
-  "No runs yet.": "还没有运行记录。",
-  "No saved prompts yet.": "还没有已保存的提示词。",
-  "No saved prompts yet. Use Save prompt to add one.": "还没有已保存的提示词。用“保存提示词”添加一个。",
   "No sizes available to graph.": "没有可绘图的大小数据。",
   "No skill named {name} is available here. Install or enable it, or pick another.": "这里没有名为 {name} 的技能。请安装或启用它，或选择其他技能。",
->>>>>>> origin/main
   "No skills registered yet. Add one to run it from any chat.": "还没有注册的技能。添加一个即可在任何聊天中运行。",
   "No steps recorded yet.": "尚未记录任何步骤。",
   "No steps yet. Add one and it appears here.": "还没有步骤。添加一个即会显示在这里。",
@@ -1787,9 +1621,6 @@
   "None on this machine": "这台机器上没有",
   "None yet.": "还没有。",
   "None yet: MP3 files, edits and voice overs need it. Get the LGPL build above, or choose your own.": "还没有：MP3 文件、编辑和配音都需要它。请获取上方的 LGPL 版本，或选择你自己的。",
-<<<<<<< HEAD
-  "Not checked": "未检查",
-=======
   "Not a valid 5-field expression (minute hour day month weekday).": "不是有效的 5 字段表达式（分 时 日 月 星期）。",
   "Not armed: this trigger never starts the task. The Run button still does.": "未就绪：此触发器永远不会启动任务。“运行”按钮仍然可以。",
   "Not available for this provider.": "此服务商不支持。",
@@ -1799,7 +1630,7 @@
   "Not backed up: sync is off on this computer": "未备份：这台电脑上的同步已关闭",
   "Not backed up: the file could not be read": "未备份：无法读取该文件",
   "Not backed up: your Nekko Cloud storage is full": "未备份：你的 Nekko Cloud 存储空间已满",
->>>>>>> origin/main
+  "Not checked": "未检查",
   "Not chosen yet. You are asked the first time a repository needs cloning.": "尚未选择。首次需要克隆仓库时会询问你。",
   "not declared": "未声明",
   "Not enough free GPU memory": "空闲 GPU 显存不足",
@@ -1824,15 +1655,12 @@
   "Nothing matches those filters.": "没有符合这些筛选条件的内容。",
   "Nothing matches.": "没有匹配的内容。",
   "Nothing new.": "没有新内容。",
-<<<<<<< HEAD
-  "Nothing was written yet; Continue sends your message again.": "尚未写出任何内容；按“继续”会重新发送你的消息。",
-  "Notices": "提示",
-=======
   "Nothing on this machine is this kind. Search to find one.": "这台机器上没有此类内容。搜索即可查找。",
   "Nothing on this machine matches \"{query}\".": "这台机器上没有与“{query}”匹配的内容。",
   "Nothing on this machine matches {kind} models.": "这台机器上没有{kind}模型。",
   "Nothing routes here, so this step never runs.": "没有任何路径通向这里，因此此步骤永远不会运行。",
->>>>>>> origin/main
+  "Nothing was written yet; Continue sends your message again.": "尚未写出任何内容；按“继续”会重新发送你的消息。",
+  "Notices": "提示",
   "Notifications": "通知",
   "Notify me": "通知我",
   "Nudge every": "催促间隔",
@@ -1882,28 +1710,21 @@
   "Only tracked edits can be copied. Untracked files stay in your checkout.": "只能复制已跟踪文件的修改。未跟踪的文件会留在你的工作副本中。",
   "Only when it contains": "仅当包含时",
   "Only whisper.cpp speech models are compatible. Custom models keep their own license; choose multilingual weights before using other languages.": "仅兼容 whisper.cpp 语音模型。自定义模型保留各自的许可证；使用其他语言前请选择多语言权重。",
-<<<<<<< HEAD
+  "Only you": "仅你",
   "Open": "打开",
   "Open agent logs": "打开智能体日志",
   "Open all": "全部打开",
-=======
-  "Only you": "仅你",
-  "Open agent logs": "打开智能体日志",
   "Open all of {model}'s settings on Model Server": "在“模型服务器”上打开 {model} 的全部设置",
->>>>>>> origin/main
   "Open an existing chat instead": "改为打开已有聊天",
   "Open Automations. Choose an idea, then make it yours.": "打开“自动化”。选择一个创意，然后改成你的。",
   "Open chats": "打开的聊天",
   "Open chats across the top, one fills the page.": "打开的聊天排在顶部，其中一个占满页面。",
   "Open file": "打开文件",
   "Open fonts folder": "打开字体文件夹",
-<<<<<<< HEAD
   "Open in external browser": "在外部浏览器中打开",
   "Open in in-app browser": "在应用内浏览器中打开",
-=======
   "Open interactive preview": "打开交互式预览",
   "Open it in the editor to change the steps": "在编辑器中打开以修改步骤",
->>>>>>> origin/main
   "Open microphone privacy settings": "打开麦克风隐私设置",
   "Open original in browser": "在浏览器中打开原图",
   "Open output folder →": "打开输出文件夹 →",
@@ -1911,16 +1732,13 @@
   "Open review": "打开评审",
   "Open Storage": "打开存储",
   "Open the agent's command log": "打开智能体的命令日志",
-<<<<<<< HEAD
-  "Open the saved page": "打开已保存的页面",
-=======
   "Open the diagram in a full window": "在完整窗口中打开图表",
   "Open the link Claude Code shows. If the page gives you a code, paste it into the terminal and press Enter.": "打开 Claude Code 显示的链接。如果页面给出代码，将它粘贴到终端并按 Enter。",
+  "Open the saved page": "打开已保存的页面",
   "Open the shared link in your browser": "在浏览器中打开共享链接",
   "Open this link in the desktop app": "在桌面应用中打开此链接",
   "Open this step's transcript": "打开此步骤的对话记录",
   "Open with the system's default app": "用系统默认应用打开",
->>>>>>> origin/main
   "Open {name}": "打开 {name}",
   "Open {path}": "打开 {path}",
   "Open {site}": "打开 {site}",
@@ -1944,15 +1762,8 @@
   "Optional substring filter on the event text or payload": "可选：按子字符串筛选事件文本或载荷",
   "Or every N minutes": "或每 N 分钟",
   "Orchestration mode": "编排模式",
-<<<<<<< HEAD
-  "Original unavailable in the photo viewer": "照片查看器中原图不可用",
-  "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "系统的限制必须在系统设置中更改。在 Linux 上，请检查桌面的声音和隐私设置。",
-  "Out of context": "上下文已用尽",
-  "Output cap per response": "每次回复的输出上限",
-  "Output cap per response, local models": "每次回复的输出上限（本地模型）",
-  "Pairing": "配对",
-=======
   "Original": "原版",
+  "Original unavailable in the photo viewer": "照片查看器中原图不可用",
   "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "系统的限制必须在系统设置中更改。在 Linux 上，请检查桌面的声音和隐私设置。",
   "Other allocations unknown": "其他分配未知",
   "Other apps hold {used} of the GPU right now. Close them to give this model the room.": "其他应用目前占用了 {used} GPU 显存。关闭它们即可为此模型腾出空间。",
@@ -1961,6 +1772,7 @@
   "Other sizes and builds": "其他大小和版本",
   "Other ways to sign in to Google": "登录 Google 的其他方式",
   "our pick": "我们的推荐",
+  "Out of context": "上下文已用尽",
   "Outline the links, buttons and fields in the design": "在设计中勾勒链接、按钮和输入框",
   "Output cap per response": "每次回复的输出上限",
   "Output cap per response, local models": "每次回复的输出上限（本地模型）",
@@ -1970,16 +1782,11 @@
   "owner/name (required)": "owner/name（必填）",
   "Package details": "组件详情",
   "Page URL": "页面网址",
->>>>>>> origin/main
+  "Pairing": "配对",
   "Panel": "面板",
   "Panels": "面板",
   "Panels & commands": "面板和命令",
   "Parallel sub-agents (advisory)": "并行子智能体（建议值）",
-<<<<<<< HEAD
-  "Paste": "粘贴",
-  "Paste as Markdown": "以 Markdown 粘贴",
-  "Paste without formatting": "粘贴为纯文本",
-=======
   "part on CPU": "部分在 CPU 上",
   "Part on CPU at this context size": "此上下文大小下部分在 CPU 上",
   "Part on CPU by its settings": "按设置部分在 CPU 上",
@@ -1989,8 +1796,10 @@
   "passed": "通过",
   "Past {tokens} the KV cache spills out of VRAM, so replies slow down.": "超过 {tokens} 后，KV 缓存会溢出显存，回复因此变慢。",
   "Paste": "粘贴",
+  "Paste as Markdown": "以 Markdown 粘贴",
   "Paste at the caret": "在光标处粘贴",
   "Paste it here. Nekko checks it right away.": "粘贴到这里，Nekko 会立即检查。",
+  "Paste without formatting": "粘贴为纯文本",
   "Path copied.": "路径已复制。",
   "Path to llama-server": "llama-server 的路径",
   "path to the leader": "通往领先者的路径",
@@ -1998,7 +1807,6 @@
   "Pause all automations": "暂停所有自动化",
   "Pause all automations to stop automatic work.": "暂停所有自动化即可停止自动工作。",
   "Paused": "已暂停",
->>>>>>> origin/main
   "Pending attachment {n}": "待发送的附件 {n}",
   "Pending video attachment": "待发送的视频附件",
   "Phone and computers": "手机和电脑",
@@ -2009,12 +1817,9 @@
   "Photo / Video": "照片 / 视频",
   "Photo and video models": "照片和视频模型",
   "Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.": "照片聊天可编辑 HEIC、PNG、JPEG 和 WebP 图片；其他文件已忽略。",
-<<<<<<< HEAD
-  "Photo {n} of {total}: {caption}": "照片 {n}/{total}：{caption}",
-=======
   "Photo setup checklist": "照片设置清单",
+  "Photo {n} of {total}: {caption}": "照片 {n}/{total}：{caption}",
   "Pick a connector…": "选择连接器…",
->>>>>>> origin/main
   "Pick a model": "选择模型",
   "Pick a model to get started": "选择模型即可开始",
   "Pick a model…": "选择模型…",
@@ -2034,15 +1839,12 @@
   "Picked by Nekko, one per category": "由 Nekko 挑选，每个类别一个",
   "Picture {n}": "图片 {n}",
   "Pictures": "图片",
-<<<<<<< HEAD
   "Pin chat": "固定聊天",
   "Pin chats": "固定聊天",
-=======
   "Pin in memory": "锁定在内存中",
   "Pin in memory holds the GPU’s layers in RAM a second time": "“锁定在内存中”会在内存中再保留一份 GPU 上的层",
   "Pinned copy": "锁定副本",
   "pinned, never paged out": "已锁定，绝不换出",
->>>>>>> origin/main
   "Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.": "已固定、运行中、等待中以及子智能体的聊天会被跳过。可从“显示已归档”中恢复。",
   "Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.": "在 Lilac、Lavender 和 Experimental 主题下，空的新智能体窗口中会显示像素点。当前主题没有。",
   "Plain text": "纯文本",
@@ -2055,29 +1857,23 @@
   "Plugin groups": "插件分组",
   "Plugin ID": "插件 ID",
   "Plugin pieces that can sit in more than one place show here once their plugin is on.": "可放在多个位置的插件部件，会在其插件启用后显示在这里。",
-<<<<<<< HEAD
   "Plugin tool requests": "插件工具请求",
-=======
   "Plugin workflows": "插件工作流",
->>>>>>> origin/main
   "Plugins": "插件",
   "Plugins could not be listed: {error}": "无法列出插件：{error}",
   "Plugins installed in Claude Code on this computer. Adding one shows what it can do first.": "这台电脑上 Claude Code 中安装的插件。添加时会先显示它能做什么。",
   "Polish the app layout": "打磨应用布局",
-<<<<<<< HEAD
-  "Preparing the transcript…": "正在准备对话记录…",
-  "Preview unavailable": "预览不可用",
-=======
   "Poll every N minutes": "每 N 分钟轮询一次",
   "Polls every {interval}.": "每 {interval} 轮询一次。",
   "Port": "端口",
   "Precise edits that follow your instructions.": "按你的指令进行精确编辑。",
   "Precision": "精度",
+  "Preparing the transcript…": "正在准备对话记录…",
   "Press the button to try again; it picks up where it left off.": "按下按钮重试；会从上次中断处继续。",
   "Preview": "预览",
   "Preview artifact": "预览产物",
+  "Preview unavailable": "预览不可用",
   "Preview viewport": "预览视口",
->>>>>>> origin/main
   "Previous match": "上一个匹配项",
   "Previous photo": "上一张照片",
   "Primary": "主文件夹",
@@ -2104,11 +1900,8 @@
   "pull a model, e.g. llama3.2": "拉取模型，例如 llama3.2",
   "Pull request, push, Slack, connector and webhook events, and the Run button, never wait.": "拉取请求、推送、Slack、连接器和 webhook 事件以及“运行”按钮从不等待。",
   "Pull requests": "拉取请求",
-<<<<<<< HEAD
   "Pull requests from this chat": "来自此聊天的拉取请求",
-=======
   "Put a little work on autopilot": "让一些工作自动进行",
->>>>>>> origin/main
   "Put back": "放回原处",
   "q4_0 (quarter)": "q4_0（四分之一）",
   "q8_0 (half)": "q8_0（一半）",
@@ -2147,15 +1940,12 @@
   "Reads the prompt and turns it into what the image model follows.": "读取提示词，并将其转换为图像模型遵循的内容。",
   "Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load splits the model into layers once; it needs about the model’s size in free disk.": "每个令牌都要从磁盘读取整个模型，因此每个令牌的回复需要数秒到数分钟。首次加载会将模型按层拆分一次，需要约等于模型大小的可用磁盘空间。",
   "Ready": "就绪",
-<<<<<<< HEAD
-  "Ready to install": "可以安装",
-  "Ready to install v{version}": "可以安装 v{version}",
-=======
   "Ready to chat": "可以开始聊天了",
   "Ready to create and edit photos": "可以创建和编辑照片了",
   "Ready to create pictures": "可以创建图片了",
   "Ready to edit photos": "可以编辑照片了",
->>>>>>> origin/main
+  "Ready to install": "可以安装",
+  "Ready to install v{version}": "可以安装 v{version}",
   "Ready to install v{version}.": "可以安装 v{version}。",
   "Ready to make short clips (experimental)": "可以制作短视频了（实验性）",
   "Ready to use": "开箱即用",
@@ -2223,22 +2013,19 @@
   "Rename": "重命名",
   "Rename zone": "重命名区域",
   "Renderer": "渲染器",
-<<<<<<< HEAD
-  "Reply failed": "回复失败",
-  "Reply interrupted": "回复已中断",
-  "Reply interrupted by app restart": "回复因应用重启而中断",
-  "Reply paused": "回复已暂停",
-=======
   "Rendering diagram…": "正在渲染图表…",
   "Repair engine": "修复引擎",
   "Repairing the engine. Models will use your graphics card once it finishes.": "正在修复引擎。完成后模型将使用你的显卡。",
   "Replies may be slow on this computer.": "在这台电脑上回复可能较慢。",
+  "Reply failed": "回复失败",
+  "Reply interrupted": "回复已中断",
+  "Reply interrupted by app restart": "回复因应用重启而中断",
+  "Reply paused": "回复已暂停",
   "Repo": "仓库",
   "Repo / project": "仓库/项目",
   "Report": "报告",
   "Report ready. Open the run.": "报告已就绪。打开运行记录。",
   "Reports, pages, designs and diagrams from every chat, grouped by kind. Pick one to preview it, or open the chat it came from in Single agent view.": "来自所有聊天的报告、页面、设计和图表，按类型分组。选择一项进行预览，或在单智能体视图中打开它所属的聊天。",
->>>>>>> origin/main
   "Repositories": "仓库",
   "Repositories folder": "仓库文件夹",
   "Repository": "仓库",
@@ -2259,11 +2046,8 @@
   "Resets {time}": "{time}重置",
   "Resize companions": "调整旁边面板的大小",
   "Resize the message box": "调整消息框大小",
-<<<<<<< HEAD
-  "Resource monitor": "资源监视器",
-=======
   "Resolve": "解决",
->>>>>>> origin/main
+  "Resource monitor": "资源监视器",
   "restarting": "正在重启",
   "Restore all": "全部恢复",
   "Restore chat": "恢复聊天",
@@ -2288,9 +2072,7 @@
   "Revoke access to {folder}": "撤销对 {folder} 的访问",
   "Revoke saved folder access, not delete files": "撤销已保存的文件夹访问权限，不会删除文件",
   "Right-click an item in the sidebar to hide it, and turn it back on here.": "右键点击侧边栏中的项目可将其隐藏，并可在这里重新打开。",
-<<<<<<< HEAD
   "Right-click to copy or save": "右键复制或保存",
-=======
   "Risks of each": "各自的风险",
   "Room to spare in this machine's memory": "这台机器内存充裕",
   "RoPE frequency base": "RoPE 频率基数",
@@ -2311,7 +2093,6 @@
   "Run models without installing anything else": "无需安装其他软件即可运行模型",
   "Run now": "立即运行",
   "Run now never waits.": "“立即运行”从不等待。",
->>>>>>> origin/main
   "Run on": "运行位置",
   "Run once at a time": "在指定时间运行一次",
   "Run the test suite and summarize any failures.": "运行测试套件并总结所有失败项。",
@@ -2347,12 +2128,6 @@
   "Sample card": "示例卡片",
   "Sandbox setup": "沙盒设置",
   "Save": "保存",
-<<<<<<< HEAD
-  "Save image…": "保存图片…",
-  "Saved next to the original as {file}": "已保存在原文件旁，文件名为 {file}",
-  "Saved prompts": "已保存的提示词",
-  "Save…": "保存…",
-=======
   "Save a TypeSafe key above first.": "请先在上方保存 TypeSafe 密钥。",
   "Save as a note (no agent)": "保存为备注（不涉及智能体）",
   "Save changes": "保存更改",
@@ -2362,14 +2137,15 @@
   "Saved": "已保存",
   "Saved draft": "已保存的草稿模型",
   "Saved draft unavailable": "已保存的草稿模型不可用",
+  "Saved next to the original as {file}": "已保存在原文件旁，文件名为 {file}",
   "Saved prompts": "已保存的提示词",
   "Saved. Everyone with access sees it": "已保存。所有有访问权限的人都能看到",
   "Saved. Nothing runs until you choose Run.": "已保存。在你选择“运行”之前不会运行任何内容。",
   "Saves shortly after you stop typing": "停止输入后很快保存",
+  "Save…": "保存…",
   "Saving shortly": "即将保存",
   "Saving…": "正在保存…",
   "scaled": "换算值",
->>>>>>> origin/main
   "Scales all text and controls in the app.": "缩放应用中的所有文字和控件。",
   "Scan this folder again": "重新扫描此文件夹",
   "Scan {name}": "扫描 {name}",
@@ -2396,17 +2172,14 @@
   "See all {n}": "查看全部 {n} 项",
   "See important messages, action items, and deadlines.": "查看重要消息、待办事项和截止日期。",
   "See plans": "查看方案",
-<<<<<<< HEAD
-  "Select all": "全选",
-=======
   "See what you can automate": "看看你能自动化什么",
   "Seed": "种子",
+  "Select all": "全选",
   "Selected": "已选择",
   "Selected context: {tokens} tokens per session": "所选上下文：每个会话 {tokens} 个令牌",
   "Selected context: {tokens} tokens per session × {sessions} sessions": "所选上下文：每个会话 {tokens} 个令牌 × {sessions} 个会话",
   "Selection copied.": "已复制所选内容。",
   "Self-repairs": "自我修复",
->>>>>>> origin/main
   "Send": "发送",
   "Send just the current text once, without agent tools or history.": "仅发送一次当前文字，不带智能体工具和历史。",
   "Send now": "立即发送",
@@ -2450,12 +2223,6 @@
   "Settings sections": "设置分区",
   "Settings › Plugins": "设置 › 插件",
   "Setup": "安装设置",
-<<<<<<< HEAD
-  "Shared folders": "共享文件夹",
-  "Shared project checkout": "共享的项目工作副本",
-  "shell exited": "shell 已退出",
-  "shell exited ({code})": "shell 已退出（{code}）",
-=======
   "Setup progress": "设置进度",
   "Setup steps": "设置步骤",
   "Setup stopped. Downloaded files are kept; retry to finish the missing parts.": "设置已停止。已下载的文件会保留；重试即可补齐缺失部分。",
@@ -2464,6 +2231,7 @@
   "Share “{name}”": "共享“{name}”",
   "Shared copy updated {when}": "共享副本于{when}更新",
   "Shared files open in Nekko Agent on your computer, or on the web.": "共享文件可在你电脑上的 Nekko Agent 中打开，或在网页上打开。",
+  "Shared folders": "共享文件夹",
   "shared memory": "共享内存",
   "Shared project checkout": "共享的项目工作副本",
   "Shared with you": "与你共享",
@@ -2474,11 +2242,12 @@
   "Shared, but {n} emails did not go out. Copy the link and send it yourself.": "已共享，但有 {n} 封邮件未发出。请复制链接自行发送。",
   "Share…": "共享…",
   "Sharing…": "正在共享…",
+  "shell exited": "shell 已退出",
+  "shell exited ({code})": "shell 已退出（{code}）",
   "ship it": "上线吧",
   "Shipped with the model and needed by some tools that load it.": "随模型提供，部分加载工具需要它。",
   "Shopping & web browsing": "购物和网页浏览",
   "Short video clips from a description or a first picture.": "根据描述或首张图片生成短视频。",
->>>>>>> origin/main
   "Shortcuts": "快捷方式",
   "Shorten older tool results when nearing the context limit.": "接近上下文上限时缩短较早的工具结果。",
   "Show": "显示",
@@ -2512,9 +2281,6 @@
   "Shut down Nekko": "关闭 Nekko",
   "Side bar": "侧边栏",
   "Sidebar": "侧边栏",
-<<<<<<< HEAD
-  "Sign-in expired": "登录已过期",
-=======
   "Sign Claude Code in again": "重新登录 Claude Code",
   "Sign Claude Code in again for {account}": "为 {account} 重新登录 Claude Code",
   "Sign in": "登录",
@@ -2538,8 +2304,8 @@
   "Sign in, press Create Key and copy it.": "登录后按“Create Key”并复制。",
   "Sign in, press Create new secret key and copy it.": "登录后按“Create new secret key”并复制。",
   "Sign out": "退出登录",
+  "Sign-in expired": "登录已过期",
   "Sign-in starts by itself when it finishes.": "安装完成后会自动开始登录。",
->>>>>>> origin/main
   "Signed in": "已登录",
   "signed in by you": "由你登录",
   "Signed in with your {name} subscription.": "已使用你的 {name} 订阅登录。",
@@ -2556,13 +2322,8 @@
   "Skills": "技能",
   "Skills and saved prompts": "技能和已保存的提示词",
   "Skip": "跳过",
-<<<<<<< HEAD
   "Skip future deletion confirmations": "以后删除时不再确认",
   "Skip this update": "跳过此更新",
-  "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "这台电脑加入同步时，有几部分设置与其他电脑不同，因此保留在这台电脑上。打开开关即可改为跟随其他电脑。",
-  "Some watchers could not be cancelled. Try again.": "部分监视项无法取消。请重试。",
-  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "你共享“{file}”的某人改了和你相同的行。你的行保留不变；对方的完整版本在“{copy}”中。",
-=======
   "Slower than the {n} tok/s this task wants; the fastest that fits here.": "低于此任务需要的 {n} tok/s；这是本机能放下的最快选项。",
   "Small and quick, and it can also edit photos.": "小巧快速，还能编辑照片。",
   "Small icons": "小图标",
@@ -2571,10 +2332,11 @@
   "smallest fits on GPU": "最小的 GPU 放得下",
   "smallest fits on GPU, but limited context size": "最小的 GPU 放得下，但上下文大小受限",
   "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "这台电脑加入同步时，有几部分设置与其他电脑不同，因此保留在这台电脑上。打开开关即可改为跟随其他电脑。",
+  "Some watchers could not be cancelled. Try again.": "部分监视项无法取消。请重试。",
   "Someone changed the same lines as you. Your changes are kept here and not sent yet.": "有人改了和你相同的行。你的更改保留在这里，尚未发送。",
+  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "你共享“{file}”的某人改了和你相同的行。你的行保留不变；对方的完整版本在“{copy}”中。",
   "Something else starts it: a pull request or push (git), a Slack message, a poll of a connector like Linear, or a webhook another service calls.": "由其他事物启动：拉取请求或推送（git）、Slack 消息、对 Linear 等连接器的轮询，或其他服务调用的 webhook。",
   "soon": "即将推出",
->>>>>>> origin/main
   "Sort by": "排序方式",
   "Sort installed models": "排序已安装的模型",
   "Source": "来源",
@@ -2589,19 +2351,16 @@
   "Speech model": "语音模型",
   "Speech models run on this computer; audio is never sent anywhere. Pick the one dictation uses.": "语音模型在这台电脑上运行，音频绝不会发送到任何地方。请选择听写使用的模型。",
   "Speech sensitivity": "语音灵敏度",
-<<<<<<< HEAD
-  "Spelling": "拼写",
-=======
   "Speech, scans and photos": "语音、扫描和照片",
   "Speed": "速度",
   "speed unknown": "速度未知",
   "Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, \"here\" what this machine measured.": "速度是一次典型回复的平均值，包含读取时间（悬停查看各部分）：~ 表示估算，“本机”表示这台机器实测。",
   "Speeds are tokens per second without add-ons.": "速度单位为每秒令牌数，不含附加组件。",
   "Speeds up {models}. Pick it as the draft in that model's setup.": "加速 {models}。在该模型的设置中将它选为草稿模型。",
+  "Spelling": "拼写",
   "Spend less time on repetitive repository checks.": "减少花在重复检查仓库上的时间。",
   "spills to CPU under current settings": "当前设置下会溢出到 CPU",
   "split between GPU and RAM": "分配在 GPU 和内存之间",
->>>>>>> origin/main
   "Stable (daily)": "稳定版（每日）",
   "stable-diffusion.cpp runs image models such as SD3.5 and FLUX. It is optional and downloaded only when you choose Install.": "stable-diffusion.cpp 可运行 SD3.5、FLUX 等图像模型。它是可选组件，只有当你选择“安装”时才会下载。",
   "Standalone diffusion weights (not a full checkpoint)": "独立的扩散模型权重（非完整检查点）",
@@ -2616,23 +2375,18 @@
   "Start chatting": "开始聊天",
   "Start fresh": "重新开始",
   "Start new chats in {folder}": "在 {folder} 中开始新聊天",
-<<<<<<< HEAD
-  "Starting the preview server": "正在启动预览服务器",
-  "Starting the preview server…": "正在启动预览服务器…",
-  "Status bar": "状态栏",
-  "Status bar, left": "状态栏左侧",
-  "Status bar, right": "状态栏右侧",
-  "Step-up": "二次验证",
-=======
   "Start Server on Nekko Launch": "启动 Nekko 时启动服务器",
   "Start sign-in again": "重新开始登录",
   "Start the model server with Nekko": "随 Nekko 一起启动模型服务器",
   "Start with a review draft, then connect a new-PR trigger in the editor.": "从评审草稿开始，然后在编辑器中连接新 PR 触发器。",
   "Start with one small job": "从一件小事开始",
+  "Starting the preview server": "正在启动预览服务器",
+  "Starting the preview server…": "正在启动预览服务器…",
   "Starting up… the agent is spinning up its first experiment": "正在启动… 智能体正在开始第一个实验",
   "Starting…": "正在启动…",
   "Starts when": "启动时机",
   "State": "状态",
+  "Status bar": "状态栏",
   "Status bar, left": "状态栏左侧",
   "Status bar, right": "状态栏右侧",
   "stays loaded": "保持加载",
@@ -2640,13 +2394,13 @@
   "Step output · synthetic example": "步骤输出 · 合成示例",
   "Step {n} of 4": "第 {n} 步，共 4 步",
   "Step {n} of {total}: {name}": "第 {n} 步，共 {total} 步：{name}",
+  "Step-up": "二次验证",
   "Steps": "步骤",
   "Steps run in order unless a step routes elsewhere. Point a failure back at an earlier step to build a retry loop.": "步骤按顺序运行，除非某一步跳转到别处。把失败指回更早的步骤即可构成重试循环。",
   "Steps · {status} run": "步骤 · {status}的运行",
   "Still waiting. Check the details below.": "仍在等待。请查看下方详情。",
   "Still waiting. Check the terminal below.": "仍在等待。请查看下方的终端。",
   "Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.": "仅限原版 Qwen3.8-27B。请使用完整（f16）缓存，测试中它与贪心解码输出一致。",
->>>>>>> origin/main
   "Stop": "停止",
   "Stop all": "全部停止",
   "Stop closing": "不再关闭",
@@ -2671,17 +2425,14 @@
   "sub-agent": "子智能体",
   "Sub-agent count": "子智能体数量",
   "Subagent stopped": "子智能体已停止",
-<<<<<<< HEAD
-  "Summarizing part {part} of {total}": "正在总结第 {part} 部分，共 {total} 部分",
-=======
   "Subscription": "订阅",
   "Subscription session expired or signed out — sign in again.": "订阅会话已过期或已退出登录，请重新登录。",
   "Success rate": "成功率",
   "Summarize failing checks and maintenance risks.": "总结失败的检查和维护风险。",
   "Summarize important updates with source links.": "总结重要更新并附来源链接。",
   "Summarize my emails": "总结我的邮件",
+  "Summarizing part {part} of {total}": "正在总结第 {part} 部分，共 {total} 部分",
   "Supported engines": "支持的引擎",
->>>>>>> origin/main
   "supporting": "辅助",
   "Supporting file": "辅助文件",
   "Supporting files in memory": "内存中的辅助文件",
@@ -2694,11 +2445,8 @@
   "Switched off, so not scanned.": "已关闭，因此未扫描。",
   "Switching starts a new Claude Code conversation; history stays here.": "切换后会开始一个新的 Claude Code 对话；历史记录保留在这里。",
   "Sync": "同步",
-<<<<<<< HEAD
   "Sync checked. Agent activity refreshed.": "已检查同步。智能体活动已刷新。",
-=======
   "Synced file": "已同步的文件",
->>>>>>> origin/main
   "System": "系统",
   "System automations": "系统自动化",
   "System default": "系统默认",
@@ -2720,24 +2468,20 @@
   "Testing…": "正在测试…",
   "Text preview": "文字预览",
   "Text size": "文字大小",
-<<<<<<< HEAD
-  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "回复运行时应用被关闭。以上内容均已保存；按“继续”从这里接着进行。",
-  "The computer did not return its watchers.": "该电脑未返回其监视项。",
-  "The computer this chat runs on": "运行此聊天的电脑",
-  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "对话超出了模型的上下文窗口。Nekko Agent 会自动压缩并继续；只有无法做到时此提示才会保留。",
-=======
   "That Claude Code profile is already connected. Sign in again to add another account.": "该 Claude Code 配置档案已经连接。请重新登录以添加另一个账户。",
   "That folder is already in the list.": "该文件夹已在列表中。",
   "That is more context than this model supports.": "这超出了此模型支持的上下文。",
   "That is {name}, already connected. Sign in again and pick the other account.": "这是 {name}，已经连接。请重新登录并选择另一个账户。",
   "That text could not be found as plain text in the file. Change it in Source.": "无法在文件中以纯文本找到该文字。请在“源码”中修改。",
+  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "回复运行时应用被关闭。以上内容均已保存；按“继续”从这里接着进行。",
   "The chat endpoint is on in OpenClaw's config. Restart the gateway for it to take effect.": "OpenClaw 配置中的聊天端点已开启。重启网关即可生效。",
   "The chunk the graphics card actually works on. Lower it if loading fails with an out-of-memory error.": "显卡实际处理的分块大小。如果加载时因内存不足失败，请调低它。",
   "The combination with the highest measured decode speed for this GPU.": "在此 GPU 上实测解码速度最高的组合。",
+  "The computer did not return its watchers.": "该电脑未返回其监视项。",
   "The computer this chat runs on": "运行此聊天的电脑",
   "The connection was lost.": "连接已断开。",
   "The connector must be connected under Connectors. Nekko Agent polls it on the interval and starts a run for each new matching event.": "必须在“连接器”中连接该连接器。Nekko Agent 按间隔轮询它，并为每个新的匹配事件启动一次运行。",
->>>>>>> origin/main
+  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "对话超出了模型的上下文窗口。Nekko Agent 会自动压缩并继续；只有无法做到时此提示才会保留。",
   "The default workflow for building a spec and tasks from a conversation. Each chat can override it in the Context panel.": "根据对话生成规范和任务的默认流程。每个聊天都可以在上下文面板中更改。",
   "The download stopped.": "下载已停止。",
   "The environment can change once the reply finishes": "回复完成后即可更改环境",
@@ -2766,35 +2510,28 @@
   "The Nekko team pick for this machine, chosen for the best balance of speed and stability.": "Nekko 团队为这台机器挑选的版本，在速度和稳定性之间取得了最佳平衡。",
   "The one folder Nekko Agent writes to. To read models out of folders another app fills — Ollama, LM Studio, a Hugging Face cache — use {folders}. Files are never moved.": "Nekko Agent 只写入这一个文件夹。要读取其他应用填充的文件夹中的模型（Ollama、LM Studio、Hugging Face 缓存），请使用{folders}。文件绝不会被移动。",
   "The order of the side bar and its optional shortcuts.": "侧边栏的顺序及其可选快捷方式。",
-<<<<<<< HEAD
-  "The preview server stopped": "预览服务器已停止",
-  "The quick brown fox jumps over the lazy cat.": "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。",
-  "The response stream ended unexpectedly. The provider did not report a specific cause.": "响应流意外结束。服务商未报告具体原因。",
-  "The server did not come back": "服务器没有恢复",
-=======
   "The page could not be served.": "无法提供该页面。",
+  "The preview server stopped": "预览服务器已停止",
   "The publisher's recommended sampling settings (temperature, top-p).": "发布者推荐的采样设置（temperature、top-p）。",
   "The questions are not valid JSON: {message}": "问题不是有效的 JSON：{message}",
   "The quick brown fox jumps over the lazy cat.": "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。",
+  "The response stream ended unexpectedly. The provider did not report a specific cause.": "响应流意外结束。服务商未报告具体原因。",
   "The rest spills into slower memory.": "其余部分会溢出到更慢的内存中。",
   "The same setting as the Custom slider. llama.cpp puts the last layers on the GPU.": "与“自定义”滑块是同一项设置。llama.cpp 会把最后几层放到 GPU 上。",
   "The saved key is missing or was revoked — sign in again to mint a new one.": "已保存的密钥缺失或已被撤销，请重新登录以生成新密钥。",
+  "The server did not come back": "服务器没有恢复",
   "The simpler stretch: 0.5 doubles usable context, at a quality cost.": "更简单的扩展方式：0.5 可使可用上下文翻倍，但会损失质量。",
   "The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.": "标准 llama.cpp 引擎，仅使用内置推测解码。无需额外下载，经过最多测试。",
->>>>>>> origin/main
   "The theme, its colours, the fonts and the text size.": "主题、颜色、字体和文字大小。",
   "The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.": "每条回复背后的工具和推理。对话下方的状态行始终显示当前正在做什么。",
   "The update could not be downloaded.": "无法下载更新。",
   "The update could not be installed.": "无法安装更新。",
   "The update failed. Try again or check the latest release.": "更新失败。请重试或查看最新版本。",
   "The wall is empty": "墙是空的",
-<<<<<<< HEAD
-  "The work so far is saved; Continue picks up from here.": "目前的工作已保存；按“继续”从这里接着进行。",
-  "The work so far is saved; Retry picks up from here.": "目前的工作已保存；按“重试”从这里接着进行。",
-=======
   "The whole model on the graphics card, its memory of the conversation in system RAM. For long context on a model that only just fits.": "整个模型放在显卡上，对话记忆放在系统内存中。适合勉强放得下的模型使用长上下文。",
   "The whole thing: steps (an agent prompt, a shell command, a skill, another scheduled task) plus the triggers that set them off. A verify step that finds problems can send the run back to build and try again.": "完整的整体：步骤（智能体提示词、shell 命令、技能、另一个计划任务）加上启动它们的触发器。发现问题的验证步骤可以让运行返回构建步骤并重试。",
->>>>>>> origin/main
+  "The work so far is saved; Continue picks up from here.": "目前的工作已保存；按“继续”从这里接着进行。",
+  "The work so far is saved; Retry picks up from here.": "目前的工作已保存；按“重试”从这里接着进行。",
   "Theme": "主题",
   "Theme and text": "主题和文字",
   "Themes": "主题",
@@ -2809,12 +2546,9 @@
   "This can take a few minutes. You can keep using Nekko while it downloads.": "这可能需要几分钟。下载期间你可以继续使用 Nekko。",
   "This chat": "此聊天",
   "This chat could not be refreshed. Try again in a moment.": "无法刷新此聊天。请稍后重试。",
-<<<<<<< HEAD
+  "This chat has no model yet - pick one": "此聊天还没有模型，请选择一个",
   "This chat has no prompt to continue.": "此聊天没有可继续的提示词。",
   "This chat is active again. Open it to review the latest turn.": "此聊天又活跃了。打开它查看最新一轮。",
-=======
-  "This chat has no model yet - pick one": "此聊天还没有模型，请选择一个",
->>>>>>> origin/main
   "This chat is getting long. Starting fresh saves about {n} tokens.": "此聊天越来越长。重新开始可节省约 {n} 个令牌。",
   "This chat isn't saved on this computer yet. It shows here once {computer} is back online.": "此聊天尚未保存在这台电脑上。{computer} 重新上线后会显示在这里。",
   "This computer": "这台电脑",
@@ -2839,10 +2573,8 @@
   "This PDF is over 8 MB. Open the original file instead.": "此 PDF 超过 8 MB。请改为打开原始文件。",
   "This plugin can't be installed": "无法安装此插件",
   "This plugin is not listed any more.": "此插件已不在列表中。",
-<<<<<<< HEAD
   "This provider": "此服务商",
   "This reply was interrupted before it finished.": "此回复在完成前被中断。",
-=======
   "This repository has no model card.": "此仓库没有模型卡。",
   "This repository needs accepted terms or a token": "此仓库需要先接受条款或提供令牌",
   "This run · {status}": "本次运行 · {status}",
@@ -2858,7 +2590,6 @@
   "Tight, with offload": "卸载部分后偏紧",
   "Timeout (s)": "超时（秒）",
   "Title": "标题",
->>>>>>> origin/main
   "Title bar": "标题栏",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "要添加文件夹，请切换到 {profile}。文件夹按配置档案保存。",
   "today": "今天",
@@ -2880,14 +2611,11 @@
   "Trigger": "触发器",
   "Triggers": "触发器",
   "Try again": "重试",
-<<<<<<< HEAD
-  "Try opening it again. You can still use the other pages.": "请尝试重新打开。其他页面仍可使用。",
-=======
   "Try asking an agent: “Create a one-page report and link the file in your reply.”": "试着让智能体：“制作一份一页的报告，并在回复中附上文件链接。”",
   "Try it": "试一试",
   "Try it by hand first": "先手动试一次",
+  "Try opening it again. You can still use the other pages.": "请尝试重新打开。其他页面仍可使用。",
   "Turn it on in OpenClaw's config": "在 OpenClaw 配置中开启它",
->>>>>>> origin/main
   "Turn off": "关闭",
   "Turn off all tools: {group}": "关闭所有工具：{group}",
   "Turn off OpenClaw's chat endpoint": "关闭 OpenClaw 的聊天端点",
@@ -2911,14 +2639,11 @@
   "Unavailable: {name}. Choose another workflow to continue.": "不可用：{name}。请选择其他工作流继续。",
   "Under the message box": "消息框下方",
   "Undo": "撤销",
-<<<<<<< HEAD
-=======
   "Undo (Ctrl+Z)": "撤销 (Ctrl+Z)",
   "Undo Nekko in OpenClaw": "撤销 OpenClaw 中的 Nekko 配置",
   "Unfavorite": "取消收藏",
   "unified memory": "统一内存",
   "Unified memory": "统一内存",
->>>>>>> origin/main
   "Uninstall": "卸载",
   "Uninstall image generation runtime": "卸载图像生成运行时",
   "Unknown": "未知",
@@ -2930,10 +2655,6 @@
   "unload": "卸载",
   "Unload after {n}s idle instead of staying resident": "闲置 {n} 秒后卸载，而不是常驻",
   "Unload speech model after idle (seconds)": "闲置多久后卸载语音模型（秒）",
-<<<<<<< HEAD
-  "Unpin chat": "取消固定聊天",
-  "Unpin chats": "取消固定聊天",
-=======
   "Unload when idle": "闲置时卸载",
   "Unload when idle (seconds)": "闲置后卸载（秒）",
   "Unloaded.": "已卸载。",
@@ -2942,12 +2663,13 @@
   "unloads in {age}": "{age}后卸载",
   "Unlocked": "已解锁",
   "Unlocking on this computer": "正在这台电脑上解锁",
+  "Unpin chat": "取消固定聊天",
+  "Unpin chats": "取消固定聊天",
   "Unsaved": "未保存",
   "Unsaved changes (Ctrl+S)": "有未保存的更改 (Ctrl+S)",
   "Unstar": "取消星标",
   "Unstar {name}": "取消 {name} 的星标",
   "Until a condition": "直到满足条件",
->>>>>>> origin/main
   "Untitled chat": "未命名聊天",
   "Untitled terminal": "未命名终端",
   "Up to date": "已是最新",
@@ -2957,36 +2679,28 @@
   "Update available v{version}": "有可用更新 v{version}",
   "Update available: v{version}": "有可用更新：v{version}",
   "Update channel": "更新渠道",
-<<<<<<< HEAD
   "Update check failed.": "检查更新失败。",
-  "Update failed": "更新失败",
-  "Update failed.": "更新失败。",
-  "Updated to v{version}": "已更新到 v{version}",
-=======
   "Update engine": "更新引擎",
   "Update failed": "更新失败",
   "Update failed.": "更新失败。",
   "Update OpenClaw": "更新 OpenClaw",
   "Update the Nekko provider in OpenClaw": "更新 OpenClaw 中的 Nekko 服务商",
   "Updated to the newest version": "已更新到最新版本",
->>>>>>> origin/main
+  "Updated to v{version}": "已更新到 v{version}",
   "Updated to v{version}.": "已更新到 v{version}。",
   "Updated to v{version}. What's new": "已更新到 v{version}。新功能",
   "Updated {name} to {version}.": "已将 {name} 更新到 {version}。",
   "updated {when}": "{when}更新",
   "Updates": "更新",
-<<<<<<< HEAD
-  "Updates offer": "更新提示",
-  "Updating voice over…": "正在更新配音…",
-=======
   "updates as you edit": "随编辑实时更新",
+  "Updates offer": "更新提示",
   "Updating estimate…": "正在更新估算…",
   "Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.": "正在更新引擎。替换期间服务器会停止，完成后请重新打开。",
+  "Updating voice over…": "正在更新配音…",
   "Updating…": "正在更新…",
   "Updating… showing the previous estimate.": "正在更新…显示的是之前的估算。",
   "Uploading to Nekko Cloud": "正在上传到 Nekko Cloud",
   "Usage limits": "用量限制",
->>>>>>> origin/main
   "Use": "使用",
   "Use a different account": "使用其他账户",
   "Use a Google AI Studio API key. Gemini API usage is billed separately from Google AI subscriptions.": "使用 Google AI Studio API 密钥。Gemini API 用量与 Google AI 订阅分开计费。",
@@ -3113,11 +2827,8 @@
   "Working space": "工作空间",
   "Working steps": "工作步骤",
   "Working…": "正在处理…",
-<<<<<<< HEAD
-=======
   "Workspace": "工作区",
   "Workspace ID (optional)": "工作区 ID（可选）",
->>>>>>> origin/main
   "Worktree baseline": "工作树的起点",
   "Worktree reminder": "工作树提醒",
   "Worktrees": "工作树",
@@ -3128,26 +2839,22 @@
   "Writing, questions, summaries and planning.": "写作、提问、总结和规划。",
   "xterm.js": "xterm.js",
   "xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.": "xterm.js 在大量输出时仍然流畅。Ghostty 使用 Ghostty 应用的终端核心，但输出很多时可能卡顿。",
-<<<<<<< HEAD
+  "yesterday": "昨天",
+  "You": "你",
   "You are on the latest version. Click to check again.": "你使用的是最新版本。点击重新检查。",
+  "You can add the other one later.": "之后可以添加另一种。",
   "You can turn confirmations back on in Settings. This is separate from Show tips.": "你可以在“设置”中重新开启确认。这与“显示提示”分开设置。",
+  "You choose when it runs.": "由你决定何时运行。",
+  "You have their version now.": "你现在用的是对方的版本。",
+  "You start it": "你手动启动",
   "You stopped this reply.": "你停止了此回复。",
   "You're up to date.": "已是最新版本。",
   "Your archived chat is here. Open Archived to find or restore it.": "你的已归档聊天在这里。打开“已归档”即可查找或恢复。",
   "Your archived chat is here. Open Show archived to find or restore it.": "你的已归档聊天在这里。打开“显示已归档”即可查找或恢复。",
   "Your archived chat is in the agent list. Open Agents, then Show archived to find or restore it.": "你的已归档聊天在智能体列表中。打开“智能体”，再打开“显示已归档”即可查找或恢复。",
-=======
-  "yesterday": "昨天",
-  "You": "你",
-  "You can add the other one later.": "之后可以添加另一种。",
-  "You choose when it runs.": "由你决定何时运行。",
-  "You have their version now.": "你现在用的是对方的版本。",
-  "You start it": "你手动启动",
-  "You're up to date.": "已是最新版本。",
   "Your changes are kept here and go out when Nekko Cloud answers.": "你的更改保留在这里，Nekko Cloud 响应后发送。",
   "Your changes are kept here and go out when the connection is back": "你的更改保留在这里，连接恢复后发送",
   "Your changes are kept here. Sign in as someone it was shared with to send them.": "你的更改保留在这里。用受邀共享的账户登录即可发送。",
->>>>>>> origin/main
   "Your chats and the Agents wall.": "你的聊天和智能体墙。",
   "Your Claude subscription": "你的 Claude 订阅",
   "Your computer": "你的电脑",
@@ -3195,14 +2902,11 @@
   "{group} engines": "{group}引擎",
   "{group} previews": "{group}预览",
   "{label} (from {plugin})": "{label}（来自 {plugin}）",
-<<<<<<< HEAD
-  "{label} could not be displayed": "无法显示{label}",
-  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label}已隐藏。可在“设置 > 外观 > 侧边栏”中重新开启。",
-  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} 已退出登录，或其登录已过期。请重新登录后重试。",
-=======
   "{label} allocations": "{label}分配",
   "{label} allocations, previous estimate while updating": "{label}分配，更新中，显示之前的估算",
+  "{label} could not be displayed": "无法显示{label}",
   "{label} for this configuration": "此配置的{label}",
+  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label}已隐藏。可在“设置 > 外观 > 侧边栏”中重新开启。",
   "{label} on disk": "磁盘上的{label}",
   "{label} on disk, not a RAM estimate": "磁盘上的{label}，并非内存估算",
   "{label}, previous estimate while updating": "{label}，更新中，显示之前的估算",
@@ -3236,23 +2940,20 @@
   "{name} is connected": "{name} 已连接",
   "{name} is loaded": "{name} 已加载",
   "{name} is ready": "{name} 已就绪",
+  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} 已退出登录，或其登录已过期。请重新登录后重试。",
   "{name} is viewing": "{name} 正在查看",
   "{name} isn't here anymore": "{name} 已不在这里",
   "{name} models": "{name} 模型",
   "{name} models, {n} available": "{name} 模型，{n} 个可用",
->>>>>>> origin/main
   "{name} on": "启用 {name}",
   "{name} precision": "{name} 的精度",
   "{name} {version} is already installed.": "{name} {version} 已安装。",
-<<<<<<< HEAD
-  "{n} chats selected": "已选择 {n} 个聊天",
-=======
   "{name}: about {size} still to load": "{name}：还有约 {size} 待加载",
   "{n} accounts": "{n} 个账户",
   "{n} add-ons": "{n} 个附加组件",
   "{n} builds": "{n} 个版本",
+  "{n} chats selected": "已选择 {n} 个聊天",
   "{n} comments on this file": "此文件有 {n} 条评论",
->>>>>>> origin/main
   "{n} connectors": "{n} 个连接器",
   "{n} days": "{n} 天",
   "{n} days ago": "{n} 天前",
@@ -3295,15 +2996,12 @@
   "{n} panels and commands": "{n} 个面板和命令",
   "{n} parallel sessions": "{n} 个并行会话",
   "{n} plugins": "{n} 个插件",
-<<<<<<< HEAD
   "{n} pull requests from this chat": "来自此聊天的 {n} 个拉取请求",
-  "{n} sessions selected": "已选择 {n} 个会话",
-=======
   "{n} s a website": "每个网站 {n} 秒",
   "{n} selected.": "已选 {n} 项。",
   "{n} sessions": "{n} 个会话",
+  "{n} sessions selected": "已选择 {n} 个会话",
   "{n} sessions × {tokens}": "{n} 个会话 × {tokens}",
->>>>>>> origin/main
   "{n} skills": "{n} 个技能",
   "{n} skills from the Marketplace, in Skills": "{n} 个来自 Marketplace 的技能，在“技能”中",
   "{n} sources on Hugging Face": "Hugging Face 上 {n} 个来源",
@@ -3361,13 +3059,11 @@
   "{theme} has no light version, so Nekko is on.": "{theme} 没有浅色版本，因此改用 Nekko。",
   "{theme}, dark": "{theme}，深色",
   "{theme}, light": "{theme}，浅色",
-<<<<<<< HEAD
-  "{title}, preview server stopped": "{title}，预览服务器已停止",
-=======
   "{time} a clip here": "本机每段视频 {time}",
   "{time} a picture here": "本机每张图片 {time}",
   "{time} ago": "{time}前",
   "{time}, {n} tok/s on average": "{time}，平均 {n} tok/s",
+  "{title}, preview server stopped": "{title}，预览服务器已停止",
   "{tokens} configured": "已配置 {tokens}",
   "{tokens} context": "{tokens} 上下文",
   "{tokens} fit on an idle GPU.": "GPU 空闲时可放下 {tokens}。",
@@ -3380,13 +3076,9 @@
   "{tokens} tokens per session": "每个会话 {tokens} 个令牌",
   "{tokens} tokens, past what fits in VRAM": "{tokens} 个令牌，超出显存容量",
   "{tokens} total": "共 {tokens}",
->>>>>>> origin/main
   "{tool} needs the internet": "{tool} 需要联网",
   "{used} of {total}": "{used}/{total}",
   "{version} available": "{version} 可用",
-<<<<<<< HEAD
-  "“{file}” has an edit from someone you shared it with.": "“{file}”有来自你共享对象的编辑。",
-=======
   "{weights} of weights and {buffers} of working buffers, before context.": "权重 {weights}，工作缓冲区 {buffers}，不含上下文。",
   "{who} (this chat)": "{who}（此聊天）",
   "{who}: does not offer {model}, pick one of its models": "{who}：不提供 {model}，请选择它的某个模型",
@@ -3399,7 +3091,7 @@
   "~{time} a picture": "每张图片约 {time}",
   "· pick": "· 推荐",
   "· unavailable": "· 不可用",
->>>>>>> origin/main
+  "“{file}” has an edit from someone you shared it with.": "“{file}”有来自你共享对象的编辑。",
   "← All window types": "← 所有窗口类型",
   "← Choose a different provider": "← 选择其他服务商",
   "↓ Scroll to latest": "↓ 滚动到最新",

@@ -16,14 +16,11 @@
   "(first workspace)": "(primer espacio de trabajo)",
   "(itself)": "(sí mismo)",
   "(no text)": "(sin texto)",
-<<<<<<< HEAD
   "(preview unavailable)": "(vista previa no disponible)",
-=======
   "(read from this machine)": "(leído de este equipo)",
   "(recommended)": "(recomendado)",
   "(unnamed)": "(sin nombre)",
   "(uses the default model)": "(usa el modelo predeterminado)",
->>>>>>> origin/main
   "(where it starts)": "(donde empieza)",
   "+ Add account": "+ Añadir cuenta",
   "+ Add another account on this login": "+ Añadir otra cuenta de este inicio de sesión",
@@ -44,14 +41,11 @@
   "1 item": "1 elemento",
   "1 language": "1 idioma",
   "1 layout": "1 disposición",
-<<<<<<< HEAD
-  "1 month": "1 mes",
-=======
   "1 model": "1 modelo",
   "1 model in your library needs a newer engine.": "1 modelo de tu biblioteca necesita un motor más reciente.",
   "1 model marked \"on start\" load with the engine.": "1 modelo marcado «al arrancar» se carga con el motor.",
   "1 model needs a llama.cpp build newer than this app ships.": "1 modelo necesita una compilación de llama.cpp más reciente que la incluida en esta app.",
->>>>>>> origin/main
+  "1 month": "1 mes",
   "1 new plugin": "1 plugin nuevo",
   "1 panel or command": "1 panel o comando",
   "1 plugin": "1 plugin",
@@ -65,14 +59,11 @@
   "1 step can never run: nothing routes to {names}.": "1 paso no se puede ejecutar nunca: nada dirige a {names}.",
   "1 theme": "1 tema",
   "1 update": "1 actualización",
-<<<<<<< HEAD
   "1 week": "1 semana",
+  "2 updates worth a look": "2 novedades que vale la pena mirar",
   "2 weeks": "2 semanas",
   "3 months": "3 meses",
-=======
-  "2 updates worth a look": "2 novedades que vale la pena mirar",
   "42 seconds": "42 segundos",
->>>>>>> origin/main
   "A .nekko or .zip file": "Un archivo .nekko o .zip",
   "A better {task} model is in this version's list for your {device}": "En la lista de esta versión hay un modelo mejor para {task} en tu {device}",
   "A better {task} model now fits your {device}": "Ahora cabe en tu {device} un modelo mejor para {task}",
@@ -88,14 +79,11 @@
   "A Google Cloud project": "Un proyecto de Google Cloud",
   "A key is saved. Paste a new one to replace it.": "Hay una clave guardada. Pega una nueva para sustituirla.",
   "A little more Nekko. All optional.": "Un poco más de Nekko. Todo opcional.",
-<<<<<<< HEAD
-  "A new version is available": "Hay una versión nueva disponible",
-=======
   "A mixture of experts sized from its name: the experts each word uses are read from it, not from the file.": "Una mezcla de expertos dimensionada por su nombre: los expertos que usa cada palabra se leen de él, no del archivo.",
   "A model is a stack of layers. Each one on the graphics card makes it faster and uses more graphics memory.": "Un modelo es una pila de capas. Cada una que va en la tarjeta gráfica lo hace más rápido y usa más memoria gráfica.",
   "A model with web tools. Review sources before relying on the results.": "Un modelo con herramientas web. Revisa las fuentes antes de fiarte de los resultados.",
   "A name is required.": "Se necesita un nombre.",
->>>>>>> origin/main
+  "A new version is available": "Hay una versión nueva disponible",
   "A newer build is ready.": "Hay una versión más reciente lista.",
   "A photo model needs a few parts. Nekko handles them together: the model, supporting files that understand your words and make the picture, and the image engine that runs it.": "Un modelo de fotos necesita varias piezas. Nekko las gestiona juntas: el modelo, los archivos auxiliares que entienden tus palabras y crean la imagen, y el motor de imágenes que lo ejecuta.",
   "A plugin on this computer": "Un plugin en este ordenador",
@@ -103,9 +91,6 @@
   "A repository on GitHub or elsewhere": "Un repositorio en GitHub o en otro sitio",
   "A request for a model that is not loaded loads it, the way LM Studio does.": "Una petición a un modelo que no está cargado lo carga, como hace LM Studio.",
   "A rounded box over the conversation. The default.": "Un cuadro redondeado sobre la conversación. Es el predeterminado.",
-<<<<<<< HEAD
-  "About": "Acerca de",
-=======
   "A schedule trigger: a cron expression or a plain interval (\"every night\", \"every 15 minutes\"). This machine must be awake when it fires.": "Un disparador por horario: una expresión cron o un intervalo sencillo («cada noche», «cada 15 minutos»). Este equipo debe estar despierto cuando toque.",
   "A scheduled task is a small automation: named steps run in order and can loop back. A trigger is what starts it: by hand, on a schedule, or when something happens.": "Una tarea programada es una pequeña automatización: pasos con nombre que se ejecutan en orden y pueden volver atrás. Un disparador es lo que la inicia: a mano, con un horario o cuando pasa algo.",
   "A scheduled task needs at least one step.": "Una tarea programada necesita al menos un paso.",
@@ -113,13 +98,13 @@
   "A typical reply: reading {read} new tokens, then writing {write}, {context} into a conversation.": "Una respuesta típica: leer {read} tokens nuevos y luego escribir {write}, con la conversación en {context}.",
   "A useful report. No publishing.": "Un informe útil. Sin publicar nada.",
   "A vLLM server you already run.": "Un servidor vLLM que ya tengas en marcha.",
+  "About": "Acerca de",
   "About drafters": "Sobre los borradores",
   "About this repository": "Acerca de este repositorio",
   "About {name}": "Acerca de {name}",
   "About {n} tokens a second": "Unos {n} tokens por segundo",
   "About {size} of disk space": "Unos {size} de espacio en disco",
   "about {time}": "unos {time}",
->>>>>>> origin/main
   "Accessibility": "Accesibilidad",
   "Account": "Cuenta",
   "Account added": "Cuenta añadida",
@@ -189,11 +174,8 @@
   "Advanced: custom files and memory": "Avanzado: archivos propios y memoria",
   "Agent": "Agente",
   "Agent activity animation": "Animación de actividad de los agentes",
-<<<<<<< HEAD
   "Agent activity refreshed. Cloud sync is not active.": "Actividad de los agentes actualizada. La sincronización en la nube no está activa.",
-=======
   "Agent file": "Archivo de agente",
->>>>>>> origin/main
   "Agent loop": "Bucle del agente",
   "Agent panel view": "Vista del panel de agentes",
   "Agents": "Agentes",
@@ -255,28 +237,22 @@
   "App default": "Predeterminado de la app",
   "App updates": "Actualizaciones de la app",
   "Applied server-side to each user turn without altering the saved user message. Titles and plans use app tools when available.": "Se aplica en el servidor a cada turno sin alterar el mensaje guardado. Los títulos y planes usan las herramientas de la app cuando están disponibles.",
-<<<<<<< HEAD
+  "Applies to native text chats. A workflow command overrides this for one message.": "Se aplica a los chats de texto nativos. Un comando de flujo lo sustituye en un mensaje.",
   "Approve": "Aprobar",
   "Archive": "Archivar",
-=======
-  "Applies to native text chats. A workflow command overrides this for one message.": "Se aplica a los chats de texto nativos. Un comando de flujo lo sustituye en un mensaje.",
->>>>>>> origin/main
   "Archive (default)": "Archivar (predeterminado)",
   "Archive ({keys})": "Archivar ({keys})",
   "Archive idle agents after": "Archivar agentes inactivos después de",
   "Archive keeps the chat under Archived until you delete it.": "Archivar guarda el chat en Archivados hasta que lo elimines.",
   "Archived 1 agent idle for over {time}. Find it under Show archived.": "Se archivó 1 agente inactivo desde hace más de {time}. Lo encontrarás en Mostrar archivados.",
   "Archived and read-only.": "Archivado y de solo lectura.",
-<<<<<<< HEAD
   "Archived {n} agents idle for over {time}. Find them under Show archived.": "Se archivaron {n} agentes inactivos desde hace más de {time}. Los encontrarás en Mostrar archivados.",
-=======
   "Arguments": "Argumentos",
   "Armed": "Activado",
   "Artifact": "Artefacto",
   "Artifacts": "Artefactos",
   "As many experts on the graphics card as fit at this context; the rest wait in system memory. The fastest hybrid.": "Tantos expertos en la tarjeta gráfica como quepan con este contexto; el resto espera en la memoria del sistema. Es el híbrido más rápido.",
   "As the publisher wrote it": "Tal como la escribió el autor",
->>>>>>> origin/main
   "Ascending": "Ascendente",
   "Ask a question or hand over a task. Use / for skills and prompts, @ to attach files, + for photos, videos and folders. Paste or drop any file.": "Haz una pregunta o encarga una tarea. Usa / para habilidades y prompts, @ para adjuntar archivos y + para fotos, vídeos y carpetas. Pega o suelta cualquier archivo.",
   "Ask me": "Preguntarme",
@@ -335,9 +311,6 @@
   "Backing up 1 file": "Copiando 1 archivo",
   "Backing up {n} files": "Copiando {n} archivos",
   "Backup & restore": "Copia de seguridad y restauración",
-<<<<<<< HEAD
-  "Billing notice": "Aviso de facturación",
-=======
   "balanced": "equilibrada",
   "Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast.": "La equilibrada (normalmente Q4_K_M) conserva casi toda la calidad con una fracción del tamaño, así que las respuestas llegan rápido.",
   "Basalt pack": "Paquete Basalt",
@@ -358,7 +331,7 @@
   "Bigger builds answer a little better, but load and reply more slowly and take more memory.": "Las compilaciones más grandes responden algo mejor, pero cargan y responden más despacio y ocupan más memoria.",
   "Bigger than this machine can hold": "Más grande de lo que admite este equipo",
   "Billed per token, separately from a plan.": "Se factura por token, aparte del plan.",
->>>>>>> origin/main
+  "Billing notice": "Aviso de facturación",
   "Billing notifications": "Notificaciones de facturación",
   "Binary file, can't display as text.": "Archivo binario: no se puede mostrar como texto.",
   "Blank scheduled task": "Tarea programada en blanco",
@@ -385,18 +358,15 @@
   "Can't run here": "No funciona aquí",
   "Cancel": "Cancelar",
   "Cancel download": "Cancelar descarga",
-<<<<<<< HEAD
-  "Cancel watchers…": "Cancelar seguimientos…",
-  "Cancel {label}": "Cancelar {label}",
-=======
   "Cancel this download": "Cancelar esta descarga",
   "Cancel this download (every file)": "Cancelar esta descarga (todos los archivos)",
+  "Cancel watchers…": "Cancelar seguimientos…",
+  "Cancel {label}": "Cancelar {label}",
   "Cancel {name}": "Cancelar {name}",
   "Cancelled": "Cancelada",
   "cancelled": "cancelada",
   "Cannot read {format} files": "No puede leer archivos {format}",
   "Canvas": "Lienzo",
->>>>>>> origin/main
   "Card": "Tarjeta",
   "Card details": "Detalles de la tarjeta",
   "Carry on": "Seguir adelante",
@@ -415,21 +385,15 @@
   "Channel": "Canal",
   "channel id": "id del canal",
   "Chat": "Chat",
-<<<<<<< HEAD
-  "Chat archived. Find it under Show archived in the left panel until you delete it.": "Chat archivado. Lo encontrarás en Mostrar archivados, en el panel izquierdo, hasta que lo elimines.",
-=======
   "Chat & approvals": "Chat y aprobaciones",
->>>>>>> origin/main
+  "Chat archived. Find it under Show archived in the left panel until you delete it.": "Chat archivado. Lo encontrarás en Mostrar archivados, en el panel izquierdo, hasta que lo elimines.",
   "Chat checkouts": "Copias de trabajo de los chats",
   "Chat details": "Detalles del chat",
   "Chat history": "Historial de chats",
   "Chat history moved to Storage.": "El historial de chats está ahora en Almacenamiento.",
-<<<<<<< HEAD
   "Chat ID:": "ID del chat:",
-  "Chat no longer exists": "El chat ya no existe",
-=======
   "Chat models": "Modelos de chat",
->>>>>>> origin/main
+  "Chat no longer exists": "El chat ya no existe",
   "Chat pane top-right action": "Acción arriba a la derecha del chat",
   "Chat template": "Plantilla de chat",
   "Chat with your OpenClaw agent from Nekko. The gateway needs its chat endpoint turned on.": "Chatea con tu agente de OpenClaw desde Nekko. El gateway necesita tener activado su endpoint de chat.",
@@ -439,13 +403,10 @@
   "Check access": "Comprobar acceso",
   "Check again": "Comprobar de nuevo",
   "Check for updates": "Buscar actualizaciones",
-<<<<<<< HEAD
   "Check for updates. Current version {version}, latest.": "Buscar actualizaciones. Versión actual {version}, la más reciente.",
   "Check for updates. Current version {version}.": "Buscar actualizaciones. Versión actual {version}.",
-=======
   "Check if a product is in stock": "Comprobar si un producto está disponible",
   "Check key": "Comprobar clave",
->>>>>>> origin/main
   "Check now": "Buscar ahora",
   "Check out the pull request": "Hacer checkout del pull request",
   "Check project health": "Comprobar la salud del proyecto",
@@ -473,12 +434,9 @@
   "Choose a chat model": "Elige un modelo de chat",
   "Choose a local model": "Elige un modelo local",
   "Choose a model": "Elige un modelo",
-<<<<<<< HEAD
-  "Choose a specific model before continuing this chat.": "Elige un modelo concreto antes de continuar este chat.",
-=======
   "Choose a model provider": "Elige un proveedor de modelos",
   "Choose a model with web tools": "Elige un modelo con herramientas web",
->>>>>>> origin/main
+  "Choose a specific model before continuing this chat.": "Elige un modelo concreto antes de continuar este chat.",
   "Choose a theme in Plugins › Themes": "Elige un tema en Plugins › Temas",
   "Choose an idea": "Elige una idea",
   "Choose how many layers go on the graphics card.": "Elige cuántas capas van en la tarjeta gráfica.",
@@ -488,25 +446,16 @@
   "Choose local Whisper .bin model": "Elegir un modelo Whisper .bin local",
   "Choose one with the model button under the message box, or let Auto pick per message.": "Elige uno con el botón de modelo bajo el cuadro de mensaje, o deja que Auto elija para cada mensaje.",
   "Choose the folders and repositories this agent works in": "Elige las carpetas y repositorios en los que trabaja este agente",
-<<<<<<< HEAD
-  "Choose what the sidebar shows…": "Elegir qué muestra la barra lateral…",
-=======
   "Choose Watch a web page for updates under Shopping & web browsing. Enter the page URL and continue to the editor.": "Elige Vigilar cambios en una página web en Compras y navegación web. Introduce la URL de la página y continúa al editor.",
   "Choose what runs this file.": "Elige qué ejecuta este archivo.",
+  "Choose what the sidebar shows…": "Elegir qué muestra la barra lateral…",
   "Choose where your agent gets its AI. Use an account you already have, or connect models on your computer.": "Elige de dónde obtiene la IA tu agente. Usa una cuenta que ya tengas o conecta modelos en tu ordenador.",
->>>>>>> origin/main
   "Choose…": "Elegir…",
   "CI runners": "Runners de CI",
   "Claude Code chooses the version when the chat starts": "Claude Code elige la versión cuando empieza el chat",
   "Claude Code found": "Claude Code encontrado",
   "Claude Code is signed in as {who}.": "Claude Code tiene la sesión iniciada como {who}.",
   "Claude Code is signed in.": "Claude Code tiene la sesión iniciada.",
-<<<<<<< HEAD
-  "Claude plan": "Plan de Claude",
-  "Clear": "Borrar",
-  "Clear default": "Quitar predeterminada",
-  "Clear terminal": "Limpiar terminal",
-=======
   "Claude Code sign-in": "Inicio de sesión de Claude Code",
   "Claude Code sign-in ({account})": "Inicio de sesión de Claude Code ({account})",
   "Claude Code signed in": "Claude Code con sesión iniciada",
@@ -516,6 +465,7 @@
   "Claude on Vertex AI": "Claude en Vertex AI",
   "Claude on your Google Cloud project": "Claude en tu proyecto de Google Cloud",
   "Claude on your Google Cloud project, billed to Google Cloud.": "Claude en tu proyecto de Google Cloud, facturado a Google Cloud.",
+  "Claude plan": "Plan de Claude",
   "Claude subscription": "Suscripción de Claude",
   "Claude subscription connected as {who}.": "Suscripción de Claude conectada como {who}.",
   "Claude subscription connected.": "Suscripción de Claude conectada.",
@@ -525,8 +475,8 @@
   "Claude, built in": "Claude, integrado",
   "Clear": "Borrar",
   "Clear default": "Quitar predeterminada",
+  "Clear terminal": "Limpiar terminal",
   "Clear them": "Borrarlos",
->>>>>>> origin/main
   "Click a dotted area to show or hide it.": "Haz clic en una zona punteada para mostrarla u ocultarla.",
   "Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels": "Haz clic en cualquier texto de la página para cambiarlo; Enter lo guarda en el archivo y Escape cancela",
   "Click text to change it · Enter saves · Esc cancels": "Haz clic en el texto para cambiarlo · Enter guarda · Esc cancela",
@@ -538,25 +488,19 @@
   "Clipboard access failed. Use the keyboard shortcut or allow clipboard access.": "Falló el acceso al portapapeles. Usa el atajo de teclado o permite el acceso al portapapeles.",
   "Close": "Cerrar",
   "Close (Esc)": "Cerrar (Esc)",
-<<<<<<< HEAD
   "Close ({keys})": "Cerrar ({keys})",
-  "Close image": "Cerrar imagen",
-=======
   "Close full window": "Cerrar ventana completa",
+  "Close image": "Cerrar imagen",
   "Close provider setup": "Cerrar la configuración del proveedor",
->>>>>>> origin/main
   "Close search": "Cerrar la búsqueda",
   "Close window picker": "Cerrar el selector de ventanas",
   "Close zone": "Cerrar zona",
   "Close {name}": "Cerrar {name}",
-<<<<<<< HEAD
-  "Cloud sync couldn’t refresh: {error}": "La sincronización en la nube no pudo actualizar: {error}",
-  "Cloud sync is still running and will finish in the background.": "La sincronización en la nube sigue en marcha y terminará en segundo plano.",
-=======
   "Cloud": "Nube",
   "Cloud models": "Modelos en la nube",
   "Cloud providers": "Proveedores en la nube",
->>>>>>> origin/main
+  "Cloud sync couldn’t refresh: {error}": "La sincronización en la nube no pudo actualizar: {error}",
+  "Cloud sync is still running and will finish in the background.": "La sincronización en la nube sigue en marcha y terminará en segundo plano.",
   "Cluster by chat group": "Reunir por grupo de chats",
   "Code": "Código",
   "Code font": "Fuente del código",
@@ -566,14 +510,11 @@
   "Colour {n}": "Color {n}",
   "Comes up with these saved settings every time the engine does.": "Arranca con estos ajustes guardados cada vez que lo hace el motor.",
   "Comes with {plugin}: turn it off in Settings › Plugins": "Viene con {plugin}: desactívalo en Ajustes › Plugins",
-<<<<<<< HEAD
-  "Command palette": "Paleta de comandos",
-=======
   "Command": "Comando",
   "Command from {plugin} · {dir}": "Comando de {plugin} · {dir}",
+  "Command palette": "Paleta de comandos",
   "Comment on this line": "Comentar esta línea",
   "Comment on this line for the agent…": "Comenta esta línea para el agente…",
->>>>>>> origin/main
   "Committed HEAD (recommended)": "HEAD confirmado (recomendado)",
   "Community": "Comunidad",
   "Community catalog": "Catálogo de la comunidad",
@@ -596,29 +537,23 @@
   "Configuration memory": "Memoria de la configuración",
   "Configuration total": "Total de la configuración",
   "Configurations": "Configuraciones",
-<<<<<<< HEAD
+  "Configure": "Configurar",
   "Confirm deletion": "Confirmar eliminación",
   "Confirm deletions": "Confirmar eliminaciones",
   "Confirm?": "¿Confirmar?",
-=======
-  "Configure": "Configurar",
-  "Confirm deletions": "Confirmar eliminaciones",
   "Connect": "Conectar",
   "Connect an existing vLLM server": "Conectar un servidor vLLM existente",
   "Connect another {name} account: an organization seat, another plan, or an API key": "Conecta otra cuenta de {name}: una plaza de organización, otro plan o una clave de API",
->>>>>>> origin/main
   "Connect GitHub or GitLab in Connectors": "Conecta GitHub o GitLab en Conectores",
   "Connect it": "Conectarlo",
   "Connect Ollama on your computer": "Conectar Ollama en tu ordenador",
   "Connect repositories": "Conectar repositorios",
-<<<<<<< HEAD
-  "connect your first model in Models →": "conecta tu primer modelo en Modelos →",
-  "Connected computers took too long to answer.": "Los ordenadores conectados tardaron demasiado en responder.",
-=======
   "Connect your account": "Conecta tu cuenta",
+  "connect your first model in Models →": "conecta tu primer modelo en Modelos →",
   "Connect your LM Studio server": "Conectar tu servidor de LM Studio",
   "Connect {name}": "Conectar {name}",
   "Connected": "Conectado",
+  "Connected computers took too long to answer.": "Los ordenadores conectados tardaron demasiado en responder.",
   "Connected devices choose model settings": "Los dispositivos conectados eligen los ajustes del modelo",
   "Connected local servers": "Servidores locales conectados",
   "Connected servers": "Servidores conectados",
@@ -626,7 +561,6 @@
   "Connecting…": "Conectando…",
   "Connection name": "Nombre de la conexión",
   "Connection settings": "Ajustes de conexión",
->>>>>>> origin/main
   "Connections": "Conexiones",
   "Connector": "Conector",
   "Connectors": "Conectores",
@@ -660,137 +594,111 @@
   "Continue to my agent": "Continuar con mi agente",
   "Continue with changes": "Continuar con los cambios",
   "Continuing sends approximately {n} input context tokens.": "Continuar envía unos {n} tokens de contexto de entrada.",
-<<<<<<< HEAD
-  "Copied": "Copiado",
-=======
   "Converted from": "Convertido de",
+  "Copied": "Copiado",
   "Copied as \"{name}\", disabled until you turn it on.": "Copiada como «{name}», desactivada hasta que la actives.",
->>>>>>> origin/main
   "Copy": "Copiar",
   "Copy chat": "Copiar chat",
   "Copy code": "Copiar código",
   "Copy image": "Copiar imagen",
   "Copy image address": "Copiar dirección de la imagen",
-<<<<<<< HEAD
-  "Copy link": "Copiar enlace",
-  "Copy message": "Copiar mensaje",
-  "Copy prompt": "Copiar prompt",
-=======
   "Copy it and come back. Nekko picks it up.": "Cópiala y vuelve. Nekko la recoge.",
   "Copy link": "Copiar enlace",
   "Copy Mermaid source": "Copiar código Mermaid",
+  "Copy message": "Copiar mensaje",
   "Copy path": "Copiar ruta",
+  "Copy prompt": "Copiar prompt",
   "Copy selection (or the whole file)": "Copiar la selección (o el archivo entero)",
   "Copy source": "Copiar código",
   "Copy the address other tools should point at": "Copiar la dirección a la que deben apuntar otras herramientas",
->>>>>>> origin/main
   "Copy this chat into a new one you can reply in": "Copia este chat en uno nuevo en el que puedes responder",
   "Copy this chat to this computer and carry it on here": "Copia este chat a este ordenador y continúalo aquí",
   "Cores used while the model reads a long message or file, separate from writing the reply.": "Núcleos usados mientras el modelo lee un mensaje o archivo largo, aparte de los que escriben la respuesta.",
   "Could not add window: {error}": "No se pudo añadir la ventana: {error}",
-<<<<<<< HEAD
+  "Could not add {email} back.": "No se pudo volver a añadir a {email}.",
   "Could not archive the chat: could not check whether its sub-agents are still working. Try again.": "No se pudo archivar el chat: no se pudo comprobar si sus subagentes siguen trabajando. Inténtalo de nuevo.",
   "Could not archive the chat: {error}": "No se pudo archivar el chat: {error}",
-=======
-  "Could not add {email} back.": "No se pudo volver a añadir a {email}.",
   "Could not bring your version back.": "No se pudo recuperar tu versión.",
->>>>>>> origin/main
   "Could not cancel the continue: {error}": "No se pudo cancelar la continuación: {error}",
   "Could not cancel the download.": "No se pudo cancelar la descarga.",
   "Could not carry on: {error}": "No se pudo continuar: {error}",
   "Could not change it: {error}": "No se pudo cambiar: {error}",
   "Could not change the engine download.": "No se pudo cambiar la descarga del motor.",
   "Could not check image setup. Try again or open Model Server.": "No se pudo comprobar la configuración de imágenes. Inténtalo de nuevo o abre Servidor de modelos.",
-<<<<<<< HEAD
+  "Could not check photo setup. {message}": "No se pudo comprobar la preparación de fotos. {message}",
+  "Could not check the sign-in: {message}": "No se pudo comprobar el inicio de sesión: {message}",
   "Could not close terminal: {error}": "No se pudo cerrar el terminal: {error}",
   "Could not connect Hypergate: {error}": "No se pudo conectar Hypergate: {error}",
+  "Could not connect {name}.": "No se pudo conectar {name}.",
+  "Could not copy the link.": "No se pudo copiar el enlace.",
   "Could not create an agent in {name}: {error}": "No se pudo crear un agente en {name}: {error}",
   "Could not delete the chat: {error}": "No se pudo eliminar el chat: {error}",
   "Could not download a complete copy of this file.": "No se pudo descargar una copia completa de este archivo.",
+  "Could not download this file.": "No se pudo descargar este archivo.",
+  "Could not load scheduled tasks. Reopen this tab to try again.": "No se pudieron cargar las tareas programadas. Vuelve a abrir esta pestaña para intentarlo de nuevo.",
+  "Could not load this account's models.": "No se pudieron cargar los modelos de esta cuenta.",
   "Could not open a terminal in {name}: {error}": "No se pudo abrir un terminal en {name}: {error}",
   "Could not open a terminal: {error}": "No se pudo abrir un terminal: {error}",
   "Could not open Claude Code: {error}": "No se pudo abrir Claude Code: {error}",
+  "Could not pause automations: {error}": "No se pudieron pausar las automatizaciones: {error}",
   "Could not pin the chat: {error}": "No se pudo fijar el chat: {error}",
+  "Could not preview this PDF. Try opening the original file.": "No se pudo previsualizar este PDF. Prueba a abrir el archivo original.",
   "Could not read image": "No se pudo leer la imagen",
   "Could not read that file: {error}": "No se pudo leer ese archivo: {error}",
   "Could not read the original": "No se pudo leer el original",
   "Could not read the page": "No se pudo leer la página",
   "Could not refresh chats: {error}": "No se pudieron actualizar los chats: {error}",
   "Could not refresh the chat.": "No se pudo actualizar el chat.",
+  "Could not reload it.": "No se pudo recargar.",
   "Could not remove {name}: {error}": "No se pudo eliminar {name}: {error}",
   "Could not rename the chat: {error}": "No se pudo cambiar el nombre del chat: {error}",
   "Could not restore the chat: {error}": "No se pudo restaurar el chat: {error}",
+  "Could not resume automations: {error}": "No se pudieron reanudar las automatizaciones: {error}",
+  "Could not run \"{name}\": {error}": "No se pudo ejecutar «{name}»: {error}",
   "Could not save confirmation preference: {error}": "No se pudo guardar la preferencia de confirmación: {error}",
+  "Could not save connection: {error}": "No se pudo guardar la conexión: {error}",
+  "Could not save: {error}": "No se pudo guardar: {error}",
   "Could not schedule the continue: {error}": "No se pudo programar la continuación: {error}",
+  "Could not share it again.": "No se pudo volver a compartir.",
+  "Could not share: {error}": "No se pudo compartir: {error}",
   "Could not split this conversation.": "No se pudo dividir esta conversación.",
+  "Could not start the download.": "No se pudo iniciar la descarga.",
   "Could not stop agent and watchers: {error}": "No se pudieron detener el agente y los seguimientos: {error}",
   "Could not stop this reply. Try again.": "No se pudo detener esta respuesta. Inténtalo de nuevo.",
   "Could not turn {name} off: {error}": "No se pudo desactivar {name}: {error}",
   "Could not turn {name} on: {error}": "No se pudo activar {name}: {error}",
   "Could not undo that edit.": "No se pudo deshacer esa edición.",
   "Could not unpin the chat: {error}": "No se pudo desfijar el chat: {error}",
-=======
-  "Could not check photo setup. {message}": "No se pudo comprobar la preparación de fotos. {message}",
-  "Could not check the sign-in: {message}": "No se pudo comprobar el inicio de sesión: {message}",
-  "Could not connect {name}.": "No se pudo conectar {name}.",
-  "Could not copy the link.": "No se pudo copiar el enlace.",
-  "Could not download this file.": "No se pudo descargar este archivo.",
-  "Could not load scheduled tasks. Reopen this tab to try again.": "No se pudieron cargar las tareas programadas. Vuelve a abrir esta pestaña para intentarlo de nuevo.",
-  "Could not load this account's models.": "No se pudieron cargar los modelos de esta cuenta.",
-  "Could not open a terminal: {error}": "No se pudo abrir un terminal: {error}",
-  "Could not pause automations: {error}": "No se pudieron pausar las automatizaciones: {error}",
-  "Could not preview this PDF. Try opening the original file.": "No se pudo previsualizar este PDF. Prueba a abrir el archivo original.",
-  "Could not read that file: {error}": "No se pudo leer ese archivo: {error}",
-  "Could not reload it.": "No se pudo recargar.",
-  "Could not remove {name}: {error}": "No se pudo eliminar {name}: {error}",
-  "Could not resume automations: {error}": "No se pudieron reanudar las automatizaciones: {error}",
-  "Could not run \"{name}\": {error}": "No se pudo ejecutar «{name}»: {error}",
-  "Could not save connection: {error}": "No se pudo guardar la conexión: {error}",
-  "Could not save: {error}": "No se pudo guardar: {error}",
-  "Could not schedule the continue: {error}": "No se pudo programar la continuación: {error}",
-  "Could not share it again.": "No se pudo volver a compartir.",
-  "Could not share: {error}": "No se pudo compartir: {error}",
-  "Could not start the download.": "No se pudo iniciar la descarga.",
-  "Could not stop this reply. Try again.": "No se pudo detener esta respuesta. Inténtalo de nuevo.",
-  "Could not turn {name} off: {error}": "No se pudo desactivar {name}: {error}",
-  "Could not turn {name} on: {error}": "No se pudo activar {name}: {error}",
   "Couldn't change startup loading.": "No se pudo cambiar la carga al arrancar.",
   "Couldn't change the engine.": "No se pudo cambiar el motor.",
->>>>>>> origin/main
   "Couldn't copy chat.": "No se pudo copiar el chat.",
   "Couldn't copy text.": "No se pudo copiar el texto.",
   "Couldn't copy that image.": "No se pudo copiar esa imagen.",
   "Couldn't copy the address.": "No se pudo copiar la dirección.",
-<<<<<<< HEAD
-  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "No se pudo cargar el diff. Puede que el PR sea privado o que no se pueda acceder a gh/GitHub: ábrelo en GitHub.",
-  "Couldn't load the image from {host}.": "No se pudo cargar la imagen de {host}.",
-=======
   "Couldn't list models.": "No se pudo obtener la lista de modelos.",
   "Couldn't list models: {error}": "No se pudo obtener la lista de modelos: {error}",
   "Couldn't load it.": "No se pudo cargar.",
+  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "No se pudo cargar el diff. Puede que el PR sea privado o que no se pueda acceder a gh/GitHub: ábrelo en GitHub.",
+  "Couldn't load the image from {host}.": "No se pudo cargar la imagen de {host}.",
   "Couldn't load the model.": "No se pudo cargar el modelo.",
   "Couldn't load {id}.": "No se pudo cargar {id}.",
->>>>>>> origin/main
   "Couldn't reach the clipboard.": "No se pudo acceder al portapapeles.",
   "Couldn't read the clipboard.": "No se pudo leer el portapapeles.",
   "Couldn't read what it adds: {error}": "No se pudo leer lo que añade: {error}",
   "Couldn't save that image.": "No se pudo guardar esa imagen.",
-<<<<<<< HEAD
-  "Couldn’t check connected computers.": "No se pudieron comprobar los ordenadores conectados.",
-  "Couldn’t refresh all agent activity.": "No se pudo actualizar toda la actividad de los agentes.",
-  "Couldn’t refresh: {names}. Check Settings → Computers.": "No se pudo actualizar: {names}. Revisa Ajustes → Ordenadores.",
-=======
   "Couldn't save {name}.": "No se pudo guardar {name}.",
   "Couldn't unload it.": "No se pudo descargar de memoria.",
   "Couldn't unload {id}.": "No se pudo descargar {id} de memoria.",
   "Couldn't work out a split that fits.": "No se pudo calcular un reparto que quepa.",
+  "Couldn’t check connected computers.": "No se pudieron comprobar los ordenadores conectados.",
   "Couldn’t check for a newer version": "No se pudo buscar una versión más reciente",
   "Couldn’t open the shared file": "No se pudo abrir el archivo compartido",
+  "Couldn’t refresh all agent activity.": "No se pudo actualizar toda la actividad de los agentes.",
+  "Couldn’t refresh: {names}. Check Settings → Computers.": "No se pudo actualizar: {names}. Revisa Ajustes → Ordenadores.",
   "Couldn’t save settings for {model}.": "No se pudieron guardar los ajustes de {model}.",
   "Couldn’t save the setup for {model}.": "No se pudo guardar la configuración de {model}.",
   "CPU only": "Solo CPU",
   "CPU only is on (set under Expert). Pick GPU only or Hybrid to use the graphics card.": "Solo CPU está activado (se ajusta en Experto). Elige Solo GPU o Híbrido para usar la tarjeta gráfica.",
->>>>>>> origin/main
   "CPU threads": "Hilos de CPU",
   "Create a research briefing": "Crear un informe de investigación",
   "Create new": "Crear",
@@ -817,15 +725,12 @@
   "Dataset": "Conjunto de datos",
   "Date": "Fecha",
   "Date created": "Fecha de creación",
-<<<<<<< HEAD
-  "Decline": "Rechazar",
-=======
   "days": "días",
   "Decide": "Decidir",
   "Deciding…": "Decidiendo…",
   "Decision models": "Modelos de decisión",
   "Decision provider": "Proveedor de decisiones",
->>>>>>> origin/main
+  "Decline": "Rechazar",
   "Default": "Predeterminada",
   "Default ({label})": "Predeterminado ({label})",
   "Default for chats. No subagents blocks delegation in all Nekko chats.": "Predeterminado para los chats. Sin subagentes impide delegar en todos los chats de Nekko.",
@@ -858,13 +763,9 @@
   "Designs are kept as versions: ask an agent for a new version to change one": "Los diseños se guardan como versiones: pide a un agente una versión nueva para cambiar uno",
   "Desktop behavior": "Comportamiento en el escritorio",
   "Desktop notifications": "Notificaciones de escritorio",
-<<<<<<< HEAD
-  "Details": "Detalles",
-=======
   "Desktop · 1280": "Escritorio · 1280",
   "Details": "Detalles",
   "Detected language": "Idioma detectado",
->>>>>>> origin/main
   "Developer": "Desarrollo",
   "DFlash2 draft": "Borrador DFlash2",
   "DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.": "DFlash2 es experimental, más lento en las pruebas y puede cambiar la salida voraz (greedy). Necesita mlx-vlm 0.8.1. Ninguno usa el MLX habitual.",
@@ -878,15 +779,12 @@
   "disabled": "desactivado",
   "Disabled": "Desactivada",
   "Disabled — click to enable": "Desactivado: haz clic para activar",
-<<<<<<< HEAD
-  "Disk drop": "Bajada del espacio libre",
-=======
   "Disabled. Nekko Agent won't check, list, or start this provider, and it is hidden from model pickers. Turn it on to use it again.": "Desactivado. Nekko Agent no comprobará, listará ni iniciará este proveedor, y está oculto en los selectores de modelos. Actívalo para volver a usarlo.",
   "Disabled: never contacted or launched. Click to enable.": "Desactivado: nunca se contacta ni se inicia. Haz clic para activar.",
   "Discard these edits": "Descartar estas ediciones",
   "discovered": "detectado",
   "Disk": "Disco",
->>>>>>> origin/main
+  "Disk drop": "Bajada del espacio libre",
   "Dismiss": "Descartar",
   "Dismiss {name}": "Descartar {name}",
   "Do not publish anything.": "No publiques nada.",
@@ -927,9 +825,7 @@
   "Downloading the CUDA engine. Nekko switches to it once it finishes.": "Descargando el motor CUDA. Nekko cambiará a él cuando termine.",
   "Downloading v{version}": "Descargando v{version}",
   "Downloading…": "Descargando…",
-<<<<<<< HEAD
   "Downloading… {percent}%": "Descargando… {percent}%",
-=======
   "Downloads": "Descargas",
   "Downloads go here": "Las descargas van aquí",
   "Draft": "Borrador",
@@ -937,22 +833,18 @@
   "Draft: {name}": "Borrador: {name}",
   "Drafter docs": "Documentación sobre borradores",
   "Drafts": "Borradores",
->>>>>>> origin/main
   "Drag in an agent chat or start a new one below.": "Arrastra aquí un chat de agente o empieza uno nuevo abajo.",
   "Drag to move this zone. Right-click to rename, recolour or close it.": "Arrastra para mover esta zona. Clic derecho para cambiar nombre o color, o cerrarla.",
   "Drag to resize the message box · double-click to reset": "Arrastra para cambiar el tamaño del cuadro de mensaje · doble clic para restablecer",
   "Drag to resize · double-click to reset": "Arrastra para cambiar el tamaño · doble clic para restablecer",
   "Drawn by": "Dibujada por",
   "Drop .ttf, .otf, .woff or .woff2 files into your fonts folder, then press Reload. Each file appears in the lists above under its file name.": "Suelta archivos .ttf, .otf, .woff o .woff2 en tu carpeta de fuentes y pulsa Recargar. Cada archivo aparece en las listas de arriba con su nombre.",
-<<<<<<< HEAD
-  "Edit group": "Editar grupo",
-=======
   "Duplicate": "Duplicar",
   "e.g. Nightly test run": "p. ej. Pruebas de cada noche",
   "Each is a different balance of speed, reliability and what you need installed.": "Cada una es un equilibrio distinto entre velocidad, fiabilidad y lo que necesitas instalar.",
   "Each of the {n} gets {tokens}.": "Cada una de las {n} recibe {tokens}.",
   "Edit": "Editar",
->>>>>>> origin/main
+  "Edit group": "Editar grupo",
   "Edit layout": "Editar disposición",
   "Edit message": "Editar mensaje",
   "Edit scheduled task": "Editar tarea programada",
@@ -1040,17 +932,14 @@
   "Favorite {name}": "Marcar {name} como favorito",
   "Feature": "Función",
   "Featured": "Destacados",
-<<<<<<< HEAD
-  "Feedback": "Comentarios",
-=======
   "Feed-forward layers in RAM": "Capas feed-forward en RAM",
   "feed-forward of {n} layers in RAM": "feed-forward de {n} capas en RAM",
+  "Feedback": "Comentarios",
   "Fetch companion files": "Descargar archivos complementarios",
   "Fetch it": "Descargarlo",
   "Fetch it now": "Descargarlo ahora",
   "Fetching the latest llama.cpp release. The server stops while it swaps in; switch it back on once it finishes.": "Descargando la última versión de llama.cpp. El servidor se detiene mientras se sustituye; vuelve a encenderlo cuando termine.",
   "few": "pocos",
->>>>>>> origin/main
   "File": "Archivo",
   "File not found": "Archivo no encontrado",
   "Files on GitHub": "Archivos en GitHub",
@@ -1158,26 +1047,20 @@
   "Get a concise report of changes to a page.": "Recibe un informe breve de los cambios de una página.",
   "Get a key from {site}": "Consigue una clave en {site}",
   "Get more": "Conseguir más",
-<<<<<<< HEAD
-  "Get started:": "Para empezar:",
-=======
   "Get newest llama.cpp": "Obtener el llama.cpp más reciente",
+  "Get started:": "Para empezar:",
   "Get the free engine that runs models": "Obtén el motor gratuito que ejecuta los modelos",
->>>>>>> origin/main
   "Get {what}": "Obtener {what}",
   "Ghostty (experimental)": "Ghostty (experimental)",
   "Git": "Git",
   "Git branch": "Rama de Git",
   "Git keeps worktrees with local changes and only deletes merged branches.": "Git conserva los worktrees con cambios locales y solo elimina ramas fusionadas.",
-<<<<<<< HEAD
-  "Give the profile a name.": "Pon un nombre al perfil.",
-=======
   "GitHub access and a project folder. Add a GitHub pull-request trigger in the editor for automatic reviews.": "Acceso a GitHub y una carpeta de proyecto. Añade en el editor un disparador de pull request de GitHub para revisiones automáticas.",
   "GitHub repository": "Repositorio de GitHub",
   "GitHub username (anyone)": "Usuario de GitHub (cualquiera)",
   "Give it a target and clear instructions. This is only a draft.": "Dale un objetivo e instrucciones claras. Esto es solo un borrador.",
   "Give the file the whole of Library": "Dar al archivo toda la Biblioteca",
->>>>>>> origin/main
+  "Give the profile a name.": "Pon un nombre al perfil.",
   "Go back to starting with the current project's folder": "Volver a empezar con la carpeta del proyecto actual",
   "Go to: {name}": "Ir a: {name}",
   "Goal started as a background task, track it on the Agents wall.": "Objetivo iniciado como tarea en segundo plano; síguelo en el muro de agentes.",
@@ -1199,15 +1082,12 @@
   "graphics memory": "memoria gráfica",
   "Graphics memory (VRAM)": "Memoria gráfica (VRAM)",
   "Group by": "Agrupar por",
-<<<<<<< HEAD
-  "Groups and Tags": "Grupos y etiquetas",
-=======
   "Group by computer": "Agrupar por ordenador",
   "Group by kind": "Agrupar por tipo",
   "Group by what each task is for (Code review, Maintenance…)": "Agrupar por el propósito de cada tarea (revisión de código, mantenimiento…)",
   "Group by what starts it: \"what runs when a PR opens\"": "Agrupar por lo que la inicia: «qué se ejecuta cuando se abre un PR»",
   "Groupings": "Agrupaciones",
->>>>>>> origin/main
+  "Groups and Tags": "Grupos y etiquetas",
   "Groups with no active agents": "Grupos sin agentes activos",
   "Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.": "Adivina las siguientes palabras a partir de texto que ya está en el chat y las comprueba en un solo paso. Las ediciones que repiten código existente salen varias veces más rápido.",
   "Guessing ahead": "Adivinar por adelantado",
@@ -1224,13 +1104,10 @@
   "Hide how it works": "Ocultar cómo funciona",
   "Hide the agent panel": "Ocultar el panel de agentes",
   "Hide the model, mode and tool controls": "Ocultar los controles de modelo, modo y herramientas",
-<<<<<<< HEAD
   "Hide watchers": "Ocultar seguimientos",
   "Hide {name}": "Ocultar {name}",
   "Hide {name} and what is in it": "Ocultar {name} y lo que contiene",
-=======
   "Hide {n} more from Hugging Face": "Ocultar {n} más de Hugging Face",
->>>>>>> origin/main
   "Hide: {detail}": "Ocultar: {detail}",
   "Higher detects quieter speech but may pick up background noise. This does not change model accuracy.": "Más alta detecta voces más bajas, pero puede captar ruido de fondo. No cambia la precisión del modelo.",
   "Highlight clickable": "Resaltar lo pulsable",
@@ -1238,16 +1115,13 @@
   "Hold Space or middle-drag to pan": "Mantén Espacio o arrastra con el botón central para desplazarte",
   "Hold the design’s motion where it is": "Detener el movimiento del diseño donde está",
   "Homepage": "Página web",
-<<<<<<< HEAD
   "Host file previews are unavailable in Sandbox": "Las vistas previas de archivos del equipo anfitrión no están disponibles en el entorno aislado",
   "Host image previews are unavailable in Sandbox": "Las vistas previas de imágenes del equipo anfitrión no están disponibles en el entorno aislado",
-=======
   "Hosted models · Ollama Cloud API key": "Modelos alojados · clave de API de Ollama Cloud",
   "Hosted · key saved": "En la nube · clave guardada",
   "Hosted · needs a key": "En la nube · necesita una clave",
   "hours": "horas",
   "How a conversation is laid out for the model (roles, turns, tool calls).": "Cómo se organiza una conversación para el modelo (roles, turnos, llamadas a herramientas).",
->>>>>>> origin/main
   "How agent chats track their work. A change bound for a PR gets an issue first, and the PR links to it.": "Cómo registran su trabajo los chats de agentes. Un cambio destinado a un PR recibe antes una incidencia, y el PR la enlaza.",
   "How do you pay for Claude?": "¿Cómo pagas Claude?",
   "How do you want future downloads to run?": "¿Cómo quieres que funcionen las próximas descargas?",
@@ -1267,11 +1141,6 @@
   "How the Agents page shows open chats": "Cómo muestra la página Agentes los chats abiertos",
   "How the box you type in is drawn. Kept on this computer.": "Cómo se dibuja el cuadro en el que escribes. Se guarda en este ordenador.",
   "How to add fonts": "Cómo añadir fuentes",
-<<<<<<< HEAD
-  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate conectado: 1 servidor, sus herramientas ya están en todos los chats.",
-  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate conectado: {n} servidores, sus herramientas ya están en todos los chats.",
-  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate no se está ejecutando en el puerto {port}. Inícialo y vuelve a conectar.",
-=======
   "How to split it": "Cómo repartirlo",
   "How to use Gemini": "Cómo usar Gemini",
   "Hugging Face has nothing to show for this repository. It may have been renamed or made private, or the search that found it may be out of date.": "Hugging Face no tiene nada que mostrar de este repositorio. Puede que se haya renombrado o hecho privado, o que la búsqueda que lo encontró esté desactualizada.",
@@ -1279,7 +1148,9 @@
   "Hundreds of models on one account. You pay for what you use.": "Cientos de modelos en una sola cuenta. Pagas por lo que usas.",
   "Hybrid": "Híbrido",
   "Hybrid: the graphics card and system memory share the model, so bigger models fit. Choose how below.": "Híbrido: la tarjeta gráfica y la memoria del sistema comparten el modelo, así que caben modelos más grandes. Elige cómo abajo.",
->>>>>>> origin/main
+  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate conectado: 1 servidor, sus herramientas ya están en todos los chats.",
+  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate conectado: {n} servidores, sus herramientas ya están en todos los chats.",
+  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate no se está ejecutando en el puerto {port}. Inícialo y vuelve a conectar.",
   "Hypergate: local-first, secure MCP server management": "Hypergate: gestión segura y local de servidores MCP",
   "I already have llama.cpp": "Ya tengo llama.cpp",
   "idle {age}": "inactivo {age}",
@@ -1338,12 +1209,9 @@
   "Installed companions for {name}": "Archivos complementarios instalados para {name}",
   "Installed {name} and switched to its theme.": "{name} instalado y su tema aplicado.",
   "Installed {name}.": "{name} instalado.",
-<<<<<<< HEAD
-  "Installing v{version}": "Instalando v{version}",
-=======
   "Installing Claude Code": "Instalando Claude Code",
   "Installing the latest llama.cpp release from GitHub may fix it.": "Instalar la última versión de llama.cpp desde GitHub puede arreglarlo.",
->>>>>>> origin/main
+  "Installing v{version}": "Instalando v{version}",
   "Installing v{version} and restarting.": "Instalando v{version} y reiniciando.",
   "Installing…": "Instalando…",
   "Installs Claude Code": "Instala Claude Code",
@@ -1410,12 +1278,9 @@
   "Last reply time": "Hora de la última respuesta",
   "Last reported usage · may be out of date": "Último uso comunicado · puede estar desactualizado",
   "Last updated": "Última actualización",
-<<<<<<< HEAD
   "latest": "la más reciente",
-=======
   "Laya (local)": "Laya (local)",
   "Layers on the graphics card": "Capas en la tarjeta gráfica",
->>>>>>> origin/main
   "Layout": "Disposición",
   "Layouts": "Disposiciones",
   "Layouts from plugins show here once their plugin is on.": "Las disposiciones de plugins aparecen aquí cuando su plugin está activado.",
@@ -1435,16 +1300,11 @@
   "License": "Licencia",
   "license approval required": "requiere aprobar la licencia",
   "Light and dark, colours and themes from plugins are in Plugins › Themes.": "El modo claro y oscuro, los colores y los temas de plugins están en Plugins › Temas.",
-<<<<<<< HEAD
-  "Link copied.": "Enlace copiado.",
-  "Links": "Enlaces",
-  "Load image": "Cargar imagen",
-  "Loading image…": "Cargando imagen…",
-  "Loading original…": "Cargando original…",
-=======
   "Line {n}": "Línea {n}",
+  "Link copied.": "Enlace copiado.",
   "Link copied. Everyone with access can open it.": "Enlace copiado. Todos los que tengan acceso pueden abrirlo.",
   "Link copied. It opens this file in Nekko Agent on your computers.": "Enlace copiado. Abre este archivo en Nekko Agent en tus ordenadores.",
+  "Links": "Enlaces",
   "List": "Lista",
   "Listening": "Escuchando",
   "listening now": "escuchando ahora",
@@ -1454,6 +1314,7 @@
   "load": "cargar",
   "Load a model first": "Carga antes un modelo",
   "Load from internet": "Cargar desde internet",
+  "Load image": "Cargar imagen",
   "Load Laya above first.": "Carga antes Laya arriba.",
   "Load model": "Cargar modelo",
   "Load on demand": "Cargar bajo demanda",
@@ -1473,13 +1334,14 @@
   "Loaded models": "Modelos cargados",
   "Loaded.": "Cargado.",
   "loading": "cargando",
+  "Loading image…": "Cargando imagen…",
   "Loading models…": "Cargando modelos…",
+  "Loading original…": "Cargando original…",
   "Loading past this evicts whichever model was used least recently.": "Cargar más allá de este número expulsa el modelo usado hace más tiempo.",
   "Loading scheduled tasks…": "Cargando tareas programadas…",
   "Loading the design": "Cargando el diseño",
   "Loading the preview": "Cargando la vista previa",
   "Loading this file": "Cargando este archivo",
->>>>>>> origin/main
   "Loading worktrees": "Cargando worktrees",
   "Loading {name}": "Cargando {name}",
   "loading · {loaded} of about {total} in": "cargando · {loaded} de unos {total} cargados",
@@ -1498,16 +1360,13 @@
   "Long context and repeatability": "Contexto largo y repetibilidad",
   "Longest context this model supports.": "El contexto más largo que admite este modelo.",
   "Look and layout": "Aspecto y disposición",
-<<<<<<< HEAD
-  "Low disk": "Poco espacio en disco",
-=======
   "Looking for Claude Code": "Buscando Claude Code",
   "Looking for {name}…": "Buscando {name}…",
   "Lookup table on disk": "Tabla de consulta en disco",
   "Lookup table: {size} on SSD.": "Tabla de consulta: {size} en el SSD.",
   "loops back": "vuelve atrás",
   "LoRA adapter": "Adaptador LoRA",
->>>>>>> origin/main
+  "Low disk": "Poco espacio en disco",
   "Made outside Nekko": "Creado fuera de Nekko",
   "Mailbox or email source": "Buzón o fuente de correo",
   "main": "principal",
@@ -1522,17 +1381,14 @@
   "Manage": "Gestionar",
   "Manage Fleet": "Gestionar Flota",
   "Manage servers securely with {product}": "Gestiona servidores de forma segura con {product}",
-<<<<<<< HEAD
-  "Mark as done": "Marcar como terminado",
-  "Markdown formatting": "Formato Markdown",
-=======
   "Managed": "Gestionado",
   "Manual trigger": "Disparador manual",
   "Many models · pay for what you use": "Muchos modelos · paga por lo que usas",
   "mapped from the file": "mapeado desde el archivo",
   "Maps the model file instead of copying it in. Starts faster and lets a model bigger than RAM run from your SSD. Off reads it all in first.": "Mapea el archivo del modelo en lugar de copiarlo. Arranca antes y permite que un modelo más grande que la RAM se ejecute desde tu SSD. Desactivado, lo lee todo antes.",
+  "Mark as done": "Marcar como terminado",
   "Markdown column width": "Ancho de columna de Markdown",
->>>>>>> origin/main
+  "Markdown formatting": "Formato Markdown",
   "Match system": "Como el sistema",
   "Max nesting depth": "Profundidad máxima de anidamiento",
   "Maximum": "Máximo",
@@ -1553,10 +1409,6 @@
   "Measured with this exact file on this kind of hardware.": "Medido con este mismo archivo en este tipo de hardware.",
   "measured with this file on this kind of hardware": "medido con este archivo en este tipo de hardware",
   "Media": "Multimedia",
-<<<<<<< HEAD
-  "Merge": "Fusionar",
-  "Merge on GitHub": "Fusionar en GitHub",
-=======
   "Megabytes to keep free": "Megabytes que dejar libres",
   "memory": "memoria",
   "Memory": "Memoria",
@@ -1565,10 +1417,11 @@
   "Memory at {context}": "Memoria con {context}",
   "Memory breakdown": "Desglose de memoria",
   "Memory precision": "Precisión de la memoria",
+  "Merge": "Fusionar",
+  "Merge on GitHub": "Fusionar en GitHub",
   "Mermaid diagram": "Diagrama Mermaid",
   "Mermaid diagram, full window": "Diagrama Mermaid, ventana completa",
   "Mermaid source": "Código Mermaid",
->>>>>>> origin/main
   "Message box": "Cuadro de mensaje",
   "Message Nekko Agent…  (/ for prompts, @ to attach files)": "Escribe a Nekko Agent…  (/ para prompts, @ para adjuntar archivos)",
   "Metadata": "Metadatos",
@@ -1577,11 +1430,8 @@
   "Microphone accessible": "Micrófono accesible",
   "Microphone level": "Nivel del micrófono",
   "min": "min",
-<<<<<<< HEAD
   "Minimize ({keys})": "Minimizar ({keys})",
-=======
   "Minimum": "Mínimo",
->>>>>>> origin/main
   "minutes": "minutos",
   "Minutes an agent's question waits before the agent picks the most reasonable option itself and says so. 0 waits for ever. Approvals of risky commands never time out.": "Minutos que espera la pregunta de un agente antes de que elija la opción más razonable y lo diga. 0 espera siempre. Las aprobaciones de comandos con riesgo nunca caducan.",
   "Minutes without keyboard, mouse or touch input, with no chat of yours replying, before you count as away.": "Minutos sin teclado, ratón ni toques, y sin ningún chat tuyo respondiendo, antes de considerarte ausente.",
@@ -1616,21 +1466,17 @@
   "Models sections": "Secciones de modelos",
   "Models {size}": "Modelos {size}",
   "Monitors panel": "Panel Monitores",
-<<<<<<< HEAD
-  "More image actions": "Más acciones de imagen",
-  "More…": "Más…",
-  "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "Mueve Esfuerzo y los paneles de plugins a otro lugar donde puedan estar. Los cambios siguen a tus otros ordenadores cuando lo hace Piezas movidas.",
-  "Move to profile": "Mover a un perfil",
-=======
   "More": "Más",
   "More controls": "Más controles",
+  "More image actions": "Más acciones de imagen",
   "More providers": "Más proveedores",
+  "More…": "Más…",
   "Most reliable": "Más fiable",
   "Most stable": "El más estable",
   "Move down": "Bajar",
   "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "Mueve Esfuerzo y los paneles de plugins a otro lugar donde puedan estar. Los cambios siguen a tus otros ordenadores cuando lo hace Piezas movidas.",
+  "Move to profile": "Mover a un perfil",
   "Move up": "Subir",
->>>>>>> origin/main
   "Moved pieces": "Piezas movidas",
   "Moved the chat to {name}. Add its folders and connectors again there.": "El chat se movió a {name}. Vuelve a añadir allí sus carpetas y conectores.",
   "Moved {n} chats to {name}. Add its folders and connectors again there.": "Se movieron {n} chats a {name}. Vuelve a añadir allí sus carpetas y conectores.",
@@ -1680,24 +1526,16 @@
   "New agents start with these folders checked": "Los agentes nuevos empiezan con estas carpetas marcadas",
   "New chat": "Chat nuevo",
   "New chat checkout": "Copia de trabajo de un chat nuevo",
-<<<<<<< HEAD
   "New chat starts from this PR in its own worktree.": "El chat nuevo empieza desde este PR en su propio worktree.",
   "New group": "Grupo nuevo",
-=======
   "New key": "Clave nueva",
   "New release notes and an updated guide.": "Nuevas notas de la versión y una guía actualizada.",
   "New scheduled task": "Nueva tarea programada",
->>>>>>> origin/main
   "New terminal": "Terminal nuevo",
   "New zone": "Zona nueva",
   "Newly added": "Recién añadidos",
   "Next match": "Resultado siguiente",
-<<<<<<< HEAD
   "Next photo": "Foto siguiente",
-  "Nightly": "Nightly",
-  "No active watchers loaded.": "No hay seguimientos activos cargados.",
-  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "No hay salida de comandos disponible. Aquí solo aparecen comandos de shell; los registros de comandos nuevos se guardan junto a esta sesión.",
-=======
   "Next reply": "Siguiente respuesta",
   "Next step": "Paso siguiente",
   "Next step ({name})": "Paso siguiente ({name})",
@@ -1705,11 +1543,12 @@
   "Next, choose a model and give your agent its first task.": "Ahora elige un modelo y dale a tu agente su primera tarea.",
   "Next: {when}": "Próxima: {when}",
   "Nightly": "Nightly",
+  "No active watchers loaded.": "No hay seguimientos activos cargados.",
+  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "No hay salida de comandos disponible. Aquí solo aparecen comandos de shell; los registros de comandos nuevos se guardan junto a esta sesión.",
   "No compatible base could be verified.": "No se pudo verificar ninguna base compatible.",
   "No context fits now.": "Ahora no cabe ningún contexto.",
   "No estimate yet": "Aún sin estimación",
   "No events picked, so any event from this provider starts it.": "No hay eventos elegidos, así que cualquier evento de este proveedor la inicia.",
->>>>>>> origin/main
   "No existing chats.": "No hay chats.",
   "No existing terminals.": "No hay terminales.",
   "No experiments yet — they appear here live as the agent tries ideas.": "Aún no hay experimentos: aparecen aquí en directo a medida que el agente prueba ideas.",
@@ -1755,20 +1594,15 @@
   "No provider configured.": "No hay ningún proveedor configurado.",
   "No reply yet": "Aún sin respuesta",
   "No results": "Sin resultados",
-<<<<<<< HEAD
   "No resumable progress was saved. Retry uses the saved conversation.": "No se guardó ningún progreso reanudable. Reintentar usa la conversación guardada.",
+  "No room for context in {place}": "Sin espacio para contexto en {place}",
+  "No runs yet.": "Aún no hay ejecuciones.",
   "No saved copy of that page.": "No hay copia guardada de esa página.",
   "No saved prompts yet.": "Aún no hay prompts guardados.",
   "No saved prompts yet. Use Save prompt to add one.": "Aún no hay prompts guardados. Usa Guardar prompt para añadir uno.",
   "No shell command output yet.": "Aún no hay salida de comandos de shell.",
-=======
-  "No room for context in {place}": "Sin espacio para contexto en {place}",
-  "No runs yet.": "Aún no hay ejecuciones.",
-  "No saved prompts yet.": "Aún no hay prompts guardados.",
-  "No saved prompts yet. Use Save prompt to add one.": "Aún no hay prompts guardados. Usa Guardar prompt para añadir uno.",
   "No sizes available to graph.": "No hay tamaños para el gráfico.",
   "No skill named {name} is available here. Install or enable it, or pick another.": "Aquí no hay ninguna habilidad llamada {name}. Instálala o actívala, o elige otra.",
->>>>>>> origin/main
   "No skills registered yet. Add one to run it from any chat.": "Aún no hay habilidades registradas. Añade una para usarla en cualquier chat.",
   "No steps recorded yet.": "Aún no hay pasos registrados.",
   "No steps yet. Add one and it appears here.": "Aún no hay pasos. Añade uno y aparecerá aquí.",
@@ -1787,9 +1621,6 @@
   "None on this machine": "Ninguno en este equipo",
   "None yet.": "Aún no hay ninguno.",
   "None yet: MP3 files, edits and voice overs need it. Get the LGPL build above, or choose your own.": "Aún no hay: los MP3, las ediciones y las voces en off lo necesitan. Descarga arriba la versión LGPL o elige la tuya.",
-<<<<<<< HEAD
-  "Not checked": "Sin comprobar",
-=======
   "Not a valid 5-field expression (minute hour day month weekday).": "No es una expresión válida de 5 campos (minuto hora día mes día-de-la-semana).",
   "Not armed: this trigger never starts the task. The Run button still does.": "Sin activar: este disparador nunca inicia la tarea. El botón Ejecutar sí.",
   "Not available for this provider.": "No disponible para este proveedor.",
@@ -1799,7 +1630,7 @@
   "Not backed up: sync is off on this computer": "Sin copia: la sincronización está desactivada en este ordenador",
   "Not backed up: the file could not be read": "Sin copia: no se pudo leer el archivo",
   "Not backed up: your Nekko Cloud storage is full": "Sin copia: tu almacenamiento de Nekko Cloud está lleno",
->>>>>>> origin/main
+  "Not checked": "Sin comprobar",
   "Not chosen yet. You are asked the first time a repository needs cloning.": "Aún no elegida. Se te pregunta la primera vez que haya que clonar un repositorio.",
   "not declared": "no declarada",
   "Not enough free GPU memory": "No hay suficiente memoria libre en la GPU",
@@ -1824,15 +1655,12 @@
   "Nothing matches those filters.": "Nada coincide con esos filtros.",
   "Nothing matches.": "Nada coincide.",
   "Nothing new.": "Nada nuevo.",
-<<<<<<< HEAD
-  "Nothing was written yet; Continue sends your message again.": "Aún no se escribió nada; Continuar envía tu mensaje de nuevo.",
-  "Notices": "Avisos",
-=======
   "Nothing on this machine is this kind. Search to find one.": "No hay nada de este tipo en este equipo. Busca para encontrar alguno.",
   "Nothing on this machine matches \"{query}\".": "Nada en este equipo coincide con «{query}».",
   "Nothing on this machine matches {kind} models.": "Nada en este equipo coincide con modelos de tipo {kind}.",
   "Nothing routes here, so this step never runs.": "Nada dirige aquí, así que este paso nunca se ejecuta.",
->>>>>>> origin/main
+  "Nothing was written yet; Continue sends your message again.": "Aún no se escribió nada; Continuar envía tu mensaje de nuevo.",
+  "Notices": "Avisos",
   "Notifications": "Notificaciones",
   "Notify me": "Avisarme",
   "Nudge every": "Dar un toque cada",
@@ -1882,28 +1710,21 @@
   "Only tracked edits can be copied. Untracked files stay in your checkout.": "Solo se pueden copiar cambios de archivos con seguimiento. Los archivos sin seguimiento se quedan en tu copia de trabajo.",
   "Only when it contains": "Solo cuando contiene",
   "Only whisper.cpp speech models are compatible. Custom models keep their own license; choose multilingual weights before using other languages.": "Solo son compatibles los modelos de voz de whisper.cpp. Los modelos propios conservan su licencia; elige pesos multilingües antes de usar otros idiomas.",
-<<<<<<< HEAD
+  "Only you": "Solo tú",
   "Open": "Abrir",
   "Open agent logs": "Abrir los registros del agente",
   "Open all": "Abrir todos",
-=======
-  "Only you": "Solo tú",
-  "Open agent logs": "Abrir los registros del agente",
   "Open all of {model}'s settings on Model Server": "Abrir todos los ajustes de {model} en Servidor de modelos",
->>>>>>> origin/main
   "Open an existing chat instead": "Abrir un chat existente",
   "Open Automations. Choose an idea, then make it yours.": "Abre Automatizaciones. Elige una idea y hazla tuya.",
   "Open chats": "Chats abiertos",
   "Open chats across the top, one fills the page.": "Los chats abiertos arriba; uno ocupa la página.",
   "Open file": "Abrir archivo",
   "Open fonts folder": "Abrir carpeta de fuentes",
-<<<<<<< HEAD
   "Open in external browser": "Abrir en el navegador externo",
   "Open in in-app browser": "Abrir en el navegador de la app",
-=======
   "Open interactive preview": "Abrir vista previa interactiva",
   "Open it in the editor to change the steps": "Ábrela en el editor para cambiar los pasos",
->>>>>>> origin/main
   "Open microphone privacy settings": "Abrir los ajustes de privacidad del micrófono",
   "Open original in browser": "Abrir original en el navegador",
   "Open output folder →": "Abrir carpeta de salida →",
@@ -1911,16 +1732,13 @@
   "Open review": "Abrir revisión",
   "Open Storage": "Abrir Almacenamiento",
   "Open the agent's command log": "Abrir el registro de comandos del agente",
-<<<<<<< HEAD
-  "Open the saved page": "Abrir la página guardada",
-=======
   "Open the diagram in a full window": "Abrir el diagrama en una ventana completa",
   "Open the link Claude Code shows. If the page gives you a code, paste it into the terminal and press Enter.": "Abre el enlace que muestra Claude Code. Si la página te da un código, pégalo en el terminal y pulsa Enter.",
+  "Open the saved page": "Abrir la página guardada",
   "Open the shared link in your browser": "Abrir el enlace compartido en el navegador",
   "Open this link in the desktop app": "Abre este enlace en la app de escritorio",
   "Open this step's transcript": "Abrir la transcripción de este paso",
   "Open with the system's default app": "Abrir con la app predeterminada del sistema",
->>>>>>> origin/main
   "Open {name}": "Abrir {name}",
   "Open {path}": "Abrir {path}",
   "Open {site}": "Abrir {site}",
@@ -1944,15 +1762,8 @@
   "Optional substring filter on the event text or payload": "Filtro opcional por un fragmento del texto o de los datos del evento",
   "Or every N minutes": "O cada N minutos",
   "Orchestration mode": "Modo de orquestación",
-<<<<<<< HEAD
-  "Original unavailable in the photo viewer": "Original no disponible en el visor de fotos",
-  "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "Los bloqueos del sistema se cambian en los ajustes del sistema. En Linux, revisa los ajustes de sonido y privacidad del escritorio.",
-  "Out of context": "Sin contexto",
-  "Output cap per response": "Límite de salida por respuesta",
-  "Output cap per response, local models": "Límite de salida por respuesta, modelos locales",
-  "Pairing": "Vinculación",
-=======
   "Original": "Original",
+  "Original unavailable in the photo viewer": "Original no disponible en el visor de fotos",
   "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "Los bloqueos del sistema se cambian en los ajustes del sistema. En Linux, revisa los ajustes de sonido y privacidad del escritorio.",
   "Other allocations unknown": "Otras asignaciones desconocidas",
   "Other apps hold {used} of the GPU right now. Close them to give this model the room.": "Otras apps ocupan ahora {used} de la GPU. Ciérralas para dejar ese espacio a este modelo.",
@@ -1961,6 +1772,7 @@
   "Other sizes and builds": "Otros tamaños y compilaciones",
   "Other ways to sign in to Google": "Otras formas de iniciar sesión en Google",
   "our pick": "nuestra elección",
+  "Out of context": "Sin contexto",
   "Outline the links, buttons and fields in the design": "Resaltar los enlaces, botones y campos del diseño",
   "Output cap per response": "Límite de salida por respuesta",
   "Output cap per response, local models": "Límite de salida por respuesta, modelos locales",
@@ -1970,16 +1782,11 @@
   "owner/name (required)": "propietario/nombre (obligatorio)",
   "Package details": "Detalles del paquete",
   "Page URL": "URL de la página",
->>>>>>> origin/main
+  "Pairing": "Vinculación",
   "Panel": "Panel",
   "Panels": "Paneles",
   "Panels & commands": "Paneles y comandos",
   "Parallel sub-agents (advisory)": "Subagentes en paralelo (orientativo)",
-<<<<<<< HEAD
-  "Paste": "Pegar",
-  "Paste as Markdown": "Pegar como Markdown",
-  "Paste without formatting": "Pegar sin formato",
-=======
   "part on CPU": "parte en la CPU",
   "Part on CPU at this context size": "Parte en la CPU con este tamaño de contexto",
   "Part on CPU by its settings": "Parte en la CPU por sus ajustes",
@@ -1989,8 +1796,10 @@
   "passed": "correcta",
   "Past {tokens} the KV cache spills out of VRAM, so replies slow down.": "Por encima de {tokens} la caché KV se sale de la VRAM, así que las respuestas se ralentizan.",
   "Paste": "Pegar",
+  "Paste as Markdown": "Pegar como Markdown",
   "Paste at the caret": "Pegar en el cursor",
   "Paste it here. Nekko checks it right away.": "Pégala aquí. Nekko la comprueba enseguida.",
+  "Paste without formatting": "Pegar sin formato",
   "Path copied.": "Ruta copiada.",
   "Path to llama-server": "Ruta de llama-server",
   "path to the leader": "camino hasta la líder",
@@ -1998,7 +1807,6 @@
   "Pause all automations": "Pausar todas las automatizaciones",
   "Pause all automations to stop automatic work.": "Pausa todas las automatizaciones para detener el trabajo automático.",
   "Paused": "En pausa",
->>>>>>> origin/main
   "Pending attachment {n}": "Adjunto pendiente {n}",
   "Pending video attachment": "Vídeo adjunto pendiente",
   "Phone and computers": "Teléfono y ordenadores",
@@ -2009,12 +1817,9 @@
   "Photo / Video": "Foto / Vídeo",
   "Photo and video models": "Modelos de foto y vídeo",
   "Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.": "Los chats de fotos editan imágenes HEIC, PNG, JPEG y WebP; se omitieron otros archivos.",
-<<<<<<< HEAD
-  "Photo {n} of {total}: {caption}": "Foto {n} de {total}: {caption}",
-=======
   "Photo setup checklist": "Lista de preparación de fotos",
+  "Photo {n} of {total}: {caption}": "Foto {n} de {total}: {caption}",
   "Pick a connector…": "Elige un conector…",
->>>>>>> origin/main
   "Pick a model": "Elige un modelo",
   "Pick a model to get started": "Elige un modelo para empezar",
   "Pick a model…": "Elige un modelo…",
@@ -2034,15 +1839,12 @@
   "Picked by Nekko, one per category": "Elegidos por Nekko, uno por categoría",
   "Picture {n}": "Imagen {n}",
   "Pictures": "Imágenes",
-<<<<<<< HEAD
   "Pin chat": "Fijar chat",
   "Pin chats": "Fijar chats",
-=======
   "Pin in memory": "Fijar en memoria",
   "Pin in memory holds the GPU’s layers in RAM a second time": "Fijar en memoria guarda las capas de la GPU en RAM una segunda vez",
   "Pinned copy": "Copia fijada",
   "pinned, never paged out": "fijado, nunca pasa a disco",
->>>>>>> origin/main
   "Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.": "Se omiten los chats fijados, en ejecución, en espera y de subagentes. Recupera cualquiera desde Mostrar archivados.",
   "Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.": "Puntos de píxeles en ventanas vacías de agente nuevo con los temas Lilac, Lavender y Experimental. Este tema no tiene.",
   "Plain text": "Texto sin formato",
@@ -2055,29 +1857,23 @@
   "Plugin groups": "Grupos de plugins",
   "Plugin ID": "ID del plugin",
   "Plugin pieces that can sit in more than one place show here once their plugin is on.": "Las piezas de plugins que pueden estar en más de un lugar aparecen aquí cuando su plugin está activado.",
-<<<<<<< HEAD
   "Plugin tool requests": "Peticiones de herramientas de plugins",
-=======
   "Plugin workflows": "Flujos de plugins",
->>>>>>> origin/main
   "Plugins": "Plugins",
   "Plugins could not be listed: {error}": "No se pudo obtener la lista de plugins: {error}",
   "Plugins installed in Claude Code on this computer. Adding one shows what it can do first.": "Plugins instalados en Claude Code en este ordenador. Al añadir uno, primero se muestra lo que puede hacer.",
   "Polish the app layout": "Pulir el diseño de la app",
-<<<<<<< HEAD
-  "Preparing the transcript…": "Preparando la transcripción…",
-  "Preview unavailable": "Vista previa no disponible",
-=======
   "Poll every N minutes": "Consultar cada N minutos",
   "Polls every {interval}.": "Se consulta cada {interval}.",
   "Port": "Puerto",
   "Precise edits that follow your instructions.": "Ediciones precisas que siguen tus instrucciones.",
   "Precision": "Precisión",
+  "Preparing the transcript…": "Preparando la transcripción…",
   "Press the button to try again; it picks up where it left off.": "Pulsa el botón para volver a intentarlo; seguirá donde lo dejó.",
   "Preview": "Vista previa",
   "Preview artifact": "Previsualizar artefacto",
+  "Preview unavailable": "Vista previa no disponible",
   "Preview viewport": "Tamaño de la vista previa",
->>>>>>> origin/main
   "Previous match": "Resultado anterior",
   "Previous photo": "Foto anterior",
   "Primary": "Principal",
@@ -2104,11 +1900,8 @@
   "pull a model, e.g. llama3.2": "descarga un modelo, p. ej. llama3.2",
   "Pull request, push, Slack, connector and webhook events, and the Run button, never wait.": "Los eventos de pull request, push, Slack, conectores y webhooks, y el botón Ejecutar, nunca esperan.",
   "Pull requests": "Pull requests",
-<<<<<<< HEAD
   "Pull requests from this chat": "Pull requests de este chat",
-=======
   "Put a little work on autopilot": "Pon algo de trabajo en piloto automático",
->>>>>>> origin/main
   "Put back": "Devolver a su sitio",
   "q4_0 (quarter)": "q4_0 (cuarto)",
   "q8_0 (half)": "q8_0 (mitad)",
@@ -2147,15 +1940,12 @@
   "Reads the prompt and turns it into what the image model follows.": "Lee el prompt y lo convierte en lo que sigue el modelo de imagen.",
   "Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load splits the model into layers once; it needs about the model’s size in free disk.": "Lee el modelo entero del disco para cada token, así que las respuestas tardan de segundos a minutos por token. La primera carga divide el modelo en capas una sola vez; necesita en disco libre más o menos el tamaño del modelo.",
   "Ready": "Listo",
-<<<<<<< HEAD
-  "Ready to install": "Listo para instalar",
-  "Ready to install v{version}": "Listo para instalar v{version}",
-=======
   "Ready to chat": "Listo para chatear",
   "Ready to create and edit photos": "Listo para crear y editar fotos",
   "Ready to create pictures": "Listo para crear imágenes",
   "Ready to edit photos": "Listo para editar fotos",
->>>>>>> origin/main
+  "Ready to install": "Listo para instalar",
+  "Ready to install v{version}": "Listo para instalar v{version}",
   "Ready to install v{version}.": "Listo para instalar v{version}.",
   "Ready to make short clips (experimental)": "Listo para crear clips cortos (experimental)",
   "Ready to use": "Lista para usar",
@@ -2223,22 +2013,19 @@
   "Rename": "Cambiar nombre",
   "Rename zone": "Cambiar nombre de la zona",
   "Renderer": "Motor de dibujo",
-<<<<<<< HEAD
-  "Reply failed": "La respuesta falló",
-  "Reply interrupted": "Respuesta interrumpida",
-  "Reply interrupted by app restart": "Respuesta interrumpida al reiniciarse la app",
-  "Reply paused": "Respuesta en pausa",
-=======
   "Rendering diagram…": "Dibujando el diagrama…",
   "Repair engine": "Reparar motor",
   "Repairing the engine. Models will use your graphics card once it finishes.": "Reparando el motor. Los modelos usarán tu tarjeta gráfica cuando termine.",
   "Replies may be slow on this computer.": "Las respuestas pueden ser lentas en este ordenador.",
+  "Reply failed": "La respuesta falló",
+  "Reply interrupted": "Respuesta interrumpida",
+  "Reply interrupted by app restart": "Respuesta interrumpida al reiniciarse la app",
+  "Reply paused": "Respuesta en pausa",
   "Repo": "Repo",
   "Repo / project": "Repo / proyecto",
   "Report": "Informe",
   "Report ready. Open the run.": "Informe listo. Abre la ejecución.",
   "Reports, pages, designs and diagrams from every chat, grouped by kind. Pick one to preview it, or open the chat it came from in Single agent view.": "Informes, páginas, diseños y diagramas de todos los chats, agrupados por tipo. Elige uno para previsualizarlo, o abre el chat del que salió en la vista de un solo agente.",
->>>>>>> origin/main
   "Repositories": "Repositorios",
   "Repositories folder": "Carpeta de repositorios",
   "Repository": "Repositorio",
@@ -2259,11 +2046,8 @@
   "Resets {time}": "Se restablece {time}",
   "Resize companions": "Cambiar el tamaño de los paneles",
   "Resize the message box": "Cambiar el tamaño del cuadro de mensaje",
-<<<<<<< HEAD
-  "Resource monitor": "Monitor de recursos",
-=======
   "Resolve": "Resolver",
->>>>>>> origin/main
+  "Resource monitor": "Monitor de recursos",
   "restarting": "reiniciando",
   "Restore all": "Restaurar todos",
   "Restore chat": "Restaurar chat",
@@ -2288,9 +2072,7 @@
   "Revoke access to {folder}": "Revocar el acceso a {folder}",
   "Revoke saved folder access, not delete files": "Revoca el acceso guardado a la carpeta; no elimina archivos",
   "Right-click an item in the sidebar to hide it, and turn it back on here.": "Haz clic derecho en un elemento de la barra lateral para ocultarlo y vuelve a activarlo aquí.",
-<<<<<<< HEAD
   "Right-click to copy or save": "Clic derecho para copiar o guardar",
-=======
   "Risks of each": "Riesgos de cada una",
   "Room to spare in this machine's memory": "Sobra memoria en este equipo",
   "RoPE frequency base": "Frecuencia base de RoPE",
@@ -2311,7 +2093,6 @@
   "Run models without installing anything else": "Ejecuta modelos sin instalar nada más",
   "Run now": "Ejecutar ahora",
   "Run now never waits.": "Ejecutar ahora nunca espera.",
->>>>>>> origin/main
   "Run on": "Ejecutar en",
   "Run once at a time": "Ejecutar una vez a una hora",
   "Run the test suite and summarize any failures.": "Ejecuta las pruebas y resume los fallos.",
@@ -2347,12 +2128,6 @@
   "Sample card": "Tarjeta de ejemplo",
   "Sandbox setup": "Configuración del entorno aislado",
   "Save": "Guardar",
-<<<<<<< HEAD
-  "Save image…": "Guardar imagen…",
-  "Saved next to the original as {file}": "Guardado junto al original como {file}",
-  "Saved prompts": "Prompts guardados",
-  "Save…": "Guardar…",
-=======
   "Save a TypeSafe key above first.": "Guarda antes arriba una clave de TypeSafe.",
   "Save as a note (no agent)": "Guardar como nota (sin agente)",
   "Save changes": "Guardar cambios",
@@ -2362,14 +2137,15 @@
   "Saved": "Guardado",
   "Saved draft": "Borrador guardado",
   "Saved draft unavailable": "Borrador guardado no disponible",
+  "Saved next to the original as {file}": "Guardado junto al original como {file}",
   "Saved prompts": "Prompts guardados",
   "Saved. Everyone with access sees it": "Guardado. Lo ven todos los que tienen acceso",
   "Saved. Nothing runs until you choose Run.": "Guardado. No se ejecuta nada hasta que elijas Ejecutar.",
   "Saves shortly after you stop typing": "Se guarda poco después de que dejes de escribir",
+  "Save…": "Guardar…",
   "Saving shortly": "Se guardará en breve",
   "Saving…": "Guardando…",
   "scaled": "adaptado",
->>>>>>> origin/main
   "Scales all text and controls in the app.": "Ajusta todo el texto y los controles de la app.",
   "Scan this folder again": "Volver a escanear esta carpeta",
   "Scan {name}": "Escanear {name}",
@@ -2396,17 +2172,14 @@
   "See all {n}": "Ver los {n}",
   "See important messages, action items, and deadlines.": "Ve los mensajes importantes, las tareas pendientes y los plazos.",
   "See plans": "Ver planes",
-<<<<<<< HEAD
-  "Select all": "Seleccionar todo",
-=======
   "See what you can automate": "Mira qué puedes automatizar",
   "Seed": "Semilla",
+  "Select all": "Seleccionar todo",
   "Selected": "Seleccionado",
   "Selected context: {tokens} tokens per session": "Contexto elegido: {tokens} tokens por sesión",
   "Selected context: {tokens} tokens per session × {sessions} sessions": "Contexto elegido: {tokens} tokens por sesión × {sessions} sesiones",
   "Selection copied.": "Selección copiada.",
   "Self-repairs": "Autorreparaciones",
->>>>>>> origin/main
   "Send": "Enviar",
   "Send just the current text once, without agent tools or history.": "Envía solo el texto actual una vez, sin herramientas de agente ni historial.",
   "Send now": "Enviar ahora",
@@ -2450,12 +2223,6 @@
   "Settings sections": "Secciones de ajustes",
   "Settings › Plugins": "Ajustes › Plugins",
   "Setup": "Instalación",
-<<<<<<< HEAD
-  "Shared folders": "Carpetas compartidas",
-  "Shared project checkout": "Copia de trabajo compartida del proyecto",
-  "shell exited": "el shell terminó",
-  "shell exited ({code})": "el shell terminó ({code})",
-=======
   "Setup progress": "Progreso de la preparación",
   "Setup steps": "Pasos de la preparación",
   "Setup stopped. Downloaded files are kept; retry to finish the missing parts.": "La preparación se detuvo. Los archivos descargados se conservan; reintenta para completar lo que falta.",
@@ -2464,6 +2231,7 @@
   "Share “{name}”": "Compartir «{name}»",
   "Shared copy updated {when}": "Copia compartida actualizada {when}",
   "Shared files open in Nekko Agent on your computer, or on the web.": "Los archivos compartidos se abren en Nekko Agent en tu ordenador o en la web.",
+  "Shared folders": "Carpetas compartidas",
   "shared memory": "memoria compartida",
   "Shared project checkout": "Copia de trabajo compartida del proyecto",
   "Shared with you": "Compartido contigo",
@@ -2474,11 +2242,12 @@
   "Shared, but {n} emails did not go out. Copy the link and send it yourself.": "Compartido, pero {n} correos no se enviaron. Copia el enlace y envíalo tú.",
   "Share…": "Compartir…",
   "Sharing…": "Compartiendo…",
+  "shell exited": "el shell terminó",
+  "shell exited ({code})": "el shell terminó ({code})",
   "ship it": "publícalo",
   "Shipped with the model and needed by some tools that load it.": "Viene con el modelo y lo necesitan algunas herramientas que lo cargan.",
   "Shopping & web browsing": "Compras y navegación web",
   "Short video clips from a description or a first picture.": "Clips de vídeo cortos a partir de una descripción o una primera imagen.",
->>>>>>> origin/main
   "Shortcuts": "Accesos directos",
   "Shorten older tool results when nearing the context limit.": "Acorta los resultados de herramientas antiguos al acercarse al límite de contexto.",
   "Show": "Mostrar",
@@ -2512,9 +2281,6 @@
   "Shut down Nekko": "Cerrar Nekko",
   "Side bar": "Barra lateral",
   "Sidebar": "Barra lateral",
-<<<<<<< HEAD
-  "Sign-in expired": "Inicio de sesión caducado",
-=======
   "Sign Claude Code in again": "Volver a iniciar sesión en Claude Code",
   "Sign Claude Code in again for {account}": "Volver a iniciar sesión en Claude Code para {account}",
   "Sign in": "Iniciar sesión",
@@ -2538,8 +2304,8 @@
   "Sign in, press Create Key and copy it.": "Inicia sesión, pulsa Create Key y cópiala.",
   "Sign in, press Create new secret key and copy it.": "Inicia sesión, pulsa Create new secret key y cópiala.",
   "Sign out": "Cerrar sesión",
+  "Sign-in expired": "Inicio de sesión caducado",
   "Sign-in starts by itself when it finishes.": "El inicio de sesión empieza solo cuando termine.",
->>>>>>> origin/main
   "Signed in": "Sesión iniciada",
   "signed in by you": "con la sesión iniciada por ti",
   "Signed in with your {name} subscription.": "Sesión iniciada con tu suscripción de {name}.",
@@ -2556,13 +2322,8 @@
   "Skills": "Habilidades",
   "Skills and saved prompts": "Habilidades y prompts guardados",
   "Skip": "Omitir",
-<<<<<<< HEAD
   "Skip future deletion confirmations": "No volver a confirmar eliminaciones",
   "Skip this update": "Omitir esta actualización",
-  "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "Algunas partes eran distintas aquí cuando este ordenador se unió a la sincronización, así que se quedan en este ordenador. Activa un interruptor para seguir a tus otros ordenadores.",
-  "Some watchers could not be cancelled. Try again.": "No se pudieron cancelar algunos seguimientos. Inténtalo de nuevo.",
-  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "Alguien con quien compartiste «{file}» cambió las mismas líneas que tú. Tus líneas se quedan; su versión completa está en «{copy}».",
-=======
   "Slower than the {n} tok/s this task wants; the fastest that fits here.": "Más lento que los {n} tok/s que pide esta tarea; es el más rápido que cabe aquí.",
   "Small and quick, and it can also edit photos.": "Pequeño y rápido, y también puede editar fotos.",
   "Small icons": "Iconos pequeños",
@@ -2571,10 +2332,11 @@
   "smallest fits on GPU": "la más pequeña cabe en la GPU",
   "smallest fits on GPU, but limited context size": "la más pequeña cabe en la GPU, pero con contexto limitado",
   "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "Algunas partes eran distintas aquí cuando este ordenador se unió a la sincronización, así que se quedan en este ordenador. Activa un interruptor para seguir a tus otros ordenadores.",
+  "Some watchers could not be cancelled. Try again.": "No se pudieron cancelar algunos seguimientos. Inténtalo de nuevo.",
   "Someone changed the same lines as you. Your changes are kept here and not sent yet.": "Alguien cambió las mismas líneas que tú. Tus cambios se guardan aquí y aún no se han enviado.",
+  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "Alguien con quien compartiste «{file}» cambió las mismas líneas que tú. Tus líneas se quedan; su versión completa está en «{copy}».",
   "Something else starts it: a pull request or push (git), a Slack message, a poll of a connector like Linear, or a webhook another service calls.": "Lo inicia otra cosa: un pull request o un push (git), un mensaje de Slack, la consulta de un conector como Linear o un webhook al que llama otro servicio.",
   "soon": "pronto",
->>>>>>> origin/main
   "Sort by": "Ordenar por",
   "Sort installed models": "Ordenar modelos instalados",
   "Source": "Origen",
@@ -2589,19 +2351,16 @@
   "Speech model": "Modelo de voz",
   "Speech models run on this computer; audio is never sent anywhere. Pick the one dictation uses.": "Los modelos de voz funcionan en este ordenador; el audio nunca se envía a ningún sitio. Elige el que usa el dictado.",
   "Speech sensitivity": "Sensibilidad a la voz",
-<<<<<<< HEAD
-  "Spelling": "Ortografía",
-=======
   "Speech, scans and photos": "Voz, escaneos y fotos",
   "Speed": "Velocidad",
   "speed unknown": "velocidad desconocida",
   "Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, \"here\" what this machine measured.": "Las velocidades son la media de una respuesta típica, lectura incluida (pasa el cursor por una para ver sus partes): ~ marca una estimación, y «aquí», lo que midió este equipo.",
   "Speeds are tokens per second without add-ons.": "Las velocidades son tokens por segundo sin complementos.",
   "Speeds up {models}. Pick it as the draft in that model's setup.": "Acelera {models}. Elígelo como borrador en la configuración de ese modelo.",
+  "Spelling": "Ortografía",
   "Spend less time on repetitive repository checks.": "Dedica menos tiempo a revisiones repetitivas de repositorios.",
   "spills to CPU under current settings": "se desborda a la CPU con los ajustes actuales",
   "split between GPU and RAM": "repartido entre GPU y RAM",
->>>>>>> origin/main
   "Stable (daily)": "Estable (diaria)",
   "stable-diffusion.cpp runs image models such as SD3.5 and FLUX. It is optional and downloaded only when you choose Install.": "stable-diffusion.cpp ejecuta modelos de imagen como SD3.5 y FLUX. Es opcional y solo se descarga si eliges Instalar.",
   "Standalone diffusion weights (not a full checkpoint)": "Pesos de difusión independientes (no un checkpoint completo)",
@@ -2616,23 +2375,18 @@
   "Start chatting": "Empezar a chatear",
   "Start fresh": "Empezar de cero",
   "Start new chats in {folder}": "Empezar chats nuevos en {folder}",
-<<<<<<< HEAD
-  "Starting the preview server": "Iniciando el servidor de vista previa",
-  "Starting the preview server…": "Iniciando el servidor de vista previa…",
-  "Status bar": "Barra de estado",
-  "Status bar, left": "Barra de estado, izquierda",
-  "Status bar, right": "Barra de estado, derecha",
-  "Step-up": "Verificación adicional",
-=======
   "Start Server on Nekko Launch": "Iniciar el servidor al abrir Nekko",
   "Start sign-in again": "Volver a empezar el inicio de sesión",
   "Start the model server with Nekko": "Iniciar el servidor de modelos con Nekko",
   "Start with a review draft, then connect a new-PR trigger in the editor.": "Empieza con un borrador de revisión y conecta después en el editor un disparador de PR nuevo.",
   "Start with one small job": "Empieza con un trabajo pequeño",
+  "Starting the preview server": "Iniciando el servidor de vista previa",
+  "Starting the preview server…": "Iniciando el servidor de vista previa…",
   "Starting up… the agent is spinning up its first experiment": "Arrancando… el agente está preparando su primer experimento",
   "Starting…": "Iniciando…",
   "Starts when": "Empieza cuando",
   "State": "Estado",
+  "Status bar": "Barra de estado",
   "Status bar, left": "Barra de estado, izquierda",
   "Status bar, right": "Barra de estado, derecha",
   "stays loaded": "permanece cargado",
@@ -2640,13 +2394,13 @@
   "Step output · synthetic example": "Salida del paso · ejemplo ficticio",
   "Step {n} of 4": "Paso {n} de 4",
   "Step {n} of {total}: {name}": "Paso {n} de {total}: {name}",
+  "Step-up": "Verificación adicional",
   "Steps": "Pasos",
   "Steps run in order unless a step routes elsewhere. Point a failure back at an earlier step to build a retry loop.": "Los pasos se ejecutan en orden salvo que un paso dirija a otro sitio. Apunta un fallo a un paso anterior para crear un bucle de reintento.",
   "Steps · {status} run": "Pasos · ejecución {status}",
   "Still waiting. Check the details below.": "Seguimos esperando. Mira los detalles abajo.",
   "Still waiting. Check the terminal below.": "Seguimos esperando. Mira el terminal de abajo.",
   "Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.": "Solo para Qwen3.8-27B original. Usa la caché Completa (f16), que coincidió con la salida voraz (greedy) en las pruebas.",
->>>>>>> origin/main
   "Stop": "Detener",
   "Stop all": "Detener todos",
   "Stop closing": "Dejar de cerrar",
@@ -2671,17 +2425,14 @@
   "sub-agent": "subagente",
   "Sub-agent count": "Número de subagentes",
   "Subagent stopped": "Subagente detenido",
-<<<<<<< HEAD
-  "Summarizing part {part} of {total}": "Resumiendo la parte {part} de {total}",
-=======
   "Subscription": "Suscripción",
   "Subscription session expired or signed out — sign in again.": "La sesión de la suscripción caducó o se cerró: vuelve a iniciar sesión.",
   "Success rate": "Tasa de éxito",
   "Summarize failing checks and maintenance risks.": "Resume las comprobaciones que fallan y los riesgos de mantenimiento.",
   "Summarize important updates with source links.": "Resume las novedades importantes con enlaces a las fuentes.",
   "Summarize my emails": "Resumir mis correos",
+  "Summarizing part {part} of {total}": "Resumiendo la parte {part} de {total}",
   "Supported engines": "Motores compatibles",
->>>>>>> origin/main
   "supporting": "de apoyo",
   "Supporting file": "Archivo auxiliar",
   "Supporting files in memory": "Archivos auxiliares en memoria",
@@ -2694,11 +2445,8 @@
   "Switched off, so not scanned.": "Desactivada, así que no se escanea.",
   "Switching starts a new Claude Code conversation; history stays here.": "Al cambiar empieza una conversación nueva de Claude Code; el historial se queda aquí.",
   "Sync": "Sincronización",
-<<<<<<< HEAD
   "Sync checked. Agent activity refreshed.": "Sincronización comprobada. Actividad de los agentes actualizada.",
-=======
   "Synced file": "Archivo sincronizado",
->>>>>>> origin/main
   "System": "Sistema",
   "System automations": "Automatizaciones del sistema",
   "System default": "Predeterminado del sistema",
@@ -2720,24 +2468,20 @@
   "Testing…": "Probando…",
   "Text preview": "Vista previa del texto",
   "Text size": "Tamaño del texto",
-<<<<<<< HEAD
-  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "La app se cerró mientras se generaba esta respuesta. Todo lo anterior está guardado; Continuar sigue desde aquí.",
-  "The computer did not return its watchers.": "El ordenador no devolvió sus seguimientos.",
-  "The computer this chat runs on": "El ordenador en el que se ejecuta este chat",
-  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "La conversación superó la ventana de contexto del modelo. Nekko Agent la compacta y sigue solo; esto solo se queda si no se pudo.",
-=======
   "That Claude Code profile is already connected. Sign in again to add another account.": "Ese perfil de Claude Code ya está conectado. Vuelve a iniciar sesión para añadir otra cuenta.",
   "That folder is already in the list.": "Esa carpeta ya está en la lista.",
   "That is more context than this model supports.": "Eso es más contexto del que admite este modelo.",
   "That is {name}, already connected. Sign in again and pick the other account.": "Esa es {name}, que ya está conectada. Vuelve a iniciar sesión y elige la otra cuenta.",
   "That text could not be found as plain text in the file. Change it in Source.": "Ese texto no se encontró como texto sin formato en el archivo. Cámbialo en Código.",
+  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "La app se cerró mientras se generaba esta respuesta. Todo lo anterior está guardado; Continuar sigue desde aquí.",
   "The chat endpoint is on in OpenClaw's config. Restart the gateway for it to take effect.": "El endpoint de chat está activado en la configuración de OpenClaw. Reinicia el gateway para que surta efecto.",
   "The chunk the graphics card actually works on. Lower it if loading fails with an out-of-memory error.": "El bloque con el que trabaja de verdad la tarjeta gráfica. Redúcelo si la carga falla por falta de memoria.",
   "The combination with the highest measured decode speed for this GPU.": "La combinación con la mayor velocidad de decodificación medida para esta GPU.",
+  "The computer did not return its watchers.": "El ordenador no devolvió sus seguimientos.",
   "The computer this chat runs on": "El ordenador en el que se ejecuta este chat",
   "The connection was lost.": "Se perdió la conexión.",
   "The connector must be connected under Connectors. Nekko Agent polls it on the interval and starts a run for each new matching event.": "El conector debe estar conectado en Conectores. Nekko Agent lo consulta cada intervalo e inicia una ejecución por cada evento nuevo que coincida.",
->>>>>>> origin/main
+  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "La conversación superó la ventana de contexto del modelo. Nekko Agent la compacta y sigue solo; esto solo se queda si no se pudo.",
   "The default workflow for building a spec and tasks from a conversation. Each chat can override it in the Context panel.": "El flujo predeterminado para crear una especificación y tareas a partir de una conversación. Cada chat puede cambiarlo en el panel Contexto.",
   "The download stopped.": "La descarga se detuvo.",
   "The environment can change once the reply finishes": "El entorno puede cambiar cuando termine la respuesta",
@@ -2766,35 +2510,28 @@
   "The Nekko team pick for this machine, chosen for the best balance of speed and stability.": "La elección del equipo de Nekko para este equipo, por tener el mejor equilibrio entre velocidad y estabilidad.",
   "The one folder Nekko Agent writes to. To read models out of folders another app fills — Ollama, LM Studio, a Hugging Face cache — use {folders}. Files are never moved.": "La única carpeta en la que escribe Nekko Agent. Para leer modelos de carpetas que llena otra app (Ollama, LM Studio, una caché de Hugging Face), usa {folders}. Los archivos nunca se mueven.",
   "The order of the side bar and its optional shortcuts.": "El orden de la barra lateral y sus accesos opcionales.",
-<<<<<<< HEAD
-  "The preview server stopped": "El servidor de vista previa se detuvo",
-  "The quick brown fox jumps over the lazy cat.": "El veloz murciélago hindú comía feliz cardillo y kiwi.",
-  "The response stream ended unexpectedly. The provider did not report a specific cause.": "El flujo de la respuesta terminó de forma inesperada. El proveedor no indicó una causa concreta.",
-  "The server did not come back": "El servidor no volvió",
-=======
   "The page could not be served.": "No se pudo servir la página.",
+  "The preview server stopped": "El servidor de vista previa se detuvo",
   "The publisher's recommended sampling settings (temperature, top-p).": "Los ajustes de muestreo que recomienda el autor (temperatura, top-p).",
   "The questions are not valid JSON: {message}": "Las preguntas no son un JSON válido: {message}",
   "The quick brown fox jumps over the lazy cat.": "El veloz murciélago hindú comía feliz cardillo y kiwi.",
+  "The response stream ended unexpectedly. The provider did not report a specific cause.": "El flujo de la respuesta terminó de forma inesperada. El proveedor no indicó una causa concreta.",
   "The rest spills into slower memory.": "El resto pasa a una memoria más lenta.",
   "The same setting as the Custom slider. llama.cpp puts the last layers on the GPU.": "El mismo ajuste que el control deslizante de Personalizado. llama.cpp pone las últimas capas en la GPU.",
   "The saved key is missing or was revoked — sign in again to mint a new one.": "Falta la clave guardada o se revocó: vuelve a iniciar sesión para generar una nueva.",
+  "The server did not come back": "El servidor no volvió",
   "The simpler stretch: 0.5 doubles usable context, at a quality cost.": "El estiramiento más simple: 0.5 duplica el contexto utilizable, a costa de calidad.",
   "The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.": "El motor llama.cpp estándar, solo con la especulación integrada. Sin descargas aparte y es el más probado.",
->>>>>>> origin/main
   "The theme, its colours, the fonts and the text size.": "El tema, sus colores, las fuentes y el tamaño del texto.",
   "The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.": "Las herramientas y el razonamiento detrás de cada respuesta. La línea de estado bajo la conversación siempre dice qué está pasando ahora.",
   "The update could not be downloaded.": "No se pudo descargar la actualización.",
   "The update could not be installed.": "No se pudo instalar la actualización.",
   "The update failed. Try again or check the latest release.": "La actualización falló. Inténtalo de nuevo o consulta la última versión.",
   "The wall is empty": "El muro está vacío",
-<<<<<<< HEAD
-  "The work so far is saved; Continue picks up from here.": "El trabajo hasta ahora está guardado; Continuar sigue desde aquí.",
-  "The work so far is saved; Retry picks up from here.": "El trabajo hasta ahora está guardado; Reintentar sigue desde aquí.",
-=======
   "The whole model on the graphics card, its memory of the conversation in system RAM. For long context on a model that only just fits.": "El modelo entero en la tarjeta gráfica y su memoria de la conversación en la RAM del sistema. Para un contexto largo con un modelo que cabe muy justo.",
   "The whole thing: steps (an agent prompt, a shell command, a skill, another scheduled task) plus the triggers that set them off. A verify step that finds problems can send the run back to build and try again.": "Todo el conjunto: los pasos (un prompt para el agente, un comando de shell, una habilidad, otra tarea programada) más los disparadores que los ponen en marcha. Un paso de verificación que encuentre problemas puede devolver la ejecución a compilar y volver a intentarlo.",
->>>>>>> origin/main
+  "The work so far is saved; Continue picks up from here.": "El trabajo hasta ahora está guardado; Continuar sigue desde aquí.",
+  "The work so far is saved; Retry picks up from here.": "El trabajo hasta ahora está guardado; Reintentar sigue desde aquí.",
   "Theme": "Tema",
   "Theme and text": "Tema y texto",
   "Themes": "Temas",
@@ -2809,12 +2546,9 @@
   "This can take a few minutes. You can keep using Nekko while it downloads.": "Esto puede tardar unos minutos. Puedes seguir usando Nekko mientras se descarga.",
   "This chat": "Este chat",
   "This chat could not be refreshed. Try again in a moment.": "No se pudo actualizar este chat. Inténtalo de nuevo en un momento.",
-<<<<<<< HEAD
+  "This chat has no model yet - pick one": "Este chat aún no tiene modelo: elige uno",
   "This chat has no prompt to continue.": "Este chat no tiene ningún prompt que continuar.",
   "This chat is active again. Open it to review the latest turn.": "Este chat vuelve a estar activo. Ábrelo para revisar el último turno.",
-=======
-  "This chat has no model yet - pick one": "Este chat aún no tiene modelo: elige uno",
->>>>>>> origin/main
   "This chat is getting long. Starting fresh saves about {n} tokens.": "Este chat se está alargando. Empezar de cero ahorra unos {n} tokens.",
   "This chat isn't saved on this computer yet. It shows here once {computer} is back online.": "Este chat aún no está guardado en este ordenador. Aparecerá aquí cuando {computer} vuelva a estar en línea.",
   "This computer": "Este ordenador",
@@ -2839,10 +2573,8 @@
   "This PDF is over 8 MB. Open the original file instead.": "Este PDF supera los 8 MB. Abre mejor el archivo original.",
   "This plugin can't be installed": "No se puede instalar este plugin",
   "This plugin is not listed any more.": "Este plugin ya no está en la lista.",
-<<<<<<< HEAD
   "This provider": "Este proveedor",
   "This reply was interrupted before it finished.": "Esta respuesta se interrumpió antes de terminar.",
-=======
   "This repository has no model card.": "Este repositorio no tiene ficha del modelo.",
   "This repository needs accepted terms or a token": "Este repositorio requiere aceptar unas condiciones o un token",
   "This run · {status}": "Esta ejecución · {status}",
@@ -2858,7 +2590,6 @@
   "Tight, with offload": "Justo, usando la CPU",
   "Timeout (s)": "Tiempo límite (s)",
   "Title": "Título",
->>>>>>> origin/main
   "Title bar": "Barra de título",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "Para añadir una carpeta, cambia a {profile}. Las carpetas se guardan por perfil.",
   "today": "hoy",
@@ -2880,14 +2611,11 @@
   "Trigger": "Disparador",
   "Triggers": "Disparadores",
   "Try again": "Reintentar",
-<<<<<<< HEAD
-  "Try opening it again. You can still use the other pages.": "Prueba a abrirlo de nuevo. Puedes seguir usando las demás páginas.",
-=======
   "Try asking an agent: “Create a one-page report and link the file in your reply.”": "Prueba a pedir a un agente: «Crea un informe de una página y enlaza el archivo en tu respuesta».",
   "Try it": "Pruébalo",
   "Try it by hand first": "Pruébala antes a mano",
+  "Try opening it again. You can still use the other pages.": "Prueba a abrirlo de nuevo. Puedes seguir usando las demás páginas.",
   "Turn it on in OpenClaw's config": "Activarlo en la configuración de OpenClaw",
->>>>>>> origin/main
   "Turn off": "Desactivar",
   "Turn off all tools: {group}": "Desactivar todas las herramientas: {group}",
   "Turn off OpenClaw's chat endpoint": "Desactivar el endpoint de chat de OpenClaw",
@@ -2911,14 +2639,11 @@
   "Unavailable: {name}. Choose another workflow to continue.": "No disponible: {name}. Elige otro flujo para continuar.",
   "Under the message box": "Bajo el cuadro de mensaje",
   "Undo": "Deshacer",
-<<<<<<< HEAD
-=======
   "Undo (Ctrl+Z)": "Deshacer (Ctrl+Z)",
   "Undo Nekko in OpenClaw": "Deshacer Nekko en OpenClaw",
   "Unfavorite": "Quitar de favoritos",
   "unified memory": "memoria unificada",
   "Unified memory": "Memoria unificada",
->>>>>>> origin/main
   "Uninstall": "Desinstalar",
   "Uninstall image generation runtime": "Desinstalar el motor de generación de imágenes",
   "Unknown": "Desconocido",
@@ -2930,10 +2655,6 @@
   "unload": "descargar de memoria",
   "Unload after {n}s idle instead of staying resident": "Descargar de memoria tras {n} s de inactividad en lugar de quedarse cargado",
   "Unload speech model after idle (seconds)": "Descargar de memoria el modelo de voz tras inactividad (segundos)",
-<<<<<<< HEAD
-  "Unpin chat": "Desfijar chat",
-  "Unpin chats": "Desfijar chats",
-=======
   "Unload when idle": "Descargar de memoria tras inactividad",
   "Unload when idle (seconds)": "Descargar de memoria tras inactividad (segundos)",
   "Unloaded.": "Descargado de memoria.",
@@ -2942,12 +2663,13 @@
   "unloads in {age}": "se descarga en {age}",
   "Unlocked": "Desbloqueado",
   "Unlocking on this computer": "Desbloqueando en este ordenador",
+  "Unpin chat": "Desfijar chat",
+  "Unpin chats": "Desfijar chats",
   "Unsaved": "Sin guardar",
   "Unsaved changes (Ctrl+S)": "Cambios sin guardar (Ctrl+S)",
   "Unstar": "Quitar estrella",
   "Unstar {name}": "Quitar la estrella a {name}",
   "Until a condition": "Hasta que se cumpla una condición",
->>>>>>> origin/main
   "Untitled chat": "Chat sin título",
   "Untitled terminal": "Terminal sin título",
   "Up to date": "Al día",
@@ -2957,36 +2679,28 @@
   "Update available v{version}": "Actualización disponible v{version}",
   "Update available: v{version}": "Actualización disponible: v{version}",
   "Update channel": "Canal de actualización",
-<<<<<<< HEAD
   "Update check failed.": "No se pudieron buscar actualizaciones.",
-  "Update failed": "No se pudo actualizar",
-  "Update failed.": "No se pudo actualizar.",
-  "Updated to v{version}": "Actualizado a v{version}",
-=======
   "Update engine": "Actualizar motor",
   "Update failed": "No se pudo actualizar",
   "Update failed.": "No se pudo actualizar.",
   "Update OpenClaw": "Actualizar OpenClaw",
   "Update the Nekko provider in OpenClaw": "Actualizar el proveedor Nekko en OpenClaw",
   "Updated to the newest version": "Actualizado a la versión más reciente",
->>>>>>> origin/main
+  "Updated to v{version}": "Actualizado a v{version}",
   "Updated to v{version}.": "Actualizado a v{version}.",
   "Updated to v{version}. What's new": "Actualizado a v{version}. Novedades",
   "Updated {name} to {version}.": "{name} actualizado a {version}.",
   "updated {when}": "actualizado {when}",
   "Updates": "Actualizaciones",
-<<<<<<< HEAD
-  "Updates offer": "Oferta de actualizaciones",
-  "Updating voice over…": "Actualizando la voz en off…",
-=======
   "updates as you edit": "se actualiza mientras editas",
+  "Updates offer": "Oferta de actualizaciones",
   "Updating estimate…": "Actualizando la estimación…",
   "Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.": "Actualizando el motor. El servidor se detiene mientras se sustituye, así que vuelve a encenderlo cuando termine.",
+  "Updating voice over…": "Actualizando la voz en off…",
   "Updating…": "Actualizando…",
   "Updating… showing the previous estimate.": "Actualizando… se muestra la estimación anterior.",
   "Uploading to Nekko Cloud": "Subiendo a Nekko Cloud",
   "Usage limits": "Límites de uso",
->>>>>>> origin/main
   "Use": "Usar",
   "Use a different account": "Usar otra cuenta",
   "Use a Google AI Studio API key. Gemini API usage is billed separately from Google AI subscriptions.": "Usa una clave de API de Google AI Studio. El uso de la API de Gemini se factura aparte de las suscripciones de Google AI.",
@@ -3113,11 +2827,8 @@
   "Working space": "Espacio de trabajo",
   "Working steps": "Pasos de trabajo",
   "Working…": "Trabajando…",
-<<<<<<< HEAD
-=======
   "Workspace": "Espacio de trabajo",
   "Workspace ID (optional)": "ID del espacio de trabajo (opcional)",
->>>>>>> origin/main
   "Worktree baseline": "Punto de partida del worktree",
   "Worktree reminder": "Recordatorio de worktrees",
   "Worktrees": "Worktrees",
@@ -3128,26 +2839,22 @@
   "Writing, questions, summaries and planning.": "Escritura, preguntas, resúmenes y planificación.",
   "xterm.js": "xterm.js",
   "xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.": "xterm.js se mantiene fluido con mucha salida. Ghostty usa el núcleo de terminal de la app Ghostty, pero puede ir lento con mucha salida.",
-<<<<<<< HEAD
+  "yesterday": "ayer",
+  "You": "Tú",
   "You are on the latest version. Click to check again.": "Tienes la última versión. Haz clic para comprobar de nuevo.",
+  "You can add the other one later.": "Puedes añadir la otra más tarde.",
   "You can turn confirmations back on in Settings. This is separate from Show tips.": "Puedes volver a activar las confirmaciones en Ajustes. Esto es independiente de Mostrar consejos.",
+  "You choose when it runs.": "Tú eliges cuándo se ejecuta.",
+  "You have their version now.": "Ahora tienes su versión.",
+  "You start it": "La inicias tú",
   "You stopped this reply.": "Detuviste esta respuesta.",
   "You're up to date.": "Estás al día.",
   "Your archived chat is here. Open Archived to find or restore it.": "Tu chat archivado está aquí. Abre Archivados para encontrarlo o restaurarlo.",
   "Your archived chat is here. Open Show archived to find or restore it.": "Tu chat archivado está aquí. Abre Mostrar archivados para encontrarlo o restaurarlo.",
   "Your archived chat is in the agent list. Open Agents, then Show archived to find or restore it.": "Tu chat archivado está en la lista de agentes. Abre Agentes y luego Mostrar archivados para encontrarlo o restaurarlo.",
-=======
-  "yesterday": "ayer",
-  "You": "Tú",
-  "You can add the other one later.": "Puedes añadir la otra más tarde.",
-  "You choose when it runs.": "Tú eliges cuándo se ejecuta.",
-  "You have their version now.": "Ahora tienes su versión.",
-  "You start it": "La inicias tú",
-  "You're up to date.": "Estás al día.",
   "Your changes are kept here and go out when Nekko Cloud answers.": "Tus cambios se guardan aquí y saldrán cuando Nekko Cloud responda.",
   "Your changes are kept here and go out when the connection is back": "Tus cambios se guardan aquí y saldrán cuando vuelva la conexión",
   "Your changes are kept here. Sign in as someone it was shared with to send them.": "Tus cambios se guardan aquí. Inicia sesión como alguien con quien se compartió para enviarlos.",
->>>>>>> origin/main
   "Your chats and the Agents wall.": "Tus chats y el muro de agentes.",
   "Your Claude subscription": "Tu suscripción de Claude",
   "Your computer": "Tu ordenador",
@@ -3195,14 +2902,11 @@
   "{group} engines": "Motores de {group}",
   "{group} previews": "Vistas previas de {group}",
   "{label} (from {plugin})": "{label} (de {plugin})",
-<<<<<<< HEAD
-  "{label} could not be displayed": "No se pudo mostrar {label}",
-  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label} está oculto. Vuelve a activarlo en Ajustes > Apariencia > Barra lateral.",
-  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} tiene la sesión cerrada o ha caducado. Vuelve a iniciar sesión y reintenta.",
-=======
   "{label} allocations": "Asignaciones de {label}",
   "{label} allocations, previous estimate while updating": "Asignaciones de {label}, estimación anterior mientras se actualiza",
+  "{label} could not be displayed": "No se pudo mostrar {label}",
   "{label} for this configuration": "{label} para esta configuración",
+  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label} está oculto. Vuelve a activarlo en Ajustes > Apariencia > Barra lateral.",
   "{label} on disk": "{label} en disco",
   "{label} on disk, not a RAM estimate": "{label} en disco, no es una estimación de RAM",
   "{label}, previous estimate while updating": "{label}, estimación anterior mientras se actualiza",
@@ -3236,23 +2940,20 @@
   "{name} is connected": "{name} está conectado",
   "{name} is loaded": "{name} está cargado",
   "{name} is ready": "{name} está listo",
+  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} tiene la sesión cerrada o ha caducado. Vuelve a iniciar sesión y reintenta.",
   "{name} is viewing": "{name} está mirando",
   "{name} isn't here anymore": "{name} ya no está aquí",
   "{name} models": "Modelos de {name}",
   "{name} models, {n} available": "Modelos de {name}: {n} disponibles",
->>>>>>> origin/main
   "{name} on": "{name} activado",
   "{name} precision": "Precisión de {name}",
   "{name} {version} is already installed.": "{name} {version} ya está instalado.",
-<<<<<<< HEAD
-  "{n} chats selected": "{n} chats seleccionados",
-=======
   "{name}: about {size} still to load": "{name}: quedan unos {size} por cargar",
   "{n} accounts": "{n} cuentas",
   "{n} add-ons": "{n} complementos",
   "{n} builds": "{n} compilaciones",
+  "{n} chats selected": "{n} chats seleccionados",
   "{n} comments on this file": "{n} comentarios en este archivo",
->>>>>>> origin/main
   "{n} connectors": "{n} conectores",
   "{n} days": "{n} días",
   "{n} days ago": "hace {n} días",
@@ -3295,15 +2996,12 @@
   "{n} panels and commands": "{n} paneles y comandos",
   "{n} parallel sessions": "{n} sesiones en paralelo",
   "{n} plugins": "{n} plugins",
-<<<<<<< HEAD
   "{n} pull requests from this chat": "{n} pull requests de este chat",
-  "{n} sessions selected": "{n} sesiones seleccionadas",
-=======
   "{n} s a website": "{n} s por sitio web",
   "{n} selected.": "{n} seleccionados.",
   "{n} sessions": "{n} sesiones",
+  "{n} sessions selected": "{n} sesiones seleccionadas",
   "{n} sessions × {tokens}": "{n} sesiones × {tokens}",
->>>>>>> origin/main
   "{n} skills": "{n} habilidades",
   "{n} skills from the Marketplace, in Skills": "{n} habilidades del Marketplace, en Habilidades",
   "{n} sources on Hugging Face": "{n} fuentes en Hugging Face",
@@ -3361,13 +3059,11 @@
   "{theme} has no light version, so Nekko is on.": "{theme} no tiene versión clara, así que se usa Nekko.",
   "{theme}, dark": "{theme}, oscuro",
   "{theme}, light": "{theme}, claro",
-<<<<<<< HEAD
-  "{title}, preview server stopped": "{title}, servidor de vista previa detenido",
-=======
   "{time} a clip here": "{time} por clip aquí",
   "{time} a picture here": "{time} por imagen aquí",
   "{time} ago": "hace {time}",
   "{time}, {n} tok/s on average": "{time}, {n} tok/s de media",
+  "{title}, preview server stopped": "{title}, servidor de vista previa detenido",
   "{tokens} configured": "{tokens} configurados",
   "{tokens} context": "{tokens} de contexto",
   "{tokens} fit on an idle GPU.": "Caben {tokens} en una GPU libre.",
@@ -3380,13 +3076,9 @@
   "{tokens} tokens per session": "{tokens} tokens por sesión",
   "{tokens} tokens, past what fits in VRAM": "{tokens} tokens, más de lo que cabe en VRAM",
   "{tokens} total": "{tokens} en total",
->>>>>>> origin/main
   "{tool} needs the internet": "{tool} necesita internet",
   "{used} of {total}": "{used} de {total}",
   "{version} available": "{version} disponible",
-<<<<<<< HEAD
-  "“{file}” has an edit from someone you shared it with.": "«{file}» tiene una edición de alguien con quien lo compartiste.",
-=======
   "{weights} of weights and {buffers} of working buffers, before context.": "{weights} de pesos y {buffers} de búferes de trabajo, sin contar el contexto.",
   "{who} (this chat)": "{who} (este chat)",
   "{who}: does not offer {model}, pick one of its models": "{who}: no ofrece {model}, elige uno de sus modelos",
@@ -3399,7 +3091,7 @@
   "~{time} a picture": "~{time} por imagen",
   "· pick": "· elegido",
   "· unavailable": "· no disponible",
->>>>>>> origin/main
+  "“{file}” has an edit from someone you shared it with.": "«{file}» tiene una edición de alguien con quien lo compartiste.",
   "← All window types": "← Todos los tipos de ventana",
   "← Choose a different provider": "← Elegir otro proveedor",
   "↓ Scroll to latest": "↓ Ir a lo último",

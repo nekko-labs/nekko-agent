@@ -16,14 +16,11 @@
   "(first workspace)": "(最初のワークスペース)",
   "(itself)": "(このステップ自身)",
   "(no text)": "(文章なし)",
-<<<<<<< HEAD
   "(preview unavailable)": "(プレビューできません)",
-=======
   "(read from this machine)": "(このマシンから取得)",
   "(recommended)": "(おすすめ)",
   "(unnamed)": "(名前なし)",
   "(uses the default model)": "(既定のモデルを使う)",
->>>>>>> origin/main
   "(where it starts)": "(最初の場所)",
   "+ Add account": "+ アカウントを追加",
   "+ Add another account on this login": "+ このログインに別のアカウントを追加",
@@ -44,14 +41,11 @@
   "1 item": "1 件",
   "1 language": "言語 1 件",
   "1 layout": "レイアウト 1 件",
-<<<<<<< HEAD
-  "1 month": "1 か月",
-=======
   "1 model": "モデル 1 件",
   "1 model in your library needs a newer engine.": "ライブラリの 1 件のモデルに、新しいエンジンが必要です。",
   "1 model marked \"on start\" load with the engine.": "「起動時」にした 1 件のモデルは、エンジンと一緒に読み込まれます。",
   "1 model needs a llama.cpp build newer than this app ships.": "1 件のモデルに、このアプリに同梱のものより新しい llama.cpp のビルドが必要です。",
->>>>>>> origin/main
+  "1 month": "1 か月",
   "1 new plugin": "新しいプラグイン 1 件",
   "1 panel or command": "パネルまたはコマンド 1 件",
   "1 plugin": "プラグイン 1 件",
@@ -65,14 +59,11 @@
   "1 step can never run: nothing routes to {names}.": "1 個のステップは実行されません。{names} に進むものがないためです。",
   "1 theme": "テーマ 1 件",
   "1 update": "更新 1 件",
-<<<<<<< HEAD
   "1 week": "1 週間",
+  "2 updates worth a look": "注目の更新が 2 件",
   "2 weeks": "2 週間",
   "3 months": "3 か月",
-=======
-  "2 updates worth a look": "注目の更新が 2 件",
   "42 seconds": "42 秒",
->>>>>>> origin/main
   "A .nekko or .zip file": ".nekko または .zip ファイル",
   "A better {task} model is in this version's list for your {device}": "このバージョンの一覧に、{device} 向けのより良い{task}モデルがあります",
   "A better {task} model now fits your {device}": "より良い{task}モデルが {device} に収まるようになりました",
@@ -88,14 +79,11 @@
   "A Google Cloud project": "Google Cloud プロジェクト",
   "A key is saved. Paste a new one to replace it.": "キーは保存されています。置き換えるには新しいキーを貼り付けてください。",
   "A little more Nekko. All optional.": "Nekko をもう少し。どれも任意です。",
-<<<<<<< HEAD
-  "A new version is available": "新しいバージョンがあります",
-=======
   "A mixture of experts sized from its name: the experts each word uses are read from it, not from the file.": "名前からサイズを推定した混合エキスパートモデルです。各単語が使うエキスパートは、ファイルではなく名前から読み取っています。",
   "A model is a stack of layers. Each one on the graphics card makes it faster and uses more graphics memory.": "モデルは層を重ねたものです。グラフィックスカードに置く層が多いほど速くなり、グラフィックスメモリを多く使います。",
   "A model with web tools. Review sources before relying on the results.": "ウェブツールを使えるモデル。結果を使う前に出典を確認してください。",
   "A name is required.": "名前が必要です。",
->>>>>>> origin/main
+  "A new version is available": "新しいバージョンがあります",
   "A newer build is ready.": "新しいビルドの準備ができました。",
   "A photo model needs a few parts. Nekko handles them together: the model, supporting files that understand your words and make the picture, and the image engine that runs it.": "写真モデルにはいくつかの部品が必要です。Nekko がまとめて扱います。モデル、言葉を理解して画像を作る補助ファイル、そしてそれを動かす画像エンジンです。",
   "A plugin on this computer": "このコンピューターにあるプラグイン",
@@ -103,9 +91,6 @@
   "A repository on GitHub or elsewhere": "GitHub などのリポジトリ",
   "A request for a model that is not loaded loads it, the way LM Studio does.": "読み込まれていないモデルへのリクエストがあると、LM Studio と同じようにそのモデルを読み込みます。",
   "A rounded box over the conversation. The default.": "会話の上に重なる角丸の入力欄です。既定の設定です。",
-<<<<<<< HEAD
-  "About": "概要",
-=======
   "A schedule trigger: a cron expression or a plain interval (\"every night\", \"every 15 minutes\"). This machine must be awake when it fires.": "スケジュールトリガーは、cron 式か単純な間隔(「毎晩」「15 分ごと」)です。作動する時刻にこのマシンが起きている必要があります。",
   "A scheduled task is a small automation: named steps run in order and can loop back. A trigger is what starts it: by hand, on a schedule, or when something happens.": "予定タスクは小さな自動化です。名前の付いたステップを順に実行し、前に戻って繰り返すこともできます。開始のきっかけがトリガーで、手動、スケジュール、または何かが起きたときです。",
   "A scheduled task needs at least one step.": "予定タスクには、ステップが 1 つ以上必要です。",
@@ -113,13 +98,13 @@
   "A typical reply: reading {read} new tokens, then writing {write}, {context} into a conversation.": "一般的な返信: 会話が {context} の時点で、新しいトークンを {read} 読み込み、{write} を生成します。",
   "A useful report. No publishing.": "役立つレポート。公開はしません。",
   "A vLLM server you already run.": "すでに動かしている vLLM サーバー。",
+  "About": "概要",
   "About drafters": "ドラフターについて",
   "About this repository": "このリポジトリについて",
   "About {name}": "{name} について",
   "About {n} tokens a second": "毎秒約 {n} トークン",
   "About {size} of disk space": "ディスク容量は約 {size}",
   "about {time}": "約 {time}",
->>>>>>> origin/main
   "Accessibility": "アクセシビリティ",
   "Account": "アカウント",
   "Account added": "アカウントを追加しました",
@@ -189,11 +174,8 @@
   "Advanced: custom files and memory": "詳細: カスタムファイルとメモリ",
   "Agent": "エージェント",
   "Agent activity animation": "エージェントの活動のアニメーション",
-<<<<<<< HEAD
   "Agent activity refreshed. Cloud sync is not active.": "エージェントの活動を更新しました。クラウド同期は有効ではありません。",
-=======
   "Agent file": "エージェントファイル",
->>>>>>> origin/main
   "Agent loop": "エージェントのループ",
   "Agent panel view": "エージェントパネルの表示方法",
   "Agents": "エージェント",
@@ -255,28 +237,22 @@
   "App default": "アプリの既定",
   "App updates": "アプリの更新",
   "Applied server-side to each user turn without altering the saved user message. Titles and plans use app tools when available.": "保存されたメッセージを変えずに、サーバー側で毎回追加されます。タイトルと計画には、使える場合はアプリのツールを使います。",
-<<<<<<< HEAD
+  "Applies to native text chats. A workflow command overrides this for one message.": "ネイティブのテキストチャットに適用されます。ワークフローのコマンドを使うと、そのメッセージだけ上書きされます。",
   "Approve": "承認",
   "Archive": "アーカイブ",
-=======
-  "Applies to native text chats. A workflow command overrides this for one message.": "ネイティブのテキストチャットに適用されます。ワークフローのコマンドを使うと、そのメッセージだけ上書きされます。",
->>>>>>> origin/main
   "Archive (default)": "アーカイブ(既定)",
   "Archive ({keys})": "アーカイブ ({keys})",
   "Archive idle agents after": "使っていないエージェントをアーカイブするまで",
   "Archive keeps the chat under Archived until you delete it.": "アーカイブすると、削除するまで「アーカイブ済み」に残ります。",
   "Archived 1 agent idle for over {time}. Find it under Show archived.": "{time}以上使っていないエージェントを 1 件アーカイブしました。「アーカイブ済みを表示」にあります。",
   "Archived and read-only.": "アーカイブ済み(読み取り専用)。",
-<<<<<<< HEAD
   "Archived {n} agents idle for over {time}. Find them under Show archived.": "{time}以上使っていないエージェントを {n} 件アーカイブしました。「アーカイブ済みを表示」にあります。",
-=======
   "Arguments": "引数",
   "Armed": "作動中",
   "Artifact": "成果物",
   "Artifacts": "成果物",
   "As many experts on the graphics card as fit at this context; the rest wait in system memory. The fastest hybrid.": "このコンテキストで収まる数のエキスパートをグラフィックスカードに置き、残りはシステムメモリで待機します。最も速いハイブリッドです。",
   "As the publisher wrote it": "公開者の記載のまま",
->>>>>>> origin/main
   "Ascending": "昇順",
   "Ask a question or hand over a task. Use / for skills and prompts, @ to attach files, + for photos, videos and folders. Paste or drop any file.": "質問したり、作業を任せたりできます。/ でスキルとプロンプト、@ でファイルの添付、+ で写真、動画、フォルダーを追加できます。どんなファイルも貼り付けやドロップで追加できます。",
   "Ask me": "確認する",
@@ -335,9 +311,6 @@
   "Backing up 1 file": "1 件のファイルをバックアップ中",
   "Backing up {n} files": "{n} 件のファイルをバックアップ中",
   "Backup & restore": "バックアップと復元",
-<<<<<<< HEAD
-  "Billing notice": "請求のお知らせ",
-=======
   "balanced": "バランス型",
   "Balanced (usually Q4_K_M) keeps most of the quality at a fraction of the size, so replies come fast.": "バランス型(通常は Q4_K_M)は、ずっと小さいサイズで品質の大部分を保つため、返信が速くなります。",
   "Basalt pack": "Basalt パック",
@@ -358,7 +331,7 @@
   "Bigger builds answer a little better, but load and reply more slowly and take more memory.": "大きいビルドは回答が少し良くなりますが、読み込みと返信が遅くなり、メモリを多く使います。",
   "Bigger than this machine can hold": "このマシンに収まらない大きさです",
   "Billed per token, separately from a plan.": "トークンごとの課金で、プランとは別に請求されます。",
->>>>>>> origin/main
+  "Billing notice": "請求のお知らせ",
   "Billing notifications": "請求の通知",
   "Binary file, can't display as text.": "バイナリファイルのため、テキストとして表示できません。",
   "Blank scheduled task": "空の予定タスク",
@@ -385,18 +358,15 @@
   "Can't run here": "ここでは実行できません",
   "Cancel": "キャンセル",
   "Cancel download": "ダウンロードを中止",
-<<<<<<< HEAD
-  "Cancel watchers…": "監視を中止…",
-  "Cancel {label}": "{label}を中止",
-=======
   "Cancel this download": "このダウンロードを中止",
   "Cancel this download (every file)": "このダウンロードを中止(すべてのファイル)",
+  "Cancel watchers…": "監視を中止…",
+  "Cancel {label}": "{label}を中止",
   "Cancel {name}": "{name} を中止",
   "Cancelled": "中止しました",
   "cancelled": "中止",
   "Cannot read {format} files": "{format} ファイルは読み込めません",
   "Canvas": "キャンバス",
->>>>>>> origin/main
   "Card": "カード",
   "Card details": "カードの詳細",
   "Carry on": "続ける",
@@ -415,21 +385,15 @@
   "Channel": "チャンネル",
   "channel id": "チャンネル ID",
   "Chat": "チャット",
-<<<<<<< HEAD
-  "Chat archived. Find it under Show archived in the left panel until you delete it.": "チャットをアーカイブしました。削除するまで、左のパネルの「アーカイブ済みを表示」にあります。",
-=======
   "Chat & approvals": "チャットと承認",
->>>>>>> origin/main
+  "Chat archived. Find it under Show archived in the left panel until you delete it.": "チャットをアーカイブしました。削除するまで、左のパネルの「アーカイブ済みを表示」にあります。",
   "Chat checkouts": "チャットの作業コピー",
   "Chat details": "チャットの詳細",
   "Chat history": "チャット履歴",
   "Chat history moved to Storage.": "チャット履歴は「ストレージ」に移りました。",
-<<<<<<< HEAD
   "Chat ID:": "チャット ID:",
-  "Chat no longer exists": "チャットはもう存在しません",
-=======
   "Chat models": "チャットモデル",
->>>>>>> origin/main
+  "Chat no longer exists": "チャットはもう存在しません",
   "Chat pane top-right action": "チャット右上のボタンの動作",
   "Chat template": "チャットテンプレート",
   "Chat with your OpenClaw agent from Nekko. The gateway needs its chat endpoint turned on.": "Nekko から OpenClaw エージェントとチャットします。ゲートウェイのチャットエンドポイントをオンにする必要があります。",
@@ -439,13 +403,10 @@
   "Check access": "アクセスを確認",
   "Check again": "もう一度確認",
   "Check for updates": "更新を確認",
-<<<<<<< HEAD
   "Check for updates. Current version {version}, latest.": "更新を確認します。現在のバージョンは {version} で、最新です。",
   "Check for updates. Current version {version}.": "更新を確認します。現在のバージョンは {version} です。",
-=======
   "Check if a product is in stock": "商品の在庫を確認",
   "Check key": "キーを確認",
->>>>>>> origin/main
   "Check now": "今すぐ確認",
   "Check out the pull request": "プルリクエストをチェックアウト",
   "Check project health": "プロジェクトの状態を確認",
@@ -473,12 +434,9 @@
   "Choose a chat model": "チャットモデルを選択",
   "Choose a local model": "ローカルモデルを選択",
   "Choose a model": "モデルを選択",
-<<<<<<< HEAD
-  "Choose a specific model before continuing this chat.": "このチャットを続ける前に、特定のモデルを選んでください。",
-=======
   "Choose a model provider": "モデルプロバイダーを選択",
   "Choose a model with web tools": "ウェブツールを使えるモデルを選ぶ",
->>>>>>> origin/main
+  "Choose a specific model before continuing this chat.": "このチャットを続ける前に、特定のモデルを選んでください。",
   "Choose a theme in Plugins › Themes": "「プラグイン › テーマ」でテーマを選べます",
   "Choose an idea": "アイデアを選ぶ",
   "Choose how many layers go on the graphics card.": "グラフィックスカードに置く層の数を選びます。",
@@ -488,25 +446,16 @@
   "Choose local Whisper .bin model": "ローカルの Whisper .bin モデルを選択",
   "Choose one with the model button under the message box, or let Auto pick per message.": "メッセージ欄の下のモデルボタンで選ぶか、Auto にメッセージごとに選んでもらえます。",
   "Choose the folders and repositories this agent works in": "このエージェントが作業するフォルダーとリポジトリを選びます",
-<<<<<<< HEAD
-  "Choose what the sidebar shows…": "サイドバーに表示するものを選ぶ…",
-=======
   "Choose Watch a web page for updates under Shopping & web browsing. Enter the page URL and continue to the editor.": "「買い物とウェブ閲覧」で「ウェブページの更新を監視」を選びます。ページの URL を入力して、エディターに進みます。",
   "Choose what runs this file.": "このファイルを実行するものを選んでください。",
+  "Choose what the sidebar shows…": "サイドバーに表示するものを選ぶ…",
   "Choose where your agent gets its AI. Use an account you already have, or connect models on your computer.": "エージェントが使う AI の入手先を選んでください。お持ちのアカウントを使うか、コンピューター上のモデルを接続できます。",
->>>>>>> origin/main
   "Choose…": "選択…",
   "CI runners": "CI ランナー",
   "Claude Code chooses the version when the chat starts": "チャットの開始時に Claude Code がバージョンを選びます",
   "Claude Code found": "Claude Code が見つかりました",
   "Claude Code is signed in as {who}.": "Claude Code に {who} としてサインインしています。",
   "Claude Code is signed in.": "Claude Code にサインインしています。",
-<<<<<<< HEAD
-  "Claude plan": "Claude のプラン",
-  "Clear": "クリア",
-  "Clear default": "既定を解除",
-  "Clear terminal": "ターミナルをクリア",
-=======
   "Claude Code sign-in": "Claude Code のサインイン",
   "Claude Code sign-in ({account})": "Claude Code のサインイン({account})",
   "Claude Code signed in": "Claude Code にサインインしました",
@@ -516,6 +465,7 @@
   "Claude on Vertex AI": "Vertex AI の Claude",
   "Claude on your Google Cloud project": "自分の Google Cloud プロジェクトの Claude",
   "Claude on your Google Cloud project, billed to Google Cloud.": "自分の Google Cloud プロジェクトの Claude で、Google Cloud に請求されます。",
+  "Claude plan": "Claude のプラン",
   "Claude subscription": "Claude サブスクリプション",
   "Claude subscription connected as {who}.": "Claude サブスクリプションを {who} として接続しました。",
   "Claude subscription connected.": "Claude サブスクリプションを接続しました。",
@@ -525,8 +475,8 @@
   "Claude, built in": "内蔵の Claude",
   "Clear": "クリア",
   "Clear default": "既定を解除",
+  "Clear terminal": "ターミナルをクリア",
   "Clear them": "解除する",
->>>>>>> origin/main
   "Click a dotted area to show or hide it.": "点線の部分をクリックすると、表示と非表示が切り替わります。",
   "Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels": "ページ内の文章をクリックして変更できます。Enter でファイルに保存、Escape でキャンセルします",
   "Click text to change it · Enter saves · Esc cancels": "文章をクリックして変更 · Enter で保存 · Esc でキャンセル",
@@ -538,25 +488,19 @@
   "Clipboard access failed. Use the keyboard shortcut or allow clipboard access.": "クリップボードにアクセスできませんでした。キーボードショートカットを使うか、クリップボードへのアクセスを許可してください。",
   "Close": "閉じる",
   "Close (Esc)": "閉じる (Esc)",
-<<<<<<< HEAD
   "Close ({keys})": "閉じる ({keys})",
-  "Close image": "画像を閉じる",
-=======
   "Close full window": "全体表示を閉じる",
+  "Close image": "画像を閉じる",
   "Close provider setup": "プロバイダーの設定を閉じる",
->>>>>>> origin/main
   "Close search": "検索を閉じる",
   "Close window picker": "ウィンドウの選択を閉じる",
   "Close zone": "ゾーンを閉じる",
   "Close {name}": "{name} を閉じる",
-<<<<<<< HEAD
-  "Cloud sync couldn’t refresh: {error}": "クラウド同期を更新できませんでした: {error}",
-  "Cloud sync is still running and will finish in the background.": "クラウド同期はまだ実行中で、バックグラウンドで完了します。",
-=======
   "Cloud": "クラウド",
   "Cloud models": "クラウドモデル",
   "Cloud providers": "クラウドプロバイダー",
->>>>>>> origin/main
+  "Cloud sync couldn’t refresh: {error}": "クラウド同期を更新できませんでした: {error}",
+  "Cloud sync is still running and will finish in the background.": "クラウド同期はまだ実行中で、バックグラウンドで完了します。",
   "Cluster by chat group": "チャットグループでまとめる",
   "Code": "コード",
   "Code font": "コードのフォント",
@@ -566,14 +510,11 @@
   "Colour {n}": "色 {n}",
   "Comes up with these saved settings every time the engine does.": "エンジンが起動するたびに、この保存した設定で読み込まれます。",
   "Comes with {plugin}: turn it off in Settings › Plugins": "{plugin} に含まれています。「設定 › プラグイン」でオフにできます",
-<<<<<<< HEAD
-  "Command palette": "コマンドパレット",
-=======
   "Command": "コマンド",
   "Command from {plugin} · {dir}": "{plugin} のコマンド · {dir}",
+  "Command palette": "コマンドパレット",
   "Comment on this line": "この行にコメント",
   "Comment on this line for the agent…": "この行についてエージェントへのコメント…",
->>>>>>> origin/main
   "Committed HEAD (recommended)": "コミット済みの HEAD(おすすめ)",
   "Community": "コミュニティ",
   "Community catalog": "コミュニティのカタログ",
@@ -596,29 +537,23 @@
   "Configuration memory": "構成のメモリ",
   "Configuration total": "構成の合計",
   "Configurations": "構成",
-<<<<<<< HEAD
+  "Configure": "設定する",
   "Confirm deletion": "削除の確認",
   "Confirm deletions": "削除の前に確認する",
   "Confirm?": "確定しますか?",
-=======
-  "Configure": "設定する",
-  "Confirm deletions": "削除の前に確認する",
   "Connect": "接続",
   "Connect an existing vLLM server": "既存の vLLM サーバーを接続",
   "Connect another {name} account: an organization seat, another plan, or an API key": "別の {name} アカウントを接続: 組織の席、別のプラン、API キー",
->>>>>>> origin/main
   "Connect GitHub or GitLab in Connectors": "「コネクタ」で GitHub または GitLab に接続",
   "Connect it": "接続する",
   "Connect Ollama on your computer": "コンピューター上の Ollama を接続",
   "Connect repositories": "リポジトリに接続",
-<<<<<<< HEAD
-  "connect your first model in Models →": "「モデル」で最初のモデルを接続 →",
-  "Connected computers took too long to answer.": "接続したコンピューターの応答に時間がかかりすぎました。",
-=======
   "Connect your account": "アカウントを接続",
+  "connect your first model in Models →": "「モデル」で最初のモデルを接続 →",
   "Connect your LM Studio server": "LM Studio サーバーを接続",
   "Connect {name}": "{name} を接続",
   "Connected": "接続済み",
+  "Connected computers took too long to answer.": "接続したコンピューターの応答に時間がかかりすぎました。",
   "Connected devices choose model settings": "接続したデバイスがモデル設定を選ぶ",
   "Connected local servers": "接続済みのローカルサーバー",
   "Connected servers": "接続済みのサーバー",
@@ -626,7 +561,6 @@
   "Connecting…": "接続中…",
   "Connection name": "接続名",
   "Connection settings": "接続の設定",
->>>>>>> origin/main
   "Connections": "接続",
   "Connector": "コネクタ",
   "Connectors": "コネクタ",
@@ -660,137 +594,111 @@
   "Continue to my agent": "エージェントに進む",
   "Continue with changes": "変更を使って続ける",
   "Continuing sends approximately {n} input context tokens.": "続けると、入力コンテキストを約 {n} トークン送信します。",
-<<<<<<< HEAD
-  "Copied": "コピーしました",
-=======
   "Converted from": "変換元",
+  "Copied": "コピーしました",
   "Copied as \"{name}\", disabled until you turn it on.": "「{name}」としてコピーしました。オンにするまで無効です。",
->>>>>>> origin/main
   "Copy": "コピー",
   "Copy chat": "チャットをコピー",
   "Copy code": "コードをコピー",
   "Copy image": "画像をコピー",
   "Copy image address": "画像のアドレスをコピー",
-<<<<<<< HEAD
-  "Copy link": "リンクをコピー",
-  "Copy message": "メッセージをコピー",
-  "Copy prompt": "プロンプトをコピー",
-=======
   "Copy it and come back. Nekko picks it up.": "コピーして戻ってきてください。Nekko が読み取ります。",
   "Copy link": "リンクをコピー",
   "Copy Mermaid source": "Mermaid ソースをコピー",
+  "Copy message": "メッセージをコピー",
   "Copy path": "パスをコピー",
+  "Copy prompt": "プロンプトをコピー",
   "Copy selection (or the whole file)": "選択範囲(またはファイル全体)をコピー",
   "Copy source": "ソースをコピー",
   "Copy the address other tools should point at": "ほかのツールに指定するアドレスをコピー",
->>>>>>> origin/main
   "Copy this chat into a new one you can reply in": "このチャットを、返信できる新しいチャットにコピー",
   "Copy this chat to this computer and carry it on here": "このチャットをこのコンピューターにコピーして、ここで続ける",
   "Cores used while the model reads a long message or file, separate from writing the reply.": "モデルが長いメッセージやファイルを読むときに使うコア数です。返信の生成とは別の設定です。",
   "Could not add window: {error}": "ウィンドウを追加できませんでした: {error}",
-<<<<<<< HEAD
+  "Could not add {email} back.": "{email} を再度追加できませんでした。",
   "Could not archive the chat: could not check whether its sub-agents are still working. Try again.": "チャットをアーカイブできませんでした。サブエージェントが作業中かどうか確認できませんでした。もう一度試してください。",
   "Could not archive the chat: {error}": "チャットをアーカイブできませんでした: {error}",
-=======
-  "Could not add {email} back.": "{email} を再度追加できませんでした。",
   "Could not bring your version back.": "自分のバージョンを戻せませんでした。",
->>>>>>> origin/main
   "Could not cancel the continue: {error}": "続きを取り消せませんでした: {error}",
   "Could not cancel the download.": "ダウンロードを中止できませんでした。",
   "Could not carry on: {error}": "続けられませんでした: {error}",
   "Could not change it: {error}": "変更できませんでした: {error}",
   "Could not change the engine download.": "エンジンのダウンロードを変更できませんでした。",
   "Could not check image setup. Try again or open Model Server.": "画像の設定を確認できませんでした。もう一度試すか、モデルサーバーを開いてください。",
-<<<<<<< HEAD
+  "Could not check photo setup. {message}": "写真の準備状況を確認できませんでした。{message}",
+  "Could not check the sign-in: {message}": "サインインを確認できませんでした: {message}",
   "Could not close terminal: {error}": "ターミナルを閉じられませんでした: {error}",
   "Could not connect Hypergate: {error}": "Hypergate に接続できませんでした: {error}",
+  "Could not connect {name}.": "{name} に接続できませんでした。",
+  "Could not copy the link.": "リンクをコピーできませんでした。",
   "Could not create an agent in {name}: {error}": "{name} にエージェントを作成できませんでした: {error}",
   "Could not delete the chat: {error}": "チャットを削除できませんでした: {error}",
   "Could not download a complete copy of this file.": "このファイルの完全なコピーをダウンロードできませんでした。",
+  "Could not download this file.": "このファイルをダウンロードできませんでした。",
+  "Could not load scheduled tasks. Reopen this tab to try again.": "予定タスクを読み込めませんでした。このタブを開き直して、もう一度試してください。",
+  "Could not load this account's models.": "このアカウントのモデルを読み込めませんでした。",
   "Could not open a terminal in {name}: {error}": "{name} でターミナルを開けませんでした: {error}",
   "Could not open a terminal: {error}": "ターミナルを開けませんでした: {error}",
   "Could not open Claude Code: {error}": "Claude Code を開けませんでした: {error}",
+  "Could not pause automations: {error}": "自動化を一時停止できませんでした: {error}",
   "Could not pin the chat: {error}": "チャットを固定できませんでした: {error}",
+  "Could not preview this PDF. Try opening the original file.": "この PDF はプレビューできませんでした。元のファイルを開いてみてください。",
   "Could not read image": "画像を読み込めませんでした",
   "Could not read that file: {error}": "そのファイルを読み込めませんでした: {error}",
   "Could not read the original": "元の画像を読み込めませんでした",
   "Could not read the page": "ページを読み込めませんでした",
   "Could not refresh chats: {error}": "チャットを更新できませんでした: {error}",
   "Could not refresh the chat.": "チャットを更新できませんでした。",
+  "Could not reload it.": "再読み込みできませんでした。",
   "Could not remove {name}: {error}": "{name} を削除できませんでした: {error}",
   "Could not rename the chat: {error}": "チャットの名前を変更できませんでした: {error}",
   "Could not restore the chat: {error}": "チャットを復元できませんでした: {error}",
+  "Could not resume automations: {error}": "自動化を再開できませんでした: {error}",
+  "Could not run \"{name}\": {error}": "「{name}」を実行できませんでした: {error}",
   "Could not save confirmation preference: {error}": "確認の設定を保存できませんでした: {error}",
+  "Could not save connection: {error}": "接続を保存できませんでした: {error}",
+  "Could not save: {error}": "保存できませんでした: {error}",
   "Could not schedule the continue: {error}": "続きを予約できませんでした: {error}",
+  "Could not share it again.": "もう一度共有できませんでした。",
+  "Could not share: {error}": "共有できませんでした: {error}",
   "Could not split this conversation.": "この会話を分割できませんでした。",
+  "Could not start the download.": "ダウンロードを開始できませんでした。",
   "Could not stop agent and watchers: {error}": "エージェントと監視を停止できませんでした: {error}",
   "Could not stop this reply. Try again.": "この返信を停止できませんでした。もう一度試してください。",
   "Could not turn {name} off: {error}": "{name} をオフにできませんでした: {error}",
   "Could not turn {name} on: {error}": "{name} をオンにできませんでした: {error}",
   "Could not undo that edit.": "その編集を元に戻せませんでした。",
   "Could not unpin the chat: {error}": "チャットの固定を解除できませんでした: {error}",
-=======
-  "Could not check photo setup. {message}": "写真の準備状況を確認できませんでした。{message}",
-  "Could not check the sign-in: {message}": "サインインを確認できませんでした: {message}",
-  "Could not connect {name}.": "{name} に接続できませんでした。",
-  "Could not copy the link.": "リンクをコピーできませんでした。",
-  "Could not download this file.": "このファイルをダウンロードできませんでした。",
-  "Could not load scheduled tasks. Reopen this tab to try again.": "予定タスクを読み込めませんでした。このタブを開き直して、もう一度試してください。",
-  "Could not load this account's models.": "このアカウントのモデルを読み込めませんでした。",
-  "Could not open a terminal: {error}": "ターミナルを開けませんでした: {error}",
-  "Could not pause automations: {error}": "自動化を一時停止できませんでした: {error}",
-  "Could not preview this PDF. Try opening the original file.": "この PDF はプレビューできませんでした。元のファイルを開いてみてください。",
-  "Could not read that file: {error}": "そのファイルを読み込めませんでした: {error}",
-  "Could not reload it.": "再読み込みできませんでした。",
-  "Could not remove {name}: {error}": "{name} を削除できませんでした: {error}",
-  "Could not resume automations: {error}": "自動化を再開できませんでした: {error}",
-  "Could not run \"{name}\": {error}": "「{name}」を実行できませんでした: {error}",
-  "Could not save connection: {error}": "接続を保存できませんでした: {error}",
-  "Could not save: {error}": "保存できませんでした: {error}",
-  "Could not schedule the continue: {error}": "続きを予約できませんでした: {error}",
-  "Could not share it again.": "もう一度共有できませんでした。",
-  "Could not share: {error}": "共有できませんでした: {error}",
-  "Could not start the download.": "ダウンロードを開始できませんでした。",
-  "Could not stop this reply. Try again.": "この返信を停止できませんでした。もう一度試してください。",
-  "Could not turn {name} off: {error}": "{name} をオフにできませんでした: {error}",
-  "Could not turn {name} on: {error}": "{name} をオンにできませんでした: {error}",
   "Couldn't change startup loading.": "起動時の読み込み設定を変更できませんでした。",
   "Couldn't change the engine.": "エンジンを変更できませんでした。",
->>>>>>> origin/main
   "Couldn't copy chat.": "チャットをコピーできませんでした。",
   "Couldn't copy text.": "文章をコピーできませんでした。",
   "Couldn't copy that image.": "その画像をコピーできませんでした。",
   "Couldn't copy the address.": "アドレスをコピーできませんでした。",
-<<<<<<< HEAD
-  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "差分を読み込めませんでした。PR が非公開か、gh または GitHub に接続できない可能性があります。GitHub で開いてください。",
-  "Couldn't load the image from {host}.": "{host} から画像を読み込めませんでした。",
-=======
   "Couldn't list models.": "モデルの一覧を取得できませんでした。",
   "Couldn't list models: {error}": "モデルの一覧を取得できませんでした: {error}",
   "Couldn't load it.": "読み込めませんでした。",
+  "Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.": "差分を読み込めませんでした。PR が非公開か、gh または GitHub に接続できない可能性があります。GitHub で開いてください。",
+  "Couldn't load the image from {host}.": "{host} から画像を読み込めませんでした。",
   "Couldn't load the model.": "モデルを読み込めませんでした。",
   "Couldn't load {id}.": "{id} を読み込めませんでした。",
->>>>>>> origin/main
   "Couldn't reach the clipboard.": "クリップボードにアクセスできませんでした。",
   "Couldn't read the clipboard.": "クリップボードを読み取れませんでした。",
   "Couldn't read what it adds: {error}": "追加される内容を読み込めませんでした: {error}",
   "Couldn't save that image.": "その画像を保存できませんでした。",
-<<<<<<< HEAD
-  "Couldn’t check connected computers.": "接続したコンピューターを確認できませんでした。",
-  "Couldn’t refresh all agent activity.": "一部のエージェントの活動を更新できませんでした。",
-  "Couldn’t refresh: {names}. Check Settings → Computers.": "更新できませんでした: {names}。「設定 → コンピューター」を確認してください。",
-=======
   "Couldn't save {name}.": "{name} を保存できませんでした。",
   "Couldn't unload it.": "解放できませんでした。",
   "Couldn't unload {id}.": "{id} を解放できませんでした。",
   "Couldn't work out a split that fits.": "収まる分割方法を計算できませんでした。",
+  "Couldn’t check connected computers.": "接続したコンピューターを確認できませんでした。",
   "Couldn’t check for a newer version": "新しいバージョンを確認できませんでした",
   "Couldn’t open the shared file": "共有ファイルを開けませんでした",
+  "Couldn’t refresh all agent activity.": "一部のエージェントの活動を更新できませんでした。",
+  "Couldn’t refresh: {names}. Check Settings → Computers.": "更新できませんでした: {names}。「設定 → コンピューター」を確認してください。",
   "Couldn’t save settings for {model}.": "{model} の設定を保存できませんでした。",
   "Couldn’t save the setup for {model}.": "{model} の設定を保存できませんでした。",
   "CPU only": "CPU のみ",
   "CPU only is on (set under Expert). Pick GPU only or Hybrid to use the graphics card.": "「CPU のみ」がオンです(「上級者向け」で設定)。グラフィックスカードを使うには、「GPU のみ」か「ハイブリッド」を選んでください。",
->>>>>>> origin/main
   "CPU threads": "CPU スレッド数",
   "Create a research briefing": "調査レポートを作成",
   "Create new": "新規作成",
@@ -817,15 +725,12 @@
   "Dataset": "データセット",
   "Date": "日付",
   "Date created": "作成日",
-<<<<<<< HEAD
-  "Decline": "拒否",
-=======
   "days": "日",
   "Decide": "判定する",
   "Deciding…": "判定中…",
   "Decision models": "判定モデル",
   "Decision provider": "判定プロバイダー",
->>>>>>> origin/main
+  "Decline": "拒否",
   "Default": "既定",
   "Default ({label})": "既定({label})",
   "Default for chats. No subagents blocks delegation in all Nekko chats.": "チャットの既定です。「サブエージェントなし」にすると、すべての Nekko チャットで委任しなくなります。",
@@ -858,13 +763,9 @@
   "Designs are kept as versions: ask an agent for a new version to change one": "デザインはバージョンとして保存されます。変更するには、エージェントに新しいバージョンを頼んでください",
   "Desktop behavior": "デスクトップでの動作",
   "Desktop notifications": "デスクトップ通知",
-<<<<<<< HEAD
-  "Details": "詳細",
-=======
   "Desktop · 1280": "デスクトップ · 1280",
   "Details": "詳細",
   "Detected language": "検出した言語",
->>>>>>> origin/main
   "Developer": "開発者",
   "DFlash2 draft": "DFlash2 ドラフト",
   "DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.": "DFlash2 は試験的な機能で、テストでは遅く、greedy 出力が変わることがあります。mlx-vlm 0.8.1 が必要です。「なし」は通常の MLX を使います。",
@@ -878,15 +779,12 @@
   "disabled": "無効",
   "Disabled": "無効",
   "Disabled — click to enable": "オフ(クリックでオン)",
-<<<<<<< HEAD
-  "Disk drop": "ディスクの急減",
-=======
   "Disabled. Nekko Agent won't check, list, or start this provider, and it is hidden from model pickers. Turn it on to use it again.": "無効です。Nekko Agent はこのプロバイダーの確認、一覧表示、起動をせず、モデル選択にも表示しません。もう一度使うにはオンにしてください。",
   "Disabled: never contacted or launched. Click to enable.": "無効: 接続も起動もしません。クリックで有効にします。",
   "Discard these edits": "この編集を破棄",
   "discovered": "検出",
   "Disk": "ディスク",
->>>>>>> origin/main
+  "Disk drop": "ディスクの急減",
   "Dismiss": "閉じる",
   "Dismiss {name}": "{name} を閉じる",
   "Do not publish anything.": "何も公開しないでください。",
@@ -927,9 +825,7 @@
   "Downloading the CUDA engine. Nekko switches to it once it finishes.": "CUDA エンジンをダウンロードしています。完了すると Nekko が切り替えます。",
   "Downloading v{version}": "v{version} をダウンロードしています",
   "Downloading…": "ダウンロード中…",
-<<<<<<< HEAD
   "Downloading… {percent}%": "ダウンロード中… {percent}%",
-=======
   "Downloads": "ダウンロード",
   "Downloads go here": "ダウンロードの保存先",
   "Draft": "下書き",
@@ -937,22 +833,18 @@
   "Draft: {name}": "ドラフト: {name}",
   "Drafter docs": "ドラフターのドキュメント",
   "Drafts": "ドラフト",
->>>>>>> origin/main
   "Drag in an agent chat or start a new one below.": "エージェントのチャットをここにドラッグするか、下から新しく始めてください。",
   "Drag to move this zone. Right-click to rename, recolour or close it.": "ドラッグしてゾーンを移動します。右クリックで名前や色の変更、閉じる操作ができます。",
   "Drag to resize the message box · double-click to reset": "ドラッグでメッセージ欄のサイズを変更 · ダブルクリックで元に戻す",
   "Drag to resize · double-click to reset": "ドラッグでサイズ変更 · ダブルクリックで元に戻す",
   "Drawn by": "表示するレイアウト",
   "Drop .ttf, .otf, .woff or .woff2 files into your fonts folder, then press Reload. Each file appears in the lists above under its file name.": ".ttf、.otf、.woff、.woff2 のファイルをフォントのフォルダーに入れて「再読み込み」を押してください。上の一覧にファイル名で表示されます。",
-<<<<<<< HEAD
-  "Edit group": "グループを編集",
-=======
   "Duplicate": "複製",
   "e.g. Nightly test run": "例: 毎晩のテスト実行",
   "Each is a different balance of speed, reliability and what you need installed.": "速度、信頼性、インストールが必要なもののバランスがそれぞれ異なります。",
   "Each of the {n} gets {tokens}.": "{n} 個それぞれに {tokens} が割り当てられます。",
   "Edit": "編集",
->>>>>>> origin/main
+  "Edit group": "グループを編集",
   "Edit layout": "レイアウトを編集",
   "Edit message": "メッセージを編集",
   "Edit scheduled task": "予定タスクを編集",
@@ -1040,17 +932,14 @@
   "Favorite {name}": "{name} をお気に入りに追加",
   "Feature": "機能",
   "Featured": "おすすめ",
-<<<<<<< HEAD
-  "Feedback": "フィードバック",
-=======
   "Feed-forward layers in RAM": "RAM に置くフィードフォワード層",
   "feed-forward of {n} layers in RAM": "{n} 層のフィードフォワードが RAM 上",
+  "Feedback": "フィードバック",
   "Fetch companion files": "補助ファイルを取得",
   "Fetch it": "取得する",
   "Fetch it now": "今すぐ取得",
   "Fetching the latest llama.cpp release. The server stops while it swaps in; switch it back on once it finishes.": "最新の llama.cpp リリースを取得しています。入れ替えの間サーバーは停止するため、完了したらもう一度オンにしてください。",
   "few": "少数",
->>>>>>> origin/main
   "File": "ファイル",
   "File not found": "ファイルが見つかりません",
   "Files on GitHub": "GitHub のファイル",
@@ -1158,26 +1047,20 @@
   "Get a concise report of changes to a page.": "ページの変更を簡潔に報告します。",
   "Get a key from {site}": "{site} でキーを取得",
   "Get more": "もっと入手",
-<<<<<<< HEAD
-  "Get started:": "はじめに:",
-=======
   "Get newest llama.cpp": "最新の llama.cpp を入手",
+  "Get started:": "はじめに:",
   "Get the free engine that runs models": "モデルを動かす無料のエンジンを入手",
->>>>>>> origin/main
   "Get {what}": "{what} を入手",
   "Ghostty (experimental)": "Ghostty(試験的)",
   "Git": "Git",
   "Git branch": "Git ブランチ",
   "Git keeps worktrees with local changes and only deletes merged branches.": "Git は、ローカルの変更があるワークツリーを残し、マージ済みのブランチだけを削除します。",
-<<<<<<< HEAD
-  "Give the profile a name.": "プロファイルに名前を付けてください。",
-=======
   "GitHub access and a project folder. Add a GitHub pull-request trigger in the editor for automatic reviews.": "GitHub へのアクセスとプロジェクトのフォルダー。自動レビューには、エディターで GitHub のプルリクエストのトリガーを追加してください。",
   "GitHub repository": "GitHub リポジトリ",
   "GitHub username (anyone)": "GitHub のユーザー名(誰でも)",
   "Give it a target and clear instructions. This is only a draft.": "対象と明確な指示を与えます。これはまだ下書きです。",
   "Give the file the whole of Library": "ライブラリ全体をファイルに使う",
->>>>>>> origin/main
+  "Give the profile a name.": "プロファイルに名前を付けてください。",
   "Go back to starting with the current project's folder": "現在のプロジェクトのフォルダーで始める設定に戻す",
   "Go to: {name}": "移動先: {name}",
   "Goal started as a background task, track it on the Agents wall.": "目標をバックグラウンドのタスクとして開始しました。エージェントのウォールで確認できます。",
@@ -1199,15 +1082,12 @@
   "graphics memory": "グラフィックスメモリ",
   "Graphics memory (VRAM)": "グラフィックスメモリ(VRAM)",
   "Group by": "グループ化",
-<<<<<<< HEAD
-  "Groups and Tags": "グループとタグ",
-=======
   "Group by computer": "コンピューターでグループ化",
   "Group by kind": "種類でグループ化",
   "Group by what each task is for (Code review, Maintenance…)": "タスクの目的でグループ化(コードレビュー、メンテナンスなど)",
   "Group by what starts it: \"what runs when a PR opens\"": "開始のきっかけでグループ化:「PR が開いたら何が動くか」",
   "Groupings": "グループ化の方法",
->>>>>>> origin/main
+  "Groups and Tags": "グループとタグ",
   "Groups with no active agents": "アクティブなエージェントがないグループ",
   "Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.": "チャットにすでにある文章から次の数語を推測し、まとめて確認します。既存のコードを繰り返す編集は、数倍速く出力されます。",
   "Guessing ahead": "先読み",
@@ -1224,13 +1104,10 @@
   "Hide how it works": "仕組みを隠す",
   "Hide the agent panel": "エージェントパネルを隠す",
   "Hide the model, mode and tool controls": "モデル、モード、ツールの操作を隠す",
-<<<<<<< HEAD
   "Hide watchers": "監視を隠す",
   "Hide {name}": "{name} を隠す",
   "Hide {name} and what is in it": "{name} とその中身を隠す",
-=======
   "Hide {n} more from Hugging Face": "Hugging Face のほか {n} 件を隠す",
->>>>>>> origin/main
   "Hide: {detail}": "隠す: {detail}",
   "Higher detects quieter speech but may pick up background noise. This does not change model accuracy.": "高くすると小さな声も検出しますが、周囲の雑音を拾うことがあります。モデルの精度は変わりません。",
   "Highlight clickable": "クリックできる部分を強調",
@@ -1238,16 +1115,13 @@
   "Hold Space or middle-drag to pan": "Space キーを押しながら、または中ボタンドラッグで画面を移動",
   "Hold the design’s motion where it is": "デザインの動きを今の状態で止める",
   "Homepage": "ホームページ",
-<<<<<<< HEAD
   "Host file previews are unavailable in Sandbox": "サンドボックスでは、ホストのファイルプレビューは使えません",
   "Host image previews are unavailable in Sandbox": "サンドボックスでは、ホストの画像プレビューは使えません",
-=======
   "Hosted models · Ollama Cloud API key": "ホスト型モデル · Ollama Cloud の API キー",
   "Hosted · key saved": "ホスト型 · キー保存済み",
   "Hosted · needs a key": "ホスト型 · キーが必要",
   "hours": "時間",
   "How a conversation is laid out for the model (roles, turns, tool calls).": "モデル向けの会話の組み立て方(役割、ターン、ツール呼び出し)です。",
->>>>>>> origin/main
   "How agent chats track their work. A change bound for a PR gets an issue first, and the PR links to it.": "エージェントのチャットが作業を記録する方法です。PR にする変更には先に issue を作り、PR からリンクします。",
   "How do you pay for Claude?": "Claude の支払い方法は?",
   "How do you want future downloads to run?": "今後のダウンロードはどのように実行しますか?",
@@ -1267,11 +1141,6 @@
   "How the Agents page shows open chats": "エージェントのページで、開いているチャットを表示する方法",
   "How the box you type in is drawn. Kept on this computer.": "入力欄の見た目です。このコンピューターだけの設定です。",
   "How to add fonts": "フォントの追加方法",
-<<<<<<< HEAD
-  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate に接続しました: サーバー 1 件。すべてのチャットでツールを使えます。",
-  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate に接続しました: サーバー {n} 件。すべてのチャットでツールを使えます。",
-  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate はポート {port} で動いていません。起動してから、もう一度接続してください。",
-=======
   "How to split it": "分割方法",
   "How to use Gemini": "Gemini の使い方",
   "Hugging Face has nothing to show for this repository. It may have been renamed or made private, or the search that found it may be out of date.": "このリポジトリについて Hugging Face に表示できる情報がありません。名前の変更や非公開化があったか、検索結果が古い可能性があります。",
@@ -1279,7 +1148,9 @@
   "Hundreds of models on one account. You pay for what you use.": "1 つのアカウントで数百のモデルを使えます。支払いは使った分だけです。",
   "Hybrid": "ハイブリッド",
   "Hybrid: the graphics card and system memory share the model, so bigger models fit. Choose how below.": "ハイブリッド: グラフィックスカードとシステムメモリでモデルを分担するため、より大きなモデルが収まります。方法は下で選んでください。",
->>>>>>> origin/main
+  "Hypergate connected: 1 server, tools now in every chat.": "Hypergate に接続しました: サーバー 1 件。すべてのチャットでツールを使えます。",
+  "Hypergate connected: {n} servers, tools now in every chat.": "Hypergate に接続しました: サーバー {n} 件。すべてのチャットでツールを使えます。",
+  "Hypergate isn't running on port {port}. Start it, then connect again.": "Hypergate はポート {port} で動いていません。起動してから、もう一度接続してください。",
   "Hypergate: local-first, secure MCP server management": "Hypergate: MCP サーバーをローカルで安全に管理",
   "I already have llama.cpp": "llama.cpp がインストール済み",
   "idle {age}": "未使用 {age}",
@@ -1338,12 +1209,9 @@
   "Installed companions for {name}": "{name} 用のインストール済み補助ファイル",
   "Installed {name} and switched to its theme.": "{name} をインストールし、そのテーマに切り替えました。",
   "Installed {name}.": "{name} をインストールしました。",
-<<<<<<< HEAD
-  "Installing v{version}": "v{version} をインストールしています",
-=======
   "Installing Claude Code": "Claude Code をインストールしています",
   "Installing the latest llama.cpp release from GitHub may fix it.": "GitHub の最新の llama.cpp リリースをインストールすると、直ることがあります。",
->>>>>>> origin/main
+  "Installing v{version}": "v{version} をインストールしています",
   "Installing v{version} and restarting.": "v{version} をインストールして再起動します。",
   "Installing…": "インストール中…",
   "Installs Claude Code": "Claude Code をインストール",
@@ -1410,12 +1278,9 @@
   "Last reply time": "最後の返信の時刻",
   "Last reported usage · may be out of date": "最後に報告された使用量 · 古い可能性があります",
   "Last updated": "最終更新",
-<<<<<<< HEAD
   "latest": "最新",
-=======
   "Laya (local)": "Laya(ローカル)",
   "Layers on the graphics card": "グラフィックスカードに置く層",
->>>>>>> origin/main
   "Layout": "レイアウト",
   "Layouts": "レイアウト",
   "Layouts from plugins show here once their plugin is on.": "プラグインのレイアウトは、プラグインをオンにするとここに表示されます。",
@@ -1435,16 +1300,11 @@
   "License": "ライセンス",
   "license approval required": "ライセンスの承認が必要",
   "Light and dark, colours and themes from plugins are in Plugins › Themes.": "ライトとダーク、色、プラグインのテーマは「プラグイン › テーマ」にあります。",
-<<<<<<< HEAD
-  "Link copied.": "リンクをコピーしました。",
-  "Links": "リンク",
-  "Load image": "画像を読み込む",
-  "Loading image…": "画像を読み込んでいます…",
-  "Loading original…": "元の画像を読み込んでいます…",
-=======
   "Line {n}": "{n} 行目",
+  "Link copied.": "リンクをコピーしました。",
   "Link copied. Everyone with access can open it.": "リンクをコピーしました。アクセスできる人は誰でも開けます。",
   "Link copied. It opens this file in Nekko Agent on your computers.": "リンクをコピーしました。自分のコンピューターの Nekko Agent でこのファイルが開きます。",
+  "Links": "リンク",
   "List": "一覧",
   "Listening": "待ち受け中",
   "listening now": "待ち受け中",
@@ -1454,6 +1314,7 @@
   "load": "読み込む",
   "Load a model first": "先にモデルを読み込んでください",
   "Load from internet": "インターネットから読み込む",
+  "Load image": "画像を読み込む",
   "Load Laya above first.": "先に上で Laya を読み込んでください。",
   "Load model": "モデルを読み込む",
   "Load on demand": "必要に応じて読み込む",
@@ -1473,13 +1334,14 @@
   "Loaded models": "読み込み済みのモデル",
   "Loaded.": "読み込みました。",
   "loading": "読み込み中",
+  "Loading image…": "画像を読み込んでいます…",
   "Loading models…": "モデルを読み込んでいます…",
+  "Loading original…": "元の画像を読み込んでいます…",
   "Loading past this evicts whichever model was used least recently.": "これを超えて読み込むと、最も長く使われていないモデルが解放されます。",
   "Loading scheduled tasks…": "予定タスクを読み込んでいます…",
   "Loading the design": "デザインを読み込んでいます",
   "Loading the preview": "プレビューを読み込んでいます",
   "Loading this file": "このファイルを読み込んでいます",
->>>>>>> origin/main
   "Loading worktrees": "ワークツリーを読み込んでいます",
   "Loading {name}": "{name} を読み込んでいます",
   "loading · {loaded} of about {total} in": "読み込み中 · 約 {total} のうち {loaded} 完了",
@@ -1498,16 +1360,13 @@
   "Long context and repeatability": "長いコンテキストと再現性",
   "Longest context this model supports.": "このモデルが対応する最長のコンテキストです。",
   "Look and layout": "見た目とレイアウト",
-<<<<<<< HEAD
-  "Low disk": "ディスクの空き不足",
-=======
   "Looking for Claude Code": "Claude Code を探しています",
   "Looking for {name}…": "{name} を探しています…",
   "Lookup table on disk": "参照テーブルをディスクに置く",
   "Lookup table: {size} on SSD.": "参照テーブル: SSD 上に {size}。",
   "loops back": "戻って繰り返す",
   "LoRA adapter": "LoRA アダプター",
->>>>>>> origin/main
+  "Low disk": "ディスクの空き不足",
   "Made outside Nekko": "Nekko の外で作成",
   "Mailbox or email source": "メールボックスまたはメールの入手元",
   "main": "メイン",
@@ -1522,17 +1381,14 @@
   "Manage": "管理",
   "Manage Fleet": "フリートを管理",
   "Manage servers securely with {product}": "{product} でサーバーを安全に管理",
-<<<<<<< HEAD
-  "Mark as done": "完了にする",
-  "Markdown formatting": "Markdown の書式",
-=======
   "Managed": "Nekko が管理",
   "Manual trigger": "手動トリガー",
   "Many models · pay for what you use": "多数のモデル · 使った分だけ支払い",
   "mapped from the file": "ファイルからマッピング",
   "Maps the model file instead of copying it in. Starts faster and lets a model bigger than RAM run from your SSD. Off reads it all in first.": "モデルのファイルをコピーせずにマッピングします。起動が速くなり、RAM より大きいモデルを SSD から実行できます。オフにすると、最初にすべて読み込みます。",
+  "Mark as done": "完了にする",
   "Markdown column width": "Markdown の列の幅",
->>>>>>> origin/main
+  "Markdown formatting": "Markdown の書式",
   "Match system": "システムに合わせる",
   "Max nesting depth": "入れ子の最大の深さ",
   "Maximum": "最大",
@@ -1553,10 +1409,6 @@
   "Measured with this exact file on this kind of hardware.": "この種類のハードウェアで、このファイルそのものを使って実測しました。",
   "measured with this file on this kind of hardware": "この種類のハードウェアで、このファイルを使って実測",
   "Media": "メディア",
-<<<<<<< HEAD
-  "Merge": "マージ",
-  "Merge on GitHub": "GitHub でマージ",
-=======
   "Megabytes to keep free": "空けておくメガバイト数",
   "memory": "メモリ",
   "Memory": "メモリ",
@@ -1565,10 +1417,11 @@
   "Memory at {context}": "{context} でのメモリ",
   "Memory breakdown": "メモリの内訳",
   "Memory precision": "メモリの精度",
+  "Merge": "マージ",
+  "Merge on GitHub": "GitHub でマージ",
   "Mermaid diagram": "Mermaid の図",
   "Mermaid diagram, full window": "Mermaid の図(ウィンドウ全体)",
   "Mermaid source": "Mermaid ソース",
->>>>>>> origin/main
   "Message box": "メッセージ欄",
   "Message Nekko Agent…  (/ for prompts, @ to attach files)": "Nekko Agent にメッセージ…  (/ でプロンプト、@ でファイルを添付)",
   "Metadata": "メタデータ",
@@ -1577,11 +1430,8 @@
   "Microphone accessible": "マイクを使えます",
   "Microphone level": "マイクの音量",
   "min": "分",
-<<<<<<< HEAD
   "Minimize ({keys})": "最小化 ({keys})",
-=======
   "Minimum": "最小",
->>>>>>> origin/main
   "minutes": "分",
   "Minutes an agent's question waits before the agent picks the most reasonable option itself and says so. 0 waits for ever. Approvals of risky commands never time out.": "エージェントの質問が待つ時間(分)です。過ぎると、最も妥当な選択肢を自分で選び、そのことを伝えます。0 ならずっと待ちます。危険なコマンドの承認は時間切れになりません。",
   "Minutes without keyboard, mouse or touch input, with no chat of yours replying, before you count as away.": "キーボード、マウス、タッチの操作がなく、返信中のチャットもない状態が何分続いたら離席とみなすかです。",
@@ -1616,21 +1466,17 @@
   "Models sections": "モデルの項目",
   "Models {size}": "モデル {size}",
   "Monitors panel": "モニターパネル",
-<<<<<<< HEAD
-  "More image actions": "その他の画像の操作",
-  "More…": "その他…",
-  "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "推論の強さやプラグインのパネルを、置ける別の場所に移します。「移動した部品」がほかのコンピューターと同じになる設定なら、移動も反映されます。",
-  "Move to profile": "プロファイルに移動",
-=======
   "More": "もっと見る",
   "More controls": "詳しい設定",
+  "More image actions": "その他の画像の操作",
   "More providers": "ほかのプロバイダー",
+  "More…": "その他…",
   "Most reliable": "最も信頼性が高い",
   "Most stable": "最も安定",
   "Move down": "下へ移動",
   "Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.": "推論の強さやプラグインのパネルを、置ける別の場所に移します。「移動した部品」がほかのコンピューターと同じになる設定なら、移動も反映されます。",
+  "Move to profile": "プロファイルに移動",
   "Move up": "上へ移動",
->>>>>>> origin/main
   "Moved pieces": "移動した部品",
   "Moved the chat to {name}. Add its folders and connectors again there.": "チャットを {name} に移動しました。フォルダーとコネクタは移動先でもう一度追加してください。",
   "Moved {n} chats to {name}. Add its folders and connectors again there.": "{n} 件のチャットを {name} に移動しました。フォルダーとコネクタは移動先でもう一度追加してください。",
@@ -1680,24 +1526,16 @@
   "New agents start with these folders checked": "新しいエージェントは、これらのフォルダーを選んだ状態で始まります",
   "New chat": "新しいチャット",
   "New chat checkout": "新しいチャットの作業コピー",
-<<<<<<< HEAD
   "New chat starts from this PR in its own worktree.": "新しいチャットは、専用のワークツリーでこの PR から始まります。",
   "New group": "新しいグループ",
-=======
   "New key": "新しいキー",
   "New release notes and an updated guide.": "新しいリリースノートと、更新されたガイドがあります。",
   "New scheduled task": "新しい予定タスク",
->>>>>>> origin/main
   "New terminal": "新しいターミナル",
   "New zone": "新しいゾーン",
   "Newly added": "新着",
   "Next match": "次の一致",
-<<<<<<< HEAD
   "Next photo": "次の写真",
-  "Nightly": "Nightly",
-  "No active watchers loaded.": "実行中の監視は読み込まれていません。",
-  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "コマンドの出力はありません。ここに表示されるのはシェルコマンドだけです。新しいコマンドのログは、このセッションと一緒に保存されます。",
-=======
   "Next reply": "次の返信",
   "Next step": "次のステップ",
   "Next step ({name})": "次のステップ({name})",
@@ -1705,11 +1543,12 @@
   "Next, choose a model and give your agent its first task.": "次に、モデルを選んで、エージェントに最初の作業を任せます。",
   "Next: {when}": "次回: {when}",
   "Nightly": "Nightly",
+  "No active watchers loaded.": "実行中の監視は読み込まれていません。",
+  "No command output available. Only shell commands appear here; new command logs are saved alongside this session.": "コマンドの出力はありません。ここに表示されるのはシェルコマンドだけです。新しいコマンドのログは、このセッションと一緒に保存されます。",
   "No compatible base could be verified.": "対応するベースを確認できませんでした。",
   "No context fits now.": "今は収まるコンテキストがありません。",
   "No estimate yet": "推定はまだありません",
   "No events picked, so any event from this provider starts it.": "イベントが選ばれていないため、このプロバイダーのどのイベントでも開始します。",
->>>>>>> origin/main
   "No existing chats.": "既存のチャットはありません。",
   "No existing terminals.": "既存のターミナルはありません。",
   "No experiments yet — they appear here live as the agent tries ideas.": "実験はまだありません。エージェントがアイデアを試すと、ここにリアルタイムで表示されます。",
@@ -1755,20 +1594,15 @@
   "No provider configured.": "プロバイダーが設定されていません。",
   "No reply yet": "まだ返信がありません",
   "No results": "結果がありません",
-<<<<<<< HEAD
   "No resumable progress was saved. Retry uses the saved conversation.": "再開できる進行状況は保存されていません。「もう一度試す」では保存された会話を使います。",
+  "No room for context in {place}": "{place}にコンテキストの余地がありません",
+  "No runs yet.": "実行はまだありません。",
   "No saved copy of that page.": "そのページの保存したコピーはありません。",
   "No saved prompts yet.": "保存したプロンプトはまだありません。",
   "No saved prompts yet. Use Save prompt to add one.": "保存したプロンプトはまだありません。「プロンプトを保存」で追加できます。",
   "No shell command output yet.": "シェルコマンドの出力はまだありません。",
-=======
-  "No room for context in {place}": "{place}にコンテキストの余地がありません",
-  "No runs yet.": "実行はまだありません。",
-  "No saved prompts yet.": "保存したプロンプトはまだありません。",
-  "No saved prompts yet. Use Save prompt to add one.": "保存したプロンプトはまだありません。「プロンプトを保存」で追加できます。",
   "No sizes available to graph.": "グラフにできるサイズがありません。",
   "No skill named {name} is available here. Install or enable it, or pick another.": "{name} という名前のスキルはここでは使えません。インストールするか有効にするか、別のスキルを選んでください。",
->>>>>>> origin/main
   "No skills registered yet. Add one to run it from any chat.": "スキルはまだありません。追加すると、どのチャットからでも使えます。",
   "No steps recorded yet.": "記録されたステップはまだありません。",
   "No steps yet. Add one and it appears here.": "ステップはまだありません。追加するとここに表示されます。",
@@ -1787,9 +1621,6 @@
   "None on this machine": "このマシンにはありません",
   "None yet.": "まだありません。",
   "None yet: MP3 files, edits and voice overs need it. Get the LGPL build above, or choose your own.": "まだありません。MP3、編集、ナレーションに必要です。上の LGPL 版を入手するか、自分のものを選んでください。",
-<<<<<<< HEAD
-  "Not checked": "未確認",
-=======
   "Not a valid 5-field expression (minute hour day month weekday).": "有効な 5 項目の式ではありません(分 時 日 月 曜日)。",
   "Not armed: this trigger never starts the task. The Run button still does.": "未作動: このトリガーではタスクは開始しません。「実行」ボタンは使えます。",
   "Not available for this provider.": "このプロバイダーでは利用できません。",
@@ -1799,7 +1630,7 @@
   "Not backed up: sync is off on this computer": "未バックアップ: このコンピューターでは同期がオフです",
   "Not backed up: the file could not be read": "未バックアップ: ファイルを読み込めませんでした",
   "Not backed up: your Nekko Cloud storage is full": "未バックアップ: Nekko Cloud の容量がいっぱいです",
->>>>>>> origin/main
+  "Not checked": "未確認",
   "Not chosen yet. You are asked the first time a repository needs cloning.": "まだ選ばれていません。初めてクローンが必要になったときに確認します。",
   "not declared": "記載なし",
   "Not enough free GPU memory": "GPU メモリの空きが足りません",
@@ -1824,15 +1655,12 @@
   "Nothing matches those filters.": "この絞り込みに一致するものはありません。",
   "Nothing matches.": "一致するものはありません。",
   "Nothing new.": "新しいものはありません。",
-<<<<<<< HEAD
-  "Nothing was written yet; Continue sends your message again.": "まだ何も書かれていません。「続ける」でメッセージを再送します。",
-  "Notices": "お知らせ",
-=======
   "Nothing on this machine is this kind. Search to find one.": "このマシンにこの種類のものはありません。検索して探してください。",
   "Nothing on this machine matches \"{query}\".": "このマシンに「{query}」に一致するものはありません。",
   "Nothing on this machine matches {kind} models.": "このマシンに{kind}のモデルはありません。",
   "Nothing routes here, so this step never runs.": "ここに進むものがないため、このステップは実行されません。",
->>>>>>> origin/main
+  "Nothing was written yet; Continue sends your message again.": "まだ何も書かれていません。「続ける」でメッセージを再送します。",
+  "Notices": "お知らせ",
   "Notifications": "通知",
   "Notify me": "通知する",
   "Nudge every": "声かけの間隔",
@@ -1882,28 +1710,21 @@
   "Only tracked edits can be copied. Untracked files stay in your checkout.": "コピーできるのは追跡中のファイルの変更だけです。未追跡のファイルは作業コピーに残ります。",
   "Only when it contains": "次を含むときのみ",
   "Only whisper.cpp speech models are compatible. Custom models keep their own license; choose multilingual weights before using other languages.": "使えるのは whisper.cpp の音声認識モデルだけです。独自のモデルには元のライセンスが適用されます。ほかの言語で使う前に、多言語のモデルを選んでください。",
-<<<<<<< HEAD
+  "Only you": "自分のみ",
   "Open": "開く",
   "Open agent logs": "エージェントのログを開く",
   "Open all": "すべて開く",
-=======
-  "Only you": "自分のみ",
-  "Open agent logs": "エージェントのログを開く",
   "Open all of {model}'s settings on Model Server": "モデルサーバーで {model} のすべての設定を開く",
->>>>>>> origin/main
   "Open an existing chat instead": "既存のチャットを開く",
   "Open Automations. Choose an idea, then make it yours.": "「自動化」を開きます。アイデアを選んで、自分向けに調整します。",
   "Open chats": "開いているチャット",
   "Open chats across the top, one fills the page.": "開いているチャットを上に並べ、1 つをページ全体に表示します。",
   "Open file": "ファイルを開く",
   "Open fonts folder": "フォントのフォルダーを開く",
-<<<<<<< HEAD
   "Open in external browser": "外部ブラウザーで開く",
   "Open in in-app browser": "アプリ内ブラウザーで開く",
-=======
   "Open interactive preview": "操作できるプレビューを開く",
   "Open it in the editor to change the steps": "エディターで開いてステップを変更",
->>>>>>> origin/main
   "Open microphone privacy settings": "マイクのプライバシー設定を開く",
   "Open original in browser": "元の画像をブラウザーで開く",
   "Open output folder →": "出力フォルダーを開く →",
@@ -1911,16 +1732,13 @@
   "Open review": "レビューを開く",
   "Open Storage": "ストレージを開く",
   "Open the agent's command log": "エージェントのコマンドログを開く",
-<<<<<<< HEAD
-  "Open the saved page": "保存したページを開く",
-=======
   "Open the diagram in a full window": "図をウィンドウ全体で開く",
   "Open the link Claude Code shows. If the page gives you a code, paste it into the terminal and press Enter.": "Claude Code に表示されるリンクを開いてください。ページにコードが表示されたら、ターミナルに貼り付けて Enter キーを押してください。",
+  "Open the saved page": "保存したページを開く",
   "Open the shared link in your browser": "共有リンクをブラウザーで開く",
   "Open this link in the desktop app": "このリンクはデスクトップアプリで開いてください",
   "Open this step's transcript": "このステップの記録を開く",
   "Open with the system's default app": "システムの既定のアプリで開く",
->>>>>>> origin/main
   "Open {name}": "{name} を開く",
   "Open {path}": "{path} を開く",
   "Open {site}": "{site} を開く",
@@ -1944,15 +1762,8 @@
   "Optional substring filter on the event text or payload": "イベントの文章やペイロードを部分一致で絞り込みます(任意)",
   "Or every N minutes": "または N 分ごと",
   "Orchestration mode": "オーケストレーションモード",
-<<<<<<< HEAD
-  "Original unavailable in the photo viewer": "写真ビューアーで元の画像を利用できません",
-  "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "OS による制限はシステム設定で変更してください。Linux では、デスクトップの音声とプライバシーの設定を確認してください。",
-  "Out of context": "コンテキスト不足",
-  "Output cap per response": "返信ごとの出力の上限",
-  "Output cap per response, local models": "返信ごとの出力の上限(ローカルモデル)",
-  "Pairing": "ペアリング",
-=======
   "Original": "オリジナル",
+  "Original unavailable in the photo viewer": "写真ビューアーで元の画像を利用できません",
   "OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.": "OS による制限はシステム設定で変更してください。Linux では、デスクトップの音声とプライバシーの設定を確認してください。",
   "Other allocations unknown": "ほかの割り当ては不明",
   "Other apps hold {used} of the GPU right now. Close them to give this model the room.": "今、ほかのアプリが GPU の {used} を使っています。このモデルの場所を空けるには、それらを閉じてください。",
@@ -1961,6 +1772,7 @@
   "Other sizes and builds": "ほかのサイズとビルド",
   "Other ways to sign in to Google": "Google へのほかのサインイン方法",
   "our pick": "おすすめ",
+  "Out of context": "コンテキスト不足",
   "Outline the links, buttons and fields in the design": "デザイン内のリンク、ボタン、入力欄を枠で囲む",
   "Output cap per response": "返信ごとの出力の上限",
   "Output cap per response, local models": "返信ごとの出力の上限(ローカルモデル)",
@@ -1970,16 +1782,11 @@
   "owner/name (required)": "owner/name(必須)",
   "Package details": "パッケージの詳細",
   "Page URL": "ページの URL",
->>>>>>> origin/main
+  "Pairing": "ペアリング",
   "Panel": "パネル",
   "Panels": "パネル",
   "Panels & commands": "パネルとコマンド",
   "Parallel sub-agents (advisory)": "並行するサブエージェント(目安)",
-<<<<<<< HEAD
-  "Paste": "貼り付け",
-  "Paste as Markdown": "Markdown として貼り付け",
-  "Paste without formatting": "書式なしで貼り付け",
-=======
   "part on CPU": "一部は CPU",
   "Part on CPU at this context size": "このコンテキストサイズでは一部が CPU",
   "Part on CPU by its settings": "設定により一部は CPU",
@@ -1989,8 +1796,10 @@
   "passed": "成功",
   "Past {tokens} the KV cache spills out of VRAM, so replies slow down.": "{tokens} を超えると KV キャッシュが VRAM からあふれ、返信が遅くなります。",
   "Paste": "貼り付け",
+  "Paste as Markdown": "Markdown として貼り付け",
   "Paste at the caret": "カーソル位置に貼り付け",
   "Paste it here. Nekko checks it right away.": "ここに貼り付けてください。Nekko がすぐに確認します。",
+  "Paste without formatting": "書式なしで貼り付け",
   "Path copied.": "パスをコピーしました。",
   "Path to llama-server": "llama-server のパス",
   "path to the leader": "首位までの道筋",
@@ -1998,7 +1807,6 @@
   "Pause all automations": "すべての自動化を一時停止",
   "Pause all automations to stop automatic work.": "自動の作業を止めるには、すべての自動化を一時停止してください。",
   "Paused": "一時停止",
->>>>>>> origin/main
   "Pending attachment {n}": "添付予定 {n}",
   "Pending video attachment": "添付予定の動画",
   "Phone and computers": "電話とコンピューター",
@@ -2009,12 +1817,9 @@
   "Photo / Video": "写真 / 動画",
   "Photo and video models": "写真と動画のモデル",
   "Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.": "写真のチャットで編集できるのは HEIC、PNG、JPEG、WebP です。ほかのファイルは除きました。",
-<<<<<<< HEAD
-  "Photo {n} of {total}: {caption}": "写真 {n} / {total}: {caption}",
-=======
   "Photo setup checklist": "写真の準備チェックリスト",
+  "Photo {n} of {total}: {caption}": "写真 {n} / {total}: {caption}",
   "Pick a connector…": "コネクタを選択…",
->>>>>>> origin/main
   "Pick a model": "モデルを選択",
   "Pick a model to get started": "モデルを選んで始めましょう",
   "Pick a model…": "モデルを選択…",
@@ -2034,15 +1839,12 @@
   "Picked by Nekko, one per category": "Nekko が各カテゴリから 1 つずつ選びました",
   "Picture {n}": "画像 {n}",
   "Pictures": "画像",
-<<<<<<< HEAD
   "Pin chat": "チャットを固定",
   "Pin chats": "チャットを固定",
-=======
   "Pin in memory": "メモリに固定",
   "Pin in memory holds the GPU’s layers in RAM a second time": "「メモリに固定」により、GPU の層がもう一度 RAM に保持されます",
   "Pinned copy": "固定コピー",
   "pinned, never paged out": "固定(ページアウトしない)",
->>>>>>> origin/main
   "Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.": "固定したチャット、実行中、待機中、サブエージェントのチャットは対象外です。「アーカイブ済みを表示」からいつでも戻せます。",
   "Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.": "Lilac、Lavender、Experimental のテーマで、新しいエージェントの空のウィンドウに表示されるドットです。このテーマにはありません。",
   "Plain text": "プレーンテキスト",
@@ -2055,29 +1857,23 @@
   "Plugin groups": "プラグインの種類",
   "Plugin ID": "プラグイン ID",
   "Plugin pieces that can sit in more than one place show here once their plugin is on.": "複数の場所に置けるプラグインの部品は、プラグインをオンにするとここに表示されます。",
-<<<<<<< HEAD
   "Plugin tool requests": "プラグインのツール要求",
-=======
   "Plugin workflows": "プラグインのワークフロー",
->>>>>>> origin/main
   "Plugins": "プラグイン",
   "Plugins could not be listed: {error}": "プラグインの一覧を取得できませんでした: {error}",
   "Plugins installed in Claude Code on this computer. Adding one shows what it can do first.": "このコンピューターの Claude Code にあるプラグインです。追加する前に、できることが表示されます。",
   "Polish the app layout": "アプリのレイアウトを仕上げる",
-<<<<<<< HEAD
-  "Preparing the transcript…": "記録を準備しています…",
-  "Preview unavailable": "プレビューできません",
-=======
   "Poll every N minutes": "N 分ごとに確認",
   "Polls every {interval}.": "{interval}ごとに確認します。",
   "Port": "ポート",
   "Precise edits that follow your instructions.": "指示に忠実な、正確な編集ができます。",
   "Precision": "精度",
+  "Preparing the transcript…": "記録を準備しています…",
   "Press the button to try again; it picks up where it left off.": "ボタンを押すともう一度試します。中断したところから再開します。",
   "Preview": "プレビュー",
   "Preview artifact": "成果物をプレビュー",
+  "Preview unavailable": "プレビューできません",
   "Preview viewport": "プレビューの表示幅",
->>>>>>> origin/main
   "Previous match": "前の一致",
   "Previous photo": "前の写真",
   "Primary": "メイン",
@@ -2104,11 +1900,8 @@
   "pull a model, e.g. llama3.2": "モデルを取得(例: llama3.2)",
   "Pull request, push, Slack, connector and webhook events, and the Run button, never wait.": "プルリクエスト、プッシュ、Slack、コネクタ、Webhook のイベントと「実行」ボタンは、待たずに実行します。",
   "Pull requests": "プルリクエスト",
-<<<<<<< HEAD
   "Pull requests from this chat": "このチャットのプルリクエスト",
-=======
   "Put a little work on autopilot": "ちょっとした作業を自動化",
->>>>>>> origin/main
   "Put back": "元に戻す",
   "q4_0 (quarter)": "q4_0(4 分の 1)",
   "q8_0 (half)": "q8_0(半分)",
@@ -2147,15 +1940,12 @@
   "Reads the prompt and turns it into what the image model follows.": "プロンプトを読み、画像モデルが従う形に変換します。",
   "Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load splits the model into layers once; it needs about the model’s size in free disk.": "トークンごとにモデル全体をディスクから読むため、1 トークンの返信に数秒から数分かかります。最初の読み込みでモデルを一度だけ層に分割します。モデルと同じくらいの空き容量が必要です。",
   "Ready": "準備完了",
-<<<<<<< HEAD
-  "Ready to install": "インストールできます",
-  "Ready to install v{version}": "v{version} をインストールできます",
-=======
   "Ready to chat": "チャットの準備完了",
   "Ready to create and edit photos": "写真の作成と編集ができます",
   "Ready to create pictures": "画像を作成できます",
   "Ready to edit photos": "写真の編集ができます",
->>>>>>> origin/main
+  "Ready to install": "インストールできます",
+  "Ready to install v{version}": "v{version} をインストールできます",
   "Ready to install v{version}.": "v{version} をインストールできます。",
   "Ready to make short clips (experimental)": "短いクリップを作れます(試験的)",
   "Ready to use": "すぐに使える",
@@ -2223,22 +2013,19 @@
   "Rename": "名前を変更",
   "Rename zone": "ゾーンの名前を変更",
   "Renderer": "描画エンジン",
-<<<<<<< HEAD
-  "Reply failed": "返信に失敗",
-  "Reply interrupted": "返信が中断されました",
-  "Reply interrupted by app restart": "アプリの再起動で返信が中断されました",
-  "Reply paused": "返信は一時停止中",
-=======
   "Rendering diagram…": "図を描画しています…",
   "Repair engine": "エンジンを修復",
   "Repairing the engine. Models will use your graphics card once it finishes.": "エンジンを修復しています。完了すると、モデルはグラフィックスカードを使います。",
   "Replies may be slow on this computer.": "このコンピューターでは返信が遅くなることがあります。",
+  "Reply failed": "返信に失敗",
+  "Reply interrupted": "返信が中断されました",
+  "Reply interrupted by app restart": "アプリの再起動で返信が中断されました",
+  "Reply paused": "返信は一時停止中",
   "Repo": "リポジトリ",
   "Repo / project": "リポジトリ / プロジェクト",
   "Report": "レポート",
   "Report ready. Open the run.": "レポートができました。実行を開いてください。",
   "Reports, pages, designs and diagrams from every chat, grouped by kind. Pick one to preview it, or open the chat it came from in Single agent view.": "すべてのチャットのレポート、ページ、デザイン、図を種類ごとにまとめています。選ぶとプレビューできます。作成元のチャットは単一エージェント表示で開けます。",
->>>>>>> origin/main
   "Repositories": "リポジトリ",
   "Repositories folder": "リポジトリのフォルダー",
   "Repository": "リポジトリ",
@@ -2259,11 +2046,8 @@
   "Resets {time}": "{time}にリセット",
   "Resize companions": "横のパネルのサイズを変更",
   "Resize the message box": "メッセージ欄のサイズを変更",
-<<<<<<< HEAD
-  "Resource monitor": "リソースモニター",
-=======
   "Resolve": "解決",
->>>>>>> origin/main
+  "Resource monitor": "リソースモニター",
   "restarting": "再起動しています",
   "Restore all": "すべて復元",
   "Restore chat": "チャットを復元",
@@ -2288,9 +2072,7 @@
   "Revoke access to {folder}": "{folder} へのアクセスを取り消す",
   "Revoke saved folder access, not delete files": "保存されたアクセス権を取り消します。ファイルは削除されません",
   "Right-click an item in the sidebar to hide it, and turn it back on here.": "サイドバーの項目を右クリックすると隠せます。ここでもう一度表示できます。",
-<<<<<<< HEAD
   "Right-click to copy or save": "右クリックでコピーまたは保存",
-=======
   "Risks of each": "それぞれのリスク",
   "Room to spare in this machine's memory": "このマシンのメモリに余裕があります",
   "RoPE frequency base": "RoPE の周波数ベース",
@@ -2311,7 +2093,6 @@
   "Run models without installing anything else": "ほかに何もインストールせずにモデルを実行",
   "Run now": "今すぐ実行",
   "Run now never waits.": "「今すぐ実行」は待ちません。",
->>>>>>> origin/main
   "Run on": "実行する場所",
   "Run once at a time": "指定の時刻に 1 回実行",
   "Run the test suite and summarize any failures.": "テストを実行して、失敗があればまとめてください。",
@@ -2347,12 +2128,6 @@
   "Sample card": "カードの例",
   "Sandbox setup": "サンドボックスの設定",
   "Save": "保存",
-<<<<<<< HEAD
-  "Save image…": "画像を保存…",
-  "Saved next to the original as {file}": "元のファイルと同じ場所に {file} として保存しました",
-  "Saved prompts": "保存したプロンプト",
-  "Save…": "保存…",
-=======
   "Save a TypeSafe key above first.": "先に上で TypeSafe のキーを保存してください。",
   "Save as a note (no agent)": "メモとして保存(エージェントなし)",
   "Save changes": "変更を保存",
@@ -2362,14 +2137,15 @@
   "Saved": "保存しました",
   "Saved draft": "保存したドラフト",
   "Saved draft unavailable": "保存したドラフトは利用できません",
+  "Saved next to the original as {file}": "元のファイルと同じ場所に {file} として保存しました",
   "Saved prompts": "保存したプロンプト",
   "Saved. Everyone with access sees it": "保存しました。アクセスできる全員に表示されます",
   "Saved. Nothing runs until you choose Run.": "保存しました。「実行」を選ぶまで何も実行されません。",
   "Saves shortly after you stop typing": "入力を止めるとすぐに保存します",
+  "Save…": "保存…",
   "Saving shortly": "まもなく保存",
   "Saving…": "保存中…",
   "scaled": "換算値",
->>>>>>> origin/main
   "Scales all text and controls in the app.": "アプリのすべての文字と操作部品の大きさを変えます。",
   "Scan this folder again": "このフォルダーをもう一度スキャン",
   "Scan {name}": "{name} をスキャン",
@@ -2396,17 +2172,14 @@
   "See all {n}": "{n} 件すべてを表示",
   "See important messages, action items, and deadlines.": "重要なメッセージ、やること、締め切りを確認します。",
   "See plans": "プランを見る",
-<<<<<<< HEAD
-  "Select all": "すべて選択",
-=======
   "See what you can automate": "自動化できることを見る",
   "Seed": "シード",
+  "Select all": "すべて選択",
   "Selected": "選択中",
   "Selected context: {tokens} tokens per session": "選択中のコンテキスト: セッションごとに {tokens} トークン",
   "Selected context: {tokens} tokens per session × {sessions} sessions": "選択中のコンテキスト: セッションごとに {tokens} トークン × {sessions} セッション",
   "Selection copied.": "選択範囲をコピーしました。",
   "Self-repairs": "自己修復",
->>>>>>> origin/main
   "Send": "送信",
   "Send just the current text once, without agent tools or history.": "エージェントのツールや履歴を使わず、現在の文章だけを 1 回送ります。",
   "Send now": "今すぐ送る",
@@ -2450,12 +2223,6 @@
   "Settings sections": "設定の項目",
   "Settings › Plugins": "設定 › プラグイン",
   "Setup": "セットアップ",
-<<<<<<< HEAD
-  "Shared folders": "共有フォルダー",
-  "Shared project checkout": "プロジェクトの作業コピーを共有",
-  "shell exited": "シェルが終了しました",
-  "shell exited ({code})": "シェルが終了しました ({code})",
-=======
   "Setup progress": "準備の進行状況",
   "Setup steps": "準備の手順",
   "Setup stopped. Downloaded files are kept; retry to finish the missing parts.": "準備が止まりました。ダウンロードしたファイルは残っています。もう一度試すと、足りない部分が完了します。",
@@ -2464,6 +2231,7 @@
   "Share “{name}”": "「{name}」を共有",
   "Shared copy updated {when}": "共有コピーの更新: {when}",
   "Shared files open in Nekko Agent on your computer, or on the web.": "共有ファイルは、コンピューターの Nekko Agent かウェブで開けます。",
+  "Shared folders": "共有フォルダー",
   "shared memory": "共有メモリ",
   "Shared project checkout": "プロジェクトの作業コピーを共有",
   "Shared with you": "自分に共有",
@@ -2474,11 +2242,12 @@
   "Shared, but {n} emails did not go out. Copy the link and send it yourself.": "共有しましたが、{n} 件のメールが送れませんでした。リンクをコピーして自分で送ってください。",
   "Share…": "共有…",
   "Sharing…": "共有しています…",
+  "shell exited": "シェルが終了しました",
+  "shell exited ({code})": "シェルが終了しました ({code})",
   "ship it": "ship it",
   "Shipped with the model and needed by some tools that load it.": "モデルに同梱されていて、読み込むツールによっては必要です。",
   "Shopping & web browsing": "買い物とウェブ閲覧",
   "Short video clips from a description or a first picture.": "説明や最初の画像から短い動画クリップを作ります。",
->>>>>>> origin/main
   "Shortcuts": "ショートカット",
   "Shorten older tool results when nearing the context limit.": "コンテキストの上限に近づいたら、古いツールの結果を短くします。",
   "Show": "表示",
@@ -2512,9 +2281,6 @@
   "Shut down Nekko": "Nekko を終了",
   "Side bar": "サイドバー",
   "Sidebar": "サイドバー",
-<<<<<<< HEAD
-  "Sign-in expired": "サインインの期限切れ",
-=======
   "Sign Claude Code in again": "Claude Code にもう一度サインイン",
   "Sign Claude Code in again for {account}": "{account} で Claude Code にもう一度サインイン",
   "Sign in": "サインイン",
@@ -2538,8 +2304,8 @@
   "Sign in, press Create Key and copy it.": "サインインし、「Create Key」を押してコピーします。",
   "Sign in, press Create new secret key and copy it.": "サインインし、「Create new secret key」を押してコピーします。",
   "Sign out": "サインアウト",
+  "Sign-in expired": "サインインの期限切れ",
   "Sign-in starts by itself when it finishes.": "完了すると、サインインが自動で始まります。",
->>>>>>> origin/main
   "Signed in": "サインイン済み",
   "signed in by you": "あなたがサインイン",
   "Signed in with your {name} subscription.": "{name} のサブスクリプションでサインインしました。",
@@ -2556,13 +2322,8 @@
   "Skills": "スキル",
   "Skills and saved prompts": "スキルと保存したプロンプト",
   "Skip": "スキップ",
-<<<<<<< HEAD
   "Skip future deletion confirmations": "今後は削除の確認をしない",
   "Skip this update": "この更新をスキップ",
-  "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "このコンピューターが同期に参加したとき、いくつかの項目の設定が違っていたため、このコンピューターの設定を残しています。ほかのコンピューターに合わせるには、スイッチをオンにしてください。",
-  "Some watchers could not be cancelled. Try again.": "一部の監視を中止できませんでした。もう一度試してください。",
-  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "「{file}」を共有した人が、あなたと同じ行を変更しました。あなたの行は残り、相手のバージョン全体は「{copy}」にあります。",
-=======
   "Slower than the {n} tok/s this task wants; the fastest that fits here.": "この作業で求める {n} tok/s より遅いですが、ここに収まる中では最速です。",
   "Small and quick, and it can also edit photos.": "小さくて速く、写真の編集もできます。",
   "Small icons": "小さいアイコン",
@@ -2571,10 +2332,11 @@
   "smallest fits on GPU": "最小版は GPU に収まる",
   "smallest fits on GPU, but limited context size": "最小版は GPU に収まるが、コンテキストは制限あり",
   "Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.": "このコンピューターが同期に参加したとき、いくつかの項目の設定が違っていたため、このコンピューターの設定を残しています。ほかのコンピューターに合わせるには、スイッチをオンにしてください。",
+  "Some watchers could not be cancelled. Try again.": "一部の監視を中止できませんでした。もう一度試してください。",
   "Someone changed the same lines as you. Your changes are kept here and not sent yet.": "ほかの人があなたと同じ行を変更しました。あなたの変更はここに保存され、まだ送られていません。",
+  "Someone you shared “{file}” with changed the same lines as you. Your lines stay; their whole version is in “{copy}”.": "「{file}」を共有した人が、あなたと同じ行を変更しました。あなたの行は残り、相手のバージョン全体は「{copy}」にあります。",
   "Something else starts it: a pull request or push (git), a Slack message, a poll of a connector like Linear, or a webhook another service calls.": "ほかのものがきっかけで開始します。プルリクエストやプッシュ(git)、Slack のメッセージ、Linear などのコネクタの定期確認、別のサービスが呼び出す Webhook です。",
   "soon": "まもなく",
->>>>>>> origin/main
   "Sort by": "並べ替え",
   "Sort installed models": "インストール済みモデルを並べ替え",
   "Source": "入手元",
@@ -2589,19 +2351,16 @@
   "Speech model": "音声認識モデル",
   "Speech models run on this computer; audio is never sent anywhere. Pick the one dictation uses.": "音声認識モデルはこのコンピューターで動き、音声はどこにも送られません。音声入力に使うものを選んでください。",
   "Speech sensitivity": "音声の感度",
-<<<<<<< HEAD
-  "Spelling": "スペルチェック",
-=======
   "Speech, scans and photos": "音声、スキャン、写真",
   "Speed": "速度",
   "speed unknown": "速度不明",
   "Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, \"here\" what this machine measured.": "速度は、読み込みを含む一般的な返信全体の平均です(内訳はポインターを合わせると表示されます)。~ は推定値、「ここ」はこのマシンでの実測値です。",
   "Speeds are tokens per second without add-ons.": "速度は、アドオンなしの 1 秒あたりのトークン数です。",
   "Speeds up {models}. Pick it as the draft in that model's setup.": "{models} を高速化します。そのモデルの設定でドラフトとして選んでください。",
+  "Spelling": "スペルチェック",
   "Spend less time on repetitive repository checks.": "繰り返しのリポジトリ確認にかける時間を減らします。",
   "spills to CPU under current settings": "今の設定では CPU にあふれます",
   "split between GPU and RAM": "GPU と RAM に分割",
->>>>>>> origin/main
   "Stable (daily)": "安定版(毎日)",
   "stable-diffusion.cpp runs image models such as SD3.5 and FLUX. It is optional and downloaded only when you choose Install.": "stable-diffusion.cpp は SD3.5 や FLUX などの画像モデルを実行します。任意の機能で、「インストール」を選んだときだけダウンロードします。",
   "Standalone diffusion weights (not a full checkpoint)": "単体の拡散モデルの重み(完全なチェックポイントではありません)",
@@ -2616,23 +2375,18 @@
   "Start chatting": "チャットを始める",
   "Start fresh": "新しく始める",
   "Start new chats in {folder}": "新しいチャットを {folder} で始める",
-<<<<<<< HEAD
-  "Starting the preview server": "プレビューサーバーを起動しています",
-  "Starting the preview server…": "プレビューサーバーを起動しています…",
-  "Status bar": "ステータスバー",
-  "Status bar, left": "ステータスバーの左",
-  "Status bar, right": "ステータスバーの右",
-  "Step-up": "追加認証",
-=======
   "Start Server on Nekko Launch": "Nekko の起動時にサーバーを開始",
   "Start sign-in again": "サインインをやり直す",
   "Start the model server with Nekko": "Nekko と一緒にモデルサーバーを開始",
   "Start with a review draft, then connect a new-PR trigger in the editor.": "まずレビューの下書きから始め、エディターで新しい PR のトリガーを接続します。",
   "Start with one small job": "小さな作業を 1 つから",
+  "Starting the preview server": "プレビューサーバーを起動しています",
+  "Starting the preview server…": "プレビューサーバーを起動しています…",
   "Starting up… the agent is spinning up its first experiment": "起動中です… エージェントが最初の実験を準備しています",
   "Starting…": "開始しています…",
   "Starts when": "開始のきっかけ",
   "State": "状態",
+  "Status bar": "ステータスバー",
   "Status bar, left": "ステータスバーの左",
   "Status bar, right": "ステータスバーの右",
   "stays loaded": "読み込んだまま",
@@ -2640,13 +2394,13 @@
   "Step output · synthetic example": "ステップの出力 · 架空の例",
   "Step {n} of 4": "ステップ {n} / 4",
   "Step {n} of {total}: {name}": "ステップ {n} / {total}: {name}",
+  "Step-up": "追加認証",
   "Steps": "ステップ",
   "Steps run in order unless a step routes elsewhere. Point a failure back at an earlier step to build a retry loop.": "ステップは、別の行き先を指定しない限り順番に実行します。失敗時の行き先を前のステップにすると、再試行のループになります。",
   "Steps · {status} run": "ステップ · {status}の実行",
   "Still waiting. Check the details below.": "まだ待っています。下の詳細を確認してください。",
   "Still waiting. Check the terminal below.": "まだ待っています。下のターミナルを確認してください。",
   "Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.": "標準の Qwen3.8-27B 専用です。テストで greedy 出力が一致した「フル」(f16)キャッシュを使ってください。",
->>>>>>> origin/main
   "Stop": "停止",
   "Stop all": "すべて停止",
   "Stop closing": "閉じるのをやめる",
@@ -2671,17 +2425,14 @@
   "sub-agent": "サブエージェント",
   "Sub-agent count": "サブエージェントの数",
   "Subagent stopped": "サブエージェントが停止しました",
-<<<<<<< HEAD
-  "Summarizing part {part} of {total}": "{total} 中 {part} の部分を要約中",
-=======
   "Subscription": "サブスクリプション",
   "Subscription session expired or signed out — sign in again.": "サブスクリプションのセッションが期限切れか、サインアウトされています。もう一度サインインしてください。",
   "Success rate": "成功率",
   "Summarize failing checks and maintenance risks.": "失敗しているチェックと保守上のリスクをまとめます。",
   "Summarize important updates with source links.": "重要な更新を出典リンク付きでまとめてください。",
   "Summarize my emails": "メールを要約",
+  "Summarizing part {part} of {total}": "{total} 中 {part} の部分を要約中",
   "Supported engines": "対応エンジン",
->>>>>>> origin/main
   "supporting": "補助",
   "Supporting file": "補助ファイル",
   "Supporting files in memory": "メモリ上の補助ファイル",
@@ -2694,11 +2445,8 @@
   "Switched off, so not scanned.": "オフのため、スキャンしていません。",
   "Switching starts a new Claude Code conversation; history stays here.": "切り替えると Claude Code の会話が新しく始まります。履歴はここに残ります。",
   "Sync": "同期",
-<<<<<<< HEAD
   "Sync checked. Agent activity refreshed.": "同期を確認しました。エージェントの活動を更新しました。",
-=======
   "Synced file": "同期されたファイル",
->>>>>>> origin/main
   "System": "システム",
   "System automations": "システムの自動化",
   "System default": "システムの既定",
@@ -2720,24 +2468,20 @@
   "Testing…": "テスト中…",
   "Text preview": "文字のプレビュー",
   "Text size": "文字の大きさ",
-<<<<<<< HEAD
-  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "この返信の実行中にアプリが閉じました。上の内容はすべて保存されています。「続ける」でここから再開します。",
-  "The computer did not return its watchers.": "コンピューターから監視の一覧が返されませんでした。",
-  "The computer this chat runs on": "このチャットが動くコンピューター",
-  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "会話がモデルのコンテキストウィンドウを超えました。Nekko Agent が圧縮して自動で続けます。これが残るのは、それができなかった場合だけです。",
-=======
   "That Claude Code profile is already connected. Sign in again to add another account.": "その Claude Code プロファイルは接続済みです。別のアカウントを追加するには、もう一度サインインしてください。",
   "That folder is already in the list.": "そのフォルダーはすでに一覧にあります。",
   "That is more context than this model supports.": "このモデルが対応するコンテキストを超えています。",
   "That is {name}, already connected. Sign in again and pick the other account.": "それは接続済みの {name} です。もう一度サインインして、別のアカウントを選んでください。",
   "That text could not be found as plain text in the file. Change it in Source.": "その文章はファイル内でそのままの文章として見つかりませんでした。「ソース」で変更してください。",
+  "The app closed while this reply was running. Everything above is saved; Continue picks up from here.": "この返信の実行中にアプリが閉じました。上の内容はすべて保存されています。「続ける」でここから再開します。",
   "The chat endpoint is on in OpenClaw's config. Restart the gateway for it to take effect.": "OpenClaw の設定でチャットのエンドポイントがオンになっています。反映するにはゲートウェイを再起動してください。",
   "The chunk the graphics card actually works on. Lower it if loading fails with an out-of-memory error.": "グラフィックスカードが実際に処理する単位です。メモリ不足で読み込みに失敗する場合は、小さくしてください。",
   "The combination with the highest measured decode speed for this GPU.": "この GPU で測定したデコード速度が最も高い組み合わせです。",
+  "The computer did not return its watchers.": "コンピューターから監視の一覧が返されませんでした。",
   "The computer this chat runs on": "このチャットが動くコンピューター",
   "The connection was lost.": "接続が切れました。",
   "The connector must be connected under Connectors. Nekko Agent polls it on the interval and starts a run for each new matching event.": "「コネクタ」でコネクタを接続しておく必要があります。Nekko Agent は間隔ごとに確認し、一致する新しいイベントごとに実行を開始します。",
->>>>>>> origin/main
+  "The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.": "会話がモデルのコンテキストウィンドウを超えました。Nekko Agent が圧縮して自動で続けます。これが残るのは、それができなかった場合だけです。",
   "The default workflow for building a spec and tasks from a conversation. Each chat can override it in the Context panel.": "会話から仕様とタスクを作るときの既定の進め方です。チャットごとにコンテキストパネルで変更できます。",
   "The download stopped.": "ダウンロードが止まりました。",
   "The environment can change once the reply finishes": "返信が終わると環境を変更できます",
@@ -2766,35 +2510,28 @@
   "The Nekko team pick for this machine, chosen for the best balance of speed and stability.": "このマシン向けに Nekko チームが選んだもので、速度と安定性のバランスが最も良い構成です。",
   "The one folder Nekko Agent writes to. To read models out of folders another app fills — Ollama, LM Studio, a Hugging Face cache — use {folders}. Files are never moved.": "Nekko Agent が書き込むのはこの 1 つのフォルダーだけです。ほかのアプリがモデルを入れるフォルダー(Ollama、LM Studio、Hugging Face のキャッシュなど)から読むには、{folders}を使います。ファイルは移動しません。",
   "The order of the side bar and its optional shortcuts.": "サイドバーの順番と、追加できるショートカット。",
-<<<<<<< HEAD
-  "The preview server stopped": "プレビューサーバーが停止しました",
-  "The quick brown fox jumps over the lazy cat.": "いろはにほへと ちりぬるを",
-  "The response stream ended unexpectedly. The provider did not report a specific cause.": "応答のストリームが予期せず終了しました。プロバイダーは具体的な原因を報告していません。",
-  "The server did not come back": "サーバーが復帰しませんでした",
-=======
   "The page could not be served.": "ページを配信できませんでした。",
+  "The preview server stopped": "プレビューサーバーが停止しました",
   "The publisher's recommended sampling settings (temperature, top-p).": "公開者がおすすめするサンプリング設定(temperature、top-p)です。",
   "The questions are not valid JSON: {message}": "質問が有効な JSON ではありません: {message}",
   "The quick brown fox jumps over the lazy cat.": "いろはにほへと ちりぬるを",
+  "The response stream ended unexpectedly. The provider did not report a specific cause.": "応答のストリームが予期せず終了しました。プロバイダーは具体的な原因を報告していません。",
   "The rest spills into slower memory.": "残りは低速のメモリにあふれます。",
   "The same setting as the Custom slider. llama.cpp puts the last layers on the GPU.": "「カスタム」のスライダーと同じ設定です。llama.cpp は後ろの層から GPU に置きます。",
   "The saved key is missing or was revoked — sign in again to mint a new one.": "保存したキーがないか、取り消されています。もう一度サインインして新しいキーを発行してください。",
+  "The server did not come back": "サーバーが復帰しませんでした",
   "The simpler stretch: 0.5 doubles usable context, at a quality cost.": "より単純な引き延ばし方です。0.5 にすると使えるコンテキストが 2 倍になりますが、品質は下がります。",
   "The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.": "組み込みの投機的デコードだけを使う標準の llama.cpp エンジンです。追加のダウンロードはなく、最も多くテストされています。",
->>>>>>> origin/main
   "The theme, its colours, the fonts and the text size.": "テーマとその色、フォント、文字の大きさ。",
   "The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.": "各返信の裏にあるツールと推論です。会話の下の状態表示には、今していることが常に表示されます。",
   "The update could not be downloaded.": "更新をダウンロードできませんでした。",
   "The update could not be installed.": "更新をインストールできませんでした。",
   "The update failed. Try again or check the latest release.": "更新に失敗しました。もう一度試すか、最新のリリースを確認してください。",
   "The wall is empty": "ウォールは空です",
-<<<<<<< HEAD
-  "The work so far is saved; Continue picks up from here.": "ここまでの作業は保存されています。「続ける」でここから再開します。",
-  "The work so far is saved; Retry picks up from here.": "ここまでの作業は保存されています。「もう一度試す」でここから再開します。",
-=======
   "The whole model on the graphics card, its memory of the conversation in system RAM. For long context on a model that only just fits.": "モデル全体をグラフィックスカードに、会話の記憶をシステム RAM に置きます。ぎりぎり収まるモデルで長いコンテキストを使うとき向けです。",
   "The whole thing: steps (an agent prompt, a shell command, a skill, another scheduled task) plus the triggers that set them off. A verify step that finds problems can send the run back to build and try again.": "全体を指します。ステップ(エージェントへのプロンプト、シェルコマンド、スキル、別の予定タスク)と、それを始めるトリガーです。確認のステップで問題が見つかれば、作成に戻ってやり直せます。",
->>>>>>> origin/main
+  "The work so far is saved; Continue picks up from here.": "ここまでの作業は保存されています。「続ける」でここから再開します。",
+  "The work so far is saved; Retry picks up from here.": "ここまでの作業は保存されています。「もう一度試す」でここから再開します。",
   "Theme": "テーマ",
   "Theme and text": "テーマと文字",
   "Themes": "テーマ",
@@ -2809,12 +2546,9 @@
   "This can take a few minutes. You can keep using Nekko while it downloads.": "数分かかることがあります。ダウンロード中も Nekko を使えます。",
   "This chat": "このチャット",
   "This chat could not be refreshed. Try again in a moment.": "このチャットを更新できませんでした。しばらくしてからもう一度試してください。",
-<<<<<<< HEAD
+  "This chat has no model yet - pick one": "このチャットにはまだモデルがありません。選んでください",
   "This chat has no prompt to continue.": "このチャットには、続けるプロンプトがありません。",
   "This chat is active again. Open it to review the latest turn.": "このチャットは再びアクティブです。開いて最新のターンを確認してください。",
-=======
-  "This chat has no model yet - pick one": "このチャットにはまだモデルがありません。選んでください",
->>>>>>> origin/main
   "This chat is getting long. Starting fresh saves about {n} tokens.": "このチャットは長くなってきました。新しく始めると、約 {n} トークン節約できます。",
   "This chat isn't saved on this computer yet. It shows here once {computer} is back online.": "このチャットはまだこのコンピューターに保存されていません。{computer} がオンラインに戻ると、ここに表示されます。",
   "This computer": "このコンピューター",
@@ -2839,10 +2573,8 @@
   "This PDF is over 8 MB. Open the original file instead.": "この PDF は 8 MB を超えています。元のファイルを開いてください。",
   "This plugin can't be installed": "このプラグインはインストールできません",
   "This plugin is not listed any more.": "このプラグインは一覧から外れました。",
-<<<<<<< HEAD
   "This provider": "このプロバイダー",
   "This reply was interrupted before it finished.": "この返信は、完了する前に中断されました。",
-=======
   "This repository has no model card.": "このリポジトリにはモデルカードがありません。",
   "This repository needs accepted terms or a token": "このリポジトリには規約への同意かトークンが必要です",
   "This run · {status}": "今回の実行 · {status}",
@@ -2858,7 +2590,6 @@
   "Tight, with offload": "オフロードでぎりぎり",
   "Timeout (s)": "タイムアウト(秒)",
   "Title": "タイトル",
->>>>>>> origin/main
   "Title bar": "タイトルバー",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "フォルダーを追加するには {profile} に切り替えてください。フォルダーはプロファイルごとに保存されます。",
   "today": "今日",
@@ -2880,14 +2611,11 @@
   "Trigger": "トリガー",
   "Triggers": "トリガー",
   "Try again": "もう一度試す",
-<<<<<<< HEAD
-  "Try opening it again. You can still use the other pages.": "もう一度開いてみてください。ほかのページは引き続き使えます。",
-=======
   "Try asking an agent: “Create a one-page report and link the file in your reply.”": "エージェントにこう頼んでみてください: 「1 ページのレポートを作って、返信でファイルにリンクして。」",
   "Try it": "試す",
   "Try it by hand first": "まず手動で試す",
+  "Try opening it again. You can still use the other pages.": "もう一度開いてみてください。ほかのページは引き続き使えます。",
   "Turn it on in OpenClaw's config": "OpenClaw の設定でオンにする",
->>>>>>> origin/main
   "Turn off": "オフにする",
   "Turn off all tools: {group}": "すべてオフにする: {group}",
   "Turn off OpenClaw's chat endpoint": "OpenClaw のチャットエンドポイントをオフにする",
@@ -2911,14 +2639,11 @@
   "Unavailable: {name}. Choose another workflow to continue.": "利用できません: {name}。続けるには別のワークフローを選んでください。",
   "Under the message box": "メッセージ欄の下",
   "Undo": "元に戻す",
-<<<<<<< HEAD
-=======
   "Undo (Ctrl+Z)": "元に戻す (Ctrl+Z)",
   "Undo Nekko in OpenClaw": "OpenClaw の Nekko を元に戻す",
   "Unfavorite": "お気に入りから外す",
   "unified memory": "ユニファイドメモリ",
   "Unified memory": "ユニファイドメモリ",
->>>>>>> origin/main
   "Uninstall": "アンインストール",
   "Uninstall image generation runtime": "画像生成ランタイムをアンインストール",
   "Unknown": "不明",
@@ -2930,10 +2655,6 @@
   "unload": "解放",
   "Unload after {n}s idle instead of staying resident": "常駐させず、{n} 秒使わないと解放する",
   "Unload speech model after idle (seconds)": "使わないときに音声認識モデルを解放するまで(秒)",
-<<<<<<< HEAD
-  "Unpin chat": "チャットの固定を解除",
-  "Unpin chats": "チャットの固定を解除",
-=======
   "Unload when idle": "使わないときに解放",
   "Unload when idle (seconds)": "使わないときに解放(秒)",
   "Unloaded.": "解放しました。",
@@ -2942,12 +2663,13 @@
   "unloads in {age}": "{age} 後に解放",
   "Unlocked": "ロックを解除しました",
   "Unlocking on this computer": "このコンピューターでロックを解除しています",
+  "Unpin chat": "チャットの固定を解除",
+  "Unpin chats": "チャットの固定を解除",
   "Unsaved": "未保存",
   "Unsaved changes (Ctrl+S)": "未保存の変更 (Ctrl+S)",
   "Unstar": "スターを外す",
   "Unstar {name}": "{name} のスターを外す",
   "Until a condition": "条件を満たすまで",
->>>>>>> origin/main
   "Untitled chat": "無題のチャット",
   "Untitled terminal": "無題のターミナル",
   "Up to date": "最新の状態",
@@ -2957,36 +2679,28 @@
   "Update available v{version}": "更新があります v{version}",
   "Update available: v{version}": "更新があります: v{version}",
   "Update channel": "更新チャンネル",
-<<<<<<< HEAD
   "Update check failed.": "更新を確認できませんでした。",
-  "Update failed": "更新できませんでした",
-  "Update failed.": "更新できませんでした。",
-  "Updated to v{version}": "v{version} に更新しました",
-=======
   "Update engine": "エンジンを更新",
   "Update failed": "更新できませんでした",
   "Update failed.": "更新できませんでした。",
   "Update OpenClaw": "OpenClaw を更新",
   "Update the Nekko provider in OpenClaw": "OpenClaw の Nekko プロバイダーを更新",
   "Updated to the newest version": "最新のバージョンに更新しました",
->>>>>>> origin/main
+  "Updated to v{version}": "v{version} に更新しました",
   "Updated to v{version}.": "v{version} に更新しました。",
   "Updated to v{version}. What's new": "v{version} に更新しました。新機能",
   "Updated {name} to {version}.": "{name} を {version} に更新しました。",
   "updated {when}": "更新: {when}",
   "Updates": "更新",
-<<<<<<< HEAD
-  "Updates offer": "更新の案内",
-  "Updating voice over…": "ナレーションを更新しています…",
-=======
   "updates as you edit": "編集に合わせて更新されます",
+  "Updates offer": "更新の案内",
   "Updating estimate…": "見積もりを更新しています…",
   "Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.": "エンジンを更新しています。入れ替えの間サーバーは停止するため、完了したらもう一度オンにしてください。",
+  "Updating voice over…": "ナレーションを更新しています…",
   "Updating…": "更新しています…",
   "Updating… showing the previous estimate.": "更新中… 前回の見積もりを表示しています。",
   "Uploading to Nekko Cloud": "Nekko Cloud にアップロード中",
   "Usage limits": "使用量の上限",
->>>>>>> origin/main
   "Use": "使う",
   "Use a different account": "別のアカウントを使う",
   "Use a Google AI Studio API key. Gemini API usage is billed separately from Google AI subscriptions.": "Google AI Studio の API キーを使います。Gemini API の利用料は、Google AI のサブスクリプションとは別に請求されます。",
@@ -3113,11 +2827,8 @@
   "Working space": "作業領域",
   "Working steps": "作業の手順",
   "Working…": "作業中…",
-<<<<<<< HEAD
-=======
   "Workspace": "ワークスペース",
   "Workspace ID (optional)": "ワークスペース ID(任意)",
->>>>>>> origin/main
   "Worktree baseline": "ワークツリーの開始点",
   "Worktree reminder": "ワークツリーのリマインダー",
   "Worktrees": "ワークツリー",
@@ -3128,26 +2839,22 @@
   "Writing, questions, summaries and planning.": "文章作成、質問、要約、計画。",
   "xterm.js": "xterm.js",
   "xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.": "xterm.js は出力が多くても滑らかです。Ghostty は Ghostty アプリの端末の仕組みを使いますが、出力が多いと遅くなることがあります。",
-<<<<<<< HEAD
+  "yesterday": "昨日",
+  "You": "あなた",
   "You are on the latest version. Click to check again.": "最新バージョンです。クリックでもう一度確認します。",
+  "You can add the other one later.": "もう一方はあとで追加できます。",
   "You can turn confirmations back on in Settings. This is separate from Show tips.": "確認は「設定」で再びオンにできます。これは「ヒントを表示」とは別の設定です。",
+  "You choose when it runs.": "実行するタイミングは自分で選びます。",
+  "You have their version now.": "相手のバージョンになりました。",
+  "You start it": "手動で開始",
   "You stopped this reply.": "この返信を停止しました。",
   "You're up to date.": "最新の状態です。",
   "Your archived chat is here. Open Archived to find or restore it.": "アーカイブしたチャットはここにあります。「アーカイブ済み」を開くと、探して復元できます。",
   "Your archived chat is here. Open Show archived to find or restore it.": "アーカイブしたチャットはここにあります。「アーカイブ済みを表示」を開くと、探して復元できます。",
   "Your archived chat is in the agent list. Open Agents, then Show archived to find or restore it.": "アーカイブしたチャットはエージェント一覧にあります。「エージェント」を開いて「アーカイブ済みを表示」を選ぶと、探して復元できます。",
-=======
-  "yesterday": "昨日",
-  "You": "あなた",
-  "You can add the other one later.": "もう一方はあとで追加できます。",
-  "You choose when it runs.": "実行するタイミングは自分で選びます。",
-  "You have their version now.": "相手のバージョンになりました。",
-  "You start it": "手動で開始",
-  "You're up to date.": "最新の状態です。",
   "Your changes are kept here and go out when Nekko Cloud answers.": "変更はここに保存されていて、Nekko Cloud が応答すると送られます。",
   "Your changes are kept here and go out when the connection is back": "変更はここに保存され、接続が戻ると送られます",
   "Your changes are kept here. Sign in as someone it was shared with to send them.": "変更はここに保存されています。送るには、共有された人としてサインインしてください。",
->>>>>>> origin/main
   "Your chats and the Agents wall.": "チャットとエージェントのウォール。",
   "Your Claude subscription": "自分の Claude サブスクリプション",
   "Your computer": "あなたのコンピューター",
@@ -3195,14 +2902,11 @@
   "{group} engines": "{group}のエンジン",
   "{group} previews": "{group}のプレビュー",
   "{label} (from {plugin})": "{label}({plugin})",
-<<<<<<< HEAD
-  "{label} could not be displayed": "{label}を表示できませんでした",
-  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label}は非表示です。「設定 > 外観 > サイドバー」で再び表示できます。",
-  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} はサインアウトしているか、サインインの期限が切れています。もう一度サインインしてから試してください。",
-=======
   "{label} allocations": "{label}の割り当て",
   "{label} allocations, previous estimate while updating": "{label}の割り当て(更新中は前回の見積もり)",
+  "{label} could not be displayed": "{label}を表示できませんでした",
   "{label} for this configuration": "この構成の{label}",
+  "{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.": "{label}は非表示です。「設定 > 外観 > サイドバー」で再び表示できます。",
   "{label} on disk": "ディスク上の{label}",
   "{label} on disk, not a RAM estimate": "ディスク上の{label}(RAM の見積もりではありません)",
   "{label}, previous estimate while updating": "{label}(更新中は前回の見積もり)",
@@ -3236,23 +2940,20 @@
   "{name} is connected": "{name} を接続しました",
   "{name} is loaded": "{name} を読み込みました",
   "{name} is ready": "{name} の準備ができました",
+  "{name} is signed out, or its sign-in expired. Sign in again, then retry.": "{name} はサインアウトしているか、サインインの期限が切れています。もう一度サインインしてから試してください。",
   "{name} is viewing": "{name} が閲覧中",
   "{name} isn't here anymore": "{name} はここにありません",
   "{name} models": "{name} のモデル",
   "{name} models, {n} available": "{name} のモデル、{n} 件利用可能",
->>>>>>> origin/main
   "{name} on": "{name} をオンにする",
   "{name} precision": "{name} の精度",
   "{name} {version} is already installed.": "{name} {version} はすでにインストールされています。",
-<<<<<<< HEAD
-  "{n} chats selected": "{n} 件のチャットを選択中",
-=======
   "{name}: about {size} still to load": "{name}: 読み込みの残りは約 {size}",
   "{n} accounts": "アカウント {n} 件",
   "{n} add-ons": "アドオン {n} 件",
   "{n} builds": "ビルド {n} 件",
+  "{n} chats selected": "{n} 件のチャットを選択中",
   "{n} comments on this file": "このファイルのコメント {n} 件",
->>>>>>> origin/main
   "{n} connectors": "コネクタ {n} 件",
   "{n} days": "{n} 日",
   "{n} days ago": "{n} 日前",
@@ -3295,15 +2996,12 @@
   "{n} panels and commands": "パネルとコマンド {n} 件",
   "{n} parallel sessions": "{n} 個の並行セッション",
   "{n} plugins": "プラグイン {n} 件",
-<<<<<<< HEAD
   "{n} pull requests from this chat": "このチャットのプルリクエスト {n} 件",
-  "{n} sessions selected": "{n} 件のセッションを選択中",
-=======
   "{n} s a website": "ウェブサイト 1 件に {n} 秒",
   "{n} selected.": "{n} 件選択中。",
   "{n} sessions": "{n} セッション",
+  "{n} sessions selected": "{n} 件のセッションを選択中",
   "{n} sessions × {tokens}": "{n} セッション × {tokens}",
->>>>>>> origin/main
   "{n} skills": "スキル {n} 件",
   "{n} skills from the Marketplace, in Skills": "Marketplace のスキル {n} 件(スキルに表示)",
   "{n} sources on Hugging Face": "Hugging Face の入手元 {n} 件",
@@ -3361,13 +3059,11 @@
   "{theme} has no light version, so Nekko is on.": "{theme} にはライト版がないため、Nekko にしました。",
   "{theme}, dark": "{theme}、ダーク",
   "{theme}, light": "{theme}、ライト",
-<<<<<<< HEAD
-  "{title}, preview server stopped": "{title}、プレビューサーバーは停止中",
-=======
   "{time} a clip here": "ここではクリップ 1 本 {time}",
   "{time} a picture here": "ここでは画像 1 枚 {time}",
   "{time} ago": "{time}前",
   "{time}, {n} tok/s on average": "{time}、平均 {n} tok/s",
+  "{title}, preview server stopped": "{title}、プレビューサーバーは停止中",
   "{tokens} configured": "{tokens} に設定",
   "{tokens} context": "コンテキスト {tokens}",
   "{tokens} fit on an idle GPU.": "GPU が空いていれば {tokens} が収まります。",
@@ -3380,13 +3076,9 @@
   "{tokens} tokens per session": "セッションごとに {tokens} トークン",
   "{tokens} tokens, past what fits in VRAM": "{tokens} トークン(VRAM に収まる量を超えています)",
   "{tokens} total": "合計 {tokens}",
->>>>>>> origin/main
   "{tool} needs the internet": "{tool} にはインターネットが必要です",
   "{used} of {total}": "{used} / {total}",
   "{version} available": "{version} が利用可能",
-<<<<<<< HEAD
-  "“{file}” has an edit from someone you shared it with.": "「{file}」に、共有した人の編集があります。",
-=======
   "{weights} of weights and {buffers} of working buffers, before context.": "コンテキストを除き、重みが {weights}、作業用バッファーが {buffers} です。",
   "{who} (this chat)": "{who}(このチャット)",
   "{who}: does not offer {model}, pick one of its models": "{who}: {model} は提供していません。このプロバイダーのモデルを選んでください",
@@ -3399,7 +3091,7 @@
   "~{time} a picture": "画像 1 枚 約 {time}",
   "· pick": "· おすすめ",
   "· unavailable": "· 利用できません",
->>>>>>> origin/main
+  "“{file}” has an edit from someone you shared it with.": "「{file}」に、共有した人の編集があります。",
   "← All window types": "← すべての種類",
   "← Choose a different provider": "← 別のプロバイダーを選ぶ",
   "↓ Scroll to latest": "↓ 最新へ移動",
