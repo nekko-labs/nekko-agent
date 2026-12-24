@@ -660,7 +660,8 @@ struct KyotoPicture: View {
     }
 
     /// The design's 160 x 120 scene, its middle band (y 18 to 99) filling `rect` the way a picture fills a box.
-    static func draw(_ ctx: GraphicsContext, in rect: CGRect) {
+    /// Only draws into what it is given, so `WelcomeArt`, which is not a view, calls it too.
+    nonisolated static func draw(_ ctx: GraphicsContext, in rect: CGRect) {
         var c = ctx
         c.clip(to: Path(rect))
         let band = CGRect(x: 0, y: 18, width: 160, height: 81)
