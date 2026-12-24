@@ -10,6 +10,8 @@ struct LibraryShareSheet: View {
     struct Done {
         let text: String
         var undo: (@MainActor () async -> Bool)?
+        /// What it says once undone.
+        var undone = String(localized: "Shared again")
         /// Something to act on, so it stays up longer.
         var stays = false
     }
@@ -27,6 +29,7 @@ struct LibraryShareSheet: View {
     /// The choice on "Who can open it", until Done.
     @State private var choice: ShareAccess = .people
     @State private var choiceOrg: String?
+    @State private var choiceRole = SharedEdits.viewer
     /// Which button is working, so only it spins.
     @State private var working = ""
     @FocusState private var typing: Bool
@@ -253,7 +256,15 @@ struct LibraryShareSheet: View {
             .accessibilityIdentifier("library.share.person")
             Spacer(minLength: 8)
             Menu {
-                Button {} label: { Label(role(p), systemImage: "checkmark") }
+                // Can edit is for text only: a picture is replaced whole, and a design changes by a new version.
+                Picker("What they can do", selection: Binding(get: { p.role }, set: { r in Task { await model.setRole(p, r) } })) {
+                    if model.editable || p.role != SharedEdits.editor {
+                        Text("Can view").tag(SharedEdits.viewer)
+                    }
+                    if model.editable || p.role == SharedEdits.editor {
+                        Text("Can edit").tag(SharedEdits.editor)
+                    }
+                }
                 Button(role: .destructive) { Task { await remove(p) } } label: { Label("Remove", systemImage: "person.badge.minus") }
                     .accessibilityIdentifier("library.share.remove")
             } label: {
@@ -269,7 +280,7 @@ struct LibraryShareSheet: View {
         .frame(minHeight: 56)
     }
 
-    private func role(_ p: SharePerson) -> LocalizedStringKey { p.role == "editor" ? "Can edit" : "Can view" }
+    private func role(_ p: SharePerson) -> LocalizedStringKey { p.role == SharedEdits.editor ? "Can edit" : "Can view" }
 
     private func remove(_ p: SharePerson) async {
         guard let undo = await model.remove(p) else { return }
@@ -297,10 +308,11 @@ struct LibraryShareSheet: View {
         Button {
             choice = model.access
             choiceOrg = model.orgId
+            choiceRole = model.linkRole
             typing = false
             model.show(.access)
         } label: {
-            let (symbol, title, detail) = words(model.access, org: model.org)
+            let (symbol, title, detail) = words(model.access, org: model.org, role: model.linkRole)
             HStack(spacing: 12) {
                 Image(systemName: symbol).font(.title3).foregroundStyle(palette.inkSoft).frame(width: 30)
                 VStack(alignment: .leading, spacing: 0) {
@@ -319,13 +331,15 @@ struct LibraryShareSheet: View {
         .accessibilityIdentifier("library.share.access")
     }
 
-    private func words(_ access: ShareAccess, org: ShareOrg?) -> (String, LocalizedStringKey, LocalizedStringKey) {
+    private func words(_ access: ShareAccess, org: ShareOrg?, role: String) -> (String, LocalizedStringKey, LocalizedStringKey) {
         switch access {
         case .people: return ("lock", "Only people you add", "They sign in with the email you invited")
         case .org:
             let name = org?.name ?? ""
             return ("building.2", "Anyone at \(name)", "Signed in as a member of \(name)")
-        case .link: return ("globe", "Anyone with the link", "Whoever has it can open it, once they confirm an email")
+        case .link:
+            return ("globe", "Anyone with the link", role == SharedEdits.editor ? "Editing needs the app and an account"
+                : "Whoever has it can open it, once they confirm an email")
         }
     }
 
@@ -434,10 +448,24 @@ struct LibraryShareSheet: View {
         option(.people, nil)
         ForEach(model.orgs) { option(.org, $0) }
         option(.link, nil)
+        // People you add each have their own.
+        if choice != .people, model.editable || choiceRole == SharedEdits.editor {
+            HStack(spacing: 12) {
+                Text("They can").font(.body).foregroundStyle(palette.ink).accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Picker("They can", selection: $choiceRole) {
+                    Text("View").tag(SharedEdits.viewer)
+                    Text("Edit").tag(SharedEdits.editor)
+                }
+                .pickerStyle(.segmented).fixedSize()
+                .accessibilityIdentifier("library.share.they")
+            }
+            .frame(minHeight: 56)
+        }
         Button {
             Task {
                 working = "access"
-                await model.setAccess(choice, orgId: choice == .org ? choiceOrg : nil)
+                await model.setAccess(choice, orgId: choice == .org ? choiceOrg : nil, linkRole: choice == .people ? SharedEdits.viewer : choiceRole)
                 working = ""
             }
         } label: { Text("Done") }
@@ -448,7 +476,7 @@ struct LibraryShareSheet: View {
     }
 
     private func option(_ access: ShareAccess, _ org: ShareOrg?) -> some View {
-        let (symbol, title, detail) = words(access, org: org)
+        let (symbol, title, detail) = words(access, org: org, role: choiceRole)
         let on = choice == access && (access != .org || choiceOrg == org?.id)
         return Button {
             choice = access

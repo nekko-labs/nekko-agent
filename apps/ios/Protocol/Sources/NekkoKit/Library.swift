@@ -164,6 +164,8 @@ public protocol LibraryFiles: AnyObject {
     @discardableResult func writeThumbnail(_ id: String, data: Data) -> Bool
     /// The kept file, or nil when its bytes are not on the phone.
     func url(_ id: String, name: String) -> URL?
+    /// The kept file's bytes.
+    func data(_ id: String, name: String) -> Data?
     func thumbnail(_ id: String) -> Data?
     /// Where the thumbnail is kept, for reading it off the main thread; nil when it is not kept as a file.
     func thumbnailURL(_ id: String) -> URL?
@@ -175,6 +177,7 @@ public protocol LibraryFiles: AnyObject {
 
 extension LibraryFiles {
     public func thumbnailURL(_ id: String) -> URL? { nil }
+    public func data(_ id: String, name: String) -> Data? { url(id, name: name).flatMap { try? Data(contentsOf: $0) } }
 }
 
 /// When the Library page lists, and what it needs when it cannot. Pure: the page reads the inputs from
