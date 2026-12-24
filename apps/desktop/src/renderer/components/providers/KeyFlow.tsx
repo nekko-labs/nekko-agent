@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hasAppChrome } from '../../chrome.js';
 import { CheckIcon, ExternalIcon } from '../../icons.js';
 import { looksLikeKey, type KeySource } from './providerPresets.js';
+import { tx, useTexts } from '../../texts.js';
 
 export type KeyCheck =
   | { state: 'idle' }
@@ -40,6 +41,7 @@ export function KeyFlow({ name, source, value, onChange, onConnect, check }: {
   onConnect: (key: string) => void;
   check: KeyCheck;
 }) {
+  useTexts();
   const [opened, setOpened] = useState(false);
   // The last key handed to onConnect, so a failed key is not retried by itself.
   const tried = useRef<string | null>(null);
@@ -82,17 +84,17 @@ export function KeyFlow({ name, source, value, onChange, onConnect, check }: {
   const [get, bring, done] = keyFlowSteps({ opened, hasKey: !!value.trim(), check });
   const failed = check.state === 'failed' ? check.message : null;
   return (
-    <ol className="key-flow" aria-label={`Connect ${name}`}>
-      <KeyStep n={1} state={get} title={`Get a key from ${source.site}`} detail={source.how}>
+    <ol className="key-flow" aria-label={tx('Connect {name}', { name })}>
+      <KeyStep n={1} state={get} title={tx('Get a key from {site}', { site: source.site })} detail={tx(source.how)}>
         <button type="button" className={`btn ${get === 'active' ? 'btn-primary' : ''}`} onClick={open}>
-          {opened ? `Open ${source.site} again` : `Open ${source.site}`}<ExternalIcon className="h-3.5 w-3.5" />
+          {opened ? tx('Open {site} again', { site: source.site }) : tx('Open {site}', { site: source.site })}<ExternalIcon className="h-3.5 w-3.5" />
         </button>
       </KeyStep>
       <KeyStep
         n={2}
         state={bring}
-        title="Bring the key back"
-        detail={opened && hasAppChrome && source.pattern && !value ? 'Copy it and come back. Nekko picks it up.' : 'Paste it here. Nekko checks it right away.'}
+        title={tx('Bring the key back')}
+        detail={opened && hasAppChrome && source.pattern && !value ? tx('Copy it and come back. Nekko picks it up.') : tx('Paste it here. Nekko checks it right away.')}
       >
         <div className="key-flow-field">
           <input
@@ -100,27 +102,27 @@ export function KeyFlow({ name, source, value, onChange, onConnect, check }: {
             type="password"
             autoComplete="off"
             spellCheck={false}
-            aria-label={`${name} API key`}
-            placeholder={`${name} API key`}
+            aria-label={tx('{name} API key', { name })}
+            placeholder={tx('{name} API key', { name })}
             value={value}
             disabled={checking}
             onChange={(e) => onChange(e.target.value)}
             onPaste={(e) => { const text = e.clipboardData.getData('text'); if (text) { e.preventDefault(); take(text); } }}
             onKeyDown={(e) => { if (e.key === 'Enter') connect(value); }}
           />
-          {canPaste && !value && <button type="button" className="btn" onClick={paste}>Paste</button>}
+          {canPaste && !value && <button type="button" className="btn" onClick={paste}>{tx('Paste')}</button>}
         </div>
       </KeyStep>
       <KeyStep
         n={3}
         state={done}
         working={checking}
-        title={check.state === 'connected' ? `${name} is connected` : 'Connect'}
-        detail={checking ? 'Checking your key…' : failed ?? (check.state === 'connected' ? 'Its models are in the model picker now.' : 'Nekko checks the key and connects by itself.')}
+        title={check.state === 'connected' ? tx('{name} is connected', { name }) : tx('Connect')}
+        detail={checking ? tx('Checking your key…') : failed ?? (check.state === 'connected' ? tx('Its models are in the model picker now.') : tx('Nekko checks the key and connects by itself.'))}
         tone={failed ? 'danger' : undefined}
       >
         {done === 'active' && !checking && (check.state === 'failed' || tried.current !== value.trim()) && (
-          <button type="button" className="btn btn-primary" onClick={() => connect(value)}>{failed ? 'Try again' : 'Connect'}</button>
+          <button type="button" className="btn btn-primary" onClick={() => connect(value)}>{failed ? tx('Try again') : tx('Connect')}</button>
         )}
       </KeyStep>
     </ol>

@@ -1,5 +1,6 @@
 import { cannotLoadReason, modelModality, needsNewerEngine, type CatalogModel, type EngineMemory, type GpuFit, type ImageRecommendedOption, type LocalModel, type Recommendations } from '@nekko-agent/shared';
 import { draftStem, stemMatches } from './draftModels.js';
+import { tx, msg } from '../../texts.js';
 
 export type LibraryModel = LocalModel & { loaded: boolean; gpuFit?: GpuFit; gpuFitIdle?: GpuFit };
 export interface ModelFamily {
@@ -12,9 +13,9 @@ export interface ModelFamily {
 export type ModelSort = 'recent' | 'name' | 'size';
 
 export const MODEL_SORT_LABELS: Record<ModelSort, string> = {
-  recent: 'Recent',
-  name: 'Name',
-  size: 'Size',
+  recent: msg('Recent'),
+  name: msg('Name'),
+  size: msg('Size'),
 };
 
 /** The timestamp of the newest installed variant in a family. */
@@ -87,28 +88,28 @@ export function smallestVariant(local: LibraryModel[]): LibraryModel | undefined
 
 export function gpuGuidance(sizeBytes: number | undefined, memory?: EngineMemory, model?: LibraryModel): string {
   // The engine will not load it, so no GPU or CPU split applies.
-  if (model?.loadCheck?.level === 'blocked') return needsNewerEngine(model) ? 'Needs a newer engine' : "Can't run here";
-  if (model?.gpuFit === 'cpu' || memory?.kind === 'ram') return 'CPU only';
-  if (model?.gpuFit === 'wont') return 'Too big';
+  if (model?.loadCheck?.level === 'blocked') return needsNewerEngine(model) ? tx('Needs a newer engine') : tx("Can't run here");
+  if (model?.gpuFit === 'cpu' || memory?.kind === 'ram') return tx('CPU only');
+  if (model?.gpuFit === 'wont') return tx('Too big');
   if (model?.gpuFit === 'partial') {
     // The planner measures against what is free now, so "partial" also means
     // a GPU that other models or apps are holding: that is not "too big".
     // `gpuFitIdle` re-plans the same context on the card less the desktop reserve.
     const layers = model.layers ?? 0;
     const capped = model.preset?.gpuLayers != null && layers > 0 && model.preset.gpuLayers < layers;
-    if (capped) return 'Part on CPU by its settings';
-    if (model.gpuFitIdle === 'full') return 'Fits when the GPU is free';
-    if (model.gpuFitIdle === 'partial' || model.gpuFitIdle === 'wont') return 'Part on CPU at this context size';
-    return 'Not enough free GPU memory';
+    if (capped) return tx('Part on CPU by its settings');
+    if (model.gpuFitIdle === 'full') return tx('Fits when the GPU is free');
+    if (model.gpuFitIdle === 'partial' || model.gpuFitIdle === 'wont') return tx('Part on CPU at this context size');
+    return tx('Not enough free GPU memory');
   }
   if (model?.gpuFit === 'full') {
     return model.maxContext && model.preset?.contextTokens && model.preset.contextTokens < model.maxContext
-      ? 'Fits on GPU, but limited context size' : 'Fits on GPU';
+      ? tx('Fits on GPU, but limited context size') : tx('Fits on GPU');
   }
-  if (!sizeBytes || !memory?.budgetBytes) return 'GPU fit unknown';
-  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.55) return 'Fits on GPU';
-  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.85) return 'Fits on GPU, but limited context size';
-  return 'Too big';
+  if (!sizeBytes || !memory?.budgetBytes) return tx('GPU fit unknown');
+  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.55) return tx('Fits on GPU');
+  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.85) return tx('Fits on GPU, but limited context size');
+  return tx('Too big');
 }
 
 /** What a family makes: text (chat, code, vision, embeddings), pictures, or video; or a draft that speeds a chat model up. */
