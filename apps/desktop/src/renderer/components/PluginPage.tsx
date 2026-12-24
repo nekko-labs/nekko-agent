@@ -52,11 +52,11 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
   const picture = pictures[Math.min(shown, Math.max(0, pictures.length - 1))];
   const version = installed?.version ?? release?.version;
   const update = !!(c && installed && c.available && !c.blocked && newer(c.available.version, installed.version));
-  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
+  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const links = c && release ? githubLinks(c, release.commit, (release.files ?? []).map((f) => f.path)) : undefined;
   const Icon = cat ? CATEGORY[cat].Icon : CubeIcon;
   const git = installed?.source;
-  const source = c ? tx("Nekko's catalog") : git ? tx('From Git') : tx('Added from a file or folder');
+  const source = c ? (c.community ? tx('Community catalog') : tx("Nekko's catalog")) : git ? tx('From Git') : tx('Added from a file or folder');
 
   return (
     <div data-plugin-page={c?.id ?? installed?.id}>
@@ -102,7 +102,7 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
           {c?.license && <Kv label={tx('Licence')} value={c.license} />}
           {cat && <Kv label={tx('Category')} value={tx(CATEGORY[cat].label)} />}
           <Kv label={tx('Plugin ID')} value={c?.id ?? installed?.id} mono />
-          <Kv label={tx('Source')} value={c && release ? <>{tx("Nekko's catalog")}, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
+          <Kv label={tx('Source')} value={c && release ? <>{c.community ? tx('Community catalog') : tx("Nekko's catalog")}, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
           {(links || c?.homepage) && (
             <div className="mt-5">
               {links && <Link url={links.files} label={tx('Files on GitHub')} />}

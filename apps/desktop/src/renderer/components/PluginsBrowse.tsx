@@ -206,7 +206,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
                     {p.showsLevel !== false && <LevelWord level={p.level} />}
                     <ConnectorWords connectors={p.connectors} />
                     <span>· {p.version}</span>
-                    <span>· {p.source ? <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span> : c ? tx("From Nekko's catalog") : tx('Added from a file or folder')}</span>
+                    <span>· {p.source ? <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span> : c ? (c.community ? tx('From the community catalog') : tx("From Nekko's catalog")) : tx('Added from a file or folder')}</span>
                     {p.verified && <span className="text-info-text">· {tx('Verified by Nekko')}</span>}
                     {update && <span className="text-info-text" data-plugin-update-available>· {tx('{version} available', { version: update.available!.version })}</span>}
                     {p.blocked && <span className="text-danger-text" data-plugin-blocked>· {tx('Stopped by Nekko: {reason}', { reason: p.blocked.reason })}</span>}
@@ -350,7 +350,7 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
   const level = levelOf(c);
   const cat = categoryOf(c);
   const update = installed && c.available && c.installed != null && newer(c.available.version, c.installed);
-  const label = !installed ? (level === 'style' ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
+  const label = !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const action = c.blocked || !c.available ? null : label;
   return (
     <div className="min-w-0" data-catalog-plugin={c.id}>
@@ -360,6 +360,7 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
       <div className="mt-3 truncate text-sm font-medium" data-tile-name>{onOpen ? <button type="button" className="max-w-full truncate hover:underline" onClick={() => onOpen(c.id)}>{nameOf(c)}</button> : nameOf(c)}</div>
       <div className="mt-(--q-tight) flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-ink-faint">
         <span className="truncate">{publisherOf(c)}</span>
+        {c.community && <span data-community>· {tx('Community')}</span>}
         <span>·</span>
         {fresh && c.added ? <span>{addedWords(c.added)}</span> : level && <LevelWord level={level} />}
         {!fresh && installsWords(c) && <span data-plugin-installs>· {installsWords(c)}</span>}
