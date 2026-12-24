@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SUITE_SHARDS, batchState, reportBatch, validateShard } from './ios-suite-shards.mjs';
@@ -13,7 +13,7 @@ const shardBody = name => {
   assert.ok(match, `Missing guarded ${name} suite`);
   return match[1];
 };
-// Literal selectors only: the HEAVY loop's `.../$c` is checked on its own below.
+// Literal selectors only: the HEAVY and EVIDENCE loops' `.../$c` are checked on their own below.
 const selectors = body => body.match(/-(?:only|skip)-testing:[\w/]+(?![\w/$])/g) ?? [];
 const live = 'NekkoNativeUITests/LiveRelayTests';
 // The pre-shard workflow's exact selection. Keep the fixture suite open-ended:
@@ -30,7 +30,11 @@ const originalSelectors = [
 ];
 
 const heavy = suiteJob.match(/^          HEAVY=\(([^)]+)\)$/m)[1].split(' ');
-const fixtureRun = suiteJob.match(/^          if \[ "\$SHARD" = fixtures \] \|\| \[ "\$SHARD" = fixtures-heavy \]; then\n([\s\S]*?)^          fi$/m)[1];
+// The evidence classes are found by name in the sources: run the workflow's own two lines to list them.
+const evidenceLines = suiteJob.match(/^          (?:HEAVY|EVIDENCE)=\(.*\)$/gm).join('\n');
+const evidence = spawnSync('bash', ['-c', `set -euo pipefail\n${evidenceLines}\nprintf '%s\\n' "\${EVIDENCE[@]}"`],
+  { cwd: fileURLToPath(new URL('../apps/ios', import.meta.url)), encoding: 'utf8' }).stdout.trim().split('\n');
+const fixtureRun = suiteJob.match(/^          if \[\[ "\$SHARD" = fixtures\* \]\]; then\n([\s\S]*?)^          fi$/m)[1];
 
 test('shard selector union equals the original selection without duplicates or stray invocations', () => {
   const assigned = SUITE_SHARDS.flatMap(name => selectors(shardBody(name)));
@@ -41,25 +45,32 @@ test('shard selector union equals the original selection without duplicates or s
   assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(3));
 });
 
-test('the two fixture legs split every non-live suite between them, and future suites land in fixtures', () => {
+test('the three fixture legs split every non-live suite between them, and future suites need no CI edit', () => {
   const fixtureLeg = shardBody('fixtures');
   const heavyLeg = shardBody('fixtures-heavy');
+  const evidenceLeg = shardBody('fixtures-evidence');
   assert.deepEqual(selectors(fixtureLeg), [`-skip-testing:${live}`]);
-  assert.match(fixtureLeg, /for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-skip-testing:NekkoNativeUITests\/\$c"\); done/);
+  assert.match(fixtureLeg, /for c in "\$\{HEAVY\[@\]\}" "\$\{EVIDENCE\[@\]\}"; do SELECT\+=\("-skip-testing:NekkoNativeUITests\/\$c"\); done/);
   assert.match(heavyLeg, /SELECT=\(\)\n\s+for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-only-testing:NekkoNativeUITests\/\$c"\); done/);
-  assert.ok(heavy.length > 0 && new Set(heavy).size === heavy.length);
-  // A renamed or deleted class would silently drop from the heavy leg: each must still exist.
-  for (const name of heavy) {
+  assert.match(evidenceLeg, /SELECT=\(\)\n\s+for c in "\$\{EVIDENCE\[@\]\}"; do SELECT\+=\("-only-testing:NekkoNativeUITests\/\$c"\); done/);
+  const listed = [...heavy, ...evidence];
+  assert.ok(heavy.length > 0 && evidence.length > 0 && new Set(listed).size === listed.length, 'no class in two legs');
+  // A renamed or deleted class would silently drop from its leg: each must still exist.
+  for (const name of listed) {
     assert.match(readFileSync(new URL(`../apps/ios/UITests/${name}.swift`, import.meta.url), 'utf8'), new RegExp(`class ${name}\\b`));
   }
+  const named = readdirSync(new URL('../apps/ios/UITests', import.meta.url))
+    .map(f => f.match(/^(\w+Evidence(?:UI)?Tests)\.swift$/)?.[1]).filter(name => name && !heavy.includes(name)).sort();
+  assert.deepEqual([...evidence].sort(), named, 'every evidence suite outside HEAVY, and nothing else');
   // XCTest's target/class prefix semantics: each non-live test runs in exactly one leg, with no CI edit for new suites.
-  const legs = test => [!test.startsWith(`${live}/`) && !heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`)),
-    heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`))];
+  const inside = (names, test) => names.some(c => test.startsWith(`NekkoNativeUITests/${c}/`));
+  const legs = test => [!test.startsWith(`${live}/`) && !inside(listed, test), inside(heavy, test), inside(evidence, test)];
   for (const name of ['NekkoNativeTests/NewUnitTests/testFuture', 'NekkoNativeUITests/NewFixtureTests/testFuture', 'FutureTestTarget/FutureSuite/testFuture']) {
-    assert.deepEqual(legs(name), [true, false], name);
+    assert.deepEqual(legs(name), [true, false, false], name);
   }
-  for (const name of heavy) assert.deepEqual(legs(`NekkoNativeUITests/${name}/testAnything`), [false, true], name);
-  assert.deepEqual(legs(`${live}/testFutureLiveJourney`), [false, false]);
+  for (const name of heavy) assert.deepEqual(legs(`NekkoNativeUITests/${name}/testAnything`), [false, true, false], name);
+  for (const name of evidence) assert.deepEqual(legs(`NekkoNativeUITests/${name}/testAnything`), [false, false, true], name);
+  assert.deepEqual(legs(`${live}/testFutureLiveJourney`), [false, false, false]);
   assert.match(fixtureRun, /test-without-building "\$\{SELECT\[@\]\}"/);
   const fixture = fixtureRun;
   assert.match(fixture, /TEST_RUNNER_NEKKO_UI_THEMES="\$THEMES"/);

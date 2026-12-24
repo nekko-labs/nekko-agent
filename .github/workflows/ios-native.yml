@@ -238,12 +238,12 @@ jobs:
     # !cancelled(): a skipped or failed picker must not skip this job.
     if: ${{ !inputs.turn_details_diagnostic && !inputs.streaming_baseline_ref && !inputs.relay_baseline_ref && !inputs.photos_baseline_ref && !inputs.baseline_ref && !inputs.groups_baseline_ref && !cancelled() && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'deploy:ios') && contains(fromJSON('["deploy:ios","ci:theme"]'), github.event.label.name))) }}
     runs-on: ${{ fromJSON(needs.pick.outputs.runs-on || '"xcode-27"') }}
-    # Isolate the fixture suites (two legs, #1165) from the themed pairing retries and
+    # Isolate the fixture suites (three legs, #1165) from the themed pairing retries and
     # the remaining live journeys (#2035). Keep every leg's existing time budget.
     strategy:
       fail-fast: false
       matrix:
-        shard: [fixtures, fixtures-heavy, pairing, journeys]
+        shard: [fixtures, fixtures-heavy, fixtures-evidence, pairing, journeys]
     env:
       SHARD: ${{ matrix.shard }}
     timeout-minutes: 85
@@ -373,20 +373,28 @@ jobs:
           # The fixtures leg reached its 85 minutes on a hosted Mac again (batch 48687743802) while fixtures-heavy
           # took 22, so its four slowest classes (about 9 minutes a theme in batch 48670475616) moved over.
           HEAVY=(MarkdownTests FirstRunTests AuditTrailTests ThemeLanguageTests PermissionChecklistUITests TurnDetailsTests IconThemeEvidenceTests ComputerSettingsEvidenceUITests PhoneDirectCloudTests PhoneParityTests NewChatChoicesTests)
+          # By 2026-12-23 the fixtures leg never finished (51 of 81 runs stopped at the 85 minutes, none passed)
+          # and fixtures-heavy took 72, so the evidence suites are a third leg. They are found by name: three new
+          # ones landed the day this list was first written by hand.
+          EVIDENCE=($(grep -rhoE 'class [A-Za-z0-9]+Evidence(UI)?Tests' UITests | awk '{print $2}' | sort -u | grep -vxF "$(printf '%s\n' "${HEAVY[@]}")"))
           if [ "$SHARD" = fixtures ]; then
             SELECT=(-skip-testing:NekkoNativeUITests/LiveRelayTests)
-            for c in "${HEAVY[@]}"; do SELECT+=("-skip-testing:NekkoNativeUITests/$c"); done
+            for c in "${HEAVY[@]}" "${EVIDENCE[@]}"; do SELECT+=("-skip-testing:NekkoNativeUITests/$c"); done
           fi
           if [ "$SHARD" = fixtures-heavy ]; then
             SELECT=()
             for c in "${HEAVY[@]}"; do SELECT+=("-only-testing:NekkoNativeUITests/$c"); done
           fi
+          if [ "$SHARD" = fixtures-evidence ]; then
+            SELECT=()
+            for c in "${EVIDENCE[@]}"; do SELECT+=("-only-testing:NekkoNativeUITests/$c"); done
+          fi
           # Known-intermittent tests (UITests/quarantine.txt, each with its open issue) don't
           # block a PR, batch or merge; the nightly run still runs them, for their issues (#3094).
-          if [ "${GITHUB_EVENT_NAME}" != schedule ] && { [ "$SHARD" = fixtures ] || [ "$SHARD" = fixtures-heavy ]; }; then
+          if [ "${GITHUB_EVENT_NAME}" != schedule ] && [[ "$SHARD" = fixtures* ]]; then
             while read -r t _; do SELECT+=("-skip-testing:NekkoNativeUITests/$t"); done < <(grep -Ev '^\s*(#|$)' UITests/quarantine.txt)
           fi
-          if [ "$SHARD" = fixtures ] || [ "$SHARD" = fixtures-heavy ]; then
+          if [[ "$SHARD" = fixtures* ]]; then
             # The first-run suite is the only one split across simulator clones: its tests set all state by
             # launch argument, open no host ports and leave evidence only in the one xcresult. One worker per
             # 2 vCPUs and 6 GB of the VM, at most 4; a hosted 3-vCPU Mac gets 1, so it stays serial. At 4 GB a
