@@ -195,6 +195,28 @@ class SharedEdits(private val cloud: CloudSync, val copies: SharedCopies, privat
         return CopyCheck.Saved
     }
 
+    /** The newest version, unlocked. */
+    internal suspend fun newest(id: String, key: String): Pair<Long, String> = cloud.fetchShare(id).let { b ->
+        b.revision to (open(b.blob, key) ?: throw SharedLinkError(SharedProblem.DAMAGED)).bytes.toString(Charsets.UTF_8)
+    }
+
+    /** Stores [text] on top of [revision] for everyone in the live room [epoch]; the copy then says it is what Nekko Cloud has. */
+    internal suspend fun store(id: String, text: String, revision: Long, epoch: String): Long {
+        val kept = copies.read(id) ?: throw SharedLinkError(SharedProblem.GONE)
+        val bytes = TextMerge.endingsLike(text, kept.text).toByteArray(Charsets.UTF_8)
+        val blob = seal(SharedFile(kept.copy.name, ShareableFile.type(kept.copy.name) ?: kept.copy.type, bytes), kept.copy.key)
+        val made = cloud.shareCall("PUT", "/v1/shares/$id", buildJsonObject { put("blob", blob); put("revision", revision); put("live", epoch) })
+        return ((made["revision"] as? JsonPrimitive)?.longOrNull ?: (revision + 1)).also { stored(id, it, bytes) }
+    }
+
+    /** Remembers that Nekko Cloud holds [bytes] as [revision]. */
+    internal suspend fun stored(id: String, revision: Long, bytes: ByteArray) {
+        val sent = digestOf(bytes)
+        copies.change(id) { it.with(it.copy.copy(revision = revision, sent = sent)) }
+    }
+
+    internal suspend fun ticket(id: String, view: Boolean, resume: LiveResume?) = cloud.liveTicket(id, view, resume)
+
     /** The version [revision] of a share, unlocked, or null when it is not kept any more. */
     internal suspend fun version(id: String, key: String, revision: Long): SharedFile? = try {
         (cloud.shareCall("GET", "/v1/shares/$id/versions/$revision")["blob"] as? JsonPrimitive)?.content?.let { open(it, key) }

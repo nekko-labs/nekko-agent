@@ -50,3 +50,6 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// The live room's stand-in, which the app's device tests use too.
+kotlin.sourceSets["test"].kotlin.srcDir("src/testShared/kotlin")

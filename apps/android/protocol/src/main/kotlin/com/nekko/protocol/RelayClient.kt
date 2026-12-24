@@ -126,6 +126,8 @@ private val DISMISS_TAG = Regex("^[0-9a-f]{32}$")
 /** A minimal WebSocket the client drives; [OkHttpTransport] in production, fakes in tests. */
 interface WsTransport {
     fun open(url: String, listener: WsListener): WsConnection
+    /** The same, offering subprotocols: how a live room takes its ticket, which must not be in the URL. */
+    fun open(url: String, protocols: List<String>, listener: WsListener): WsConnection = open(url, listener)
 }
 
 interface WsConnection {
