@@ -56,7 +56,7 @@ final class SharedLinkTests: XCTestCase {
             XCTAssertNil(SharedLink.parse(URL(string: text)!), text)
         }
         XCTAssertEqual(SharedLink(id: ShareVector.id, key: ShareVector.key)?.web.absoluteString,
-                       "https://nekkoagent.com/s/\(ShareVector.id)#k=\(ShareVector.key)")
+                       "https://app.nekkoagent.com/s/\(ShareVector.id)#k=\(ShareVector.key)")
     }
 
     func testTheVectorOpens() throws {

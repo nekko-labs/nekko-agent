@@ -47,7 +47,7 @@ struct LibraryView: View {
         case .signIn: path.append(.account)
         case .openSync: path.append(.cloud)
         case .startAtWebsite, .manageAccount:
-            if let url = URL(string: "https://nekkoagent.com/account") { openURL(url) }
+            if let url = URL(string: "https://app.nekkoagent.com/account") { openURL(url) }
         case .none: break
         }
     }

@@ -40,7 +40,7 @@ test('a provider is only enabled when all its variables are present, and the res
 
 test('redirect URLs are added to what the project already allows, never replacing it', () => {
   const { config } = desiredConfig({}, { current: { uri_allow_list: 'https://keep.example/x, nekko-agent://cloud-callback' }, only: ['urls'], templates });
-  assert.equal(config.site_url, 'https://nekkoagent.com');
+  assert.equal(config.site_url, 'https://app.nekkoagent.com/account');
   assert.deepEqual(config.uri_allow_list.split(','), ['https://keep.example/x', 'nekko-agent://cloud-callback', 'http://127.0.0.1:*/callback', 'https://nekkoagent.com/account', 'https://app.nekkoagent.com/account']);
 });
 
@@ -109,7 +109,7 @@ test('a dry run reads the config and sends nothing', async () => {
 });
 
 test('--apply patches only the keys that differ', async () => {
-  const api = fakeApi({ external_google_enabled: true, site_url: 'https://nekkoagent.com' });
+  const api = fakeApi({ external_google_enabled: true, site_url: 'https://app.nekkoagent.com/account' });
   await run(['--apply', '--only', 'google,urls'], ENV, { fetchImpl: api.fetchImpl, log: () => {} });
   assert.deepEqual(api.calls.map((c) => c.method), ['GET', 'PATCH']);
   const body = api.calls[1].body;

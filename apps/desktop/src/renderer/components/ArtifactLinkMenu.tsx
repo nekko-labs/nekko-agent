@@ -59,7 +59,7 @@ export async function copyArtifactLink(path: string, onNeedsShare?: () => void):
 async function copyLinkText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast('success', text.startsWith('https://nekkoagent.com/s/') ? 'Link copied. Everyone with access can open it.' : 'Link copied. It opens this file in Nekko Agent on your computers.');
+    toast('success', text.startsWith('https://app.nekkoagent.com/s/') ? 'Link copied. Everyone with access can open it.' : 'Link copied. It opens this file in Nekko Agent on your computers.');
   } catch {
     toast('error', 'Could not copy the link.');
   }

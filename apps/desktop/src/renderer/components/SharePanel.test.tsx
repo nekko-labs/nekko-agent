@@ -85,7 +85,7 @@ it('keeps a paid account private without an upsell when refresh fails', async ()
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   try {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-share-copy]')!.click());
-    expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/open#path=%2Fw%2Fa.html');
+    expect(writeText).toHaveBeenCalledWith('https://app.nekkoagent.com/open#path=%2Fw%2Fa.html');
   } finally { vi.unstubAllGlobals(); }
 });
 

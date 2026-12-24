@@ -119,7 +119,7 @@ export function describeMethod(pm: { brand?: string; last4?: string; wallet?: st
 
 /** The website step that can take a wallet; the desktop opens it in the browser. */
 export function trialStartUrl(interval: TrialInterval): string {
-  return `https://nekkoagent.com/account?start=trial${interval === 'year' ? '&interval=year' : ''}`;
+  return `https://app.nekkoagent.com/account?start=trial${interval === 'year' ? '&interval=year' : ''}`;
 }
 
 /** The named test cards, in the order the website lists them, while billing is simulated. */

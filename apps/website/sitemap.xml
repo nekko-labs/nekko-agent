@@ -30,7 +30,7 @@
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://nekkoagent.com/status</loc>
+    <loc>https://app.nekkoagent.com/status</loc>
     <changefreq>daily</changefreq>
     <priority>0.4</priority>
   </url>

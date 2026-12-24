@@ -441,7 +441,7 @@ private fun NeedsPage(page: LibraryPage.Needs, onCloud: () -> Unit) {
             when (page.action) {
                 LibraryAction.SIGN_IN -> ActionLink(stringResource(R.string.panel_sign_in), "library.action.signIn", onCloud)
                 LibraryAction.OPEN_SYNC -> ActionLink(stringResource(R.string.library_open_sync), "library.action.sync", onCloud)
-                LibraryAction.MANAGE_BILLING -> ActionLink(stringResource(R.string.account_manage_billing), "library.action.billing") { openUrl(context, "https://nekkoagent.com/account") }
+                LibraryAction.MANAGE_BILLING -> ActionLink(stringResource(R.string.account_manage_billing), "library.action.billing") { openUrl(context, "https://app.nekkoagent.com/account") }
             }
         }
         // Way two: a server of your own.

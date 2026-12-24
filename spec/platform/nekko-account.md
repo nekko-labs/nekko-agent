@@ -8,7 +8,7 @@ status: in-progress
 
 ## Application origin (#5004)
 
-Target: app.nekkoagent.com for accounts, sign-in, billing, status and Library links. The root stays public for marketing, downloads and docs. Old links keep working, including fragments. Passkeys keep the original relying party. The identity provider moves to auth.nekkoagent.com and service mail to no-reply@mail.nekkoagent.com. Dual-host compatibility is implemented first. DNS, provider verification and the canonical switch are not yet verified.
+Canonical application host: app.nekkoagent.com for accounts, sign-in, billing, status and Library links. The root stays public for marketing, downloads and docs. Old links keep working, including fragments. Passkeys keep the original relying party. The identity provider moves to auth.nekkoagent.com and service mail to no-reply@mail.nekkoagent.com. Dual-host compatibility is implemented first. DNS, provider verification and the canonical switch are not yet verified.
 
 Decision: [0151](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0151-one-nekko-account-managed-in-the-app-and-on-the-web.md). Plans spec: [plans-and-billing.md](plans-and-billing.md). Data rights spec: [nekko-cloud-data-rights.md](nekko-cloud-data-rights.md).
 

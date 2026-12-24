@@ -59,7 +59,7 @@ describe('the loader over Library (#4720)', () => {
     const out = card({ name: null, stage: 'download', problem: 'sign-in' });
     expect(out).toContain('Sign in to open this file');
     expect(out).toContain('>Sign in<');
-    expect(out).toContain(`href="https://nekkoagent.com/s/${ID}#k=${vector.key}"`);
+    expect(out).toContain(`href="https://app.nekkoagent.com/s/${ID}#k=${vector.key}"`);
   });
 
   it('a file no longer shared offers only Close', () => {

@@ -33,7 +33,7 @@ data class SharedLink(
     override fun toString() = "SharedLink($id)"
 
     companion object {
-        const val SHARE_SITE = "https://nekkoagent.com/s/"
+        const val SHARE_SITE = "https://app.nekkoagent.com/s/"
         private val ID = Regex("^[A-Za-z0-9_-]{22}$")
         private val KEY = Regex("^[A-Za-z0-9_-]{43}$")
 
