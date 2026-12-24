@@ -180,7 +180,7 @@ export function SettingsSearch({ root, onOpenChange }: { root: React.RefObject<H
   return (
     // The row is excluded from matches (data-settings-search), so its own label never counts as a result.
     <div ref={anchor} className="flex items-center gap-2 px-3 py-2 text-sm text-ink-soft" data-settings-search>
-      <span>{tx('Search settings')}</span>
+      <span className="min-w-0 truncate">{tx('Search settings')}</span>
       {/* While open the button stays, hidden under the box, so the row keeps its height. */}
       <button type="button" className={`settings-search-btn ml-auto${open ? ' invisible' : ''}`} aria-label={tx('Search settings')} title={`${tx('Search settings')} (${SHORTCUTS.findInChat.label})`} onClick={openBox}>
         <SearchIcon className="h-4 w-4" />

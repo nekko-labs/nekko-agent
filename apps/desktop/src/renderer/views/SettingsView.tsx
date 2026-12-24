@@ -324,7 +324,7 @@ export function SettingsView() {
                   title={tx('Chat pane top-right action')}
                   detail={tx('Archive keeps the chat under Archived until you delete it.')}
                   control={
-                    <select id="chat-pane-action" className="quiet-field w-[180px] py-1" value={settings.chatPaneAction === 'delete' ? 'delete' : 'complete'} onChange={(e) => update({ chatPaneAction: e.target.value === 'delete' ? 'delete' : 'complete' })}>
+                    <select id="chat-pane-action" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={settings.chatPaneAction === 'delete' ? 'delete' : 'complete'} onChange={(e) => update({ chatPaneAction: e.target.value === 'delete' ? 'delete' : 'complete' })}>
                       {/* Stored as 'complete' for older builds and the phones; it means Archive. */}
                       <option value="complete">{tx('Archive (default)')}</option>
                       <option value="delete">{tx('Delete')}</option>
@@ -336,7 +336,7 @@ export function SettingsView() {
                   title={tx('Archive idle agents after')}
                   detail={tx('Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.')}
                   control={
-                    <select id="auto-archive-after" className="quiet-field w-[180px] py-1" value={autoArchiveDays(settings.autoCompleteAfterDays)} onChange={(e) => update({ autoCompleteAfterDays: Number(e.target.value) })}>
+                    <select id="auto-archive-after" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={autoArchiveDays(settings.autoCompleteAfterDays)} onChange={(e) => update({ autoCompleteAfterDays: Number(e.target.value) })}>
                       {AUTO_ARCHIVE_CHOICES.map((c) => (
                         <option key={c.days} value={c.days}>{c.label}{c.days === AUTO_ARCHIVE_DEFAULT_DAYS ? ` ${tx('(default)')}` : ''}</option>
                       ))}
@@ -727,7 +727,7 @@ function TerminalSection({ settings, update }: { settings: AppSettings; update: 
   return (
     <SettingsSection id="terminal" title={tx('Terminal')}>
       <SettingRow htmlFor="terminal-shell" title={tx('Default shell')} control={
-        <select id="terminal-shell" className="quiet-field w-[180px] py-1" aria-label={tx('Default shell')} value={settings.defaultShellPath ?? ''} onChange={(e) => update({ defaultShellPath: e.target.value || undefined })}>
+        <select id="terminal-shell" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" aria-label={tx('Default shell')} value={settings.defaultShellPath ?? ''} onChange={(e) => update({ defaultShellPath: e.target.value || undefined })}>
           <option value="">{tx('Auto-detect')}</option>
           {settings.defaultShellPath && !shells.some((shell) => shell.path === settings.defaultShellPath) && <option value={settings.defaultShellPath}>{tx('{path} (unavailable)', { path: settings.defaultShellPath })}</option>}
           {shells.map((shell) => <option key={shell.id} value={shell.path}>{shell.label}</option>)}
@@ -735,7 +735,7 @@ function TerminalSection({ settings, update }: { settings: AppSettings; update: 
       } />
       <SettingRow title={tx('Renderer')} detail={tx("xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.")} control={
         <select
-          className="quiet-field w-[180px] py-1"
+          className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1"
           aria-label={tx('Terminal renderer')}
           value={settings.terminal?.renderer ?? 'xterm'}
           onChange={(e) => update({ terminal: { ...settings.terminal, renderer: e.target.value as TerminalRenderer } })}
@@ -1389,7 +1389,7 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
           detail={checks.channel === 'nightly'
             ? tx("Every night's build, signed like a release. Newest features, and sometimes new bugs.")
             : tx('Daily updates after a day on Nightly, when there are changes.')}
-          control={<select id="update-channel" className="quiet-field w-[180px] py-1" aria-label={tx('Update channel')} value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
+          control={<select id="update-channel" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" aria-label={tx('Update channel')} value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
             <option value="stable">{tx('Stable (daily)')}</option>
             <option value="nightly">{tx('Nightly')}</option>
           </select>}
