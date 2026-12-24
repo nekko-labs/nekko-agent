@@ -12,6 +12,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { useStore } from './store.js';
+import { loadTexts } from './texts.js';
 import { syncDocumentLanguage } from './i18n.js';
 import { fadeInReloadCover, pageWasReloaded, playReloadCover, playSplash } from './splash.js';
 import { framePainted } from './framePainted.js';
@@ -25,7 +26,7 @@ if (presenter) startPresenterMode(presenter);
 
 // Resolve the system preference before mounting even the loading or login UI.
 useStore.getState().applyTheme();
-syncDocumentLanguage();
+syncDocumentLanguage((lang) => void loadTexts(lang));
 
 // A launch plays the startup splash over the app: the logo builds up and zooms
 // through the cat once the app frame has painted (splash.ts). A reload gets a

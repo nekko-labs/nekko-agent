@@ -1,6 +1,7 @@
 import React from 'react';
 import { SidebarCollapseIcon, SidebarExpandIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * The Agents panel's own show/hide control. It stays in the panel's corner
@@ -17,15 +18,16 @@ export function AgentPanelControls({ show, onToggle, extra }: {
   /** Panel-only actions that follow the same layout. */
   extra?: React.ReactNode;
 }) {
+  useTexts();
   // Collapsed controls sit against the wall's left edge: their tips open to the right.
   const stacked = !show;
   return (
     <div className="agent-panel-controls" data-stacked={stacked || undefined} data-collapsed={!show || undefined}>
-      <HoverTip label={show ? 'Hide agents' : 'Show agents'} side={stacked ? 'right' : 'bottom'}>
+      <HoverTip label={show ? tx('Hide agents') : tx('Show agents')} side={stacked ? 'right' : 'bottom'}>
         <button
           type="button"
           className="agent-panel-pill"
-          aria-label={show ? 'Hide the agent panel' : 'Show the agent panel'}
+          aria-label={show ? tx('Hide the agent panel') : tx('Show the agent panel')}
           aria-pressed={show}
           onClick={onToggle}
         >
