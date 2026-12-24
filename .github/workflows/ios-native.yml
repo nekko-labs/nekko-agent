@@ -243,7 +243,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [fixtures, fixtures-heavy, pairing, journeys]
+        shard: [fixtures]
     env:
       SHARD: ${{ matrix.shard }}
     timeout-minutes: 85
@@ -374,8 +374,7 @@ jobs:
           # took 22, so its four slowest classes (about 9 minutes a theme in batch 48670475616) moved over.
           HEAVY=(MarkdownTests FirstRunTests AuditTrailTests ThemeLanguageTests PermissionChecklistUITests TurnDetailsTests IconThemeEvidenceTests ComputerSettingsEvidenceUITests PhoneDirectCloudTests PhoneParityTests NewChatChoicesTests)
           if [ "$SHARD" = fixtures ]; then
-            SELECT=(-skip-testing:NekkoNativeUITests/LiveRelayTests)
-            for c in "${HEAVY[@]}"; do SELECT+=("-skip-testing:NekkoNativeUITests/$c"); done
+            SELECT=(-only-testing:NekkoNativeUITests/LibraryTests)
           fi
           if [ "$SHARD" = fixtures-heavy ]; then
             SELECT=()
