@@ -185,7 +185,7 @@ const de: Dict = {
   'nav.connectors': 'Konnektoren',
   'nav.plugins': 'Plugins',
   'nav.git': 'Git',
-  'nav.memory': 'Speicher',
+  'nav.memory': 'Gedächtnis',
   'nav.code': 'Code',
   'nav.fleet': 'Flotte',
   'nav.settings': 'Einstellungen',

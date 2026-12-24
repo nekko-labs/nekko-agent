@@ -13,6 +13,7 @@ import { ProviderLimitsDock } from './ProviderLimitsDock.js';
 import { ModelDock } from './engine/ModelDock.js';
 import { DirTree } from './FileTree.js';
 import { sourceMeta } from '../contextSources.js';
+import { tx, useTexts } from '../texts.js';
 import { applyFolderSelection, withExcluded, withIncluded, withPrimary } from '../sessionFolders.js';
 
 const NO_PROMPTS: PromptTemplate[] = [];
@@ -71,10 +72,12 @@ function baseName(p: string): string {
  *     ground as soon as a tree opens.
  */
 export const ContextInspector = memo(function ContextInspector({ sessionId }: { sessionId: string | null }) {
+  useTexts();
   const sandbox = useStore((s) => s.sessions.find((item) => item.id === sessionId)?.executionMode === 'sandbox');
   return sandbox ? <p className="p-4 text-sm text-ink-soft">Host context, file previews, spec actions and hooks are unavailable in Sandbox. Only scoped files and bash are supported. Saved skills and prompts are not sent in Sandbox.</p> : <HostContextInspector sessionId={sessionId} />;
 });
 const HostContextInspector = memo(function HostContextInspector({ sessionId: shown }: { sessionId: string | null }) {
+  useTexts();
   // Follows the chat on screen one frame behind: switching chats paints the
   // chat first, and this panel's re-read of the new one comes after that frame
   // rather than inside the switch. (A deferred value is not enough: React can
@@ -319,13 +322,13 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
           style={treesOpen ? { height: shownExplorerH } : undefined}
         >
           <SectionHeader
-            title="Folders"
-            info="Project folders grounding this chat. The active folder's files can be read and searched by the agent, and set the working directory for terminals and tools. Expand one to browse and open its files."
+            title={tx('Folders')}
+            info={tx("Project folders grounding this chat. The active folder's files can be read and searched by the agent, and set the working directory for terminals and tools. Expand one to browse and open its files.")}
             onAdd={addFolder}
-            addLabel="Add folder"
+            addLabel={tx('Add folder')}
           />
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-2">
-            {workspaces.length === 0 && <Hint>No folder yet. Add one to ground the chat in your code.</Hint>}
+            {workspaces.length === 0 && <Hint>{tx('No folder yet. Add one to ground the chat in your code.')}</Hint>}
             {workspaces.map((w) => (
               <FolderAccordion
                 key={w.id}
@@ -354,8 +357,8 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
             onPointerDown={startResize}
             role="separator"
             aria-orientation="horizontal"
-            aria-label="Resize the Folders section"
-            title="Drag to resize"
+            aria-label={tx('Resize the Folders section')}
+            title={tx('Drag to resize')}
           >
             <span className="absolute inset-x-0 -top-1 -bottom-1 group-hover:bg-accent/25" />
           </div>
@@ -367,28 +370,28 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
         <section className="flex min-h-0 flex-1 flex-col">
           <div className="border-b border-line px-4 py-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Context</h3>
+              <h3 className="text-sm font-semibold">{tx('Context')}</h3>
               <span className="chip">{total.toLocaleString()} tok</span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
               <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct > 85 ? 'var(--danger)' : 'var(--accent)' }} />
             </div>
             <p className="mt-1 text-2xs text-ink-faint">
-              {Math.round(pct)}% of the {windowTokens.toLocaleString()}-token window · {draftTokens > 0 ? 'includes what you’re typing.' : 'updates as you type.'}
+              {tx('{percent}% of the {tokens}-token window', { percent: Math.round(pct), tokens: windowTokens.toLocaleString() })} · {draftTokens > 0 ? tx('includes what you’re typing.') : tx('updates as you type.')}
             </p>
             {bundle?.promptProfile && <p className="mt-(--q-tight) text-2xs text-ink-faint" data-prompt-profile={bundle.promptProfile.profile}>{bundle.promptProfile.reason}</p>}
           </div>
 
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-            <Section title="System prompt" info="Standing instructions, user profile, and the server-side per-turn wrapper.">
+            <Section title={tx('System prompt')} info={tx('Standing instructions, user profile, and the server-side per-turn wrapper.')}>
               <button className="btn btn-outline w-full py-1 text-xs" onClick={() => {
                 useStore.getState().setView('settings');
                 const locate = () => {
                   const section = document.getElementById('customization');
-                  if (section) { section.scrollIntoView({ block: 'start' }); section.querySelector<HTMLTextAreaElement>('textarea[aria-label="System prompt"]')?.focus(); }
+                  if (section) { section.scrollIntoView({ block: 'start' }); section.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${tx('System prompt')}"]`)?.focus(); }
                 };
                 setTimeout(locate, 200);
-              }}>Edit system prompt &amp; customization</button>
+              }}>{tx('Edit system prompt & customization')}</button>
             </Section>
             {session?.gitWorktrees && Object.entries(session.gitWorktrees).map(([id, checkout]) => (
               <div key={id} className="rounded-lg border border-line p-2 text-2xs text-ink-soft">
@@ -411,7 +414,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
                   <span className="shrink-0 text-2xs font-medium text-accent">{skillTokens.toLocaleString()} tok</span>
                 </div>
                 {activeSkills.length === 1 && <p className="mt-1 text-2xs leading-snug text-ink-soft">{activeSkills[0].description}</p>}
-                <p className="mt-1 text-2xs text-ink-faint">Added to your message when you send. Not typed into the box.</p>
+                <p className="mt-1 text-2xs text-ink-faint">{tx('Added to your message when you send. Not typed into the box.')}</p>
               </div>
             )}
 
@@ -419,7 +422,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
 
             {/* Where the tokens go, a compact, always-accurate breakdown. */}
             {breakdown.length > 0 && (
-              <Section title="In the window" info="Everything that enters the model's prompt on the next reply, by source. The conversation grows with every reply, which is what makes a long chat fill the window.">
+              <Section title={tx('In the window')} info={tx("Everything that enters the model's prompt on the next reply, by source. The conversation grows with every reply, which is what makes a long chat fill the window.")}>
                 <div className="space-y-1">
                   {breakdown.map(([src, n]) => (
                     <div key={src} className="flex items-center gap-2 text-xs">
@@ -429,7 +432,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
                     </div>
                   ))}
                   <div className="mt-1 flex items-center gap-2 border-t border-line pt-1 text-xs font-medium">
-                    <span className="min-w-0 flex-1 text-ink">Total</span>
+                    <span className="min-w-0 flex-1 text-ink">{tx('Total')}</span>
                     <span className="shrink-0 text-ink">{total.toLocaleString()} tok</span>
                   </div>
                 </div>
@@ -437,8 +440,8 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
             )}
 
             {/* Sources: attached files */}
-            <Section title="Files" info="Files you attach are pinned into every reply of this chat verbatim, use them for specs, snippets, or docs the model should always see." onAdd={addFiles} addLabel="Attach files">
-              {attached.length === 0 && <Hint>Attach files to pin them into every reply of this chat.</Hint>}
+            <Section title={tx('Files')} info={tx('Files you attach are pinned into every reply of this chat verbatim, use them for specs, snippets, or docs the model should always see.')} onAdd={addFiles} addLabel={tx('Attach files')}>
+              {attached.length === 0 && <Hint>{tx('Attach files to pin them into every reply of this chat.')}</Hint>}
               {attached.map((p) => (
                 <Row
                   key={p}
@@ -453,7 +456,7 @@ const HostContextInspector = memo(function HostContextInspector({ sessionId: sho
 
             {/* Sources: guidelines & memory */}
             {(guidelineItems.length > 0 || memoryItems.length > 0) && (
-              <Section title="Guidelines" info="Always-on project guidelines and memory relevant to this chat.">
+              <Section title={tx('Guidelines')} info={tx('Always-on project guidelines and memory relevant to this chat.')}>
                 {guidelineItems.map((g) => (
                   <Row
                     key={g.id}
@@ -536,7 +539,7 @@ function FolderAccordion({
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
           onClick={onToggleExpanded}
           aria-expanded={expanded}
-          title={expanded ? 'Collapse files' : 'Browse files'}
+          title={expanded ? tx('Collapse files') : tx('Browse files')}
         >
           <ChevronIcon className={`h-3 w-3 shrink-0 text-ink-faint transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} />
           <FolderIcon className={`h-3.5 w-3.5 shrink-0 ${primary ? 'text-accent' : 'text-ink-faint'}`} />
@@ -544,14 +547,14 @@ function FolderAccordion({
         </button>
         {included && (
           primary
-            ? <span className="chip shrink-0 text-2xs uppercase">primary</span>
+            ? <span className="chip shrink-0 text-2xs uppercase">{tx('primary')}</span>
             : (
               <button
                 className="chip chip-action shrink-0 text-2xs uppercase"
                 onClick={onMakePrimary}
-                title="Make this the primary folder"
+                title={tx('Make this the primary folder')}
               >
-                supporting
+                {tx('supporting')}
               </button>
             )
         )}
@@ -559,15 +562,15 @@ function FolderAccordion({
           type="button"
           className={`shrink-0 rounded-sm p-0.5 transition-opacity focus-visible:opacity-100 ${isDefault ? 'text-accent' : 'text-ink-faint opacity-0 hover:text-ink group-hover:opacity-100 touch:opacity-100'}`}
           aria-pressed={isDefault}
-          aria-label={isDefault ? `Stop starting new chats in ${name}` : `Start new chats in ${name}`}
-          title={isDefault ? 'Default for new chats (click to unset)' : 'Set as default for new chats'}
+          aria-label={isDefault ? tx('Stop starting new chats in {folder}', { folder: name }) : tx('Start new chats in {folder}', { folder: name })}
+          title={isDefault ? tx('Default for new chats (click to unset)') : tx('Set as default for new chats')}
           onClick={onToggleDefault}
         >
           <StarIcon className="h-3.5 w-3.5" filled={isDefault} />
         </button>
         <button
           className="shrink-0 rounded-sm p-0.5 text-ink-faint opacity-0 transition-opacity hover:text-(--danger) focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
-          title="Remove this folder"
+          title={tx('Remove this folder')}
           onClick={onRemove}
         >
           <TrashIcon className="h-3.5 w-3.5" />
@@ -576,9 +579,9 @@ function FolderAccordion({
           type="checkbox"
           className="shrink-0 accent-(--accent)"
           checked={included}
-          aria-label={included ? `Stop using ${name} in this chat` : `Use ${name} in this chat`}
+          aria-label={included ? tx('Stop using {name} in this chat', { name }) : tx('Use {name} in this chat', { name })}
           onChange={() => (included ? onExclude() : onInclude())}
-          title={included ? 'In this chat’s context' : 'Not in this chat’s context'}
+          title={included ? tx('In this chat’s context') : tx('Not in this chat’s context')}
         />
       </div>
       {expanded && (
@@ -683,7 +686,7 @@ function Row({
                 e.stopPropagation();
                 badgeAction();
               }}
-              title="Make primary"
+              title={tx('Make primary')}
             >
               {badge}
             </button>
@@ -695,7 +698,7 @@ function Row({
       {onRemove && (
         <button
           className="shrink-0 text-ink-faint opacity-0 hover:text-(--danger) group-hover:opacity-100 touch:opacity-100"
-          title="Remove"
+          title={tx('Remove')}
           onClick={(e) => {
             e.stopPropagation();
             onRemove();
@@ -709,7 +712,7 @@ function Row({
           type="checkbox"
           className="shrink-0 accent-(--accent)"
           checked={included !== false}
-          aria-label={included === false ? `Include ${title}` : `Exclude ${title}`}
+          aria-label={included === false ? tx('Include {name}', { name: title }) : tx('Exclude {name}', { name: title })}
           onClick={(e) => e.stopPropagation()}
           onChange={onToggle}
         />
@@ -725,8 +728,8 @@ function Hint({ children }: { children: React.ReactNode }) {
 function Empty() {
   return (
     <div className="flex h-full w-80 flex-col items-center justify-center border-l border-line p-6 text-center">
-      <h3 className="text-sm font-semibold">Context</h3>
-      <p className="mt-2 text-xs text-ink-faint">Start or open a chat to see and manage its context here.</p>
+      <h3 className="text-sm font-semibold">{tx('Context')}</h3>
+      <p className="mt-2 text-xs text-ink-faint">{tx('Start or open a chat to see and manage its context here.')}</p>
     </div>
   );
 }

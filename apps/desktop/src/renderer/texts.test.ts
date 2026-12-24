@@ -6,15 +6,16 @@ const state = { settings: { language: 'en' } };
 vi.mock('./store.js', () => ({ useStore: { getState: () => state, setState: () => {} } }));
 
 import { LANGUAGES } from './i18n.js';
+import { SHARED_TEXTS } from './sharedTexts.js';
 import { loadTexts, tx } from './texts.js';
 
 const here = import.meta.dirname;
 const others = LANGUAGES.map((l) => l.code).filter((c) => c !== 'en');
 const textsOf = (lang: string) => JSON.parse(readFileSync(join(here, 'locales', `${lang}.json`), 'utf8')) as Record<string, string>;
 
-/** Every text the source passes to `tx` or marks with `msg`. */
+/** Every text the source passes to `tx` or marks with `msg`, and the shared ones. */
 function used(): Set<string> {
-  const found = new Set<string>();
+  const found = new Set<string>(SHARED_TEXTS);
   for (const file of readdirSync(here, { recursive: true, encoding: 'utf8' })) {
     if (!/\.tsx?$/.test(file) || /\.test\./.test(file) || file === 'texts.ts') continue;
     const source = readFileSync(join(here, file), 'utf8');
