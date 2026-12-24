@@ -21,7 +21,12 @@ import kotlinx.serialization.json.put
 // the same link, format and words as the desktop (apps/desktop/src/renderer/sharedLinkOpen.ts, shareCrypto.ts).
 
 /** The share a `nekko-agent://library/shared?id=<id>&k=<key>` link names. The key never leaves the phone. */
-data class SharedLink(val id: String, val key: String) {
+data class SharedLink(
+    val id: String,
+    val key: String,
+    /** The page's single-use ticket (`&ticket=`), when the file was already opened in the browser. */
+    val ticket: String? = null,
+) {
     /** The link's page on the web; the key stays in the #fragment, which no browser sends to a server. */
     val web: String get() = "$SHARE_SITE$id#k=$key"
 
@@ -33,6 +38,7 @@ data class SharedLink(val id: String, val key: String) {
         private val KEY = Regex("^[A-Za-z0-9_-]{43}$")
 
         fun validId(id: String) = ID.matches(id)
+        internal fun valid(id: String, key: String) = ID.matches(id) && KEY.matches(key)
 
         /** Checked as the link's page checks it: a 22-character id and a 43-character key. Anything else is null. */
         fun parse(url: String): SharedLink? {
@@ -46,7 +52,7 @@ data class SharedLink(val id: String, val key: String) {
             // The first of a repeated name, as URLSearchParams.get answers on the desktop.
             val id = params.firstOrNull { it.first == "id" }?.second ?: return null
             val key = params.firstOrNull { it.first == "k" }?.second ?: return null
-            return if (ID.matches(id) && KEY.matches(key)) SharedLink(id, key) else null
+            return if (ID.matches(id) && KEY.matches(key)) SharedLink(id, key, params.firstOrNull { it.first == "ticket" }?.second?.takeIf(KEY::matches)) else null
         }
     }
 }
@@ -95,6 +101,20 @@ object ShareSeal {
         return SharedFile(name, type, plain.copyOfRange(4 + len.toInt(), plain.size))
     }
 
+    /**
+     * Seals [file] as the desktop does. A new share gets a new [key]; a new version of one keeps its key. The nonce is
+     * fresh every time (only the pinned vector's test gives one).
+     */
+    internal fun seal(file: SharedFile, key: ByteArray, nonce: ByteArray = SyncCrypto.randomBytes(NONCE)): String {
+        require(key.size == 32 && nonce.size == NONCE)
+        val header = buildJsonObject { put("n", file.name); put("t", file.type) }.toString().toByteArray(Charsets.UTF_8)
+        val sealed = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG * 8, nonce))
+            doFinal(java.nio.ByteBuffer.allocate(4 + header.size + file.bytes.size).putInt(header.size).put(header).put(file.bytes).array())
+        }
+        return SyncCrypto.base64url(byteArrayOf(VERSION) + nonce + sealed)
+    }
+
     private fun decode(text: String): ByteArray {
         if (!text.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) throw Refused("malformed")
         return runCatching { java.util.Base64.getUrlDecoder().decode(text) }.getOrElse { throw Refused("malformed") }
@@ -122,7 +142,7 @@ enum class SharedProblem {
     UNAVAILABLE,
 }
 
-class SharedLinkError(val problem: SharedProblem, message: String = problem.name) : Exception(message)
+class SharedLinkError(val problem: SharedProblem, message: String = problem.name, /** Who a refused share is for: `people`, `org` or `link`. */ val access: String? = null) : Exception(message)
 
 /** What the loader card shows while a link opens, and once it can't. */
 data class SharedOpening(
@@ -133,6 +153,8 @@ data class SharedOpening(
     val problem: SharedProblem? = null,
     /** Nekko Cloud's own words, for a problem that has none of ours. */
     val detail: String? = null,
+    /** Who a refused share is for: `people`, `org` or `link`. */
+    val access: String? = null,
     /** The kept copy, once it opened: Library opens it and the card fades. */
     val opened: String? = null,
 )
@@ -190,7 +212,7 @@ object SharedLinks {
         } catch (e: CancellationException) {
             throw e
         } catch (e: CloudError) {
-            throw SharedLinkError(problemOf(e), e.message ?: "")
+            throw SharedLinkError(problemOf(e), e.message ?: "", e.access)
         } catch (e: Exception) {
             throw SharedLinkError(SharedProblem.UNAVAILABLE, "Couldn't reach Nekko Cloud. Check your connection.")
         }
