@@ -19,6 +19,7 @@ import {
   COUNTRY_LABEL, COUNTRY_PLACEHOLDER,
 } from '../../trialStart.js';
 import { reducedMotionQuery } from '../../motion.js';
+import { tx, useTexts } from '../../texts.js';
 
 // ---------------------------------------------------------------------------
 // Country list: all ISO 3166-1 alpha-2 codes, named with Intl.DisplayNames,
@@ -81,6 +82,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   offerCode?: string;
   onDone: () => Promise<void>;
 }) {
+  useTexts();
   const [interval, setInterval] = useState<TrialInterval>('month');
   const [age, setAge] = useState(false);
   const [waiver, setWaiver] = useState(false);
@@ -164,7 +166,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
         setError('The waiver below is needed for this payment method. Tick it and try again.');
       } else {
         setError(rawMsg.includes('payment-method-declined')
-          ? 'That card was declined. Try another card, or continue in your browser to use a wallet.'
+          ? tx('That card was declined. Try another card, or continue in your browser to use a wallet.')
           : rawMsg);
       }
     } finally { setBusy(false); setPressed(null); setDone(false); }
@@ -182,7 +184,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
         <p className="mt-(--q-tight) text-sm text-ink">{text.lead}</p>
         <p className="mt-(--q-tight) text-xs text-ink-soft">{text.next}</p>
         <button className="btn btn-primary mt-(--q-inline)" onClick={() => void onDone()} data-testid="trial-started-done">
-          Go to your plan
+          {tx('Go to your plan')}
         </button>
       </div>
     );
@@ -191,15 +193,15 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   return (
     <div className="mt-(--q-inline)" data-testid="trial-start-step">
       <p className="text-sm font-medium text-ink" data-testid="trial-headline">{headline(withDays)}</p>
-      {email && <p className="mt-(--q-tight) text-xs text-ink-faint">For {email}</p>}
+      {email && <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('For {email}', { email })}</p>}
 
       <ChoiceList<TrialInterval>
-        label="Billing interval"
+        label={tx('Billing interval')}
         value={interval}
         onChange={setInterval}
         items={[
-          { value: 'month', label: 'Monthly', detail: priceText(view, 'month') },
-          { value: 'year', label: 'Yearly', detail: `${priceText(view, 'year')}${saving ? `, save ${saving}%` : ''}` },
+          { value: 'month', label: tx('Monthly'), detail: priceText(view, 'month') },
+          { value: 'year', label: tx('Yearly'), detail: `${priceText(view, 'year')}${saving ? `, save ${saving}%` : ''}` },
         ]}
       />
 
@@ -224,8 +226,8 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           </select>
         </label>
         {previewFailed && inRegion && (
-          <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">Could not load the price for this country.{' '}
-            <button type="button" className="underline" onClick={() => setPreviewTry((n) => n + 1)} data-testid="trial-price-retry">Try again</button>
+          <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{tx('Could not load the price for this country.')}{' '}
+            <button type="button" className="underline" onClick={() => setPreviewTry((n) => n + 1)} data-testid="trial-price-retry">{tx('Try again')}</button>
           </p>
         )}
       </div>
@@ -251,7 +253,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
             onClick={() => void window.nekko.openPath(trialStartUrl(interval))}
             data-testid="trial-browser"
           >
-            Continue in your browser
+            {tx('Continue in your browser')}
           </button>
         )}
         <button
@@ -261,11 +263,11 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           onClick={() => setCardOpen((o) => !o)}
           data-testid="trial-use-card"
         >
-          Use a card
+          {tx('Use a card')}
         </button>
       </div>
       {hasWallets && (
-        <p className="mt-(--q-tight) text-2xs text-ink-faint">Apple Pay and Google Pay open in your browser.</p>
+        <p className="mt-(--q-tight) text-2xs text-ink-faint">{tx('Apple Pay and Google Pay open in your browser.')}</p>
       )}
 
       {cardOpen && (
@@ -274,7 +276,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
             <>
               <p className="text-2xs text-ink-faint">Test mode. Pick a test card. No real card is used and nothing is charged.</p>
               <ChoiceList<string>
-                label="Test card"
+                label={tx('Test card')}
                 value={cardId}
                 onChange={setCardId}
                 items={TEST_CARDS.map((c) => ({ value: c.id, label: c.label }))}
@@ -282,7 +284,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
             </>
           )}
           <button className="btn btn-primary mt-(--q-inline)" disabled={!ok} aria-busy={pressed === 'card'} onClick={() => void start(cardId, 'card')} data-testid="trial-card-start">
-            <PressLabel idle="Start free trial" pressed={pressed === 'card'} done={done && pressed === 'card'} />
+            <PressLabel idle={tx('Start free trial')} pressed={pressed === 'card'} done={done && pressed === 'card'} />
           </button>
         </div>
       )}
@@ -306,7 +308,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           onClick={() => void start(null, 'no-card')}
           data-testid="trial-no-card"
         >
-          <PressLabel idle="Start without a card" pressed={pressed === 'no-card'} done={done && pressed === 'no-card'} />
+          <PressLabel idle={tx('Start without a card')} pressed={pressed === 'no-card'} done={done && pressed === 'no-card'} />
         </button>
         <p className="mt-(--q-tight) text-2xs text-ink-faint">{noCardText({ days: noCardDays, endIso: endDate(now, noCardDays) })}</p>
       </div>
@@ -320,7 +322,7 @@ function PressLabel({ idle, pressed, done }: { idle: string; pressed: boolean; d
   return (
     <span className="inline-flex items-center gap-2">
       {done ? <span aria-hidden className="trial-done-mark">{'✓'}</span> : <span aria-hidden className="trial-spinner" />}
-      <span className="trial-swap">{done ? 'Started' : 'Starting…'}</span>
+      <span className="trial-swap">{done ? tx('Started') : tx('Starting…')}</span>
     </span>
   );
 }

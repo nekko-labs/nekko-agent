@@ -9,6 +9,7 @@ import { DeleteAccountDialog } from './DeleteAccountDialog.js';
 import { planLabel, TeamSwitches } from './PlanAndBilling.js';
 import { GfDownloadIcon, GfRefreshIcon, LogOutIcon } from '../../gentleface-icons.js';
 import { cloudApi } from '../../cloudApiHelper.js';
+import { tx, useTexts } from '../../texts.js';
 
 interface AccountProfile {
   displayName: string | null;
@@ -33,6 +34,7 @@ interface AccountSession {
  * Rendered by SettingsView in the 'account' group.
  */
 export function AccountSettings() {
+  useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
   const [pendingCode, setPendingCode] = useState<PendingCode | null>(null);
@@ -61,15 +63,15 @@ export function AccountSettings() {
   return (
     <>
       {!signedIn && (
-        <SettingsSection id="account-signin" title="Nekko account"
-          help="Sign in to sync across your computers and iPhone, manage your plan and invoices, and control your data.">
+        <SettingsSection id="account-signin" title={tx('Nekko account')}
+          help={tx('Sign in to sync across your computers and iPhone, manage your plan and invoices, and control your data.')}>
           <div className="mt-(--q-inline) flex flex-col items-start gap-2" data-testid="account-sign-in-area">
             <button className="btn btn-primary" onClick={() => openSignIn()} data-testid="account-sign-in">
-              {pendingCode ? 'Enter your sign-in code' : 'Sign in'}
+              {pendingCode ? tx('Enter your sign-in code') : tx('Sign in')}
             </button>
             {!pendingCode && (
               <button className="text-xs text-(--accent) hover:underline" onClick={() => openSignIn(true)} data-testid="account-create">
-                New here? Create a Nekko account
+                {tx('New here? Create a Nekko account')}
               </button>
             )}
           </div>
@@ -141,10 +143,10 @@ function AccountOverviewSection({ status, busy, setBusy, setStatus, setError }: 
   const devCount = status.sync.devices.filter((d) => !d.revoked).length;
 
   return (
-    <SettingsSection id="account-overview" title="Account" data-testid="account-overview">
+    <SettingsSection id="account-overview" title={tx('Account')} data-testid="account-overview">
       <SettingRow
-        title="Display name"
-        detail={nameEditing ? undefined : (profile?.displayName || <span className="text-ink-faint">Not set</span>)}
+        title={tx('Display name')}
+        detail={nameEditing ? undefined : (profile?.displayName || <span className="text-ink-faint">{tx('Not set')}</span>)}
         control={
           nameEditing ? (
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void saveName(); }}>
@@ -156,29 +158,29 @@ function AccountOverviewSection({ status, busy, setBusy, setStatus, setError }: 
                 data-testid="account-name-input"
               />
               <button type="submit" className="btn btn-primary py-1! text-xs!" disabled={nameSaving} data-testid="account-name-save">
-                {nameSaving ? 'Saving…' : 'Save'}
+                {nameSaving ? tx('Saving…') : tx('Save')}
               </button>
               <button type="button" className="btn btn-ghost py-1! text-xs!" onClick={() => { setNameEditing(false); setNameValue(profile?.displayName ?? ''); }}>
-                Cancel
+                {tx('Cancel')}
               </button>
             </form>
           ) : (
-            <button className="btn btn-ghost py-1! text-xs!" onClick={() => setNameEditing(true)} data-testid="account-name-edit">Edit</button>
+            <button className="btn btn-ghost py-1! text-xs!" onClick={() => setNameEditing(true)} data-testid="account-name-edit">{tx('Edit')}</button>
           )
         }
       />
       <SettingRow
-        title="Email"
+        title={tx('Email')}
         detail={account?.email}
       />
       <SettingRow
-        title="Plan"
+        title={tx('Plan')}
         detail={planLabel(account?.plan)}
         data-testid="account-plan-row"
       />
       <SettingRow
-        title="Devices"
-        detail={devCount === 1 ? '1 device signed in' : `${devCount} devices signed in`}
+        title={tx('Devices')}
+        detail={devCount === 1 ? tx('1 device signed in') : tx('{n} devices signed in', { n: devCount })}
       />
       <div className="flex items-center justify-end gap-2 py-(--q-inline)">
         <button
@@ -190,7 +192,7 @@ function AccountOverviewSection({ status, busy, setBusy, setStatus, setError }: 
           })()}
           data-testid="account-sign-out"
         >
-          <LogOutIcon className="mr-1 h-3.5 w-3.5" />Sign out
+          <LogOutIcon className="mr-1 h-3.5 w-3.5" />{tx('Sign out')}
         </button>
       </div>
     </SettingsSection>
@@ -269,15 +271,15 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
 
   return (
     <>
-      <SettingsSection id="account-preferences" title="Email preferences" data-testid="account-preferences">
+      <SettingsSection id="account-preferences" title={tx('Email preferences')} data-testid="account-preferences">
         {profile && (
           <>
             <SettingRow
-              title="Product updates"
+              title={tx('Product updates')}
               detail="Release notes and feature announcements."
               control={
                 <Toggle
-                  label="Product updates emails"
+                  label={tx('Product updates emails')}
                   value={profile.productUpdates}
                   disabled={savingConsent}
                   onChange={(v) => void saveConsent({ productUpdates: v })}
@@ -286,11 +288,11 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
               }
             />
             <SettingRow
-              title="Tips and offers"
+              title={tx('Tips and offers')}
               detail="Occasional tips and special offers. Unsubscribing never affects your plan."
               control={
                 <Toggle
-                  label="Tips and offers emails"
+                  label={tx('Tips and offers emails')}
                   value={profile.marketing}
                   disabled={savingConsent}
                   onChange={(v) => void saveConsent({ marketing: v })}
@@ -302,10 +304,10 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
         )}
       </SettingsSection>
 
-      <SettingsSection id="account-data" title="Your data" data-testid="account-data">
+      <SettingsSection id="account-data" title={tx('Your data')} data-testid="account-data">
         <SettingRow
-          title="Download your data"
-          detail="A copy of everything this account holds: profile, chats, settings, memberships."
+          title={tx('Download your data')}
+          detail={tx('A copy of everything this account holds: profile, chats, settings, memberships.')}
           control={
             <button
               className="btn btn-ghost py-1! text-xs!"
@@ -314,17 +316,17 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
               data-testid="account-export"
             >
               <GfDownloadIcon className="mr-1 h-3.5 w-3.5" />
-              {exporting ? 'Preparing…' : 'Download'}
+              {exporting ? tx('Preparing…') : tx('Download')}
             </button>
           }
         />
         {exportError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{exportError}</p>}
         <SettingRow
-          title="Signed-in devices"
-          detail={sessionsLoaded ? `${sessions.length} device${sessions.length !== 1 ? 's' : ''} with access` : 'Loading…'}
+          title={tx('Signed-in devices')}
+          detail={sessionsLoaded ? (sessions.length === 1 ? tx('1 device with access') : tx('{n} devices with access', { n: sessions.length })) : tx('Loading…')}
           control={
             <button className="btn btn-ghost py-1! text-xs!" onClick={() => void loadSessions()} data-testid="account-load-sessions">
-              <GfRefreshIcon className="mr-1 h-3.5 w-3.5" />Load
+              <GfRefreshIcon className="mr-1 h-3.5 w-3.5" />{tx('Load|fetch a list')}
             </button>
           }
         />
@@ -333,19 +335,19 @@ function AccountDataSection({ status, busy, setBusy }: { status: CloudStatus; bu
             {sessions.map((s) => (
               <div key={s.id} className="flex items-center justify-between gap-3 py-1">
                 <div className="min-w-0">
-                  <span className="block truncate text-sm">{s.label ?? 'Unnamed device'}{s.isCurrent && <span className="ml-1.5 text-xs text-ink-faint">(this device)</span>}</span>
-                  {s.lastUsedAt && <span className="text-xs text-ink-faint">Last used {new Date(s.lastUsedAt).toLocaleDateString()}</span>}
+                  <span className="block truncate text-sm">{s.label ?? tx('Unnamed device')}{s.isCurrent && <span className="ml-1.5 text-xs text-ink-faint">{tx('(this device)')}</span>}</span>
+                  {s.lastUsedAt && <span className="text-xs text-ink-faint">{tx('Last used {date}', { date: new Date(s.lastUsedAt).toLocaleDateString() })}</span>}
                 </div>
                 {!s.isCurrent && (
                   <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => void revokeSession(s.id)} data-testid={`account-session-revoke-${s.id}`}>
-                    Sign out
+                    {tx('Sign out')}
                   </button>
                 )}
               </div>
             ))}
             {others.length > 0 && (
               <button className="btn btn-ghost py-1! text-xs! text-danger-text!" onClick={() => void revokeOthers()} data-testid="account-revoke-others">
-                Sign out all other devices
+                {tx('Sign out all other devices')}
               </button>
             )}
           </div>
@@ -402,14 +404,14 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
   if (deleteAt) {
     const date = new Date(deleteAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     return (
-      <SettingsSection id="account-closing" title="Account scheduled for deletion" data-testid="account-closing">
+      <SettingsSection id="account-closing" title={tx('Account scheduled for deletion')} data-testid="account-closing">
         <p className="mt-(--q-tight) text-sm text-ink-soft">
           Your account and all its data will be permanently deleted on <strong className="text-ink">{date}</strong>.
           Sign back in before that date to reopen it.
         </p>
         <div className="mt-(--q-inline) flex flex-wrap gap-2">
           <button className="btn btn-primary" disabled={!!busy} onClick={() => void handleReopen()} data-testid="account-reopen">
-            {busy === 'reopen' ? 'Reopening…' : 'Reopen account'}
+            {busy === 'reopen' ? tx('Reopening…') : tx('Reopen account')}
           </button>
         </div>
         {closeError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{closeError}</p>}
@@ -418,11 +420,11 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
   }
 
   return (
-    <SettingsSection id="account-danger" title="Danger zone" data-testid="account-danger">
+    <SettingsSection id="account-danger" title={tx('Danger zone')} data-testid="account-danger">
       <ul className="-mx-2 mt-(--q-inline)">
         <li className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
           <div className="min-w-0 text-sm">
-            <div className="font-medium text-ink">Close account</div>
+            <div className="font-medium text-ink">{tx('Close account')}</div>
             <div className="mt-(--q-tight) text-xs text-ink-faint">
               Stops billing. Your data is kept for 14 days so you can reopen it. After that, it is permanently deleted.
             </div>
@@ -433,12 +435,12 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
             onClick={() => void handleClose()}
             data-testid="account-close"
           >
-            Close account
+            {tx('Close account')}
           </button>
         </li>
         <li className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
           <div className="min-w-0 text-sm">
-            <div className="font-medium text-ink">Delete account now</div>
+            <div className="font-medium text-ink">{tx('Delete account now')}</div>
             <div className="mt-(--q-tight) text-xs text-ink-faint">
               Immediately and permanently deletes everything. This cannot be undone.
             </div>
@@ -449,7 +451,7 @@ function AccountCloseSection({ status, busy, setBusy, setStatus }: {
             onClick={() => setShowDeleteDialog(true)}
             data-testid="account-delete-now"
           >
-            Delete account
+            {tx('Delete account')}
           </button>
         </li>
       </ul>
