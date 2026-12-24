@@ -275,6 +275,8 @@ class PullUpRefreshState(private val density: Float, private val atEnd: () -> Bo
 
     /** The finger came up. */
     fun release() {
+        // On a stutter the finger can pull all the way and let go before a frame has shown him: it still counts.
+        if (phase == Phase.PULLING && held && pulled >= PagePose.ARM) showing = true
         held = false
         if (phase == Phase.PULLING && showing) begin(pulled, up)
     }

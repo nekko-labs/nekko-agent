@@ -7,6 +7,9 @@ import UIKit
 /// generated thumbnails. No Nekko Cloud, keys or network. `-uiTestLibraryNeeds` shows the signed-out page and
 /// `-uiTestLibraryPlan` an account whose plan does not sync, on a storefront outside the United States.
 ///
+/// Library v2: the welcome and tour are marked seen unless `-uiTestLibraryWelcome` asks for the first visit, and
+/// `-uiTestLibraryMany` adds enough files of each kind for Show more (each kind's cards share the samples' pictures).
+///
 /// A share link (#4729): `-uiTestSharedLink` opens one over the list, against a stand-in Nekko Cloud that answers
 /// the share-format vector (`scripts/fixtures/share-v1-vector.json`), each step held long enough to photograph.
 /// `-uiTestSharedLinkSignIn` answers `sign-in` (a share for certain people, signed out), and
@@ -56,12 +59,29 @@ struct LibraryFixture: View {
         var made: [LibraryEntry] = []
         for (i, s) in Self.samples.enumerated() {
             if !s.thumbOnly { try? Data(s.body.utf8).write(to: folder.appendingPathComponent(s.name)) }
-            try? Self.thumbnail(s.color).write(to: folder.appendingPathComponent("\(s.id).thumb"))
+            try? Self.thumbnail(s.color, kind: s.kind).write(to: folder.appendingPathComponent("\(s.id).thumb"))
             made.append(LibraryEntry(id: s.id, deviceId: "dev-studio", device: "Studio Mac", path: "/Users/ada/\(s.name)", title: s.title,
                                      kind: s.kind, chat: s.chat, modifiedAt: 1_795_000_000_000 - Double(i) * 86_400_000,
                                      size: Int64(s.body.utf8.count), thumbOnly: s.thumbOnly, hasThumb: true, fileName: s.name))
         }
+        if args.contains("-uiTestLibraryMany") {
+            let titles: [(String, String, Int)] = [("design", "Pricing page", 40), ("doc", "Interview notes", 26), ("web", "Launch page", 8),
+                                                   ("diagram", "Data model", 5), ("data", "Signups by week", 4), ("image", "Harbour", 15)]
+            for (kind, title, count) in titles {
+                for i in 0..<count {
+                    made.append(LibraryEntry(id: "fx-\(kind)-\(i)", deviceId: "dev-studio", device: i % 5 == 2 ? "Tower PC" : "Studio Mac",
+                                             path: "/Users/ada/\(kind)-\(i)", title: "\(title) \(i + 2)", kind: kind, chat: "",
+                                             modifiedAt: 1_794_000_000_000 - Double(i) * 3_600_000, size: 10, thumbOnly: true,
+                                             hasThumb: true, fileName: "\(kind)-\(i).bin"))
+                }
+            }
+            for kind in ["design", "doc", "web", "diagram", "data", "image"] {
+                try? Self.thumbnail(Self.color(kind), kind: kind).write(to: folder.appendingPathComponent("kind-\(kind).thumb"))
+            }
+        }
         entries = made
+        // The first visit only when a test asks for it; every other test opens straight onto the list.
+        UserDefaults.standard.set(!args.contains("-uiTestLibraryWelcome"), forKey: "library.toured")
         if args.contains("-uiTestLibraryNeeds") {
             page = LibraryGate.page(signedIn: false, phase: .signedOut, canSync: false, featureOn: false, storefront: "GBR",
                                     trialDays: nil, entries: 0)
@@ -78,6 +98,10 @@ struct LibraryFixture: View {
         NavigationStack {
             LibraryScreen(page: page, entries: entries, shared: shared, storefront: "GBR",
                           thumbnail: { try? Data(contentsOf: folder.appendingPathComponent("\($0.id).thumb")) },
+                          thumbnailURL: { e in
+                              let own = folder.appendingPathComponent("\(e.id).thumb")
+                              return FileManager.default.fileExists(atPath: own.path) ? own : folder.appendingPathComponent("kind-\(e.kind).thumb")
+                          },
                           fileURL: { $0.thumbOnly ? nil : folder.appendingPathComponent($0.fileName) })
         }
         .task { await openSharedLink() }
@@ -123,10 +147,24 @@ struct LibraryFixture: View {
         }
     }
 
-    private static func thumbnail(_ color: UIColor) -> Data {
-        UIGraphicsImageRenderer(size: CGSize(width: 112, height: 112)).pngData { context in
+    private static func color(_ kind: String) -> UIColor {
+        samples.first { $0.kind == kind }?.color ?? .systemPurple
+    }
+
+    /// A 640 x 480 stand-in for a computer's thumbnail: the colour, a page and a few lines, so a card's picture
+    /// is decoded down to the card's size as a real one is.
+    private static func thumbnail(_ color: UIColor, kind: String) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480), format: format).pngData { context in
             color.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 112, height: 112))
+            context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+            UIColor.white.withAlphaComponent(0.92).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 96, y: 72, width: 448, height: 336), cornerRadius: 24).fill()
+            color.withAlphaComponent(0.7).setFill()
+            for (i, w) in [300.0, 380, 220, 340].enumerated() {
+                UIBezierPath(roundedRect: CGRect(x: 136, y: 120 + Double(i) * 56, width: w, height: 22), cornerRadius: 11).fill()
+            }
         }
     }
 }

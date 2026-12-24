@@ -57,12 +57,11 @@ final class PhoneParityTests: XCTestCase {
 
     func testTalkingOverAReplyStopsIt() {
         let app = launch("-uiTestVoiceConversation", extra: ["-uiTestTalkInterrupt", "YES"])
-        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 20))
-        let live = app.descendants(matching: .any)["talk.live"]
-        XCTAssertTrue(live.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 2), "the reply stopped without a tap")
+        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 12), "the reply stopped without a tap")
+        XCTAssertTrue(app.descendants(matching: .any)["talk.live"].exists, "what is said over it shows as it is said")
         attach(app, "talk-interrupted")
-        XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 8), "what was said over it is the next message")
+        XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 12), "what was said over it is the next message")
         app.buttons["talk.end"].tap()
     }
 

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { CHATGPT_SIGN_IN_REQUIRED, isChatGptSignInRequired } from '../providers/chatGptSignIn.js';
+import { describe, expect, it, test } from 'vitest';
 import type { ProviderConfig } from '@nekko-agent/shared';
 import { describeInterruption, formatResetTime, shouldShowPersistedInterruption, reconcileInterruptionNotice, savedTurnFailure, subagentResumeRequest, PERSISTED_INTERRUPTION, usageLimitToastContext } from './interruption.js';
 
@@ -170,4 +171,18 @@ describe('formatResetTime', () => {
     expect(formatResetTime(new Date(2026, 10, 16, 9, 30).getTime(), now, 'en-US')).toBe('Mon 9:30 AM');
     expect(formatResetTime(new Date(2026, 10, 25, 10, 0).getTime(), now, 'en-US')).toBe('Nov 25 10:00 AM');
   });
+});
+
+
+test('ChatGPT reconnect is scoped to an enabled ChatGPT account and a confirmed rejection', () => {
+  const chatgpt = { kind: 'chatgpt', enabled: true } as const;
+  expect(isChatGptSignInRequired(chatgpt, CHATGPT_SIGN_IN_REQUIRED)).toBe(true);
+  expect(isChatGptSignInRequired({ ...chatgpt, enabled: false }, CHATGPT_SIGN_IN_REQUIRED)).toBe(false);
+  expect(isChatGptSignInRequired({ ...chatgpt, kind: 'openai' }, CHATGPT_SIGN_IN_REQUIRED)).toBe(false);
+  expect(isChatGptSignInRequired(chatgpt, undefined)).toBe(false);
+  expect(describeInterruption(CHATGPT_SIGN_IN_REQUIRED, false, 'ChatGPT', 'chatgpt').signInExpired).toBe(true);
+  for (const message of ['chatgpt 403: unauthorized for this workspace', 'chatgpt 503: session expired at gateway', 'chatgpt 429: token_expired']) {
+    expect(isChatGptSignInRequired(chatgpt, message)).toBe(false);
+    expect(describeInterruption(message, false, 'ChatGPT', 'chatgpt').signInExpired).toBe(false);
+  }
 });

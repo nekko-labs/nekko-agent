@@ -81,8 +81,8 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         }
     }
 
-    /// The setting icons on the chip are Advanced's: switching to Simple in the sheet takes them off at once.
-    func testSwitchingToSimpleTakesTheIconsOff() {
+    /// The chip never shows setting icons, in Advanced or Simple (2026-12-24): switching keeps it the same width.
+    func testTheChipShowsNoIconsInEitherView() {
         let app = launch("light", true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
         let chip = app.buttons["chat.configurations"]
         XCTAssertTrue(chip.waitForExistence(timeout: 15))
@@ -96,7 +96,7 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(simple.waitForNonExistence(timeout: 5))
         attach(app, "chip-simple")
-        XCTAssertLessThan(chip.frame.width, advanced - 20, "the icons are gone")
+        XCTAssertEqual(chip.frame.width, advanced, accuracy: 1, "Advanced showed no extra icons")
     }
 
     private func launch(_ theme: String, _ expert: Bool, _ extra: [String]) -> XCUIApplication {

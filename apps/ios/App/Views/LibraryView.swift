@@ -26,7 +26,8 @@ struct LibraryView: View {
 
     var body: some View {
         LibraryScreen(page: page, entries: cloud.libraryEntries, shared: app.shared, storefront: storefront,
-                      thumbnail: { cloud.libraryThumbnail($0) }, fileURL: { cloud.libraryURL($0) },
+                      thumbnail: { cloud.libraryThumbnail($0) }, thumbnailURL: { cloud.libraryThumbnailURL($0) },
+                      fileURL: { cloud.libraryURL($0) },
                       refresh: { _ = try? await cloud.sync() }, act: act)
             .task { storefront = await Storefront.current?.countryCode }
             // The trial line is the API's number, asked only where it may be shown.
@@ -48,7 +49,8 @@ struct LibraryView: View {
     }
 }
 
-/// The page itself, from what the gate decided and what is synced.
+/// The page itself, from what the gate decided and what is synced. Files sit as cards in groups (Library v2,
+/// nekko-designs/phone-library-tour-and-cards-design-v2.html), and the first visit gets a welcome and a short tour.
 struct LibraryScreen: View {
     let page: LibraryGate.Page
     let entries: [LibraryEntry]
@@ -56,7 +58,10 @@ struct LibraryScreen: View {
     var shared: SharedWithYou?
     /// The storefront's country code, for the neutral account link's wording.
     var storefront: String?
+    /// A thumbnail-only file's picture, read when it is opened.
     let thumbnail: (LibraryEntry) -> Data?
+    /// Where each card's picture is kept: `LibraryThumbnails` reads and decodes it off the main thread.
+    let thumbnailURL: (LibraryEntry) -> URL?
     let fileURL: (LibraryEntry) -> URL?
     var refresh: () async -> Void = {}
     var act: (LibraryGate.Action) -> Void = { _ in }
@@ -64,8 +69,13 @@ struct LibraryScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var slow = false
     @State private var query = ""
-    @State private var kind: LibraryKind?
     @State private var opened: LibraryEntry?
+    /// How many cards each group has built (`LibraryShelf`).
+    @State private var built: [String: Int] = [:]
+    /// The welcome and tour, once (`LibraryTour.welcomes`), and again from More.
+    @AppStorage("library.toured") private var toured = false
+    @State private var firstVisit = false
+    @State private var toast: String?
 
     /// How to run the artifact server yourself.
     static let serverReadme = "https://github.com/nekko-labs/nekko-agent/tree/main/apps/artifact-server#readme"
@@ -98,6 +108,53 @@ struct LibraryScreen: View {
         }
         // Leaving Library closes a problem's card; one still opening finishes and shows next time.
         .onDisappear { if shared?.opening?.problem != nil { shared?.dismiss() } }
+        .background {
+            // On a view of its own: the file's full-screen cover is on the page.
+            Color.clear
+                .fullScreenCover(isPresented: $firstVisit) {
+                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL) { skipped in
+                        toured = true
+                        present(false)
+                        if skipped { show(String(localized: "The tour is under ••• whenever you want it.")) }
+                    }
+                }
+        }
+        .onChange(of: welcomes, initial: true) { _, on in if on { present(true) } }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast).font(.subheadline).foregroundStyle(palette.ink)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                    .padding(.horizontal, 20).padding(.bottom, 20)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+                    .accessibilityIdentifier("library.toast")
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toast)
+    }
+
+    private var welcomes: Bool {
+        LibraryTour.welcomes(seen: toured, listing: page.state == .list, files: all.count, openingLink: shared?.opening != nil)
+            && opened == nil
+    }
+
+    /// The welcome arrives and leaves at once, as in the design: it draws its own way in.
+    private func present(_ on: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { firstVisit = on }
+    }
+
+    /// A toast that rises in and goes after 4 s.
+    private func show(_ text: String) {
+        toast = text
+        UIAccessibility.post(notification: .announcement, argument: text)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if toast == text { toast = nil }
+        }
     }
 
     /// The kept file of a row: a synced one's, or a shared copy's.
@@ -111,17 +168,8 @@ struct LibraryScreen: View {
 
     // MARK: The list
 
-    private var kinds: [LibraryKind] {
-        LibraryKind.allCases.filter { k in all.contains { $0.kind == k.rawValue } }
-    }
-
-    private var shown: [LibraryEntry] {
-        let words = query.lowercased().split(separator: " ").map(String.init)
-        return all.filter { e in
-            if let kind, e.kind != kind.rawValue { return false }
-            let hay = "\(e.displayTitle) \(e.chat) \(e.device) \(e.isShared ? Self.sharedWords : "")".lowercased()
-            return words.allSatisfy { hay.contains($0) }
-        }
+    private var groups: [LibraryShelf.Group] {
+        LibraryShelf.groups(all, query: query, sharedWords: Self.sharedWords, built: built)
     }
 
     @ViewBuilder private var list: some View {
@@ -167,34 +215,30 @@ struct LibraryScreen: View {
     }
 
     private var files: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(shown) { e in row(e) }
-                if shown.isEmpty {
-                    Text("No matches").font(.body).foregroundStyle(palette.inkSoft).padding(.vertical, 20)
-                }
+        let groups = groups
+        return LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, open: { opened = $0 },
+                                refresh: refresh) {
+            if groups.isEmpty {
+                Text("No matches").font(.body).foregroundStyle(palette.inkSoft)
+                    .frame(maxWidth: .infinity).padding(.vertical, 20)
             }
-            .padding(.horizontal, 20)
         }
-        .refreshable { await refresh() }
         .searchable(text: $query, prompt: Text("Search Library"))
         .toolbar {
-            if kinds.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Kind", selection: $kind) {
-                            Text("All").tag(LibraryKind?.none)
-                            ForEach(kinds, id: \.self) { k in Text(k.title).tag(Optional(k)) }
-                        }
-                    } label: {
-                        Label("Filter", systemImage: kind == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }
-                    .accessibilityIdentifier("library.kind")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { present(true) } label: { Label("Watch the tour", systemImage: "arrow.counterclockwise") }
+                        .accessibilityIdentifier("library.tour.again")
+                    Button { act(.openSync) } label: { Label("Nekko Cloud sync", systemImage: "cloud") }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
                 }
+                .accessibilityIdentifier("library.more")
             }
         }
     }
 
+    /// A shared copy's row on the page that says what Library needs.
     private func row(_ e: LibraryEntry) -> some View {
         Button { opened = e } label: {
             HStack(spacing: 20) {

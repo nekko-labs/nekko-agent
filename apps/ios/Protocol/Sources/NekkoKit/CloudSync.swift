@@ -236,6 +236,9 @@ public final class CloudSync {
     /// The entry's thumbnail image bytes (PNG or WebP), read from disk when asked.
     public func libraryThumbnail(_ entry: LibraryEntry) -> Data? { entry.hasThumb ? libraryFiles?.thumbnail(entry.id) : nil }
 
+    /// Where the entry's thumbnail is kept, so a card can read and decode it off the main thread.
+    public func libraryThumbnailURL(_ entry: LibraryEntry) -> URL? { entry.hasThumb ? libraryFiles?.thumbnailURL(entry.id) : nil }
+
     /// Keep one opened, verified record: its bytes go to disk now, and the index follows.
     private func applyLibrary(_ record: LibraryRecord, id: String) {
         switch record {

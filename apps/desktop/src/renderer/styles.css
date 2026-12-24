@@ -102,27 +102,33 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
   color: var(--accent);
 }
 .winter-background.is-paused * { animation-play-state: paused; }
-/* Each flake falls once; WinterBackground swaps in a new random flake when it lands. */
+/* Each flake falls once; WinterBackground swaps in a new random flake when it lands.
+   It moves in steps on a tick all flakes share (SNOW_FPS), about a pixel at a time: moving on every
+   display frame redrew the whole window up to 120 times a second. Equal quarters keep the steps equal. */
 .winter-flake {
   position: absolute;
   top: -48px;
   opacity: 0;
-  animation: winter-snowfall 60s linear 1 both;
+  animation: winter-snowfall 60s steps(180) 1 both, winter-fade 60s steps(15) 1 both;
 }
-.winter-flake.is-ccw { animation-name: winter-snowfall-ccw; }
+.winter-flake.is-ccw { animation-name: winter-snowfall-ccw, winter-fade; }
 @keyframes winter-snowfall {
-  0% { transform: translate3d(0, -48px, 0) rotate(0deg); opacity: 0; }
+  0% { transform: translate3d(0, -48px, 0) rotate(0deg); }
+  25% { transform: translate3d(16px, 25vh, 0) rotate(33deg); }
+  50% { transform: translate3d(-4px, 52vh, 0) rotate(68deg); }
+  75% { transform: translate3d(-10px, 80vh, 0) rotate(100deg); }
+  100% { transform: translate3d(10px, 108vh, 0) rotate(130deg); }
+}
+@keyframes winter-fade {
+  0%, 100% { opacity: 0; }
   8%, 88% { opacity: 0.18; }
-  30% { transform: translate3d(18px, 30vh, 0) rotate(40deg); }
-  60% { transform: translate3d(-14px, 62vh, 0) rotate(85deg); }
-  100% { transform: translate3d(10px, 108vh, 0) rotate(130deg); opacity: 0; }
 }
 @keyframes winter-snowfall-ccw {
-  0% { transform: translate3d(0, -48px, 0) rotate(0deg); opacity: 0; }
-  8%, 88% { opacity: 0.18; }
-  30% { transform: translate3d(-16px, 30vh, 0) rotate(-40deg); }
-  60% { transform: translate3d(12px, 62vh, 0) rotate(-85deg); }
-  100% { transform: translate3d(-8px, 108vh, 0) rotate(-130deg); opacity: 0; }
+  0% { transform: translate3d(0, -48px, 0) rotate(0deg); }
+  25% { transform: translate3d(-14px, 25vh, 0) rotate(-33deg); }
+  50% { transform: translate3d(4px, 52vh, 0) rotate(-68deg); }
+  75% { transform: translate3d(8px, 80vh, 0) rotate(-100deg); }
+  100% { transform: translate3d(-8px, 108vh, 0) rotate(-130deg); }
 }
 .winter-drift {
   position: absolute;
@@ -149,11 +155,15 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
   background: linear-gradient(100deg, transparent 5%, var(--accent-2) 25%, var(--accent) 45%, var(--accent-2) 65%, transparent 90%);
   -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
   mask-image: linear-gradient(to bottom, #000, transparent);
-  animation: winter-aurora 48s ease-in-out infinite alternate;
+  animation: winter-aurora 48s steps(144) infinite alternate; /* 12 s a quarter: the snow's tick */
 }
+/* Ease-in-out, sampled at the quarters: steps() leaves no room for an easing. */
 @keyframes winter-aurora {
-  from { transform: translate3d(0, 0, 0); opacity: 0.05; }
-  to { transform: translate3d(-50%, -24px, 0); opacity: 0.1; }
+  0% { transform: translate3d(0, 0, 0); opacity: 0.05; }
+  25% { transform: translate3d(-6.5%, -3px, 0); opacity: 0.056; }
+  50% { transform: translate3d(-25%, -12px, 0); opacity: 0.075; }
+  75% { transform: translate3d(-43.5%, -21px, 0); opacity: 0.094; }
+  100% { transform: translate3d(-50%, -24px, 0); opacity: 0.1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }
@@ -3750,6 +3760,17 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   70% { transform: translateY(-3px); animation-timing-function: ease-in-out; }
   100% { transform: none; }
 }
+/* Under the page he goes quickly, before his ears show there; back, he hops up, or just rises when nothing was refreshed. */
+.chat-mascot [data-part="peek-head"] { transition: transform 120ms var(--ease-out); }
+.chat-mascot[data-chat-mascot-pose="under"] [data-part="peek-head"] { transform: translateY(34px); }
+@media (prefers-reduced-motion: reduce) { .chat-mascot [data-part="peek-head"] { transition: none; } }
+/* What is under a chat's page while it is pulled up to refresh. It ends at the message box; his toes
+   hang over it. The drawing hangs from its top edge, but an SVG with no height is not drawn at all. */
+.nekko-under-page { --page-shade: rgb(0 0 0 / 0.2); --page-edge: rgb(255 255 255 / 0.9); position: absolute; left: 0; z-index: 3; width: 100%; height: 1px; overflow: visible; pointer-events: none; }
+[data-theme='dark'] .nekko-under-page { --page-shade: rgb(0 0 0 / 0.62); --page-edge: rgb(255 255 255 / 0.18); }
+/* The plan floats over the page's foot: it makes way with it. */
+[data-chat-surface] .plan-sheet-dock { transition: opacity 120ms var(--ease-out); }
+[data-chat-surface][data-page-pull] .plan-sheet-dock { opacity: 0; pointer-events: none; }
 .composer-column:has(> .composer > .chat-mascot) .plan-sheet-dock { width: auto; margin-left: max(8%, 92px); margin-right: 8%; }
 /* The note sits right above the box, where the cat peeks: it starts clear of him. */
 .composer-column:has(> .composer > .chat-mascot) .chat-long-note { margin-left: 92px; }

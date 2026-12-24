@@ -188,18 +188,22 @@ struct NewChatView: View {
         // The page's height without the keyboard, so the box rises with it.
         GeometryReader { page in
             ScrollView {
-                VStack(spacing: 14) {
-                    notes
-                    // Two parts of the free space above and one below: the lower middle, in a thumb's reach (#5577).
-                    Spacer(minLength: 0)
-                    Spacer(minLength: 0)
-                    // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
-                    NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
-                        .padding(.top, 8)
-                        .zIndex(1)
-                    composer.padding(.top, -14)
-                    limitLine.padding(.horizontal, 12).padding(.top, -6)
-                    Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    VStack(spacing: 14) { notes }
+                    // Three parts of the free space above and four below: just above the middle (2026-12-24,
+                    // Philip's screenshot; the lower middle of #5577 sat too low). The stack has no spacing so
+                    // the gaps between the spacers do not skew the split.
+                    ForEach(0..<3, id: \.self) { _ in Spacer(minLength: 0) }
+                    VStack(spacing: 14) {
+                        // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
+                        NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
+                            .padding(.top, 8)
+                            .zIndex(1)
+                        composer.padding(.top, -14)
+                        limitLine.padding(.horizontal, 12).padding(.top, -6)
+                    }
+                    .zIndex(1)
+                    ForEach(0..<4, id: \.self) { _ in Spacer(minLength: 0) }
                 }
                 .frame(maxWidth: 600)
                 .padding(.horizontal, 16)
@@ -871,7 +875,7 @@ struct NewChatView: View {
             .compactMap { p in SavedModeGlyphs.part(p).map { ChatConfigurationsButton.Mark(symbol: $0, name: p.label) } }.prefix(4)
         return Button { showConfigurations = true } label: {
             ConfigurationChipLabel(icon: configuration?.icon, symbol: onPhone ? "iphone" : nil, approvals: selectedTools, name: name,
-                                   marks: app.prefs.expertMode && !onPhone ? Array(marks) : [], open: showConfigurations)
+                                   open: showConfigurations)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Configurations")

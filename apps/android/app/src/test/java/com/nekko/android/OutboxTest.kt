@@ -58,6 +58,8 @@ class OutboxTest {
         var dropped = false
         var raiseNeedsProof = false
         val options = ArrayList<JsonObject>()
+        val applied = ArrayList<List<String>>()
+        var applyRefusal: RelayException? = null
 
         private fun session(id: String) = buildJsonObject {
             put("id", id)
@@ -70,6 +72,11 @@ class OutboxTest {
             if (dropped) throw RelayException("${c.channel}: timed out", afterSend = true)
             when (c.channel) {
                 Channels.SESSION_CREATE -> { created++; buildJsonObject { put("id", "made-$created"); put("messages", JsonArray(emptyList())) } }
+                Channels.SAVED_MODES_APPLY -> {
+                    applyRefusal?.let { throw it }
+                    applied += c.args.map { it.jsonPrimitive.content }
+                    JsonNull
+                }
                 Channels.SESSION_SET_OPTIONS -> {
                     val o = c.args[1].jsonObject
                     if (raiseNeedsProof && "mode" in o) throw RelayException("Not allowed from a paired phone (proof-required): session:setOptions", PhoneRefusal("proof-required", "session:setOptions"))
@@ -245,6 +252,41 @@ class OutboxTest {
         assertEquals(listOf("id-1"), r.computer.ids["made-1"])
         assertEquals("made-1", r.outbox.state.value.created[first.chatKey])
         assertEquals("more for the new chat", r.drafts.draft("made-1").text)
+    }
+
+    @Test
+    fun `a chat started offline goes in its picked configuration first, then its own options`() = runTest {
+        val r = rig()
+        val spec = NewChatSpec("anthropic", "claude", mode = "ask", savedModeId = "reviews")
+        r.outbox.add(null, "review this", newChat = spec)
+        // Kept across Android ending the app.
+        r.outbox.load("c1")
+        assertEquals(spec, r.outbox.state.value.items.single().newChat)
+        r.outbox.flush()
+        assertEquals(listOf(listOf("made-1", "reviews")), r.computer.applied)
+        val calls = r.computer.caller.calls.map { it.channel }
+        assertTrue("options after the configuration", calls.indexOf(Channels.SAVED_MODES_APPLY) < calls.indexOf(Channels.SESSION_SET_OPTIONS))
+        assertEquals("ask", r.computer.options.single()["mode"]!!.jsonPrimitive.content)
+        assertTrue(r.outbox.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `a configuration deleted meanwhile keeps its approvals, and the prompt still goes`() = runTest {
+        val r = rig()
+        r.computer.applyRefusal = RelayException("That configuration no longer exists.", fromComputer = true)
+        r.outbox.add(null, "review this", newChat = NewChatSpec("anthropic", "claude", mode = "ask", savedModeId = "gone"))
+        r.outbox.flush()
+        assertEquals("ask", r.computer.options.single()["mode"]!!.jsonPrimitive.content)
+        assertEquals(listOf("id-1"), r.computer.ids["made-1"])
+    }
+
+    @Test
+    fun `a new chat's prompt taken back to edit keeps its configuration`() = runTest {
+        val r = rig { false }
+        val item = r.outbox.add(null, "review this", newChat = NewChatSpec("anthropic", "claude", mode = "ask", savedModeId = "reviews"))
+        r.outbox.takeBack(item.id)
+        val draft = r.drafts.draft(com.nekko.protocol.DraftStore.NEW_CHAT)
+        assertEquals("reviews" to "ask", draft.savedModeId to draft.mode)
     }
 
     @Test

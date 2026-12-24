@@ -43,6 +43,7 @@ import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
 import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment } from '../composerAttachments.js';
+import { CHATGPT_SIGN_IN_REQUIRED, isChatGptSignInRequired } from './providers/chatGptSignIn.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -58,7 +59,7 @@ import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-age
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
-import { useModelCatalogVersion } from '../modelCatalog.js';
+import { notifyModelsChanged, useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
 import { anchorLiveRun, beginResumedRun, clearLiveRun, engineLost, getLiveRun, lastHeardAt, onRunOrphaned, takeFinishedRun, useLiveRun, type LiveRun } from '../liveRuns.js';
@@ -177,6 +178,7 @@ import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, Inc
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
+import { NekkoUnderPage } from './agent-console/NekkoUnderPage.js';
 import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
 import { stableSelector } from '../selectStable.js';
 import { refreshSessionsSoon } from '../sessionListRead.js';
@@ -938,6 +940,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A failed reply stays in the transcript with a retry, instead of vanishing
   // with the toast.
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const rejectedChatGptProvider = useRef<string | undefined>(undefined);
   // Who Claude Code signed in as from a Sign-in expired notice's Sign in again,
   // for the notice it was fixed on; a newer notice starts over (#3782).
   const [signedInAgain, setSignedInAgain] = useState<{ notice: string; who: string } | null>(null);
@@ -961,6 +964,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return () => window.removeEventListener('nekko-session-brain', changed);
   }, [sessionId]);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [chatGptCatalogError, setChatGptCatalogError] = useState<{ providerId: string; error: string } | null>(null);
   // The user's own pick in this pane, which a re-list that cannot confirm it must not revoke.
   const pickedModel = useRef<{ sessionId: string; providerId: string; modelId: string } | null>(null);
   // Whether this pane's model list has come back yet, so the "pick a model"
@@ -1222,9 +1226,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // transcript asks for a choice rather than guessing one.
   // Listed again when the catalog may have changed (a download landed, a
   // provider changed), so an open chat sees a new model without reopening.
+  const activeProvider = providers.find((p) => p.id === providerId);
+  const checkChatGptCatalog = !computer && !session?.offline && activeProvider?.kind === 'chatgpt' && activeProvider.enabled;
+  const chatGptReconnectNeeded = chatGptCatalogError?.providerId === providerId
+    && checkChatGptCatalog && isChatGptSignInRequired(activeProvider, chatGptCatalogError.error);
   const catalog = useModelCatalogVersion();
   const listedProvider = useRef<string | null>(null);
   useEffect(() => {
+    setChatGptCatalogError(null);
     if (!providerId) { listedProvider.current = null; setModels([]); setModelsLoaded(false); setUnavailableModel(null); return; }
     // Only a new provider starts from "not loaded"; a refresh keeps the list it has meanwhile.
     const refresh = listedProvider.current === providerId;
@@ -1248,10 +1257,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         });
         setModelsLoaded(true);
       };
-      window.nekko.listModels(providerId).then(settle).catch(() => settle(null));
+      if (checkChatGptCatalog) {
+        const failed = (error?: string) => {
+          if (!live) return;
+          if (error === CHATGPT_SIGN_IN_REQUIRED) setChatGptCatalogError({ providerId, error });
+          // Failure is not evidence that a model was removed. Keep the saved choice,
+          // but never show another provider's model list after a switch.
+          if (!refresh) { setModels([]); setUnavailableModel(null); }
+          setModelsLoaded(true);
+        };
+        window.nekko.listModelsStatus(providerId).then((result) => {
+          if (result.error) failed(result.error);
+          else settle(result.models);
+        }).catch(() => failed());
+      } else {
+        window.nekko.listModels(providerId).then(settle).catch(() => settle(null));
+      }
     });
     return () => { live = false; cancel(); };
-  }, [providerId, catalog]);
+  }, [providerId, catalog, checkChatGptCatalog]);
 
   // Per-chat cost at the model's published API prices. Subscription chats are
   // priced too (listCost), so the composer can say what the chat is worth in
@@ -1459,11 +1483,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           refreshCtxThrottled();
           break;
         case 'error':
+          rejectedChatGptProvider.current = e.message === CHATGPT_SIGN_IN_REQUIRED ? e.providerId : undefined;
           userPromptRef.current = false;
+          // The user's new message stopped this reply: the transcript says so, and nothing failed.
+          if (e.interruptedByMessage) { endTurn(); break; }
           if (e.message !== 'Stopped') {
             const { providers, pushToast } = useStore.getState();
             const context = usageLimitToastContext(e, providers);
-            pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason, context && { context });
+            const kind = providers.find((p) => p.id === (e.providerId ?? sessionNow.current?.providerId))?.kind;
+            pushToast('error', describeInterruption(e.message || 'Something went wrong.', false, undefined, kind).reason, context && { context });
           }
           setErrorNotice(e.message || 'Something went wrong.');
           endTurn();
@@ -1646,6 +1674,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     paneRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
   }, []);
   const transcriptScroller = useCallback(() => paneRef.current?.querySelector<HTMLElement>('[data-transcript-scroll]') ?? null, []);
+
+  // Pulled up past its end, or asked for in the command palette: read this chat again. A saved copy means its
+  // computer could not be reached; the chat says so itself.
+  const refreshThisChat = useCallback(async () => {
+    try {
+      const fresh = await loadSession(sessionId);
+      if (!fresh) return false;
+      setSession(fresh);
+      useStore.getState().refreshSessionPrs(sessionId);
+      return !fresh.savedCopy;
+    } catch {
+      useStore.getState().pushToast('error', 'This chat could not be refreshed. Try again in a moment.');
+      return false;
+    }
+  }, [sessionId]);
+  // Nekko leaves the message box while he is under the page.
+  const [nekkoUnder, setNekkoUnder] = useState({ under: false, pleased: false });
+  const onNekkoUnder = useCallback((under: boolean, pleased: boolean) => setNekkoUnder({ under, pleased }), []);
 
   const jumpToLatest = () => {
     setShowJump(false);
@@ -2006,6 +2052,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const resolved = resolveBrain(text, pick);
     if (!resolved) {
+      if (showChatGptReconnect) return null;
       const label = providers.find((p) => p.id === providerId)?.label ?? 'this provider';
       toast(models.length === 0
         ? `No models available from ${label}. Start it, or pick another model below the chat.`
@@ -3114,8 +3161,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const allowWorkflow = !!session && session.id === sessionId && !computer && !fleetSelected && !imageMode && !voiceMode && !videoMode
     && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
   const applyWorkflow = (text: string) => workflowText(allowWorkflow ? settings?.agentWorkflow : undefined, text);
-  const activeProvider = providers.find((p) => p.id === providerId);
-
   // What the picked model can look at. Drives the Photo / Video menu row and
   // the note under it; Auto is treated as sighted, since the pick happens at
   // send time and the common cloud picks all take images.
@@ -3583,6 +3628,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const computerAway = !!computer && computer.state !== 'online' && computer.state !== 'connecting';
   const transcriptPending = transcriptMissing && !computerAway;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive });
+  const showChatGptReconnect = chatGptReconnectNeeded && welcomeState.welcome && !errorNotice && !imageMode
+    && !voiceMode && !videoMode && !fleetSelected && !autoSwitch;
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
   // A new Photo chat opens the same way, with its own model row and, until a picture model is ready, the setup in the box.
@@ -4071,7 +4118,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   // Resume carries on rather than starting the work again.
                   const canResume = canContinueReply;
                   const claudeCode = activeProvider?.kind === CLAUDE_CODE_PROVIDER_KIND;
-                  const interruption = describeInterruption(errorNotice, canResume, claudeCode ? 'Claude Code' : activeProvider?.label);
+                  const authProvider = errorNotice === CHATGPT_SIGN_IN_REQUIRED && rejectedChatGptProvider.current
+                    ? providers.find((p) => p.id === rejectedChatGptProvider.current)
+                    : activeProvider;
+                  const interruption = describeInterruption(errorNotice, canResume, claudeCode ? 'Claude Code' : authProvider?.label, authProvider?.kind);
                   // Signed in again from this notice: what is left is to send the message again.
                   const signedIn = interruption.signInExpired && signedInAgain?.notice === errorNotice ? signedInAgain : null;
                   // Signed in again is fixed, not failed: it stops wearing the failure colour.
@@ -4123,10 +4173,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {/* Retry only fails again until the sign-in is fixed, so the
                         fix sits here: the provider's own sign-in when it has one,
                         otherwise its card in Models (a key or a Claude account). */}
-                    {interruption.signInExpired && !signedIn && activeProvider && !readOnly && (claudeCode
+                    {interruption.signInExpired && !signedIn && activeProvider && !readOnly
+                      && (errorNotice !== CHATGPT_SIGN_IN_REQUIRED || authProvider?.id === activeProvider.id && authProvider.enabled && authProvider.kind === 'chatgpt')
+                      && (claudeCode
                       ? <ClaudeSignInAgain provider={activeProvider} onSignedIn={(who) => setSignedInAgain({ notice: errorNotice, who })} />
                       : activeProvider.auth === 'subscription' && SUBSCRIPTION_KINDS[activeProvider.kind]
-                      ? <DockSignIn provider={activeProvider} onSignedIn={() => {}} />
+                      ? <DockSignIn key={activeProvider.id} provider={activeProvider} onSignedIn={activeProvider.kind === 'chatgpt' ? notifyModelsChanged : () => {}} />
                       : <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-fix-sign-in
                           title={`Fix the ${activeProvider.label} sign-in or key in Models`}
                           onClick={() => useStore.getState().setView('models')}>
@@ -4219,6 +4271,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               ↓ Scroll to latest
             </button>
           )}
+          <NekkoUnderPage sessionId={sessionId} cat={settings?.mascotEnabled ?? true} hat={seasonalHat(settings?.themePreset)} onRefresh={refreshThisChat} onUnder={onNekkoUnder} />
         </div>
         )}
 
@@ -4248,6 +4301,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 <button type="button" className="btn btn-ghost h-7 px-2 py-0 text-xs" aria-label="Dismiss" title="Dismiss" onClick={() => { LONG_DISMISSED.add(sessionId); setLongDismissed((n) => n + 1); }}>Not now</button>
               </div>
             )}
+            {showChatGptReconnect && activeProvider && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs" data-chatgpt-reconnect>
+                <span role="status" className="text-warning-text">Reconnect your ChatGPT account to use its models.</span>
+                <DockSignIn key={activeProvider.id} provider={activeProvider} label="Reconnect ChatGPT" onSignedIn={notifyModelsChanged} />
+              </div>
+            )}
             <div className="composer relative" data-composer-style={panel ? 'panel' : undefined} style={panel && panelState.height && !panelState.hidden && !panelState.maximised ? { height: panelState.height } : undefined} data-photo-setup-open={(cleanStart && imageMode && photoSetupShown) || undefined}>
             {panel && <ComposerPanelHead queued={queued.length} hidden={panelState.hidden} maximised={panelState.maximised} />}
             {cleanStart && imageMode && session && <div data-photo-setup-slot><PhotoModelSetup session={session} onReady={photoReady} onShown={setPhotoSetupShown} /></div>}
@@ -4273,6 +4332,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {surface === 'full' && !cleanStart && <ChatMascot
               enabled={settings?.mascotEnabled ?? true}
               away={!!approval}
+              under={nekkoUnder.under}
+              pleased={nekkoUnder.pleased}
               working={streaming || hasLive}
               hat={seasonalHat(settings?.themePreset)}
             />}

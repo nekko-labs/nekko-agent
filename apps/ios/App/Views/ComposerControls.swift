@@ -72,6 +72,8 @@ struct ComposerPanel: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static let radius: CGFloat = 18
+    /// How far past the panel its shadow may show: more than three times the wide layer's 25 pt blur and its 18 pt drop.
+    static let shadowReach: CGFloat = 160
     var radius: CGFloat = ComposerPanel.radius
 
     func body(content: Content) -> some View {
@@ -88,13 +90,16 @@ struct ComposerPanel: ViewModifier {
         content.background {
             ZStack {
                 // Only the panel casts the shadow (never the text and buttons on it), and it is cut away
-                // under the panel so the glass shows what is behind it, not its own shadow.
-                shape.fill(Color.black)
-                    .shadow(color: wide, radius: style == .glass ? 25 : 8, y: style == .glass ? 18 : 8)
-                    .shadow(color: tight, radius: 2, y: 2)
+                // under the panel so the glass shows what is behind it, not its own shadow. The two layers are
+                // side by side: chained, the tight one would shadow the wide glow too and dim it all around.
+                // The mask reaches well past the widest blur, so the glow never ends on a straight edge.
+                ZStack {
+                    shape.fill(Color.black).shadow(color: wide, radius: style == .glass ? 25 : 8, y: style == .glass ? 18 : 8)
+                    shape.fill(Color.black).shadow(color: tight, radius: 2, y: 2)
+                }
                     .mask {
                         ZStack {
-                            Rectangle().padding(-80)
+                            Rectangle().padding(-Self.shadowReach)
                             shape.blendMode(.destinationOut)
                         }
                         .compositingGroup()

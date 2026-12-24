@@ -28,11 +28,29 @@ User intent: opening a chat shows its newest messages straight away, without hav
 - Acceptance: a long chat whose transcript arrives a second after it opens shows its last message and the one above it on screen with no touch. The keyboard, approval and question cards keep the latest message above them as before.
 - Regression: `ChatRefreshTests.testALateTranscriptShowsItsEndWithoutScrolling` (fixture flag `-refreshSlowFirstRead`), run by the Native iOS workflow. Status: implemented. Whether the new UI test fails on the old code has not been checked yet, and the fix has not been seen on a device. Android's chat list is not known to have the problem and is unchanged.
 
+## Desktop: pull a chat up to refresh it (2026-12-24, [#5693](https://github.com/nekko-labs/nekko-agent/issues/5693))
+
+User intent (Philip, 2026-12-24): the phones' pull-up refresh, with Nekko under the page, on the desktop too. The phones' act is in [Native iOS app](../phone/native-ios-app.md) under "Refresh an open chat from the end".
+
+- Scroll down again from the end of a chat and the page lifts off the message box. Nekko's ears show from 44 px, and at 100 px he pops up under it with the spinner. Let go: the page waits 76 px up while the chat is read again, then he takes fright ("!") and pulls the page down over himself. The poses and times are the phones' (`pagePose.ts` is the same arithmetic as `PagePose`).
+- It works with a trackpad, a mouse wheel and a finger on a touch screen, in a chat's own window and in the Agents board, for long and short chats.
+- **A fling never refreshes.** A wheel does not say when a finger lifts, so a pull has to start at the end, after 170 ms without scrolling, and take about a quarter of a second of steady scrolling. A trackpad gliding to a stop counts as letting go, as does 170 ms of quiet. Something under the pointer that can still scroll keeps the wheel.
+- The page gives less the further it goes and all but stops once he is up, because a wheel never runs out of room the way a finger runs out of screen.
+- There is only ever one Nekko: the one on the message box slips down before the ears show, and is back after, smiling if the chat was refreshed. With the **Mascot** off, the page and the spinner do the same without him.
+- A failed read has no fright and no smile: he ducks and the page closes. Scrolling back up, clicking the page or Page Up takes the page back at once; the read still finishes.
+- **Refresh this chat** in the command palette does the same without the gesture.
+- Reduced motion fades him in and out, with no pop, pull or bounce.
+- No taps: Electron has no way to ask a trackpad for one.
+- While the page moves, nothing in the chat is rendered again; the transcript is moved with a transform and a clip.
+
+Regression: `pagePull.test.ts` (poses, the wheel's rules, the act), and `NEKKO_LAYOUT_FIXTURE=pull-up-refresh-fixture.tsx NEKKO_LAYOUT_SANDBOX=pull-up-refresh-sandbox.cjs NEKKO_TEST_LABEL=pull node apps/desktop/scripts/layout-evidence-integration.cjs`, which drives the real chat in a hidden Electron window (add `NEKKO_PULL_FILM=dark` to film one act). Status: implemented; checked there on macOS with sent wheel events. Not checked: how it feels on a real trackpad and mouse, a touch screen, Windows and Linux.
+
 ## Phones: the newest line rests just past the middle (2026-12-24, [#5613](https://github.com/nekko-labs/nekko-agent/issues/5613))
 
 User intent (Philip, 2026-12-23): chat text should not reach lower than a little past the middle of the screen, so there is empty space under it and room for controls that come and go, such as questions.
 
 - A chat at its end rests with its newest line 60% of the way down the chat's area (between the title and the bottom of the screen, measured without the keyboard). Below it is empty ground, then the message box.
+- The first message has 10 more points of room under the header than before (22 pt with the header's fade on iPhone, 10 dp on Android; [#5695](https://github.com/nekko-labs/nekko-agent/issues/5695)).
 - A chat shorter than that starts at the top and grows down to the line. It no longer hangs from the message box.
 - Following a reply, opening a chat, sending and **Scroll to latest** all come to rest on the same line. Older messages scroll through the whole height as before; only the resting place moved.
 - `[fixed 2026-12-24, #5653]` On iPhone, **Scroll to latest**, sending and a refresh stopped lower than that, with the newest line at the message box: the end they scroll to was above the empty space, not under it. It is under it now, in paired and phone-only chats. `ChatRefreshTests` and `StreamingStabilityTests` check that the newest line comes back to where it was.

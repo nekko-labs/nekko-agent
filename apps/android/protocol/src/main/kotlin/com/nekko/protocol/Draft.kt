@@ -25,11 +25,14 @@ data class Draft(
     val effort: String? = null,
     /** Why the computer turned this prompt down, when it came back from the outbox. */
     val refusal: String? = null,
+    /** New chat only: the saved configuration picked for it; null for the computer's starred one. */
+    val savedModeId: String? = null,
 ) {
     /** Nothing worth keeping: no words, skill or photos, and no New chat choices. */
     val isEmpty: Boolean
         get() = text.isBlank() && skill == null && images.isEmpty() &&
-            providerId == null && modelId == null && workspaceId == null && mode == null && effort == null && refusal == null
+            providerId == null && modelId == null && workspaceId == null && mode == null && effort == null && refusal == null &&
+            savedModeId == null
 
     /** Something to send: words, a skill or a photo. */
     val hasContent: Boolean get() = text.isNotBlank() || skill != null || images.isNotEmpty()
@@ -45,6 +48,7 @@ data class Draft(
         mode = mode ?: back.mode,
         effort = effort ?: back.effort,
         refusal = back.refusal ?: refusal,
+        savedModeId = savedModeId ?: back.savedModeId,
     )
 
     fun json(): JsonObject = buildJsonObject {
@@ -57,6 +61,7 @@ data class Draft(
         mode?.let { put("mode", it) }
         effort?.let { put("effort", it) }
         refusal?.let { put("refusal", it) }
+        savedModeId?.let { put("savedModeId", it) }
     }
 
     companion object {
@@ -75,6 +80,7 @@ data class Draft(
                 mode = o.str("mode"),
                 effort = o.str("effort"),
                 refusal = o.str("refusal"),
+                savedModeId = o.str("savedModeId"),
             )
         }
     }

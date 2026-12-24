@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
 
 /**
  * The chat's glow handing the turn back and forth every 4 s, under a real message box (#5177), for frame
- * timing (`dumpsys gfxinfo`) and recordings outside a test rule, whose animation policy pauses the smoke.
+ * timing (`dumpsys gfxinfo`) and recordings outside a test rule, whose animation policy pauses the tide.
  * `--ez dark true` for the dark theme, `--ez still true` to hold your turn (the at-rest case). Debug only.
  */
 class GlowEvidenceActivity : ComponentActivity() {

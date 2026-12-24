@@ -95,6 +95,12 @@ In the desktop chat composer, right-click an underlined misspelling and choose a
 
 When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears at the bottom of the conversation, above the message box. Click or tap it to return to the newest message and follow new output again. It also works in archived chats, without waiting for another reply. The pill disappears when you reach the bottom.
 
+## Refreshing a chat
+
+At the end of a chat, scroll down once more and keep going: the page lifts off the message box and Nekko pops up under it. Let go and he waits beside the spinner while the chat is read again, then pulls the page back down over himself. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
+
+You can also choose **Refresh this chat** in the command palette (Ctrl/Cmd+K).
+
 ## Recovering file edits
 
 Use the chat's **Changes** view to compare native text-tool edits, keep them or revert them. New source builds can retain the saved chat's original text across restart and validate up to 100 ordered replacements before writing. Incognito originals remain memory-only; accepting a change discards its baseline.
@@ -486,7 +492,7 @@ square before its name and as a thin bar on the cards of the agents it holds. On
 Press a zone's name bar and move the pointer to start dragging it; a click without movement only selects the zone and does not lift it. Hold Shift at a board edge to span the
 whole side, and right-click the name bar to change its colour, rename it or close it. Minimizing or archiving
 an agent leaves its zone in place, dotted, until you fill it.
-**Stop** stays available while a reply runs, even with a draft in the box. **Add to queue** saves the draft as a follow-up without interrupting. Choose **Interrupt and send now** on a queued message to stop the reply and start that message, or **Send now** to start a saved message in an idle chat. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
+**Stop** stays available while a reply runs, even with a draft in the box. **Add to queue** saves the draft as a follow-up without interrupting. Choose **Interrupt and send now** on a queued message to stop the reply and start that message (the chat notes where the reply was interrupted), or **Send now** to start a saved message in an idle chat. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
 In Dynamic View (including Fixed grid), a window also minimizes automatically
 when its agent finishes a successful reply. Errors and requests for input stay
 visible, and Focused View keeps finished replies open. Select the chat in the

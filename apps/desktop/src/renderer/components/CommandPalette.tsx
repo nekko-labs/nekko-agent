@@ -6,6 +6,7 @@ import { SHORTCUTS } from '../shortcuts.js';
 import { Modal } from './primitives/index.js';
 import { openFeedback } from './FeedbackSheet.js';
 import { openWhatsNew } from '../whatsNew.js';
+import { refreshChat } from '../chatOpeners.js';
 import { SIMPLE_ITEMS, officialSurface, pieceChoice, pieceOn } from '@nekko-agent/shared';
 import { setChoice, useSimpleChoices } from '../simpleMode.js';
 import { Toggle } from './primitives/Toggle.js';
@@ -70,6 +71,7 @@ export function CommandPalette() {
   const providers = useStore((s) => s.providers);
   const hypergate = useStore((s) => s.hypergate);
   const hypergateConnected = useStore((s) => (s.settings?.mcpServers ?? []).some((m) => m.id === 'hypergate'));
+  const chatShown = useStore((s) => s.view === 'command' && !!s.activeSessionId);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PaletteFilter>('all');
   const [active, setActive] = useState(0);
@@ -104,6 +106,7 @@ export function CommandPalette() {
       ...(viewEnabled('memory', settings) ? go('memory') : []),
       ...(viewEnabled('fleet', settings) ? go('fleet') : []),
       ...go('settings'),
+      ...(chatShown ? cmd('refresh-chat', () => { const id = useStore.getState().activeSessionId; if (id) refreshChat(id); }) : []),
       ...cmd('toggle-context', () => toggleContextPanel()),
       ...cmd('feedback', () => openFeedback('palette'), 'Help'),
       ...cmd('whats-new', openWhatsNew, 'Help'),
@@ -128,7 +131,7 @@ export function CommandPalette() {
           }]
         : []),
     ];
-  }, [setView, newChat, newTerminal, toggleContextPanel, hypergate, hypergateConnected, settings, choices]);
+  }, [setView, newChat, newTerminal, toggleContextPanel, hypergate, hypergateConnected, settings, choices, chatShown]);
 
   // Commands, Settings groups and settings: a fixed list, cheap to rebuild.
   const appDocs = useMemo<Doc[]>(() => {

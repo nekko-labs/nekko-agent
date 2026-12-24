@@ -179,10 +179,18 @@ final class PaletteTests: XCTestCase {
     }
 
     func testChatGlowStaysWithinTheWashsContrast() {
-        // The chat's glow and its smoke together never pass the wash they replace, so text keeps its contrast.
+        // The chat's glow and its tide together never pass the wash they replace, so text keeps its contrast.
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
         XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+    }
+
+    func testTheTideBreathesBetweenItsHighestAndLowest() {
+        XCTAssertEqual(TideMotion.high(after: 0), 1, accuracy: 0.001, "it starts where a resting glow is, so nothing jumps")
+        XCTAssertEqual(TideMotion.high(after: 4.8), 0, accuracy: 0.001)
+        XCTAssertEqual(TideMotion.high(after: 9.6), 1, accuracy: 0.001)
+        XCTAssertEqual(TideMotion.strength(1), 1, "never brighter than the glow at rest")
+        XCTAssertGreaterThan(TideMotion.strength(0), 0.5, "and it never goes out")
     }
 
     func testDarkIsDuskWithPetrolInfo() {
@@ -1198,7 +1206,8 @@ final class RunActivitiesTests: XCTestCase {
         let card = try XCTUnwrap(started.first)
         let expired = Date().addingTimeInterval(LiveCardRules.finishedTail + 5)
         let runner = NekkoVoiceRunner()
-        runner.capture = { "status" }
+        // As the app does: Processing follows a microphone that really opened (#4560).
+        runner.capture = { [weak runner] in runner?.captureOpened(); return "status" }
         runner.show = { active, reply in r.talk(listening: active, heard: reply, now: expired) }
         var routed = false
         runner.route = { _ in
@@ -1224,10 +1233,12 @@ final class RunActivitiesTests: XCTestCase {
         var chat = LiveCardViewTests.chats[3]
         chat.finishedAt = Date().addingTimeInterval(-LiveCardRules.finishedTail - 5)
         let cached = LiveCardState(chats: [chat], focusId: chat.id, more: 0,
-                                   listening: true, heard: "Processing…", counts: ["done": 1])
+                                   listening: false, heard: "", counts: ["done": 1])
         let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level), cached)
         r.adopt(card)
         defer { r.endAll() }
+        // Talking starts after the card is adopted: adopting one ends any voice it was left with.
+        r.talk(listening: true, heard: "Processing…")
         r.refresh(urgent: true)
         XCTAssertFalse(card.ended)
         XCTAssertTrue(card.state.chats.isEmpty)
