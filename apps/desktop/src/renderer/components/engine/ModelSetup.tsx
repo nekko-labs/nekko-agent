@@ -5,6 +5,7 @@ import { useStore } from '../../store.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { readsFormat, SupportedEngines } from './SupportedEngines.js';
 import { dflash2DraftName, draftModelCandidates, isStockDflash2Target, namedDraftsNotRunnable } from './draftModels.js';
+import { tx, useTexts } from '../../texts.js';
 
 /** The engines that read a file of this format; the load picks between them. */
 export function enginesFor(model: Pick<LocalModel, 'format'>, engines: EngineOption[]): EngineOption[] {
@@ -32,6 +33,7 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
   engines: EngineOption[];
   onChanged: () => void;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [variantId, setVariantId] = useState(variants[0]?.id);
   const [saving, setSaving] = useState(false);
@@ -51,7 +53,7 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
       await window.nekko.engineSaveModelPreset(variant.id, { ...preset, ...patch });
       onChanged();
     } catch {
-      pushToast('error', `Couldn’t save the setup for ${variant.name}.`);
+      pushToast('error', tx('Couldn’t save the setup for {model}.', { model: variant.name }));
     } finally {
       setSaving(false);
     }
@@ -62,27 +64,27 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
       <div className="models-setup" data-model-setup>
         {variants.length > 1 && (
           <label className="models-setup-field">
-            <span>Variant</span>
-            <select className="quiet-field" value={variant.id} onChange={(e) => setVariantId(e.target.value)} aria-label="Variant to set up">
+            <span>{tx('Variant')}</span>
+            <select className="quiet-field" value={variant.id} onChange={(e) => setVariantId(e.target.value)} aria-label={tx('Variant to set up')}>
               {variants.map((m) => <option key={m.id} value={m.id}>{m.quantization ?? m.name}</option>)}
             </select>
           </label>
         )}
         <label className="models-setup-field">
-          <span>Draft model</span>
+          <span>{tx('Draft model')}</span>
           {drafts.length || blocked.length || draft ? (
-            <select className="quiet-field" value={draft} disabled={saving} aria-label="Draft model" data-model-setup-draft
+            <select className="quiet-field" value={draft} disabled={saving} aria-label={tx('Draft model')} data-model-setup-draft
               onChange={(e) => {
                 const id = e.target.value || (byDefault ? '' : undefined);
                 void save({ draftModelId: id, speculative: id ? undefined : preset.speculative });
               }}>
-              <option value="">None</option>
-              {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>Saved draft unavailable</option>}
+              <option value="">{tx('None')}</option>
+              {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>{tx('Saved draft unavailable')}</option>}
               {drafts.map((m) => <option key={m.id} value={m.id}>{draftLabel(m, drafts)}</option>)}
-              {blocked.map((m) => <option key={m.id} value={m.id} disabled>{m.name} (this pairing cannot load yet)</option>)}
+              {blocked.map((m) => <option key={m.id} value={m.id} disabled>{tx('{name} (this pairing cannot load yet)', { name: m.name })}</option>)}
             </select>
           ) : (
-            <span className="models-setup-value text-ink-faint" data-model-setup-draft>None on this machine</span>
+            <span className="models-setup-value text-ink-faint" data-model-setup-draft>{tx('None on this machine')}</span>
           )}
         </label>
       </div>

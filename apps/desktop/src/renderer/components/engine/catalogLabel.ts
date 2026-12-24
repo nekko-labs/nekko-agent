@@ -1,3 +1,5 @@
+import { tx } from '../../texts.js';
+
 /**
  * The catalog's own label for a pick's build. The recommender names a build by
  * its quantization alone ("Q4_K_M"), but a repo that publishes several builds
@@ -24,6 +26,6 @@ export async function resolveCatalogLabel(repo: string, quant: string, files: st
 
 /** Why a download stopped, as a sentence: the raw network words mean nothing to a reader. */
 export function stoppedReason(message: string): string {
-  if (/^(terminated|fetch failed)\.?$/i.test(message.trim())) return 'The connection was lost.';
+  if (/^(terminated|fetch failed)\.?$/i.test(message.trim())) return tx('The connection was lost.');
   return /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
 }

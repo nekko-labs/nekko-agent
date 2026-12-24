@@ -8,7 +8,7 @@ import { StatusDot } from './primitives/index.js';
 import { SettingsSection } from './SettingsSection.js';
 import { VoiceCommands } from './VoiceCommands.js';
 import { VoiceWords } from './VoiceWords.js';
-import { tx, useTexts } from '../texts.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 const VoiceIntro = lazy(() => import('./VoiceIntro.js'));
 
@@ -18,7 +18,7 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
   const voice = settings?.voice ?? {};
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [error, setError] = useState('');
-  const [permission, setPermission] = useState('Not checked');
+  const [permission, setPermission] = useState<string>(msg('Not checked'));
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [level, setLevel] = useState<number | null>(null);
   const [intro, setIntro] = useState(false);
@@ -56,7 +56,7 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
       const devices = await navigator.mediaDevices.enumerateDevices();
       if (!current()) return;
       setDevices(devices.filter(d => d.kind === 'audioinput'));
-      setPermission('Microphone accessible');
+      setPermission(msg('Microphone accessible'));
       const status = await window.nekko.voiceStatus();
       if (current()) setStatus(status);
     } catch (e) {
@@ -84,7 +84,7 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
         {row.action === 'install' && !row.installing && <button className="btn btn-ghost py-1 text-xs" onClick={() => void act(async () => { await window.nekko.voiceInstall(row.id); await update({ engine: row.id, enabled: true }); })}>{row.id === 'apple' ? tx('Install language pack') : tx('Download')}</button>}
         {row.installing && row.id === 'whisper' && <button className="btn btn-ghost py-1 text-xs" onClick={() => void act(() => window.nekko.voiceCancelInstall())}>{tx('Cancel download')}</button>}
         {row.installing && row.id === 'apple' && <span className="text-xs text-ink-soft">{tx('Downloading…')}</span>}
-        {row.action === 'remove' && !row.installing && <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => { if (window.confirm(row.id === 'apple' ? 'Release the Apple speech language pack? macOS may keep it for other apps.' : 'Remove the downloaded Nekko Voice runtime and model? Custom files are not deleted.')) void act(async () => { if (row.active) await update({ enabled: false }); await window.nekko.voiceUninstall(row.id); }); }}>{row.id === 'apple' ? tx('Remove') : tx('Uninstall')}</button>}
+        {row.action === 'remove' && !row.installing && <button className="btn btn-quiet-danger" onClick={() => { if (window.confirm(row.id === 'apple' ? 'Release the Apple speech language pack? macOS may keep it for other apps.' : 'Remove the downloaded Nekko Voice runtime and model? Custom files are not deleted.')) void act(async () => { if (row.active) await update({ enabled: false }); await window.nekko.voiceUninstall(row.id); }); }}>{row.id === 'apple' ? tx('Remove') : tx('Uninstall')}</button>}
       </li>)}
       {!rows.length && <li className="px-2 py-(--q-inline) text-xs text-ink-faint">{tx('Checking speech engines…')}</li>}
     </ul>
@@ -97,7 +97,7 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
       <label className={row}>{tx('Recognition language')}<input className={field} value={voice.language ?? 'en'} onChange={e => void update({ language: e.target.value })} placeholder={tx('en, es, fr, auto (multilingual only)')} /></label>
       <label className={row}>{tx('Microphone')}<select className={field} value={voice.deviceId ?? ''} onChange={e => void update({ deviceId: e.target.value || undefined })}><option value="">{tx('System default')}</option>{devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label || tx('Microphone')}</option>)}</select></label>
       <div className="mt-(--q-inline) flex flex-wrap gap-2"><button className="btn btn-ghost py-1 text-xs" onClick={() => void test()}>{level === null ? tx('Test microphone / grant access') : tx('Stop microphone test')}</button><button className="btn btn-ghost py-1 text-xs" onClick={() => void act(async () => { const p = await window.nekko.voicePermission('settings'); setPermission(`${p.platform}: ${p.status}`); })}>{tx('Open microphone privacy settings')}</button><button className="btn btn-ghost py-1 text-xs" onClick={() => void act(async () => { const p = await window.nekko.voicePermission('status'); setPermission(`${p.platform}: ${p.status}`); })}>{tx('Check access')}</button></div>
-      <p className="mt-(--q-inline) text-xs text-ink-faint">{permission}. {tx('OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.')}</p>
+      <p className="mt-(--q-inline) text-xs text-ink-faint">{tx(permission)}. {tx('OS blocks must be changed in system settings. On Linux, check your desktop sound/privacy settings.')}</p>
       {level !== null && <meter aria-label={tx('Microphone level')} className="mt-(--q-inline) w-full" min={0} max={1} value={level} />}
       <label className="mt-(--q-inline) block text-sm font-medium">{tx('Speech sensitivity')} · {voice.sensitivity ?? 60}<input className="mt-(--q-inline) w-full" type="range" min="0" max="100" value={voice.sensitivity ?? 60} onChange={e => void update({ sensitivity: Number(e.target.value) })} /></label>
       <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('Higher detects quieter speech but may pick up background noise. This does not change model accuracy.')}</p>

@@ -111,6 +111,19 @@ export interface ScopedFile {
   editable: boolean;
 }
 
+/** A file the agent linked in a chat, as `artifact:read` sends it: whole text up to 1 MiB, other bytes up to 4 MiB. */
+export interface LinkedFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  mtime: number;
+  kind: 'text' | 'binary';
+  content?: string;
+  base64?: string;
+  truncated: boolean;
+}
+
 export type ScopedWriteResult =
   | { ok: true; hash: string; size: number; mtime: number | null }
   /** The file changed since it was read (or exists when none was expected); `hash` is its current hash. */

@@ -76,7 +76,7 @@ export function PackAction({ pack, act, compact, noun }: { pack: VoicePackStatus
   }
   if (pack.installed) {
     return compact ? null : (
-      <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text"
+      <button type="button" className="btn btn-quiet-danger"
         onClick={() => { if (window.confirm(tx('Remove {name}? You can get it again later.', { name: pack.label }))) void act(() => window.nekko.voicePackRemove(pack.id)); }}>{tx('Remove')}</button>
     );
   }

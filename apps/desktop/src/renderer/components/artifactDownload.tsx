@@ -1,5 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { downloadBlob, pdfBlob } from './downloadTextFile.js';
+import { placeOfChat } from '../chatPlace.js';
 import { readRemoteOutput } from '../remoteArtifact.js';
 
 // A receipt is history for this source in this profile, not a claim about the current revision.
@@ -38,7 +39,7 @@ export function DownloadStatus({ path, remote }: { path: string; remote?: string
 async function original(path: string, text?: string, remote?: string) {
   if (text === undefined) {
     if (remote) {
-      const file = await readRemoteOutput(remote, path);
+      const file = await readRemoteOutput(remote, path, placeOfChat(remote));
       if (file.truncated) throw new Error('Incomplete file');
       if (file.kind === 'image' && file.imageDataUrl?.startsWith('data:image/')) {
         return (await fetch(file.imageDataUrl)).blob();

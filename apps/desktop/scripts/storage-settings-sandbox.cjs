@@ -422,7 +422,7 @@ app.whenReady().then(async () => {
     await check('General points to Storage', `document.querySelector('#chat-history').textContent.includes('Chat history moved to Storage.')`);
     await shot('general-chat-history-pointer');
     win.setContentSize(390, 844); await sleep(300);
-    await run(`${button('Storage')}.click()`); await sleep(300);
+    await run(`window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'storage' })); true`); await sleep(300);
     await run(top('#settings-storage')); await sleep(150);
     await check('no horizontal overflow at 390', 'document.documentElement.scrollWidth <= 390');
     await shot('storage-mobile');

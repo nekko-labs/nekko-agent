@@ -30,6 +30,7 @@ import {
   toPlacementRequest,
   type RunOn,
 } from './loadSettings.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * One model's load settings, laid out for someone who does not know how models
@@ -84,6 +85,7 @@ export function EngineLoadDrawer({
   /** The AirLLM build's backend: compression needs NVIDIA (`cuda`), so a Mac (`metal`) gets no Compression row. */
   airllmBackend?: EngineBackend;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const saved = useMemo(() => fromPreset(model.preset), [model.preset]);
   const [params, setParams] = useState<LoadParams>(saved.params);
@@ -121,7 +123,7 @@ export function EngineLoadDrawer({
     }).catch(() => {
       if (edits.current === revision) {
         setSaveFailed(true);
-        pushToast('error', `Couldn’t save settings for ${model.name}.`);
+        pushToast('error', tx('Couldn’t save settings for {model}.', { model: model.name }));
       }
     });
   };
@@ -185,7 +187,7 @@ export function EngineLoadDrawer({
     const r = await window.nekko
       .runtimeRecommend(providerId, model.id, { goal, request: { ...toPlacementRequest({ ...params, ...full }, model), runOn: 'hybrid' } })
       .catch(() => null);
-    if (!r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return pushToast('error', "Couldn't work out a split that fits.");
+    if (!r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return pushToast('error', tx("Couldn't work out a split that fits."));
     if (edits.current === revision) configure({ ...fromRecommendation(r.request, model, params), ...(p === 'coding' ? { speculative: undefined } : {}) }, p);
   };
 
@@ -199,7 +201,7 @@ export function EngineLoadDrawer({
     onDone();
     const res = await req;
     setLoading(false);
-    pushToast(res.ok ? 'success' : 'error', res.message ?? (res.ok ? 'Loaded.' : "Couldn't load the model."));
+    pushToast(res.ok ? 'success' : 'error', res.message ?? (res.ok ? tx('Loaded.') : tx("Couldn't load the model.")));
     if (res.ok) {
       onDone();
       onClose();
@@ -223,16 +225,16 @@ export function EngineLoadDrawer({
       <div className={attached ? undefined : 'mt-2 rounded-xl border border-line p-4'} data-engine-load-drawer data-basalt-pack>
         {!attached && <div className="min-w-0">
           <p className="truncate text-sm font-medium">{model.name}</p>
-          <p className="text-xs text-ink-faint">Basalt pack · {formatBytes(model.sizeBytes)}</p>
+          <p className="text-xs text-ink-faint">{tx('Basalt pack')} · {formatBytes(model.sizeBytes)}</p>
         </div>}
         <p className="mt-3 text-xs text-ink-faint" data-basalt-note>
-          Runs on Basalt, which needs an RTX 50 series card. The pack holds its own weights, tokenizer and drafter, so there is nothing to place or tune here.
+          {tx('Runs on Basalt, which needs an RTX 50 series card. The pack holds its own weights, tokenizer and drafter, so there is nothing to place or tune here.')}
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button className="btn btn-primary py-1 text-xs" onClick={load} disabled={loading} data-load>
-            {loading ? 'Loading…' : model.loaded ? 'Reload' : 'Load model'}
+            {loading ? tx('Loading…') : model.loaded ? tx('Reload') : tx('Load model')}
           </button>
-          <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>Close</button>
+          <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>{tx('Close')}</button>
         </div>
       </div>
     );
@@ -248,8 +250,8 @@ export function EngineLoadDrawer({
               {[
                 model.parameterSize,
                 model.quantization,
-                moe && model.weightLayout?.experts && `${model.weightLayout.experts} experts`,
-                model.maxContext && `${formatTokens(model.maxContext)} max`,
+                moe && model.weightLayout?.experts && tx('{n} experts', { n: model.weightLayout.experts }),
+                model.maxContext && tx('{tokens} max', { tokens: formatTokens(model.maxContext) }),
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -265,12 +267,12 @@ export function EngineLoadDrawer({
 
       {air && airllmBackend === 'cuda' && (
         <Section
-          title="Compression"
-          hint="Smaller layers read from disk faster and need less free disk, at some cost in quality. Each choice is split once."
+          title={tx('Compression')}
+          hint={tx('Smaller layers read from disk faster and need less free disk, at some cost in quality. Each choice is split once.')}
           control={
             <SegTabs<AirllmCompression>
-              label="Compression"
-              options={[{ id: 'none', label: 'None' }, { id: '8bit', label: '8-bit' }, { id: '4bit', label: '4-bit' }]}
+              label={tx('Compression')}
+              options={[{ id: 'none', label: tx('None') }, { id: '8bit', label: '8-bit' }, { id: '4bit', label: '4-bit' }]}
               value={params.airllmCompression ?? 'none'}
               onChange={(c) => patch({ airllmCompression: c === 'none' ? undefined : c })}
               data="compression"
@@ -285,15 +287,15 @@ export function EngineLoadDrawer({
       <div className="mt-3" data-context-control>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <label htmlFor={contextId} className="text-xs font-medium">
-            Context {matches.context && <RecommendedTag />}
+            {tx('Context')} {matches.context && <RecommendedTag />}
           </label>
           <div className="flex flex-wrap items-center gap-x-2">
             <span className="font-mono text-2xs" data-context-label>
-              {formatTokens(perSession)} per session{sessions > 1 ? ` · ${formatTokens(perSession * sessions)} total` : ''}
+              {tx('{tokens} per session', { tokens: formatTokens(perSession) })}{sessions > 1 ? ` · ${tx('{tokens} total', { tokens: formatTokens(perSession * sessions) })}` : ''}
             </span>
             {recommendedContext !== undefined && <button type="button" data-context-reset className="btn btn-ghost cursor-pointer px-2 py-0.5 text-2xs"
-              aria-label="Reset context to recommended" title="Reset context only; other settings stay as set"
-              disabled={perSession === recommendedContext} onClick={() => setContext(recommendedContext)}>Reset</button>}
+              aria-label={tx('Reset context to recommended')} title={tx('Reset context only; other settings stay as set')}
+              disabled={perSession === recommendedContext} onClick={() => setContext(recommendedContext)}>{tx('Reset')}</button>}
           </div>
         </div>
         <div className="model-context-range" style={{ '--context-stop': stopPosition(ctxIndex),
@@ -302,36 +304,35 @@ export function EngineLoadDrawer({
             {showRecommendationTick && <span className="model-context-range__marker" />}
           </div>
           <input id={contextId} type="range" min={0} max={stops.length - 1} step={1} value={ctxIndex}
-            disabled={stops.length === 1} aria-valuetext={`${formatTokens(perSession)} tokens per session`}
+            disabled={stops.length === 1} aria-valuetext={tx('{tokens} tokens per session', { tokens: formatTokens(perSession) })}
             aria-describedby={recommendedIndex >= 0 ? `${contextId}-recommendation` : undefined}
             onChange={(e) => setContext(stops[Number(e.target.value)])} />
         </div>
         <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-2xs text-ink-faint">
           <span>{formatTokens(stops[0])}</span>
           {recommendedIndex >= 0 && <span id={`${contextId}-recommendation`} data-context-recommendation className="text-accent">
-            Recommended: {formatTokens(recommendedContext!)}
+            {tx('Recommended: {tokens}', { tokens: formatTokens(recommendedContext!) })}
           </span>}
-          <span>{formatTokens(stops[stops.length - 1])}{model.maxContext ? ' (model max)' : ''}</span>
+          <span>{formatTokens(stops[stops.length - 1])}{model.maxContext ? tx(' (model max)') : ''}</span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-ink-faint">
-          Context is used for the content your model reads. Roughly: a book is 100k tokens, a picture can be 250–2,000,
-          a codebase can be 10k–1M+, and a 1–2 paragraph prompt is about 100–300. Counts vary by model and input.
+          {tx('Context is used for the content your model reads. Roughly: a book is 100k tokens, a picture can be 250–2,000, a codebase can be 10k–1M+, and a 1–2 paragraph prompt is about 100–300. Counts vary by model and input.')}
         </p>
       </div>
 
       {!air && (!attached || rec) && <div className="mt-3">
         <button
           className="btn btn-outline text-xs"
-          title={rec ? undefined : 'A fitting recommendation is unavailable'}
+          title={rec ? undefined : tx('A fitting recommendation is unavailable')}
           onClick={() => rec && applyRecommendation(rec)}
           disabled={!rec}
           data-recommend
         >
-          Use recommended settings
+          {tx('Use recommended settings')}
         </button>
         {applied && rec && (
           <div className="mt-2 rounded-lg border px-3 py-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 35%, transparent)', background: 'var(--accent-soft)' }}>
-            <p className="text-xs font-medium">What this chose</p>
+            <p className="text-xs font-medium">{tx('What this chose')}</p>
             <div className="mt-1 space-y-1">
               {rec.why.map((w) => (
                 <div key={w.field} className="flex gap-3 text-xs">
@@ -347,29 +348,29 @@ export function EngineLoadDrawer({
       </div>}
 
       {air ? null : mlx ? (!attached &&
-        <Section title="Run on" hint="MLX models live on the GPU; a Mac shares one memory pool between it and the CPU." />
+        <Section title={tx('Run on')} hint={tx('MLX models live on the GPU; a Mac shares one memory pool between it and the CPU.')} />
       ) : unified ? (!attached &&
         <Section
-          title="Run on"
-          hint="Your Mac shares one pool of memory between the GPU and the CPU, so there is nothing to split. The model runs on the GPU."
+          title={tx('Run on')}
+          hint={tx('Your Mac shares one pool of memory between the GPU and the CPU, so there is nothing to split. The model runs on the GPU.')}
         />
       ) : (
         <Section
-          title="Run on"
+          title={tx('Run on')}
           recommended={matches.runOn}
           hint={
             runOn === 'gpu'
-              ? 'GPU only: the whole model lives in graphics memory. Fastest, when it fits.'
+              ? tx('GPU only: the whole model lives in graphics memory. Fastest, when it fits.')
               : runOn === 'hybrid'
-                ? 'Hybrid: the graphics card and system memory share the model, so bigger models fit. Choose how below.'
-                : 'CPU only is on (set under Expert). Pick GPU only or Hybrid to use the graphics card.'
+                ? tx('Hybrid: the graphics card and system memory share the model, so bigger models fit. Choose how below.')
+                : tx('CPU only is on (set under Expert). Pick GPU only or Hybrid to use the graphics card.')
           }
           control={
             <SegTabs
-              label="Run on"
+              label={tx('Run on')}
               options={[
-                { id: 'gpu', label: 'GPU only', disabled: noGpu, title: noGpu ? 'No GPU on this machine' : undefined },
-                { id: 'hybrid', label: 'Hybrid', disabled: noGpu, title: noGpu ? 'No GPU on this machine' : undefined },
+                { id: 'gpu', label: tx('GPU only'), disabled: noGpu, title: noGpu ? tx('No GPU on this machine') : undefined },
+                { id: 'hybrid', label: tx('Hybrid'), disabled: noGpu, title: noGpu ? tx('No GPU on this machine') : undefined },
               ]}
               value={runOn === 'cpu' ? null : runOn}
               onChange={(r) => setRunOn(r)}
@@ -381,9 +382,9 @@ export function EngineLoadDrawer({
 
       {runOn === 'hybrid' && !unified && !mlx && !air && (
         <div className="mt-3 rounded-lg border p-3" style={{ borderColor: 'var(--line)' }} data-split>
-          <p className="text-xs font-medium">How to split it</p>
+          <p className="text-xs font-medium">{tx('How to split it')}</p>
           <p className="text-xs text-ink-faint">
-            Ready-made ways to share the work between the graphics card and system memory. Custom lets you set it by hand.
+            {tx('Ready-made ways to share the work between the graphics card and system memory. Custom lets you set it by hand.')}
           </p>
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {splitPresets(moe, hasTables(model)).map((p) => (
@@ -408,9 +409,9 @@ export function EngineLoadDrawer({
           {split === 'custom' && layers ? (
             <div className="mt-3">
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="engine-gpu-layers">Layers on the graphics card</label>
+                <label htmlFor="engine-gpu-layers">{tx('Layers on the graphics card')}</label>
                 <span className="font-mono text-2xs text-ink-faint">
-                  {params.gpuLayers ?? layers} of {layers}
+                  {tx('{n} of {total}', { n: params.gpuLayers ?? layers, total: layers })}
                 </span>
               </div>
               <input
@@ -423,7 +424,7 @@ export function EngineLoadDrawer({
                 onChange={(e) => patchCustom({ gpuLayers: Number(e.target.value) })}
               />
               <p className="text-xs text-ink-faint">
-                A model is a stack of layers. Each one on the graphics card makes it faster and uses more graphics memory.
+                {tx('A model is a stack of layers. Each one on the graphics card makes it faster and uses more graphics memory.')}
               </p>
             </div>
           ) : null}
@@ -431,34 +432,34 @@ export function EngineLoadDrawer({
       )}
 
       {!air && <div className="mt-4 rounded-lg border" style={{ borderColor: 'var(--line)' }}>
-        <Fold label="More controls" open={more} onToggle={() => setMore((v) => !v)} id="more" />
+        <Fold label={tx('More controls')} open={more} onToggle={() => setMore((v) => !v)} id="more" />
         {more && (
           <div className="space-y-4 border-t px-3 pb-3 pt-3" style={{ borderColor: 'var(--line)' }}>
             <Slider
               id="engine-sessions"
-              label="Sessions at once"
+              label={tx('Sessions at once')}
               recommended={matches.sessions}
               value={Math.max(0, SESSION_STOPS.indexOf(nearest(SESSION_STOPS, sessions)))}
               max={SESSION_STOPS.length - 1}
-              readout={sessions === 1 ? '1 session' : `${sessions} sessions`}
-              ends={['1', rec ? `Recommended here: ${rec.request.sessions}` : '', '8']}
+              readout={sessions === 1 ? tx('1 session') : tx('{n} sessions', { n: sessions })}
+              ends={['1', rec ? tx('Recommended here: {n}', { n: rec.request.sessions }) : '', '8']}
               onChange={(i) => setSessions(SESSION_STOPS[i])}
-              hint={`How many chats or agents can get answers at the same time. Adding sessions increases the total context and can slow replies.${sessions > 1 ? ` Each of the ${sessions} gets ${formatTokens(perSession)}.` : ''}`}
+              hint={`${tx('How many chats or agents can get answers at the same time. Adding sessions increases the total context and can slow replies.')}${sessions > 1 ? ` ${tx('Each of the {n} gets {tokens}.', { n: sessions, tokens: formatTokens(perSession) })}` : ''}`}
             />
             <Slider
               id="engine-precision"
-              label="Memory precision"
+              label={tx('Memory precision')}
               recommended={matches.precision}
               value={precisionOf(params)}
               max={PRECISIONS.length - 1}
               readout={`${PRECISIONS[precisionOf(params)].label} (${params.kvCacheDtype ?? engineKvDefault()})`}
               ends={['Full', '', 'Smallest']}
               onChange={(i) => patch({ kvCacheDtype: PRECISIONS[i].dtype })}
-              hint={`How exactly the model stores what it has read so far. Standard takes half the memory of Full, replies a little faster and gave the same answers in our tests.${precisionOf(params) === 2 ? ' Compact fits the most context, but long replies can drift from Full: best kept for chat.' : ''}`}
+              hint={`${tx('How exactly the model stores what it has read so far. Standard takes half the memory of Full, replies a little faster and gave the same answers in our tests.')}${precisionOf(params) === 2 ? ` ${tx('Compact fits the most context, but long replies can drift from Full: best kept for chat.')}` : ''}`}
             />
             <Slider
               id="engine-keep"
-              label="Keep in memory"
+              label={tx('Keep in memory')}
               value={keep}
               max={2}
               readout={KEEP_LABELS[keep]}
@@ -466,15 +467,15 @@ export function EngineLoadDrawer({
               onChange={(i) => patch(keepParams(i))}
               hint={`${
                 keep === 0
-                  ? 'Loads the model when a chat needs it and lets it go after it sits idle, so memory comes back to your other apps.'
+                  ? tx('Loads the model when a chat needs it and lets it go after it sits idle, so memory comes back to your other apps.')
                   : keep === 1
-                    ? 'Keeps the model ready after the first load, so the next reply starts instantly.'
-                    : 'Keeps it ready and stops the computer from ever swapping it out, so nothing stalls after a quiet spell. Holds a full copy in system memory.'
-              } This uses system memory, but it does not move the work off your graphics card: the GPU still does the thinking.`}
+                    ? tx('Keeps the model ready after the first load, so the next reply starts instantly.')
+                    : tx('Keeps it ready and stops the computer from ever swapping it out, so nothing stalls after a quiet spell. Holds a full copy in system memory.')
+              } ${tx('This uses system memory, but it does not move the work off your graphics card: the GPU still does the thinking.')}`}
             />
 
             <Shown id="engine"><div className="rounded-lg border" style={{ borderColor: 'var(--line)' }}>
-              <Fold label="Expert" open={expert} onToggle={() => setExpert((v) => !v)} id="expert" />
+              <Fold label={tx('Expert')} open={expert} onToggle={() => setExpert((v) => !v)} id="expert" />
               {expert && (
                 <ExpertControls
                   model={model}
@@ -495,22 +496,22 @@ export function EngineLoadDrawer({
           {onToggleAutoload && (
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs">Load when the engine starts</p>
-                <p className="text-2xs text-ink-faint">Comes up with these saved settings every time the engine does.</p>
+                <p className="text-xs">{tx('Load when the engine starts')}</p>
+                <p className="text-2xs text-ink-faint">{tx('Comes up with these saved settings every time the engine does.')}</p>
               </div>
-              <Toggle value={autoloaded} onChange={onToggleAutoload} label="Load when the engine starts" />
+              <Toggle value={autoloaded} onChange={onToggleAutoload} label={tx('Load when the engine starts')} />
             </div>
           )}
           {model.modality === 'vision' && !model.hasProjector && onFetchCompanions && (
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs">Projector file missing</p>
+                <p className="text-xs">{tx('Projector file missing')}</p>
                 <p className="text-2xs text-ink-faint">
-                  This model can read images only with its mmproj-*.gguf beside it. Text works either way.
+                  {tx('This model can read images only with its mmproj-*.gguf beside it. Text works either way.')}
                 </p>
               </div>
               <button className="btn btn-outline shrink-0 py-1 text-xs" onClick={onFetchCompanions}>
-                Fetch it
+                {tx('Fetch it')}
               </button>
             </div>
           )}
@@ -520,19 +521,19 @@ export function EngineLoadDrawer({
       {isStockDflash2Target(model) && <DraftModelRow model={model} value={params.speculative === false ? undefined : params.draftModelId}
         byDefault={params.speculative !== false && model.format !== 'mlx' && engineDraftsByDefault()}
         onChange={(id) => patch({ draftModelId: id, speculative: id ? undefined : params.speculative })} />}
-      <p className="mt-4 text-2xs text-ink-faint">{saveFailed ? 'Settings not saved.' : 'Changes are saved for this model.'}</p>
+      <p className="mt-4 text-2xs text-ink-faint">{saveFailed ? tx('Settings not saved.') : tx('Changes are saved for this model.')}</p>
       {stale && (
         <p className="mt-4 text-2xs text-ink-faint" data-stale>
-          The loaded model still runs with its earlier settings. Reload to use these now.
+          {tx('The loaded model still runs with its earlier settings. Reload to use these now.')}
         </p>
       )}
       <div className={`mt-2 flex flex-wrap items-center gap-2`}>
         <button className="btn btn-primary py-1 text-xs" onClick={load} disabled={loading} data-load>
-          {loading ? 'Loading…' : model.loaded ? 'Reload with these settings' : 'Load model'}
+          {loading ? tx('Loading…') : model.loaded ? tx('Reload with these settings') : tx('Load model')}
         </button>
-        {saveFailed && <button className="btn btn-outline py-1 text-xs" onClick={() => configure(params)}>Retry save</button>}
+        {saveFailed && <button className="btn btn-outline py-1 text-xs" onClick={() => configure(params)}>{tx('Retry save')}</button>}
         <button className="btn btn-ghost py-1 text-xs" onClick={onClose}>
-          Close
+          {tx('Close')}
         </button>
       </div>
     </div>
@@ -541,31 +542,33 @@ export function EngineLoadDrawer({
 
 function splitPresets(moe: boolean, tables: boolean): Array<{ id: SplitPreset; label: string; hint: string }> {
   const list: Array<{ id: SplitPreset; label: string; hint: string }> = [
-    { id: 'custom', label: 'Custom', hint: 'Choose how many layers go on the graphics card.' },
+    { id: 'custom', label: tx('Custom'), hint: tx('Choose how many layers go on the graphics card.') },
     moe
-      ? { id: 'fill', label: 'Fill the GPU, rest in RAM', hint: 'As many experts on the graphics card as fit at this context; the rest wait in system memory. The fastest hybrid.' }
-      : { id: 'fill', label: 'Attention on GPU, the rest in RAM', hint: 'Keeps the attention math and the context on the graphics card and moves the bulky feed-forward part of some layers to system memory.' },
+      ? { id: 'fill', label: tx('Fill the GPU, rest in RAM'), hint: tx('As many experts on the graphics card as fit at this context; the rest wait in system memory. The fastest hybrid.') }
+      : { id: 'fill', label: tx('Attention on GPU, the rest in RAM'), hint: tx('Keeps the attention math and the context on the graphics card and moves the bulky feed-forward part of some layers to system memory.') },
   ];
   if (moe) {
     list.push(
-      { id: 'experts', label: 'All experts in RAM', hint: 'Only the core sits on the graphics card, leaving the most room for context. A small cache keeps the busiest experts on the GPU.' },
+      { id: 'experts', label: tx('All experts in RAM'), hint: tx('Only the core sits on the graphics card, leaving the most room for context. A small cache keeps the busiest experts on the GPU.') },
       {
         id: 'coding',
-        label: 'Long coding sessions',
-        hint: `Experts in RAM${tables ? ', the lookup table on your SSD' : ''}, the most context in compact memory, and repeated code guessed ahead.`,
+        label: tx('Long coding sessions'),
+        hint: tables
+          ? tx('Experts in RAM, the lookup table on your SSD, the most context in compact memory, and repeated code guessed ahead.')
+          : tx('Experts in RAM, the most context in compact memory, and repeated code guessed ahead.'),
       },
     );
   }
-  list.push({ id: 'context-ram', label: 'Context in RAM', hint: 'The whole model on the graphics card, its memory of the conversation in system RAM. For long context on a model that only just fits.' });
+  list.push({ id: 'context-ram', label: tx('Context in RAM'), hint: tx('The whole model on the graphics card, its memory of the conversation in system RAM. For long context on a model that only just fits.') });
   return list;
 }
 
 const VERDICTS: Record<PlacementPlan['verdict'], { label: string; color: string }> = {
-  fits: { label: 'Fits', color: 'var(--success)' },
-  tight: { label: 'Fits, just', color: 'var(--warning)' },
-  disk: { label: 'Reads from SSD', color: 'var(--warning)' },
-  'wont-load': { label: 'Won’t fit', color: 'var(--danger)' },
-  unknown: { label: 'Unknown', color: 'var(--ink-faint)' },
+  fits: { label: msg('Fits'), color: 'var(--success)' },
+  tight: { label: msg('Fits, just'), color: 'var(--warning)' },
+  disk: { label: msg('Reads from SSD'), color: 'var(--warning)' },
+  'wont-load': { label: msg('Won’t fit'), color: 'var(--danger)' },
+  unknown: { label: msg('Unknown'), color: 'var(--ink-faint)' },
 };
 
 function VerdictChip({ plan }: { plan: PlacementPlan }) {
@@ -576,13 +579,13 @@ function VerdictChip({ plan }: { plan: PlacementPlan }) {
       style={{ color: v.color, border: `1px solid color-mix(in srgb, ${v.color} 45%, transparent)` }}
       data-verdict={plan.verdict}
     >
-      {v.label}
+      {tx(v.label)}
     </span>
   );
 }
 
 function RecommendedTag() {
-  return <span className="ml-2 text-2xs font-normal" style={{ color: 'var(--accent)' }}>Recommended</span>;
+  return <span className="ml-2 text-2xs font-normal" style={{ color: 'var(--accent)' }}>{tx('Recommended')}</span>;
 }
 
 function Section({ title, hint, control, recommended }: { title: string; hint: string; control?: React.ReactNode; recommended?: boolean }) {
@@ -698,129 +701,131 @@ export function ExpertControls({
   onChange: (p: Partial<LoadParams>) => void;
   onChangePlacement: (p: Partial<LoadParams>) => void;
 }) {
+  useTexts();
   const layers = model.layers;
   const moe = isMoe(model);
   const mlxDflash2 = model.format === 'mlx' && isStockDflash2Target(model);
   return (
     <div className="space-y-4 border-t px-3 pb-3 pt-3" style={{ borderColor: 'var(--line)' }}>
-      <Group title="Where it runs">
+      <Group title={tx('Where it runs')}>
         {!unified && model.format !== 'mlx' && (
-          <Row label="CPU only" flag="--n-gpu-layers 0" hint="Ignore the graphics card and run everything on the processor. Slow, but it always works.">
-            <Toggle value={runOn === 'cpu'} onChange={(v) => onChangePlacement({ gpuLayers: v ? 0 : layers, cpuMoeLayers: undefined, cpuFfnLayers: undefined })} label="CPU only" />
+          <Row label={tx('CPU only')} flag="--n-gpu-layers 0" hint={tx('Ignore the graphics card and run everything on the processor. Slow, but it always works.')}>
+            <Toggle value={runOn === 'cpu'} onChange={(v) => onChangePlacement({ gpuLayers: v ? 0 : layers, cpuMoeLayers: undefined, cpuFfnLayers: undefined })} label={tx('CPU only')} />
           </Row>
         )}
         {runOn === 'hybrid' && (
           <>
-            <Row label="Layers on the graphics card" flag="--n-gpu-layers" hint="The same setting as the Custom slider. llama.cpp puts the last layers on the GPU.">
+            <Row label={tx('Layers on the graphics card')} flag="--n-gpu-layers" hint={tx('The same setting as the Custom slider. llama.cpp puts the last layers on the GPU.')}>
               <NumberInput value={params.gpuLayers} min={0} max={layers ?? 999} placeholder="all" onChange={(n) => onChangePlacement({ gpuLayers: n })} />
             </Row>
             {moe ? (
               <>
-                <Row label="Expert layers in RAM" flag="--n-cpu-moe N  (all: --cpu-moe)" hint="How many layers keep their experts in system memory instead of on the graphics card. The model uses only a few experts per word, so this costs less speed than it sounds.">
+                <Row label={tx('Expert layers in RAM')} flag="--n-cpu-moe N  (all: --cpu-moe)" hint={tx('How many layers keep their experts in system memory instead of on the graphics card. The model uses only a few experts per word, so this costs less speed than it sounds.')}>
                   <NumberInput value={params.cpuMoeLayers} min={0} max={layers ?? 999} placeholder="0" onChange={(n) => onChangePlacement({ cpuMoeLayers: n })} />
                 </Row>
-                <Row label="Expert cache on the graphics card (MB)" flag="--moe-cache-mib" hint="Keeps the experts this model reaches for most often in spare graphics memory. Speeds up replies when experts live in RAM. Needs a recent engine build.">
+                <Row label={tx('Expert cache on the graphics card (MB)')} flag="--moe-cache-mib" hint={tx('Keeps the experts this model reaches for most often in spare graphics memory. Speeds up replies when experts live in RAM. Needs a recent engine build.')}>
                   <NumberInput value={params.moeCacheMiB} min={0} max={65536} placeholder="off" onChange={(n) => onChange({ moeCacheMiB: n })} />
                 </Row>
               </>
             ) : (
-              <Row label="Feed-forward layers in RAM" flag="--n-cpu-ffn N" hint="How many layers run their feed-forward part (the bulkiest piece) from system memory, keeping attention on the graphics card.">
+              <Row label={tx('Feed-forward layers in RAM')} flag="--n-cpu-ffn N" hint={tx('How many layers run their feed-forward part (the bulkiest piece) from system memory, keeping attention on the graphics card.')}>
                 <NumberInput value={params.cpuFfnLayers} min={0} max={layers ?? 999} placeholder="0" onChange={(n) => onChangePlacement({ cpuFfnLayers: n })} />
               </Row>
             )}
           </>
         )}
         {!unified && runOn !== 'cpu' && (
-          <Row label="Context on the graphics card" flag="--no-kv-offload when off" hint="Off moves the conversation memory into system RAM. Frees graphics memory for the model, at some speed cost.">
-            <Toggle value={params.kvOnGpu !== false} onChange={(v) => onChangePlacement({ kvOnGpu: v ? undefined : false, gpuLayers: params.gpuLayers ?? layers })} label="Context on the graphics card" />
+          <Row label={tx('Context on the graphics card')} flag="--no-kv-offload when off" hint={tx('Off moves the conversation memory into system RAM. Frees graphics memory for the model, at some speed cost.')}>
+            <Toggle value={params.kvOnGpu !== false} onChange={(v) => onChangePlacement({ kvOnGpu: v ? undefined : false, gpuLayers: params.gpuLayers ?? layers })} label={tx('Context on the graphics card')} />
           </Row>
         )}
         {hasTables(model) && (
-          <Row label="Lookup table on disk" flag="--lazy-mode on" hint="This model ships a large table it reads only a few KB of per word. Leave it on your SSD instead of filling memory. Needs Read the file as needed.">
-            <Toggle value={params.lazyTables !== false} onChange={(v) => onChange({ lazyTables: v })} disabled={params.mmap === false} label="Lookup table on disk" />
+          <Row label={tx('Lookup table on disk')} flag="--lazy-mode on" hint={tx('This model ships a large table it reads only a few KB of per word. Leave it on your SSD instead of filling memory. Needs Read the file as needed.')}>
+            <Toggle value={params.lazyTables !== false} onChange={(v) => onChange({ lazyTables: v })} disabled={params.mmap === false} label={tx('Lookup table on disk')} />
           </Row>
         )}
         <p className="text-2xs text-ink-faint">
-          We work out where everything goes before loading and pass it to llama.cpp as is (<span className="font-mono">--fit off</span>), so the meter above is what you get.
+          {tx('We work out where everything goes before loading and pass it to llama.cpp as is ({flag}), so the meter above is what you get.')
+            .split('{flag}').flatMap((part, i) => (i ? [<span key="flag" className="font-mono">--fit off</span>, part] : [part]))}
         </p>
       </Group>
 
       {model.format !== 'mlx' && (
-        <Group title="Reasoning">
-          <Row label="Thinking" flag="chat_template_kwargs.enable_thinking" hint="On by default. Lets reasoning-capable local models think before answering. Applies to this model, not individual chats; models without reasoning may ignore it.">
-            <Toggle value={params.thinking !== false} onChange={(v) => onChange({ thinking: v })} label="Thinking" />
+        <Group title={tx('Reasoning')}>
+          <Row label={tx('Thinking')} flag="chat_template_kwargs.enable_thinking" hint={tx('On by default. Lets reasoning-capable local models think before answering. Applies to this model, not individual chats; models without reasoning may ignore it.')}>
+            <Toggle value={params.thinking !== false} onChange={(v) => onChange({ thinking: v })} label={tx('Thinking')} />
           </Row>
         </Group>
       )}
 
-      <Group title="Speed">
-        <Row label="Flash attention" flag="--flash-attn" hint="A faster, leaner way to do the attention math. The smaller memory precisions need it. Auto turns it on where this engine supports it.">
+      <Group title={tx('Speed')}>
+        <Row label={tx('Flash attention')} flag="--flash-attn" hint={tx('A faster, leaner way to do the attention math. The smaller memory precisions need it. Auto turns it on where this engine supports it.')}>
           <select
             className="input w-24 py-1 text-xs"
             value={params.flashAttention === undefined ? 'auto' : params.flashAttention ? 'on' : 'off'}
             onChange={(e) => onChange({ flashAttention: e.target.value === 'auto' ? undefined : e.target.value === 'on' })}
           >
-            <option value="auto">Auto</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
+            <option value="auto">{tx('Auto')}</option>
+            <option value="on">{tx('On')}</option>
+            <option value="off">{tx('Off')}</option>
           </select>
         </Row>
-        <Row label="Processor threads" flag="--threads" hint="How many processor cores work on the parts that run on the CPU. Empty lets the engine choose.">
-          <NumberInput value={params.threads} min={1} max={256} placeholder="auto" onChange={(n) => onChange({ threads: n })} />
+        <Row label={tx('Processor threads')} flag="--threads" hint={tx('How many processor cores work on the parts that run on the CPU. Empty lets the engine choose.')}>
+          <NumberInput value={params.threads} min={1} max={256} placeholder={tx('auto')} onChange={(n) => onChange({ threads: n })} />
         </Row>
-        <Row label="Threads for reading prompts" flag="--threads-batch" hint="Cores used while the model reads a long message or file, separate from writing the reply.">
-          <NumberInput value={params.threadsBatch} min={1} max={256} placeholder="auto" onChange={(n) => onChange({ threadsBatch: n })} />
+        <Row label={tx('Threads for reading prompts')} flag="--threads-batch" hint={tx('Cores used while the model reads a long message or file, separate from writing the reply.')}>
+          <NumberInput value={params.threadsBatch} min={1} max={256} placeholder={tx('auto')} onChange={(n) => onChange({ threadsBatch: n })} />
         </Row>
-        <Row label="Batch size" flag="--batch-size" hint="How much of your prompt it reads in one go. Bigger reads long files faster and uses more memory.">
-          <NumberInput value={params.batchSize} min={16} max={8192} placeholder="auto" onChange={(n) => onChange({ batchSize: n })} />
+        <Row label={tx('Batch size')} flag="--batch-size" hint={tx('How much of your prompt it reads in one go. Bigger reads long files faster and uses more memory.')}>
+          <NumberInput value={params.batchSize} min={16} max={8192} placeholder={tx('auto')} onChange={(n) => onChange({ batchSize: n })} />
         </Row>
-        <Row label="Micro-batch" flag="--ubatch-size" hint="The chunk the graphics card actually works on. Lower it if loading fails with an out-of-memory error.">
-          <NumberInput value={params.ubatchSize} min={16} max={4096} placeholder="auto" onChange={(n) => onChange({ ubatchSize: n })} />
+        <Row label={tx('Micro-batch')} flag="--ubatch-size" hint={tx('The chunk the graphics card actually works on. Lower it if loading fails with an out-of-memory error.')}>
+          <NumberInput value={params.ubatchSize} min={16} max={4096} placeholder={tx('auto')} onChange={(n) => onChange({ ubatchSize: n })} />
         </Row>
       </Group>
 
-      <Group title="Guessing ahead">
+      <Group title={tx('Guessing ahead')}>
         <Row
-          label="Speculative decoding"
+          label={tx('Speculative decoding')}
           flag={mlxDflash2 ? undefined : '--spec-default'}
           hint={mlxDflash2
-            ? 'Lets the selected draft guess ahead for the main model to check.'
-            : 'Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.'}
+            ? tx('Lets the selected draft guess ahead for the main model to check.')
+            : tx('Guesses the next few words from text already in the chat and checks them in one step. Edits that repeat existing code come out several times faster.')}
         >
-          <Toggle value={params.speculative !== false} onChange={(on) => onChange({ speculative: on ? undefined : false })} label="Speculative decoding" />
+          <Toggle value={params.speculative !== false} onChange={(on) => onChange({ speculative: on ? undefined : false })} label={tx('Speculative decoding')} />
         </Row>
         {!isStockDflash2Target(model) && params.speculative !== false && <DraftModelRow model={model} value={params.draftModelId} onChange={(id) => onChange({ draftModelId: id })} />}
       </Group>
 
-      <Group title="Memory and loading">
-        <Row label="Read the file as needed" flag="--load-mode mmap / none" hint="Maps the model file instead of copying it in. Starts faster and lets a model bigger than RAM run from your SSD. Off reads it all in first.">
-          <Toggle value={params.mmap !== false} onChange={(v) => onChange({ mmap: v })} label="Read the file as needed" />
+      <Group title={tx('Memory and loading')}>
+        <Row label={tx('Read the file as needed')} flag="--load-mode mmap / none" hint={tx('Maps the model file instead of copying it in. Starts faster and lets a model bigger than RAM run from your SSD. Off reads it all in first.')}>
+          <Toggle value={params.mmap !== false} onChange={(v) => onChange({ mmap: v })} label={tx('Read the file as needed')} />
         </Row>
-        <Row label="Pin in memory" flag="--load-mode mmap+mlock" hint="Stops the computer swapping the model out. Uses a full copy's worth of system memory.">
-          <Toggle value={params.mlock ?? false} onChange={(v) => onChange({ mlock: v, ...(v ? { ttlSeconds: 0 } : {}) })} label="Pin in memory" />
+        <Row label={tx('Pin in memory')} flag="--load-mode mmap+mlock" hint={tx("Stops the computer swapping the model out. Uses a full copy's worth of system memory.")}>
+          <Toggle value={params.mlock ?? false} onChange={(v) => onChange({ mlock: v, ...(v ? { ttlSeconds: 0 } : {}) })} label={tx('Pin in memory')} />
         </Row>
-        <Row label="Unload when idle (seconds)" flag="ttl" hint="Seconds without a request before the model is let go. 0 keeps it loaded; empty uses the server's limit.">
-          <NumberInput value={params.ttlSeconds} min={0} max={86_400} placeholder="server default" onChange={(n) => onChange({ ttlSeconds: n })} />
+        <Row label={tx('Unload when idle (seconds)')} flag="ttl" hint={tx("Seconds without a request before the model is let go. 0 keeps it loaded; empty uses the server's limit.")}>
+          <NumberInput value={params.ttlSeconds} min={0} max={86_400} placeholder={tx('server default')} onChange={(n) => onChange({ ttlSeconds: n })} />
         </Row>
       </Group>
 
-      <Group title="Long context and repeatability">
-        <Row label="RoPE frequency base" flag="--rope-freq-base" hint="Stretches a model past the context it was trained for. Leave it empty unless the model card says to set it.">
-          <NumberInput value={params.ropeFreqBase} min={0} max={10_000_000} placeholder="model default" onChange={(n) => onChange({ ropeFreqBase: n })} />
+      <Group title={tx('Long context and repeatability')}>
+        <Row label={tx('RoPE frequency base')} flag="--rope-freq-base" hint={tx('Stretches a model past the context it was trained for. Leave it empty unless the model card says to set it.')}>
+          <NumberInput value={params.ropeFreqBase} min={0} max={10_000_000} placeholder={tx('model default')} onChange={(n) => onChange({ ropeFreqBase: n })} />
         </Row>
-        <Row label="RoPE frequency scale" flag="--rope-freq-scale" hint="The simpler stretch: 0.5 doubles usable context, at a quality cost.">
-          <NumberInput value={params.ropeFreqScale} min={0} max={8} step={0.05} placeholder="model default" onChange={(n) => onChange({ ropeFreqScale: n })} />
+        <Row label={tx('RoPE frequency scale')} flag="--rope-freq-scale" hint={tx('The simpler stretch: 0.5 doubles usable context, at a quality cost.')}>
+          <NumberInput value={params.ropeFreqScale} min={0} max={8} step={0.05} placeholder={tx('model default')} onChange={(n) => onChange({ ropeFreqScale: n })} />
         </Row>
-        <Row label="Seed" flag="--seed" hint="Fix it to get the same answer to the same question every time. Empty means random.">
-          <NumberInput value={params.seed} min={0} max={2 ** 31 - 1} placeholder="random" onChange={(n) => onChange({ seed: n })} />
+        <Row label={tx('Seed')} flag="--seed" hint={tx('Fix it to get the same answer to the same question every time. Empty means random.')}>
+          <NumberInput value={params.seed} min={0} max={2 ** 31 - 1} placeholder={tx('random')} onChange={(n) => onChange({ seed: n })} />
         </Row>
       </Group>
 
       {model.architecture && (
         <p className="text-2xs text-ink-faint">
-          {model.architecture} · {layers ?? '?'} layers · {model.kvHeads ?? '?'} KV heads
-          {moe && model.weightLayout ? ` · experts ${Math.round(model.weightLayout.expertShare * 100)}% of the file` : ''}
-          {model.sizeBytes ? ` · ${formatBytes(model.sizeBytes)} on disk` : ''}
+          {model.architecture} · {tx('{n} layers', { n: layers ?? '?' })} · {tx('{n} KV heads', { n: model.kvHeads ?? '?' })}
+          {moe && model.weightLayout ? ` · ${tx('experts {n}% of the file', { n: Math.round(model.weightLayout.expertShare * 100) })}` : ''}
+          {model.sizeBytes ? ` · ${tx('{size} on disk', { size: formatBytes(model.sizeBytes) })}` : ''}
         </p>
       )}
     </div>
@@ -888,6 +893,7 @@ function NumberInput({
  * saved as an empty id, which keeps it off.
  */
 export function DraftModelRow({ model, value, byDefault = false, onChange }: { model: LocalModel; value?: string; byDefault?: boolean; onChange: (id: string | undefined) => void }) {
+  useTexts();
   const [models, setModels] = useState<LocalModel[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -910,26 +916,26 @@ export function DraftModelRow({ model, value, byDefault = false, onChange }: { m
   const shown = automatic ? heads[0].id : value || undefined;
   return (
     <Row
-      label="Draft model"
+      label={tx('Draft model')}
       wrap={heads.length > 0}
       flag={mlx ? '--draft-model' : '--spec-draft-model'}
       hint={heads.length
         ? mlx
-          ? 'DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.'
+          ? tx('DFlash2 is experimental, slower in tests, and can change greedy output. Needs mlx-vlm 0.8.1. None uses usual MLX.')
           : byDefault
-          ? 'On by default with an NVIDIA graphics card: about a third faster on long code in our tests. None turns it off.'
-          : 'Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.'
-        : 'A small model from the same family that guesses ahead. Optional; the guessing above needs none.'}
+          ? tx('On by default with an NVIDIA graphics card: about a third faster on long code in our tests. None turns it off.')
+          : tx('Stock Qwen3.8-27B only. Use Full (f16) cache, which matched greedy output in tests.')
+        : tx('A small model from the same family that guesses ahead. Optional; the guessing above needs none.')}
     >
       <select
-        aria-label="Draft model"
+        aria-label={tx('Draft model')}
         className={`input ${heads.length ? 'w-60 max-w-full' : 'w-40'} py-1 text-xs`}
         value={shown ?? ''}
         onChange={(e) => onChange(e.target.value || (byDefault ? '' : undefined))}
       >
-        <option value="">None</option>
+        <option value="">{tx('None')}</option>
         {shown && !candidates.some((m) => m.id === shown) && (
-          <option value={shown} disabled>{models ? 'Saved draft unavailable' : 'Saved draft'}</option>
+          <option value={shown} disabled>{models ? tx('Saved draft unavailable') : tx('Saved draft')}</option>
         )}
         {candidates.map((m) => {
           const name = dflash2DraftName(m);
@@ -950,7 +956,6 @@ function nearest(stops: number[], value: number): number {
 
 function AirllmNote() {
   return <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
-    Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
-    splits the model into layers once; it needs about the model’s size in free disk.
+    {tx('Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load splits the model into layers once; it needs about the model’s size in free disk.')}
   </p>;
 }

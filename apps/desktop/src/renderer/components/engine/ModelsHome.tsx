@@ -20,6 +20,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { familyProblem, localTypeLabel, paramsText, sizeRangeText } from './modelFacts.js';
 import { companionKind, installedCompanionPairs, unpairedCompanionReason } from './installedCompanions.js';
 import { ModelGpuFacts } from './ModelGpuFacts.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * Models: one list and one search.
@@ -54,26 +55,26 @@ export type KindTab = 'all' | FamilyKind | 'best';
 
 /** The kind filter above the list: what a model makes. */
 export const KIND_FILTERS: { id: 'all' | FamilyKind; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'image', label: 'Pictures' },
-  { id: 'video', label: 'Video' },
-  { id: 'draft', label: 'Drafts' },
+  { id: 'all', label: msg('All') },
+  { id: 'chat', label: msg('Chat') },
+  { id: 'image', label: msg('Pictures') },
+  { id: 'video', label: msg('Video') },
+  { id: 'draft', label: msg('Drafts') },
 ];
 
 /** The tab after the kinds: the picks for this machine, shown in place of the list. */
-export const BEST_TAB = { id: 'best', label: 'Best for this machine' } as const;
+export const BEST_TAB = { id: 'best', label: msg('Best for this machine') } as const;
 
 /** One line under the filter when it needs saying: what the list can and cannot do for that kind. */
 export function kindNote(kind: KindTab, query: string, shown: number): string | null {
-  if (kind === 'video') return 'Wan 2.2 TI2V 5B makes short clips in a Photo chat (experimental, needs a graphics card).';
-  if (kind === 'image' && !query.trim() && !shown) return 'No picture models here yet. Download one from Best for this machine, or search Hugging Face.';
+  if (kind === 'video') return tx('Wan 2.2 TI2V 5B makes short clips in a Photo chat (experimental, needs a graphics card).');
+  if (kind === 'image' && !query.trim() && !shown) return tx('No picture models here yet. Download one from Best for this machine, or search Hugging Face.');
   return null;
 }
 
 /** The fit line of a set-up picture model: the recommendation's own answer, not the chat estimate from file size. */
 export function setUpFitText(o: ImageRecommendedOption): string {
-  return o.fit === 'tooBig' ? 'Too large for this computer' : imageFitText(o).text;
+  return o.fit === 'tooBig' ? tx('Too large for this computer') : imageFitText(o).text;
 }
 
 /** The set-up model a family holds, if any: the list then says its name and what it is for, not a repository's. */
@@ -103,19 +104,21 @@ export function familyLine(f: ModelFamily, mode: ModelsMode, memory: EngineMemor
   const params = paramsText(f.name, smallest?.parameterSize ?? f.catalog.find(m => m.parameterSize)?.parameterSize);
   if (mode === 'installed' && smallest) {
     const loaded = f.local.some(m => m.loaded);
-    const size = f.local.length > 1 ? `${f.local.length} variants, ${sizeRangeText(f.local.map(m => m.sizeBytes))}` : formatBytes(smallest.sizeBytes);
-    const fit = loaded ? 'in memory' : gpuGuidance(smallest.sizeBytes, memory, smallest);
-    return { text: [params, size, fit].filter(Boolean).join(' · '), tone: !loaded && (smallest.gpuFit === 'partial' || smallest.gpuFit === 'wont') ? 'warning' : 'faint', title: 'Planner result for the smallest downloaded variant' };
+    const size = f.local.length > 1 ? tx('{n} variants, {sizes}', { n: f.local.length, sizes: sizeRangeText(f.local.map(m => m.sizeBytes)) ?? 'null' }) : formatBytes(smallest.sizeBytes);
+    const fit = loaded ? tx('in memory') : gpuGuidance(smallest.sizeBytes, memory, smallest);
+    return { text: [params, size, fit].filter(Boolean).join(' · '), tone: !loaded && (smallest.gpuFit === 'partial' || smallest.gpuFit === 'wont') ? 'warning' : 'faint', title: tx('Planner result for the smallest downloaded variant') };
   }
   const sizes = f.catalog.flatMap(m => m.quants.map(q => q.sizeBytes ?? 0)).filter(Boolean);
   const quants = f.catalog.reduce((n, m) => n + m.quants.length, 0);
   const fit = gpuGuidance(sizes.length ? Math.min(...sizes) : undefined, memory);
-  const estimated = memory?.kind !== 'ram' && fit !== 'GPU fit unknown' ? ' (estimated)' : '';
+  const estimated = memory?.kind !== 'ram' && fit !== tx('GPU fit unknown') ? tx(' (estimated)') : '';
+  const smallestFits = fit === tx('Fits on GPU') ? tx('smallest fits on GPU')
+    : fit === tx('Fits on GPU, but limited context size') ? tx('smallest fits on GPU, but limited context size') : fit;
   const range = sizeRangeText(sizes);
   return {
-    text: [quants > 1 ? `${quants} versions${range ? `, ${range}` : ''}` : range, familyKind(f) === 'draft' ? 'Needs a base model' : `${quants > 1 ? fit.replace(/^Fits/, 'smallest fits') : fit}${estimated}`].filter(Boolean).join(' · '),
+    text: [quants > 1 ? `${tx('{n} versions', { n: quants })}${range ? `, ${range}` : ''}` : range, familyKind(f) === 'draft' ? tx('Needs a base model') : `${quants > 1 ? smallestFits : fit}${estimated}`].filter(Boolean).join(' · '),
     tone: 'faint',
-    title: 'Estimate from file size, not a measured context limit',
+    title: tx('Estimate from file size, not a measured context limit'),
   };
 }
 
@@ -151,7 +154,7 @@ function DraftDownload({ repo, models, memory, onChanged }: {
   const [open, setOpen] = useState(false);
   const sizes = repo.quants.flatMap(q => q.sizeBytes ? [q.sizeBytes] : []);
   return (
-    <FoldSub title={<span className="inline-flex flex-wrap items-center gap-2"><span className="break-all">{repo.id}</span><Badge tone="neutral" variant="soft">Draft model</Badge></span>} meta={sizes.length ? sizeRangeText(sizes) : undefined}
+    <FoldSub title={<span className="inline-flex flex-wrap items-center gap-2"><span className="break-all">{repo.id}</span><Badge tone="neutral" variant="soft">{tx('Draft model')}</Badge></span>} meta={sizes.length ? sizeRangeText(sizes) : undefined}
       onToggle={event => setOpen(event.currentTarget.open)}>
       {open && <ModelDetail modelId={repo.id} installed={models.filter(m => m.sourceRepo === repo.id || m.id.includes(repo.id.replace('/', '_')))}
         memory={memory} onBack={() => setOpen(false)} onQueued={onChanged} embedded runOptions={false} />}
@@ -190,6 +193,7 @@ export function ModelsHome({
   /** The AirLLM build for this machine, when AirLLM runs here: the catalog then offers original safetensors weights. */
   airllmBackend?: EngineBackend;
 }) {
+  useTexts();
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState<CatalogModel[]>([]);
   const [searching, setSearching] = useState(false);
@@ -241,7 +245,7 @@ export function ModelsHome({
       Promise.all(asked.map(f => window.nekko.engineCatalog(webQuery || undefined, f))).then((lists) => {
         if (live) setCatalog(mergeCatalogs(lists));
       }).catch(() => {
-        if (live) { setCatalog([]); setError('Hugging Face is unavailable. Your downloaded models are still here.'); }
+        if (live) { setCatalog([]); setError(tx('Hugging Face is unavailable. Your downloaded models are still here.')); }
       }).finally(() => { if (live) setSearching(false); });
     }, webQuery ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
@@ -315,12 +319,12 @@ export function ModelsHome({
     const setUp = setUpModelOf(f, picks);
     const line = familyLine(f, installed ? 'installed' : 'find', memory, setUp);
     const companionReason = installed && f.local.every(companionKind) ? unpairedCompanionReason(f.local[0]) : undefined;
-    const problem = companionReason ? { text: 'Needs a base', detail: companionReason, tone: 'warning' } as const : installed ? familyProblem(f.local) : null;
+    const problem = companionReason ? { text: tx('Needs a base'), detail: companionReason, tone: 'warning' } as const : installed ? familyProblem(f.local) : null;
     const loaded = f.local.some(m => m.loaded);
     const on = selected?.key === f.key;
-    const versions = f.local.length > 1 ? `${f.local.length} versions` : null;
+    const versions = f.local.length > 1 ? tx('{n} versions', { n: f.local.length }) : null;
     const types = [...new Set(f.local.map(localTypeLabel))];
-    const type = familyKind(f) === 'video' ? 'Video generation' : types.length === 1 ? types[0] : 'Mixed types';
+    const type = familyKind(f) === 'video' ? tx('Video generation') : types.length === 1 ? types[0] : tx('Mixed types');
     const facts = installed && [type, versions, sizeRangeText(f.local.map(m => m.sizeBytes).filter(n => n > 0))].filter(Boolean).join(' · ');
     const draftCount = draftDownloads.get(f.key)?.length;
     const smallest = installed ? smallestVariant(f.local) : undefined;
@@ -330,17 +334,17 @@ export function ModelsHome({
           <span className="min-w-0 break-words">{setUp?.name ?? f.name}</span>
           <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
         </span>
-        {f.local.some(actions.isDefault) && <span className="text-xs text-accent">Default</span>}
+        {f.local.some(actions.isDefault) && <span className="text-xs text-accent">{tx('Default')}</span>}
         <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-xs">
           {facts && !problem && <span className="text-ink-faint" data-model-facts>{facts}</span>}
           <span className={companionReason ? 'text-warning-text' : LINE_TONE[line.tone]} title={companionReason ? undefined : line.title} data-model-line>
-            {installed && !problem ? (loaded ? 'In memory' : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? line.text}
+            {installed && !problem ? (loaded ? tx('In memory') : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? line.text}
           </span>
-          {draftCount && <span className="text-ink-soft">{draftCount} add-on{draftCount === 1 ? '' : 's'}</span>}
+          {draftCount && <span className="text-ink-soft">{draftCount === 1 ? tx('1 add-on') : tx('{n} add-ons', { n: draftCount })}</span>}
           {problem ? (
             <span className={`shrink-0 ${problem.tone === 'danger' ? 'text-danger' : 'text-warning'}`} role="img" aria-label={`${problem.text}: ${problem.detail}`} title={problem.detail} data-family-problem><WarningIcon className="h-4 w-4" /></span>
           ) : loaded ? (
-            <span className="shrink-0" role="img" aria-label="In memory" title="In memory"><StatusDot tone="success" size={6} /></span>
+            <span className="shrink-0" role="img" aria-label={tx('In memory')} title={tx('In memory')}><StatusDot tone="success" size={6} /></span>
           ) : smallest && (smallest.gpuFit === 'partial' || smallest.gpuFit === 'wont') ? (
             <span className="shrink-0 text-warning-text" aria-hidden="true" title={line.title} data-model-fit={smallest.gpuFit}><WarningIcon className="h-4 w-4" /></span>
           ) : smallest && (smallest.gpuFit === 'full' || smallest.gpuFit === 'cpu') ? (
@@ -372,24 +376,24 @@ export function ModelsHome({
     const setup = installed && !draftFamily && <ModelSetup key={f.key} modelKey={waysKey} variants={f.local.filter(m => !companionKind(m)).sort((a, b) => Number(b.loaded) - Number(a.loaded) || b.sizeBytes - a.sizeBytes)} models={models} engines={engines} onChanged={onChanged} />;
     const worksWith = draftFamily && (
       <p className="text-xs text-ink-soft" data-draft-bases>
-        {bases.length ? <>Speeds up {bases.map((b, i) => <span key={b.key}>{i > 0 && ', '}<button type="button" className="text-accent hover:underline" onClick={() => selectFamily(b.key)} data-draft-base={b.key}>{b.name}</button></span>)}. Pick it as the draft in that model's setup.</>
-          : <>Its base model is not in this list yet. <button type="button" className="text-accent hover:underline" onClick={() => { setQuery(stemOf(f)); setSelectedKey(null); }} data-draft-find-base>Search for {stemOf(f)}</button></>}
+        {bases.length ? tx("Speeds up {models}. Pick it as the draft in that model's setup.").split('{models}').flatMap((part, i) => (i ? [bases.map((b, j) => <span key={b.key}>{j > 0 && ', '}<button type="button" className="text-accent hover:underline" onClick={() => selectFamily(b.key)} data-draft-base={b.key}>{b.name}</button></span>), part] : [part]))
+          : <>{tx('Its base model is not in this list yet.')} <button type="button" className="text-accent hover:underline" onClick={() => { setQuery(stemOf(f)); setSelectedKey(null); }} data-draft-find-base>{tx('Search for {name}', { name: stemOf(f) })}</button></>}
       </p>
     );
     const sourceRepo = f.catalog.find(m => m.id === selectedRepo);
-    const picker = repositories.length > 1 && <select id="model-source" aria-label="Builds from" className="quiet-field mt-(--q-inline) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select>;
+    const picker = repositories.length > 1 && <select id="model-source" aria-label={tx('Builds from')} className="quiet-field mt-(--q-inline) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select>;
     const builds = selectedRepo && <ModelDetail key={selectedRepo} modelId={selectedRepo} installed={f.local.filter(m => m.sourceRepo === selectedRepo || m.id.includes(selectedRepo.replace('/', '_')))} memory={memory} onBack={() => selectFamily(null)} onQueued={onChanged} embedded runOptions={!waysKey} />;
     return (
-      <section id={detailId} key={`${f.key}-open`} className="fold-panel-body min-w-0" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
+      <section id={detailId} key={`${f.key}-open`} className="fold-panel-body min-w-0" aria-label={tx('{name} details', { name: setUpModelOf(f, picks)?.name ?? f.name })} data-model-family-open={f.key}>
         {setup}
         {worksWith}
         {waysKey && <div className={setup || worksWith ? 'mt-(--q-group)' : undefined}><RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} /></div>}
         {installed ? <>
           {firstVariant && <ModelGpuFacts className={waysKey ? undefined : 'mt-(--q-inline)'} key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
-          <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline) [[data-model-gpu-facts]+&]:mt-(--q-group)'} quiet-group-label`}>{f.local.length === 1 ? 'On this machine' : `${f.local.length} variants on this machine`}</h5>
+          <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline) [[data-model-gpu-facts]+&]:mt-(--q-group)'} quiet-group-label`}>{f.local.length === 1 ? tx('On this machine') : tx('{n} variants on this machine', { n: f.local.length })}</h5>
           <div className="mt-(--q-heading)"><ModelLibrary key={f.key} providerId={providerId} models={f.local} companionsByBase={byBase} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={sortBy} defaultOpen={firstVariant?.id} /></div>
           {repositories.length > 0 && (
-            <FoldSub className="mt-(--q-group)" title="Other sizes and builds" meta={`${repositories.length} source${repositories.length === 1 ? '' : 's'} on Hugging Face`} data-other-builds>
+            <FoldSub className="mt-(--q-group)" title={tx('Other sizes and builds')} meta={repositories.length === 1 ? tx('1 source on Hugging Face') : tx('{n} sources on Hugging Face', { n: repositories.length })} data-other-builds>
               {picker}
               {builds}
             </FoldSub>
@@ -402,8 +406,8 @@ export function ModelsHome({
           <SupportedEngines key={sourceRepo.id} repo={sourceRepo} modelKey={waysKey} engines={engines} onChanged={onChanged} />
         )}
         {drafts && <div className="mt-(--q-group)" data-draft-addons>
-          <h5 className="quiet-group-label mb-(--q-heading)">Add-ons (speed boosters)</h5>
-          <p className="mb-(--q-inline) text-xs text-ink-soft">These optional draft models can help this model reply faster. Try the model on its own first.</p>
+          <h5 className="quiet-group-label mb-(--q-heading)">{tx('Add-ons (speed boosters)')}</h5>
+          <p className="mb-(--q-inline) text-xs text-ink-soft">{tx('These optional draft models can help this model reply faster. Try the model on its own first.')}</p>
           {drafts.map(d => <DraftDownload key={d.id} repo={d} models={models} memory={memory} onChanged={onChanged} />)}
         </div>}
       </section>
@@ -412,8 +416,8 @@ export function ModelsHome({
 
   const rows = (list: ModelFamily[]) => list.map(row);
   const counts = [
-    `${installedRows.length} on this machine`,
-    !external && webQuery ? (searching ? 'Searching Hugging Face…' : `${newMain.length + extra.length} on Hugging Face`) : null,
+    tx('{n} on this machine', { n: installedRows.length }),
+    !external && webQuery ? (searching ? tx('Searching Hugging Face…') : tx('{n} on Hugging Face', { n: newMain.length + extra.length })) : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -424,19 +428,19 @@ export function ModelsHome({
           kinds, with the count and the sort on the same line. */}
       <div className="models-search" data-models-search>
         <SearchIcon className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
-        <input aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
-        {!external && formats.length > 1 && <select className="models-inline-select" aria-label="Catalog format" title="Which files a search finds" value={format} onChange={e => setFormat(e.target.value as ModelFormat | 'all')}><option value="all">All formats</option><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
+        <input aria-label={tx('Search models')} placeholder={tx('Search for new models or installed ones')} value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
+        {!external && formats.length > 1 && <select className="models-inline-select" aria-label={tx('Catalog format')} title={tx('Which files a search finds')} value={format} onChange={e => setFormat(e.target.value as ModelFormat | 'all')}><option value="all">{tx('All formats')}</option><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
       </div>
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1 text-xs text-ink-soft">Source
-          <select className="models-inline-select" aria-label="Model source" value={sourceId} onChange={e => {
+        <label className="flex items-center gap-1 text-xs text-ink-soft">{tx('Source')}
+          <select className="models-inline-select" aria-label={tx('Model source')} value={sourceId} onChange={e => {
             const next = MODEL_SOURCES.find(option => option.id === e.target.value);
             if (next) { setSourceId(next.id); selectFamily(null); setShowMore(false); }
           }}>
             {MODEL_SOURCES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
         </label>
-        {source.url && <a href={source.url} target="_blank" rel="noreferrer noopener" className="btn btn-ghost text-xs text-accent">Browse {source.label}</a>}
+        {source.url && <a href={source.url} target="_blank" rel="noreferrer noopener" className="btn btn-ghost text-xs text-accent">{tx('Browse {source}', { source: source.label })}</a>}
       </div>
       <div className="mt-(--q-inline) flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-models-toolbar>
         <KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} />
@@ -445,7 +449,7 @@ export function ModelsHome({
           {installedRows.length > 1 && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
         </div>}
       </div>
-      <div className="mt-(--q-inline) px-2" aria-label="Models">
+      <div className="mt-(--q-inline) px-2" aria-label={tx('Models')}>
         <DownloadRows groups={downloads} onChanged={onChanged} />
         {showBest ? <div className={downloads.length ? 'mt-(--q-group)' : ''} data-best-tab>
           <RecommendedModels models={models} onQueued={onChanged} />
@@ -453,14 +457,14 @@ export function ModelsHome({
         </div> : <>
           {note && <p role="status" className="py-(--q-tight) text-xs text-ink-soft" data-kind-note>{note}</p>}
           {rows(installedRows)}
-          {external && <p className="py-(--q-tight) text-xs text-ink-soft" data-external-model-source>Search here filters models on this machine. Browse {source.label} to find new models.</p>}
-          {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? 'From Hugging Face' : 'Set up by Nekko'}</h4>}
+          {external && <p className="py-(--q-tight) text-xs text-ink-soft" data-external-model-source>{tx('Search here filters models on this machine. Browse {source} to find new models.', { source: source.label })}</p>}
+          {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? tx('From Hugging Face') : tx('Set up by Nekko')}</h4>}
           {rows(newMain)}
-          {extra.length > 0 && <button type="button" className="btn btn-ghost mt-2 text-xs" aria-expanded={showMore} data-more-models onClick={() => setShowMore(v => !v)}>{showMore ? 'Hide' : 'Show'} {extra.length} more from Hugging Face</button>}
-          {showMore && extra.length > 0 && <p className="py-1 text-xs text-ink-faint" data-more-note>Not set up by Nekko. These may need extra files, or not start.</p>}
+          {extra.length > 0 && <button type="button" className="btn btn-ghost mt-2 text-xs" aria-expanded={showMore} data-more-models onClick={() => setShowMore(v => !v)}>{showMore ? tx('Hide {n} more from Hugging Face', { n: extra.length }) : tx('Show {n} more from Hugging Face', { n: extra.length })}</button>}
+          {showMore && extra.length > 0 && <p className="py-1 text-xs text-ink-faint" data-more-note>{tx('Not set up by Nekko. These may need extra files, or not start.')}</p>}
           {showMore && rows(extra)}
           {!external && error && webQuery && <p role="status" className="py-(--q-tight) text-xs text-ink-faint">{error}</p>}
-          {!external && !searching && !visible.length && !extra.length && !downloads.length && !note && <p className="py-4 text-xs text-ink-faint">{webQuery ? 'No models match. Try a shorter search.' : 'Nothing on this machine is this kind. Search to find one.'}</p>}
+          {!external && !searching && !visible.length && !extra.length && !downloads.length && !note && <p className="py-4 text-xs text-ink-faint">{webQuery ? tx('No models match. Try a shorter search.') : tx('Nothing on this machine is this kind. Search to find one.')}</p>}
         </>}
       </div>
     </div>
@@ -486,13 +490,13 @@ function ModelSortSelect({ value, onChange }: { value: ModelSort; onChange: (val
   return (
     <select
       className="models-inline-select"
-      aria-label="Sort installed models"
-      title="Sort installed models"
+      aria-label={tx('Sort installed models')}
+      title={tx('Sort installed models')}
       data-model-sort
       value={value}
       onChange={e => onChange(e.target.value as ModelSort)}
     >
-      {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{MODEL_SORT_LABELS[sort]}</option>)}
+      {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{tx(MODEL_SORT_LABELS[sort])}</option>)}
     </select>
   );
 }
@@ -501,8 +505,8 @@ function ModelSortSelect({ value, onChange }: { value: ModelSort; onChange: (val
 function KindFilter({ kind, onChange }: { kind: KindTab; onChange: (k: KindTab) => void }) {
   const tabs: { id: KindTab; label: string }[] = [...KIND_FILTERS, BEST_TAB];
   return (
-    <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Kind of model">
-      {tabs.map(k => <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} data-kind-filter={k.id} className="quiet-tab" onClick={() => onChange(k.id)}>{k.label}</button>)}
+    <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={tx('Kind of model')}>
+      {tabs.map(k => <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} data-kind-filter={k.id} className="quiet-tab" onClick={() => onChange(k.id)}>{tx(k.label)}</button>)}
     </div>
   );
 }

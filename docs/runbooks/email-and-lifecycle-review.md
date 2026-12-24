@@ -122,7 +122,7 @@ The Local Web UI opens at `http://localhost:4200` (or the port shown).
 ### Sign-in walkthrough
 
 1. Open the Local Web UI in a browser.
-2. Go to Settings > Nekko Cloud > Sign in to Nekko Cloud.
+2. Go to Settings > Account > Sign up or sign in.
 3. The animated walkthrough opens.
 4. At step 2 (Account), enter an email. With no RESEND_API_KEY, the OTP code is printed to the API console instead of emailed. Copy it from the console and enter it.
 5. If NEKKO_ACCOUNTS_ALLOWED_DOMAINS or NEKKO_ACCOUNTS_ALLOWED_EMAILS is set to your email domain, sign-in proceeds. If the invite gate is active and your email is not on the list, you see the "invite-only" message.

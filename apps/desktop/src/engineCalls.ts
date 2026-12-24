@@ -310,6 +310,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listScopedFiles: (root, relPath) => call(IpcChannels.filesList, root, relPath),
     searchScopedFiles: (root, query, limit) => call(IpcChannels.filesSearch, root, query, limit),
     readScopedFile: (root, relPath, opts) => call(IpcChannels.filesRead, root, relPath, opts ?? {}),
+    readLinkedFile: (sessionId, path) => call(IpcChannels.artifactRead, sessionId, path),
     writeScopedFile: (root, relPath, content, opts) => call(IpcChannels.filesWrite, root, relPath, content, opts),
     listLogs: () => call(IpcChannels.logsList),
     previewPrivacy: (sessionId, draft) => call(IpcChannels.privacyPreview, sessionId, draft),

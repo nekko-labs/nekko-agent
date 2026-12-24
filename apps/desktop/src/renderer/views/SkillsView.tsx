@@ -40,6 +40,7 @@ import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
 import { SkillRankingShelf, useSkillRanking } from '../components/SkillRankingShelf.js';
 import { SkillFullAccessDialog } from '../components/SkillFullAccessDialog.js';
+import { tx } from '../texts.js';
 
 /** The full rules of use and how to ask for a removal (decision 0188). */
 const SKILLS_RULES_URL = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/skills-rules.md';
@@ -807,7 +808,7 @@ function SkillPage({
         </div>
         {installs.some((r) => normalizeInstallTarget(r.target) === 'nekko-agent') && (
           <button className="btn btn-primary shrink-0 gap-2" onClick={() => ctx.useInChat(s)} title="Attach this skill to the chat composer">
-            <SendIcon className="h-4 w-4" /> Use in chat
+            <SendIcon className="h-4 w-4" /> {tx('Use in chat')}
           </button>
         )}
       </header>

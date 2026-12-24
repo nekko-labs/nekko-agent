@@ -919,7 +919,7 @@ private fun ChatScreenContent(
                             )
                         }
                         // The first message is on its way to the top, so it does not wait down here too.
-                        if (start == null) WaitingList(waiting, sendingId, online, onEdit = vm::editWaiting, onDelete = vm::deleteWaiting, onSendNow = vm::sendWaitingNow)
+                        if (start == null) WaitingList(waiting, sendingId, online, onEdit = { id -> if (vm.editWaiting(id)) onNewChat?.invoke() }, onDelete = vm::deleteWaiting, onSendNow = vm::sendWaitingNow)
                         refusal?.let { RefusalNote(it, onDismiss = vm::dismissRefusal) }
                         // Always there while the provider reports limits, quiet until they near (#2950, the iPhone's #2923).
                         if (chat.chatType != "image" && !isVoice && chat.savedAt == null) {

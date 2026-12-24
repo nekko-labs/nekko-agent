@@ -14,6 +14,7 @@ import { useStore } from '../../store.js';
 import { ChevronIcon } from '../../icons.js';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens, placementLabel, placementTitle } from '../runtimes/verdict.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * What a loaded model is running on, one fold away in the right rail.
@@ -37,6 +38,7 @@ const THUMB_PX = 16;
 type Row = { model: LocalModel & { loaded: boolean; gpuFit?: GpuFit }; resident: ResidentModel };
 
 export function ModelDock() {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [open, setOpen] = useState(() =>
     typeof window === 'undefined' ? true : readBrandKey(window.localStorage, DOCK_OPEN_KEY) !== 'off',
@@ -89,18 +91,18 @@ export function ModelDock() {
         className="flex w-full items-center justify-between text-left"
         onClick={toggle}
         aria-expanded={open}
-        title={open ? 'Collapse model settings' : 'Show the loaded models and their settings'}
+        title={open ? tx('Collapse model settings') : tx('Show the loaded models and their settings')}
       >
         <span className="flex items-center gap-2 text-xs font-medium text-ink-soft">
           <ChevronIcon className={`h-3 w-3 shrink-0 transition-transform duration-200 ${open ? 'rotate-90' : ''}`} />
-          Model settings
-          {rows.length > 0 && <span className="chip text-2xs">{rows.length} loaded</span>}
+          {tx('Model settings')}
+          {rows.length > 0 && <span className="chip text-2xs">{tx('{n} loaded', { n: rows.length })}</span>}
         </span>
         {/* Collapsed, still say whether anything runs on the CPU: it is the one
             fact that explains a slow reply without opening the group. */}
         {!open && rows.some((r) => r.resident.loadedOn && r.resident.loadedOn !== 'gpu') && (
           <span className="shrink-0 text-2xs" style={{ color: 'var(--warning)' }}>
-            part on CPU
+            {tx('part on CPU')}
           </span>
         )}
       </button>
@@ -109,12 +111,12 @@ export function ModelDock() {
         <div className="mt-2 space-y-2">
           {status.running && rows.length === 0 && (
             <p className="text-2xs leading-snug text-ink-faint">
-              Nothing is in memory yet. Models load on the Models tab, or on their own when a request arrives.
+              {tx('Nothing is in memory yet. Models load on the Models tab, or on their own when a request arrives.')}
             </p>
           )}
           {!status.running && (
             <p className="text-2xs leading-snug text-ink-faint">
-              The model server is stopped. Start it on the Model Server page to load models here.
+              {tx('The model server is stopped. Start it on the Model Server page to load models here.')}
             </p>
           )}
           {rows.map(({ model, resident }) => (
@@ -188,16 +190,16 @@ function DockRow({
       .runtimeLoad(PROVIDER_ID, model.id, params)
       .catch((e: Error) => ({ ok: false, message: e.message }));
     setBusy(null);
-    onReloaded(res.message ?? (res.ok ? `${model.name} reloaded.` : 'Could not reload it.'), res.ok);
+    onReloaded(res.message ?? (res.ok ? tx('{model} reloaded.', { model: model.name }) : tx('Could not reload it.')), res.ok);
   };
 
   const unload = async () => {
     setBusy('unload');
     const res = await window.nekko
       .unloadModel(PROVIDER_ID, model.id)
-      .catch(() => ({ ok: false, message: "Couldn't unload it." }));
+      .catch(() => ({ ok: false, message: tx("Couldn't unload it.") }));
     setBusy(null);
-    onUnloaded(res.message ?? (res.ok ? `${model.name} unloaded.` : "Couldn't unload it."), res.ok);
+    onUnloaded(res.message ?? (res.ok ? tx('{model} unloaded.', { model: model.name }) : tx("Couldn't unload it.")), res.ok);
   };
 
   const patch = (p: Partial<LoadParams>) => setParams((prev) => ({ ...prev, ...p }));
@@ -233,10 +235,10 @@ function DockRow({
     vramLimit === null
       ? undefined
       : vramLimit >= maxCtx
-        ? 'Fits in VRAM at the full context'
+        ? tx('Fits in VRAM at the full context')
         : vramLimit < ctxStops[0]
-          ? `Does not fit in VRAM even at ${formatTokens(ctxStops[0])} with these settings`
-          : `Fits in VRAM up to ${formatTokens(vramLimit)}`;
+          ? tx('Does not fit in VRAM even at {tokens} with these settings', { tokens: formatTokens(ctxStops[0]) })
+          : tx('Fits in VRAM up to {tokens}', { tokens: formatTokens(vramLimit) });
 
   const dirty = !sameSettings(params, initial, model.layers);
 
@@ -246,7 +248,7 @@ function DockRow({
         className="flex w-full items-center gap-2 px-3 py-1 text-left"
         onClick={onToggleExpand}
         aria-expanded={expanded}
-        title={expanded ? 'Fold the settings away' : `Adjust and reload ${model.name}`}
+        title={expanded ? tx('Fold the settings away') : tx('Adjust and reload {model}', { model: model.name })}
       >
         <span
           className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -271,13 +273,13 @@ function DockRow({
       <p className="px-3 pb-1 text-2xs tabular-nums text-ink-faint">
         {[
           formatBytes(resident.vramBytes ?? resident.sizeBytes ?? 0),
-          resident.contextLength ? `${formatTokens(resident.contextLength)} context` : undefined,
+          resident.contextLength ? tx('{tokens} context', { tokens: formatTokens(resident.contextLength) }) : undefined,
           model.gpuFit && model.gpuFit !== 'full' && model.gpuFit !== 'unknown'
             ? model.gpuFit === 'wont'
-              ? "won't fit this machine"
+              ? tx("won't fit this machine")
               : model.gpuFit === 'cpu'
-                ? 'no GPU to offload to'
-                : 'spills to CPU under current settings'
+                ? tx('no GPU to offload to')
+                : tx('spills to CPU under current settings')
             : undefined,
         ]
           .filter(Boolean)
@@ -289,27 +291,27 @@ function DockRow({
           {/* Unloading is a property of the row, not of the edit, so it sits
               in the corner rather than beside the reload it has nothing to do with. */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink-soft">Settings</span>
+            <span className="text-xs font-medium text-ink-soft">{tx('Settings')}</span>
             {/* The quick fields below are a subset; everything else (Runs on,
                 threads, batch, flash attention) is one jump away. */}
             <button
               className="ml-auto text-2xs text-ink-faint underline underline-offset-2 hover:text-ink"
               data-local-model-settings={model.id}
               onClick={() => useStore.getState().openLocalModelSettings(model.id)}
-              title={`Open all of ${model.name}'s settings on Model Server`}
+              title={tx("Open all of {model}'s settings on Model Server", { model: model.name })}
             >
-              All settings
+              {tx('All settings')}
             </button>
             <button
               className="btn btn-outline h-6 rounded-lg px-2 py-0.5 text-2xs disabled:opacity-60"
               disabled={busy !== null}
               onClick={() => void unload()}
-              title={`Free the memory ${model.name} is holding`}
+              title={tx('Free the memory {model} is holding', { model: model.name })}
             >
-              {busy === 'unload' ? 'Unloading…' : 'Unload'}
+              {busy === 'unload' ? tx('Unloading…') : tx('Unload')}
             </button>
           </div>
-          <Field label="GPU layers" value={model.layers ? `${params.gpuLayers ?? model.layers}/${model.layers}` : 'all'}>
+          <Field label={tx('GPU layers')} value={model.layers ? `${params.gpuLayers ?? model.layers}/${model.layers}` : tx('all')}>
             {model.layers ? (
               <input
                 type="range"
@@ -320,44 +322,44 @@ function DockRow({
                 onChange={(e) => patch({ gpuLayers: Number(e.target.value) })}
               />
             ) : (
-              <p className="text-2xs text-ink-faint">This file does not say how many layers it has.</p>
+              <p className="text-2xs text-ink-faint">{tx('This file does not say how many layers it has.')}</p>
             )}
           </Field>
-          <Field label="Context" value={`${formatTokens(ctx)} of ${formatTokens(maxCtx)}`}>
+          <Field label={tx('Context')} value={tx('{tokens} of {max}', { tokens: formatTokens(ctx), max: formatTokens(maxCtx) })}>
             <ContextSlider
               stops={ctxStops}
               index={ctxIndex}
               over={overVram}
               limitAt={limitAt}
               limitTitle={limitTitle}
-              label={`Context for ${model.name}`}
+              label={tx('Context for {model}', { model: model.name })}
               onChange={(i) => patch({ contextTokens: ctxStops[i] })}
             />
             {overVram && (
               <p className="mt-0.5 text-2xs leading-snug" style={{ color: 'var(--danger)' }}>
-                Past {formatTokens(vramLimit ?? 0)} the KV cache spills out of VRAM, so replies slow down.
+                {tx('Past {tokens} the KV cache spills out of VRAM, so replies slow down.', { tokens: formatTokens(vramLimit ?? 0) })}
               </p>
             )}
           </Field>
-          <Field label="KV cache">
+          <Field label={tx('KV cache')}>
             <select
               className="input w-full py-1 text-2xs"
               value={params.kvCacheDtype ?? engineKvDefault()}
               onChange={(e) => patch({ kvCacheDtype: e.target.value as KvCacheDtype })}
             >
-              <option value="f16">f16 (full)</option>
-              <option value="q8_0">q8_0 (half)</option>
-              <option value="q4_0">q4_0 (quarter)</option>
+              <option value="f16">{tx('f16 (full)')}</option>
+              <option value="q8_0">{tx('q8_0 (half)')}</option>
+              <option value="q4_0">{tx('q4_0 (quarter)')}</option>
             </select>
           </Field>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-2xs text-ink-soft" title="Never evict it for sitting idle">
-              Keep it loaded
+            <span className="text-2xs text-ink-soft" title={tx('Never evict it for sitting idle')}>
+              {tx('Keep it loaded')}
             </span>
             <Toggle
               value={params.ttlSeconds === 0}
               onChange={(v) => patch({ ttlSeconds: v ? 0 : undefined })}
-              label={`Keep ${model.name} loaded`}
+              label={tx('Keep {model} loaded', { model: model.name })}
             />
           </div>
           {/* Nothing to apply, nothing to offer: a reload button that is always
@@ -365,7 +367,7 @@ function DockRow({
           {(dirty || busy === 'reload') && (
             <>
               <p className="text-2xs leading-snug text-ink-faint">
-                Changes apply on reload: the model is unloaded and brought back with these settings.
+                {tx('Changes apply on reload: the model is unloaded and brought back with these settings.')}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -373,15 +375,15 @@ function DockRow({
                   disabled={busy !== null}
                   onClick={() => void reload()}
                 >
-                  {busy === 'reload' ? 'Reloading…' : 'Reload with changes'}
+                  {busy === 'reload' ? tx('Reloading…') : tx('Reload with changes')}
                 </button>
                 <button
                   className="shrink-0 text-2xs text-ink-faint hover:text-ink disabled:opacity-60"
                   disabled={busy !== null}
                   onClick={() => setParams(initial)}
-                  title="Discard these edits"
+                  title={tx('Discard these edits')}
                 >
-                  Reset
+                  {tx('Reset')}
                 </button>
               </div>
             </>
@@ -530,7 +532,7 @@ function ContextSlider({
         step={1}
         value={index}
         aria-label={label}
-        aria-valuetext={`${formatTokens(stops[index] ?? 0)} tokens${over ? ', past what fits in VRAM' : ''}`}
+        aria-valuetext={over ? tx('{tokens} tokens, past what fits in VRAM', { tokens: formatTokens(stops[index] ?? 0) }) : tx('{tokens} tokens', { tokens: formatTokens(stops[index] ?? 0) })}
         onChange={(e) => onChange(Number(e.target.value))}
       />
       {limitAt !== null && limitAt < 1 && (

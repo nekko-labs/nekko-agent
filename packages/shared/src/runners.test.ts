@@ -93,7 +93,7 @@ describe('runner helpers', () => {
 
   it("reads ready VMs like the daemon: the owner's count, else the mode's", () => {
     expect(readyVms({ priority: 'doNotDisturb', readyVms: null })).toBe(0);
-    expect(readyVms({ priority: 'balanced' })).toBe(1);
+    expect(readyVms({ priority: 'balanced' })).toBe(0);
     expect(readyVms({ priority: 'runnerFirst', readyVms: null })).toBe(2);
     expect(readyVms({ priority: 'doNotDisturb', readyVms: 1 })).toBe(1);
     expect(readyVms({ priority: 'balanced', readyVms: 5 })).toBe(2);
@@ -119,6 +119,8 @@ describe('runner helpers', () => {
 
     const states = view({ available: 4, slots: [slot('starting'), slot('ready'), slot('draining', { drainEndsAt: now + 90 }), slot('cleaning')] }, { macosSlots: 4 });
     expect(slotLines(states, now).map((l) => l.text)).toEqual(['Starting a VM', 'Ready for a job', 'Finishing, stops in 2 min', 'Deleting the VM']);
+
+    expect(slotLines(view({ slots: [slot('saving')] }), now)[0]).toMatchObject({ text: 'Preparing a saved VM', active: true });
 
     expect(slotLines(view(), now).map((l) => l.text)).toEqual(['Starts a VM when a job is queued']);
     expect(slotLines(view({ state: 'error', error: 'No VM image yet.' }), now).map((l) => l.text)).toEqual(['Stopped until the error above is fixed']);

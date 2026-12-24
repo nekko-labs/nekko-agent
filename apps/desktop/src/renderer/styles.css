@@ -37,6 +37,8 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 @keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }
 /* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
+/* An entrance, not a loop: paused at its first frame, the open menu would be blank. */
+html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
 /* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
@@ -492,6 +494,31 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
       background: var(--surface-2);
       color: var(--ink);
     }
+  }
+}
+
+/* Delete and remove: faded until you reach for them, and at the right end of
+   their row or panel. The confirmation that follows uses btn-confirm-danger. */
+@utility btn-quiet-danger {
+  color: var(--ink-faint);
+  font-weight: 400;
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--danger) 12%, transparent);
+      color: var(--danger-text);
+    }
+  }
+  &:focus-visible {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger-text);
+  }
+}
+
+@utility btn-confirm-danger {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger-text);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 20%, transparent); }
   }
 }
 
@@ -1147,17 +1174,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   pointer-events: none;
   z-index: 1;
   /* Lift the whole section without moving it above a short viewport. */
-  top: max(0px, calc(5% - 42px)); bottom: calc(5% + 42px);
+  top: max(0px, calc(5% - 42px));
+  /* Clear of the foot (components/account/RailAccount), whatever the window's height. */
+  bottom: max(104px, calc(5% + 42px));
   transition: width var(--rail-close-ms) var(--rail-ease) var(--rail-close-delay);
-}
-.rail-feedback, .rail-profile { pointer-events: auto; flex-shrink: 0; }
-/* Sets Send feedback apart from the destinations above it: more air than the
-   row gap on both sides, and a hairline that widens with the rail. */
-.rail-divider {
-  flex-shrink: 0;
-  height: 1px;
-  margin: 16px 8px 12px;
-  background: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 .rail-space-before { flex: 1 1 0; }
 .rail-space-after { flex: 4 1 0; }
@@ -2518,6 +2538,16 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 
   /* Nekko (plum) and Indigo use pale family-tinted Light surfaces and stock
      Dark surfaces. --nekko-main is the deep main colour as RGB channels. */
+  /* The membership card (Settings > Account) keeps its own deep colours in every theme. */
+  :root {
+    --member-pro: #2b1230; --member-pro-cat: #45204b; --member-team: #10283a; --member-team-cat: #1b3d55; --member-ink: #fbf1f8; --member-soft: #dcc3d3;
+    --invite-cat: #16161c; --invite-cat-edge: #f3e8ee;
+  }
+  :root { --cta: var(--accent); --cta-hover: color-mix(in srgb, var(--accent) 88%, var(--ink)); --cta-ink: var(--on-accent); }
+  [data-preset^='x-plum'] { --cta: #5a2352; --cta-hover: #6b2c62; --cta-ink: #fdf6fa; }
+  [data-theme='dark'][data-preset^='x-plum'] { --cta: #854f6c; --cta-hover: #96597a; }
+  [data-preset^='x-indigo'] { --cta: #4a2a7a; --cta-hover: #5a3790; --cta-ink: #faf7ff; }
+  [data-theme='dark'][data-preset^='x-indigo'] { --cta: #64499a; --cta-hover: #7357ab; }
   [data-preset^='x-plum'] { --nekko-main: 25 0 25; }
   [data-preset^='x-indigo'] { --nekko-main: 43 18 76; }
   [data-theme='light'][data-preset='x-plum-white'] {
@@ -3337,6 +3367,32 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .settings-page[data-settings-paged] .settings-group { margin-top: 0; padding-top: 4px; border-top: 0; }
 /* The rail's two labels (Nekko Agent, Privacy and devices): a group label, a full row on narrow windows. */
 .settings-nav-label { flex-basis: 100%; margin-top: var(--q-group); padding: 0 8px var(--q-tight); font-size: var(--text-xs); font-weight: 500; color: var(--ink-soft); }
+/* Settings buttons are the composer's chips (#5764): a tonal pill, one solid
+   main action, and a faded delete. Everything here is one height. */
+.settings-panel .btn:not(.p-1) {
+  --chip-contact: color-mix(in srgb, var(--shadow-ink) 8%, transparent);
+  min-height: 28px; padding: 0 14px; border: 0; border-radius: 999px;
+  font-size: var(--text-xs); box-shadow: 0 1px 2px var(--chip-contact);
+}
+[data-theme='dark'] .settings-panel .btn:not(.p-1) { --chip-contact: color-mix(in srgb, var(--shadow-ink) 45%, transparent); }
+.settings-panel .btn:not(.p-1, .btn-primary, .btn-quiet, .btn-quiet-danger, .btn-confirm-danger) {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent); color: var(--ink-soft);
+}
+[data-theme='light'] .settings-panel .btn:not(.p-1, .btn-primary, .btn-quiet, .btn-quiet-danger, .btn-confirm-danger),
+.account-fold .btn:not(.p-1, .btn-primary, .btn-quiet, .btn-quiet-danger, .btn-confirm-danger) { background: var(--surface-2); }
+.settings-panel .btn.btn-primary { background: var(--cta); color: var(--cta-ink); font-weight: 600; }
+.settings-panel .btn:is(.btn-quiet, .btn-quiet-danger) { background: transparent; box-shadow: none; }
+.settings-panel .btn.btn-quiet { color: var(--ink-soft); }
+.settings-panel .btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) {
+  .settings-panel .btn:not(.p-1, .btn-primary, .btn-quiet-danger, .btn-confirm-danger):hover:not(:disabled) {
+    background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .settings-panel .btn.btn-primary:hover:not(:disabled) { background: var(--cta-hover); }
+  .settings-panel .btn.btn-quiet-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+}
+.settings-panel .btn.btn-quiet-danger:focus-visible { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+@media (pointer: coarse) { .settings-panel .btn { min-height: 44px; } }
 .settings-section { margin-top: var(--q-section); scroll-margin-top: 16px; }
 .settings-group-title + .settings-section, .settings-group-title + * > .settings-section:first-child { margin-top: var(--q-group); }
 /* Pinned over the rail's "Search settings" row: its left edge and width come from the row, so it never spills out of the rail. */
@@ -3430,7 +3486,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    below 1.5x scaling (a 4K display at 125%) Chromium would otherwise keep it on
    the main thread to preserve subpixel text: every scroll frame repainted there
    and waited behind any script, which at 240 Hz leaves 4.2 ms a frame. */
-[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain; will-change: scroll-position; }
+/* No bounce of the system's own at the end: pulling the page up is ours (agent-console/pagePull.ts). */
+[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain none; will-change: scroll-position; }
 /* The phone tab bar answers the press itself, not the release. */
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }

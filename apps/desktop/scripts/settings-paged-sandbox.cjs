@@ -67,14 +67,15 @@ app.whenReady().then(async () => {
     await shot('01-profile-page');
     await check('rail labels: Nekko Agent, then Privacy and devices',
       "JSON.stringify([...document.querySelectorAll('.settings-nav-label')].map((l) => l.textContent)) === JSON.stringify(['Nekko Agent', 'Privacy and devices'])");
-    await check('rail order under the labels', "JSON.stringify([...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].map((b) => b.textContent.trim())) === JSON.stringify(['Profile', 'Help out the Nekko Team', 'Nekko Cloud', 'General', 'Look and layout', 'Agents', 'Tools', 'Safety', 'Connections', 'Phone and computers', 'System'])");
-    await check('opens on Profile alone', `JSON.stringify(${visible}) === '["profile"]'`);
+    report.rail = await run("[...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].map((b) => b.textContent.trim())");
+    await check('rail order under the labels', "JSON.stringify([...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].map((b) => b.textContent.trim())) === JSON.stringify(['Account', 'General', 'Look and layout', 'Agents', 'Git', 'Tools', 'Plugins', 'Safety', 'Connectors', 'Connections', 'Phone pairing', 'System', 'Developer'])");
+    await check('opens on Account alone', `JSON.stringify(${visible}) === '["account"]'`);
 
-    await click('Nekko Cloud');
+    await click('Account');
     await sleep(800);
     await shot('02-cloud-page');
-    await check('Nekko Cloud shows alone, from its top', `JSON.stringify(${visible}) === '["cloud"]' && document.querySelector('.settings-content').scrollTop === 0`);
-    await check('the rail marks Nekko Cloud as the page on screen', "document.querySelector('nav[aria-label=\"Settings sections\"] [aria-current=page]')?.textContent.trim() === 'Nekko Cloud'");
+    await check('Account shows alone, from its top', `JSON.stringify(${visible}) === '["account"]' && document.querySelector('.settings-content').scrollTop === 0`);
+    await check('the rail marks Account as the page on screen', "document.querySelector('nav[aria-label=\"Settings sections\"] [aria-current=page]')?.textContent.trim() === 'Account'");
 
     await click('Look and layout');
     await sleep(800);
@@ -90,7 +91,7 @@ app.whenReady().then(async () => {
     await shot('04-phone-and-computers');
     await check('Phone and computers is one page holding both', `JSON.stringify(${visible}) === '["phone"]' && !!document.querySelector('#settings-phone #settings-computers')`);
 
-    // Search from Phone and computers for something on Nekko Cloud.
+    // Search from Phone and computers for something on Account.
     await run("document.querySelector('button[aria-label=\"Search settings\"]').click()");
     await sleep(300);
     await run(`(() => { const i = document.querySelector('.settings-search-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'Delete account'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
@@ -100,7 +101,7 @@ app.whenReady().then(async () => {
     await run("document.querySelector('.settings-search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await sleep(1000);
     await shot('06-after-search');
-    await check('closing the search lands on the match page', `JSON.stringify(${visible}) === '["cloud"]'`);
+    await check('closing the search lands on the match page', `JSON.stringify(${visible}) === '["account"]'`);
 
     report.bounds = win.getBounds(); report.visible = win.isVisible();
     if (report.visible) throw Error('fixture became visible');

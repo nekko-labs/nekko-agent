@@ -1,6 +1,7 @@
 import type { LoadParams, LocalModel, PlacementPlan } from '@nekko-agent/shared';
 import { breakdown, sumRam, sumVram } from './memoryBreakdown.js';
 import { contextPerSession, sessionsOf } from './loadSettings.js';
+import { tx } from '../../texts.js';
 
 export type LoadMemoryModel = Pick<LocalModel, 'sizeBytes' | 'layers' | 'format' | 'modality' | 'maxContext' | 'mlxKvBytesPerToken'>;
 
@@ -51,11 +52,11 @@ export function loadMemoryEstimate(plan: PlacementPlan | null, params: LoadParam
   const totalBytes = valid && Number.isFinite(projectedBytes) && projectedBytes > 0 ? projectedBytes : null;
   const fileBytes = Number.isFinite(model.sizeBytes) && model.sizeBytes > 0 ? model.sizeBytes : null;
   const unknownParts = totalBytes !== null ? [] : image
-    ? ['Image weights in memory', 'Supporting files in memory', 'Working space']
+    ? [tx('Image weights in memory'), tx('Supporting files in memory'), tx('Working space')]
     : [
-        ...(!parts.some((p) => p.aspect === 'weights') ? ['Model weights in memory'] : []),
-        ...(text && !mlxContext && !parts.some((p) => p.aspect === 'context') ? ['Context memory'] : []),
-        ...(!parts.some((p) => p.aspect === 'working') ? ['Working space'] : []),
+        ...(!parts.some((p) => p.aspect === 'weights') ? [tx('Model weights in memory')] : []),
+        ...(text && !mlxContext && !parts.some((p) => p.aspect === 'context') ? [tx('Context memory')] : []),
+        ...(!parts.some((p) => p.aspect === 'working') ? [tx('Working space')] : []),
       ];
   return { totalBytes, vramBytes, ramBytes, parts, fileBytes, context, mlxContext, unknownParts };
 }

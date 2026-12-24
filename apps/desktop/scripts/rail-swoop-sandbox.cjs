@@ -53,7 +53,7 @@ app.whenReady().then(async () => {
       win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await sleep(400);
       await check('keyboard focus opens rail', "document.querySelector('.rail').matches(':has(:focus-visible)') && Math.round(document.querySelector('.rail').getBoundingClientRect().width)===198");
       await run("document.activeElement.blur()"); move(900, 450); await sleep(400);
-      await check('feedback remains pointer reachable', "getComputedStyle(document.querySelector('.rail-feedback')).pointerEvents==='auto'");
+      await check('the foot remains pointer reachable', "getComputedStyle(document.querySelector('.rail-foot')).pointerEvents==='auto'");
       const tail = JSON.parse(await run("JSON.stringify((() => { const r=document.querySelector('.rail-backdrop').getBoundingClientRect(); return {x:Math.ceil(r.x+1), y:Math.round(r.bottom-16)}; })())"));
       move(tail.x, tail.y); await sleep(400);
       await check('painted lower wing keeps hover open', "document.querySelector('.rail').matches(':hover') && Math.round(document.querySelector('.rail').getBoundingClientRect().width)===198");

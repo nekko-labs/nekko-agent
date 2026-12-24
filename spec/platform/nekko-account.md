@@ -44,6 +44,8 @@ in a separate "Sync" section.
 
 ## Settings navigation change
 
+**Updated 2026-12-25:** on the desktop and in the Local Web UI, Sync, Fleet and Storage joined plan, billing and privacy as panels of one Settings > Account page ([Account page](../desktop/account-page.md)). `GET /v1/account/profile` returns `createdAt`.
+
 Old (before task F): Settings > Sync account, Settings > Nekko Cloud (team-only).
 
 New: Settings > Account (plan, billing, devices, privacy, close account),

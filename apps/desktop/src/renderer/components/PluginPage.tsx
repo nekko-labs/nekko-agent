@@ -73,7 +73,7 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
               {c && !c.available && !c.blocked && <div className="mt-(--q-tight) text-xs text-ink-faint">{release?.minimumNekko ? tx('Needs a newer Nekko Agent ({version} or later)', { version: release.minimumNekko }) : tx('Needs a newer Nekko Agent')}</div>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {installed && <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>{tx('Remove')}</button>}
+              {installed && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>{tx('Remove')}</button>}
               {c && action && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onAdd(c)} data-catalog-add>{action}</button>}
             </div>
           </div>

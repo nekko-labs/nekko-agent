@@ -269,7 +269,7 @@ export function SecuritySettingsView(p: {
         <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => setRenaming({ id, name: title })} disabled={p.busy}>
           Rename
         </button>
-        <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => p.onRemove(id, removeName)} disabled={p.busy}>
+        <button className="btn btn-quiet-danger" onClick={() => p.onRemove(id, removeName)} disabled={p.busy}>
           Remove
         </button>
       </li>

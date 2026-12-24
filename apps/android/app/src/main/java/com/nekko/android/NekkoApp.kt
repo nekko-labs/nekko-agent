@@ -195,6 +195,12 @@ class NekkoApp : Application() {
             accountReach = cloud.view.map { it.reach }.stateIn(appScope, SharingStarted.Eagerly, emptyList()),
             accountIdentity = { withContext(Dispatchers.Main) { cloud.accountIdentity() } },
             refreshAccount = { withContext(Dispatchers.Main) { cloud.syncQuietly() } },
+            // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+            syncedFile = { id, name, path ->
+                com.nekko.protocol.ChatArtifacts.ownCopy(cloud.view.value.library, path, id, name)?.let { entry ->
+                    withContext(Dispatchers.IO) { runCatching { libraryFiles.fileOrNull(entry.key)?.readBytes() }.getOrNull() }
+                }
+            },
         )
         chatLists = ChatListFiles(this, saveQueue)
         if (phonePrefs.get(ChatListFiles.ENABLED)) computers.chatListCache = chatLists
@@ -202,6 +208,11 @@ class NekkoApp : Application() {
         appLock = AppLock(enabled = phonePrefs.get(AppLock.ENABLED), persist = { phonePrefs.set(AppLock.ENABLED, it) })
         connection = ConnectionKeeper(this, computers, phonePrefs, appLock, appScope)
         connection.start()
+        // A waiting chat whose settings need the fingerprint asks only while someone is looking, and again once unlocked.
+        computers.outbox.canAsk = { !appLock.locked && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        appScope.launch {
+            appLock.status.collect { if (!it.locked && computers.outbox.state.value.unconfirmed.isNotEmpty()) computers.outbox.flushSoon() }
+        }
         // Nothing reaches the computer until the user has unlocked once: no
         // relay connection, no chat list, no approvals behind the lock screen.
         appScope.launch {

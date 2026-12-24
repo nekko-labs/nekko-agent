@@ -401,7 +401,7 @@ function RemoveSheet({ plugin, busy, onCancel, onRemove }: { plugin: InstalledPl
       </p>
       <div className="mt-(--q-group) flex justify-end gap-2">
         <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={onCancel}>{tx('Cancel')}</button>
-        <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={onRemove} data-plugin-remove-confirm>{tx('Remove')}</button>
+        <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={onRemove} data-plugin-remove-confirm>{tx('Remove')}</button>
       </div>
     </Modal>
   );
