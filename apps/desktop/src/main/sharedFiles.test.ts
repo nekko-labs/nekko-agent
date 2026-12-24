@@ -70,8 +70,11 @@ describe('a shared file kept on this computer (#4720)', () => {
     const copies = await list(event);
     expect(copies.map((c: { id: string }) => c.id).sort()).toEqual([ID, OTHER].sort());
     expect(copies.find((c: { id: string }) => c.id === ID)).toMatchObject({ id: ID, name: 'report.md', path, key: KEY, revision: 2, savedAt: expect.any(Number) });
+    // What the account may do and what was sent (#4678) are kept with it.
+    await save(event, ID, 'report.md', new TextEncoder().encode('# hi'), { key: KEY, revision: 3, role: 'editor', sent: 's'.repeat(43) });
+    expect((await list(event)).find((c: { id: string }) => c.id === ID)).toMatchObject({ revision: 3, role: 'editor', sent: 's'.repeat(43) });
     // A bad manifest is refused rather than kept.
-    for (const meta of [{ key: 'short', revision: 1 }, { key: KEY, revision: -1 }, { key: KEY, revision: 1.5 }, 'x']) {
+    for (const meta of [{ key: 'short', revision: 1 }, { key: KEY, revision: -1 }, { key: KEY, revision: 1.5 }, { key: KEY, revision: 1, role: 'owner' }, { key: KEY, revision: 1, sent: 'short' }, 'x']) {
       await expect(save(event, ID, 'a.md', new Uint8Array(1), meta)).rejects.toThrow('could not be kept');
     }
     await remove(event, OTHER);

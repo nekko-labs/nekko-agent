@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { openLink } from '../artifactLinks.js';
+import { artifactKind } from '../artifactsIndex.js';
 import { OWN_SERVER_URL, SHARE_GATE_TEXT, shareGate, type ShareGate } from '../artifactShare.js';
 import {
-  ShareError, createShare, forgetShare, refreshShare, setAccess, setPeople, shareDetail, shareLink, shareRecord, stopSharing, suggest,
+  ShareError, createShare, forgetShare, isSharedText, refreshShare, setAccess, setPeople, shareDetail, shareLink, shareRecord, stopSharing, suggest,
   type Access, type Org, type Person, type Role, type ShareRecord, type Suggestion,
 } from '../shareService.js';
 import { openSettingsGroup } from '../settingsIndex.js';
@@ -194,9 +195,18 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
     });
   };
   const changeGeneral = (next: General) => {
+    const before = general;
     setGeneral(next);
-    if (rec) void act('access', async () => { await setAccess(rec.id, next); });
+    if (rec) void act('access', async () => { try { await setAccess(rec.id, next); } catch (e) { setGeneral(before); throw e; } });
   };
+  // Someone still waiting for Send gets the role with their invite; anyone else has it at once.
+  const changeRole = (person: Person, role: Role) => {
+    const list = people.map((p) => (p.email === person.email ? { ...p, role } : p));
+    if (!rec || unsent.includes(person.email)) { setList(list); return; }
+    void act('people', async () => sentNow((await setPeople(rec, roles(list.filter((p) => !unsent.includes(p.email))))).people));
+  };
+  // Pictures are replaced whole and designs change by a new version, so nobody else edits them in place.
+  const editable = isSharedText(fileName(path)) && artifactKind(path) !== 'design';
   const send = () => act('send', async () => {
     const r = await ensure();
     const d = await setPeople(r, roles(people), { title: name });
@@ -223,7 +233,7 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
 
   const org = orgs.find((o) => o.id === general.orgId) ?? orgs[0];
   const accessValue = general.access === 'org' ? `org:${general.orgId ?? org?.id}` : general.access;
-  const accessDetail = general.access === 'link' ? 'Anyone with the link. Hosted files require a verified email.'
+  const accessDetail = general.access === 'link' ? (general.linkRole === 'editor' ? 'Editing needs the app and an account' : 'Anyone with the link. Hosted files require a verified email.')
     : general.access === 'org' ? `Signed in to Nekko Cloud as a member of ${orgs.find((o) => o.id === general.orgId)?.name ?? 'the organization'}`
     : 'Signed in to Nekko Cloud as an address above';
   return <>
@@ -242,8 +252,9 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
           <p className="truncate text-2xs text-ink-faint">{unsent.includes(p.email) ? 'Not sent yet' : p.name ? p.email : p.openedAt ? `Opened ${ago(p.openedAt)}` : 'Hasn’t opened it yet'}</p>
         </div>
         <select className="quiet-field w-auto py-1 text-2xs" aria-label={`What ${p.email} can do`} value={p.role} disabled={!!busy}
-          onChange={(e) => { if (e.target.value === 'remove') remove(p); }}>
-          <option value={p.role}>Can view</option>
+          onChange={(e) => { if (e.target.value === 'remove') remove(p); else changeRole(p, e.target.value as Role); }}>
+          <option value="viewer">Can view</option>
+          {(editable || p.role === 'editor') && <option value="editor">Can edit</option>}
           <option value="remove">Remove</option>
         </select>
       </div>)}
@@ -261,8 +272,13 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
           <option value="link">Anyone with the link</option>
         </select>
       }>
-        {/* Can edit comes with opening a shared file in the app; until then nobody could use it. */}
-        {general.access !== 'people' && <span className="text-2xs text-ink-faint">Can view</span>}
+        {general.access !== 'people' && (editable || general.linkRole === 'editor'
+          ? <select className="quiet-field w-auto py-1 text-2xs" aria-label="What they can do" data-share-link-role value={general.linkRole} disabled={!!busy}
+            onChange={(e) => changeGeneral({ ...general, linkRole: e.target.value as Role })}>
+            <option value="viewer">Can view</option>
+            <option value="editor">Can edit</option>
+          </select>
+          : <span className="text-2xs text-ink-faint">Can view</span>)}
       </AccessRow>
     </div>
     <div className="flex items-center gap-2 text-xs text-ink">

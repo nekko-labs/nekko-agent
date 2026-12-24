@@ -2,6 +2,7 @@ import type { SharedCopy } from '@nekko-agent/shared';
 import { artifactKind, type ArtifactEntry } from '../../artifactsIndex.js';
 import { normalizePath } from '../../artifactPaths.js';
 import { appDeps, refreshSharedCopy, type CopyCheck } from '../../sharedLinkOpen.js';
+import { canEditCopy, syncSharedEdit } from '../../sharedEdit.js';
 
 /**
  * Files other people shared with you, in Library (#4728): the copy the app kept when each link
@@ -30,6 +31,8 @@ export function sharedEntries(copies: readonly SharedCopy[]): ArtifactEntry[] {
   }));
 }
 
+/** A file you may edit is looked at this often while it is open and in view, for what others saved. */
+export const LOOK_EVERY_MS = 30_000;
 /** Checked at most this often per share while Library is open, so moving between files stays quiet. */
 export const CHECK_EVERY_MS = 60_000;
 const checked = new Map<string, { at: number; result: CopyCheck }>();
@@ -41,7 +44,7 @@ const checked = new Map<string, { at: number; result: CopyCheck }>();
 export async function checkSharedCopy(
   copy: SharedCopy,
   now = Date.now(),
-  check: (copy: SharedCopy) => Promise<CopyCheck> = (c) => refreshSharedCopy(c, appDeps(() => {}, 0)),
+  check: (copy: SharedCopy) => Promise<CopyCheck> = (c) => (canEditCopy(c) ? syncSharedEdit(c.id) : refreshSharedCopy(c, appDeps(() => {}, 0))),
 ): Promise<CopyCheck> {
   const last = checked.get(copy.id);
   if (last && now - last.at < CHECK_EVERY_MS) return last.result.state === 'updated' ? { state: 'current' } : last.result;
@@ -50,14 +53,24 @@ export async function checkSharedCopy(
   return result;
 }
 
+/** What sending an edit found counts as a check too, so opening the file again does not show an older answer. */
+export function recordSharedCheck(id: string, result: CopyCheck, now = Date.now()): void { checked.set(id, { at: now, result }); }
+
 /** For tests: forget every check. */
 export function forgetSharedChecks(): void { checked.clear(); }
 
 /** What the open file's header says about its copy, or null while nothing is known yet. */
-export function copyNote(check: CopyCheck | null): string | null {
+export function copyNote(check: CopyCheck | null, unsent = false): string | null {
+  // Any of these can hold an edit that is only here so far.
+  if (unsent && check?.state === 'unchecked') return check.problem === 'sign-in' || check.problem === 'denied'
+    ? 'Your changes are kept here. Sign in as someone it was shared with to send them.' : 'Your changes are kept here and go out when Nekko Cloud answers.';
   if (!check) return 'Checking for a newer version…';
   switch (check.state) {
     case 'current': return 'Up to date';
+    case 'sending': return 'Sending your changes…';
+    case 'saved': return 'Saved. Everyone with access sees it';
+    case 'conflict': return 'Someone changed the same lines as you. Your changes are kept here and not sent yet.';
+    case 'refused': return 'You can no longer edit this file. Your last changes are only on this computer.';
     case 'updated': return 'Updated to the newest version';
     case 'gone': return 'No longer shared. This is the last version you opened';
     case 'unchecked': return check.problem === 'sign-in' || check.problem === 'denied'
