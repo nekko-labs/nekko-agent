@@ -50,7 +50,8 @@ export type Reason =
   | 'diskFloor' | 'securityUpdate' | 'memoryHeadroom' | 'hostStateUnknown' | 'userActive' | 'userBusy';
 export type SlotLimit = 'appleCap' | 'otherApps' | 'memory';
 export type RunnerState = 'off' | 'waiting' | 'ready' | 'running' | 'draining' | 'cleaning' | 'error';
-export type SlotState = 'starting' | 'ready' | 'running' | 'draining' | 'cleaning';
+/** `saving`: a VM with no job is being warmed up and saved to disk, for later jobs to start from. */
+export type SlotState = 'starting' | 'ready' | 'running' | 'draining' | 'cleaning' | 'saving';
 
 export interface PrRef { number: number; url: string }
 export interface JobRef {
@@ -265,12 +266,12 @@ export const MAX_JOB_CHOICES = [30, 60, 120, 360];
 export const PRIORITIES: Priority[] = ['balanced', 'doNotDisturb', 'runnerFirst'];
 /** The ready VM counts offered. Apple allows 2 macOS VMs per Mac, so never more. */
 export const READY_VM_CHOICES = [0, 1, 2];
-export const DEFAULT_READY_VMS = 1;
+export const DEFAULT_READY_VMS = 0;
 
 /** VMs kept booted while idle, as nekkod's `warm_slots` reads the settings (before the slot limit). */
 export function readyVms(s: Pick<RunnerSettings, 'priority' | 'readyVms'>): number {
   if (s.readyVms !== null && s.readyVms !== undefined) return Math.min(s.readyVms, MAX_MACOS_SLOTS);
-  return s.priority === 'doNotDisturb' ? 0 : s.priority === 'balanced' ? 1 : MAX_MACOS_SLOTS;
+  return s.priority === 'runnerFirst' ? MAX_MACOS_SLOTS : 0;
 }
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
@@ -415,6 +416,7 @@ function slotLine(v: RunnerView, title: string, s: SlotView | undefined, nowSecs
     case 'draining':
       return line(s.drainEndsAt === null ? 'Finishing' : `Finishing, stops in ${Math.max(1, Math.ceil((s.drainEndsAt - nowSecs) / 60))} min`);
     case 'cleaning': return line('Deleting the VM', false);
+    case 'saving': return line('Preparing a saved VM');
     default: return line(STATE_LABELS[s.state as RunnerState] ?? 'Working');
   }
 }
@@ -480,6 +482,7 @@ const EVENT_LABELS: Record<SlotState, string> = {
   running: 'Running the job',
   draining: 'Finishing: a condition stopped being met',
   cleaning: 'Stopping the VM',
+  saving: 'Preparing a saved VM',
 };
 
 /** A recent job's VM, step by step, ending when the VM was deleted. Empty for lines with no VM. */

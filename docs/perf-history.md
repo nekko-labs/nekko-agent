@@ -55,6 +55,22 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5757 CI jobs start from a saved VM (2026-12-25)
+Area: CI runner
+Result: improvement in idle memory and time to take a job; no effect measured on Native iOS's own simulator boot
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, real GitHub jobs through the real supervisor. The Mac was in use and often ran a second VM or a simulator (load average 5 to 187), so times are not comparable to the second. One cold run at load 217 is left out (107 s).
+
+| Metric | Before (normal boot) | After (restored) |
+|---|---|---|
+| Idle runner's memory, Balanced | about 5 GB (one VM kept ready) | 0 |
+| VM started to job running, s | 45.6, 42.6, 43.7 | 12.1, 12.1, 12.0, 24.1, 23.8, 11.4 |
+| New iPhone simulator, first boot, s | 204, 202 | 243 |
+| The image's own iPhone Pro, warmed before the save, s | not measured | 36 (a new one in the same VM: 313) |
+| Making the saved VM, min | n/a | 12.7, 15.5, 12.6 |
+| Saved memory file, GB | n/a | 2.0 |
+
+Why: the guest has already started macOS, signed in and loaded the runner when it is saved. A simulator's slow first start is its own data migration, so only a device that was started before the save skips it. The first version warmed the image's first iPhone, which is the iPhone Duo with an iOS runtime of its own; it now warms the newest iPhone Pro.
+
 ### #5704 Winter snow and aurora move on one shared tick (2026-12-24)
 Area: renderer
 Result: improvement
