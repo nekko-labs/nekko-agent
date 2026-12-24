@@ -69,7 +69,7 @@ import {
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 import { useFleetQueue } from './components/FleetSend.js';
-import { useFleetProfile } from './fleet.js';
+import { useFleetProfile, useHasFleet } from './fleet.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   // A plugin's layout can draw the Agents page (#4336).
@@ -141,6 +141,7 @@ export function App() {
     const timer = setTimeout(() => setParkedKey(null), 10_000);
     return () => clearTimeout(timer);
   }, [agentsVisible, canPark, wallKey, parkedKey]);
+  const hasFleet = useStore((s) => s.hasFleet);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -162,7 +163,7 @@ export function App() {
   // client over the same settings file), land somewhere real.
   useEffect(() => {
     if (!viewEnabled(view, settings)) setView('command');
-  }, [view, settings, setView]);
+  }, [view, settings, hasFleet, setView]);
 
   // Fold every running turn for the whole app, not just the visible one. A chat
   // pane is a view of this; without it, switching workspaces unmounted the only
@@ -217,6 +218,7 @@ export function App() {
   const sweepReady = useStore((s) => s.settingsLoaded && !!s.settings && s.sessions.length > 0);
   const autoArchiveSetting = useStore((s) => s.settings?.autoCompleteAfterDays);
   const profilesOn = useStore((s) => profilesEnabled(s.settings));
+  useHasFleet();
   useEffect(() => {
     if (!sweepReady) return;
     const sweep = () => {

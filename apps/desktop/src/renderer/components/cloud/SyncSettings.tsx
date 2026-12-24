@@ -231,8 +231,8 @@ export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: bo
         'Files Library lists here, and read-only copies of your other computers’ files.',
         'Library files stay on this computer. Turn this back on to catch up.')}
       {typeof kinds.reusable === 'boolean' && row('reusable', 'Saved prompts, modes and skills',
-        'Syncs saved prompts, saved modes and skills you created in Nekko. Installed and workspace skills stay here.',
-        'Stays on this computer. Turn this on on each computer where you want these items.')}
+        'With your Next up to-dos and notes. Installed and workspace skills stay here.',
+        'These stay on this computer. Turn this back on to catch up.')}
       {typeof kinds.prefs === 'boolean' && row('prefs', 'Your look',
         'What shows, the theme, the side bar and where you moved things. A computer that joins keeps what it already set its own way.',
         'Your look stays on this computer. Turn this back on to follow your other computers again.')}

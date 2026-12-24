@@ -952,7 +952,7 @@ impl Cloud {
         // What syncs on this computer, kind by kind (#3089).
         let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
         if self.reusable.get().is_some() {
-            kinds["reusable"] = json!(s.reusable_on);
+            kinds["reusable"] = json!(s.kind_on(reusable::COLLECTION));
         }
         if self.has_prefs() {
             kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));

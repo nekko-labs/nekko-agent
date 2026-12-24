@@ -8,7 +8,7 @@ import {
   FLEET_FAST_PATH, canManage, canOpen, loadFleet, loadOrgs, lastSeen, openOnComputer, orgErrorText, fleetPollMs, orgGate, orgListErrorText, osLabel, reachNote, relayPresenceKey, runnerLines,
   roleLabel, roleSentence, setSharing, sortComputers, splitModels, validEmail, type OrgGate, type OrgSnapshot,
 } from './orgModel.js';
-import { addCreatedSession, useStore } from '../../store.js';
+import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
 import { putCachedSession } from '../../sessionCache.js';
 import './cloud.css';
 
@@ -345,6 +345,7 @@ export function OrganizationSettings() {
       if (mine !== seq.current) return;
       wanted.current = next.selectedId;
       setSnap(next);
+      setHasFleet(next.list.orgs.length > 0);
       setListError('');
     } catch (e) {
       if (mine === seq.current) setListError(orgListErrorText(e));
