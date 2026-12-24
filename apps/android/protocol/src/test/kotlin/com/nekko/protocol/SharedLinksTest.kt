@@ -166,7 +166,7 @@ class SharedLinksTest {
         var kept: Triple<SharedLink, Long, SharedFile>? = null
         override suspend fun fetch(id: String) = fetched()
         override suspend fun unlock(blob: String, key: String) = ShareSeal.open(blob, key)
-        override suspend fun keep(link: SharedLink, revision: Long, file: SharedFile): String {
+        override suspend fun keep(link: SharedLink, revision: Long, file: SharedFile, role: String): String {
             kept = Triple(link, revision, file)
             return SharedLinks.entryKey(link.id)
         }

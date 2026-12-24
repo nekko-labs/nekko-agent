@@ -126,7 +126,7 @@ class SharedLinkDeviceTest {
     @Test fun aLinkOpensReadOnlyInLibrary() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var asked = 0
-        val opener = SharedLinkOpener(scope, fetch = { l -> asked++; SharedBlob(l.id, 3, blob, "link", "viewer") }, keep = copies::keep)
+        val opener = SharedLinkOpener(scope, fetch = { l -> asked++; SharedBlob(l.id, 3, blob, "link", "viewer") }, keep = { l, r, f, role -> copies.keep(l, r, f, role = role) })
         compose.setContent {
             NekkoTheme(dark = false) {
                 val opening by opener.opening.collectAsStateWithLifecycle()
@@ -197,7 +197,7 @@ class SharedLinkDeviceTest {
 
     @Test fun aRefusalFromCloudShowsOnTheCard() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val opener = SharedLinkOpener(scope, fetch = { throw CloudError("You're signed out of Nekko Cloud.", 401, "sign-in") }, keep = copies::keep, pace = 0)
+        val opener = SharedLinkOpener(scope, fetch = { throw CloudError("You're signed out of Nekko Cloud.", 401, "sign-in") }, keep = { l, r, f, role -> copies.keep(l, r, f, role = role) }, pace = 0)
         compose.setContent {
             NekkoTheme(dark = true) {
                 val opening by opener.opening.collectAsStateWithLifecycle()

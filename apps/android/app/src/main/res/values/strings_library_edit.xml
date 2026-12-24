@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Can edit on a shared file, for whoever edits it and whoever shared it (#5727). -->
+<resources>
+    <string name="library_edit">Edit</string>
+    <string name="library_edit_done">Done</string>
+    <string name="library_edit_field">The file’s text</string>
+    <string name="library_edit_too_long">This file is too long to edit on a phone. Edit it on a computer.</string>
+    <string name="library_edit_sending">Sending your changes…</string>
+    <string name="library_edit_saved">Saved. Everyone with access sees it</string>
+    <string name="library_edit_current">Up to date</string>
+    <string name="library_edit_updated">Updated to the newest version</string>
+    <string name="library_edit_gone">No longer shared. This is the last version you opened</string>
+    <string name="library_edit_not_sent">Not sent</string>
+    <string name="library_edit_conflict">Someone changed the same lines as you. Your changes are kept here and not sent yet.</string>
+    <string name="library_edit_refused">You can no longer edit this file. Your last changes are only on this phone.</string>
+    <string name="library_edit_gone_unsent">No longer shared. Your last changes are only on this phone.</string>
+    <string name="library_edit_offline">Your changes are kept here and go out when Nekko Cloud answers.</string>
+    <string name="library_edit_sign_in">Your changes are kept here. Sign in as someone it was shared with to send them.</string>
+    <string name="library_edit_keep_mine">Keep mine</string>
+    <string name="library_edit_use_theirs">Use theirs</string>
+    <string name="library_edit_theirs_now">You have their version now.</string>
+    <string name="library_edit_yours_back">Your version is back.</string>
+    <string name="library_edit_discard_title">Remove changes you haven’t sent?</string>
+    <string name="library_edit_discard_body">Your changes to “%1$s” are only on this phone.</string>
+    <string name="library_edit_discard_keep">Keep</string>
+    <string name="library_edit_arrived">“%1$s” has an edit from someone you shared it with.</string>
+    <string name="library_edit_undone">Edit undone for everyone</string>
+    <string name="library_edit_own">Has edits from people you shared it with. The file on %1$s hasn’t changed.</string>
+    <string name="library_edit_own_conflict">The file on %1$s and someone you shared it with changed the same lines.</string>
+    <string name="library_edit_computers">Use the computer’s file</string>
+    <string name="library_edit_computers_now">Everyone has the computer’s file now.</string>
+    <string name="library_edit_computers_here">This is the computer’s file now.</string>
+    <string name="library_edit_edits_back">Their edits are back.</string>
+    <string name="library_share_they_can">They can</string>
+    <string name="library_share_view">View</string>
+    <string name="library_share_edit">Edit</string>
+    <string name="library_share_link_edit_line">Editing needs the app and an account</string>
+</resources>

@@ -29,7 +29,9 @@ class SharedLinkOpener(
     private val scope: CoroutineScope,
     private val fetch: suspend (SharedLink) -> SharedBlob,
     /** Keeps the unlocked copy ([SharedCopyStore.keep]) and answers its Library entry key. */
-    private val keep: suspend (SharedLink, Long, SharedFile) -> String,
+    private val keep: suspend (SharedLink, Long, SharedFile, String) -> String,
+    /** The Library entry that opens instead of fetching: this phone's own shared file, or a copy with an edit not sent yet, which a fetch would write over. */
+    private val here: suspend (SharedLink) -> String? = { null },
     private val pace: Long = SharedLinks.STAGE_MS,
 ) {
     private val mutable = MutableStateFlow<SharedOpening?>(null)
@@ -45,14 +47,14 @@ class SharedLinkOpener(
                 override suspend fun fetch(id: String) = given ?: this@SharedLinkOpener.fetch(link)
                 // AES-GCM over up to 10 MB: off the main thread.
                 override suspend fun unlock(blob: String, key: String): SharedFile = withContext(Dispatchers.Default) { ShareSeal.open(blob, key) }
-                override suspend fun keep(link: SharedLink, revision: Long, file: SharedFile) = this@SharedLinkOpener.keep(link, revision, file)
+                override suspend fun keep(link: SharedLink, revision: Long, file: SharedFile, role: String) = this@SharedLinkOpener.keep(link, revision, file, role)
                 override suspend fun step(stage: SharedStage, name: String?) {
                     mutable.value = mutable.value?.copy(stage = stage, name = name ?: mutable.value?.name)
                     delay(pace)
                 }
             }
             mutable.value = try {
-                val key = SharedLinks.open(link, deps)
+                val key = (if (given == null) here(link) else null) ?: SharedLinks.open(link, deps)
                 mutable.value?.copy(opened = key)
             } catch (e: CancellationException) {
                 throw e
