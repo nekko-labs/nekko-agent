@@ -503,6 +503,7 @@ struct LibraryItemView: View {
                                     toast = nil
                                     sharing = true
                                 } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                                    .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("library.item.share")
                             }
                         } else {
