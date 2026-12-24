@@ -9,7 +9,9 @@ How apps edit one shared Library file together ([#2751](https://github.com/nekko
 | The desktop editor: room, disk and stored versions | `apps/desktop/src/renderer/liveFile.ts` |
 | The web page, watching only | `apps/website/live.js`, with the client bundled by `scripts/build-live-share.mjs` |
 | Protocol tests (both together) | `apps/nekko-agent-api/src/share-live.test.ts` |
+| Android: the text, the client, and the open file | `apps/android/protocol/src/main/kotlin/com/nekko/protocol/LiveText.kt`, `LiveShare.kt`, `LiveFile.kt` |
 | Test vector for other apps | `scripts/fixtures/live-share-v1-vector.json` |
+| Text vectors: typing by several people at once, made by Yjs, and the same made by Android | `scripts/fixtures/live-text-vectors.json` (written by `scripts/live-text-vectors.mjs`), `scripts/fixtures/live-text-android.json` |
 
 It is behind the `library-multiplayer` switch, off by default. While it is off for the share's **owner**, no answer mentions live editing and `POST /v1/s/:id/live` answers 404.
 

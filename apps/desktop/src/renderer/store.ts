@@ -430,6 +430,8 @@ interface UiState {
   pluginThemesReady: boolean;
   /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
   pluginSurfaces: SurfaceEntry[];
+  /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
+  textsVersion: number;
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
   pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
@@ -1215,6 +1217,7 @@ export const useStore = create<UiState>((set, get) => ({
   pluginThemes: 0,
   pluginThemesReady: false,
   pluginSurfaces: [],
+  textsVersion: 0,
   pluginContent: {},
   pluginGrants: {},
   loadPluginSurfaces: async () => {

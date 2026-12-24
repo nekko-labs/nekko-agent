@@ -1,14 +1,15 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePopover } from './ModeViews.js';
+import { msg, tx } from '../texts.js';
 
 export type AddKind = 'folder' | 'git' | 'file';
 
 /** The three ways in besides the catalog, in the design's words (v2 frame 4). */
 export const ADD_ITEMS: ReadonlyArray<{ kind: AddKind; label: string; detail: string }> = [
-  { kind: 'folder', label: 'From a folder…', detail: 'A plugin on this computer' },
-  { kind: 'git', label: 'From a Git URL…', detail: 'A repository on GitHub or elsewhere' },
-  { kind: 'file', label: 'From a file…', detail: 'A .nekko or .zip file' },
+  { kind: 'folder', label: msg('From a folder…'), detail: msg('A plugin on this computer') },
+  { kind: 'git', label: msg('From a Git URL…'), detail: msg('A repository on GitHub or elsewhere') },
+  { kind: 'file', label: msg('From a file…'), detail: msg('A .nekko or .zip file') },
 ];
 
 /**
@@ -39,7 +40,7 @@ export function AddPluginMenu({ kinds, busy, onPick }: { kinds: AddKind[]; busy:
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pop.setOpen(true); focusItem(e.key === 'ArrowUp' ? 'last' : 'first'); }
         }}
       >
-        Add plugin <span aria-hidden="true">▾</span>
+        {tx('Add plugin')} <span aria-hidden="true">▾</span>
       </button>
       {pop.open && createPortal(
         <div
@@ -47,7 +48,7 @@ export function AddPluginMenu({ kinds, busy, onPick }: { kinds: AddKind[]; busy:
           style={pop.style}
           className="permissions-menu fixed z-[100] p-1"
           role="menu"
-          aria-label="Add a plugin"
+          aria-label={tx('Add a plugin')}
           data-add-plugin-menu
           onKeyDown={(e) => {
             if (e.key === 'Tab') { pop.setOpen(false); return; }
@@ -69,8 +70,8 @@ export function AddPluginMenu({ kinds, busy, onPick }: { kinds: AddKind[]; busy:
               data-add-kind={i.kind}
               onClick={() => { pop.setOpen(false); pop.anchor.current?.focus(); onPick(i.kind); }}
             >
-              <span className="block text-xs font-medium text-ink">{i.label}</span>
-              <span className="block text-2xs text-ink-faint">{i.detail}</span>
+              <span className="block text-xs font-medium text-ink">{tx(i.label)}</span>
+              <span className="block text-2xs text-ink-faint">{tx(i.detail)}</span>
             </button>
           ))}
         </div>,

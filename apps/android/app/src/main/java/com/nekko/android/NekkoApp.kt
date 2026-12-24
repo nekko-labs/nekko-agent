@@ -170,6 +170,7 @@ class NekkoApp : Application() {
         })
         librarySharing = com.nekko.android.ui.library.LibrarySharing(
             cloud, com.nekko.protocol.CloudShares(cloud, sharedEdits) { libraryFiles.fileOrNull(it.key) }, cloudScope, browserSignIn, reopen = sharedLinks::open,
+            live = com.nekko.protocol.OkHttpTransport(),
         )
         appScope.launch { runCatching { sharedCopies.load() } }
         // Launch (after unlock), each foreground, and every 3 minutes while open.

@@ -151,12 +151,12 @@ function CompanionResizer({ sessionId }: { sessionId: string }) {
       className="command-wall-companion-resizer"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize companions"
+      aria-label={tx('Resize companions')}
       aria-valuemin={20}
       aria-valuemax={75}
       aria-valuenow={Math.round(share * 100)}
       tabIndex={0}
-      title="Drag to resize · double-click to reset"
+      title={tx('Drag to resize · double-click to reset')}
       onPointerDown={onPointerDown}
       onDoubleClick={() => commit(COMPANION_DEFAULT)}
       onKeyDown={(e) => {
@@ -197,6 +197,7 @@ import './commandWallLayouts.css';
 import { PaneVisibleContext } from '../paneVisibility.js';
 import { Shown } from './ModeViews.js';
 import { reducedMotionQuery } from '../motion.js';
+import { tx, useTexts } from '../texts.js';
 
 /** Length of the span button at the end of each add-zone rail. */
 
@@ -387,6 +388,7 @@ export function CommandWall({
    */
   takeover?: boolean;
 }) {
+  useTexts();
   const workspaces = useStore((s) => s.workspaces);
   const computers = useStore((s) => s.computers);
   const pluginSurfaces = useStore((s) => s.pluginSurfaces) ?? [];
@@ -1029,26 +1031,26 @@ export function CommandWall({
         onDragOverCapture={zoned ? (e) => { if (!isAgentDrag(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropZone(pane.id); } : undefined}
         onDropCapture={zoned ? (e) => live.current.dropAgent(e, pane.id) : undefined}
       >
-        {zoned && <div className="wall-zone-header" title="Drag to move this zone. Right-click to rename, recolour or close it."
+        {zoned && <div className="wall-zone-header" title={tx('Drag to move this zone. Right-click to rename, recolour or close it.')}
           onPointerDown={pickable ? (e) => { if (e.button === 0) pickUp(e, pane, title); } : undefined}
           onContextMenu={(e) => { e.preventDefault(); setZoneMenu({ x: e.clientX, y: e.clientY, paneId: pane.id }); }}>
           <span className="wall-zone-swatch" style={{ background: `var(--zone-tint-${tints.get(pane.id) ?? 0})` }} aria-hidden />
           {renamingZone === pane.id
-            ? <input className="wall-zone-rename" aria-label="Zone name" defaultValue={pane.zone ?? 'Zone'} maxLength={40}
+            ? <input className="wall-zone-rename" aria-label={tx('Zone name')} defaultValue={pane.zone ?? tx('Zone')} maxLength={40}
               // Keep the name bar's pick-up from starting a drag out of the field.
               onPointerDown={(e) => e.stopPropagation()}
               // Escape puts the old name back first, so a blur as the field goes keeps it.
               onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.value = pane.zone ?? 'Zone'; if (e.key === 'Enter' || e.key === 'Escape') live.current.renameZoneTo(pane.id, e.currentTarget.value); }}
               onBlur={(e) => live.current.renameZoneTo(pane.id, e.currentTarget.value)} />
-            : <span className="wall-zone-name">{pane.zone ?? 'Zone'}</span>}
+            : <span className="wall-zone-name">{pane.zone ?? tx('Zone')}</span>}
         </div>}
         {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty data-zone-vacated={pane.vacatedBy ? '' : undefined}>
           {pane.vacatedBy
             ? <WallZoneNewChat key={pane.vacatedBy.chatId} workspaceIds={pane.vacatedBy.workspaceIds} onStart={(latest) => live.current.startInZone(pane.id, pane.vacatedBy!.workspaceIds, latest)} />
             : <>
               <ZoneEmptyIllustration />
-              <p className="wall-zone-empty-title">Empty zone</p>
-              <p>Drag in an agent chat or start a new one below.</p>
+              <p className="wall-zone-empty-title">{tx('Empty zone')}</p>
+              <p>{tx('Drag in an agent chat or start a new one below.')}</p>
             </>}
           <div className="wall-zone-create">
             {CREATE_OPTIONS.map(([kind, label, icon, shortcut]) => <button key={kind} type="button" className={`btn btn-ghost wall-zone-option${kind === 'chat' ? ' text-accent' : ''}`} data-zone-create={kind} aria-label={label} title={shortcut ? `${label} (${shortcut.label})` : label}
@@ -1060,7 +1062,7 @@ export function CommandWall({
           pane={pane}
           title={title}
           // The window's number (it tells tiled windows apart, so not in Focus), then Nekko (the agent's own icon) wearing its status badge; a terminal shows its prompt icon first.
-          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} bare title={`Profile: ${owner.name}`} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
+          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} bare title={tx('Profile: {name}', { name: owner.name })} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
             : terminal ? <>{iconOf(pane.kind)}<span data-agent-status><WallMascot status={terminalStatus(terminal)} label={status?.label} /></span></> : iconOf(pane.kind)}
           badge={
             <>
@@ -1084,14 +1086,14 @@ export function CommandWall({
           onAddWindow={() => live.current.setState((s) => s.layout.mode === 'focus' ? { ...s, layout: { ...s.layout, mode: 'grid' } } : s)}
           onSplit={(dir, kind) => { void live.current.addWindow(kind, { paneId: pane.id, dir }); }}
           onClose={() => { void closeWallAgent(pane, () => live.current.update((root) => clearZone(root, pane.id))); }}
-          focusAction={tiled && openable && <button type="button" className="command-wall-action agent-zen-action" title="Zen: focus this window (Ctrl+Shift+1)" aria-label={`Focus ${title}`} onClick={() => live.current.focusWindow(pane)}><FocusIcon className="h-5 w-5" /></button>}
+          focusAction={tiled && openable && <button type="button" className="command-wall-action agent-zen-action" title={tx('Zen: focus this window (Ctrl+Shift+1)')} aria-label={tx('Focus {title}', { title })} onClick={() => live.current.focusWindow(pane)}><FocusIcon className="h-5 w-5" /></button>}
           onMinimize={() => live.current.update((root) => clearZone(root, pane.id))}
           onFocus={() => { if (pane.kind === 'chat') live.current.onSelect(pane.refId); }}
         >
           {/* What it is waiting on is said inside the window (ChatPane pins the
               question or approval at the top). A banner here sat under the
               absolutely positioned content and could not be seen. */}
-          {deckCard && <button className="command-wall-card" onClick={() => live.current.focusWindow(pane)} aria-label={`Focus ${title}`}>{terminal ? <TerminalExcerpt terminalId={terminal.id} /> : <span>{session?.lastReplyText || 'No reply yet'}</span>}{session ? <Shown id="cardmeta"><small>{`${session.modelId || 'Default model'} · ${session.transcriptTokens.toLocaleString()} context tokens`}</small></Shown> : <small>{status?.label}</small>}</button>}
+          {deckCard && <button className="command-wall-card" onClick={() => live.current.focusWindow(pane)} aria-label={tx('Focus {title}', { title })}>{terminal ? <TerminalExcerpt terminalId={terminal.id} /> : <span>{session?.lastReplyText || tx('No reply yet')}</span>}{session ? <Shown id="cardmeta"><small>{`${session.modelId || tx('Default model')} · ${session.transcriptTokens.toLocaleString()} context tokens`}</small></Shown> : <small>{status?.label}</small>}</button>}
           <div className="command-wall-content" inert={!box || deckCard} aria-hidden={!box || deckCard || undefined} data-companions-visible={showCompanions && companions.length > 0 || undefined} data-focus-chat={(focusedChat || parked) || undefined}>
 
             <div className="command-wall-primary">
@@ -1109,7 +1111,7 @@ export function CommandWall({
               {companions.map((companion) => {
                 const label = companion.kind === 'file' ? companion.refId : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
-                  <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
+                  <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>
                 </section>;
               })}
@@ -1198,12 +1200,12 @@ export function CommandWall({
     <div ref={wrapRef} className="command-wall-layout" data-command-wall="windows" data-wall-layout={wallArrangement(state.layout)} data-wall-lifting={lift ? '' : undefined} data-zone-rails={zoneRails || undefined}>
       {chip && createPortal(<div ref={chipRef} className="wall-agent-chip" aria-hidden />, document.body)}
       {zoneMenu && <ContextMenu x={zoneMenu.x} y={zoneMenu.y} onClose={() => setZoneMenu(null)}>
-        <div className="wall-zone-tints" role="group" aria-label="Zone colour">
-          {Array.from({ length: ZONE_TINTS }, (_, i) => <button key={i} type="button" role="menuitemradio" aria-checked={tints.get(zoneMenu.paneId) === i} aria-label={`Colour ${i + 1}`}
+        <div className="wall-zone-tints" role="group" aria-label={tx('Zone colour')}>
+          {Array.from({ length: ZONE_TINTS }, (_, i) => <button key={i} type="button" role="menuitemradio" aria-checked={tints.get(zoneMenu.paneId) === i} aria-label={tx('Colour {n}', { n: i + 1 })}
             className="wall-zone-tint" style={{ background: `var(--zone-tint-${i})` }}
             onClick={() => { const id = zoneMenu.paneId; setZoneMenu(null); setState((s) => ({ ...s, root: setZoneTint(s.root, id, i) })); }} />)}
         </div>
-        <ContextAction onClick={() => { setRenamingZone(zoneMenu.paneId); setZoneMenu(null); }}>Rename zone</ContextAction>
+        <ContextAction onClick={() => { setRenamingZone(zoneMenu.paneId); setZoneMenu(null); }}>{tx('Rename zone')}</ContextAction>
         <ContextAction disabled={allPanes(state.root).length < 2} onClick={() => {
           const id = zoneMenu.paneId;
           setZoneMenu(null);
@@ -1212,7 +1214,7 @@ export function CommandWall({
             const root = removePane(s.root, id);
             return { ...s, root, activeZone: s.activeZone === id ? allPanes(root)[0]?.id ?? null : s.activeZone };
           });
-        }}>Close zone</ContextAction>
+        }}>{tx('Close zone')}</ContextAction>
       </ContextMenu>}
       {/* The shield keeps a browser or terminal under the pointer from swallowing the drag. */}
       {heldCard && createPortal(<>
@@ -1230,21 +1232,21 @@ export function CommandWall({
         {allPanes(state.root).map(renderLeaf)}
         {logsPane && logsLayout?.drawer && <AgentLogsDrawer key={logsPane.refId} sessionId={logsPane.refId} title={titleOf(logsPane)} rect={logsLayout.drawer} overlay={logsOverlay} selected={logsPane.refId === selectedId} />}
         {!addContent && wallArrangement(state.layout) === 'grid' && size.width >= NARROW_WIDTH && geometry.addGrid && renderDividers(geometry.addGrid)}
-        {railGhost && <div className="wall-zone-ghost" aria-hidden style={{ left: railGhost.x, top: railGhost.y, width: railGhost.width, height: railGhost.height }}><span>New zone</span></div>}
+        {railGhost && <div className="wall-zone-ghost" aria-hidden style={{ left: railGhost.x, top: railGhost.y, width: railGhost.width, height: railGhost.height }}><span>{tx('New zone')}</span></div>}
         {spanHint && heldBox && <div className="wall-span-hint" role="status" style={{ left: heldBox.x + heldBox.width / 2, top: heldBox.y + heldBox.height / 2 }}>{spanHint}</div>}
         </div>
         {zoneRails && <button type="button" className="wall-zone-add" style={{ left: size.width + 2, top: 0 }}
-          aria-label="Add zone" title="Add zone as a column, then drag its header to move it"
+          aria-label={tx('Add zone')} title={tx('Add zone as a column, then drag its header to move it')}
           onPointerEnter={() => setRailPreview({ edge: 'right' })} onFocus={() => setRailPreview({ edge: 'right' })}
           onPointerLeave={() => setRailPreview(null)} onBlur={() => setRailPreview(null)}
           onClick={() => { addZoneAt({ edge: 'right' }); setRailPreview(null); }}><PlusIcon className="h-3.5 w-3.5" /></button>}
         {/* Add window lives beside the composer; the wall only shows the slot it opens. */}
         {addContent && <div className="command-wall-add-zone">
           {<section className={`command-wall-add${addContent ? ' command-wall-add-tile' : ''}`} data-preview={!!addContent || undefined} data-solid={!!addContent || undefined} style={{ left: geometry.add.x, top: geometry.add.y, width: geometry.add.width, height: addContent ? Math.max(createHeight + 64, geometry.add.height) : geometry.add.height, position: 'absolute' }}>
-            <div className="command-wall-add-heading">Add to the wall</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
+            <div className="command-wall-add-heading">{tx('Add to the wall')}</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
           </section>}
         </div>}
-        {!addContent && !loading && !showProfiles(filterTree(state.root, state.filter)) && <div className="command-wall-empty">{state.root ? (profileView !== 'all' ? `No ${profiles.find((p) => p.id === profileView)?.name ?? ''} windows on the wall. Choose All profiles in View to see the rest.` : 'No windows match this filter.') :<div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
+        {!addContent && !loading && !showProfiles(filterTree(state.root, state.filter)) && <div className="command-wall-empty">{state.root ? (profileView !== 'all' ? tx('No {profile} windows on the wall. Choose All profiles in View to see the rest.', { profile: profiles.find((p) => p.id === profileView)?.name ?? '' }) : tx('No windows match this filter.')) :<div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">{tx('The wall is empty')}</p><p>{tx('Agents, terminals and panels you add show up here as windows.')} <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label={tx('Add window')}>{tx('Add a window')}</button></p></div>}</div>}
       </div>
     </div>
   );

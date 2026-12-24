@@ -1,5 +1,6 @@
 import type { GitCleanupItem, GitHygiene, GitPr, GitPrGroup, GitProviderKind, GitRepoHygiene } from '@nekko-agent/shared';
 import { GIT_PR_GROUPS, gitPrGroup } from '@nekko-agent/shared';
+import { tx } from '../../texts.js';
 
 /**
  * Which pull requests the Git monitor and page show: every repository by
@@ -170,9 +171,9 @@ export function writeScope(scope: GitScope, storage: Pick<Storage, 'setItem'> | 
 /** "4 min ago", "2 h ago": when the cleanup check last finished. */
 export function agoLabel(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return tx('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return tx('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+  return h < 48 ? tx('{n} h ago', { n: h }) : tx('{n} days ago', { n: Math.round(h / 24) });
 }

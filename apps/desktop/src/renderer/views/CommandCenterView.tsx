@@ -50,6 +50,7 @@ import {
   toWallSetting,
   type CommandWallState,
 } from '../commandWall.js';
+import { tx, useTexts } from '../texts.js';
 
 // Remotion is only needed for the one-time intro, so it loads with it.
 const ZonesIntro = lazy(() => import('../components/ZonesIntro.js'));
@@ -95,6 +96,7 @@ function keepSame<T>(prev: T, next: T): T {
  * just watched; waiting windows draw attention with their own glowing ring.
  */
 export function CommandCenterView() {
+  useTexts();
   const sessions = useCalmSessions();
   const { terminals, providers, settings, activeProjectId, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
@@ -694,7 +696,7 @@ export function CommandCenterView() {
       <div className="wall-column">
       {tabsView && <ChatTabs tabs={tabs} activeId={archivedId ? null : activeTab} onSelect={selectTab} onClose={closeTab} onMove={moveTab}
         onNew={() => { setArchivedId(null); void addFromToolbar('chat').catch(reportAddFailure); }} />}
-      {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>Back to active agents</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
+      {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>{tx('Back to active agents')}</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
         loading={!listsReady}
         state={wall}
         setState={setWall}
@@ -782,13 +784,13 @@ export function WallToolbar({
 
   const controls = (
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${slot ? 'wall-toolbar-titlebar' : ''}`} data-wall-toolbar>
-      {!hasAppChrome && <h1 className="view-title">Agents</h1>}
+      {!hasAppChrome && <h1 className="view-title">{tx('Agents')}</h1>}
       <div className={`ml-auto flex flex-wrap items-center ${slot ? 'gap-2' : 'gap-3'}`}>
 
         {/* Adding to the wall, first in the row: an agent, an image session or a
             terminal of its own. An agent's Changes, Files and Browser live in that agent's own
             header beside Logs. The empty wall can still open the full picker. */}
-        <div className="wall-add-bar" role="group" aria-label="Add to the wall">
+        <div className="wall-add-bar" role="group" aria-label={tx('Add to the wall')}>
           <CreateMenu anchorRef={addButtonRef} onCreate={onAdd} onAddZone={() => setWall((w) => {
             const { root, id } = addZone(w.root, { edge: 'right' });
             return id ? { ...w, root, activeZone: id } : w;

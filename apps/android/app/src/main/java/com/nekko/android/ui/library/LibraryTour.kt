@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -101,6 +101,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +113,7 @@ import com.nekko.protocol.LibraryShelf
 import com.nekko.protocol.LibraryTour
 import com.nekko.protocol.LibraryTour.Step
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -120,8 +122,8 @@ import kotlin.math.min
 // Library v2's tour (nekko-designs/phone-library-tour-and-cards-design-v2.html, "The tour"), the iPhone's LibraryTour.swift:
 // Nekko works a smaller copy of the Library one step at a time. Each step he does the thing, then waits: a tap anywhere or
 // Next goes on, Back goes back, Skip leaves. The example joins Designs for the tour and leaves with it; nothing real is
-// opened, shared or sent. Writing together, cursors and following are switched off in Nekko Cloud, so the tour is steps 1
-// to 6 and 10 (LibraryTour.steps).
+// opened, shared or sent. Steps 7 to 9 show writing together, and are left out while the account doesn't have it
+// (LibraryTour.steps).
 
 /** What stands on the stage, and where Nekko's paw is. */
 private class Stage(val still: Boolean, val list: LazyListState) {
@@ -140,6 +142,19 @@ private class Stage(val still: Boolean, val list: LazyListState) {
     var sent by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
     var cardAt by mutableStateOf(TransformOrigin.Center)
+
+    /** The example's page once Kitt is in it: what each has written, and where they are. */
+    val page = ScrollState(0)
+    var kittHere by mutableStateOf(false)
+    var kittAt by mutableStateOf<At?>(null)
+    var tea by mutableStateOf("")
+    var umbrella by mutableStateOf<String?>(null)
+    var food by mutableStateOf(FOOD.first)
+    var total by mutableStateOf(TOTAL.first)
+    var following by mutableStateOf(false)
+    /** What the two write, in this phone's language. */
+    var words = "" to ""
+    enum class At { TEA, FOOD }
 
     val paw = Animatable(Offset.Zero, Offset.VectorConverter)
     val pawShown = Animatable(0f)
@@ -161,7 +176,15 @@ private class Stage(val still: Boolean, val list: LazyListState) {
         rippling.snapTo(1f)
         if (step == Step.LOOK || step == Step.MORE) shelf.built = emptyMap()
         if (step != Step.OPEN) list.scrollToItem(0)
-        docOpen = step == Step.SHARE || step == Step.ADD || step == Step.SEND
+        docOpen = step.ordinal in Step.SHARE.ordinal..Step.FOLLOW.ordinal
+        page.scrollTo(0)
+        kittHere = step == Step.WRITE || step == Step.FOLLOW
+        kittAt = when (step) { Step.WRITE -> At.TEA; Step.FOLLOW -> At.FOOD; else -> null }
+        tea = if (kittHere) words.first else ""
+        umbrella = if (step == Step.FOLLOW) words.second else null
+        food = if (step == Step.FOLLOW) FOOD.second else FOOD.first
+        total = if (step == Step.FOLLOW) TOTAL.second else TOTAL.first
+        following = false
         sheet = step == Step.ADD || step == Step.SEND
         kittCanEdit = if (step == Step.SEND) true else null
     }
@@ -216,13 +239,63 @@ private class Stage(val still: Boolean, val list: LazyListState) {
             Step.AGAIN -> {
                 delay(300)
                 sent = false
+                if (following) {
+                    tap("stop") { following = false }
+                    delay(200)
+                    away()
+                }
                 docOpen = false
                 scroll(0, 300)
                 delay(200)
                 menuOpen = true
             }
-            Step.HERE, Step.WRITE, Step.FOLLOW -> Unit // Wait for writing together (LibraryTour.steps).
+            Step.HERE -> {
+                sent = false
+                delay(400)
+                kittHere = true
+                delay(700)
+                kittAt = At.TEA
+                write(words.first, 85) { tea = it }
+            }
+            Step.WRITE -> {
+                show("umbrella", 0.3f)
+                tap("umbrella") { umbrella = "" }
+                away()
+                kittAt = At.FOOD
+                coroutineScope {
+                    launch { write(words.second, 90) { umbrella = it } }
+                    delay(300)
+                    write(FOOD.second, 160) { food = it }
+                }
+                total = TOTAL.second
+            }
+            Step.FOLLOW -> {
+                glide(0, 500)
+                delay(200)
+                tap("kitt") { following = true }
+                delay(200)
+                away()
+                show("food", 0.45f, 1300)
+            }
         }
+    }
+
+    private suspend fun write(text: String, ms: Long, put: (String) -> Unit) {
+        if (!still) for (n in 1 until text.length) { put(text.take(n)); delay(ms) }
+        put(text)
+    }
+
+    /** Scrolls the example's page until [target] is [part] of the way down it. */
+    private suspend fun show(target: String, part: Float, ms: Int = 700) {
+        val place = targets.places[target]?.takeIf { it.isAttached } ?: return
+        val stage = targets.places["stage"]?.takeIf { it.isAttached } ?: return
+        val box = stage.localBoundingBoxOf(place, clipBounds = false)
+        glide((page.value + box.center.y - stage.size.height * part).toInt(), ms)
+    }
+
+    private suspend fun glide(to: Int, ms: Int) {
+        val at = to.coerceIn(0, page.maxValue)
+        if (still) { page.scrollTo(at); delay(120) } else if (at != page.value) page.animateScrollTo(at, tween(ms, easing = FastOutSlowInEasing))
     }
 
     /** Scrolls the stage's Library; reduced motion cuts straight there. */
@@ -269,18 +342,19 @@ private class Stage(val still: Boolean, val list: LazyListState) {
 }
 
 @Composable
-internal fun LibraryTourPage(entries: List<LibraryEntry>, picture: suspend (LibraryEntry) -> ByteArray?, still: Boolean, onClose: (skipped: Boolean) -> Unit) {
+internal fun LibraryTourPage(entries: List<LibraryEntry>, picture: suspend (LibraryEntry) -> ByteArray?, still: Boolean, writingTogether: Boolean, onClose: (skipped: Boolean) -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val list = rememberShelfListState()
     val stage = remember(list, still) { Stage(still, list) }
-    val steps = remember { LibraryTour.steps(writingTogether = false) }
+    val steps = remember { LibraryTour.steps(writingTogether) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     val at = LibraryTour.Position(steps, index)
     val example = LibraryShelf.example(stringResource(R.string.library_kyoto))
     val sharedWords = stringResource(R.string.library_shared_with_you)
     val groups = remember(entries, stage.shelf.built, example) { LibraryShelf.groups(entries, sharedWords = sharedWords, built = stage.shelf.built, example = example) }
     stage.groups = groups
+    stage.words = stringResource(R.string.library_kyoto_tea) to stringResource(R.string.library_kyoto_umbrella)
 
     val run = remember { arrayOfNulls<Job>(1) }
     val finished = remember { intArrayOf(-1) }
@@ -365,8 +439,10 @@ private fun tourWords(step: Step): Pair<String, String?> = when (step) {
     Step.SHARE -> R.string.library_tour_share to null
     Step.ADD -> R.string.library_tour_add to R.string.library_tour_add_more
     Step.SEND -> R.string.library_tour_send to R.string.library_tour_send_more
-    // Steps 7 to 9 wait for writing together (LibraryTour.steps).
-    Step.AGAIN, Step.HERE, Step.WRITE, Step.FOLLOW -> R.string.library_tour_again to R.string.library_tour_again_more
+    Step.HERE -> R.string.library_tour_here to null
+    Step.WRITE -> R.string.library_tour_write to null
+    Step.FOLLOW -> R.string.library_tour_follow to R.string.library_tour_follow_more
+    Step.AGAIN -> R.string.library_tour_again to R.string.library_tour_again_more
 }.let { (a, b) -> stringResource(a) to b?.let { stringResource(it) } }
 
 // ---- The bars ----
@@ -475,7 +551,7 @@ private fun StageContent(stage: Stage, groups: List<LibraryShelf.Group>, picture
             stage.docOpen,
             enter = if (still) fadeIn(snap()) else scaleIn(tween(360, easing = FastOutSlowInEasing), 0.5f, stage.cardAt) + fadeIn(tween(200)),
             exit = if (still) fadeOut(snap()) else fadeOut(tween(200)),
-        ) { ExampleDoc() }
+        ) { ExampleDoc(stage) }
         AnimatedVisibility(stage.sheet, enter = fadeIn(pace(200)), exit = fadeOut(pace(200))) { Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) }
         AnimatedVisibility(
             stage.sheet, Modifier.align(Alignment.BottomCenter),
@@ -522,36 +598,46 @@ internal fun LibraryToast(text: String, modifier: Modifier = Modifier) {
 
 /** "Kyoto weekend", the example: a page with its picture, a plan and a budget. Only words, never a real file. */
 @Composable
-private fun ExampleDoc() {
+private fun ExampleDoc(stage: Stage) {
     val p = Nekko.palette
-    @Composable fun check(text: Int, faint: Boolean = false) =
-        Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    @Composable fun check(text: String, faint: Boolean = false, modifier: Modifier = Modifier, by: Pair<String, Color>? = null) =
+        Row(modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(20.dp).border(1.6.dp, p.inkFaint, RoundedCornerShape(4.dp)))
-            Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = if (faint) p.inkFaint else p.ink)
+            Written(text, by, stage.still, color = if (faint) p.inkFaint else p.ink)
         }
+    @Composable fun check(text: Int) = check(stringResource(text))
     @Composable fun heading(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
-    @Composable fun cost(text: Int, amount: String, bold: Boolean = false) = Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    @Composable fun cost(text: Int, amount: String, bold: Boolean = false, modifier: Modifier = Modifier, by: Pair<String, Color>? = null) = Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         val weight = if (bold) FontWeight.SemiBold else FontWeight.Normal
         Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, fontWeight = weight, color = p.ink, modifier = Modifier.weight(1f))
-        Text(amount, style = MaterialTheme.typography.bodyLarge, fontWeight = weight, color = p.ink)
+        Written(amount, by, stage.still, fontWeight = weight, last = true)
     }
+    val kitt = "Kitt" to KITT
+    val you = stringResource(R.string.library_share_you) to YOU
+    Box {
     Column(Modifier.fillMaxSize().background(p.paper)) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(Icons.AutoMirrored.Filled.ArrowBack, p.inkSoft)
             Spacer(Modifier.weight(1f))
+            AnimatedVisibility(stage.kittHere, enter = fadeIn(tween(200)) + if (stage.still) fadeIn(snap()) else scaleIn(tween(260), 0.6f), exit = fadeOut(snap())) {
+                Box(Modifier.tourTarget("kitt").size(48.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.border(2.dp, if (stage.following) KITT else Color.Transparent, CircleShape).padding(4.dp)) { KittFace() }
+                }
+            }
             Glyph(Icons.Filled.Share, p.inkSoft, Modifier.tourTarget("share"))
         }
-        // It scrolls only so its foot can run off the stage.
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = false).padding(horizontal = 24.dp).padding(bottom = 40.dp)) {
+        // Only the tour scrolls it.
+        Column(Modifier.fillMaxSize().verticalScroll(stage.page, enabled = false).padding(horizontal = 24.dp).padding(bottom = 40.dp)) {
             KyotoPicture(Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(12.dp)))
             Text(stringResource(R.string.library_kyoto), style = MaterialTheme.typography.headlineMedium, color = p.ink, modifier = Modifier.padding(top = 20.dp))
             Text(stringResource(R.string.library_kyoto_line), style = MaterialTheme.typography.bodyLarge, color = p.inkSoft, modifier = Modifier.padding(top = 4.dp))
             heading(R.string.library_kyoto_saturday)
             check(R.string.library_kyoto_inari)
             check(R.string.library_kyoto_lunch)
+            if (stage.kittAt == Stage.At.TEA || stage.tea.isNotEmpty()) check(stage.tea, by = kitt.takeIf { stage.kittAt == Stage.At.TEA })
             heading(R.string.library_kyoto_pack)
             check(R.string.library_kyoto_shoes)
-            check(R.string.library_kyoto_add, faint = true)
+            check(stage.umbrella ?: stringResource(R.string.library_kyoto_add), faint = stage.umbrella == null, Modifier.tourTarget("umbrella"), by = you.takeIf { stage.umbrella != null })
             heading(R.string.library_kyoto_sunday)
             check(R.string.library_kyoto_bus)
             check(R.string.library_kyoto_coffee)
@@ -559,11 +645,33 @@ private fun ExampleDoc() {
             heading(R.string.library_kyoto_budget)
             cost(R.string.library_kyoto_trains, "¥28,000")
             cost(R.string.library_kyoto_nights, "¥36,000")
-            cost(R.string.library_kyoto_food, "¥15,000")
-            cost(R.string.library_kyoto_total, "¥79,000", bold = true)
+            cost(R.string.library_kyoto_food, stage.food, modifier = Modifier.tourTarget("food"), by = kitt.takeIf { stage.kittAt == Stage.At.FOOD })
+            cost(R.string.library_kyoto_total, stage.total, bold = true)
         }
     }
+    AnimatedVisibility(stage.following, Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { Box(Modifier.border(4.dp, KITT, RoundedCornerShape(32.dp))) }
+    AnimatedVisibility(stage.following, Modifier.align(Alignment.BottomCenter).padding(32.dp), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        FollowPill(stringResource(R.string.library_live_following, "Kitt"), KITT, stop = Modifier.tourTarget("stop")) {}
+    }
+    }
 }
+
+/** Words on the example's page, with the caret of whoever is writing them. At the row's end ([last]) their name stays inside it. */
+@Composable
+private fun Written(text: String, by: Pair<String, Color>?, still: Boolean, color: Color = Nekko.palette.ink, fontWeight: FontWeight? = null, last: Boolean = false) {
+    var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Box {
+        Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = fontWeight, color = color, onTextLayout = { laid = it })
+        val at = laid?.takeIf { by != null }?.let { it.getCursorRect(it.layoutInput.text.length) }
+        if (by != null && at != null) LiveCaretMark(by.first, by.second, by, still, at.right, at.top, at.bottom, if (last) laid!!.size.width else Int.MAX_VALUE, below = false, stays = true)
+    }
+}
+
+/** Food and the total, before and after Kitt changes them. */
+private val FOOD = "¥15,000" to "¥18,000"
+private val TOTAL = "¥79,000" to "¥82,000"
+private val KITT = Color(0xFFE39A5C)
+private val YOU = Color(0xFFD49CC8)
 
 // ---- The example's share sheet ----
 
@@ -583,7 +691,7 @@ private fun ExampleShare(stage: Stage) {
         ) { Text(stage.typed.ifEmpty { stringResource(R.string.library_share_field) }, style = MaterialTheme.typography.bodyLarge, color = if (stage.typed.isEmpty()) p.inkFaint else p.ink) }
         if (kitt == null && stage.typed.isNotEmpty()) PersonRow("Kitt", "kitt@example.com", Modifier.tourTarget("suggestion"), face = { KittFace() }) {}
         PersonRow(stringResource(R.string.library_share_you), null, face = {
-            Box(Modifier.size(32.dp).background(Color(0xFFD49CC8), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Person, contentDescription = null, tint = Color(0xFF17171D), modifier = Modifier.size(18.dp)) }
+            Box(Modifier.size(32.dp).background(YOU, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Person, contentDescription = null, tint = Color(0xFF17171D), modifier = Modifier.size(18.dp)) }
         }) { Text(stringResource(R.string.library_share_owner), style = MaterialTheme.typography.bodyMedium, color = p.inkFaint) }
         if (kitt != null) Box {
             PersonRow("Kitt", stringResource(R.string.library_example), face = { KittFace() }) {
@@ -642,7 +750,7 @@ private fun RoleRow(text: String, on: Boolean, color: Color, modifier: Modifier 
 /** Kitt's face on his colour. */
 @Composable
 internal fun KittFace(modifier: Modifier = Modifier.size(32.dp)) = Canvas(modifier) {
-    drawCircle(Color(0xFFE39A5C))
+    drawCircle(KITT)
     val k = size.width * 0.78f / 28
     Pen(this, null).move({ translate(size.width * 0.11f, size.height * 0.15f); scale(k, k, Offset.Zero); translate(-2f, -3f) }) { kitt(Eyes.LOOK, KITT_LINE) }
 }
