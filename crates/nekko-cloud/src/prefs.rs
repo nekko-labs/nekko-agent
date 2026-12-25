@@ -39,6 +39,9 @@ pub struct Snapshot {
 pub struct Contribution {
     pub month: String,
     pub providers: BTreeMap<String, f64>,
+    /// Subset of providers, never additive. Indexed by account-private tags.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, f64>,
 }
 
 pub fn metered_kind(k: &str) -> bool {
@@ -54,6 +57,12 @@ impl Contribution {
                 .iter()
                 .enumerate()
                 .all(|(i, b)| if i == 4 { *b == b'-' } else { b.is_ascii_digit() })
+            && self.keys.len() <= 256
+            && self.keys.iter().all(|(tag, n)| {
+                tag.len() == 43
+                    && tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                    && (0.0..=1e9).contains(n)
+            })
             && self.providers.iter().all(|(kind, n)| metered_kind(kind) && (0.0..=1e9).contains(n))
     }
 }
@@ -141,6 +150,43 @@ fn combine(rows: &BTreeMap<String, Contribution>, me: &str, month: &str) -> BTre
 }
 
 impl Cloud {
+    /// The existing sync keyring scopes opaque billing identities to this account.
+    /// Only the identifier, never the credential, belongs in a ledger.
+    pub fn spending_tag(&self, kind: &str, key: &str) -> Option<String> {
+        if !metered_kind(kind) || key.is_empty() || !self.prefs.get()?.shares_spending() {
+            return None;
+        }
+        let kid = {
+            let s = lock(&self.state);
+            if !s.enabled || s.account.is_none() || s.skips_collection(COLLECTION) {
+                return None;
+            }
+            s.key_id?
+        };
+        object_id(&self.keyring(kid)?, &format!("spending-{kind}"), key).ok()
+    }
+
+    pub fn peer_key_spending(&self, month: &str) -> BTreeMap<String, f64> {
+        let mut totals = BTreeMap::new();
+        if !self.prefs.get().is_some_and(|store| store.shares_spending()) {
+            return totals;
+        }
+        let s = lock(&self.state);
+        if !s.enabled || s.account.is_none() || s.skips_collection(COLLECTION) {
+            return totals;
+        }
+        let Some(me) = s.device_id.as_deref() else { return totals };
+        for (source, c) in &s.spending {
+            if source == me || c.month != month || !c.valid() {
+                continue;
+            }
+            for (tag, usd) in &c.keys {
+                *totals.entry(tag.clone()).or_default() += usd;
+            }
+        }
+        totals
+    }
+
     /// Each record replaces the previous one for that account device. Never
     /// include this device's echo or forward a peer's amounts as our own.
     pub fn peer_spending(&self, month: &str) -> BTreeMap<String, f64> {
@@ -393,6 +439,7 @@ mod tests {
 fn monthly_contributions_exclude_echoes_and_roll_over() {
     let mut rows = BTreeMap::new();
     let contribution = |month: &str, kind: &str, amount: f64| Contribution {
+        keys: BTreeMap::new(),
         month: month.into(),
         providers: BTreeMap::from([(kind.into(), amount)]),
     };

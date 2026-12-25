@@ -223,7 +223,7 @@ fn has_paid_comparison(model: Option<&Value>) -> bool {
 /// whose `ts` is not a valid date (`toISOString`), a `null` line, or a model
 /// id that is not a string.
 pub fn usage_summary(files: &UsageFiles) -> Result<Value, String> {
-    summarize(files, None, &mut HashMap::new())
+    summarize(files, None, &mut AccountSpend::default())
 }
 
 /// Add this UTC month's spending without changing the legacy summary contract.
@@ -232,9 +232,15 @@ pub fn spending_summary(files: &UsageFiles, now: f64) -> Result<Value, String> {
 }
 
 /// Local account subtotals stay in the daemon, outside the public summary.
-pub fn spending_with_accounts(files: &UsageFiles, now: f64) -> Result<(Value, HashMap<String, f64>), String> {
+#[derive(Default)]
+pub struct AccountSpend {
+    pub router: HashMap<String, f64>,
+    pub keys: std::collections::BTreeMap<String, f64>,
+}
+
+pub fn spending_with_accounts(files: &UsageFiles, now: f64) -> Result<(Value, AccountSpend), String> {
     let date = crate::date::iso_date(now).ok_or("Invalid time value")?;
-    let mut accounts = HashMap::new();
+    let mut accounts = AccountSpend::default();
     let summary = summarize(files, Some(&date[..7]), &mut accounts)?;
     Ok((summary, accounts))
 }
@@ -264,7 +270,7 @@ impl Spending {
     }
 }
 
-fn summarize(files: &UsageFiles, month: Option<&str>, accounts: &mut HashMap<String, f64>) -> Result<Value, String> {
+fn summarize(files: &UsageFiles, month: Option<&str>, accounts: &mut AccountSpend) -> Result<Value, String> {
     let mut spending = Spending::default();
     let settings = settings(files.settings.as_deref());
     let replies = files
@@ -370,7 +376,11 @@ fn summarize(files: &UsageFiles, month: Option<&str>, accounts: &mut HashMap<Str
                 if kind == "openrouter"
                     && let Some(id) = r["providerId"].as_str()
                 {
-                    *accounts.entry(id.to_owned()).or_default() += cost;
+                    *accounts.router.entry(id.to_owned()).or_default() += cost;
+                } else if let Some(tag) = r["spendingTag"].as_str().filter(|t| {
+                    t.len() == 43 && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                }) {
+                    *accounts.keys.entry(tag.to_owned()).or_default() += cost;
                 }
                 if reported.is_some() {
                     spending.reported += cost;
@@ -812,4 +822,18 @@ fn monthly_comparisons_are_net_and_do_not_discount_charges_twice() {
     let net =
         (1000.0 * (price.input - price.cache_read.unwrap()) + 200.0 * (price.input - price.cache_write.unwrap())) / 1e6;
     assert_eq!(m["cacheNetUsd"], net);
+}
+
+#[test]
+fn untagged_spend_stays_in_provider_total_not_in_current_key() {
+    let now = 1_700_000_000_000u64;
+    let tag = "a".repeat(43);
+    let row = |amount: f64, scope: Option<&str>| {
+        json!({"ts":now,"providerKind":"openai","auth":"apikey","costUsd":amount,"inputTokens":10,"outputTokens":1,"spendingTag":scope}).to_string()
+    };
+    let files = UsageFiles { usage: Some([row(4.0, Some(&tag)), row(6.0, None)].join("\n")), ..Default::default() };
+    let (summary, accounts) = spending_with_accounts(&files, now as f64).unwrap();
+    assert_eq!(accounts.keys.get(&tag), Some(&4.0));
+    assert_eq!(summary["spending"]["reportedUsd"], 10.0);
+    assert!(!summary.to_string().contains(&tag));
 }

@@ -215,13 +215,38 @@ impl Accounts {
                 })
                 .await
                 .map_err(|e| e.to_string())??;
-                self.include_router_spend(&mut result["spending"], accounts).await;
+                self.include_router_spend(&mut result["spending"], accounts.router).await;
                 let policy = self.settings.shared();
                 if policy["shareMonthlySpend"] == true
                     && let Some(cloud) = self.cloud.get().and_then(std::sync::Weak::upgrade)
                 {
                     let peers = cloud.peer_spending(result["spending"]["month"].as_str().unwrap_or_default());
                     add_peers(&mut result["spending"], &policy, peers);
+                    let mut keys = accounts.keys;
+                    for (tag, amount) in
+                        cloud.peer_key_spending(result["spending"]["month"].as_str().unwrap_or_default())
+                    {
+                        *keys.entry(tag).or_default() += amount;
+                    }
+                    let mut rows = Vec::new();
+                    for p in self.providers() {
+                        if p["auth"] == "subscription" || p["enabled"] != true {
+                            continue;
+                        }
+                        let (Some(kind), Some(id), Some(key)) =
+                            (p["kind"].as_str(), p["id"].as_str(), p["apiKey"].as_str())
+                        else {
+                            continue;
+                        };
+                        if let Some(tag) = cloud.spending_tag(kind, key)
+                            && let Some(amount) = keys.remove(&tag)
+                        {
+                            rows.push(json!({"providerId":id,"spentUsd":amount}));
+                        }
+                    }
+                    if !rows.is_empty() {
+                        result["spending"]["credentials"] = json!(rows);
+                    }
                 }
                 Ok(result)
             }
@@ -305,7 +330,19 @@ impl Accounts {
 
     /// `recordUsage(turnUsageRecord(...))` for one model call of a turn.
     pub fn turn_usage(&self, opts: &Value, account: &TurnAccount, event: &Value) {
-        let rec = nekko_usage::turn_usage_record(opts, &account.provider, event, nekko_js::now_ms_f64() as u64);
+        let mut rec = nekko_usage::turn_usage_record(opts, &account.provider, event, nekko_js::now_ms_f64() as u64);
+        if !account.incognito
+            && !account.subscription
+            && self.settings.shared()["shareMonthlySpend"] == true
+            && let Some(id) = opts["providerId"].as_str()
+            && let Some(kind) = account.provider["kind"].as_str()
+            && let Some(p) = self.providers().into_iter().find(|p| p["id"] == id && p["kind"] == kind)
+            && let Some(key) = p["apiKey"].as_str()
+            && let Some(cloud) = self.cloud.get().and_then(std::sync::Weak::upgrade)
+            && let Some(tag) = cloud.spending_tag(kind, key)
+        {
+            rec["spendingTag"] = json!(tag);
+        }
         self.append_line("usage.jsonl", &nekko_js::stringify(&rec), false);
     }
 

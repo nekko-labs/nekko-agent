@@ -101,6 +101,7 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     let (desk, laptop) = (Arc::new(Look::default()), Arc::new(Look::default()));
     let paid = |amount| {
         Some(nekko_cloud::prefs::Contribution {
+            keys: Default::default(),
             month: "2026-12".into(),
             providers: std::collections::BTreeMap::from([("openai".into(), amount)]),
         })
@@ -132,7 +133,15 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     assert_eq!(b.cloud.peer_spending("2026-12").get("openai"), Some(&3.0));
     call(&a, "sync:now", json!([])).await.unwrap();
     assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&5.0));
-    *laptop.1.lock().unwrap() = paid(7.0);
+    let tag = a.cloud.spending_tag("openai", "fake-first").unwrap();
+    assert_eq!(b.cloud.spending_tag("openai", "fake-first").as_ref(), Some(&tag));
+    let other = b.cloud.spending_tag("openai", "fake-second").unwrap();
+    assert_ne!(tag, other);
+    assert!(!tag.contains("fake-first"));
+    let mut updated = paid(7.0).unwrap();
+    updated.keys.insert(tag.clone(), 4.0);
+    updated.keys.insert(other.clone(), 3.0);
+    *laptop.1.lock().unwrap() = Some(updated);
     // A change on the laptop reaches the desk; its pinned theme doesn't.
     laptop.set("pieces", json!({ "model": "show" }));
     laptop.set("theme", json!({ "mode": "light", "preset": "sunrise" }));
@@ -142,6 +151,9 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
 
     assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&7.0));
+    let split = a.cloud.peer_key_spending("2026-12");
+    assert_eq!(split.get(&tag), Some(&4.0));
+    assert_eq!(split.get(&other), Some(&3.0));
     assert!(a.cloud.peer_spending("2027-01").is_empty());
     *desk.1.lock().unwrap() = None;
     assert!(a.cloud.peer_spending("2026-12").is_empty());

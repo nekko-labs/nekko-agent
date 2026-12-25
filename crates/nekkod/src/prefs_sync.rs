@@ -131,7 +131,7 @@ impl Store for Local {
             usage: Some(std::fs::read_to_string(self.dir.join("usage.jsonl")).ok()?),
             replies: None,
         };
-        let local = nekko_usage::summary::spending_summary(&files, nekko_js::now_ms_f64()).ok()?;
+        let (local, accounts) = nekko_usage::summary::spending_with_accounts(&files, nekko_js::now_ms_f64()).ok()?;
         let m = &local["spending"];
         let mut providers = std::collections::BTreeMap::new();
         for row in m["providers"].as_array()? {
@@ -141,7 +141,11 @@ impl Store for Local {
                 providers.insert(kind.to_owned(), usd);
             }
         }
-        Some(nekko_cloud::prefs::Contribution { month: m["month"].as_str()?.to_owned(), providers })
+        Some(nekko_cloud::prefs::Contribution {
+            keys: accounts.keys,
+            month: m["month"].as_str()?.to_owned(),
+            providers,
+        })
     }
 
     fn snapshot(&self) -> Result<Snapshot, String> {
