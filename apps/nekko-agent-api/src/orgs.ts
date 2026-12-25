@@ -13,8 +13,13 @@ import { b64url, bytes, currentKeyId, keyed } from "./sync.js";
  * orgs, accept invites or use the org fleet while the feature is being proven.
  */
 export const MAX_ORGS_PER_USER = 20;
-export const MAX_ORG_MEMBERS = 100;
-export const MAX_ORG_COMPUTERS = 100;
+/** People and computers in one org unless the deployment says otherwise (`OrgLimits`). */
+export const DEFAULT_ORG_LIMIT = 5000;
+/** What an app that doesn't ask for pages gets: the size of the whole list before there were pages. */
+export const UNPAGED_COMPUTERS = 100;
+/** The largest pages: members or brief computer rows, and computers named with their descriptors. */
+export const MAX_PAGE = 1000;
+export const MAX_NAMED = 200;
 const MIN_DESCRIPTOR_BYTES = 1 + 32 + 256 + 16; // nekko-sync v1 padded sealed record
 const MAX_KEY_EPOCH = 1_000_000;
 
@@ -23,7 +28,19 @@ const EMAIL = /^[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[^\s@,;<>()"']+$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
+export interface OrgLimits {
+  members: number;
+  computers: number;
+}
+
+/** `NEKKO_ORG_MAX_MEMBERS` and `NEKKO_ORG_MAX_COMPUTERS`; anything but a whole number from 1 to 100,000 keeps the default. */
+export function orgLimitsFromEnv(env: NodeJS.ProcessEnv = process.env): OrgLimits {
+  const read = (v: string | undefined) => (v && /^\d{1,6}$/.test(v) && Number(v) >= 1 && Number(v) <= 100_000 ? Number(v) : DEFAULT_ORG_LIMIT);
+  return { members: read(env.NEKKO_ORG_MAX_MEMBERS), computers: read(env.NEKKO_ORG_MAX_COMPUTERS) };
+}
+
 export interface OrgsOptions {
+  limits?: Partial<OrgLimits>;
   /** Lower-case emails; when non-empty only these accounts may create orgs, accept invites or use the org fleet. */
   allowedEmails?: string[];
 }
@@ -51,9 +68,10 @@ const orgWire = (r: OrgRow) => ({
 interface ComputerRow {
   device_id: string;
   user_id: string;
+  email: string;
   org_key_id: number;
   revision: string;
-  descriptor: Buffer;
+  descriptor?: Buffer;
   seen_at: Date;
 }
 
@@ -76,6 +94,29 @@ const cleanEmail = (v: unknown): string | null => {
   return email.length >= 3 && email.length <= 254 && EMAIL.test(email) ? email : null;
 };
 
+interface Page {
+  limit: number;
+  after: string | null;
+}
+
+/** `?limit=&after=`, null when the caller doesn't page. */
+function pageOf(query: unknown): Page | null | "bad" {
+  const { limit, after } = (query ?? {}) as Record<string, unknown>;
+  if (limit === undefined && after === undefined) return null;
+  if (typeof limit !== "string" || !/^\d{1,4}$/.test(limit) || Number(limit) < 1) return "bad";
+  if (after !== undefined && (typeof after !== "string" || !UUID.test(after))) return "bad";
+  return { limit: Math.min(Number(limit), MAX_PAGE), after: after ?? null };
+}
+
+/** `?devices=<id>,<id>`, null when absent. */
+function namedDevices(query: unknown): string[] | null | "bad" {
+  const { devices } = (query ?? {}) as Record<string, unknown>;
+  if (devices === undefined) return null;
+  if (typeof devices !== "string") return "bad";
+  const ids = devices.split(",");
+  return ids.length <= MAX_NAMED && ids.every((id) => UUID.test(id)) ? ids : "bad";
+}
+
 type Gate = "none" | "allowlist";
 type Lock = "none" | "user" | "org";
 
@@ -90,6 +131,7 @@ interface RouteOptions {
 
 export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {}): void {
   const presence = app.presence;
+  const limits: OrgLimits = { members: opts.limits?.members ?? DEFAULT_ORG_LIMIT, computers: opts.limits?.computers ?? DEFAULT_ORG_LIMIT };
   const allowed = new Set((opts.allowedEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean));
 
   async function emailOf(tx: Db, userId: string): Promise<string> {
@@ -140,6 +182,20 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     return rows[0] ? orgWire(rows[0]) : null;
   }
 
+  /** One page of members after `after` (a user id), in user-id order so a page boundary never moves; all of them without a `limit`. */
+  async function membersOf(tx: Db, orgId: string, caller: Caller, page: Page | null) {
+    const { rows } = await tx.query<{ user_id: string; email: string; role: Role; added_at: Date }>(
+      `select m.user_id, u.email, m.role, m.added_at from org_members m join users u on u.id = m.user_id
+        where m.org_id = $1 ${page ? "and ($2::uuid is null or m.user_id > $2) order by m.user_id limit $3" : "order by m.added_at, m.user_id"}`,
+      page ? [orgId, page.after, page.limit + 1] : [orgId],
+    );
+    const shown = page ? rows.slice(0, page.limit) : rows;
+    return {
+      members: shown.map((m) => ({ userId: m.user_id, email: m.email, role: m.role, addedAt: m.added_at, you: m.user_id === caller.userId })),
+      next: rows.length > shown.length ? shown[shown.length - 1].user_id : null,
+    };
+  }
+
   /** The same check the account fleet uses: a live device holding the account's current epoch. */
   async function unlocked(tx: Db, caller: Caller, reply: FastifyReply): Promise<boolean> {
     const epoch = await currentKeyId(tx, caller.userId);
@@ -179,14 +235,13 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     return reply.code(201).send(await orgFor(tx, created.rows[0].id, caller.userId));
   }));
 
+  // With `limit`, the members come in pages: the first here, the rest from `/members` after `nextMember`.
   app.get("/v1/orgs/:orgId", async (req, reply) => handle(req, reply, { gate: "none", lock: "none" }, async (tx, caller, orgId) => {
+    const page = pageOf(req.query);
+    if (page === "bad") return reply.code(400).send({ error: "bad-page" });
     const org = await orgFor(tx, orgId, caller.userId);
     if (!org) return notFound(reply);
-    const members = await tx.query<{ user_id: string; email: string; role: Role; added_at: Date }>(
-      `select m.user_id, u.email, m.role, m.added_at from org_members m join users u on u.id = m.user_id
-        where m.org_id = $1 order by m.added_at, m.user_id`,
-      [orgId],
-    );
+    const { members, next } = await membersOf(tx, orgId, caller, page);
     let invites: { id: string; email: string; role: string; createdAt: Date; expiresAt: Date }[] = [];
     if (org.role !== "member") {
       const rows = await tx.query<{ id: string; email: string; role: string; created_at: Date; expires_at: Date }>(
@@ -198,9 +253,17 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     }
     return {
       ...org,
-      members: members.rows.map((m) => ({ userId: m.user_id, email: m.email, role: m.role, addedAt: m.added_at, you: m.user_id === caller.userId })),
+      members,
+      ...(page ? { nextMember: next } : {}),
       invites,
     };
+  }));
+
+  app.get("/v1/orgs/:orgId/members", async (req, reply) => handle(req, reply, { gate: "none", lock: "none" }, async (tx, caller, orgId) => {
+    const page = pageOf(req.query);
+    if (page === "bad") return reply.code(400).send({ error: "bad-page" });
+    if (!(await membership(tx, orgId, caller.userId))) return notFound(reply);
+    return membersOf(tx, orgId, caller, page ?? { limit: MAX_PAGE, after: null });
   }));
 
   app.patch("/v1/orgs/:orgId", async (req, reply) => handle(req, reply, { gate: "none", lock: "org" }, async (tx, caller, orgId) => {
@@ -246,7 +309,7 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
              + (select count(*) from org_invites where org_id = $1 and accepted_at is null and expires_at > now()))::int as n`,
       [orgId],
     );
-    if (load.rows[0].n >= MAX_ORG_MEMBERS) return reply.code(409).send({ error: "org-full" });
+    if (load.rows[0].n >= limits.members) return reply.code(409).send({ error: "org-full" });
     const { rows } = await tx.query<{ id: string; created_at: Date; expires_at: Date }>(
       "insert into org_invites (org_id, email, role, invited_by) values ($1, $2, $3, $4) returning id, created_at, expires_at",
       [orgId, email, role, caller.userId],
@@ -286,7 +349,7 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
       const joined = await tx.query<{ n: number }>("select count(*)::int as n from org_members where user_id = $1", [caller.userId]);
       if (joined.rows[0].n >= MAX_ORGS_PER_USER) return reply.code(409).send({ error: "org-limit" });
       const size = await tx.query<{ n: number }>("select count(*)::int as n from org_members where org_id = $1", [orgId]);
-      if (size.rows[0].n >= MAX_ORG_MEMBERS) return reply.code(409).send({ error: "org-full" });
+      if (size.rows[0].n >= limits.members) return reply.code(409).send({ error: "org-full" });
       await tx.query("insert into org_members (org_id, user_id, role) values ($1, $2, $3)", [orgId, caller.userId, rows[0].role]);
     }
     await tx.query("insert into org_activity(org_id,actor,action) values ($1,$2,$3)", [orgId, caller.userId, "Invitation accepted"]);
@@ -348,13 +411,29 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
 
   // Sign-in alone is not enough here either (decision 0066): members must
   // also be unlocked on a live, proven device.
+  //
+  // Three ways to read it. `?limit=&after=` is a page of brief rows, without
+  // descriptors, and `next` to go on from. `?devices=` names computers and
+  // answers with their descriptors: an app asks only for the ones whose
+  // revision it hasn't opened. Neither: an app from before pages, which gets
+  // the first computers with descriptors, its own account's before others'
+  // (the only ones it can open).
   app.get("/v1/orgs/:orgId/fleet", async (req, reply) => handle(req, reply, { gate: "allowlist", lock: "user" }, async (tx, caller, orgId) => {
     const m = await membership(tx, orgId, caller.userId);
     if (!m) return notFound(reply);
     if (!(await unlocked(tx, caller, reply))) return;
-    const { rows } = await tx.query<ComputerRow>(
-      `select f.device_id, f.user_id, f.org_key_id, f.revision, f.descriptor, f.seen_at
+    const page = pageOf(req.query);
+    const named = namedDevices(req.query);
+    if (page === "bad" || named === "bad" || (page && named)) return reply.code(400).send({ error: "bad-page" });
+    const params: unknown[] = [orgId];
+    const bind = (v: unknown) => `$${params.push(v)}`;
+    const pick = named ? `and f.device_id = any(${bind(named)}::uuid[]) order by f.device_id`
+      : page ? `${page.after ? `and f.device_id > ${bind(page.after)}` : ""} order by f.device_id limit ${bind(page.limit + 1)}`
+        : `order by (f.user_id = ${bind(caller.userId)}) desc, f.device_id limit ${UNPAGED_COMPUTERS}`;
+    const found = await tx.query<ComputerRow>(
+      `select f.device_id, f.user_id, u.email, f.org_key_id, f.revision, ${page ? "" : "f.descriptor, "}f.seen_at
          from org_fleet_computers f
+         join users u on u.id = f.user_id
          join orgs o on o.id = f.org_id and o.key_id = f.org_key_id
          join org_members pm on pm.org_id = f.org_id and pm.user_id = f.user_id
          join sync_devices d on d.id = f.device_id and d.user_id = f.user_id
@@ -364,12 +443,16 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
           and w.key_id = (select max(k.key_id) from sync_keyrings k where k.user_id = f.user_id)
           and t.revoked_at is null and (t.expires_at is null or t.expires_at > now())
           and t.sync_proven_key_id = w.key_id
-        order by f.device_id limit ${MAX_ORG_COMPUTERS}`,
-      [orgId],
+          ${pick}`,
+      params,
     );
-    const atRelay = rows.length && app.relayPresence ? await app.relayPresence.lookup(rows.map((r) => r.user_id)) : () => false;
+    const rows = page ? found.rows.slice(0, page.limit) : found.rows;
+    // Only computers without a live lease need the relay's word.
+    const leaseless = rows.filter((r) => !presence.state(Presence.key(orgId, r.device_id), r.seen_at).online);
+    const atRelay = leaseless.length && app.relayPresence ? await app.relayPresence.lookup(leaseless.map((r) => r.user_id)) : () => false;
     return {
       orgKeyId: m.keyId,
+      ...(page ? { next: found.rows.length > rows.length ? rows[rows.length - 1].device_id : null } : {}),
       // Online comes from the lease kept in memory (presence.ts) or the relay when configured
       // (relay-presence.ts, one question per read for the members' accounts); seen_at is the stored last-seen.
       computers: rows.map((r) => {
@@ -379,9 +462,10 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
         return {
           deviceId: r.device_id,
           userId: r.user_id,
+          email: r.email,
           orgKeyId: r.org_key_id,
           revision: Number(r.revision),
-          descriptor: b64url(r.descriptor),
+          ...(r.descriptor ? { descriptor: b64url(r.descriptor) } : {}),
           seenAt: viaRelay ? new Date(now) : live.seenAt,
           expiresAt: viaRelay ? new Date(now + LEASE_MS) : live.expiresAt,
           online: live.online || viaRelay,
@@ -412,7 +496,7 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
       if (Number(body.revision) !== previous + 1) return reply.code(409).send({ error: "revision", currentRevision: previous });
       if (!rows.length) {
         const count = await tx.query<{ n: number }>("select count(*)::int as n from org_fleet_computers where org_id = $1", [orgId]);
-        if (count.rows[0].n >= MAX_ORG_COMPUTERS) return reply.code(409).send({ error: "fleet-full" });
+        if (count.rows[0].n >= limits.computers) return reply.code(409).send({ error: "fleet-full" });
       }
       await tx.query(
         `insert into org_fleet_computers (org_id, device_id, user_id, token_id, org_key_id, revision, descriptor)
@@ -430,7 +514,9 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
   // computer comes online or the stored time is an hour old, and the checks a beat repeats (the row,
   // the membership, the key epoch) are trusted for five minutes after one beat has run them in full.
   // Every beat still authenticates: a revoked or expired sign-in stops at once.
-  app.post("/v1/orgs/:orgId/fleet/self/heartbeat", async (req, reply) => {
+  // A company's computers often share one address, so beats have an allowance of their own: every
+  // computer the org may hold, beating twice a minute, with room for a retry.
+  app.post("/v1/orgs/:orgId/fleet/self/heartbeat", { config: { rateLimit: { max: Math.max(600, limits.computers * 3), timeWindow: 60_000 } } }, async (req, reply) => {
     const orgId = String((req.params as Record<string, unknown> | undefined)?.orgId ?? "");
     const caller = await authenticate(db, req);
     if (!caller) return reply.header("cache-control", "no-store").code(401).send({ error: "unauthenticated" });

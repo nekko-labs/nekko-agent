@@ -200,6 +200,8 @@ struct Live {
     runner_orgs: Option<(String, std::time::Instant, Vec<Value>)>,
     /// How sharing with each org is going.
     shares: BTreeMap<String, orgs::ShareLive>,
+    /// Each org's computers as last opened, so a refresh opens only what changed.
+    fleet_opened: BTreeMap<String, orgs::OpenedFleet>,
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
@@ -1285,6 +1287,7 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.fleet_opened.clear();
             live.account_computers.clear();
             live.reach_read_at = None;
         }
