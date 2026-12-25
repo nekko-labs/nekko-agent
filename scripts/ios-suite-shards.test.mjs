@@ -59,6 +59,47 @@ test('every UI test class runs in exactly one fixture leg, and future suites lan
   assert.throws(() => fixtureSelectors('pairing'));
 });
 
+test('full fixtures skip exactly the named capture methods without changing sibling routing', () => {
+  const captureOnly = [
+    'AccountMenuEvidenceUITests/testSignedOutMenuEvidence',
+    'ArtifactCardsEvidenceTests/testArtifactReplyEvidence',
+    'ChatStartEvidenceTests/testTheNewestTextRestsPastTheMiddle',
+    'ComposerChipEvidenceTests/testChipEvidence',
+    'ComposerModeLineEvidenceTests/testModeLineEvidence',
+    'DuskTokensEvidenceTests/testDarkChatStatusEvidence',
+    'GlowAndEffortEvidenceTests/testGlowBesideTheBox',
+    'GlowAndEffortEvidenceTests/testTheGlowMoves',
+    'IconThemeEvidenceTests/testStatusGlyphsEvidence',
+    'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
+    'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
+    'VoiceMicEvidenceTests/testVoiceMicEvidence',
+  ];
+  const legs = Object.entries(FIXTURE_LEGS);
+  const skipMethod = /^-skip-testing:NekkoNativeUITests\/(\w+\/test\w+)$/;
+  const skipped = new Set();
+  for (const leg of ['fixtures', ...Object.keys(FIXTURE_LEGS)]) {
+    const chosen = fixtureSelectors(leg);
+    const original = leg === 'fixtures'
+      ? [`-skip-testing:${live}`, ...Object.values(FIXTURE_LEGS).flat().map(name => `-skip-testing:NekkoNativeUITests/${name}`)]
+      : FIXTURE_LEGS[leg].map(name => `-only-testing:NekkoNativeUITests/${name}`);
+    // Except for these method skips, both the target and class selectors must stay intact.
+    assert.deepEqual(chosen.filter(selector => !skipMethod.test(selector)), original, leg);
+    for (const selector of chosen) {
+      const name = selector.match(skipMethod)?.[1];
+      if (!name) continue;
+      assert.ok(!skipped.has(name), `Duplicate capture-only exclusion: ${name}`);
+      assert.ok(!Object.hasOwn(MUST_PASS, name), `${name} is also must-pass`);
+      const [suite, method] = name.split('/');
+      const swift = readFileSync(new URL(`../apps/ios/UITests/${suite}.swift`, import.meta.url), 'utf8');
+      assert.match(swift, new RegExp(`^ +func ${method}\\(`, 'm'), `${name} still exists`);
+      const owner = legs.find(([, suites]) => suites.includes(suite))?.[0] ?? 'fixtures';
+      assert.equal(leg, owner, name);
+      skipped.add(name);
+    }
+  }
+  assert.deepEqual([...skipped].sort(), captureOnly);
+});
+
 test('the fixture legs run what the script selects, serially or on clones, with one retry', () => {
   assert.match(suiteJob, /SELECTORS=\$\(node \.\.\/\.\.\/scripts\/ios-suite-shards\.mjs select "\$SHARD"\)\n\s+read -r -a SELECT <<<"\$SELECTORS"/);
   assert.match(fixtureRun, /test-without-building "\$\{SELECT\[@\]\}"/);
@@ -107,7 +148,8 @@ test('the must-pass tests exist, are never quarantined, stay small and also run 
   }
   const minutes = Object.values(MUST_PASS).reduce((a, b) => a + b, 0) / 60;
   assert.ok(minutes < 12, `${minutes.toFixed(1)} minutes of screen tests: a PR waits for these, so keep them under 12`);
-  assert.deepEqual(fixtureSelectors('must-pass').slice(0, 2), ['-only-testing:NekkoNativeTests', '-only-testing:NekkoNativeUITests/FirstRunTests/testWelcomeLeadsToPairing']);
+  assert.deepEqual(fixtureSelectors('must-pass'), ['-only-testing:NekkoNativeTests',
+    ...Object.keys(MUST_PASS).map(name => `-only-testing:NekkoNativeUITests/${name}`)]);
 });
 
 test('a red nightly names the failing tests in one issue, and a green one says nothing', () => {

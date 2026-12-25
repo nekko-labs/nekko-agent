@@ -90,7 +90,10 @@ final class PreviewsTests: XCTestCase {
     /// the card of a file Library holds, and no card for a file the reply named but never made (#5181).
     func testArtifactCardsChipsAndOpenInLibrary() {
         let app = launch(extra: ["-previewLibrary", "-previewObserveRoutes"])
-        app.buttons["Artifacts"].tap()
+        let artifacts = app.buttons["Artifacts"]
+        XCTAssertTrue(artifacts.waitForExistence(timeout: 15))
+        artifacts.tap()
+        XCTAssertTrue(app.staticTexts["Checkout redesign"].waitForExistence(timeout: 10))
         XCTAssertTrue(link("release.html", in: app).waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(link("Pricing", in: app).exists, "a relative Markdown link is a chip")
         XCTAssertTrue(link("hero.png", in: app).exists, "so is a named picture in a code span")

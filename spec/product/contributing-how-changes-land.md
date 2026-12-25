@@ -46,9 +46,14 @@ required checks, performance budgets or ruleset settings are weakened. See the
 
 Implemented in source with workflow regression tests; the nightly issue is not yet seen on a real red night.
 A PR and a merge to `main` run the must-pass suite on two Macs: the unit tests, one screen test per main flow
-and a real pairing with a computer. The aim is under 30 minutes. Every other iPhone test runs nightly on `main`, and
+and a real pairing with a computer. The aim is under 30 minutes. All other regression tests run nightly on `main`, and
 a red night opens or updates one `ios-nightly` issue that names the failing tests. Whether the must-pass suite
-blocks a merge is the `NATIVE_IOS_BLOCKING` switch, off until the owner approves the list.
+blocks a merge is the `NATIVE_IOS_BLOCKING` switch, currently off. The 15 flows and pairing are approved;
+wait for two consecutive green runs on `main` without retries before enabling it (#4740).
+
+A screenshot with no unique regression check is local evidence, not a nightly test. Keep its capture
+method callable by name, and move any unique assertions to a regression test before excluding it from
+the full suite. New tests default to nightly coverage, even in a class with local captures.
 
 ## Native iOS batch completion (#2035)
 

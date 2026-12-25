@@ -228,7 +228,7 @@ the script cannot see. The nightly run always checks both.
 | When | Suite | Macs |
 | --- | --- | --- |
 | A PR (in a batch) and a merge to `main` | **must-pass**: the unit tests, one screen test per main flow (`MUST_PASS` in `scripts/ios-suite-shards.mjs`), and a real pairing with a computer | 2 |
-| Nightly on `main` | **full**: every test, light and dark. A failure opens the `ios-nightly` issue, or comments on it, naming the tests | 6 |
+| Nightly on `main` | **full**: every regression test, light and dark. A failure opens the `ios-nightly` issue, or comments on it, naming the tests | 6 |
 | `gh workflow run ios-native.yml --ref <branch>` | **full**; add `-f suite=must-pass` for what a PR runs | 6 or 2 |
 
 Run the full suite on your branch before merging a change many screens share (navigation,
@@ -236,6 +236,12 @@ the message box, the theme). A new test is a unit test by default (`apps/ios/Pro
 no simulator); write a screen test only for what needs a real screen, and it runs nightly.
 A test joins `MUST_PASS` only when its flow breaking would stop people using the app and it
 passes first time every time; keep the list under 12 minutes.
+
+The full suite excludes the individual `CAPTURE_ONLY` methods in `scripts/ios-suite-shards.mjs`.
+These are local screenshot recipes, not quarantined tests. Run them with
+`node scripts/ios-evidence-local.mjs --preset mode --baseline <sha> --source <sha> --test-file apps/ios/UITests/<Class>.swift --only-testing NekkoNativeUITests/<Class>/<method>`.
+Before adding a method, move any unique checks to a retained test. Update the selector test and
+verify the remaining methods in that class still run. Never exclude a must-pass method.
 
 ### Native iOS suite shards (#2035)
 

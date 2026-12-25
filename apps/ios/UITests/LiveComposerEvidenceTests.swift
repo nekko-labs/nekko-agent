@@ -47,6 +47,7 @@ final class LiveComposerEvidenceTests: XCTestCase {
         let mic = app.buttons["composer.mic"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         XCTAssertEqual(mic.label, "Dictate")
+        XCTAssertFalse(app.buttons["composer.voiceConversation"].exists, "one mic in the chat's box")
         holdForVideo()
         attach(app, "05-dictation-ready")
         mic.tap()
