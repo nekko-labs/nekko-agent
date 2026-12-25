@@ -296,7 +296,7 @@ Open **Settings > Git > Repository projects > New project**. Choose **Group repo
 
 **Separate security domain** is shown for comparison but cannot be created. Keeping code, credentials and activity apart would require a compatible computer and tool setup, use more storage and could make setup and builds slower. No current route enforces that project-wide boundary.
 
-Leave **Private to each worktree** selected unless you trust every selected repository and its package registries. **Reuse within this project** saves your preference for eligible managed worktrees; it does not activate sharing or change current checkouts. Private caches are not a sandbox.
+Leave **Private to each worktree** selected unless you trust every selected repository and its package registries. **Reuse within this project** records a preference for eligible experimental paths; it does not grant permissions or change current checkouts. See [Projects and dependencies](projects-and-dependencies.md) for what each choice does.
 
 ### Let Nekko pick the model: Fusion
 
@@ -626,6 +626,4 @@ On iPhone, **Settings > Simple mode > Working steps** works as on the desktop: S
 
 ## Managed dependency preparation (internal pilot)
 
-Managed worktree chats do not run optional saved setup just because a chat opens or a checkout is restored. The daemon can show the saved commands for a checkout and run them after confirmation. This does not change setup for existing legacy checkouts. There is no setup button in the app yet.
-
-The pilot is for daemon-managed macOS worktrees with built-in shell tools. npm, pnpm, uv, pip and Cargo start with private caches. They do not reuse your everyday caches, registry credentials, or compiler server. An offline cache miss is a stop, not permission to download. Custom registries and project-level cache sharing are not supported yet. A repository group is not a security domain. If an approved setup fails or is canceled, inspect the Agent commands output and any partial files before retrying. A successful run means the reviewed command finished, not that every dependency was verified.
+Managed worktree chats do not run optional saved setup just because a chat opens or a checkout is restored. [How managed worktrees are prepared](projects-and-dependencies.md#how-managed-worktrees-are-prepared) explains when setup can run, what stays private and how the experimental controls work. Existing legacy checkouts keep their setup behavior.
