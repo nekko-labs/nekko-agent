@@ -34,7 +34,7 @@ must all open the rail; mobile keeps its existing navigation. Renderer-only,
 with no new permissions, network requests, settings, or data access. This section
 supersedes the historical morph, fill, and label-motion details above.
 
-**Updated 2026-12-25:** Settings and Send feedback left the shape. Your account and the gear sit at the foot of the rail, under it, and feedback is in the account's menu ([One Account page](account-page.md)). The rail's bottom edge leaves at least 104px for them.
+**Updated 2026-12-25:** Settings and Send feedback are no longer rows. Your account is the last row of the shape, under a divider, with the gear for Settings at its right end and feedback in its menu ([Your account on the rail](account-page.md#your-account-on-the-rail)). **Plugins** wears Gentleface's **puzzle**, solid-round, in the same blue, instead of our own squarer piece.
 
 ## Tapered ends and Send feedback under the destinations (2026-11-02)
 

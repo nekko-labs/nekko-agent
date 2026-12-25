@@ -24,7 +24,7 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 
 ## What the user sees
 
-**Updated 2026-12-25:** the switcher window is gone. Your mark at the foot of the rail opens the account menu, with a row for each profile and `1`..`9` while it is open. Making, editing and deleting a profile is in Settings > Account > Profiles, where each profile is a card ([Account page](../desktop/account-page.md)).
+**Updated 2026-12-25:** the switcher window is gone. Your mark, the rail's last row, opens the account menu, with a row for each profile and `1`..`9` while it is open. Making, editing and deleting a profile is in Settings > Account > Profiles, where each profile is a card ([Account page](../desktop/account-page.md)).
 
 - **Switcher.** The profile's mark (its icon in its colour, on a soft tint of that colour) sits in the left rail **right above Send feedback** (Philip, 2026-11-29); its name shows beside it when the rail expands. Clicking it opens the switcher window upward. At the top: the active profile, large, with its Nekko Cloud account and computers, and Edit. Then one row per profile with its agent status in words ("1 needs you · 2 working") and its shortcut, then New profile and Manage profiles. With the window open, `1`..`9` switches to that row (`Ctrl+1..9` already selects a wall window and `Ctrl/Cmd+Shift+1..2` the wall layout, so no global chord). Edit and New profile open the editor in the same window.
 - **The active profile.** The rail's profile is the active one: new chats are made in it, and Settings shows its settings. Switching it does not hide other profiles' agents.
