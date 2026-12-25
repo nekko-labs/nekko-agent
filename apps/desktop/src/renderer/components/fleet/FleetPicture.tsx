@@ -1,79 +1,60 @@
 import React, { useEffect, useState } from 'react';
-import { MarkShape, type FleetMode } from './FleetMark.js';
+import { ComputerParts } from './ComputerArt.js';
+import { faded, type ArtState, type Kind } from './fleetArt.js';
 
 /**
- * The company picture of Fleet's opening (#5793): twelve computers people
- * recognise, then each one's mark, then a step back to the whole fleet with
- * the same twelve in the middle. Plays once; reduced motion starts at the end.
+ * The two pictures of Fleet's opening (#5855). A company: twelve computers
+ * people recognise, then a step back to the whole fleet with the same twelve
+ * in the middle, still computers. One person: Nekko at a laptop, handing a
+ * task to the computer beside it. Each plays once; reduced motion shows the end.
  */
-type Kind = 'laptop' | 'server' | 'pc' | 'vm';
-const EDGE = { stroke: 'var(--ink-faint)', strokeWidth: 1.2 };
-const Lines = ({ d, color = 'var(--ink-faint)' }: { d: string; color?: string }) => <path d={d} stroke={color} strokeWidth="2" strokeLinecap="round" />;
-
-/** One computer, about 60 by 46, centred on 0,0. */
-export function ComputerShape({ kind, mode, working = false }: { kind: Kind; mode: FleetMode; working?: boolean }) {
-  const lit = working ? 'var(--accent)' : 'var(--ink-faint)';
-  const lamp = mode === 'off' ? 'var(--ink-faint)' : working ? 'var(--accent)' : 'var(--success)';
-  if (kind === 'server') return <>
-    <rect x="-21" y="-23" width="42" height="46" rx="5" fill="var(--surface-2)" {...EDGE} />
-    {[-18, -5, 8].map((y) => <g key={y}><rect x="-16" y={y} width="32" height="10" rx="2.5" fill="var(--paper)" /><circle cx="-11" cy={y + 5} r="2" fill={lamp} /><Lines d={`M-5 ${y + 5}H11`} /></g>)}
-  </>;
-  if (kind === 'vm') return <>
-    <rect x="-28" y="-22" width="56" height="44" rx="7" stroke="var(--ink-faint)" strokeWidth="1.6" strokeDasharray="4 4" />
-    <rect x="-20" y="-14" width="40" height="28" rx="4" fill="var(--paper)" {...EDGE} />
-    <text y="4.5" textAnchor="middle" fill={working ? 'var(--accent)' : 'var(--ink-soft)'} fontSize="13" fontWeight="600">VM</text>
-  </>;
-  if (kind === 'pc') return <>
-    <rect x="-30" y="-20" width="38" height="27" rx="3" fill="var(--surface-2)" {...EDGE} /><rect x="-27" y="-17" width="32" height="21" rx="1.5" fill="var(--paper)" />
-    {mode !== 'off' && <Lines d="M-22 -11H-5M-22 -5H-11" color={lit} />}
-    <Lines d="M-11 7V14M-19 15H-3" />
-    <rect x="13" y="-20" width="17" height="36" rx="3" fill="var(--surface-2)" {...EDGE} /><Lines d="M18 -14H25M18 -9H25" /><circle cx="21.5" cy="9" r="2.4" fill={lamp} />
-  </>;
-  if (mode === 'off') return <>
-    <rect x="-28" y="9" width="56" height="5" rx="2.5" fill="var(--surface-2)" {...EDGE} /><rect x="-30" y="15" width="60" height="5" rx="2.5" fill="var(--surface-2)" {...EDGE} />
-    <Lines d="M4 -9H10L4 -2H10M15 -5H19L15 0H19" />
-  </>;
-  return <>
-    <rect x="-24" y="-20" width="48" height="33" rx="4" fill="var(--surface-2)" {...EDGE} /><rect x="-20" y="-16" width="40" height="25" rx="2" fill="var(--paper)" />
-    <Lines d="M-15 -9H4M-15 -3H-3" color={lit} /><path d="M-30 15H30L27 20H-27Z" fill="var(--surface-2)" {...EDGE} />
-  </>;
-}
-
-const NEAR: readonly [Kind, FleetMode, boolean?][] = [
-  ['laptop', 'idle'], ['server', 'always', true], ['vm', 'vm'], ['pc', 'idle'],
-  ['server', 'always'], ['laptop', 'off'], ['pc', 'idle', true], ['vm', 'vm', true],
-  ['vm', 'vm'], ['pc', 'off'], ['server', 'always', true], ['laptop', 'idle'],
+const NEAR: readonly [Kind, ArtState][] = [
+  ['laptop', 'free'], ['server', 'working'], ['vm', 'free'], ['pc', 'free'],
+  ['server', 'free'], ['laptop', 'off'], ['pc', 'working'], ['vm', 'working'],
+  ['vm', 'free'], ['pc', 'off'], ['server', 'working'], ['laptop', 'free'],
 ];
-const MODES: readonly FleetMode[] = ['idle', 'always', 'vm', 'idle', 'off', 'idle', 'vm', 'always', 'off', 'idle', 'vm', 'off', 'idle'];
-const COLS = 19, STEP = 13, LEFT = 28, TOP = 30;
-/** Where the twelve sit in the whole fleet: columns 8 to 11, rows 3 to 5. */
-const inMiddle = (col: number, row: number) => col >= 8 && col < 12 && row >= 3 && row < 6;
-const FAR = Array.from({ length: COLS * 10 }, (_, i) => ({ i, col: i % COLS, row: Math.floor(i / COLS) })).filter((c) => !inMiddle(c.col, c.row));
+const KINDS: readonly Kind[] = ['laptop', 'vm', 'pc', 'server', 'vm', 'laptop', 'pc', 'vm', 'laptop', 'server', 'vm', 'pc', 'laptop'];
+const COLS = 12, ROWS = 8;
+const spot = (col: number, row: number) => [15 + col * 24.5, 16 + row * 22.4] as const;
+/** Where the twelve sit in the whole fleet: columns 4 to 7, rows 3 to 5. */
+const inMiddle = (col: number, row: number) => col >= 4 && col < 8 && row >= 3 && row < 6;
+const FAR = Array.from({ length: COLS * ROWS }, (_, i) => {
+  const n = (i * 7 + (i >> 3)) % KINDS.length;
+  const state: ArtState = n === 5 || n === 11 ? 'off' : (i * 5) % 11 < 4 ? 'working' : 'free';
+  return { i, col: i % COLS, row: Math.floor(i / COLS), kind: KINDS[n], state };
+}).filter((c) => !inMiddle(c.col, c.row));
+/** A computer's width in the whole fleet, in the picture's units. */
+const TINY = 0.31;
 
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-export function FleetPicture() {
-  const [step, setStep] = useState(() => (still() ? 3 : 1));
+/** 1, then 2 after `wait` ms: transitions do the moving, as an inactive window pauses keyframes. */
+function usePlayOnce(wait: number): 1 | 2 {
+  const [step, setStep] = useState<1 | 2>(() => (still() ? 2 : 1));
   useEffect(() => {
-    if (step === 3) return;
-    const t = setTimeout(() => setStep(step + 1), step === 1 ? 1300 : 900);
+    if (step === 2) return;
+    const t = setTimeout(() => setStep(2), wait);
     return () => clearTimeout(t);
-  }, [step]);
+  }, [step, wait]);
+  return step;
+}
+
+export function FleetPicture() {
+  const step = usePlayOnce(1300);
   return (
     <svg className="fleet-picture" data-step={step} viewBox="0 0 300 188" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
       <rect width="300" height="188" fill="var(--accent-soft)" />
-      {FAR.map(({ i, col, row }) => {
-        const mode = MODES[(i * 7 + (i >> 3)) % MODES.length];
-        return <g key={i} className="fleet-far" style={{ transitionDelay: step === 3 ? `${Math.round((Math.abs(col - 9.5) + Math.abs(row - 4)) * 35)}ms` : undefined }}>
-          <MarkShape x={LEFT + col * STEP} y={TOP + row * STEP} size={9} mode={mode} working={(i * 5) % 11 < 4} />
+      {FAR.map(({ i, col, row, kind, state }) => {
+        const [x, y] = spot(col, row);
+        return <g key={i} className="fleet-far" style={{ transitionDelay: step === 2 ? `${Math.round((Math.abs(col - 5.5) + Math.abs(row - 4)) * 50)}ms` : undefined }}>
+          <g transform={`translate(${x} ${y}) scale(${TINY})`} opacity={faded(state) ? 0.6 : undefined}><ComputerParts kind={kind} state={state} width={20} /></g>
         </g>;
       })}
-      {NEAR.map(([kind, mode, working], i) => {
-        const col = i % 4, row = Math.floor(i / 4);
-        const at = step === 3 ? `translate(${LEFT + (8 + col) * STEP + 4.5}px, ${TOP + (3 + row) * STEP + 4.5}px)` : `translate(${42 + col * 72}px, ${36 + row * 58}px)`;
-        return <g key={i} className="fleet-near" style={{ transform: at }}>
-          <g className="fleet-near-computer"><ComputerShape kind={kind} mode={mode} working={working} /></g>
-          <g className="fleet-near-mark"><MarkShape x={-13} y={-13} size={26} mode={mode} working={working} /></g>
+      {NEAR.map(([kind, state], i) => {
+        const col = i % 4, row = Math.floor(i / 4), [x, y] = spot(4 + col, 3 + row);
+        return <g key={i} className="fleet-near" style={{ transform: step === 2 ? `translate(${x}px, ${y}px) scale(${TINY})` : `translate(${42 + col * 72}px, ${36 + row * 58}px)` }}>
+          <g className="fleet-near-large"><ComputerParts kind={kind} state={state} /></g>
+          <g className="fleet-near-small"><ComputerParts kind={kind} state={state} width={20} /></g>
         </g>;
       })}
     </svg>
@@ -81,20 +62,27 @@ export function FleetPicture() {
 }
 
 const CAT = 'M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z';
+const EDGE = { stroke: 'var(--ink-faint)', strokeWidth: 1.6 };
+const Line = ({ d, stroke = 'var(--ink-faint)', width = 3 }: { d: string; stroke?: string; width?: number }) => <path d={d} stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />;
 
-/** The one-person picture: a laptop, a spare computer, and Nekko linking them. */
-export function PairPicture() {
+export function HandOffPicture() {
+  const step = usePlayOnce(500);
+  const fur = { fill: 'var(--invite-cat)', stroke: 'var(--invite-cat-edge)' };
   return (
-    <svg className="fleet-picture" viewBox="0 0 300 188" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+    <svg className="fleet-picture" data-step={step} data-fleet-handoff viewBox="0 0 300 188" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
       <rect width="300" height="188" fill="var(--accent-soft)" />
-      <path d="M0 158H300" stroke="var(--line)" strokeWidth="2" />
-      <path d="M84 100C122 42 190 42 226 96" stroke="var(--accent)" strokeWidth="2.5" strokeDasharray="1 8" strokeLinecap="round" />
-      <g transform="translate(70 128) scale(1.5)"><ComputerShape kind="laptop" mode="idle" /></g>
-      <g transform="translate(232 134) scale(1.5)"><ComputerShape kind="pc" mode="always" working /></g>
-      <g transform="translate(128 34) scale(1.7)" shapeRendering="crispEdges">
-        <path d={CAT} fill="var(--invite-cat)" stroke="var(--invite-cat-edge)" strokeWidth="2" />
-        <path fill="var(--invite-cat-edge)" d="M9 17H10V15H11V14H12V15H13V17H12V16H10V17Z M19 17H20V15H21V14H22V15H23V17H22V16H20V17Z" /><path fill="var(--accent)" d="M15 20H17V21H15Z" />
+      <rect y="150" width="300" height="38" fill="var(--surface-2)" /><path d="M0 150H300" stroke="var(--line)" strokeWidth="2" />
+      <g shapeRendering="crispEdges">
+        <path d="M58 104H112V150H58Z" {...fur} strokeWidth="4" />
+        <g transform="translate(37 24) scale(3)"><path d={CAT} {...fur} strokeWidth="1.5" /><path fill="var(--invite-cat-edge)" d="M12 16H14V19H12Z M20 16H22V19H20Z" /><path fill="var(--accent)" d="M16 20H18V21H16Z" /></g>
+        <path className="fleet-paw" d="M104 118H146V132H104Z" {...fur} strokeWidth="4" />
       </g>
+      <rect x="42" y="104" width="86" height="46" rx="6" fill="var(--surface)" {...EDGE} /><path transform="translate(75 116) scale(.62)" d={CAT} fill="var(--ink-faint)" opacity=".55" /><rect x="34" y="149" width="102" height="6" rx="3" fill="var(--surface)" {...EDGE} />
+      <rect x="182" y="62" width="78" height="56" rx="6" fill="var(--surface)" {...EDGE} /><rect x="188" y="68" width="66" height="44" rx="3" fill="var(--paper)" /><Line d="M221 119V144M204 148H238" width={4} />
+      <rect x="268" y="84" width="24" height="65" rx="5" fill="var(--surface)" {...EDGE} /><Line d="M274 94H286M274 101H286" width={2} /><circle cx="280" cy="136" r="3.4" fill="var(--success)" />
+      <Line d="M195 78l3 3l5 -6M195 90l3 3l5 -6" stroke="var(--success)" width={2.4} /><Line d="M210 79H244M210 91H236" />
+      <rect x="195" y="101" width="52" height="5" rx="2.5" fill="var(--surface-2)" /><rect className="fleet-progress" x="195" y="101" width="34" height="5" rx="2.5" fill="var(--accent)" />
+      <g className="fleet-task"><g transform="rotate(-7 160 106)"><rect x="142" y="84" width="34" height="42" rx="5" fill="var(--paper)" stroke="var(--accent)" strokeWidth="2" /><Line d="M149 95H169M149 103H169M149 111H161" stroke="var(--accent)" width={2.6} /></g></g>
     </svg>
   );
 }

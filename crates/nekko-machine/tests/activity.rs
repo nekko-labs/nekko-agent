@@ -101,12 +101,14 @@ fn the_answer_json_is_camel_case() {
         power: Some(Power { on_battery: true, percent: Some(80.0), low: false }),
         cpu_c: Some(55.0),
         gpu_c: None,
+        form: Some(nekko_machine::form::Form::Vm),
     };
     let v = serde_json::to_value(a).unwrap();
     assert_eq!(v["present"], serde_json::json!(["input", "chat"]));
     assert_eq!(v["strain"], serde_json::json!(["battery"]));
     assert_eq!(v["power"]["onBattery"], serde_json::json!(true));
     assert_eq!(v["cpuC"], serde_json::json!(55.0));
+    assert_eq!(v["form"], serde_json::json!("vm"));
     assert!(v.get("gpuC").is_none_or(|g| g.is_null()), "{v}");
 }
 

@@ -1123,6 +1123,7 @@
  ],
  "activityView": [
   "chatActive",
+  "form",
   "headless",
   "strain",
   "userActive"
@@ -1227,7 +1228,8 @@
   "runAt",
   "runCount",
   "status",
-  "title"
+  "title",
+  "waitingSince"
  ],
  "workflowView": [
   "category",

@@ -490,7 +490,7 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  * been idle, its battery or its temperatures.
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
-export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userActive'] as const;
+export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
 /**
  * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
  * marks in the draft. The phone sends its draft, up to `draftChars`, and reads

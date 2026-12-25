@@ -15,6 +15,18 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5856 Fleet's map with 2,401 computers (2026-12-25)
+Area: renderer
+Result: new surface, first measurement
+Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1300x900 at 2x, synthetic computers; script time of one redraw over 60 scroll steps. Compositing and GPU time are not in these numbers.
+
+| View | Computers drawn | Median | Worst |
+|---|---:|---:|---:|
+| As it opens | 700 | 0.9 ms | 1.3 ms |
+| Fit, all in view | 2,401 | 2.3 ms | 2.5 ms |
+
+Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
+
 ### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
 Area: perf harness
 Result: measurement fix (no app performance change)
