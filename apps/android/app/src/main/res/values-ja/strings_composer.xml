@@ -12,7 +12,5 @@
     <string name="model_clear_search">検索を消去</string>
     <string name="model_limit_resets">%1$s にリセット</string>
     <string name="configurations_where">実行場所</string>
-    <string name="configurations_manage_folders">フォルダを管理</string>
-    <string name="configurations_no_folder">フォルダなし</string>
     <string name="configurations_gone">選んだ設定はパソコンで削除されました。このチャットは表示中の設定で始まります。</string>
 </resources>

@@ -93,6 +93,7 @@ import com.nekko.android.ui.components.computerIconRes
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Channels
+import com.nekko.protocol.ChatFolders
 import com.nekko.protocol.PcSettings
 import com.nekko.protocol.Effort
 import com.nekko.protocol.catalogEffort
@@ -178,8 +179,6 @@ fun NewChatScreen(
 
     var pick by rememberSaveable(stateSaver = ModelPickSaver) { mutableStateOf<ModelPick?>(null) }
     var touched by rememberSaveable { mutableStateOf(false) }
-    // A chat about a pull request (#2109) opens on the folder that holds its repository.
-    var workspaceId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId) }
     var busy by remember { mutableStateOf(false) }
     // Where the message box is in the window: read once at Send, so moving it redraws nothing.
     val composerBox = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -198,7 +197,9 @@ fun NewChatScreen(
     /** Advanced's settings changed for this chat, and its other folders (#5724): the draft holds them, so they wait and come back with it. */
     val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
     val advanced = drafts[DraftStore.NEW_CHAT]?.options.orEmpty()
-    val otherFolders = drafts[DraftStore.NEW_CHAT]?.supportingWorkspaceIds.orEmpty()
+    // The chat's folders, main one first: picked for it (a pull request's repository, #2109), else the computer's starred ones (#5852).
+    val folders = ChatFolders.forNewChat(drafts[DraftStore.NEW_CHAT] ?: com.nekko.protocol.Draft(), c.pcSettings.defaultWorkspaceIds, c.workspaces)
+    val workspaceId = folders.firstOrNull()
     fun changeAdvanced(change: (Map<String, kotlinx.serialization.json.JsonElement>) -> Map<String, kotlinx.serialization.json.JsonElement>) {
         if (!ownsDraft()) return
         val draft = repo.drafts.draft(DraftStore.NEW_CHAT)
@@ -206,8 +207,7 @@ fun NewChatScreen(
     }
     fun setFolders(main: String?, others: List<String>) {
         if (!ownsDraft()) return
-        workspaceId = main
-        repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(workspaceId = main, supportingWorkspaceIds = others))
+        repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(workspaceId = main, supportingWorkspaceIds = others, foldersChosen = true))
     }
     /** The chat moved to another computer: what was chosen for it goes along, but for what names something on the one it left. */
     fun carryAdvanced(chosen: Map<String, kotlinx.serialization.json.JsonElement>, to: String) {
@@ -247,10 +247,12 @@ fun NewChatScreen(
     fun chatStart(): NewChatStart {
         val draft = if (ownsDraft()) repo.drafts.draft(DraftStore.NEW_CHAT) else com.nekko.protocol.Draft()
         val provider = c.providers.firstOrNull { it.id == pick?.providerId }
+        val now = repo.state.value
+        val inChat = ChatFolders.forNewChat(draft, now.pcSettings.defaultWorkspaceIds, now.workspaces)
         return NewChatStart(
             starred = configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }, pick = configurations.firstOrNull { it.id == configurationId },
             cloudModel = provider != null && !LocalProviders.isLocal(provider.kind), options = draft.options, mode = mode?.wire, effort = pickedEffort?.wire,
-            workspaceId = workspaceId, supportingWorkspaceIds = draft.supportingWorkspaceIds,
+            workspaceId = inChat.firstOrNull(), supportingWorkspaceIds = inChat.drop(1),
         )
     }
     // The computer wanted a security key or code for what this chat may do: its sheet, and what waits for the answer.
@@ -400,7 +402,6 @@ fun NewChatScreen(
             // The model, folder and effort are the old computer's; the new one's defaults are picked when its models arrive.
             pick = null
             touched = false
-            workspaceId = null
             error = null
             scope.launch {
                 try {
@@ -526,19 +527,6 @@ fun NewChatScreen(
                 }
             }
             },
-            folder = {
-            com.nekko.android.ui.chat.PlaceRow(
-                { Icon(androidx.compose.ui.res.painterResource(R.drawable.composer_folder), contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp)) },
-                stringResource(R.string.chats_folder), c.workspaces.firstOrNull { it.id == workspaceId }?.name ?: stringResource(R.string.configurations_no_folder), "newChat.folder",
-            ) { close ->
-                DeviceItem(stringResource(R.string.configurations_no_folder), null, workspaceId == null, Modifier.testTag("newChat.folder.none")) { close(); setFolders(null, emptyList()) }
-                c.workspaces.forEach { w ->
-                    DeviceItem(w.name, null, w.id == workspaceId, Modifier.testTag("newChat.folder.${w.id}")) { close(); setFolders(w.id, otherFolders - w.id) }
-                }
-                androidx.compose.material3.HorizontalDivider(color = p.line)
-                DeviceItem(stringResource(R.string.configurations_manage_folders), null, false, Modifier.testTag("newChat.folder.manage")) { close(); modeOpen = false; onFolders() }
-            }
-            },
         )
     }
 
@@ -651,7 +639,7 @@ fun NewChatScreen(
                 }
                 !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(
                     repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft,
-                    workspaceId = workspaceId, onWorkspace = { workspaceId = it },
+                    workspaceId = workspaceId, onWorkspace = { setFolders(it, emptyList()) },
                     // Known while this phone has read the computer's list; the sheet then has the folder too.
                     configurationChip = configurationChip.takeIf { c.pcSettings.savedModes != null },
                     // With no configuration known, the pick still travels by its id and the computer reads its settings.
@@ -940,8 +928,8 @@ private fun OfflineNewChat(
     // The model can't be listed offline: the one this chat came back with, else the phone's default for this computer.
     val pick = saved.providerId?.let { pid -> saved.modelId?.let { ModelPick(pid, it) } } ?: phonePick
     var skill by remember { mutableStateOf(saved.skill) }
-    LaunchedEffect(text, skill, workspaceId) {
-        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, skill = skill, workspaceId = workspaceId))
+    LaunchedEffect(text, skill) {
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, skill = skill))
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -978,7 +966,7 @@ private fun OfflineNewChat(
                 if (!ownsDraft()) return@Button
                 val level = Effort.parse(saved.effort) ?: rememberedEffort(chosen.modelId)
                 val start = settings()
-                repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId,
+                repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, start.workspaceId,
                     mode = mode?.wire, effort = level?.wire, savedModeId = savedModeId,
                     supportingWorkspaceIds = start.supportingWorkspaceIds, options = start.toSend))
                 repo.drafts.clear(DraftStore.NEW_CHAT)
@@ -1106,9 +1094,9 @@ private fun NewChatComposer(
     var draft by remember { mutableStateOf(opening) }
     var draftSkill by remember { mutableStateOf(saved.skill.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }) }
     val owner = remember { repo.drafts.computerId }
-    LaunchedEffect(draft, draftSkill, photoState.photos, workspaceId) {
+    LaunchedEffect(draft, draftSkill, photoState.photos) {
         if (repo.drafts.computerId == owner) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(
-            text = draft, skill = draftSkill, images = photoState.photos.map { it.dataUrl }, workspaceId = workspaceId,
+            text = draft, skill = draftSkill, images = photoState.photos.map { it.dataUrl },
         ))
     }
     var base by remember { mutableStateOf<com.nekko.protocol.ContextUsage?>(null) }

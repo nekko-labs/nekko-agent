@@ -720,6 +720,8 @@ data class PcSettings(
     /** The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; null from a computer that doesn't send them yet. */
     val mcpServers: List<McpServerInfo>? = null,
     val connectors: List<String>? = null,
+    /** The starred folders and repositories every new chat starts with, the first as its main folder (`defaultWorkspaceIds`). */
+    val defaultWorkspaceIds: List<String> = emptyList(),
     /** The computer shows Fleet (`experimental.fleet`). Read only here. */
     val fleet: Boolean = false,
 ) {
@@ -758,6 +760,7 @@ data class PcSettings(
                 voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
                 fleet = o["experimental"].obj()?.bool("fleet") == true,
+                defaultWorkspaceIds = o["defaultWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
@@ -771,11 +774,12 @@ data class PcSettings(
         }
 
         /** The `settings:update` patch for one change: never more than the phone-settable keys. */
-        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null) = buildJsonObject {
+        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null, defaultFolders: List<String>? = null) = buildJsonObject {
             mode?.let { put("defaultChatMode", it.wire) }
             action?.let { put("chatPaneAction", it.wire) }
             skipConfirm?.let { put("skipDeleteConfirmation", it) }
             icon?.let { put("machineIcon", it) }
+            defaultFolders?.let { ids -> put("defaultWorkspaceIds", JsonArray(ids.map(::JsonPrimitive))) }
         }
     }
 }
@@ -931,11 +935,16 @@ data class WorkspaceFolder(
     val name: String,
     /** Where it is on the computer, shown under Files; never sent back by the phone. */
     val path: String? = null,
+    /** The repository this folder is a clone of; null for a plain folder. */
+    val repo: WorkspaceRepo? = null,
 ) {
+    /** What a chat's folder list calls it: `owner/name` for a repository, else the folder's name. */
+    val label: String get() = repo?.fullName ?: name
+
     companion object {
         fun list(e: JsonElement?): List<WorkspaceFolder> = e.arr()?.mapNotNull { w ->
             val o = w.obj() ?: return@mapNotNull null
-            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"))
+            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"), WorkspaceRepo.from(o["repo"]))
         } ?: emptyList()
     }
 }

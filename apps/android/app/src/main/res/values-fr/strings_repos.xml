@@ -20,4 +20,22 @@
     <string name="folders_add">Ajouter le dossier</string>
     <string name="folders_cancelled">Rien n’a été ajouté. Choisissez un dossier ou une autre réponse.</string>
     <string name="folders_add_failed">Impossible d’ajouter le dossier.</string>
+    <string name="folders_heading">Dossiers</string>
+    <string name="folders_in_chat">Dans ce chat</string>
+    <string name="folders_main">principal</string>
+    <string name="folders_main_row">Dossier principal</string>
+    <string name="folders_main_fixed">Le dossier principal est défini au démarrage du chat.</string>
+    <string name="folders_change">Ajouter ou modifier</string>
+    <string name="folders_more">et %1$d de plus</string>
+    <string name="folders_starred">Ceux marqués d’une étoile sont connectés dans chaque nouveau chat.</string>
+    <string name="folders_new">Ajouter un dossier</string>
+    <string name="folders_new_repo">Ajouter un dépôt</string>
+    <string name="folders_remove">Retirer %1$s de ce chat</string>
+    <string name="folders_join">Ajouter %1$s à ce chat</string>
+    <string name="folders_star">Démarrer les nouveaux chats avec %1$s</string>
+    <string name="folders_unstar">Ne plus démarrer les nouveaux chats avec %1$s</string>
+    <string name="folders_busy">Les dossiers peuvent changer une fois la réponse terminée.</string>
+    <string name="folders_unknown">Dossier enregistré</string>
+    <string name="folders_no">Aucun dossier</string>
+    <string name="folders_add_short">Ajouter</string>
 </resources>

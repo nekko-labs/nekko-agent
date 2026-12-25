@@ -68,7 +68,6 @@ struct NewChatView: View {
     @State private var showModels = false
     @State private var foldersOpen = false
     /// The same screen, opened from the Configurations sheet, which must present it itself.
-    @State private var managingFolders = false
     /// The message box's text view, so a swipe that starts on it can scroll it instead of minimizing.
     @State private var editor = MarkdownEditorState()
     /// Where a swipe that scrolls the message box began: that whole swipe is the text's.
@@ -334,7 +333,7 @@ struct NewChatView: View {
         .sheet(isPresented: $showVideoSettings) { MediaConfigurationsSheet(kind: .video, params: $videoParams) }
         .sheet(isPresented: $showConfigurations) {
             NewChatConfigurationsSheet(configurations: store.pcSettings.savedModes ?? [], start: chatStart, chat: advancedChat, approvals: toolsChoice,
-                                       onPhone: onPhone, pick: choose) { placeMenu } folder: { folderMenu }
+                                       onPhone: onPhone, pick: choose) { placeMenu }
                 // Tall enough for all of Simple, as in a chat.
                 .presentationDetents(onPhone ? [.medium] : [.height(680), .large])
                 .presentationDragIndicator(.visible)
@@ -419,7 +418,7 @@ struct NewChatView: View {
 
     private var foldersSheet: some View {
         NavigationStack {
-            FoldersView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { foldersOpen = false; managingFolders = false } } }
+            FoldersView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { foldersOpen = false } } }
         }
     }
 
@@ -1022,36 +1021,6 @@ struct NewChatView: View {
         if onPhone { return ChatPlace.phoneName }
         let name = store.active?.name ?? String(localized: "None")
         return autoShown ? String(localized: "Auto · \(name)") : name
-    }
-
-    /// The Configurations sheet's folder row.
-    private var folderMenu: some View {
-        Menu {
-            Picker("Folder", selection: Binding(get: { folder }, set: { value in
-                // The others stay when they were chosen here; the starred ones belong to the starred first folder.
-                setFolders(value, value == nil || !choseFolder ? [] : cachedSupportingFolders.filter { $0 != value })
-            })) {
-                Text("No folder").tag(String?.none)
-                ForEach(store.workspaces) { w in
-                    VStack(alignment: .leading) {
-                        Text(w.name)
-                        if let path = w.path { Text(path) }
-                    }.tag(Optional(w.id))
-                }
-            }
-            Divider()
-            Button { managingFolders = true } label: { Label("Manage folders", systemImage: "folder.badge.gearshape") }
-        } label: {
-            ConfigurationMenuRow(title: "Folder", value: folderName) { ComposerGlyph(name: "folder", size: 20) }
-        }
-        .sheet(isPresented: $managingFolders) { foldersSheet }
-        .accessibilityLabel("Folder")
-        .accessibilityValue(folderName)
-        .accessibilityIdentifier("newChat.folder")
-    }
-
-    private var folderName: String {
-        folder.flatMap { id in store.workspaces.first { $0.id == id }?.name } ?? (folder == nil ? String(localized: "No folder") : String(localized: "Saved folder"))
     }
 
     /// Quiet, compact options with the same type and touch target as effort and tools.

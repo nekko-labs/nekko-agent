@@ -205,7 +205,12 @@ final class NewChatSettingsTests: XCTestCase {
         _ = try await chat.addSavedFolder(WorkspaceFolder(id: "docs", name: "docs", path: "/docs"))
         XCTAssertEqual(start.workspaceId, "app", "the first folder is the main one")
         XCTAssertEqual(start.supportingWorkspaceIds, ["docs"])
+        chat.makeMain("docs")
+        XCTAssertEqual([start.workspaceId ?? ""] + start.supportingWorkspaceIds, ["docs", "app"], "the old main folder stays in the chat")
         try await chat.removeFolder("docs")
+        XCTAssertEqual(start.workspaceId, "app", "the next one is the main folder")
         XCTAssertEqual(start.supportingWorkspaceIds, [])
+        try await chat.removeFolder("app")
+        XCTAssertNil(start.workspaceId)
     }
 }
