@@ -552,9 +552,18 @@ mod mac {
     struct Store {
         root: PathBuf,
         scope: PathBuf,
-        _lease: File,
+        lease: File,
         volume: u64,
     }
+
+    impl Drop for Store {
+        fn drop(&mut self) {
+            // A concurrent fork can retain a duplicate until exec. Release the
+            // directory lock when this operation ends, not on the last close.
+            let _ = self.lease.unlock();
+        }
+    }
+
     impl Store {
         fn open(c: &Context<'_>, checkout: &Path, target: &Metadata, publish: bool) -> Result<Self> {
             let scope = scope_storage_root(c.managed_root, c.scope).ok_or(Unavailable::NotAuthorized)?;
@@ -592,7 +601,7 @@ mod mac {
                     Unavailable::UnsafeStorage
                 });
             }
-            Ok(Self { root, scope, _lease: lease, volume: meta.dev() as u64 })
+            Ok(Self { root, scope, lease, volume: meta.dev() as u64 })
         }
         fn stage(&self, prefix: &str) -> Result<tempfile::TempDir> {
             tempfile::Builder::new().prefix(prefix).tempdir_in(&self.root).map_err(|_| Unavailable::UnsafeStorage)

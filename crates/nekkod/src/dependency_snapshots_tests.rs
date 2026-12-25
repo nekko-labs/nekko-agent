@@ -174,6 +174,8 @@ fn missing_busy_stale_and_incompatible_are_not_installs() {
     let seed = f.target("seed");
     publish_offline_seed(&ctx, &seed, true, || true, simulate_install).unwrap();
     let store = Store::open(&ctx, &dest, &fs::metadata(&dest).unwrap(), false).unwrap();
+    // Model a descriptor inherited by an unrelated fork before exec.
+    let _inherited = store.lease.try_clone().unwrap();
     assert_eq!(super::super::restore(&ctx, &dest, || true), Err(Unavailable::Busy));
     assert_eq!(
         publish_offline_seed(&ctx, &seed, true, || true, |_| panic!("busy seed executed")),
