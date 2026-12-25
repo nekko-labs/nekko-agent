@@ -89,6 +89,38 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### Verified Node snapshot adapter versus scoped warm npm (2026-12-26)
+Area: worktree dependency preparation
+Result: regression on the measured fixture; leave the experimental adapter off
+Conditions: Apple M1 Max, macOS 27.2.1, same local APFS volume, Rust release
+optimization, Node 26.8.1 (ABI 147), npm 11.19.0. One synthetic fixture with 128
+locally generated cached tarballs, one literal workspace and one incompatible
+optional package. Nine fresh destinations per method, sequentially alternating
+which method went first. No host cache or network. The warm comparison was
+`npm ci --offline --ignore-scripts` with the same npm flags and scoped cache.
+Restore time includes eligibility, both integrity walks, clone and activation;
+first probe adds a fresh Node process resolving the installed package and the
+local workspace. The lifecycle and native build canaries did not run.
+
+| Metric, ms | Scoped warm npm | Verified APFS restore |
+|---|---:|---:|
+| Dependency files, median | 1,113.64 | 2,778.15 |
+| Dependency files, slowest (nearest-rank p95, n=9) | 1,292.98 | 2,899.43 |
+| First passing probe, median | 1,163.35 | 2,824.19 |
+| First passing probe, slowest (nearest-rank p95, n=9) | 1,339.47 | 2,946.93 |
+| Failures | 0 of 9 | 0 of 9 |
+
+Dependency-file samples (ms): warm npm `1159.62, 1125.37, 1109.87, 1113.64,
+1078.22, 1121.53, 1292.98, 1108.85, 1094.38`; verified restore `2795.75, 2899.43,
+2737.20, 2784.07, 2778.15, 2733.29, 2831.64, 2751.15, 2725.15`. Seed publication
+cost 4,720.51 ms once and recorded 76,473,968 logical bytes with metadata
+allowance; it is not included in hit timing or a measurement of disk allocation.
+The whole restore copies less by using APFS clones, but verifies every file
+before and after cloning. This fixture shows no latency benefit from that trade.
+Checkout creation, contention, physical storage, and actual project builds were
+not measured. Reproduce with the `verified_restore_vs_warm_npm` test described
+in the [integration contract](build-storage.md#verified-node-snapshot-adapter).
+
 ### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
 Area: CI runner
 Result: less scheduled work, not a measured wall-clock change

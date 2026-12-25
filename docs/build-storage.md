@@ -180,6 +180,80 @@ user. The digest detects corruption, not replacement of both the data and the
 metadata by a same-user writer. APFS was exercised locally; Linux reflink and
 Windows support were not verified (Windows is not supported by the helper).
 
+## Verified Node snapshot adapter
+
+This is an internal, default-off adapter in `crates/nekkod/src/dependency_snapshots.rs`,
+not a new setup setting or a call to the disposable CLI above. It does not run
+on worktree creation, restore of a chat, or read-only admission. There is no
+change to the normal npm workflow.
+
+### Daemon integration contract
+
+1. Before explicitly requested dependency preparation, resolve the authenticated
+   principal and the current profile, domain, project, repository membership,
+   trust epoch and registry context into a `Scope`. Supply `Context` with that
+   scope, the canonical daemon-managed storage root, and a pinned `Toolchain`
+   from the trusted runtime resolver (canonical `node` and `npm-cli.js`, Node and
+   npm versions, Node ABI and architecture, platform release, distribution ID).
+   Set `reuse_allowed` only for a trusted ref, explicit same-project reuse,
+   and a supported execution boundary. Never derive authority or the toolchain
+   from checkout paths, environment variables, project helpers or request IDs.
+2. The provisioner owns the `0700` path returned by
+   `scope_storage_root(managed_root, scope)` and its `npm-cache` child (only
+   required for seeding). Neither the store nor its parents may be controlled
+   by worktree code or exposed to tools that can write there. This is a
+   corruption check against a trusted receipt, not protection from a writer
+   who can replace both the receipt and the tree. Use the caller's enforced
+   boundary and storage budgets; mode bits alone are not a same-user sandbox.
+3. Run `restore(&context, reserved_checkout, still_authorized)` on a blocking
+   worker. Keep the checkout, its ancestors and the storage root stable under
+   daemon ownership and hold an exclusive checkout reservation until the call
+   returns. Revalidate the policy or lease via `still_authorized`; the final
+   policy check and rename must be covered by the same admission reservation.
+   A hit verifies the receipt, full seed and full APFS clone before atomically
+   activating a single `node_modules`, without overwriting an existing entry.
+   `Ok(())` means files are present, not that lifecycle scripts, native modules,
+   any build, or the first workload are ready. Do not run `npm ci` over a hit.
+4. `Err(Unavailable)` leaves the checkout unmodified by restore and starts no
+   process. Map a miss, busy or corrupt entry to an already-approved **separate**
+   local install only after rechecking checkout placement, policy, scope,
+   and the install's own permissions. For revoked authorization or unsafe input,
+   do not treat the reuse request as approval to proceed. Refuse any fallback
+   that requires broader permissions or cannot be enforced in the same boundary.
+5. Seeding is a separate explicit action:
+   `publish_offline_seed(&context, clean_export, seed_approved, still_authorized, run_offline)`.
+   `clean_export` must be a fresh, reviewed, trusted commit export created and
+   reserved by the daemon, not a worktree, `.worktreeinclude` output, dirty copy,
+   user-provided tree or installed checkout. The adapter stages only manifest
+   and lockfile bytes, and calls the daemon's synchronous `run_offline(Command)`
+   with the fixed scripts-disabled npm invocation. The runner must preserve
+   arguments, environment and umask, restrict the child and descendants to the
+   same boundary and authorized paths, enforce offline operation, honor
+   cancellation and return only after all descendants stop. No host cache,
+   credentials, shell, project helper, implicit download, source build or
+   lifecycle execution is needed. A successful seed does not modify the export.
+
+The pilot accepts Apple Silicon macOS on the same local APFS volume, npm 11,
+lockfile v3, integrity-pinned public registry tarballs and literal, unbuilt
+workspace links. Multiple workspace `node_modules` roots, custom npm config,
+unsupported manifest semantics, existing installs, source symlinks, and ancestor
+`node_modules` are refused. The store takes a nonwaiting scope lease and retains
+at most three entries and 2 GiB of logical bytes plus accounted per-file overhead
+within that limit. Entries older than 14 days are misses. It does not delete
+stale, corrupt or interrupted entries; a future managed, lease-aware cleanup
+must do that. The limit is not a physical disk reserve or a staging quota.
+No platform or runtime beyond this fixture is verified. Keep the adapter off
+until admission, fallback, budgets, recovery, and workload gates are verified.
+
+To repeat the offline synthetic fixture on an APFS Mac, point the benchmark at
+managed Node/npm executables (the npm symlink must resolve to `npm-cli.js`):
+
+```sh
+NEKKO_BENCH_NODE=/absolute/path/to/node NEKKO_BENCH_NPM=/absolute/path/to/npm \
+  cargo test --locked -p nekkod --bin nekkod --profile dev-daemon \
+    verified_restore_vs_warm_npm -- --ignored --nocapture
+```
+
 ## Deferred Git checkout experiment (#4882)
 
 Use Node.js and a Git version that supports `git --no-lazy-fetch` (verified

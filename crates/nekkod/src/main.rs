@@ -49,6 +49,9 @@ mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
+// Built and tested independently; admission integration is opt-in and separate.
+#[allow(dead_code)]
+mod dependency_snapshots;
 mod desktop;
 mod dlp;
 mod downloads;
