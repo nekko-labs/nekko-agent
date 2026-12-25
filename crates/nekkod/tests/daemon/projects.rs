@@ -66,7 +66,7 @@ async fn repository_projects_are_validated_and_profile_local() {
     let (status, error) = create(json!({})).await;
     assert!(status >= 400 && error.to_string().contains("already belongs"), "{status} {error}");
     let (status, trusted) = create(json!({"name":"Studio", "workspaceIds":["studio"], "workspacePaths":[studio], "reuse":"project", "confirmTrusted":true})).await;
-    assert_eq!(status, 200, "{trusted}");
+    assert_eq!(status, 200, "trusted repository project creation failed");
     assert_eq!(trusted["reuse"], "project");
     assert_ne!(trusted["id"], project["id"]);
 
