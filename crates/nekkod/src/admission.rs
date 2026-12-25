@@ -229,15 +229,6 @@ pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
     nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
 }
 
-/// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
-/// a number means none), otherwise their value kept within 256–200,000.
-fn clamp_max_output_tokens(n: Option<&Value>) -> Option<f64> {
-    match n.and_then(Value::as_f64) {
-        Some(n) if n.is_finite() && n > 0.0 => Some((n + 0.5).floor().clamp(256.0, 200_000.0)),
-        _ => None,
-    }
-}
-
 fn effort_name(e: &nekko_agent::EffortLevel) -> &str {
     e.as_str()
 }
@@ -771,12 +762,6 @@ async fn admit(
     // Execution and reply stats must describe the same resolved choice.
     facts.insert("effort".into(), json!(effort_name(&stats_effort)));
     facts.insert("statsEffort".into(), json!(effort_name(&stats_effort)));
-    if is_local(kind)
-        && let Some(cap) = clamp_max_output_tokens(settings.get("maxOutputTokens"))
-    {
-        facts.insert("maxOutputTokens".into(), nekko_oauth::num(cap));
-    }
-    facts.insert("promptCaching".into(), json!(settings.get("promptCaching") != Some(&json!(false))));
     let mut thinking = true;
     if let Some(p) = &resolved
         && p.get("managedCachePrompt") == Some(&json!(true))
@@ -1102,13 +1087,7 @@ mod tests {
     }
 
     #[test]
-    fn output_caps_and_index_words_follow_the_ts_rules() {
-        assert_eq!(clamp_max_output_tokens(None), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(0))), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(10))), Some(256.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1_000_000))), Some(200_000.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1000.5))), Some(1001.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!("4096"))), None);
+    fn index_words_follow_the_ts_rules() {
         assert!(has_index_words("fix the auth bug"));
         assert!(!has_index_words("hi, ok?"));
         assert_eq!(terminal_text("a\u{1b}[0mb\nc"), "a[0mb\r\nc");

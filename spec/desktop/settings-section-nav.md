@@ -25,7 +25,7 @@ Where a later section here says something else about where a setting lives, it i
 | --- | --- |
 | General | Notifications; Chats (top-right action, archive idle agents, confirm deletions, repositories folder); Window and memory; Language and help; Voice (dictation, voice downloads) |
 | Look and layout | Theme and text; Agents page (layout, agents wall, where new agents open); In a chat (message box, plan display, working steps, [What shows](show-or-hide-each-piece.md)); Sidebar and places; Motion and fun; Your look |
-| Agents | Your instructions (system prompt); How agents work (workflow, orchestration, spec-driven development); While you’re away (unattended questions, resume after internet returns, automations, Claude plan features); Pictures and delegation; Hooks; Advanced (agent loop, server prompt wrapper, system prompt size) |
+| Agents | Your instructions (system prompt); How agents work (workflow, orchestration, spec-driven development); While you’re away (unattended questions, resume after internet returns, automations, Claude plan features); Pictures and delegation; Hooks; Advanced (server prompt wrapper, system prompt size) |
 | Git | Chat checkouts; Worktrees (the list loads only when opened); Issues and pull requests |
 | Connectors and tools | Accounts; MCP servers; Agent server; Terminal |
 | Safety | What agents may do (chat modes, sandbox); Guardrails; Security; Connections, with All connections off last in danger red ([Connections](../platform/connections-switch-and-activity-log.md)) |
@@ -37,6 +37,11 @@ Removed, because something else already does it:
 
 - **Service updates** under Nekko Agent service: a second updater beside Updates. Updates checks for, downloads and installs the same version.
 - **Advanced settings** in What shows, and the *Show advanced settings* fold it opened: nothing is hidden behind a mode any more, a closed panel is enough. A saved choice for it is ignored.
+- **Prompt caching** (2026-12-25): caching is always on, for everyone, including anyone who had turned it off.
+- **Output cap per response, local models** (2026-12-25): local replies run until they end. A saved cap is ignored.
+- **Tray farewell** (2026-12-25): the goodbye always plays; only its switch is gone.
+- **Grid rows** and **Grid columns** (2026-12-25): **Fixed grid** stays and [sizes itself](focused-mode-transitions-calmer-focus-ring-and-layout-controls.md).
+- **Terminal renderer** (2026-12-25): xterm.js is the only one; the experimental Ghostty renderer is removed.
 - **Text preview** under Fonts and text: the text size applies to the whole window as you pick it.
 - The **Chat history** pointer in General and the links between pages that only said a setting had moved.
 

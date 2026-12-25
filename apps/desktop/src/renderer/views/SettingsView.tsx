@@ -2,8 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
 import { CHAT_MODE_ICON, GfIcon, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
-import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
-import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, TerminalRenderer, UpdateCheckSettings } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
+import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, UpdateCheckSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store.js';
 import { PromptProfilesSettings } from '../components/PromptProfilesSettings.js';
@@ -13,7 +13,7 @@ import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
 import { themeName, ThemeLine } from '../components/ThemeGallery.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
-import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
+import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
 import { ArchiveIcon, BellIcon, BoltIcon, BranchIcon, ChatIcon, CodeIcon, DocTextIcon, DownloadIcon, GlobeIcon, HandIcon, LaptopIcon, LayoutIcon, LockIcon, MoonIcon, PanelLeftIcon, PhoneIcon, PhotoIcon, PlugIcon, RepeatIcon, RobotIcon, RouteIcon, ShieldCheckIcon, ShieldIcon, SlidersIcon, SparkleIcon, SunIcon, TerminalIcon, TrashIcon, UserIcon, WaveformIcon, WorktreeIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { VoicePacksSection } from '../components/VoicePacks.js';
@@ -476,7 +476,6 @@ export function SettingsView() {
                   <ErrorBoundary label="Hooks"><HooksSection settings={settings} update={update} /></ErrorBoundary>
                 </SettingsPanel>
                 <SettingsPanel id="agents-advanced" title={tx('Advanced')} Icon={SlidersIcon}>
-                  <ErrorBoundary label="Agent loop"><AgentLoopSection settings={settings} update={update} /></ErrorBoundary>
                   <PromptWrapperSection settings={settings} update={update} />
                   <ErrorBoundary label="System prompt size"><PromptProfilesSettings settings={settings} update={update} /></ErrorBoundary>
                 </SettingsPanel>
@@ -582,49 +581,6 @@ export function SettingsView() {
         </PageContext.Provider>
       </div>
     </div>
-  );
-}
-
-/** Settings > Agents > Advanced. Replies have no tool-step limit; the output cap saves on blur/Enter. */
-function AgentLoopSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
-  // 0 is "no limit" and shows as an empty field with a "No limit" placeholder.
-  const outText = (n: number) => (n > 0 ? String(n) : '');
-  const savedOut = clampMaxOutputTokens(settings.maxOutputTokens);
-  const [out, setOut] = useState(outText(savedOut));
-  useEffect(() => { setOut(outText(clampMaxOutputTokens(settings.maxOutputTokens))); }, [settings.maxOutputTokens]);
-
-  const commitOut = () => {
-    const next = clampMaxOutputTokens(Number(out));
-    setOut(outText(next));
-    if (next !== savedOut) update({ maxOutputTokens: next });
-  };
-
-  return (
-    <SettingsSection id="agent-loop" title={tx('Agent loop')} help={tx('Agents keep working until the task is finished or you press Stop. Loop detection catches repeated calls and error streaks.')}>
-      <SettingRow
-        title={tx('Prompt caching')}
-        detailId="prompt-caching-hint"
-        detail={tx("On by default. Native caching on supported cloud providers and local KV cache reuse where supported. Off stops Nekko's own cache requests; providers may still cache. Local models pick up a change when reloaded.")}
-        control={<Toggle on={promptCachingEnabled(settings)} onChange={(v) => update({ promptCaching: v })} aria-label={tx('Prompt caching')} aria-describedby="prompt-caching-hint" />}
-      />
-      <SettingRow
-        title={tx('Output cap per response, local models')}
-        detail={tx('No limit by default, so thinking models can finish long plans. Set one only if you want replies to stop at a fixed length; thinking counts towards it. Leave empty for no limit, or {min}–{max}. Cloud providers are never capped.', { min: MAX_OUTPUT_TOKENS_RANGE.min, max: MAX_OUTPUT_TOKENS_RANGE.max.toLocaleString() })}
-        control={<input
-          type="number"
-          className="quiet-field w-[110px] py-1 tabular-nums"
-          min={MAX_OUTPUT_TOKENS_RANGE.min}
-          max={MAX_OUTPUT_TOKENS_RANGE.max}
-          step={256}
-          value={out}
-          placeholder={tx('No limit')}
-          aria-label={tx('Output cap per response')}
-          onChange={(e) => setOut(e.target.value)}
-          onBlur={commitOut}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        />}
-      />
-    </SettingsSection>
   );
 }
 
@@ -739,11 +695,6 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
   );
 }
 
-/**
- * Which renderer terminals use. xterm.js on WebGL is the default because it
- * holds the one-frame budget under heavy output; Ghostty's core is offered as
- * an experiment until its canvas renderer does too.
- */
 function TerminalSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
   const [shells, setShells] = useState<ShellOption[]>([]);
   useEffect(() => { window.nekko.listShells().then(setShells).catch(() => {}); }, []);
@@ -754,17 +705,6 @@ function TerminalSection({ settings, update }: { settings: AppSettings; update: 
           <option value="">{tx('Auto-detect')}</option>
           {settings.defaultShellPath && !shells.some((shell) => shell.path === settings.defaultShellPath) && <option value={settings.defaultShellPath}>{tx('{path} (unavailable)', { path: settings.defaultShellPath })}</option>}
           {shells.map((shell) => <option key={shell.id} value={shell.path}>{shell.label}</option>)}
-        </select>
-      } />
-      <SettingRow title={tx('Renderer')} detail={tx("xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.")} control={
-        <select
-          className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1"
-          aria-label={tx('Terminal renderer')}
-          value={settings.terminal?.renderer ?? 'xterm'}
-          onChange={(e) => update({ terminal: { ...settings.terminal, renderer: e.target.value as TerminalRenderer } })}
-        >
-          <option value="xterm">{tx('xterm.js')}</option>
-          <option value="ghostty">{tx('Ghostty (experimental)')}</option>
         </select>
       } />
     </SettingsSection>

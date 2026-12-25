@@ -65,11 +65,8 @@ export function AccessibilitySection({ settings, update }: Props) {
 
 export function FunSection({ settings, update }: Props) {
   const tr = useT();
-  return <SettingsSection id="fun" title={tx('Fun')} help={tx('A little more Nekko. All optional.')}>
+  return <SettingsSection id="fun" title={tx('Fun')}>
     <SettingRow className="mt-(--q-inline)" title={tr('settings.mascot')}
       control={<Toggle aria-label={tx('Show Nekko mascot')} on={settings.mascotEnabled} onChange={v => update({ mascotEnabled: v })} />} />
-    <SettingRow title={tx('Tray farewell')}
-      detail={tx('Nekko blinks and says goodbye above the tray for two seconds when the desktop window hides. The first-close explanation is always shown.')}
-      control={<Toggle aria-label={tx('Tray farewell')} on={settings.trayFarewellEnabled !== false} onChange={v => update({ trayFarewellEnabled: v })} />} />
   </SettingsSection>;
 }

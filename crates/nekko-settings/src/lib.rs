@@ -66,7 +66,7 @@ fn default_of(key: &str) -> Value {
 
 /// The settings a file's text yields, as `getSettings` reads it: the
 /// defaults with the file's keys spread over them, array fields normalized,
-/// `maxSteps` dropped and a legacy accent migrated. Anything `getSettings`
+/// retired keys dropped and a legacy accent migrated. Anything `getSettings`
 /// would throw on (bad JSON, an accent that is not a string) yields the
 /// defaults, as its `catch` does.
 pub fn from_text(text: &str) -> Map<String, Value> {
@@ -96,7 +96,10 @@ fn normalize(parsed: &Value) -> Option<Map<String, Value>> {
     }
     // Work modes are retired: a saved mode's or the defaults' mode is dropped (a chat's becomes skills).
     nekko_js::work_modes::migrate_settings(&mut s);
-    s.shift_remove("maxSteps");
+    // Settings that no longer exist: a saved value must not linger in the file.
+    for retired in ["maxSteps", "maxOutputTokens", "promptCaching", "trayFarewellEnabled", "terminal"] {
+        s.shift_remove(retired);
+    }
     // `settings.accent && LEGACY_ACCENTS.includes(settings.accent.toLowerCase())`:
     // any truthy accent that is not a string has no toLowerCase, so it throws.
     if nekko_js::truthy(s.get("accent")) {
@@ -287,7 +290,6 @@ pub const MACHINE_KEYS: &[&str] = &[
     "simulatorLimit",
     "buildAutoStopMinutes",
     "defaultShellPath",
-    "terminal",
     // The network switch, the API server, reports and this computer as other devices see it.
     "connections",
     "apiServer",
@@ -307,7 +309,6 @@ pub const MACHINE_KEYS: &[&str] = &[
     // The desktop's window, tray and the wall every profile shares.
     "desktopCloseBehavior",
     "trayCloseHintSeen",
-    "trayFarewellEnabled",
     "commandWall",
     // Setup, developer switches and the profile registry.
     "onboarding",
@@ -1017,6 +1018,17 @@ mod tests {
         // Loading what was loaded changes nothing.
         let again = from_text(&Value::Object(s.clone()).to_string());
         assert_eq!(again, s);
+    }
+
+    #[test]
+    fn retired_settings_are_dropped_on_load() {
+        let s = from_text(
+            r#"{"promptCaching":false,"maxOutputTokens":512,"trayFarewellEnabled":false,"terminal":{"renderer":"ghostty"},"defaultShellPath":"/bin/zsh"}"#,
+        );
+        for gone in ["promptCaching", "maxOutputTokens", "trayFarewellEnabled", "terminal"] {
+            assert!(!s.contains_key(gone), "{gone} is still there");
+        }
+        assert_eq!(s["defaultShellPath"], "/bin/zsh");
     }
 
     #[test]

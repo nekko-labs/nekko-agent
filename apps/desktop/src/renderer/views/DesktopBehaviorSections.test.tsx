@@ -39,9 +39,9 @@ describe('Desktop and Fun settings', () => {
     byId(tree, 'desktop-low-memory').props.onChange({ target: { value: 'ask' } }); expect(update).toHaveBeenLastCalledWith({ lowMemoryAction: undefined });
     elements(tree).find((e) => e.props['aria-label'] === 'Stop closing PioneerGame')!.props.onClick(); expect(update).toHaveBeenLastCalledWith({ lowMemoryCloseApps: ['chrome'] });
   });
-  it('groups independent mascot and default-on farewell switches under Fun', () => {
+  it('keeps the mascot switch under Fun, and none for the tray farewell', () => {
     const html = renderToStaticMarkup(<FunSection settings={{ mascotEnabled: false } as AppSettings} update={vi.fn()} />);
-    expect(html).toContain('>Fun</h2>'); expect(html).toContain('aria-checked="true" aria-label="Tray farewell"');
+    expect(html).toContain('>Fun</h2>'); expect(html).not.toContain('Tray farewell');
     expect(html).toContain('aria-checked="false" aria-label="Show Nekko mascot"');
   });
 });

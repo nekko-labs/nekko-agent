@@ -13,7 +13,7 @@ app.whenReady().then(async () => {
   let code = 0;
   try {
     const { companionHtml } = require(companion);
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(companionHtml(true, true, true)));
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(companionHtml(true, true)));
     win.showInactive();
     await new Promise(r => setTimeout(r, 600));
     const facts = await win.webContents.executeJavaScript(`({ scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight, bodyScrollH: document.body.scrollHeight, bodyClientH: document.body.clientHeight, links: [...document.querySelectorAll('nav a')].map(a => ({ text: a.textContent, h: Math.round(a.getBoundingClientRect().height), bottom: Math.round(a.getBoundingClientRect().bottom) })), close: !!document.querySelector('[aria-label="Dismiss"]'), settings: document.body.textContent.includes('Settings') })`, true);
