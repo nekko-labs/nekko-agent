@@ -23,6 +23,7 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'voice', label: 'Voice mode', desc: 'Add Voice beside Chat, Photo and Video in the message box: narration, voice-overs, edits and conversions. Narrate reads text and Markdown aloud with this computer\'s own voices; the other tasks wait for a voice model.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
   { key: 'fleet', label: 'Fleet', desc: 'Show Fleet in the sidebar before this account has a fleet. With a fleet it shows on its own.' },
+  { key: 'newAutomations', label: 'New automations', desc: 'For the new automation screens: set one up in a chat, see it as a flow. They are still being built, so this changes nothing yet.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
