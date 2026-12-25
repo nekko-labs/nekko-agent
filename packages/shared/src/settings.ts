@@ -57,6 +57,8 @@ export interface ExperimentalFlags {
   profiles?: boolean;
   /** Voice as a chat mode (spec/chat/chat-modes-and-configurations.md): its Configurations panel, before a voice engine exists. */
   voice?: boolean;
+  /** The new automations screens (spec/automation/automations-made-by-asking.md). Nothing reads it until the first screen lands. */
+  newAutomations?: boolean;
 }
 
 /** A built-in profile icon: one of the bundled cat faces, by id. */

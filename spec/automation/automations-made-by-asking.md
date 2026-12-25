@@ -1,0 +1,159 @@
+---
+title: "Automations: set up by asking, seen as a flow, kept in one list"
+area: automation
+---
+
+# Automations: set up by asking, seen as a flow, kept in one list
+
+**User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
+
+**Status: `[planned]`, except the switch below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+
+- Work: parent issue #5799, one issue per step.
+- Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
+- Designs: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-experience-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-automations-design.html). The look of the welcome is being drawn again, so take only this file's rules for it.
+- The page's place in the sidebar and its icon are #5802 and #5830.
+
+## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
+
+- Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
+- It changes nothing yet, and its description says so. The first screen that reads it changes that description in the same PR.
+- The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
+- The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
+
+## Rules for every screen
+
+1. **Nekko proposes, a person decides.** Nekko can draft an automation or a change. Only a person turns one on, keeps a change or gives an OK.
+2. **Nothing that can be set today becomes impossible to set.** A setting may move, take plainer words or fold away.
+3. **Automations that exist keep running** through every step of this work. No run is lost or doubled.
+4. **One automation is an "automation"** wherever a person reads it. Saved files, IPC channels and code keep `workflow`. The older command names keep working. GitHub's own workflows keep GitHub's word.
+5. **Plain words first.** A cron expression, a template value or a tool rule is never needed for a common job, and never hidden from someone who wants it.
+
+## The first visit: the welcome
+
+Its look is not decided. Whatever it looks like:
+
+- Shown once, on the first visit, before the start page. Someone who already has automations sees the one-list page after the update instead (see The list).
+- It explains three things: Nekko does the job without you, it runs at a time or when something happens, and it tells you what matters.
+- It shows jobs from small to big: check email, watch a price online, review every pull request, try the app like a new user, keep a site up. A newcomer should see that the first is easy and that the last is possible.
+- Any example can be opened for one line on what it does, and **started from**. That opens setup with the job filled in. It turns nothing on.
+- It can be skipped at any moment, by click or key. Skipping leads to the start page with nothing lost. It can be seen again from help.
+- With Reduce Motion it is one finished, still picture that says the same. It never blocks: the way in works from the first frame.
+- The examples are a real list to a screen reader and a keyboard, and the picture has one description.
+- It uses made-up data, reads nothing of yours and needs no network.
+
+## Setting one up
+
+One screen for every new automation. The chat is on the left. The flow is on the right, with its sentence floating over it.
+
+- **Start.** Type what should happen, pick something you have asked for before, or pick an example. The first automation starts from a large message box. Later ones open the setup screen at once, with an empty sentence to fill.
+- **Drafting.** Nekko fills in what it understood. What it does not know stays open, in the sentence and in the flow, and Nekko asks only for that, one thing at a time, with choices to press.
+- **Connecting.** If a step needs an account, Nekko asks for it at that moment and says first what it will be able to do and what it will not.
+- **Trying it once.** A trial runs the real steps up to anything that sends, writes or changes something. Those steps show what they would have done. The answer appears in the chat as you would have received it.
+- **Turning it on.** One button. Nekko says when the first run is and what has to be awake for it.
+- Leaving halfway keeps the draft. A draft never runs by itself.
+- A request that makes no sense, or holds nothing to repeat, ends in a question or an ordinary chat, not in a broken draft.
+
+**Starting from a chat.** From a good answer, a chat can become an automation. Nekko shows which parts of the chat it used and which it left out as a one-off.
+
+## The sentence and the flow
+
+- They are two views of one automation. Changing either changes the other. Pointing at a phrase marks its block, and the other way round.
+- Every step keeps its own words. The sentence joins them. A long sentence folds to one line and opens again.
+- **The flow** reads When, Do, Then. It has blocks for starts, steps, checks, branches, loops, steps side by side and a wait for your OK. A line can go back to an earlier step, and a loop says how often it may try and where it goes after that.
+- **Changing it by hand:** choose another word, open a block, add a step on a line, drag a block, remove one, undo.
+- **Changing it by asking:** proposed steps arrive marked as proposed, in the flow and in the sentence. **Keep** or **Undo** takes them together.
+- A step that nothing leads to, or a missing answer, is marked on the block in words. An automation with a missing answer cannot be turned on.
+- Fine tuning is folded inside each block. **Show as code** shows what is saved, for people who want it.
+- Earlier versions are kept, and going back to one is a normal change that can be undone.
+
+## The list
+
+- The list is the page. The day is on one line, then **Needs you**, **Running** and **On**, in that order. Empty groups are not shown.
+- A row has its small shape, its name, its last result in words, when it runs next and its switch.
+- Automations made in a chat and automations made on the page are the same thing in the same list (#5803). A page shown once after the update says so. All of them keep their times, results, chat and on or off state.
+- **Pause all** says since when. Rows keep their own switches. Runs started by hand still work.
+- Search (names and what steps say), grouping by what starts it or by group, filters and selecting several appear once there are enough to need them. It stays fast with 200.
+- **Built in** and **CI runners** stay as tabs beside **Yours**.
+
+## Opening one
+
+- Opening a row shows its flow in the whole window, the sentence over it, and the chat folded to its message box. Three tabs: **How it works**, **Results**, **Settings**.
+- **How it works** has the last run written on the blocks and its answer one tap away.
+- **Results** has every run, newest first, in the words it sent. A missed or quiet run is listed too. Each step of a run can be opened, with its output, its tries and its chat.
+- **Settings** has plain choices: where it runs, what happens if you are using the computer or it was asleep, when and where it tells you, and what it may do. Developer controls stay folded. Duplicate (arrives off) and Delete are at the end.
+
+## Suggestions from what you have done
+
+- When the same thing has been asked for more than once, Nekko may offer to make it automatic: once in the chat after a good answer, and at most two under the list, never above what is running.
+- A suggestion says why, and shows the chats it came from.
+- **Not this one** ends that suggestion for good. **Suggest from my chats** turns all of them off.
+- Chats are compared on this computer. Nothing is sent anywhere for it. Incognito chats and other profiles' chats are left out.
+- Taking one fills in the draft from those chats. It turns nothing on.
+
+## Running
+
+What the engine does today holds, unless a line here changes it:
+
+- Steps run in order unless a step sends the run elsewhere. A step can retry, give up after a time, and carry on or stop when it fails. An agent step says itself whether it passed.
+- A run started by an event or by hand starts at once. A scheduled run follows its rule for when you are using the computer ([Background automations yield to the user](background-automations-yield-to-the-user.md)).
+- An unattended run never waits for a permission prompt. What it may not do is refused at once and told to the step.
+- **Local models only** never falls back to a cloud model. Text from other people goes to steps that cannot act. A pull request from a fork or a stranger gets reading tools only.
+
+New, each with its own issue:
+
+- **A step that waits for my OK** (#5806). The run stops there and asks, on the computer and on a paired phone. The first answer counts. The OK covers exactly what was shown, and it lapses if that changes.
+- **Try it once** (#5805) sends and changes nothing.
+- **Loop limits** (#5807). A limit for each loop with a way out after it. Without one, today's limit of 10 stays.
+- **Quiet runs** (#5807). Tell me only if something needs me.
+- **Missed runs** (#5807). Run when it wakes, or skip. A missed run is always listed.
+- **When an email arrives** (#5810) as a start.
+
+## When something goes wrong
+
+Every message says what happened, what it means for you, and one thing to do.
+
+| What happened | What is offered |
+| --- | --- |
+| An account is signed out | Sign in again. What was waiting is done right after |
+| A step failed because something changed | The fix Nekko found, as a proposal to use |
+| It tried something it may not do | Keep it that way, or ask me each time. It never widens its own rights |
+| It was missed | Run it now, or move it to a computer that is awake |
+| It went in circles | See what it tried, or give it a hint |
+| It waits for an OK | The thing itself, with yes, change and skip |
+
+A failure with nothing for you to do is written in Results and does not interrupt.
+
+## Phones
+
+iPhone and Android have the same features, each in its own platform's style.
+
+- **Make** one by speaking, typing or starting from something asked before. The flow draws itself above the chat. On a tablet or an unfolded phone they sit side by side.
+- **Change** it in its flow: a word, a step, a new step on a line, the order, or by asking Nekko, with keep and undo. Everything the computer can set can be seen. What cannot be changed on a phone says so, and why.
+- **Watch** it: the list with trouble first, a run step by step, results, settings, a live card or progress notification, and widgets.
+- **Answer** from the lock screen after unlocking. Nothing private shows on a locked screen unless the person allows it.
+- **Away from the computer:** the phone shows what it last knew and says so. A change waits and is sent when the computer is back. If both changed, the newer one is shown and the other is kept.
+
+**What a phone may change `[proposed, waiting for Philip]`.** Today a paired computer lets a phone list automations and run one, and refuses making, changing, stopping and deleting. The proposal: one yes on the computer for each phone, asked the first time that phone turns on or changes an automation. The Change switch must be on too, and each change carries the signed proof phones already use. The yes is listed with that phone in Settings and can be taken back there. Turning one off or pausing never waits for it. The computer does the checking, not the phone's screen. Until this is confirmed the computer keeps refusing.
+
+## Privacy and safety
+
+- Nothing an automation reads (email, a web page, a pull request, a message) can add a step, widen what may be used, give an OK or turn anything on.
+- What an automation may do is shown before it is turned on, and starts at the least it needs. More is a person's choice.
+- Drafts, trials, suggestions and proposed fixes cannot turn themselves on.
+- Credentials stay with the account they belong to. They are never in a step, a sentence, **Show as code** or a phone's copy.
+- The review that tries to break these is #5823.
+
+## Done when
+
+- Someone who has never made one turns on their first automation from a sentence, without help and without meeting a technical word.
+- Every setting in [the settings table](automation-settings-in-the-new-screens.md) can be read and changed.
+- Every automation made before the change opens as a flow and a sentence, and saving it unchanged changes nothing in what it does.
+- All of it works with a keyboard and a screen reader, in both themes, with Reduce Motion, and at 390px wide.
+- The first-run wizard, the gallery and the form are removed only after the above holds (#5829).
+
+## Open questions (none of them block the work)
+
+1. **A one-off background task** (send now, keep working): an automation, or only a chat? Recommended: only a chat. #5803 can build that and change it later.
+2. **How many times must something be asked before it is suggested?** The design shows two. Three gives fewer and better suggestions. It is one number, so #5813 can start.
+3. **Is one yes on the computer for each phone the right check?** Phone screens can be built against a computer that still refuses. Only #5832 waits for the answer.
