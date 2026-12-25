@@ -5,7 +5,7 @@ import NekkoProtocol
 
 /// "Ask my computer" for Shortcuts, Siri and Spotlight: starts a chat on the
 /// active computer with its default model and opens it, so a run can be
-/// kicked off hands-free. The phone's app lock still applies when it opens.
+/// kicked off hands-free. With the app lock on, nothing is sent until it is passed.
 struct AskComputerIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask my computer"
     static let description = IntentDescription("Start a chat with Nekko Agent on your computer.")
@@ -19,6 +19,9 @@ struct AskComputerIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let app = AppModel.shared
+        guard await app.passAppLock() else {
+            return .result(dialog: "Unlock Nekko Agent, then ask again. Nothing was sent.")
+        }
         app.start(force: true)
         guard let id = try await app.startChat(message) else {
             return .result(dialog: "Pair a computer in Nekko Agent first.")
@@ -57,6 +60,18 @@ struct NekkoShortcuts: AppShortcutsProvider {
 }
 
 extension AppModel {
+    /// Waits for the app lock to be passed. The lock screen may already be asking, so this
+    /// watches the lock itself instead of the answer to one prompt. False after a minute.
+    func passAppLock(within seconds: TimeInterval = 60) async -> Bool {
+        guard prefs.appLock, lock.locked else { return true }
+        let deadline = Date().addingTimeInterval(seconds)
+        await lock.unlock()
+        while lock.locked, Date() < deadline {
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return false }
+        }
+        return !lock.locked
+    }
+
     /// A new chat on the active computer with its default model and `text` as
     /// the first message. Nil when no computer is paired.
     func startChat(_ text: String) async throws -> String? {

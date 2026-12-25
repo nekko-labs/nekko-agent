@@ -157,6 +157,12 @@ public enum PreviewSchemes {
     {"trigger":{"url-filter":"^about:"},"action":{"type":"ignore-previous-rules"}}]
     """
 
+    /// Runs in every preview frame before its page: a page keeps no way to open a WebRTC connection.
+    public static let withoutPeerConnections = """
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) \
+    { try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch (e) {} }
+    """
+
     public static func mime(forPath path: String) -> String {
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let ext = name.lastIndex(of: ".").map { name[name.index(after: $0)...].lowercased() } ?? ""
