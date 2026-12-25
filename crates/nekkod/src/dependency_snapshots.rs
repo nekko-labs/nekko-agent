@@ -167,6 +167,8 @@ mod mac {
         "--ignore-scripts",
         "--no-audit",
         "--no-fund",
+        // npm can start its version notifier even for offline installs.
+        "--no-update-notifier",
         "--install-strategy=hoisted",
         "--include=dev",
         "--include=optional",

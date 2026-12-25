@@ -442,11 +442,14 @@ fn node_profile(n: &Node, stage: Option<(&Path, &Path)>) -> io::Result<String> {
     };
     let exe = quote(&n.binary)?;
     let package = quote(n.package().ok_or(io::ErrorKind::InvalidInput)?)?;
+    // dyld opens the system root directory while locating the shared cache.
+    // Allow only the directory itself, not a root subpath or inherited access.
     let mut profile = format!(
         r#"(version 1)(deny default)(allow sysctl-read)(allow file-read-metadata)
         (allow process-exec (literal {exe}))
+        (allow file-read-data (require-all (literal "/") (vnode-type DIRECTORY)))
         (allow file-read* (literal {exe}) (subpath {package}) (subpath "/System") (subpath "/usr/lib")
-          (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (literal "/private/etc/ssl/openssl.cnf"))
+          (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
         (allow mach-lookup (global-name "com.apple.system.logger"))
         (allow file-write* (literal "/dev/null"))"#
     );
@@ -465,18 +468,24 @@ fn node_profile(n: &Node, stage: Option<(&Path, &Path)>) -> io::Result<String> {
     Ok(profile)
 }
 
+fn sandboxed_node(n: &Node, policy: &str) -> Command {
+    let mut command = Command::new("/usr/bin/sandbox-exec");
+    command.args(["-p", policy]).arg(&n.binary).env_clear();
+    // Distributions can bake in a host OpenSSL config path. The offline pilot
+    // never needs that config, so use an empty one instead of granting access.
+    command.env("OPENSSL_CONF", "/dev/null");
+    command
+}
+
 fn verify_node(n: &Node, in_dir: &Path, allowed: &impl Fn() -> bool) -> Result<(), String> {
     if !allowed() {
         return Err(DENIED.into());
     }
     let policy = node_profile(n, None).map_err(|_| SELECT)?;
-    let mut command = Command::new("/usr/bin/sandbox-exec");
+    let mut command = sandboxed_node(n, &policy);
     command
-        .args(["-p", &policy])
-        .arg(&n.binary)
         .args(["--no-warnings", "-p", "JSON.stringify([process.version,process.versions.modules,process.arch])"])
         .current_dir(in_dir)
-        .env_clear()
         .env("HOME", in_dir)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -509,17 +518,12 @@ fn run_seed(n: &Node, original: Command, cache: &Path, alive: &impl Fn() -> bool
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let policy = node_profile(n, Some((stage, cache)))?;
-    let mut wrapped = Command::new("/usr/bin/sandbox-exec");
-    wrapped
-        .args(["-p", &policy])
-        .arg(original.get_program())
-        .args(original.get_args())
-        .env_clear()
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut wrapped = sandboxed_node(n, &policy);
+    wrapped.args(original.get_args()).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     for (key, value) in original.get_envs() {
+        if key == "OPENSSL_CONF" {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         wrapped.env(key, value.ok_or(io::ErrorKind::InvalidInput)?);
     }
     unsafe {
@@ -538,33 +542,50 @@ fn run_seed(n: &Node, original: Command, cache: &Path, alive: &impl Fn() -> bool
     if !alive() {
         return Err(io::ErrorKind::Interrupted.into());
     }
-    Group::start(&mut wrapped)?
-        .wait(Instant::now() + Duration::from_secs(60), || alive() && tree_charge(stage, 512 * MIB, 100_000).is_some())
+    let status = Group::start(&mut wrapped)?.wait(Instant::now() + Duration::from_secs(60), || {
+        alive() && tree_charge(stage, 512 * MIB, 100_000, true).is_some()
+    })?;
+    // npm can rename temporary entries during a live sample. After the process
+    // group exits, require a strict scan before handing the stage to publication.
+    if tree_charge(stage, 512 * MIB, 100_000, false).is_none() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    Ok(status)
 }
 
-fn tree_charge(path: &Path, max: u64, mut entries: usize) -> Option<u64> {
-    fn walk(dir: &Path, depth: u32, budget: &mut u64, entries: &mut usize) -> Option<()> {
+fn charge_entry<T>(observed: io::Result<T>, live: bool) -> Option<Option<T>> {
+    match observed {
+        Ok(entry) => Some(Some(entry)),
+        Err(e) if live && e.kind() == io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
+fn tree_charge(path: &Path, max: u64, mut entries: usize, live: bool) -> Option<u64> {
+    fn walk(dir: &Path, depth: u32, budget: &mut u64, entries: &mut usize, live: bool) -> Option<()> {
         if depth > 64 {
             return None;
         }
-        for item in fs::read_dir(dir).ok()? {
+        let Some(children) = charge_entry(fs::read_dir(dir), live && depth > 0)? else { return Some(()) };
+        for item in children {
             let item = item.ok()?;
-            let m = fs::symlink_metadata(item.path()).ok()?;
             *entries = entries.checked_sub(1)?;
+            *budget = budget.checked_sub(4096)?;
+            let Some(m) = charge_entry(fs::symlink_metadata(item.path()), live)? else { continue };
             // Links in a verified npm inventory count as leaf entries; never
             // traverse or reclaim them. Unknown filesystem objects stop admission.
             if !(m.is_dir() || (m.is_file() && m.nlink() == 1) || m.is_symlink()) {
                 return None;
             }
-            *budget = budget.checked_sub(m.len().max(m.blocks().saturating_mul(512)).saturating_add(4096))?;
+            *budget = budget.checked_sub(m.len().max(m.blocks().saturating_mul(512)))?;
             if m.is_dir() {
-                walk(&item.path(), depth + 1, budget, entries)?;
+                walk(&item.path(), depth + 1, budget, entries, live)?;
             }
         }
         Some(())
     }
     let mut remaining = max;
-    walk(path, 0, &mut remaining, &mut entries)?;
+    walk(path, 0, &mut remaining, &mut entries, live)?;
     Some(max - remaining)
 }
 
@@ -699,7 +720,7 @@ fn execute(
             if !plain(&path, true) {
                 return Err(SELECT.into());
             }
-            remaining -= tree_charge(&path, remaining, 400_000).ok_or(SELECT)?;
+            remaining -= tree_charge(&path, remaining, 400_000, false).ok_or(SELECT)?;
         }
     }
     store.set_budget(disk::Budget { max_bytes: remaining, min_free_bytes: RESERVE }).map_err(|_| SELECT)?;
@@ -799,6 +820,81 @@ fn execute(
     stage.close().map_err(|_| SELECT)?;
     lease.finish().map_err(|_| SELECT)?;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_live_child_entries_may_disappear_during_charge() {
+        let temp = tempfile::tempdir().unwrap();
+        let entry = temp.path().join("npm-temp");
+        fs::write(&entry, b"temporary").unwrap();
+        let child = fs::read_dir(temp.path()).unwrap().next().unwrap().unwrap();
+        fs::remove_file(&entry).unwrap();
+        assert!(matches!(charge_entry(fs::symlink_metadata(child.path()), true), Some(None)));
+        assert!(charge_entry(fs::symlink_metadata(child.path()), false).is_none());
+        assert!(charge_entry(Err::<(), _>(io::ErrorKind::PermissionDenied.into()), true).is_none());
+        assert!(tree_charge(&entry, MIB, 100, true).is_none());
+        fs::write(&entry, b"retained").unwrap();
+        assert!(tree_charge(temp.path(), 4096, 100, true).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the operator-pinned Node from the live npm fixture"]
+    fn node_bootstrap_keeps_seed_permissions_scoped() {
+        let n: Node = serde_json::from_str(&std::env::var("NEKKO_TEST_DEPENDENCY_NODE").unwrap()).unwrap();
+        let temp = tempfile::tempdir_in("/private/tmp").unwrap();
+        let root = canonical(temp.path()).unwrap();
+        let stage = root.join("stage");
+        let install = stage.join("install");
+        let home = stage.join("home");
+        let cache = root.join("cache");
+        let checkout = root.join("checkout");
+        for dir in [&stage, &install, &home, &cache, &checkout] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::write(cache.join("input"), "cache fixture").unwrap();
+        fs::write(checkout.join("input"), "checkout fixture").unwrap();
+        verify_node(&n, &checkout, &|| true).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let policy = node_profile(&n, Some((&stage, &cache))).unwrap();
+        let output = sandboxed_node(&n, &policy)
+            .current_dir(&install)
+            .env("HOME", &home)
+            .args([
+                "-e",
+                r#"
+                const assert = require('node:assert/strict');
+                const fs = require('node:fs');
+                const { spawnSync } = require('node:child_process');
+                const net = require('node:net');
+                const [cache, checkout, port] = process.argv.slice(1);
+                const denied = e => ['EACCES', 'EPERM'].includes(e.code);
+                assert.equal(process.env.OPENSSL_CONF, '/dev/null');
+                assert.equal(fs.readFileSync(`${cache}/input`, 'utf8'), 'cache fixture');
+                fs.writeFileSync('output', 'install fixture');
+                assert.throws(() => fs.writeFileSync(`${cache}/input`, 'changed'), denied);
+                assert.throws(() => fs.readFileSync(`${checkout}/input`), denied);
+                assert.throws(() => fs.writeFileSync(`${checkout}/output`, 'changed'), denied);
+                assert.ok(denied(spawnSync('/usr/bin/true').error));
+                const socket = net.connect({host: '127.0.0.1', port: Number(port)});
+                socket.on('connect', () => assert.fail('loopback must stay denied'));
+                socket.on('error', e => assert.ok(denied(e), String(e)));
+                socket.setTimeout(2000, () => assert.fail('expected a sandbox denial'));
+            "#,
+                text(&cache).unwrap(),
+                text(&checkout).unwrap(),
+                &listener.local_addr().unwrap().port().to_string(),
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}: {}", output.status, String::from_utf8_lossy(&output.stderr));
+        assert_eq!(fs::read_to_string(install.join("output")).unwrap(), "install fixture");
+        assert_eq!(fs::read_to_string(cache.join("input")).unwrap(), "cache fixture");
+        assert!(!checkout.join("output").exists());
+    }
 }
 
 fn snapshot_error(e: node::Unavailable) -> String {

@@ -89,6 +89,36 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### Brain #79: Confirmed dependency pilots through the local daemon (2026-12-26)
+Area: worktree dependency preparation
+Result: npm seed/restore correctness repaired; no performance benefit established
+Conditions: Apple M1 Max, macOS 27.2.1, local APFS, debug daemon, installed
+Homebrew Node 26.8.1/npm 11.19.0 and an empty scoped cache. Node fixture: one
+local workspace and no public tarballs. Rust fixture: two local crates,
+Rust/Cargo 1.96.0, Xcode 27.3, and previously tested sccache 0.23.0. Times are
+request samples after checkout creation (two npm samples and one per Rust
+condition), not a matched benchmark.
+
+| Confirmed request | Outcome / wall time |
+|---|---|
+| npm seed at `2e92035cf` | HTTP 400 at sandboxed Node startup; no successful sample |
+| npm seed after fix | `seeded`, 1.769937833 s / 1.767785875 s |
+| npm restore after seed | `restored`, 979.952417 ms / 935.399334 ms |
+| Rust warm, cold | `compiled`, 5.463312000 s |
+| Rust warm, repeat | `compiled`, 5.434021500 s |
+
+The npm fix lets the loader open the system root directory itself and uses
+an empty OpenSSL config rather than a host config. A second reproduced failure
+came from npm renaming a temp entry while the daemon counted the stage; the
+live check now tolerates that race and rechecks strictly after the process exits.
+Restore resolved the local workspace without running lifecycle scripts or
+advancing saved setup readiness.
+The Rust repeat retained a second compiler cache artifact and the route did not
+report a hit count. These are smoke timings, not a comparison with scoped warm
+npm or Rust without a wrapper. No public tarball or native npm package, actual
+project workload, cross-checkout reuse, or time-to-first-passing-test benefit
+was verified. Both pilots remain off by default.
+
 ### Verified Node snapshot adapter versus scoped warm npm (2026-12-26)
 Area: worktree dependency preparation
 Result: regression on the measured fixture; leave the experimental adapter off

@@ -121,6 +121,10 @@ canonical `binary`, `npmCli`, `nodeVersion`, `npmVersion`, `abi`, `distribution`
 paths refer to an already provisioned, operator-trusted distribution, independent
 of the checkout or its scripts. Use synthetic fixtures and keep the tool pins
 current; the caller must not offer one as an input to the daemon request.
+The Node probe and seed share the same isolated startup: the loader may open
+`/` itself, not its subtree, and `OPENSSL_CONF` is pinned to `/dev/null` instead
+of reading a host config. npm's update notifier is disabled as well. This does
+not grant network, live checkout, cache write, or additional executable access.
 
 On the local app wire, use `chat:prepareDependencies` with one object:
 
@@ -142,11 +146,24 @@ success changes the saved setup recipe's readiness.
 Admission charges both retained pilot stores in the active profile, including
 older pins, before reserving space for the export and conservative stage
 headroom. The Node and Rust adapters enforce stricter limits on their own stores.
-These checks are not filesystem quotas or a user-facing cache inventory. There is no user-facing cleanup
+The npm seed's live scan still charges an entry that vanishes while npm is
+renaming temporary files, and a strict scan must pass after npm exits and
+before publication. These checks are not filesystem quotas or a user-facing
+cache inventory. There is no user-facing cleanup
 or adoption of interrupted temporary exports. In this narrow pilot, the daemon
 runs at most one action at a time, stops it when foreground work arrives, and
 releases authorization, process and storage guards before admitting overlapping
 work. There is no automatic fallback, retry, or reuse by ordinary commands.
+
+Local verification on Apple Silicon macOS 27.2.1: the ignored
+`dependency_pilot_seed_and_restore_through_daemon_wire` test passed with an
+operator-pinned, already installed Homebrew Node 26.8.1/npm 11.19.0 and an empty
+cache (local workspace fixture only). The ignored
+`node_bootstrap_keeps_seed_permissions_scoped` test uses the same
+`NEKKO_TEST_DEPENDENCY_NODE` pin to check the sandbox directly. A separate
+confirmed `warmRust` smoke run compiled a path-only two-crate fixture twice with
+sccache 0.23.0 and no live checkout target; the fresh export on the repeat
+produced a different cache artifact. Neither test establishes a speedup.
 
 ## Internal managed Rust compiler pilot
 
