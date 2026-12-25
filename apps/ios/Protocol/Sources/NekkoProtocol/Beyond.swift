@@ -319,6 +319,7 @@ public struct UsageSummary: Codable, Equatable, Sendable {
 
     public struct Spending: Codable, Equatable, Sendable {
         public let month: String
+        public let peerUsd: Double?
         public let reportedUsd: Double
         public let estimatedUsd: Double
         public let cacheNetUsd: Double

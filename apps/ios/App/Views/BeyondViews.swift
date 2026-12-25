@@ -224,7 +224,10 @@ private struct UsagePlaceSection: View {
             status
             if let m = usage.summary?.spending {
                 Subheading(text: m.month + " · UTC")
-                LabeledContent("API spending", value: UsageView.money(m.reportedUsd + m.estimatedUsd))
+                LabeledContent("API spending", value: UsageView.money(m.reportedUsd + m.estimatedUsd + (m.peerUsd ?? 0)))
+                if let peers = m.peerUsd {
+                    LabeledContent("Other computers", value: UsageView.money(peers))
+                }
                 LabeledContent("Reported", value: UsageView.money(m.reportedUsd))
                 LabeledContent("Estimated", value: UsageView.money(m.estimatedUsd))
                 if let cap = m.limitUsd {

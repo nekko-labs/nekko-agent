@@ -57,3 +57,7 @@ Philip asked (2026-11-05, issue #1773): the iPhone's **Usage and limits** read o
 - **Offline computers** show the numbers they last gave: each computer's raw answers (usage summary, the public provider list, limits) are kept on the phone under `usage.lastByComputer` in its preferences. One never read says its usage shows when it reconnects; one that answers with an error keeps its last numbers and says why.
 - **This phone's usage**: `PhoneStreamParser` reports `PhoneStreamEvent.Usage` from Anthropic's `message_start`/`message_delta` and OpenAI and OpenRouter's last chunk (Android already asked those two for `include_usage`); `PhoneChats` records each reply's totals, a stopped or failed one too, in the encrypted store beside the phone's chats (`phone.usage.v1`), 90 days. A provider test is not counted. Never sent anywhere; no prices.
 - Not yet on Android: a way to wipe the phone's ledger on its own (Android has no Forget everything for phone chats yet); it is removed with the app's data.
+
+### Shared monthly contributions (#5854)
+
+On both phones the selected computer’s monthly spending includes its last synced peer contribution once, with a separate Other computers row. It does not change the underlying local total used by All places. Missing peer amounts leave older summaries unchanged. No account identifiers are projected. Device interaction evidence is pending.

@@ -290,7 +290,7 @@ export function phoneUsageView(usage: unknown): Obj | null {
   const m = isObj(usage.spending) ? usage.spending : null;
   const spending: Obj | null = m && typeof m.month === 'string' && /^[0-9-]{7}$/.test(m.month) ? { month: m.month } : null;
   if (m && spending) {
-    for (const key of ['reportedUsd','estimatedUsd','cacheNetUsd','codeModeNetUsd','gpuElectricityUsd','unpricedRecords','alertPercent','limitUsd']) {
+    for (const key of ['peerUsd','reportedUsd','estimatedUsd','cacheNetUsd','codeModeNetUsd','gpuElectricityUsd','unpricedRecords','alertPercent','limitUsd']) {
       if (typeof m[key] === 'number' && Number.isFinite(m[key])) spending[key] = m[key];
     }
   }

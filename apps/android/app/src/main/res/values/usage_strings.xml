@@ -14,6 +14,7 @@
     <string name="usage_subscriptions">Subscriptions</string>
     <string name="usage_api">API</string>
     <string name="usage_tokens_only">This phone has no prices: tokens only.</string>
+    <string name="usage_peers">Other computers</string>
     <string name="usage_paid">API spending</string>
     <string name="usage_reported">Reported</string>
     <string name="usage_estimated">Estimated</string>

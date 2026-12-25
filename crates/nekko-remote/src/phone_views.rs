@@ -332,6 +332,7 @@ pub fn usage(usage: &Value, views: &Views) -> Value {
     }) {
         let mut safe = json!({"month": m["month"]});
         for k in [
+            "peerUsd",
             "reportedUsd",
             "estimatedUsd",
             "cacheNetUsd",

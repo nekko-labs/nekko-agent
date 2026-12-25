@@ -327,7 +327,8 @@ internal fun UsagePlacesList(
                     }
                     place.summary?.spending?.let { m ->
                         Sub(m.month + " · UTC")
-                        Line(stringResource(R.string.usage_paid), money.format(m.reported + m.estimated))
+                        Line(stringResource(R.string.usage_paid), money.format(m.reported + m.estimated + (m.peers ?: 0.0)))
+                        m.peers?.let { Line(stringResource(R.string.usage_peers), money.format(it)) }
                         Line(stringResource(R.string.usage_reported), money.format(m.reported))
                         Line(stringResource(R.string.usage_estimated), money.format(m.estimated))
                         m.limit?.let { Line(stringResource(R.string.usage_cap), money.format(it)) }

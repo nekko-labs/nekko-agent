@@ -118,6 +118,9 @@ impl Local {
 }
 
 impl Store for Local {
+    fn shares_spending(&self) -> bool {
+        self.settings.shared()["shareMonthlySpend"] == true
+    }
     fn contribution(&self) -> Option<nekko_cloud::prefs::Contribution> {
         let settings = self.settings.shared();
         if settings["shareMonthlySpend"] != true {

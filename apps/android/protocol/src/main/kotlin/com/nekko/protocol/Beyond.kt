@@ -219,7 +219,7 @@ data class AutomationWorkflow(
 /** The computer's provider usage (`usage:summary`). */
 data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCost: Double, val models: List<Model>, val days: List<Day>, val spending: Spending? = null) {
     data class Spending(val month: String, val reported: Double, val estimated: Double, val cache: Double,
-        val code: Double, val power: Double?, val limit: Double?, val alert: Long?, val unpriced: Long?)
+        val code: Double, val power: Double?, val limit: Double?, val alert: Long?, val unpriced: Long?, val peers: Double? = null)
     data class Model(val model: String, val input: Long, val output: Long, val cost: Double, val subscription: Boolean) {
         val tokens: Long get() = input + output
     }
@@ -243,7 +243,7 @@ data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCo
                 Spending(m.str("month") ?: return@let null, m.dbl("reportedUsd") ?: return@let null,
                     m.dbl("estimatedUsd") ?: return@let null, m.dbl("cacheNetUsd") ?: return@let null,
                     m.dbl("codeModeNetUsd") ?: return@let null, m.dbl("gpuElectricityUsd"), m.dbl("limitUsd"),
-                    m.long("alertPercent"), m.long("unpricedRecords"))
+                    m.long("alertPercent"), m.long("unpricedRecords"), m.dbl("peerUsd"))
             }
             return UsageSummary(o.long("totalInput") ?: 0, o.long("totalOutput") ?: 0, o.dbl("totalCost") ?: 0.0, models, days, spending)
         }

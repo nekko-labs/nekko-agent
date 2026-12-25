@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 const CODE: &str = "123456";
 
 #[derive(Default)]
-struct Look(Mutex<Snapshot>);
+struct Look(Mutex<Snapshot>, Mutex<Option<nekko_cloud::prefs::Contribution>>);
 
 impl Look {
     fn get(&self, field: &str) -> Option<Value> {
@@ -32,6 +32,12 @@ impl Look {
 }
 
 impl Store for Look {
+    fn shares_spending(&self) -> bool {
+        self.1.lock().unwrap().is_some()
+    }
+    fn contribution(&self) -> Option<nekko_cloud::prefs::Contribution> {
+        self.1.lock().unwrap().clone()
+    }
     fn snapshot(&self) -> Result<Snapshot, String> {
         Ok(self.0.lock().unwrap().clone())
     }
@@ -93,6 +99,15 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     };
     let email = format!("prefs-itest-{}@example.com", std::process::id());
     let (desk, laptop) = (Arc::new(Look::default()), Arc::new(Look::default()));
+    let paid = |amount| {
+        Some(nekko_cloud::prefs::Contribution {
+            month: "2026-12".into(),
+            providers: std::collections::BTreeMap::from([("openai".into(), amount)]),
+        })
+    };
+    *desk.1.lock().unwrap() = paid(3.0);
+    *laptop.1.lock().unwrap() = paid(5.0);
+    desk.set("spendingLimits", json!({"monthlyBudgetUsd":10}));
     desk.set("pieces", json!({ "model": "hide", "cost": "show" }));
     desk.set("theme", json!({ "mode": "dark", "preset": "midnight" }));
     // The laptop already has its own theme, and its pieces were never changed.
@@ -113,6 +128,11 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     assert_eq!(laptop.pinned(), vec!["theme"]);
     assert!(b.cloud.status()["sync"]["prefsVersion"].as_u64().unwrap() >= 1);
 
+    assert_eq!(laptop.get("spendingLimits"), desk.get("spendingLimits"));
+    assert_eq!(b.cloud.peer_spending("2026-12").get("openai"), Some(&3.0));
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&5.0));
+    *laptop.1.lock().unwrap() = paid(7.0);
     // A change on the laptop reaches the desk; its pinned theme doesn't.
     laptop.set("pieces", json!({ "model": "show" }));
     laptop.set("theme", json!({ "mode": "light", "preset": "sunrise" }));
@@ -121,6 +141,10 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     assert_eq!(desk.get("pieces"), Some(json!({ "model": "show" })));
     assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
 
+    assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&7.0));
+    assert!(a.cloud.peer_spending("2027-01").is_empty());
+    *desk.1.lock().unwrap() = None;
+    assert!(a.cloud.peer_spending("2026-12").is_empty());
     // The laptop follows its theme again: it takes the desk's, and the desk keeps it.
     laptop.follow("theme");
     call(&b, "sync:now", json!([])).await.unwrap();

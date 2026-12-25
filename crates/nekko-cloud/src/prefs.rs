@@ -59,6 +59,9 @@ impl Contribution {
 }
 
 pub trait Store: Send + Sync {
+    fn shares_spending(&self) -> bool {
+        false
+    }
     fn contribution(&self) -> Option<Contribution> {
         None
     }
@@ -141,6 +144,9 @@ impl Cloud {
     /// Each record replaces the previous one for that account device. Never
     /// include this device's echo or forward a peer's amounts as our own.
     pub fn peer_spending(&self, month: &str) -> BTreeMap<String, f64> {
+        if !self.prefs.get().is_some_and(|store| store.shares_spending()) {
+            return BTreeMap::new();
+        }
         let s = lock(&self.state);
         if !s.enabled || s.account.is_none() || s.skips_collection(COLLECTION) {
             return BTreeMap::new();
@@ -171,7 +177,11 @@ impl Cloud {
         }
         let Ok(Record { field, value }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
         if let Some(id) = field.strip_prefix("paid:") {
-            if id.is_empty() || id.len() > 128 || object_id(keyring, COLLECTION, &field).as_deref() != Ok(oid) {
+            if !store.shares_spending()
+                || id.is_empty()
+                || id.len() > 128
+                || object_id(keyring, COLLECTION, &field).as_deref() != Ok(oid)
+            {
                 return Ok(());
             }
             let Some(c) =
@@ -274,7 +284,8 @@ impl Cloud {
         let source = lock(&self.state).device_id.clone();
         let mut fields = FIELDS.to_vec();
         let source_field;
-        if let Some(id) = source
+        if store.shares_spending()
+            && let Some(id) = source
             && let Some(c) = store.contribution().filter(Contribution::valid)
         {
             source_field = format!("paid:{id}");
