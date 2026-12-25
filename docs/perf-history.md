@@ -27,6 +27,17 @@ Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1
 
 Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
 
+### #5789 follow-up. Speed contract: press the app rail's buttons without the pointer (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Linux x64, headless Chromium, `--quick --only memory`, the browser's GPU process paused for 700 ms as Settings is pressed.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that timed out waiting for the Fixed grid setting | 2 of 19 | 0 of 10 |
+
+Why: the rail opens under the pointer and moves Settings 44 px down, away from it, so the rail closes again. A button measured while the rail is closed looks still, and the press can still land on the page. Waiting for the pointer to be over the button did not fix it either (1 failure in 26 runs). The harness now calls the button's own click. These presses are setup, never timed.
+
 ### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
 Area: perf harness
 Result: measurement fix (no app performance change)
