@@ -63,6 +63,19 @@ the background. No new default install behavior, lifecycle support, shared
 writable dependency directory, or cloud cache. Linux reflink verification is
 pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).
 
+## Verified Node snapshots for managed worktrees
+
+An experimental daemon adapter is available for integration, not enabled in
+setup. The pilot is for trusted, explicitly opted-in worktrees in the same
+project, using a locked public npm install with scripts disabled. It restores
+one independently writable dependency tree only after checking the stored and
+staged trees, including file contents, permissions and checkout-local links.
+Existing installs are never replaced. An unsupported layout, unavailable
+store or failed verification leaves the checkout unmodified; an already
+approved local install is a separate operation. Reuse grants no network,
+script, native build or runtime permissions. Read-only work should not call
+it. See the [daemon integration contract](../../docs/build-storage.md#verified-node-snapshot-adapter).
+
 ## Deferred Git checkout experiment (#4882)
 
 Implemented as an opt-in developer CLI, fixture-verified on macOS. Read-only
