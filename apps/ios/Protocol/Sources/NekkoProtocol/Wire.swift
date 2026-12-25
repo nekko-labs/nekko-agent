@@ -89,6 +89,8 @@ public enum Channels {
     public static let serviceStatus = "service:status"
     /// The organizations' computers that run CI runners (decision 0064), through the paired computer.
     public static let fleetRunners = "fleet:runners"
+    /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
+    public static let fleetOpenSetup = "fleet:openSetup"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -191,7 +193,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners, fleetOpenSetup,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -864,6 +866,8 @@ public struct PcSettings: Equatable, Sendable {
     /// computer that doesn't send them yet (an older one).
     public var mcpServers: [McpServerInfo]? = nil
     public var connectors: [String]? = nil
+    /// The computer shows Fleet (`experimental.fleet`); read only here.
+    public var fleet = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -902,6 +906,7 @@ public struct PcSettings: Equatable, Sendable {
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
         if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
+        out.fleet = v["experimental"]?.flag("fleet") == true
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
         if v["mediaConfigurations"] != nil {

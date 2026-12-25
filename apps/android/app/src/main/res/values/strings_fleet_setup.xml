@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fleet_setup_title">Fleet</string>
+    <string name="fleet_setup_heading">Put every computer to work</string>
+    <string name="fleet_setup_intro">Fleet sends each chat to a computer that is free.</string>
+    <string name="fleet_setup_now">Set up now on my computer</string>
+    <string name="fleet_setup_pick_title">Set up on which computer?</string>
+    <string name="fleet_setup_pick_text">Fleet setup opens on its screen.</string>
+    <string name="fleet_setup_row_free">Nobody is using it</string>
+    <string name="fleet_setup_row_in_use">In use. It gets a notification</string>
+    <string name="fleet_setup_row_away">Not connected. Wake it to use it</string>
+    <string name="fleet_setup_row_old">Update Nekko Agent there first</string>
+    <string name="fleet_setup_other">Use a computer that is not here</string>
+    <string name="fleet_setup_open_title">It’s open on %1$s</string>
+    <string name="fleet_setup_open_text">Go to it and carry on there.</string>
+    <string name="fleet_setup_notice_title">%1$s got a notification</string>
+    <string name="fleet_setup_notice_text">Someone may be using it, so it asks first. Click the notification there to open Fleet setup.</string>
+    <string name="fleet_setup_done">Done</string>
+    <string name="fleet_setup_again">Open it again</string>
+    <string name="fleet_setup_another">Pick another computer</string>
+    <string name="fleet_setup_none_title">First, a computer</string>
+    <string name="fleet_setup_none_text">Fleet runs on your computers. Your phone sends them work.</string>
+    <string name="fleet_setup_step_1">Install Nekko Agent on a Mac, Windows PC or Linux PC.</string>
+    <string name="fleet_setup_step_2">Sign in there with the same account, or pair it with this phone.</string>
+    <string name="fleet_setup_step_3">Open Fleet there and choose Set up.</string>
+    <string name="fleet_setup_looking">Looking for a computer</string>
+    <string name="fleet_setup_share">Share the download link</string>
+</resources>

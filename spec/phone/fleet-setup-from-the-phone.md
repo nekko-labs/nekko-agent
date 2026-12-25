@@ -5,13 +5,23 @@ area: phone
 
 # Fleet setup from the phone (2026-12-25)
 
-`[the computer's side implemented 2026-12-25, #5794: the daemon, the phone gate and the desktop app are unit-tested, the daemon with a stand-in app; not yet between a phone and a computer. The phones' screens are planned]` Design: [fleet-introduction-design-v2](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-introduction-design-v2.html).
+`[implemented 2026-12-25 on the computer, iPhone and Android, #5794: unit-tested on each side, the daemon with a stand-in app; not yet between a real phone and a real computer]` Design: [fleet-introduction-design-v2](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-introduction-design-v2.html).
 
 ## User intent
 
 Philip (2026-12-25): *"setup now on my computer", then it can show available computers and directly trigger opening up the setup on that machine. if no computers available (from the phone), tell them, they need to install nekko agent on a machine, then open up fleet.*
 
 Fleet is set up on a computer, where the models and the other computers are. The phone gets the person there.
+
+## What the user sees on the phone
+
+The same on iPhone and Android.
+
+- **Computers** opens with *Put every computer to work* and **Set up now on my computer**, while the connected computer shows Fleet (`experimental.fleet`). At launch it always shows (`FleetSetup.launched`, `FLEET_LAUNCHED`).
+- **Set up on which computer?** lists every computer, the ones that can open it first: *Nobody is using it*, *In use. It gets a notification*, *Online* (it didn't say), *Connecting…*, *Not connected. Wake it to use it*. The last two can't be picked. One that refuses because it is too old turns to *Update Nekko Agent there first*. The list is read again every 10 seconds.
+- **After picking**, what the computer said it showed: *It's open on Spare PC*, or *Spare PC got a notification*, with **Open it again** and **Pick another computer**. If it could not be shown, why, on the list.
+- **No computer paired, or Use a computer that is not here**: *First, a computer*, the three steps (install Nekko Agent, sign in with the same account or pair, open Fleet there and choose **Set up**), **Share the download link** and **Pair a computer**. It turns into the list when a computer appears.
+- Asking goes over that computer's own link. The computer the phone is on doesn't change.
 
 ## What the user sees on the computer
 
