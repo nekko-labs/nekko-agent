@@ -85,6 +85,8 @@ Agents show their status with our glyphs, never a generic dot:
 
 Inside a chat, the live reply row under the transcript (the thought bubble or terminal before "Thinking", "Running 1 tool") is tinted `--accent`, the theme's primary colour, not `--success`: it is the chat's own activity, the same plum as the live activity group above it.
 
+A computer in Fleet shows a mark (`FleetMark`) and a word: full square always on, half square when nobody is using it, round a VM, outline asleep or off, a hole while it works. The shape says it; colour only repeats it.
+
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 
 ## Icons
@@ -109,6 +111,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | Popover, menu | Fades in, rises 4px, scales from 0.98 at its anchor | 200ms in, 150ms out |
 | Tooltip | Fades in, moves 4px out from its anchor, scales from 0.98; none when sliding between tips | 200ms in, gone at once |
 | Status change | Word crossfades, glyph changes | 200ms |
+| Fleet's opening | Computers people recognise hold 1.3s, each fades to its mark, then the twelve shrink into the whole fleet as the rest fade in from the middle out. Once per visit. Reduced motion shows the end | About 3.5s |
 | Meter, theme | Width or colour eases to the new value | `--dur-slow` 260ms |
 | Toast | Rises 8px and fades in; fades out after 4s | 200ms |
 | Ambient glow (phone chat) | The end whose turn it is brightens from half; the other dims first. That end moves like quiet northern lights (`Curtain`): five scenes (Drift, Rays, Sweep, Ripple, Arc) that melt into each other in a new order every turn and never loop, at most 30fps: top during work, bottom for 45s after a reply, then it slows to a stop. Its tone leads, with a hint of a second: `--info` with green at the top, the accent with `--info` at the foot. Never more than 13.6% of colour behind text; on iPhone the bottom also animates throughout recording. On both phones the foot is as tall as the message box: its colour runs up both sides of the box and fades 40 past its top, at the same strength. On iPhone the same colour also lights the ground behind the box in a rounded rise that is gone by the box's top edge, so a glass box (New chat) sits in the light instead of on a darker block framed by the gutters; the panel's own shadow is never clipped to a straight edge. Motion stops in Low Power Mode, Battery Saver and reduced motion. | Dim 220ms, brighten 300ms after 80ms, 16s a scene of which 6s melts into the next, 3s to slow to a stop |
@@ -129,7 +132,7 @@ Move 8px at most. Animate `opacity` and `transform`, never blur, bounce or overs
 - **Row**: no border, no resting background. Leading glyph, title, one line of detail, metadata pushed right, trailing actions. Hover is a neutral wash (`--q-wash`) under `@media (hover: hover)`. Row actions are faint until hover or focus, always visible on touch.
 - **Disabled or blocked**: title in `--ink-faint` and the reason as the detail, in words.
 - **Group**: a 12/500 `--ink-soft` label and its rows, `--q-group` above it. No divider between groups of the same kind.
-- **Buttons in Settings** (`.settings-panel .btn`, from 2026-12-24) are the composer's chips: a full pill, 28 tall (44 under a finger), 14 of padding, 12px label, the `--surface-2` wash and its one contact shadow; pointing at one lights it `--accent` on `--accent-soft`. The one primary in a panel is `--cta` with `--cta-ink`, 12/600, with no gradient, glow or edge. A small action beside a heading is `.btn-quiet`. **Deleting, removing, canceling a plan and leaving** is `.btn-quiet-danger`: faint words at the right end of its row, danger colour only on hover and focus; its confirming button is `.btn-confirm-danger`, also at the right, after the way out.
+- **Buttons in Settings and Fleet** (`.settings-panel .btn`, `.fleet-page .btn`, from 2026-12-24) are the composer's chips: a full pill, 28 tall (44 under a finger), 14 of padding, 12px label, the `--surface-2` wash and its one contact shadow; pointing at one lights it `--accent` on `--accent-soft`. The one primary in a panel is `--cta` with `--cta-ink`, 12/600, with no gradient, glow or edge. A small action beside a heading is `.btn-quiet`. **Deleting, removing, canceling a plan and leaving** is `.btn-quiet-danger`: faint words at the right end of its row, danger colour only on hover and focus; its confirming button is `.btn-confirm-danger`, also at the right, after the way out.
 - **Buttons elsewhere**: slim. 28 tall, 12 of padding each side, 14/500 label, 8 radius. Never pad a `.btn` taller. One primary per view. Secondary is a neutral wash (`.btn` / `.btn-ghost`), not an outline. Destructive is words in `--danger-text` until the confirmation.
 - **Tabs** (`QuietTabs`): the label in `--ink-soft`, the selected one in `--ink` on a wash pill that slides.
 - **Fields** (`quiet-field`): no border at rest, a faint wash, the `--ring` halo and an accent edge on focus.
