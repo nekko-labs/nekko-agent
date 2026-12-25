@@ -75,6 +75,54 @@ class DraftStoreTest {
         assertEquals("""{}""", (files.files["c1" to "drafts"] as kotlinx.serialization.json.JsonObject)["drafts"].toString())
     }
 
+    @Test fun `New chat's unsent message follows the active computer and leaves no copy`() = runTest {
+        val files = MemoryOfflineFiles()
+        val store = DraftStore(files, backgroundScope, debounceMs = 60_000)
+        val key = DraftStore.NEW_CHAT
+        store.load("c1")
+        store.set(key, Draft("Plan the trip", skill, listOf("photo"), modelId = "m1", workspaceId = "w1"))
+
+        // Opening a chat on another computer: the words are there, that computer's choices are not.
+        store.load("c2")
+        assertEquals(Draft("Plan the trip", images = listOf("photo")), store.draft(key))
+        store.set(key, Draft("Plan the trip to Kyoto", images = listOf("photo"), modelId = "m2"))
+
+        // Back again: the words as they are now, with the first computer's own model, folder and skill.
+        store.load("c1")
+        assertEquals(Draft("Plan the trip to Kyoto", skill, listOf("photo"), modelId = "m1", workspaceId = "w1"), store.draft(key))
+
+        // Sent from the second computer: nothing turns up later on the first, or after a restart.
+        store.load("c2")
+        store.clear(key)
+        for (s in listOf(store, DraftStore(files, backgroundScope))) {
+            s.load("c1")
+            assertFalse(s.draft(key).hasContent)
+            s.load("c2")
+            assertFalse(s.draft(key).hasContent)
+        }
+    }
+
+    @Test fun `arriving words never replace or repeat what is there`() = runTest {
+        val files = MemoryOfflineFiles()
+        fun arrive(words: String, there: String): String {
+            files.files["c2" to "drafts"] = buildJsonObject {
+                put("v", 1)
+                put("drafts", buildJsonObject { put("new", buildJsonObject { put("text", there) }) })
+            }
+            val store = DraftStore(files, backgroundScope, debounceMs = 60_000)
+            store.load("c1")
+            store.set(DraftStore.NEW_CHAT, Draft(words))
+            store.load("c2")
+            return store.draft(DraftStore.NEW_CHAT).text
+        }
+        assertEquals("Plan the trip", arrive("Plan the trip", "Plan the"))
+        assertEquals("Plan the trip", arrive("Plan the", "Plan the trip"))
+        assertEquals("Fix the build\n\nPlan the trip", arrive("Plan the trip", "Fix the build"))
+        assertEquals("Review PR 7", Draft.adding("Review PR 7", " "))
+        assertEquals("Review PR 7\n\nhalf a thought", Draft.adding("Review PR 7", "half a thought"))
+        assertEquals("Review PR 7 please", Draft.adding("Review PR 7", "Review PR 7 please"))
+    }
+
     @Test fun `adding or removing a photo survives a restart without waiting for the typing pause`() = runTest {
         val files = MemoryOfflineFiles()
         val store = DraftStore(files, backgroundScope, debounceMs = 60_000)

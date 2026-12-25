@@ -48,7 +48,7 @@ describe('Edit layout', () => {
     act(() => useStore.setState({ pluginSurfaces: [notes, wallOnly, monitor] }));
     mount();
     expect(rows()).toEqual(['control.effort', notes.id]);
-    expect([...select(notes.id).options].map((o) => o.textContent)).toEqual(['Under the message box (where it starts)', 'Settings › Plugins', 'Its own page']);
+    expect([...select(notes.id).options].map((o) => o.textContent)).toEqual(['Under the message box (where it starts)', 'Its plugin’s page', 'Its own page']);
     expect([...select('control.effort').options].map((o) => o.value)).toEqual(['chat.composer', 'titlebar.end']);
     expect(host.querySelector('[data-edit-layout-no-plugins]')).toBeNull();
   });

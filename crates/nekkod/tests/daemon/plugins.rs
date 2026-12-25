@@ -21,6 +21,43 @@ fn package() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_language_pack_gives_its_texts_while_it_is_on() {
+    let root = std::env::temp_dir().join(format!("nekkod-language-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+    let pack = |texts: &str| {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let manifest = json!({ "format": 2, "kind": "plugin", "id": "com.example.italian", "name": "Italian", "version": "1.0.0",
+            "contributes": { "languages": [{ "id": "it", "label": "Italiano", "file": "it.json" }] } });
+        for (name, body) in [("nekko.json", manifest.to_string()), ("it.json", texts.to_string())] {
+            w.start_file(name, SimpleFileOptions::default()).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) })
+    };
+    let (code, out) = post(d.port, "plugins:inspect", json!([pack(r#"{"{n} left":"finito"}"#)]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    assert!(out.to_string().contains("it.json: \\\"{n} left\\\" must keep the same {blanks}"), "{out}");
+
+    let good = pack(r#"{"Installed":"Installati"}"#);
+    let (_, i) = post(d.port, "plugins:inspect", json!([good]), Some(TOKEN)).await;
+    assert_eq!(
+        (&i["manifest"]["level"], &i["consent"]["adds"]),
+        (&json!("style"), &json!(["A language for the app: Italiano"])),
+        "{i}"
+    );
+    let (_, out) = post(d.port, "plugins:install", json!([good, i["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+    let (_, l) = post(d.port, "plugins:languages", json!([]), Some(TOKEN)).await;
+    assert_eq!((&l[0]["id"], &l[0]["texts"]["Installed"]), (&json!("it"), &json!("Installati")), "{l}");
+    post(d.port, "plugins:setEnabled", json!(["com.example.italian", false]), Some(TOKEN)).await;
+    assert_eq!(post(d.port, "plugins:languages", json!([]), Some(TOKEN)).await.1, json!([]));
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_plugin_installs_only_with_its_fingerprint_and_comes_out_cleanly() {
     let root = std::env::temp_dir().join(format!("nekkod-plugins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

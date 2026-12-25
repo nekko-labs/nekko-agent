@@ -3,6 +3,7 @@ import type { CatalogPlugin, InstalledPlugin, PluginCatalog } from '@nekko-agent
 import { CubeIcon } from '../icons.js';
 import { gitSourceWords, LevelWord } from './PluginWords.js';
 import { CATEGORY, categoryOf, levelOf, nameOf, installsWords, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { tx } from '../texts.js';
 
 /*
@@ -92,6 +93,8 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
               )}
             </div>
           )}
+          {/* The plugin's own settings, when it has some and is on. */}
+          {installed?.enabled && <PluginSlot slot="settings.section" plugin={installed.id} height={320} className="mt-(--q-section)" />}
           <Adds adds={adds} />
         </div>
         <aside className="min-w-0 md:pt-[68px]" data-plugin-info>

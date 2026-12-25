@@ -92,6 +92,8 @@ final class AppModel {
     enum ComposerEntry { case text, photos }
     /// One-shot intent on the existing new-chat route; never a second draft.
     var composerEntry: ComposerEntry?
+    /// Files attached in New chat. Kept here, not in its screen, so turning the phone or minimizing keeps them.
+    var newChatFiles = FileTray()
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?

@@ -283,6 +283,45 @@
           },
           "description": "Level: Style."
         },
+        "languages": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "file"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z]{2,3}$",
+                "not": {
+                  "enum": [
+                    "en",
+                    "es",
+                    "fr",
+                    "de",
+                    "pt",
+                    "ja",
+                    "zh"
+                  ]
+                }
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "file": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          },
+          "description": "Level: Style."
+        },
         "panels": {
           "type": "array",
           "maxItems": 200,

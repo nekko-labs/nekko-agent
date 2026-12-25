@@ -10,7 +10,7 @@ declare global {
      */
     nekkoChrome?: {
       reportNotificationVisibility: (report: import('../notificationVisibility.js').NotificationVisibilityReport) => void;
-      reportLanguage?: (lang: string) => void;
+      reportLanguage?: (lang: string, pack?: Readonly<Record<string, string>>) => void;
       deepLinksReady?: () => void;
       postBillingNotice?: (kind: string, id: string) => void;
       platform: string;

@@ -10,7 +10,7 @@ import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { msg, tx } from '../texts.js';
 
 /*
- * Settings › Plugins, the browse page (#4826, design nekko-designs/plugins-settings-design-v2.html,
+ * The Plugins page: what can be installed and what is (#4826, design nekko-designs/plugins-settings-design-v2.html,
  * frames 1, 2, 3, 7 and 8). One page for Nekko's catalog and what is installed. The words are the
  * engine's (`plugins:catalog`, `plugins:list`); this file only arranges them. No cards: a plugin's
  * picture is an object, its words sit on the page. Install counts are Nekko Cloud's (#4931).
@@ -145,16 +145,15 @@ export interface PluginsBrowseProps {
   /** Opens a plugin's page (#4827). */
   onOpen?: (id: string) => void;
   /** Where the page starts (tests; the page opens on All with nothing typed). */
-  start?: { tab?: Tab; query?: string; category?: PluginCategory };
-  /** On the Plugins page (#5461), whose own list picks the group: one group, or all of them. No category row. */
+  start?: { tab?: Tab; query?: string };
+  /** The Plugins page's own list picks the group (#5461): one group, or all of them. */
   section?: 'all' | PluginCategory;
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checking = false, news = '', onToggle, onRemove, onOpen, start, section }: PluginsBrowseProps) {
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checking = false, news = '', onToggle, onRemove, onOpen, start, section = 'all' }: PluginsBrowseProps) {
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
-  const [picked, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
-  const category = section && section !== 'all' ? section : picked;
+  const category = section === 'all' ? null : section;
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
   // A Marketplace skill is a plugin too, but shows with the skills (#5462): here they are one line.
   const installed = (plugins ?? []).filter((p) => !isMarketSkillPlugin(p.id));
@@ -175,7 +174,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
   const counts = installed.length;
   const tabs = [
     { value: 'all' as const, label: tx('All') },
-    { value: 'installed' as const, label: tx('Installed'), hint: counts > 0 ? String(counts) : undefined },
+    { value: 'installed' as const, label: tx('Installed|several'), hint: counts > 0 ? String(counts) : undefined },
     { value: 'notInstalled' as const, label: tx('Not installed') },
   ];
 
@@ -247,7 +246,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
           </Section>
         )}
         {!rows && list.length > 0 && (
-          <Section title={sentence(list.length)} meta={category === 'themes' ? tx('Choose a theme in Plugins › Themes') : undefined}>
+          <Section title={sentence(list.length)}>
             <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
@@ -277,26 +276,13 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
-        {(!section || section === 'all') && <QuietTabs label={tx('Show')} items={tabs} value={tab} onChange={setTab} />}
+        {section === 'all' && <QuietTabs label={tx('Show')} items={tabs} value={tab} onChange={setTab} />}
         <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">{tx('Search plugins')}</span>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
           <input type="search" className="quiet-field py-1.5 pl-9 text-sm" placeholder={tx('Search plugins')} value={query} onChange={(e) => setQuery(e.target.value)} data-plugins-search />
         </label>
       </div>
-      {!section && <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label={tx('Category')} data-plugin-categories>
-        {PLUGIN_CATEGORIES.map((cat) => {
-          const { label, Icon } = CATEGORY[cat];
-          const on = category === cat;
-          return (
-            <button key={cat} type="button" aria-pressed={on} className={`inline-flex items-center gap-1.5 py-1 transition-colors duration-(--dur-fast) ${on ? 'text-accent' : 'text-ink-soft hover:text-ink'}`} onClick={() => setCategory(on ? null : cat)} data-plugin-category={cat}>
-              <Icon className="size-4" />
-              {tx(label)}
-              {on && <CheckIcon className="size-3" />}
-            </button>
-          );
-        })}
-      </div>}
       {catalog === 'unavailable' && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
           {tx("Nekko's catalog can't be reached now.")} <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? tx('Checking…') : tx('Check again')}</button>

@@ -293,6 +293,9 @@ export function connectorServerId(qualified: string): string {
   return qualified.replace(/[^A-Za-z0-9-]/g, '-');
 }
 
+/** One language a plugin brings (`plugins:languages`): `texts` maps the app's English texts to it. */
+export interface PluginLanguagePack { plugin: string; name: string; id: string; label: string; texts: Record<string, string> }
+
 /** The connectors in `plugins:contributions`, for the MCP lists. Never copied into settings. */
 export function pluginConnectorsFrom(items: PluginContribution[]): PluginMcpConnector[] {
   return items.filter((c) => c.kind === 'connector').map((c) => {

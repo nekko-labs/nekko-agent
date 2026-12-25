@@ -2,7 +2,7 @@
 import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
-import { LANGUAGE_CHANNEL, setShellLanguage, tx } from '../shellTexts.js';
+import { LANGUAGE_CHANNEL, packWords, setShellLanguage, tx } from '../shellTexts.js';
 import { pickLanguage, supportedLanguage, type Language } from '../languages.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
@@ -260,8 +260,8 @@ function installMacAppMenu(): void {
 }
 
 /** The tray, the menu bar and notifications in `lang`, redrawn once its words are read. */
-async function applyShellLanguage(lang: Language): Promise<void> {
-  await setShellLanguage(lang);
+async function applyShellLanguage(lang: Language, pack?: Record<string, string>): Promise<void> {
+  await setShellLanguage(lang, pack);
   if (process.platform === 'darwin') installMacAppMenu();
   desktopTray?.languageChanged();
 }
@@ -880,9 +880,10 @@ app.whenReady().then(async () => {
   registerWebAuthnCeremony();
   setWindowStateDir(dataDir);
   void applyShellLanguage(pickLanguage(savedLanguage(dataDir), app.getPreferredSystemLanguages()));
-  ipcMain.on(LANGUAGE_CHANNEL, (event, lang: unknown) => {
-    const known = supportedLanguage(lang);
-    if (known && trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) void applyShellLanguage(known);
+  ipcMain.on(LANGUAGE_CHANNEL, (event, lang: unknown, pack: unknown) => {
+    // A code main doesn't know is a plugin's language: its words come with it.
+    const known = supportedLanguage(lang) ?? (typeof lang === 'string' && /^[a-z]{2,3}$/.test(lang) && pack ? lang : undefined);
+    if (known && trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) void applyShellLanguage(known, packWords(pack));
   });
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line

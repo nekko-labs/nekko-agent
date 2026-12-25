@@ -117,7 +117,10 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - **+** is larger than the glyphs beside it (28 against 20) and in the accent, in the slim bar, New chat and a chat, on both phones. It still turns to an x while its menu is open.
 - A swipe down follows the finger one to one. Past a third of the way, or on a flick, it minimizes; otherwise it springs back open. Nekko ducks as soon as the swipe starts.
 - The down arrow at the top left, Android Back and the VoiceOver escape gesture also minimize. The pencil on Agents opens it with the same motion.
-- Unsent text stays in the slim bar, and no empty chat is created by minimizing.
+- Unsent text stays in the slim bar, and no empty chat is created by minimizing. Photos, a skill or (iPhone) files with no words show there as **Draft**.
+- **One unsent message for the whole phone** `[implemented 2026-12-25; unit tests on both phones; not yet on a physical phone]`: New chat's words and photos follow the active computer, so opening a chat on another computer, or Auto or **Run on** choosing one, never hides them or leaves an old copy to turn up later. The model, folder and skill stay with the computer they were picked on and return with the words. Existing chats' drafts stay with their own chat and computer.
+- Text shared from another app, or a pull request's prompt, goes in front of an unsent message instead of replacing it.
+- **Turning or unfolding the phone keeps the open composer** `[implemented 2026-12-25; not yet on a physical phone]`, with its words, photos and files. On a large iPhone, sideways, it becomes New chat's pane, and stays there when Auto or **Run on** changes the computer. On Android it stays open over the two panes. Files attached on iPhone also survive minimizing, until the app ends.
 - One light haptic as it opens and one as it lands back. Springs are critically damped (no bounce), and closing is faster than opening.
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.

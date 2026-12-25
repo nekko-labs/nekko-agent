@@ -372,6 +372,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     installPlugin: (pkg, approve) => call(IpcChannels.pluginsInstall, pkg, approve),
     setPluginEnabled: (id, enabled) => call(IpcChannels.pluginsSetEnabled, id, enabled),
     removePlugin: (id) => call(IpcChannels.pluginsRemove, id),
+    pluginLanguages: () => call(IpcChannels.pluginsLanguages),
     pluginContributions: () => call(IpcChannels.pluginsContributions),
     pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
