@@ -223,10 +223,24 @@ On a PR, Native iOS checks dark mode only when the change touches colours
 (`scripts/ios-theme-scope.mjs`); add `ci:theme` to force light and dark for theme work
 the script cannot see. The nightly run always checks both.
 
+### What Native iOS runs, and when
+
+| When | Suite | Macs |
+| --- | --- | --- |
+| A PR (in a batch) and a merge to `main` | **must-pass**: the unit tests, one screen test per main flow (`MUST_PASS` in `scripts/ios-suite-shards.mjs`), and a real pairing with a computer | 2 |
+| Nightly on `main` | **full**: every test, light and dark. A failure opens the `ios-nightly` issue, or comments on it, naming the tests | 6 |
+| `gh workflow run ios-native.yml --ref <branch>` | **full**; add `-f suite=must-pass` for what a PR runs | 6 or 2 |
+
+Run the full suite on your branch before merging a change many screens share (navigation,
+the message box, the theme). A new test is a unit test by default (`apps/ios/Protocol`,
+no simulator); write a screen test only for what needs a real screen, and it runs nightly.
+A test joins `MUST_PASS` only when its flow breaking would stop people using the app and it
+passes first time every time; keep the list under 12 minutes.
+
 ### Native iOS suite shards (#2035)
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
-per-shard duration remain unverified. The required `protocol-and-build` matrix
+per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
 has six isolated jobs, each keeping the existing 85-minute timeout:
 
 - **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
@@ -236,9 +250,9 @@ has six isolated jobs, each keeping the existing 85-minute timeout:
   shorter one. A leg that reaches 85 is cancelled, and the classes later in the
   alphabet never run: that hid half of this leg until December 2026.
 - **pairing:** the pair/stream/approval journey for every scoped appearance, with
-  both fresh-stack attempts preserved.
+  both fresh-stack attempts preserved, and the relay test.
 - **journeys:** the remaining seven live journeys, serial against fresh stacks. The shortest leg,
-  so the protocol and app-state unit tests and the relay test run here, once.
+  so the protocol and app-state unit tests run here, once. (On a PR, `must-pass` runs them.)
 
 Every leg builds the app and audits its bundle: repeating that costs about 4 minutes but
 avoids transferring simulator builds between hosts. Only the two live legs build the relay
