@@ -53,6 +53,14 @@ describe('RunnerCard', () => {
     expect(html).not.toContain('data-running-job');
   });
 
+  it('says why it has no saved VM, in the panel too, and only then', () => {
+    const idle = { state: 'ready' as const, slots: [], recent: [], reasons: [] };
+    for (const compact of [false, true]) {
+      expect(render(view({ ...idle, savedVm: { why: ['job'], retryAt: now - 1 } }), null, undefined, compact)).toContain('Stopped making a saved VM (a job came first). Next try when this Mac is free.');
+      expect(render(view({ ...idle, savedVm: null }), null, undefined, compact)).not.toContain('data-saved-vm');
+    }
+  });
+
   it('does not invent VM names or log actions for empty slots', () => {
     const html = render(view({ slots: [], recent: [] }));
     expect(html).not.toContain('data-runner-vm');

@@ -554,15 +554,18 @@ func run() -> Never {
     watch.setEventHandler { if !peerConnected(netFd) { stopForLostNetwork(vm) } }
     watch.resume()
 
-    // SIGUSR1 with --save-to: pause, write the VM's memory there and exit. The disk stays as the
-    // guest left it, so the two together are the saved VM.
-    signal(SIGUSR1, SIG_IGN)
-    let save = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
-    save.setEventHandler {
-        guard let to = flag("--save-to") else { return }
-        saveAndExit(vm, to: URL(fileURLWithPath: to))
+    // With --save-to: SIGUSR2 pauses the VM while the Mac is busy, SIGCONT lets it go on, and SIGUSR1
+    // writes its memory there and exits. The disk stays as the guest left it, so the two together are
+    // the saved VM.
+    let saver = flag("--save-to").map { Saver(vm: vm, url: URL(fileURLWithPath: $0)) }
+    let asks: [(Int32, Saver.Goal)] = [(SIGUSR1, .save), (SIGUSR2, .pause), (SIGCONT, .run)]
+    let signals = asks.map { number, goal in
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+        source.setEventHandler { saver?.go(goal) }
+        source.resume()
+        return source
     }
-    save.resume()
 
     if let from = flag("--restore") {
         restore(vm, from: URL(fileURLWithPath: from))
@@ -576,15 +579,44 @@ func run() -> Never {
             }
         }
     }
-    withExtendedLifetime((vm, delegate, term, watch, save)) { dispatchMain() }
+    withExtendedLifetime((vm, delegate, term, watch, signals)) { dispatchMain() }
 }
 
-func saveAndExit(_ vm: VZVirtualMachine, to url: URL) {
-    vm.pause { paused in
-        if case .failure(let error) = paused { finish("error", "cannot pause the VM: \(error)", code: 1) }
-        vm.saveMachineStateTo(url: url) { error in
-            if let error { finish("error", "cannot save the VM: \(error)", code: 1) }
-            finish("saved", "", code: 0)
+/// Moves a VM being made into a saved one towards the last goal it was given. A pause or a resume
+/// takes a moment, so each one looks at the goal again when it ends.
+final class Saver {
+    enum Goal { case run, pause, save }
+    private let vm: VZVirtualMachine
+    private let url: URL
+    private var goal = Goal.run
+
+    init(vm: VZVirtualMachine, url: URL) {
+        (self.vm, self.url) = (vm, url)
+    }
+
+    func go(_ goal: Goal) {
+        self.goal = goal
+        settle()
+    }
+
+    private func settle() {
+        switch (goal, vm.state) {
+        case (.pause, .running), (.save, .running):
+            vm.pause { paused in
+                if case .failure(let error) = paused { finish("error", "cannot pause the VM: \(error)", code: 1) }
+                self.settle()
+            }
+        case (.run, .paused):
+            vm.resume { resumed in
+                if case .failure(let error) = resumed { finish("error", "cannot resume the VM: \(error)", code: 1) }
+                self.settle()
+            }
+        case (.save, .paused):
+            vm.saveMachineStateTo(url: url) { error in
+                if let error { finish("error", "cannot save the VM: \(error)", code: 1) }
+                finish("saved", "", code: 0)
+            }
+        default: break
         }
     }
 }

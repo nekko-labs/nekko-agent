@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AutomationTask, BootedSimulator, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, ProcessRow, RunningBuild, SessionSummary, SlotState } from '@nekko-agent/shared';
-import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, shortModelName, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
+import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, reasonText, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, shortModelName, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { runningSessionIds, useRunningSessionsSnapshot } from '../liveRuns.js';
 import { useStore } from '../store.js';
@@ -78,7 +78,7 @@ function useRunnerVms(initial?: RunnerView[]) {
   }, [initial]);
   return views.flatMap((v) => v.slots.flatMap((s, i) => {
     const busy = s.state === 'running' || s.state === 'draining';
-    const name = busy ? s.job?.job ?? s.jobName ?? 'Starting a job' : VM_WITHOUT_JOB[s.state];
+    const name = busy ? s.job?.job ?? s.jobName ?? 'Starting a job' : s.pausedWhy?.length ? `Saved VM paused: ${reasonText(s.pausedWhy[0]).short}` : VM_WITHOUT_JOB[s.state];
     return name ? [{ key: `${v.config.id}:${s.vm ?? i}`, runner: v.config.label, name, busy, repo: s.job?.repo, since: s.since }] : [];
   }));
 }
