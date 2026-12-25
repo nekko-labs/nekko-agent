@@ -8,6 +8,7 @@ import {
   approvalPolicy,
   dataDir,
   resolveTarget,
+  terminalText,
   remoteStatusIfShown,
   type ChatOutputEvent,
 } from './lib.js';
@@ -274,7 +275,7 @@ export async function runCli(argv: string[]): Promise<void> {
       if (!list.length) return void console.log('No sessions yet.');
       for (const s of list) {
         console.log(
-          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messageCount}msg  ${s.title}`,
+          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messageCount}msg  ${terminalText(s.title)}`,
         );
       }
       return;
@@ -305,7 +306,7 @@ export async function runCli(argv: string[]): Promise<void> {
         approve: policy,
         timeoutMs: value(flags, 'timeout') ? Number(value(flags, 'timeout')) * 1000 : undefined,
         onText: (t) => {
-          if (!json) process.stdout.write(t);
+          if (!json) process.stdout.write(terminalText(t));
         },
         onEvent: flags.stream === 'ndjson' ? printEvent : undefined,
       });
@@ -333,7 +334,7 @@ export async function runCli(argv: string[]): Promise<void> {
           const mapped = mapWatchEvent(e);
           if (mapped) printEvent(mapped);
         } else if (e.type === 'text') {
-          process.stdout.write(e.delta);
+          process.stdout.write(terminalText(e.delta));
         } else {
           process.stdout.write(`\n[${e.sessionId.slice(0, 8)}] ${e.type}\n`);
         }

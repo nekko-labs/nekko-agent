@@ -7,7 +7,7 @@
 use crate::allowlist::{Dialect, runs_git};
 use crate::bash::{Failure, RunRequest};
 use crate::context::{ChatMode, ToolCall, ToolContext, ToolResult};
-use crate::gitguard::{harden_git_command, hardened_git_env, touches_git_config};
+use crate::gitguard::{harden_git_command, hardened_git_env, runs_later};
 use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped, default_guardrails};
 use crate::js;
 use crate::nodefs;
@@ -147,12 +147,15 @@ async fn approve(call: &ToolCall, ctx: &ToolContext, reason: &str, severity: Sev
 }
 
 /// Whether a write or edit to `p` may go ahead: asked in ask mode and the
-/// ask-everything sandbox, and in every mode but YOLO when `p` is where git
-/// reads configuration from (its config can name programs that a later
-/// auto-run `git status` would run; decision 0010).
+/// ask-everything sandbox, and in every mode but YOLO when writing `p` can run
+/// something later without another prompt ([`runs_later`]): git configuration
+/// (a later auto-run `git status` runs programs it names; decision 0010), a
+/// shell profile, a folder's hooks.
 async fn write_approved(call: &ToolCall, ctx: &ToolContext, p: &str, verb: &str) -> bool {
-    if ctx.mode != ChatMode::Yolo && touches_git_config(p) {
-        let reason = format!("{verb} {p}: git configuration, which can name programs git runs");
+    if ctx.mode != ChatMode::Yolo
+        && let Some(why) = runs_later(p)
+    {
+        let reason = format!("{verb} {p}: {why}");
         return approve(call, ctx, &reason, Severity::High).await;
     }
     !asks_everything(ctx) || approve(call, ctx, &format!("{verb} {p}"), Severity::Medium).await

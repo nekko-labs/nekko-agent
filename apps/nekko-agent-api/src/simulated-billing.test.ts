@@ -711,6 +711,35 @@ describe("trial job", () => {
   });
 });
 
+describe("renewal with no payment method", () => {
+  it("goes past due and ends on Free when the retries run out", async () => {
+    const staff = await user("philip@nekkolabs.com");
+    await setBilling(staff.token, "on");
+    const u = await user("nomethod@example.com");
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
+    await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
+    await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u.id]);
+    await PROVIDER.runTrialJob(db, async () => {}, new Date());
+    expect((await call(u.token, "DELETE", "/v1/billing/payment-method")).statusCode).toBeLessThan(300);
+
+    // Past the period's end, then far enough for every retry.
+    const kinds: string[] = [];
+    for (let day = 40; day <= 60; day++) {
+      await PROVIDER.runTrialJob(db, async (ev) => { kinds.push(ev.kind); }, new Date(Date.now() + day * 86_400_000));
+    }
+    const { rows } = await db.query("select s.status, u.plan from sim_subscriptions s join users u on u.id = s.user_id where u.id = $1", [u.id]);
+    expect(rows).toEqual([{ status: "canceled", plan: "free" }]);
+    expect(kinds.filter((k) => k === "payment_failed")).toHaveLength(3);
+    expect(kinds).toContain("subscription_ended");
+  });
+
+  it("refuses a method name that only exists on every object", async () => {
+    const staff = await user("philip@nekkolabs.com");
+    await setBilling(staff.token, "on");
+    expect((await call(staff.token, "POST", "/v1/billing/payment-method", { test: "constructor" })).statusCode).toBe(400);
+  });
+});
+
 // --- Invoices ---
 describe("invoices", () => {
   async function withPaidInvoice() {

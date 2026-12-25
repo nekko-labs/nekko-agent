@@ -104,6 +104,7 @@ export function ComputersSection() {
       if (e.role === 'host') {
         setAsking(null);
         if (e.paired) setLinkNote('Paired. That computer can now connect here.');
+        else if (e.error) setLinkNote(e.error);
         return;
       }
       setJoining(null);

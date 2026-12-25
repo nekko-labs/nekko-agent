@@ -10,7 +10,7 @@
 //! `hypergate cred ls --json`, which lists metadata, never values), so the
 //! other keys Hypergate allows Nekko Agent never reach gh.
 
-use crate::proc::{Output, run};
+use crate::proc::{Output, guard, run, run_env};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -80,7 +80,12 @@ impl GhRoute {
         };
         let mut full = vec!["run", "--agent", HYPERGATE_AGENT, "--with", &id, "--", gh];
         full.extend_from_slice(args);
-        let mut out = run(&cli, &full, timeout, cwd, max).await;
+        // gh runs git in the folder whichever way it is started.
+        let env = match cwd {
+            Some(dir) => guard(gh, dir, args, &[]).await,
+            None => Vec::new(),
+        };
+        let mut out = run_env(&cli, &full, timeout, cwd, max, env).await;
         if refused(&out.stderr) {
             // The grant changed in Hypergate: find the credential again next time.
             *self.credential.lock().await = None;

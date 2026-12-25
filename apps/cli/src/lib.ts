@@ -1,9 +1,10 @@
 import type { PluginClient } from './plugins.js';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { defaultUserDataDir, prepareUserDataRoot } from '@nekko-agent/profile/user-data';
 import { startNekkod, type DaemonProcess } from './engine.js';
 import { brandEnv, CLI_LINK_FILE, isCliLink, IpcChannels, IpcEvents, unsupportedPlatformReason, type CliLink } from '@nekko-agent/shared';
@@ -67,6 +68,17 @@ export function readCliLink(dir = dataDir()): CliLink | null {
 }
 
 /**
+ * Text from a model, a page or a chat's title as a terminal may show it:
+ * without the control characters that start escape sequences, which can set the
+ * clipboard, the window's title or rewrite lines already shown. One character
+ * at a time, so a sequence split between two pieces of a reply is covered too.
+ */
+export function terminalText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+}
+
+/**
  * Where a client should point, and why. Flags beat env, env beats the link
  * file the app wrote, and with none of those there is no server: the CLI opens
  * the data directory itself.
@@ -85,18 +97,33 @@ export function resolveTarget(opts: { url?: string; token?: string } = {}): {
 }
 
 /**
- * Whether the app that wrote the link is still running. Signal 0 checks for a
- * process without touching it; EPERM means it exists but is not ours to signal,
- * which still counts as alive. A link with no pid (an older app) is trusted.
+ * Whether the engine that wrote the link is still running. Signal 0 checks for
+ * a process without touching it; EPERM means it exists but is not ours to
+ * signal, which still counts as alive. After a crash its pid can go to another
+ * program and its port to another server, which must not be sent the token, so
+ * the process has to be a Nekko one too. A link with no pid (an older app) is
+ * trusted.
  */
 function appAlive(pid: number | undefined): boolean {
   if (!pid) return true;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
+    if ((e as NodeJS.ErrnoException).code !== 'EPERM') return false;
   }
+  const name = processName(pid);
+  return name === null || /nekko/i.test(name);
+}
+
+/** The name of a running process, or null where there is no quick way to ask (Windows). */
+function processName(pid: number): string | null {
+  try {
+    if (process.platform === 'linux') return readFileSync(`/proc/${pid}/comm`, 'utf8').trim() || null;
+    if (process.platform === 'darwin') return basename(execFileSync('/bin/ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim()) || null;
+  } catch {
+    /* gone meanwhile, or not allowed to look: the port decides */
+  }
+  return null;
 }
 
 /**

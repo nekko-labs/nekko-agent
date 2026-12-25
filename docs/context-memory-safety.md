@@ -62,7 +62,7 @@ A delete (`rm`, `rmdir`, `unlink`, `Remove-Item`, `del`, `rd`) runs without aski
 
 Some deletes are refused in every mode, YOLO included, and cannot be approved: a delete with no path, a delete of `/`, a drive (`C:\`), a mount point or a folder right under a root (`/usr`, `/tmp`), your home folder or a folder above it, `rm --no-preserve-root`, and a recursive delete whose path starts with a variable (`rm -rf "$DIR/"` deletes `/` when `DIR` is empty). Write the path out instead. The refusal names the reason, for example "Blocked by guardrail (Delete of the home folder)".
 
-Git configuration changes receive special scrutiny because apparently read-only Git commands can invoke configured programs. File edits still go through these gates, including [batch replacements](/docs/file-recovery#how-do-batch-file-edits-work).
+Git configuration changes receive special scrutiny because apparently read-only Git commands can invoke configured programs. Changing a file that other programs run commands from asks too, even inside the chat's folders: `.claude/settings.json`, `.vscode/tasks.json`, `.envrc`, `.husky/`, shell profiles, `.ssh/` and startup folders. File edits still go through these gates, including [batch replacements](/docs/file-recovery#how-do-batch-file-edits-work).
 
 ## How do I give the agent an API key without it seeing the key?
 
@@ -74,7 +74,7 @@ Limits: secrets are kept in memory for that chat, so restarting the app forgets 
 
 ## Does Nekko Agent protect against prompt injection?
 
-Nekko treats outside text as untrusted input. In the native guarded tool path, reading successful web, browser or MCP results marks the chat as having consumed external content. It then asks before fetching a new, unseen URL (including a changed query string), calling MCP tools, delegating to a child or saving a memory. This outbound-data gate reduces opportunities for injected text to send data elsewhere or persist instructions.
+Nekko treats outside text as untrusted input. In the native guarded tool path, reading successful web, browser or MCP results marks the chat as having consumed external content. It then asks before fetching a new, unseen URL (including a changed query string), calling MCP tools, delegating to a child or saving a memory. The mark follows the text: a child's answer, another chat the agent reads, or a chat continued from a summary carries it along. This outbound-data gate reduces opportunities for injected text to send data elsewhere or persist instructions.
 
 It is not complete prompt-injection prevention. Workspace file reads do not currently mark a chat this way, YOLO bypasses this gate, and an approved action can still have harmful effects. Read the approval's destination and purpose. See the [native gate implementation](https://github.com/nekko-labs/nekko-agent/blob/main/crates/nekkod/src/taint.rs).
 

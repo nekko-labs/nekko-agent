@@ -255,7 +255,8 @@ fn execute(
         let settled: Result<String, String> = 'outer: loop {
             // Drain all pending microtasks (tool-call continuations, promise
             // resolutions, timer callbacks).
-            while ctx.execute_pending_job() {}
+            // Each error is one job that threw: drop it and run the rest.
+            while ctx.drain_jobs().is_err() {}
             // Check if the main promise settled.
             if let Some(result) = p.result::<JsValue>() {
                 break 'outer result.catch(&ctx).map_err(|e| e.to_string()).map(|v| {

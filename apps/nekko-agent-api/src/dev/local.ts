@@ -70,6 +70,8 @@ const app = buildServer({
   teamDashboard: { adminEmails: admins },
   logger: false,
   hypergateBridge: { host: new URL(base).host, baseUrl: base, oauthSecret: "dev" },
+  // The console below runs its own scripts and styles.
+  ...(process.env.DEV_WEB_CONSOLE === "1" ? { pagePolicy: "frame-ancestors 'none'" } : {}),
   // Tests sign several devices in from one address.
   syncRateLimit: { max: 100_000, windowMs: 60_000 },
   authRateLimit: { max: 10_000, windowMs: 60_000 },

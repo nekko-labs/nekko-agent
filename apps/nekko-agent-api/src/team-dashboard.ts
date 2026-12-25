@@ -85,6 +85,15 @@ function isEmail(s: unknown): s is string {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isUuid = (s: unknown): s is string => typeof s === "string" && UUID.test(s);
 
+/** A list's place, "<time>:<id>". The time holds colons itself, so the id is what follows the last one. */
+const cursorOf = (at: unknown, id: string) => `${at instanceof Date ? at.toISOString() : String(at)}:${id}`;
+function readCursor(raw: string): { at: string; id: string } | null {
+  const cut = String(raw).lastIndexOf(":");
+  const at = String(raw).slice(0, cut);
+  const id = String(raw).slice(cut + 1);
+  return /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/.test(at) && !Number.isNaN(Date.parse(at)) && isUuid(id) ? { at, id } : null;
+}
+
 // ---------------------------------------------------------------------------
 // Minimal safe Markdown-to-HTML for newsletter emails
 // ---------------------------------------------------------------------------
@@ -323,12 +332,11 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     if (q.marketing === "true") { filters.push("marketing_opt_in = true"); }
     if (q.q) { filters.push(`lower(email) like lower($${params.push(q.q.slice(0, 100) + "%")})`); }
 
-    // Cursor: "created_at:id"
+    // The cursor holds milliseconds, so the order does too; otherwise rows saved together are skipped.
     if (q.cursor) {
-      const [ts, id] = q.cursor.split(":");
-      if (ts && id) {
-        filters.push(`(created_at, id) < ($${params.push(ts)}::timestamptz, $${params.push(id)}::uuid)`);
-      }
+      const at = readCursor(q.cursor);
+      if (!at) return reply.code(400).send({ error: "bad-cursor" });
+      filters.push(`(date_trunc('milliseconds', created_at), id) < ($${params.push(at.at)}::timestamptz, $${params.push(at.id)}::uuid)`);
     }
 
     const where = "where " + filters.join(" and ");
@@ -339,7 +347,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     }>(
       `select id, email, name, list, status, source, marketing_opt_in,
               confirmed_at, invited_at, created_at
-       from signups ${where} order by created_at desc, id desc limit $2`,
+       from signups ${where} order by date_trunc('milliseconds', created_at) desc, id desc limit $2`,
       params,
     );
 
@@ -350,7 +358,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
 
     return {
       rows: page,
-      nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
+      nextCursor: hasMore && last ? cursorOf(last.created_at, last.id) : null,
       total: Number(tot[0]?.n ?? 0),
     };
   });
@@ -384,8 +392,9 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     const header = "email,name,status,source,marketing_opt_in,confirmed_at,invited_at,created_at";
     const csvEsc = (v: string | null | boolean) => {
       if (v === null || v === undefined) return "";
-      const s = String(v);
-      return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
+      // Names and addresses are typed by strangers: a leading quote keeps a spreadsheet from running one as a formula.
+      const s = String(v).replace(/^(?=[=+\-@\t\r])/, "'");
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = rows.map((r) =>
       [r.email, r.name, r.status, r.source, r.marketing_opt_in, r.confirmed_at, r.invited_at, r.created_at].map(csvEsc).join(","),
@@ -476,10 +485,9 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     if (q.plan) { filters.push(`u.plan = $${params.push(q.plan)}`); }
     if (q.q) { filters.push(`lower(u.email) like lower($${params.push(q.q.slice(0, 100) + "%")})`); }
     if (q.cursor) {
-      const [ts, id] = q.cursor.split(":");
-      if (ts && id) {
-        filters.push(`(u.created_at, u.id) < ($${params.push(ts)}::timestamptz, $${params.push(id)}::uuid)`);
-      }
+      const at = readCursor(q.cursor);
+      if (!at) return reply.code(400).send({ error: "bad-cursor" });
+      filters.push(`(date_trunc('milliseconds', u.created_at), u.id) < ($${params.push(at.at)}::timestamptz, $${params.push(at.id)}::uuid)`);
     }
 
     const where = "where " + filters.join(" and ");
@@ -491,7 +499,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
               coalesce(u.last_seen_at, (select max(last_used_at) from api_tokens where user_id = u.id)) as last_seen_at,
               (select count(*)::text from api_tokens where user_id = u.id and revoked_at is null) as devices_count,
               u.last_country
-       from users u ${where} order by u.created_at desc, u.id desc limit $1`,
+       from users u ${where} order by date_trunc('milliseconds', u.created_at) desc, u.id desc limit $1`,
       params,
     );
 
@@ -507,7 +515,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
         ...(r.last_country ? { country: r.last_country } : {}),
         last_country: undefined,
       })),
-      nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
+      nextCursor: hasMore && last ? cursorOf(last.created_at, last.id) : null,
       total: Number(tot[0]?.n ?? 0),
     };
   });
@@ -606,10 +614,9 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     else if (q.assignee === "unassigned") { filters.push("ft.assignee_id is null"); }
     else if (q.assignee && isUuid(q.assignee)) { filters.push(`ft.assignee_id = $${params.push(q.assignee)}`); }
     if (q.cursor) {
-      const [ts, id] = q.cursor.split(":");
-      if (ts && id) {
-        filters.push(`(f.received_on::text, f.id) < ($${params.push(ts)}, $${params.push(id)})`);
-      }
+      const at = readCursor(q.cursor);
+      if (!at) return reply.code(400).send({ error: "bad-cursor" });
+      filters.push(`(f.received_on::text, f.id) < ($${params.push(at.at)}, $${params.push(at.id)}::uuid)`);
     }
     const where = filters.length ? "where " + filters.join(" and ") : "";
 
@@ -639,7 +646,7 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
 
     return {
       rows: page,
-      nextCursor: hasMore && last ? `${last.received_on}:${last.id}` : null,
+      nextCursor: hasMore && last ? cursorOf(last.received_on, last.id) : null,
       total: Number(tot[0]?.n ?? 0),
     };
   });
@@ -875,10 +882,9 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     if (q.status && CONTACT_STATUSES.has(q.status)) { filters.push(`status = $${params.push(q.status)}`); }
     if (q.q) { filters.push(`(lower(name) like lower($${params.push("%" + q.q.slice(0, 100) + "%")}) or lower(email) like lower($${params.push(q.q.slice(0, 100) + "%")}))`); }
     if (q.cursor) {
-      const [ts, id] = q.cursor.split(":");
-      if (ts && id) {
-        filters.push(`(created_at, id) < ($${params.push(ts)}::timestamptz, $${params.push(id)}::uuid)`);
-      }
+      const at = readCursor(q.cursor);
+      if (!at) return reply.code(400).send({ error: "bad-cursor" });
+      filters.push(`(date_trunc('milliseconds', created_at), id) < ($${params.push(at.at)}::timestamptz, $${params.push(at.id)}::uuid)`);
     }
     const where = filters.length ? "where " + filters.join(" and ") : "";
 
@@ -887,7 +893,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       last_contact_at: string | null; next_step: string | null; created_at: string;
     }>(
       `select id, name, email, type, status, last_contact_at, next_step, created_at
-       from outreach_contacts ${where} order by created_at desc, id desc limit $1`,
+       from outreach_contacts ${where} order by date_trunc('milliseconds', created_at) desc, id desc limit $1`,
       params,
     );
 
@@ -898,7 +904,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
 
     return {
       rows: page,
-      nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
+      nextCursor: hasMore && last ? cursorOf(last.created_at, last.id) : null,
       total: Number(tot[0]?.n ?? 0),
     };
   });
@@ -1062,8 +1068,9 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const filters: string[] = [];
     if (q.status) filters.push(`ns.status = $${params.push(q.status)}`);
     if (q.cursor) {
-      const [ts, id] = q.cursor.split(":");
-      if (ts && id) filters.push(`(ns.created_at, ns.id) < ($${params.push(ts)}::timestamptz, $${params.push(id)}::uuid)`);
+      const at = readCursor(q.cursor);
+      if (!at) return reply.code(400).send({ error: "bad-cursor" });
+      filters.push(`(date_trunc('milliseconds', ns.created_at), ns.id) < ($${params.push(at.at)}::timestamptz, $${params.push(at.id)}::uuid)`);
     }
     const where = filters.length ? "where " + filters.join(" and ") : "";
 
@@ -1075,7 +1082,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       `select ns.id, ns.subject, ns.status, ns.total_count, ns.sent_count, ns.failed_count,
               u.email as created_by_email, ns.created_at, ns.finished_at
        from newsletter_sends ns left join users u on u.id = ns.created_by
-       ${where} order by ns.created_at desc, ns.id desc limit $1`,
+       ${where} order by date_trunc('milliseconds', ns.created_at) desc, ns.id desc limit $1`,
       params,
     );
 
@@ -1085,7 +1092,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
 
     return {
       rows: page.map((r) => ({ ...r, created_by: r.created_by_email, created_by_email: undefined })),
-      nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null,
+      nextCursor: hasMore && last ? cursorOf(last.created_at, last.id) : null,
     };
   });
 
@@ -1177,13 +1184,15 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       failed_count: number; created_by_email: string | null; created_at: string;
       started_at: string | null; finished_at: string | null;
     }>(
-      `update newsletter_sends set ${sets.join(", ")} where id = $1
+      `update newsletter_sends set ${sets.join(", ")} where id = $1 and status = 'draft'
        returning id, subject, body_md, status, scheduled_at, total_count, sent_count, failed_count,
                  (select email from users where id = created_by) as created_by_email,
                  created_at, started_at, finished_at`,
       params,
     );
 
+    // Sent or scheduled since the check above: what goes out is what was approved.
+    if (!rows.length) return reply.code(409).send({ error: "not-draft" });
     const r = rows[0];
     return { ...r, created_by: r.created_by_email, created_by_email: undefined };
   });
@@ -1580,7 +1589,9 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     if (q.actor && isUuid(q.actor)) filters.push(`sal.actor_id = $${params.push(q.actor)}`);
     if (q.action) filters.push(`sal.action = $${params.push(q.action)}`);
     if (q.targetKind) filters.push(`sal.target_kind = $${params.push(q.targetKind)}`);
-    if (q.since) filters.push(`sal.created_at >= $${params.push(q.since)}::timestamptz`);
+    if (q.since && Number.isNaN(Date.parse(q.since))) return reply.code(400).send({ error: "bad-since" });
+    if (q.cursor && !/^\d{1,18}$/.test(q.cursor)) return reply.code(400).send({ error: "bad-cursor" });
+    if (q.since) filters.push(`sal.created_at >= $${params.push(new Date(q.since).toISOString())}::timestamptz`);
     if (q.cursor) filters.push(`sal.id < $${params.push(q.cursor)}::bigint`);
     const where = filters.length ? "where " + filters.join(" and ") : "";
 

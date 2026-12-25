@@ -1146,6 +1146,7 @@
   "clip_g",
   "clip_l",
   "llm",
+  "llm_vision",
   "t5xxl",
   "taesd",
   "vae"

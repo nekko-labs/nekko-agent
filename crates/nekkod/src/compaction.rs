@@ -239,13 +239,18 @@ async fn run(
         return Err("Compaction cancelled.".into());
     }
 
-    let marker = v::compaction_result(
+    let mut marker = v::compaction_result(
         &messages,
         &plan,
         &format!("compact_{}", nekko_js::uuid()),
         &summary,
         json!(nekko_js::now_ms()),
     );
+    // A new chat starts from the summary alone: it must still know that what was
+    // summed up includes outside text (decision 0054).
+    if crate::taint::Taint::of_chat(&session, None, ctx.profiles.stores_of(&session_id).scope.dir()).tainted() {
+        marker["untrusted"] = json!(true);
+    }
     let target_new = lock(&job.progress).get("target") == Some(&json!("new"));
     let (st, id, before) = (store.clone(), session_id.clone(), session.clone());
     tokio::task::spawn_blocking(move || land(&st, &id, &before, &plan, &marker, target_new))

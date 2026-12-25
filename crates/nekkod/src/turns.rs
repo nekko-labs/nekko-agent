@@ -2426,16 +2426,7 @@ impl Turns {
         // fields below take it again.
         let taint = {
             let s = lock(&session);
-            let messages = s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-            let mut taint = crate::taint::Taint::from_messages(messages);
-            // A skill from a plugin or the Marketplace is its author's text, not the user's (#4337).
-            let names = if messages.iter().any(|m| m["skill"].is_object()) {
-                nekko_workspace::skills::outside_skill_names(shared.stores.scope.dir())
-            } else {
-                Default::default()
-            };
-            taint.mark_outside_skills(messages, settings.get("approachSkills"), |n| names.contains(n));
-            taint
+            crate::taint::Taint::of_chat(&s, settings.get("approachSkills"), shared.stores.scope.dir())
         };
         let runner = TurnTools {
             checkout: (shared.admitted && !sandbox && !incognito && {
@@ -2595,6 +2586,14 @@ impl Turns {
             Ok(dir) => dir,
             Err(e) => return fail(&e, &history),
         };
+        let own_settings_only = {
+            let (cwd, add_dirs, config_dir) = (cwd.clone(), add_dirs.clone(), config_dir.clone());
+            tokio::task::spawn_blocking(move || {
+                nekko_harness::leave_out_folder_settings(&cwd, &add_dirs, config_dir.as_deref())
+            })
+            .await
+            .unwrap_or(true)
+        };
         let wanted = Wanted {
             cwd: cwd.clone(),
             add_dirs,
@@ -2608,6 +2607,7 @@ impl Turns {
             config_dir,
             subagent_model,
             private: incognito,
+            own_settings_only,
             chat_env: nekko_tools::procenv::chat_tmp_env(shared.stores.scope.dir().to_str(), Some(session_id.as_str())),
             // Claude Code runs on its own system prompt; Nekko's note is added
             // after it only where the Claude policy allows (`context_note`).
@@ -2734,6 +2734,12 @@ impl Turns {
                     set_account(obj);
                 }
                 persist(store, session, incognito).await;
+            }
+            if own_settings_only {
+                // One fixed id: the chat says it once, however often it relaunches.
+                let mut notice = crate::connectivity::notice("folderSettings", nekko_harness::FOLDER_SETTINGS_LEFT_OUT);
+                notice["id"] = json!("claude_folder_settings");
+                self.connectivity_sink(store, hub, &session_id, incognito)(notice).await;
             }
             // A cold start says nothing for seconds (hooks, the user's MCP servers): name the wait.
             hub.publish(
@@ -4629,7 +4635,13 @@ impl TurnTools {
         match script.await {
             Ok(outcome) => {
                 code.tally.ran(&outcome);
-                if outcome.is_error { error(id, outcome.output) } else { result(id, outcome.output) }
+                let mut out = if outcome.is_error { error(id, outcome.output) } else { result(id, outcome.output) };
+                // The transcript keeps only this result, not the calls inside it: a
+                // reopened chat learns from the flag that one of them read outside text.
+                if lock(&self.taint).tainted() {
+                    out["untrusted"] = json!(true);
+                }
+                out
             }
             Err(e) => error(id, format!("run_code failed: {e}")),
         }
@@ -4719,8 +4731,8 @@ impl TurnTools {
     }
 
     /// A call run for the user, then noted for the egress gate: a tool that
-    /// brought in outside text taints the chat, and every address in any
-    /// output counts as shown to it.
+    /// brought in outside text taints the chat, and the addresses in that
+    /// text count as shown to it.
     async fn attended(&self, call: &Value) -> Result<Value, String> {
         let started = std::time::Instant::now();
         let mut out = self.dispatch(call).await;
@@ -4738,7 +4750,11 @@ impl TurnTools {
             let text = v.get("output").map(js::display).unwrap_or_default();
             let failed = js::truthy(v.get("isError"));
             let was = lock(&self.taint).tainted();
-            lock(&self.taint).observe(name, &text, failed);
+            lock(&self.taint).observe(name, &input, &text, failed);
+            // Text another chat got from outside: a sub-agent's answer, a chat read.
+            if v.get("untrusted") == Some(&Value::Bool(true)) {
+                lock(&self.taint).mark();
+            }
             if !was && lock(&self.taint).tainted() {
                 self.shared.audit(json!({ "type": "taint", "callId": call.get("id"), "by": name }));
             }
@@ -5404,18 +5420,23 @@ impl TurnTools {
         if let Some(e) = prepare_error {
             return sub_agent_failure(&id, &e);
         }
-        let messages = match &child {
+        let (messages, untrusted) = match &child {
             Some(c) => {
                 let (st, c) = (self.store.clone(), c.clone());
-                tokio::task::spawn_blocking(move || st.get(&c))
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|s| s.get("messages").and_then(Value::as_array).cloned())
+                let dir = self.shared.stores.scope.dir().to_path_buf();
+                tokio::task::spawn_blocking(move || {
+                    let chat = st.get(&c)?;
+                    let untrusted = crate::taint::Taint::of_chat(&chat, None, &dir).tainted();
+                    Some((chat.get("messages").and_then(Value::as_array).cloned(), untrusted))
+                })
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
             }
-            None => None,
+            None => (None, false),
         };
-        match failure {
+        let mut out = match failure {
             Some(f) => sub_agent_failure(
                 &id,
                 &child_interrupted_message(child.as_deref().unwrap_or_default(), &f, messages.as_deref()),
@@ -5442,7 +5463,12 @@ impl TurnTools {
                 };
                 result(&id, output)
             }
+        };
+        // What the sub-agent read can speak through its answer (decision 0054).
+        if untrusted {
+            out["untrusted"] = json!(true);
         }
+        out
     }
 
     /// An MCP call in the daemon: ask first when the policy says so, then run it.
@@ -5704,7 +5730,8 @@ impl TurnTools {
         }
         let own = self.shared.session_id.clone();
         let store = self.shared.stores.sessions.clone();
-        let hits = tokio::task::spawn_blocking(move || {
+        let dir = self.shared.stores.scope.dir().to_path_buf();
+        let (hits, untrusted) = tokio::task::spawn_blocking(move || {
             let chats: Vec<(Value, std::sync::Arc<Value>)> = store
                 .summaries()
                 .into_iter()
@@ -5714,11 +5741,21 @@ impl TurnTools {
                     Some((s, view))
                 })
                 .collect();
-            crate::chat_reading::search(chats.iter().map(|(s, v)| (s, v.as_ref())), &query)
+            let hits = crate::chat_reading::search(chats.iter().map(|(s, v)| (s, v.as_ref())), &query);
+            let untrusted = hits
+                .iter()
+                .filter_map(|h| store.get(&h.id))
+                .any(|c| crate::taint::Taint::of_chat(&c, None, &dir).tainted());
+            (hits, untrusted)
         })
         .await
         .unwrap_or_default();
-        result(id, crate::chat_reading::search_output(&hits))
+        let mut out = result(id, crate::chat_reading::search_output(&hits));
+        // A chat that read outside text may repeat it (decision 0054).
+        if untrusted {
+            out["untrusted"] = json!(true);
+        }
+        out
     }
 
     /// `read_chat`: one of the person's other chats as text, a part at a time.
@@ -5734,16 +5771,19 @@ impl TurnTools {
         }
         let own = self.shared.session_id.clone();
         let store = self.shared.stores.sessions.clone();
-        let text = tokio::task::spawn_blocking(move || {
+        let dir = self.shared.stores.scope.dir().to_path_buf();
+        let read = tokio::task::spawn_blocking(move || {
             let summary = store.summary(&target).filter(|s| crate::chat_reading::readable(s, &own))?;
             let view = store.finder_text(&target)?;
-            Some(crate::chat_reading::transcript(&summary, &view, from))
+            let untrusted = store.get(&target).is_some_and(|c| crate::taint::Taint::of_chat(&c, None, &dir).tainted());
+            Some((crate::chat_reading::transcript(&summary, &view, from), untrusted))
         })
         .await
         .ok()
         .flatten();
-        match text {
-            Some(text) => result(id, text),
+        match read {
+            Some((text, true)) => json!({ "toolCallId": id, "output": text, "untrusted": true }),
+            Some((text, false)) => result(id, text),
             None => error(id, "No other chat with that id can be read. Use an id search_chats gave."),
         }
     }

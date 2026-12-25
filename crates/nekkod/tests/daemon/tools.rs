@@ -166,6 +166,10 @@ async fn a_code_mode_turn_runs_the_models_script_and_asks_for_each_call_it_makes
     };
     assert!(output("c_find").as_str().unwrap().contains("tools.mcp__srv__echo(input?: Record<string, any>)"));
     assert_eq!(output("c_code"), "echo: one|echo: two");
+    // Only this result is kept, so it says that a call inside it read outside text.
+    let kept = |id: &str| messages.iter().find(|m| m["toolResult"]["toolCallId"] == id).unwrap()["toolResult"].clone();
+    assert_eq!(kept("c_code")["untrusted"], true);
+    assert!(kept("c_find").get("untrusted").is_none());
     let stats = messages.iter().rev().find(|m| m["role"] == "assistant").unwrap()["turnStats"]["codeMode"].clone();
     assert_eq!((stats["runs"].clone(), stats["toolCalls"].clone()), (json!(1), json!(2)), "{stats}");
     assert!(stats["toolsWrapped"].as_u64().unwrap() > 5, "{stats}");

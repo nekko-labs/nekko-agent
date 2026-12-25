@@ -92,10 +92,14 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
   const presence = app.presence;
   const allowed = new Set((opts.allowedEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean));
 
+  /** The caller's proven address, or "". Invites are addressed to an email, so one nobody confirmed matches nothing. */
   async function emailOf(tx: Db, userId: string): Promise<string> {
-    const { rows } = await tx.query<{ email: string }>("select lower(email) as email from users where id = $1", [userId]);
+    const { rows } = await tx.query<{ email: string }>("select lower(email) as email from users where id = $1 and email_verified", [userId]);
     return rows[0]?.email ?? "";
   }
+
+  /** Lower-case, as Postgres prints it: the lock and the presence keys are made from this text. */
+  const orgIdOf = (req: FastifyRequest) => String((req.params as Record<string, unknown> | undefined)?.orgId ?? "").toLowerCase();
 
   /** Authenticates, applies the allowlist and plan, takes locks, then runs the handler in one transaction. */
   async function handle(
@@ -107,7 +111,7 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     reply.header("cache-control", "no-store");
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
-    const orgId = String((req.params as Record<string, unknown> | undefined)?.orgId ?? "");
+    const orgId = orgIdOf(req);
     if (orgId && !UUID.test(orgId)) return reply.code(404).send({ error: "not-found" });
     if (o.gate === "allowlist" && allowed.size && !allowed.has(await emailOf(db, caller.userId))) {
       return reply.code(403).send({ error: "orgs-not-available" });
@@ -313,6 +317,8 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     }
     await tx.query("delete from org_fleet_computers where org_id = $1 and user_id = $2", [orgId, userId]);
     await tx.query("delete from org_members where org_id = $1 and user_id = $2", [orgId, userId]);
+    // Their open invites rested on a role they no longer hold.
+    await tx.query("delete from org_invites where org_id = $1 and invited_by = $2 and accepted_at is null", [orgId, userId]);
     presence.forgetMember(orgId, userId);
     await tx.query("insert into org_activity(org_id,actor,action) values ($1,$2,$3)", [orgId, caller.userId, "Membership ended"]);
     return { rotateKey: true };
@@ -431,7 +437,7 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
   // the membership, the key epoch) are trusted for five minutes after one beat has run them in full.
   // Every beat still authenticates: a revoked or expired sign-in stops at once.
   app.post("/v1/orgs/:orgId/fleet/self/heartbeat", async (req, reply) => {
-    const orgId = String((req.params as Record<string, unknown> | undefined)?.orgId ?? "");
+    const orgId = orgIdOf(req);
     const caller = await authenticate(db, req);
     if (!caller) return reply.header("cache-control", "no-store").code(401).send({ error: "unauthenticated" });
     if (!UUID.test(orgId)) return reply.header("cache-control", "no-store").code(404).send({ error: "not-found" });

@@ -24,6 +24,7 @@ pub mod delete_guard;
 mod deny;
 mod edit_batch;
 mod exec;
+pub mod git_safe;
 pub mod gitguard;
 mod guardrails;
 pub mod hooks;

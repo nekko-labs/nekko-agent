@@ -773,3 +773,68 @@ async fn serves_the_openai_responses_api() {
     router.stop();
     sup.kill_all();
 }
+
+/// With no key, a page in the user's browser must not be able to use the
+/// models: not under a name of its own, nor by posting to the port.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_web_page_cannot_use_a_server_without_a_key() {
+    let sup = Arc::new(Supervisor::new());
+    let loader = Arc::new(Loader { sup: sup.clone(), loads: AtomicUsize::new(0) });
+    let router = EngineRouter::new(sup, loader.clone());
+    let config = |api_key: Option<&str>| ServeConfig {
+        port: 0,
+        host: "127.0.0.1".into(),
+        api_key: api_key.map(str::to_string),
+        cors_origins: vec!["https://listed.example".into()],
+    };
+    router.serve(config(None)).await.unwrap();
+    let port = router.serving().unwrap().port;
+    let http = reqwest::Client::new();
+    let status = async |headers: &[(&str, &str)]| {
+        let mut req = http.get(format!("http://127.0.0.1:{port}/v1/models"));
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        req.send().await.unwrap().status().as_u16()
+    };
+    for ok in [
+        &[][..],
+        &[("host", "localhost:1")],
+        &[("host", "[::1]:1")],
+        &[("host", "host.docker.internal:1")],
+        &[("origin", "http://localhost:3000")],
+        &[("origin", "http://[::1]:3000")],
+        &[("origin", "https://listed.example")],
+        &[("origin", "vscode-webview://abc")],
+    ] {
+        assert_eq!(status(ok).await, 200, "{ok:?}");
+    }
+    for bad in [
+        &[("host", "page.example:1")][..],
+        &[("host", "localhost.page.example")],
+        &[("host", "127.0.0.1.page.example")],
+        &[("origin", "https://page.example")],
+        &[("origin", "http://127.0.0.1.page.example")],
+        &[("origin", "null")],
+    ] {
+        assert_eq!(status(bad).await, 403, "{bad:?}");
+    }
+    let posted = http
+        .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        .header("origin", "https://page.example")
+        .header("content-type", "text/plain")
+        .body(r#"{"model":"m1"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status(), 403);
+    assert_eq!(loader.loads.load(Ordering::SeqCst), 0, "nothing was loaded for it");
+
+    // A key already keeps pages out, so a proxy may use any name.
+    router.stop();
+    router.serve(config(Some("k"))).await.unwrap();
+    let port = router.serving().unwrap().port;
+    let url = format!("http://127.0.0.1:{port}/v1/models");
+    let res = http.get(url).header("host", "models.example").bearer_auth("k").send().await.unwrap();
+    assert_eq!(res.status(), 200);
+}

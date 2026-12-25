@@ -149,13 +149,28 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     return again.rows[0].stripe_customer_id;
   }
 
+  /** Whether the customer ever had a subscription that started; a checkout that never completed does not count. */
+  async function subscribedBefore(customer: string): Promise<boolean> {
+    const list = await stripe.call<{ data: Subscription[] }>("GET", "/v1/subscriptions", { customer, status: "all", limit: "20" });
+    return list.data.some((s) => s.status !== "incomplete" && s.status !== "incomplete_expired");
+  }
+
+  /** Whether the account ever paid an invoice (a trial's empty first invoice does not count). */
+  async function paidBefore(userId: string): Promise<boolean> {
+    const { rows } = await db.query<{ stripe_customer_id: string | null }>("select stripe_customer_id from users where id = $1", [userId]);
+    const customer = rows[0]?.stripe_customer_id;
+    if (!customer) return false;
+    const list = await stripe.call<{ data: { amount_paid: number }[] }>("GET", "/v1/invoices", { customer, status: "paid", limit: "100" });
+    return list.data.some((i) => i.amount_paid > 0);
+  }
+
   /** What a code carried from a discount link or typed in the app is worth: a Stripe promotion code, or a friend's referral code. */
   async function resolveCode(raw: unknown, userId: string): Promise<{ status: "none" | "applied" | "unknown" | "inactive" | "expired"; applied?: Applied }> {
     if (raw === undefined || raw === null || raw === "") return { status: "none" };
     const code = normalizeCode(raw);
     if (isReferralCode(code, settings)) {
       // Attribution at checkout covers an account that never passed through the link's sign-up step.
-      await attribute(db, userId, code as string, settings);
+      await attribute(db, userId, code as string, settings, paidBefore);
       const me = await db.query<{ referred_by: string | null }>("select referred_by from users where id = $1", [userId]);
       return me.rows[0]?.referred_by ? { status: "applied", applied: { code: code as string, kind: "referral" } } : { status: "unknown" };
     }
@@ -215,18 +230,22 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     // One subscription per account: changing or cancelling it is the portal's job.
     if (caller.plan !== "free") return reply.code(409).send({ error: "already-subscribed", plan: caller.plan });
     const found = await resolveCode(body.code, caller.userId);
+    const customer = await customerFor(caller.userId);
+    // One trial per customer: subscribing again after canceling starts paid.
+    const trialUsed = appliedTrialDays(found.applied, settings) > 0 && (await subscribedBefore(customer));
     const session = await stripe.call<{ url: string }>("POST", "/v1/checkout/sessions", checkoutForm({
       priceId,
-      customer: await customerFor(caller.userId),
+      customer,
       userId: caller.userId,
       successUrl: back("done"),
       cancelUrl: back("canceled"),
       applied: found.applied,
+      trialUsed,
     }, settings));
     // An unknown, inactive or expired code never blocks checkout: it just doesn't apply.
     return {
       url: session.url,
-      trialDays: appliedTrialDays(found.applied, settings),
+      trialDays: appliedTrialDays(found.applied, settings, trialUsed),
       offer: found.applied ? { code: found.applied.code, kind: found.applied.kind, title: found.applied.offer?.title ?? "Invited by a friend" } : null,
       codeStatus: found.status,
     };
@@ -246,7 +265,7 @@ export function registerBilling(app: FastifyInstance, db: Db, stripe: Stripe, f:
     if (!caller) return reply;
     const code = (req.body as { code?: unknown } | undefined)?.code;
     if (typeof code !== "string") return reply.code(400).send({ error: "bad-code" });
-    return { result: await attribute(db, caller.userId, code, settings) };
+    return { result: await attribute(db, caller.userId, code, settings, paidBefore) };
   });
 
   app.post("/v1/billing/portal", async (req, reply) => {

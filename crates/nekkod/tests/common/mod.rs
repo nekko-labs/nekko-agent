@@ -281,6 +281,16 @@ pub fn turn_rig_at_with_env(
     extra: Value,
     env: &[(&str, Option<&str>)],
 ) -> TurnRig {
+    turn_rig_with_chats(data, &[session], extra, env)
+}
+
+/// [`turn_rig_at_with_env`] with several chats on disk before the daemon starts.
+pub fn turn_rig_with_chats(
+    data: &std::path::Path,
+    sessions: &[Value],
+    extra: Value,
+    env: &[(&str, Option<&str>)],
+) -> TurnRig {
     let data = data.to_path_buf();
     let _ = std::fs::remove_dir_all(&data);
     let workspace = data.join("project");
@@ -288,9 +298,10 @@ pub fn turn_rig_at_with_env(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("app.ts"), "export const secret = 'pineapple';\n").unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "Always run the tests.\n").unwrap();
-    let id = session["id"].as_str().unwrap().to_string();
-    std::fs::write(data.join("sessions").join(format!("{id}.json")), serde_json::to_string_pretty(&session).unwrap())
-        .unwrap();
+    for session in sessions {
+        let file = data.join("sessions").join(format!("{}.json", session["id"].as_str().unwrap()));
+        std::fs::write(file, serde_json::to_string_pretty(session).unwrap()).unwrap();
+    }
     // The chat's folder is in the app's settings too, as in a real install: a chat
     // reaches the folders its settings resolve (a folder the settings lack is revoked).
     let folders = json!({ "workspaces": [{ "id": "w1", "name": "project", "path": workspace.to_string_lossy() }] });
