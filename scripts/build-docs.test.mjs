@@ -130,7 +130,7 @@ test('the homepage and demo use the same canonical publisher and generated docs 
   assert.deepEqual(app.publisher, ref);
   assert.deepEqual(video.publisher, publisher);
   assert.equal(app['@id'], 'https://nekkoagent.com/#app');
-  assert.ok(app.sameAs.includes('https://www.npmjs.com/package/nekko-agent'));
+  assert.deepEqual(app.sameAs, ['https://github.com/nekko-labs/nekko-agent', 'https://www.npmjs.com/package/nekko-agent']);
   assert.equal(video['@id'], 'https://nekkoagent.com/video#video');
   assert.equal(video.about['@id'], app['@id']);
   assert.equal(app.subjectOf['@id'], video['@id']);
