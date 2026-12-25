@@ -892,6 +892,7 @@ export interface UsageSummary {
     alertPercent?: number | null;
     providers?: Array<{provider: string; spentUsd: number; limitUsd?: number | null; alertPercent?: number | null}>;
     peerUsd?: number;
+    credentials?: Array<{ providerId: string; spentUsd: number }>;
     reportedUsd: number;
     estimatedUsd: number;
     cacheNetUsd: number;

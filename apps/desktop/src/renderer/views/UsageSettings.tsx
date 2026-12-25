@@ -68,6 +68,10 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
     const timer = setInterval(refresh, 60000);
     return () => { live = false; clearInterval(timer); };
   }, [settings]);
+  const credentials = (data?.credentials ?? []).flatMap(({ providerId, spentUsd }) => {
+    const provider = settings.providers.find(p => p.id === providerId && p.enabled && p.auth !== 'subscription');
+    return provider ? [{ provider, spentUsd }] : [];
+  });
   const cap = settings.monthlyBudgetUsd;
   const paid = data && data.reportedUsd + data.estimatedUsd + (data.peerUsd ?? 0);
   return <>
@@ -84,6 +88,10 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
         {data.unpricedRecords > 0 && <p>Some records have no price.</p>}
       </>}
     </SettingsSection>
+    {credentials.length > 0 && <SettingsSection title="Spending by API key" help="Included in the monthly total. Only calls matched to a key on this computer are shown.">
+      {credentials.map(({ provider, spentUsd }, index) => <SettingRow key={provider.id}
+        title={provider.label || 'API key ' + (index + 1)} detail={provider.kind} control={usd(spentUsd)} />)}
+    </SettingsSection>}
     <SettingsSection title="Estimated savings" help="Compared with ordinary input prices. These amounts are not billing credits.">
       {data && <>
         <SettingRow title="Prompt caching" detail="Includes cache write costs" control={usd(data.cacheNetUsd)} />

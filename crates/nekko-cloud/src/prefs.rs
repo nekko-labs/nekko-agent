@@ -49,6 +49,11 @@ pub fn metered_kind(k: &str) -> bool {
 }
 
 impl Contribution {
+    // Older clients reject unknown fields in the provider totals.
+    fn provider_totals(&self) -> Value {
+        json!({"month":self.month,"providers":self.providers})
+    }
+
     fn valid(&self) -> bool {
         self.month.len() == 7
             && self
@@ -180,7 +185,17 @@ impl Cloud {
             if source == me || c.month != month || !c.valid() {
                 continue;
             }
-            for (tag, usd) in &c.keys {
+            // Detail and totals can arrive in either order.
+            let detail = if c.keys.is_empty() {
+                let Some(detail) = s.spending_details.get(source) else { continue };
+                if detail.month != month || detail.providers != c.providers || !detail.valid() {
+                    continue;
+                }
+                detail
+            } else {
+                c
+            };
+            for (tag, usd) in &detail.keys {
                 *totals.entry(tag.clone()).or_default() += usd;
             }
         }
@@ -222,7 +237,8 @@ impl Cloud {
             return Ok(());
         }
         let Ok(Record { field, value }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
-        if let Some(id) = field.strip_prefix("paid:") {
+        let detail = field.strip_prefix("paid-keys:");
+        if let Some(id) = detail.or_else(|| field.strip_prefix("paid:")) {
             if !store.shares_spending()
                 || id.is_empty()
                 || id.len() > 128
@@ -236,8 +252,9 @@ impl Cloud {
                 return Ok(());
             };
             return self.edit(|s| {
-                if s.device_id.as_deref() != Some(id) && (s.spending.len() < 128 || s.spending.contains_key(id)) {
-                    s.spending.insert(id.to_owned(), c);
+                let rows = if detail.is_some() { &mut s.spending_details } else { &mut s.spending };
+                if s.device_id.as_deref() != Some(id) && (rows.len() < 128 || rows.contains_key(id)) {
+                    rows.insert(id.to_owned(), c);
                 }
                 s.revisions.insert(oid.into(), rev);
             });
@@ -330,13 +347,19 @@ impl Cloud {
         let source = lock(&self.state).device_id.clone();
         let mut fields = FIELDS.to_vec();
         let source_field;
+        let detail_field;
         if store.shares_spending()
             && let Some(id) = source
             && let Some(c) = store.contribution().filter(Contribution::valid)
         {
             source_field = format!("paid:{id}");
-            snap.values.insert(source_field.clone(), json!(c));
+            snap.values.insert(source_field.clone(), c.provider_totals());
             fields.push(source_field.as_str());
+            detail_field = format!("paid-keys:{id}");
+            if !c.keys.is_empty() || prior.contains_key(&detail_field) {
+                snap.values.insert(detail_field.clone(), json!(c));
+                fields.push(detail_field.as_str());
+            }
         }
         let account = self.account_id()?;
         let kid = self.key_id();
@@ -433,6 +456,18 @@ mod tests {
         assert_eq!(decide(true, Some(&d("a")), &d("a"), &d("b")), Take::Keep);
         assert_eq!(decide(true, None, &None, &d("b")), Take::Keep);
     }
+}
+
+#[test]
+fn legacy_spending_payload_has_only_month_and_providers() {
+    let row = Contribution {
+        month: "2026-12".into(),
+        providers: BTreeMap::from([("openai".into(), 7.0)]),
+        keys: BTreeMap::from([("a".repeat(43), 4.0)]),
+    };
+    assert_eq!(row.provider_totals(), json!({"month":"2026-12","providers":{"openai":7.0}}));
+    let legacy: Contribution = serde_json::from_value(row.provider_totals()).unwrap();
+    assert!(legacy.keys.is_empty());
 }
 
 #[test]

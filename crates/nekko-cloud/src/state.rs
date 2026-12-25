@@ -240,6 +240,8 @@ pub struct State {
     pub prefs: BTreeMap<String, crate::prefs::Synced>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub spending: BTreeMap<String, crate::prefs::Contribution>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub spending_details: BTreeMap<String, crate::prefs::Contribution>,
     pub chat_groups: BTreeMap<String, crate::chat_groups::Entry>,
     pub chat_groups_ready: bool,
     pub last_sync_at: Option<f64>,
