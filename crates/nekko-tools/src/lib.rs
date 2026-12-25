@@ -23,6 +23,7 @@ mod context;
 pub mod delete_guard;
 mod deny;
 mod edit_batch;
+mod edit_miss;
 mod exec;
 pub mod git_safe;
 pub mod gitguard;
