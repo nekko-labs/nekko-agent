@@ -250,6 +250,8 @@ class OutboxJourneyTest {
         settle()
         shot("new-chat-advanced-2-folders")
         back()
+        // #5867: the keyboard New chat had up can take the first Back.
+        if (compose.onAllNodesWithTag("mode.adv.foldersSheet").fetchSemanticsNodes().isNotEmpty()) back()
         gone("mode.adv.foldersSheet")
         switch("mode.adv.readOtherChats").performScrollTo().performClick()
         settle()
