@@ -7,8 +7,8 @@ import { useProviderLimitsPortfolio } from '../useLimits.js';
 const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
 const usd = (value: number) => money.format(value);
 
-function Amount({ label, value, save }: { label: string; value?: number; save: (amount?: number) => void }) {
-  return <input key={value ?? 'none'} type="number" aria-label={label} defaultValue={value} min={0} max={1e9} step="any"
+function Amount({ label, value, save }: { label: string; value?: number | null; save: (amount?: number) => void }) {
+  return <input key={value ?? 'none'} type="number" aria-label={label} defaultValue={value ?? ''} min={0} max={1e9} step="any"
     className="quiet-field w-28 tabular-nums" placeholder="Not set" onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
     onBlur={({ currentTarget: input }) => {
       if (!input.reportValidity()) return;
@@ -89,10 +89,14 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
         <SettingRow title="Code mode" detail={data.codeModeNetTokens.toLocaleString() + ' net tokens'} control={usd(data.codeModeNetUsd)} />
         <SettingRow title="GPU electricity" detail={data.gpuKwh == null ? 'No NVIDIA samples' : data.gpuKwh.toFixed(5) + ' kWh · GPU only'} control={data.gpuElectricityUsd == null ? 'Not counted' : usd(data.gpuElectricityUsd)} />
       </>}
-      <SettingRow title="Electricity rate" detail="USD per kWh" control={<Amount label="Electricity rate" value={settings.electricityUsdPerKwh} save={electricityUsdPerKwh => void saveSettings({ electricityUsdPerKwh })} />} />
+      <SettingRow title="Electricity rate" detail="USD per kWh" control={<Amount label="Electricity rate" value={settings.electricityUsdPerKwh} save={electricityUsdPerKwh => void saveSettings({ electricityUsdPerKwh: electricityUsdPerKwh ?? null })} />} />
     </SettingsSection>
     <SettingsSection title="Monthly limits" help="USD. Leave blank for no limit. Alerts at 80% and 100%.">
-      <SettingRow title="All paid providers" control={<Amount label="Monthly limit" value={cap} save={monthlyBudgetUsd => void saveSettings({ monthlyBudgetUsd })} />} />
+      <SettingRow title="Sync spending limits" htmlFor="sync-spending-limits"
+        detail="Use Nekko Cloud sync for caps and actions. Turn this on for each computer. Usage logs stay local."
+        control={<input id="sync-spending-limits" type="checkbox" checked={settings.syncSpendingLimits === true}
+          onChange={e => void saveSettings({ syncSpendingLimits: e.target.checked })} />} />
+      <SettingRow title="All paid providers" control={<Amount label="Monthly limit" value={cap} save={monthlyBudgetUsd => void saveSettings({ monthlyBudgetUsd: monthlyBudgetUsd ?? null })} />} />
       <SettingRow title="At the limit" detail="Local and subscription replies stay available." control={
         <select aria-label="At the limit" className="quiet-field" value={settings.budgetAction ?? 'pauseBackground'}
           onChange={e => void saveSettings({ budgetAction: e.target.value as AppSettings['budgetAction'] })}>

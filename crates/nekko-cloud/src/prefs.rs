@@ -9,6 +9,7 @@
 //!   instead of being overwritten. Fields it never changed follow the cloud.
 //! - A field back at its default goes up as null, so the others go back too.
 //!
+//! Enrolled computers also exchange spending caps and the action at the cap.
 //! Only these preferences go up: no paths, chats, folder names or machine
 //! names (the store checks each value before it hands it over).
 
@@ -20,7 +21,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub const COLLECTION: &str = "prefs";
 /// The fields that sync, each its own record.
-pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements"];
+pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements", "spendingLimits"];
 const MAX_BYTES: usize = 256 * 1024;
 
 /// This device's side of the document.

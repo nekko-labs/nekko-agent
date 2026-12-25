@@ -447,10 +447,11 @@ export interface AppSettings {
   /** Cloud comparison for unpriced local models; unset uses the default, empty opts out. */
   localCostBenchmark?: string;
   /** Advisory monthly USD budget; invalid or negative means no budget. */
-  monthlyBudgetUsd?: number;
+  monthlyBudgetUsd?: number | null;
+  syncSpendingLimits?: boolean;
   providerBudgetsUsd?: Record<string, number>;
   budgetAction?: 'pauseBackground' | 'stopPaid' | 'notify';
-  electricityUsdPerKwh?: number;
+  electricityUsdPerKwh?: number | null;
   /** Check for app updates automatically (desktop). Superseded by `updates.app`. */
   autoUpdate?: boolean;
   /** Whether we've shown the first-run "enable auto-update?" prompt. */
