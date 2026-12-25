@@ -3,7 +3,7 @@
 use super::{Result, StorageError, Usage};
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -33,7 +33,7 @@ impl Identity {
     }
 }
 
-pub(super) struct Dir(pub(super) File);
+pub(crate) struct Dir(pub(super) File);
 
 /// Open every ancestor without following links. Root-owned sticky directories
 /// can contain private roots but are not themselves storage roots.
@@ -147,7 +147,7 @@ impl Dir {
         Ok(self.0.sync_all()?)
     }
 
-    pub(super) fn available_bytes(&self) -> Result<u64> {
+    pub(crate) fn available_bytes(&self) -> Result<u64> {
         let mut out = MaybeUninit::<libc::statvfs>::uninit();
         // SAFETY: out is writable; the File keeps the descriptor alive.
         cvt(unsafe { libc::fstatvfs(self.0.as_raw_fd(), out.as_mut_ptr()) })?;
@@ -158,6 +158,77 @@ impl Dir {
             return Err(StorageError::Unsafe);
         }
         Ok(u64::try_from(available).unwrap_or(u64::MAX))
+    }
+
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        let (parent, name) = parent(path)?;
+        parent.open_dir(&name)
+    }
+
+    pub(crate) fn child(&self, name: &str, create: bool) -> Result<Self> {
+        let name = c_name(name)?;
+        if create {
+            self.create_dir_if_missing(&name)?;
+        }
+        self.open_dir(&name)
+    }
+
+    pub(crate) fn read_file(&self, name: &str, max: u64) -> Result<Option<Vec<u8>>> {
+        let name = c_name(name)?;
+        let Some(stamp) = entry(self, &name)? else { return Ok(None) };
+        stamp.check_payload(self.0.metadata()?.dev())?;
+        if !stamp.is_file() || stamp.bytes > max {
+            return Err(StorageError::Unsafe);
+        }
+        let file = open_at(self, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0, true)?;
+        if from_metadata(&file)? != stamp {
+            return Err(StorageError::Unsafe);
+        }
+        let mut bytes = Vec::new();
+        (&file).take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != stamp.bytes || from_metadata(&file)? != stamp {
+            return Err(StorageError::Unsafe);
+        }
+        Ok(Some(bytes))
+    }
+
+    /// Publish complete independent bytes without following a destination link.
+    /// Callers may replace a daemon control file, never a package-manager file.
+    pub(crate) fn write_atomic(&self, name: &str, bytes: &[u8], replace: bool) -> Result<()> {
+        let dest = c_name(name)?;
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).map_err(|_| StorageError::Unsafe)?;
+        let name = format!(".stage-{:032x}", u128::from_ne_bytes(random));
+        let staged = c_name(&name)?;
+        let mut file = self.create_control(&name)?;
+        let result = (|| {
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            self.check_control(&name, &file)?;
+            let fd = self.0.as_raw_fd();
+            // SAFETY: both names are NUL-terminated, the fd remains open, and no links are followed.
+            let result = unsafe {
+                if replace {
+                    libc::renameat(fd, staged.as_ptr(), fd, dest.as_ptr())
+                } else {
+                    libc::linkat(fd, staged.as_ptr(), fd, dest.as_ptr(), 0)
+                }
+            };
+            cvt(result)?;
+            if !replace {
+                // linkat added one link. Recheck identity rather than requiring a single link.
+                let stamp = entry(self, &staged)?.ok_or(StorageError::Unsafe)?;
+                if !stamp.same_node(&from_metadata(&file)?) {
+                    return Err(StorageError::Unsafe);
+                }
+                unlink(self, &staged, false)?;
+            }
+            self.sync()
+        })();
+        if result.is_err() {
+            let _ = self.remove_control(&name, &file);
+        }
+        result
     }
 
     pub(super) fn names(&self) -> Result<Vec<CString>> {

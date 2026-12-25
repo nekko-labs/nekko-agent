@@ -9,6 +9,9 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod project_cache;
+
 pub const CHANNEL: &str = "chat:prepareDependencies";
 const PREFIX: &str = ".nekko-managed-worktrees-v1-";
 const UNAVAILABLE: &str =
@@ -214,9 +217,17 @@ struct Checkout {
     source: PathBuf,
     project: String,
     key: String,
-    // Planned namespace only. Writable cross-checkout caches must not be
-    // published until trust/registry eligibility and storage leases are wired.
-    project_key: Option<String>,
+    project_reuse: bool,
+    #[cfg(target_os = "macos")]
+    principal: u32,
+    #[cfg(target_os = "macos")]
+    profile: PathBuf,
+    #[cfg(target_os = "macos")]
+    repo: Value,
+    #[cfg(target_os = "macos")]
+    branch: String,
+    #[cfg(target_os = "macos")]
+    stacked: bool,
 }
 
 fn resolve(session: &Value, settings: &Value, profile_dir: &Path, id: &str) -> Result<Checkout, String> {
@@ -265,13 +276,31 @@ fn resolve(session: &Value, settings: &Value, profile_dir: &Path, id: &str) -> R
         identity(&root)?,
         identity(&admin)?
     ]);
-    let project_key =
-        project.reuse.then(|| project_cache_key(&scope, project.id, &repo, "unverified", "offline-no-credentials"));
-    Ok(Checkout { root, cwd, source, project: project.id.into(), key: digest(&checkout), project_key })
+    Ok(Checkout {
+        root,
+        cwd,
+        source,
+        project: project.id.into(),
+        key: digest(&checkout),
+        project_reuse: project.reuse,
+        // SAFETY: geteuid takes no arguments and returns the daemon's local principal.
+        #[cfg(target_os = "macos")]
+        principal: unsafe { libc::geteuid() },
+        #[cfg(target_os = "macos")]
+        profile: scope,
+        #[cfg(target_os = "macos")]
+        repo,
+        #[cfg(target_os = "macos")]
+        branch: format!("refs/heads/{}", s(row, "branch")),
+        #[cfg(target_os = "macos")]
+        stacked: session.get("gitStackParent").is_some_and(|p| !p.is_null()),
+    })
 }
 
-fn project_cache_key(profile: &Path, project: &str, repo: &Value, trust: &str, registry: &str) -> String {
-    digest(&json!([profile, project, repo, trust, registry]))
+struct Launch {
+    managed: nekko_tools::ManagedLaunch,
+    #[cfg(target_os = "macos")]
+    project_cache: Option<(project_cache::Input, PathBuf)>,
 }
 
 fn launch(
@@ -279,7 +308,8 @@ fn launch(
     command_cwd: &Path,
     profile_dir: &Path,
     deny: &nekko_tools::DenySet,
-) -> Result<nekko_tools::ManagedLaunch, String> {
+    states: &SetupStates,
+) -> Result<Launch, String> {
     require_runner()?;
     // Inspect the actual cwd's ancestor chain (Cargo reads ancestor config;
     // npm/pnpm can pick up other project configuration there too).
@@ -306,8 +336,19 @@ fn launch(
     let scope = canonical(profile_dir)?;
     let base = scope.join("dependency-cache");
     let version = base.join("v1");
-    let private = version.join("private");
-    let root = private.join(&checkout.key);
+    #[cfg(target_os = "macos")]
+    let input = project_cache::Input::resolve(checkout, command_cwd);
+    #[cfg(target_os = "macos")]
+    let (private, key) = match &input {
+        Some(input) => (version.join("project-copies"), digest(&json!([checkout.key, input.key()]))),
+        None => (version.join("private"), checkout.key.clone()),
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (private, key) = {
+        let _ = states;
+        (version.join("private"), checkout.key.clone())
+    };
+    let root = private.join(key);
     let home = root.join("home");
     let tmp = root.join("tmp");
     for p in [&base, &version, &private, &root, &home, &tmp] {
@@ -319,6 +360,12 @@ fn launch(
     // Cargo has no independent source-cache root: never share its home/config.
     // Refuse persisted Cargo config even in an otherwise private cache.
     without_markers(&root.join("cargo"), &["config", "config.toml", "credentials", "credentials.toml"])?;
+    // npm rejects loading the same configuration pathname twice. The second
+    // disabled source must be distinct and outside both writable roots.
+    const NPM_GLOBAL_CONFIG: &str = "/private/var/empty/nekko-managed-npmrc";
+    if stat(Path::new(NPM_GLOBAL_CONFIG))?.is_some() {
+        return Err(UNAVAILABLE.into());
+    }
     let mut env = Vec::new();
     for (k, p) in [
         ("HOME", home),
@@ -347,7 +394,8 @@ fn launch(
     }
     for (k, v) in [
         ("npm_config_userconfig", "/dev/null"),
-        ("npm_config_globalconfig", "/dev/null"),
+        ("npm_config_globalconfig", NPM_GLOBAL_CONFIG),
+        ("npm_config_registry", "https://registry.npmjs.org/"),
         ("npm_config_offline", "true"),
         ("npm_config_audit", "false"),
         ("npm_config_ignore_scripts", "true"),
@@ -391,7 +439,17 @@ fn launch(
         text(&base)?,
         text(&root)?,
     )?)?;
-    Ok(nekko_tools::ManagedLaunch { env, confinement })
+    #[cfg(target_os = "macos")]
+    let project_cache = input.map(|input| {
+        let npm = root.join("npm");
+        let _ = input.import(&states.caches, checkout, &npm);
+        (input, npm)
+    });
+    Ok(Launch {
+        managed: nekko_tools::ManagedLaunch { env, confinement },
+        #[cfg(target_os = "macos")]
+        project_cache,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -416,7 +474,11 @@ impl Status {
 }
 
 #[derive(Default)]
-pub struct SetupStates(Mutex<HashMap<String, State>>);
+pub struct SetupStates {
+    jobs: Mutex<HashMap<String, State>>,
+    #[cfg(target_os = "macos")]
+    caches: project_cache::Stores,
+}
 struct State {
     session: String,
     recipe: String,
@@ -426,7 +488,7 @@ struct State {
 
 impl SetupStates {
     fn status(&self, key: &str, recipe: &str) -> Status {
-        self.0
+        self.jobs
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(key)
@@ -435,7 +497,7 @@ impl SetupStates {
     }
 
     fn begin(&self, key: &str, recipe: &str, session: &str) -> Result<SetupRun<'_>, Status> {
-        let mut states = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut states = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = states.get(key)
             && (s.status == Status::Running || (s.recipe == recipe && s.status == Status::Ready))
         {
@@ -450,7 +512,7 @@ impl SetupStates {
     }
 
     pub fn cancel_session(&self, session: &str) {
-        for s in self.0.lock().unwrap_or_else(|e| e.into_inner()).values() {
+        for s in self.jobs.lock().unwrap_or_else(|e| e.into_inner()).values() {
             if s.session == session && s.status == Status::Running {
                 s.cancel.cancel();
             }
@@ -458,7 +520,7 @@ impl SetupStates {
     }
 
     fn cancel(&self, key: &str, recipe: &str) {
-        if let Some(s) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(key)
+        if let Some(s) = self.jobs.lock().unwrap_or_else(|e| e.into_inner()).get(key)
             && s.recipe == recipe
             && s.status == Status::Running
         {
@@ -475,7 +537,7 @@ struct SetupRun<'a> {
 }
 impl SetupRun<'_> {
     fn finish(&mut self, ok: bool) -> Status {
-        let mut states = self.states.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut states = self.states.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let s = states.get_mut(&self.key).expect("running setup remains registered");
         s.status = if self.cancel.is_cancelled() {
             Status::Canceled
@@ -530,7 +592,7 @@ fn recipe(checkout: &Checkout, session: &Value, settings: &Value) -> Result<Reci
         }
     }
     let head = git(&checkout.root, &["rev-parse", "HEAD"])?;
-    Ok(Recipe { id: digest(&json!([checkout.key, head, steps])), steps })
+    Ok(Recipe { id: digest(&json!([checkout.key, checkout.project_reuse, head, steps])), steps })
 }
 
 /// Called after shell guardrail/approval checks, for the actual working directory.
@@ -575,7 +637,7 @@ pub fn for_command(
                 return Err("Saved dependency setup has not succeeded for this checkout and revision. Ask the user to prepare dependencies, then retry.".into());
             }
         }
-        return launch(&checkout, &cwd, profile_dir, deny).map(Some);
+        return launch(&checkout, &cwd, profile_dir, deny, states).map(|launch| Some(launch.managed));
     }
     Err("Choose a saved managed workspace in this chat for the shell command.".into())
 }
@@ -583,7 +645,8 @@ pub fn for_command(
 pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let [input] = args else { return Err("Dependency preparation needs one request.".into()) };
     let (sid, id, action) = (s(input, "sessionId"), s(input, "workspaceId"), s(input, "action"));
-    if !matches!(action, "status" | "run" | "cancel") || !nekko_store::valid_id(sid) {
+    let storage = matches!(action, "storage" | "clearIdle" | "setBudget");
+    if !(storage || matches!(action, "status" | "run" | "cancel")) || !nekko_store::valid_id(sid) {
         return Err("Choose a valid chat, workspace and dependency setup action.".into());
     }
     let (profile, stores) = ctx.profiles.locate(sid);
@@ -598,11 +661,27 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
     check_route(&session, &settings, "", true)?;
     let data = stores.scope.dir();
     let checkout = resolve(&session, &settings, data, id)?;
-    let recipe = recipe(&checkout, &session, &settings)?;
     let states = &ctx.turns.dependency_setup;
+    if storage {
+        #[cfg(target_os = "macos")]
+        {
+            let states = states.clone();
+            let input = input.clone();
+            return tokio::task::spawn_blocking(move || states.caches.action(&checkout, &input))
+                .await
+                .map_err(|_| UNAVAILABLE.to_owned())?;
+        }
+        #[cfg(not(target_os = "macos"))]
+        return Err(UNAVAILABLE.into());
+    }
+    let recipe = recipe(&checkout, &session, &settings)?;
+    #[cfg(target_os = "macos")]
+    let uses_project = project_cache::Input::resolve(&checkout, &checkout.cwd).is_some();
+    #[cfg(not(target_os = "macos"))]
+    let uses_project = false;
     let show = |status: Status| {
         json!({ "status": status.name(), "recipeId": recipe.id,
-        "reuse": "private", "projectReusePending": checkout.project_key.is_some(),
+        "reuse": if uses_project { "project" } else { "private" }, "projectReusePending": false,
         "steps": recipe.steps.iter().map(|(id, cwd, command)| json!({"workspaceId": id, "cwd": cwd, "command": command})).collect::<Vec<_>>() })
     };
     if recipe.steps.is_empty() {
@@ -630,15 +709,33 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
         if run.cancel.is_cancelled() {
             return Ok(show(run.finish(false)));
         }
-        let env = match resolve(&session, &settings, data, folder).and_then(|step| launch(&step, cwd, data, &deny)) {
-            Ok(env) => env,
-            Err(e) => {
-                run.finish(false);
-                return Err(e);
-            }
+        let launch = {
+            let (session, settings, data, folder, cwd, deny, states) = (
+                session.clone(),
+                settings.clone(),
+                data.to_path_buf(),
+                folder.clone(),
+                cwd.clone(),
+                deny.clone(),
+                states.clone(),
+            );
+            tokio::task::spawn_blocking(move || {
+                let step = resolve(&session, &settings, &data, &folder)?;
+                launch(&step, &cwd, &data, &deny, &states)
+            })
+            .await
+            .map_err(|_| UNAVAILABLE.to_owned())??
         };
-        let ok =
-            crate::admission::run_managed_setup(&ctx.turns, sid, folder, text(cwd)?, command, &run.cancel, &env).await;
+        let ok = crate::admission::run_managed_setup(
+            &ctx.turns,
+            sid,
+            folder,
+            text(cwd)?,
+            command,
+            &run.cancel,
+            &launch.managed,
+        )
+        .await;
         if !ok {
             return Ok(show(run.finish(false)));
         }
@@ -653,6 +750,43 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
         if current_id.as_ref() != Ok(&recipe.id) || ctx.profiles.active_stores().0 != profile {
             run.finish(false);
             return Err("The authorized dependency setup changed while it was running. Review it again.".into());
+        }
+        #[cfg(target_os = "macos")]
+        if let Some((input, npm)) = launch.project_cache {
+            let (profiles, stores, states, sid, folder, profile, cwd, cancel) = (
+                ctx.profiles.clone(),
+                stores.clone(),
+                states.clone(),
+                sid.to_owned(),
+                folder.clone(),
+                profile.clone(),
+                cwd.clone(),
+                run.cancel.clone(),
+            );
+            // A detached child can only write the checkout-local npm cache. The
+            // daemon copies and verifies exact committed bytes, never the mutable tree.
+            tokio::task::spawn_blocking(move || {
+                if cancel.is_cancelled() || profiles.active_stores().0 != profile {
+                    return;
+                }
+                let Some(latest) = stores.sessions.get(&sid) else { return };
+                let current = stores.settings.store.get();
+                let Ok(step) = resolve(&latest, &current, stores.scope.dir(), &folder) else { return };
+                if project_cache::Input::resolve(&step, &cwd).as_ref() == Some(&input) {
+                    let _ = input.publish(&states.caches, &step, &npm, || {
+                        !cancel.is_cancelled()
+                            && profiles.active_stores().0 == profile
+                            && stores.settings.store.get() == current
+                            && stores.sessions.get(&sid).is_some_and(|live| {
+                                live["gitWorktrees"] == latest["gitWorktrees"]
+                                    && !nekko_js::truthy(live.get("incognito"))
+                                    && !crate::connections::offline(&live)
+                            })
+                    });
+                }
+            })
+            .await
+            .map_err(|_| UNAVAILABLE.to_owned())?;
         }
     }
     Ok(show(run.finish(true)))
@@ -692,24 +826,6 @@ mod tests {
         assert!(verify_prepared(&session, &legacy, &settings).is_err());
         assert!(check_route(&session, &settings, "claude-code", true).is_err());
         assert!(check_route(&session, &settings, "anthropic", false).is_err());
-    }
-
-    #[test]
-    fn planned_project_keys_split_profile_project_repo_trust_and_registry() {
-        let repo = json!(["/work/local", [1, 2, 3]]);
-        let key = |profile, project, repo: &Value, trust, registry| {
-            project_cache_key(Path::new(profile), project, repo, trust, registry)
-        };
-        let a = key("/profile-a", A, &repo, "trusted", "public");
-        for other in [
-            key("/profile-b", A, &repo, "trusted", "public"),
-            key("/profile-a", B, &repo, "trusted", "public"),
-            key("/profile-a", A, &json!(["/work/local", [1, 2, 4]]), "trusted", "public"),
-            key("/profile-a", A, &repo, "unknown", "public"),
-            key("/profile-a", A, &repo, "trusted", "private"),
-        ] {
-            assert_ne!(a, other);
-        }
     }
 
     #[test]
@@ -775,14 +891,14 @@ mod tests {
         let checkout = resolve(&first, &settings, &data, "saved").unwrap();
         let other = resolve(&second, &settings, &data, "saved").unwrap();
         assert_ne!(checkout.key, other.key);
-        assert_eq!(checkout.project_key, other.project_key);
+        assert!(project_cache::Input::resolve(&checkout, &checkout.cwd).is_none());
         assert!(!data.join("dependency-cache").exists());
         assert!(!checkout.root.join("did-run-setup").exists());
         let cwd = text(&checkout.cwd).unwrap();
         assert!(for_command(&first, &settings, &data, &states, cwd, true, &deny).is_err());
         assert!(!data.join("dependency-cache").exists());
         let private = for_command(&first, &settings, &data, &states, cwd, false, &deny).unwrap().unwrap();
-        let other_private = launch(&other, &other.cwd, &data, &deny).unwrap();
+        let other_private = launch(&other, &other.cwd, &data, &deny, &states).unwrap().managed;
         let env = |launch: &nekko_tools::ManagedLaunch, key: &str| {
             launch.env.iter().find(|(k, _)| k == key).unwrap().1.clone().unwrap()
         };

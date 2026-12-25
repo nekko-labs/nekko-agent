@@ -4,7 +4,7 @@
 //! key, keep control files private from cache writers, and hold the lease until every
 //! process using the payload has exited. Use a blocking worker for these filesystem calls.
 
-mod disk;
+pub(crate) mod disk;
 #[cfg(test)]
 mod tests;
 
@@ -127,6 +127,15 @@ struct Store {
     available_bytes: fn(&Dir) -> Result<u64>,
 }
 
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A concurrent spawn can transiently inherit even a close-on-exec
+        // descriptor between fork and exec. Release explicitly when the last
+        // manager/lease drops instead of relying on the last descriptor close.
+        let _ = self.lock.unlock();
+    }
+}
+
 struct State {
     budget: Budget,
     active: HashMap<Key, Active>,
@@ -234,6 +243,31 @@ impl DependencyStorage {
     /// Changes future admissions and the trim target. Does not revoke active leases.
     pub(crate) fn set_budget(&self, budget: Budget) -> Result<()> {
         self.0.state()?.budget = budget;
+        Ok(())
+    }
+
+    /// The persisted user setting is bound to this namespace, not a checkout.
+    pub(crate) fn load_budget(&self, limit: u64) -> Result<()> {
+        let mut state = self.0.state()?;
+        self.0.check_binding()?;
+        if let Some(bytes) = self.0.dir.read_file("budget-v1", 32)? {
+            state.budget.max_bytes = std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|n| *n <= limit)
+                .ok_or(StorageError::Unsafe)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save_budget(&self, max_bytes: u64) -> Result<()> {
+        let mut state = self.0.state()?;
+        self.0.check_binding()?;
+        if let Some(existing) = self.0.dir.open_control("budget-v1")? {
+            self.0.dir.check_control("budget-v1", &existing)?;
+        }
+        self.0.dir.write_atomic("budget-v1", max_bytes.to_string().as_bytes(), true)?;
+        state.budget.max_bytes = max_bytes;
         Ok(())
     }
 
