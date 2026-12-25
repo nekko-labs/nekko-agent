@@ -21,8 +21,8 @@ import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
 import { AccountPage } from '../components/account/AccountPage.js';
-import { goToSettingsPanel, isPanelPage, setSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
-import { SearchingSettings, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
+import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
+import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
@@ -124,7 +124,7 @@ function SettingsGroup({ id, label, children }: { id: SettingsGroupId; label?: s
   return (
     <div id={`settings-${id}`} data-settings-group={id} className="settings-group" aria-labelledby={`settings-${id}-title`} role="region" hidden={!page.all && page.active !== id}>
       <h2 id={`settings-${id}-title`} className="settings-group-title">{title}</h2>
-      {children}
+      <SettingsPageId.Provider value={id}>{children}</SettingsPageId.Provider>
     </div>
   );
 }
@@ -150,11 +150,15 @@ export function SettingsView() {
   const [active, setActiveState] = useState<SettingsGroupId>(() => {
     const asked = takePendingSettingsPage();
     const page = asked && settingsPageOf(asked);
-    if (asked && isPanelPage(asked)) setSettingsPanel(asked, true);
+    if (asked && isPanelPage(asked)) openSettingsPanel(asked);
     if (page && GROUP_IDS.has(page)) lastPage = page as SettingsGroupId;
     return lastPage;
   });
-  const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
+  const setActive = (id: SettingsGroupId) => {
+    lastPage = id;
+    setActiveState(id);
+    if (pageRef.current) pageRef.current.style.minHeight = ''; // keepInPlace's spare height is for the page you left.
+  };
   const [searching, setSearching] = useState(false);
   const goTo = (id: SettingsGroupId) => {
     setActive(id);
@@ -182,7 +186,7 @@ export function SettingsView() {
     if (!el || !group || !GROUP_IDS.has(group)) return false;
     setActive(group as SettingsGroupId);
     const panel = el.closest<HTMLElement>('[data-settings-panel]')?.dataset.settingsPanel;
-    if (panel) setSettingsPanel(panel, true);
+    if (panel) openSettingsPanel(panel, group);
     requestAnimationFrame(() => el.scrollIntoView({ block }));
     return true;
   };

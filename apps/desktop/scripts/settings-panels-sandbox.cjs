@@ -52,12 +52,33 @@ app.whenReady().then(async () => {
     if (!before) {
       for (const id of ids) { // Every panel open, the whole page at once.
         await go(id);
-        await run(`document.querySelectorAll('#settings-${id} .settings-fold > h3 > button[aria-expanded=false]').forEach((b) => b.click())`); await sleep(500);
+        await run("window.shutPanels = [...document.querySelectorAll('.settings-fold-body[hidden]')]; window.shutPanels.forEach((b) => { b.hidden = false; })"); await sleep(500);
         win.setContentSize(1180, Math.min(7000, (await run("document.querySelector('.settings-content').scrollHeight")) + 60)); await sleep(300);
         await shot(`${id}-open`); await fits(`${id}, open`);
-        await run(`document.querySelectorAll('#settings-${id} .settings-fold > h3 > button[aria-expanded=true]').forEach((b) => b.click())`);
+        await run('window.shutPanels.forEach((b) => { b.hidden = true; })');
         win.setContentSize(1180, 900); await sleep(200);
       }
+      // One panel at a time: opening one closes the other, and the row you pressed stays under the pointer.
+      const press = (id) => run(`(async () => { const s = document.querySelector('.settings-content'), b = document.querySelector('#settings-${id} > h3 > button');
+        const y = () => Math.round(b.getBoundingClientRect().top); const before = y(), was = s.scrollTop; b.click(); await new Promise((r) => setTimeout(r, 400));
+        return { id: '${id}', before, after: y(), was, scrollTop: s.scrollTop, open: [...b.closest('[data-settings-group]').querySelectorAll('.settings-fold > h3 > button[aria-expanded=true]')].map((x) => x.closest('section').dataset.settingsPanel) }; })()`);
+      const show = (id, y) => run(`(() => { const s = document.querySelector('.settings-content'); s.scrollTop += document.getElementById('settings-${id}').getBoundingClientRect().top - ${y}; })()`);
+      report.presses = [];
+      const held = async (name, id) => { const r = await press(id); report.presses.push({ name, ...r }); report.checks.push({ name: `${name}: only it is open, and its row did not move`, ok: r.open.join() === id && Math.abs(r.after - r.before) <= 1 }); };
+      win.setContentSize(1180, 500); await sleep(300);
+      await go('safety'); await run("document.querySelector('#settings-connections > h3 > button').click()"); await sleep(500);
+      report.presses.push({ name: 'the closed panel above was tall', ...(await press('agents-may')) });
+      await show('rules', 60); await held('opening the one below a tall panel', 'rules');
+      await show('connections', 200); await held('opening the last one, scrolled down', 'connections');
+      await show('security', 60); const last = await press('security'); report.presses.push({ name: 'opening one above the open one', ...last });
+      report.checks.push({ name: 'opening one above the open one: its row did not move', ok: last.open.join() === 'security' && Math.abs(last.after - last.before) <= 1 });
+      const shut = await press('security'); report.presses.push({ name: 'closing it', ...shut });
+      report.checks.push({ name: 'closing the open one: its row did not move', ok: !shut.open.length && Math.abs(shut.after - shut.before) <= 1 });
+      await go('git'); await check('another page has no spare height left over', "document.querySelector('.settings-page').style.minHeight === ''");
+      win.setContentSize(1180, 900); await sleep(200);
+      await go('agents'); await run("layoutFixture.panels.setState({}, true)"); await sleep(300);
+      await check('at the top of a page, where the row has to move, it slides there', "(() => { const b = document.querySelector('#settings-agent-hooks > h3 > button'), y = b.getBoundingClientRect().top; b.click(); const p = b.closest('section'), slides = p.getAnimations().length === 1, near = Math.abs(b.getBoundingClientRect().top - y) < 2; p.getAnimations().forEach((x) => x.finish()); return slides && near && b.getBoundingClientRect().top < y - 100; })()");
+      await shot('agents-hooks');
       for (const id of ['server', 'connections', 'computers']) { // Pages once, panels now: a link opens the panel.
         await go(id);
         await check(`${id}: a link to it opens its panel`, `(() => { const p = document.getElementById('settings-${id}'); return p.checkVisibility() && p.querySelector('button').getAttribute('aria-expanded') === 'true'; })()`);

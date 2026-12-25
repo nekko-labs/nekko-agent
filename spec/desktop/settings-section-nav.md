@@ -16,7 +16,9 @@ User intent: find the QR code that links a phone without hunting through one lon
 Where a later section here says something else about where a setting lives, it is history.
 
 - The rail has ten pages: **Account**; then, under **Nekko Agent**, **General**, **Look and layout**, **Agents**, **Git**, **Connectors and tools**; then, under **Privacy and devices**, **Safety**, **Phone and computers**, **System**, **Developer**. Customize and Agent server are no longer rows above the search box.
-- A page is a column of panels that fold. A closed panel is one row: its icon, its name, its state in a word or two when there is one that is always true (Archive after 30 days, 2 on, All connections off), and a chevron. The first panel of a page starts open. What you open stays open until the app restarts.
+- A page is a column of panels that fold. A closed panel is one row: its icon, its name, its state in a word or two when there is one that is always true (Archive after 30 days, 2 on, All connections off), and a chevron. The first panel of a page starts open.
+- **One panel at a time** (Philip, 2026-12-25): opening a panel, by pressing it or through a link, closes the other one on its page. Pressing the open one closes it. Each page remembers its own until the app restarts.
+- **Your place is kept.** The row you press stays where it is on screen while the panel above it closes. Only at the very top of a page can it not stay, because there is nothing left to scroll: the panels then slide to their places in 200ms (at once under reduced motion). A closing panel keeps what you typed in it. A link inside a panel that closes moves the focus to the panel it opens.
 - [Account](account-page.md) is unchanged.
 
 | Page | Panels, in order |
