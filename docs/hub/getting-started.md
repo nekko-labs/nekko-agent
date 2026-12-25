@@ -547,7 +547,7 @@ Open **Settings > Customize** for appearance, what the sidebar shows, desktop be
 
 ### The sidebar
 
-The desktop sidebar holds **Agents**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** and **Automations** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+The desktop sidebar holds **Agents**, **Automations**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 

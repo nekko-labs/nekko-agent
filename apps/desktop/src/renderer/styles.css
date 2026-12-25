@@ -1775,7 +1775,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     color: var(--ink);
   }
   /* The rail is used hundreds of times a day, so it answers with colour and
-     opacity only: no spring, no wiggle, no pop on a view switch. */
+     opacity only: no spring, no wiggle, no pop on a view switch. Automations
+     draws its lines once on hover (.icon-draw below, #5830). */
   & svg {
     opacity: 0.82;
     transition: opacity var(--dur-fast) ease;
@@ -1787,6 +1788,20 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     &:hover svg {
       opacity: 1;
     }
+  }
+}
+
+/* The Automations mark on hover: its lines draw and the last block lands, once. */
+@keyframes icon-draw {
+  from { stroke-dashoffset: 1; }
+}
+@keyframes icon-land {
+  from { transform: translate(3px, 3px); opacity: 0; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.nav-item, .settings-nav-item):hover {
+    .icon-draw { stroke-dasharray: 1; animation: icon-draw 200ms var(--ease-out); }
+    .icon-land { animation: icon-land 200ms var(--ease-out); }
   }
 }
 

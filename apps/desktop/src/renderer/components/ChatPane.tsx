@@ -175,8 +175,9 @@ import { GitHubStarAsk } from './GitHubStarAsk.js';
 import { RepoFolderOffer } from './RepoFolderOffer.js';
 import { starAskAfterReply } from '../starAsk.js';
 import { ShieldCheckIcon } from '../icons.js';
-import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
+import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
+import { AutomationsColorIcon } from '../automationsIcon.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
 import { NekkoUnderPage } from './agent-console/NekkoUnderPage.js';
@@ -4764,7 +4765,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           title={tx('Automate: schedule, repeat, or run in the background')}
                           data-plus-automate
                         >
-                          <span className="shrink-0" style={{ color: 'var(--warning)' }}><BoltIcon className="h-3.5 w-3.5" /></span>
+                          <AutomationsColorIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">{tx('Automate')}</span>
                         </button>
                         <div className="my-1 border-t border-line" />

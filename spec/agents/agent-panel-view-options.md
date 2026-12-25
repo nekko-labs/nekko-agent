@@ -149,7 +149,7 @@ A **Done** chat in the desktop and Local Web UI Agents panel shows only its **N 
 
 ## Scheduled Tasks navigation icon (2026-11 panel polish)
 
-Replaced 2026-11-11: the tab is **Automations** again and its rail icon is the Gentleface **bolt** in the rail gold (see [scheduled tasks](../automation/workflows-procedural-automation.md)). The record below is history.
+Replaced 2026-11-11, when the tab became **Automations** again with the Gentleface **bolt**, and again on 2026-12-25 by two blocks joined by two lines (see [the rail](../desktop/rail-code-and-more-groups.md)). The record below is history.
 
 Implemented: the shared desktop/Local Web UI rail uses Gentleface 0.3.0's **workflow-clock**, solid-round on its native 16px grid at 22px. The exact upstream workflow and clock subpaths are colored indigo and amber to match the rail's playful palette, independent of the selected text color. Existing rail hover/active effects and accessible navigation labels remain unchanged. The artwork is bundled locally under the existing MIT notice; there are no runtime downloads, new dependencies or permissions. This changes the navigation icon, not the New scheduled task action's workflow icon or scheduling behavior.
 

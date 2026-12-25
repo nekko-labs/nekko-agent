@@ -28,7 +28,7 @@ final class SidePanelTests: XCTestCase {
         let app = launch(theme: "dark")
         openPanel(app)
         sleep(1)
-        for id in ["chats.menu.search", "panel.new", "panel.chats", "panel.library", "panel.code", "panel.more",
+        for id in ["chats.menu.search", "panel.new", "panel.chats", "panel.automations", "panel.library", "panel.code", "panel.more",
                    "chats.menu.account", "chats.menu.settings"] {
             XCTAssertTrue(app.buttons[id].exists, "\(id) in the panel")
         }
@@ -39,9 +39,13 @@ final class SidePanelTests: XCTestCase {
         if !app.buttons["panel.connectors"].exists { app.buttons["panel.more"].tap() }
         XCTAssertTrue(app.buttons["panel.connectors"].waitForExistence(timeout: 3), "Extras opens in place")
         XCTAssertTrue(app.buttons["panel.computers"].exists, "Computers under Extras")
-        // Code holds Git, Automations, Logs and Files, and is remembered like Extras.
+        // Automations has its own row, right after Agents and before Library.
+        let rows = ["panel.chats", "panel.automations", "panel.library", "panel.code"].map { app.buttons[$0].firstMatch.frame.minY }
+        XCTAssertEqual(rows, rows.sorted(), "Agents, Automations, Library, Code")
+        // Code holds Git, Logs and Files, and is remembered like Extras.
         app.openPanelCode()
-        for id in ["chats.menu.pullRequests", "panel.automations", "computer.logs", "computer.files"] { XCTAssertTrue(app.buttons[id].exists, "\(id) under Code") }
+        for id in ["chats.menu.pullRequests", "computer.logs", "computer.files"] { XCTAssertTrue(app.buttons[id].exists, "\(id) under Code") }
+        XCTAssertEqual(app.buttons.matching(identifier: "panel.automations").count, 1, "Automations is not also under Code")
         sleep(1)
         attach(app, "side-panel-dark-more")
 
@@ -169,7 +173,7 @@ extension XCUIApplication {
         _ = buttons["panel.computers"].waitForExistence(timeout: 3)
     }
 
-    /// The side panel's Code (Git, Automations, Logs, Files), opened when a row under it is wanted.
+    /// The side panel's Code (Git, Logs, Files), opened when a row under it is wanted.
     func openPanelCode() {
         if !buttons["computer.logs"].waitForExistence(timeout: 2) { buttons["panel.code"].firstMatch.tap() }
         _ = buttons["computer.logs"].waitForExistence(timeout: 3)

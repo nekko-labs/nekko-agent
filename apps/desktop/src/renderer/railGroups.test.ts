@@ -13,7 +13,7 @@ const { useStore } = await import('./store.js');
 describe('rail groups (Code) and Fleet', () => {
   it('nests the group directly after its heading, closed and out of the tab order', async () => {
     const html = await renderApp({});
-    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'plugins', 'settings']);
+    expect(rail(html)).toEqual(['command', 'workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'settings']);
     expect(html).toContain('aria-expanded="false" aria-controls="rail-code" data-rail-item="code"');
     expect(html).toContain('id="rail-code" class="rail-children" inert="" role="group"');
     expect(html).not.toContain('rail-sub-panel');
@@ -21,7 +21,7 @@ describe('rail groups (Code) and Fleet', () => {
 
   it('places one tile on the heading of the current page while collapsed', async () => {
     const html = await renderApp({}, 'git');
-    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:3;/);
+    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:4;/);
     expect(html).toMatch(/class="nav-item active rail-group-head"[^>]*data-rail-item="code"/);
     expect(html).not.toMatch(/aria-current="page" data-rail-item="git"/);
   });
@@ -31,8 +31,17 @@ describe('rail groups (Code) and Fleet', () => {
     expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'settings']);
   });
 
+  it('gives Automations its own row, for a default sidebar, an arranged one and one with Code hidden', async () => {
+    const html = await renderApp({}, 'workflows');
+    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:1;/);
+    expect(html).toMatch(/aria-current="page" data-rail-item="workflows"/);
+    const arranged = { navOrder: ['models', 'command', 'code', 'workflows', 'git', 'artifacts', 'plugins', 'settings'], navOrderVersion: 8 };
+    expect(rail(await renderApp(arranged))).toEqual(['models', 'command', 'code', 'git', 'workflows', 'artifacts', 'plugins', 'settings']);
+    expect(rail(await renderApp({ sidebarViews: { code: false } }))).toEqual(['command', 'workflows', 'artifacts', 'models', 'plugins', 'settings']);
+  });
+
   it('shows Fleet right below Plugins once the account has a fleet, or with its experimental switch on', async () => {
-    const withFleet = ['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'plugins', 'fleet', 'settings'];
+    const withFleet = ['command', 'workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'fleet', 'settings'];
     expect(rail(await renderApp({ experimental: { fleet: true } }))).toEqual(withFleet);
     useStore.setState({ hasFleet: true });
     try {
