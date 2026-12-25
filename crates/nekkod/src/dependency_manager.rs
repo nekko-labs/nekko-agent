@@ -1247,11 +1247,14 @@ mod tests {
     #[test]
     fn approval_is_bound_to_daemon_profile_chat_workspace_recipe_and_scope() {
         let scope = json!(["managed settings"]);
-        let nonce = [1; 16];
+        let mut nonce = [0; 16];
+        let mut other_nonce = [0; 16];
+        getrandom::fill(&mut nonce).unwrap();
+        getrandom::fill(&mut other_nonce).unwrap();
         let epoch = Epoch(2, 3);
         let original = approval_id(&nonce, epoch, "profile", "chat", "saved", "recipe", &scope);
         for changed in [
-            approval_id(&[0; 16], epoch, "profile", "chat", "saved", "recipe", &scope),
+            approval_id(&other_nonce, epoch, "profile", "chat", "saved", "recipe", &scope),
             approval_id(&nonce, Epoch(3, 3), "profile", "chat", "saved", "recipe", &scope),
             approval_id(&nonce, Epoch(2, 4), "profile", "chat", "saved", "recipe", &scope),
             approval_id(&nonce, epoch, "other", "chat", "saved", "recipe", &scope),

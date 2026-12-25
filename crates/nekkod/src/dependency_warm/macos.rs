@@ -57,9 +57,18 @@ fn canonical(path: &Path) -> bool {
     path.is_absolute() && fs::canonicalize(path).is_ok_and(|p| p == path)
 }
 
-/// Refuse a different process on the same store. `flock` lifetime follows the
-/// open FD; do not unlink it. The daemon data directory must be owner-controlled.
-fn lock(root: &Path) -> Result<File, Stop> {
+struct StoreLease(File);
+
+impl Drop for StoreLease {
+    fn drop(&mut self) {
+        // A concurrent fork can hold a duplicate until exec. End the lease
+        // when our worker finishes, not when the last duplicate closes.
+        let _ = self.0.unlock();
+    }
+}
+
+/// Refuse a different process on the same store. Never unlink the lease file.
+fn lock(root: &Path) -> Result<StoreLease, Stop> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -77,7 +86,7 @@ fn lock(root: &Path) -> Result<File, Stop> {
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(Stop::Busy);
     }
-    Ok(lock)
+    Ok(StoreLease(lock))
 }
 
 fn available(path: &Path) -> Result<u64, Stop> {
@@ -653,6 +662,8 @@ mod tests {
     fn lock_prevents_two_writers_for_one_store_and_releases_on_drop() {
         let tmp = tempfile::tempdir().unwrap();
         let first = lock(tmp.path()).unwrap();
+        // Model an unrelated concurrent fork before exec closes inherited FDs.
+        let _inherited = first.0.try_clone().unwrap();
         assert!(matches!(lock(tmp.path()), Err(Stop::Busy)));
         drop(first);
         assert!(lock(tmp.path()).is_ok());
