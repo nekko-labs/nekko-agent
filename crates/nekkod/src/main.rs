@@ -55,6 +55,10 @@ mod dependency_snapshots;
 // The authenticated dependency approval and foreground policy wire up this pilot separately.
 #[allow(dead_code)]
 mod dependency_warm;
+// The scoped setup caller lands separately.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
+mod dependency_storage;
 mod desktop;
 mod dlp;
 mod downloads;

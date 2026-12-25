@@ -6,6 +6,41 @@ The command never removes worktrees, source, tracked files, .shots evidence, app
 
 Deletion is irreversible; rebuilding/refetching needs tools, network and time. Preserve diagnostic/release evidence independently before retiring a checkout. A failed deletion can be partial and is reported; don't blindly retry while another process uses the directory.
 
+## Managed dependency-cache storage
+
+The daemon storage module is not connected to setup or exposed in Settings.
+It is separate from the development scripts in this guide. To integrate it:
+
+1. Derive an authorized namespace from the profile and cache-sharing policy.
+   Pass a dedicated absolute directory below the profile's `data_dir/dependency-cache/v1`
+   to `DependencyStorage::open`. Provision its trusted parent directories first;
+   leave the final namespace for the module to create. Do not pass a workspace,
+   an existing package-manager directory, or a path from a caller. Keep namespace
+   control files outside workers' writable roots.
+2. Use one shared handle per namespace. Call `lease_existing` for reads or
+   `reserve_write` with a nonzero upper bound on additional charged bytes,
+   including staging. Use `Lease::path` just before handoff and hold the lease
+   through all users and descendants. Only run cooperating bounded writers;
+   admission is not an OS quota and does not limit an external process. Cache
+   content validation and any write or network authorization remain with the caller.
+3. After all workers have stopped, call `finish` for reusable contents or
+   `invalidate` to quarantine uncertain results. `discard_interrupted` is
+   safe to request only after the supervisor proves previous users have exited.
+   The module will still refuse to remove a slot it cannot verify.
+4. `status` reports the authorized namespace only. It separates logical and
+   estimated allocated usage from reserved growth and flags incomplete
+   accounting. `set_budget` affects future admissions; `evict_idle` trims to
+   budget, removes slots at or beyond a specified age, or clears all safe idle
+   slots. The charge removed is not a promise of disk space returned. Run this
+   synchronous API on a blocking worker.
+
+Only the module's indexed payloads are eligible. An unsafe or interrupted slot
+blocks new write admission until resolved but does not authorize deleting it.
+The free-space floor is a point-in-time check, not a shared-volume guarantee
+across independent namespaces or other processes. The module is intended for
+local filesystems on macOS and Linux; Linux needs `openat2` and filesystem birth
+metadata. Do not enable unverified platforms or treat cache paths as a sandbox.
+
 ## Report storage pressure and growth (#4883)
 
 From a source checkout with Node 22.12 or newer on macOS or Linux, pass only
