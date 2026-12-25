@@ -664,11 +664,12 @@ fun ChatsScreen(
                                     modifier = Modifier.size(com.nekko.android.ui.chat.PLUS_SIZE), tint = p.accent)
                             }
                         }
+                        // An unsent message waits here after the composer is minimized; photos alone read as a draft too.
+                        val waiting = drafts[DraftStore.NEW_CHAT]?.takeIf { it.hasContent }
+                        val unsent = waiting?.let { it.text.ifBlank { stringResource(R.string.chats_group_draft) } }
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
-                            if (onPhone) onOpenPhone(null) else onNewChat()
+                            if (onPhone && waiting == null) onOpenPhone(null) else onNewChat()
                         }.testTag("agents.compose").padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            // An unsent message waits here after the composer is minimized.
-                            val unsent = drafts[DraftStore.NEW_CHAT]?.text?.takeIf { it.isNotBlank() }
                             Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
                                 style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
@@ -740,9 +741,7 @@ fun ChatsScreen(
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
                             // On the phone the slim bar holds the unsent message; the row only shows in a search.
                             val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
-                                searching &&
-                                all.shown.any { place -> place.id == s.activeId } &&
-                                    (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
+                                searching && it.hasContent && (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
                             }
                             if (newDraft != null) {
                                 item(key = "new-draft") {

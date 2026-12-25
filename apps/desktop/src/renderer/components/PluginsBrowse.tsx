@@ -174,7 +174,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
   const counts = installed.length;
   const tabs = [
     { value: 'all' as const, label: tx('All') },
-    { value: 'installed' as const, label: tx('Installed'), hint: counts > 0 ? String(counts) : undefined },
+    { value: 'installed' as const, label: tx('Installed|several'), hint: counts > 0 ? String(counts) : undefined },
     { value: 'notInstalled' as const, label: tx('Not installed') },
   ];
 

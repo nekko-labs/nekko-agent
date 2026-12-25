@@ -5,7 +5,9 @@ import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { ThemeGallery, ThemeModeControl } from './ThemeGallery.js';
+import { LanguageGallery } from './LanguageGallery.js';
 import { LayoutGallery } from './LayoutGallery.js';
+import { languagePatch } from '../i18n.js';
 import { saveSettings } from '../settingsIndex.js';
 import { resolveThemeAppearance, themePalettePatch } from '../themeMode.js';
 import { catalogNews, CATEGORY, newer, PluginsBrowse, Tile } from './PluginsBrowse.js';
@@ -56,6 +58,16 @@ async function wearTheme(plugin: string): Promise<boolean> {
   return true;
 }
 
+/** Switches the app to the language the plugin just brought. Its name, or nothing when it brings none. */
+async function speakLanguage(plugin: string): Promise<string | undefined> {
+  const { items } = await window.nekko.pluginContributions();
+  const mine = items.find((i) => i.kind === 'language' && i.from.plugin === plugin);
+  if (!mine) return undefined;
+  await useStore.getState().loadLanguagePacks();
+  await saveSettings(languagePatch(mine.part));
+  return mine.label ?? mine.part;
+}
+
 /** How old the kept catalog may be when the page opens before it is read again. */
 const RECENT_MS = 15 * 60_000;
 
@@ -73,15 +85,11 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
   const fileInput = useRef<HTMLInputElement>(null);
   const settings = useStore((s) => s.settings);
   const installedFirst = useStore((s) => s.pluginsInstalled);
-  // Plugins › Themes: the catalog's themes that are not here yet.
-  const moreThemes = catalog && catalog !== 'unavailable'
-    ? catalog.catalog.plugins.filter((c) => c.categories.includes('themes') && c.installed == null && !plugins?.some((p) => p.id === c.id))
+  // Themes, Layouts and Languages: the catalog's of that kind that are not here yet.
+  const notHere = catalog && catalog !== 'unavailable' && section !== 'all'
+    ? catalog.catalog.plugins.filter((c) => c.categories.includes(section) && c.installed == null && !plugins?.some((p) => p.id === c.id))
     : [];
 
-  // Plugins › Layouts: the same, for layouts.
-  const moreLayouts = catalog && catalog !== 'unavailable'
-    ? catalog.catalog.plugins.filter((c) => c.categories.includes('layouts') && c.installed == null && !plugins?.some((p) => p.id === c.id))
-    : [];
 
   const [checking, setChecking] = useState(false);
   const [news, setNews] = useState('');
@@ -139,7 +147,8 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
       const p = out.plugin;
       // Your own export brings your look back: its theme becomes the one in use.
       const themed = out.status !== 'unchanged' && (await applyExportedTheme(p).catch(() => false) || (section === 'themes' && out.status === 'installed' && await wearTheme(p.id)));
-      toast('success', out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
+      const spoken = section === 'languages' && out.status === 'installed' ? await speakLanguage(p.id).catch(() => undefined) : undefined;
+      toast('success', spoken ? tx('Installed {name}. Nekko is in {language} now.', { name: p.name, language: spoken }) : out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
       await load();
     } catch (e) {
       setSheet({ kind: 'failed', reasons: errorText(e).split('\n') });
@@ -242,9 +251,10 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">{tx('Plugins could not be listed: {error}', { error: loadError })}</p>}
       {openId
         ? <PluginPage id={openId} catalog={catalog} plugins={plugins} busy={busy} onBack={() => setOpenId(null)} onAdd={(c) => void addFromCatalog(c)} onRemove={(p) => setSheet({ kind: 'remove', plugin: p })} />
-        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={moreThemes} onManage={() => useStore.getState().openPlugins('installed')}
+        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={notHere} onManage={() => useStore.getState().openPlugins('installed')}
             more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
-        : section === 'layouts' ? <LayoutGallery catalog={moreLayouts} more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
+        : section === 'layouts' ? <LayoutGallery catalog={notHere} more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
+        : section === 'languages' ? <LanguageGallery catalog={notHere} more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
         : (<PluginsBrowse
             plugins={plugins}
             catalog={catalog}

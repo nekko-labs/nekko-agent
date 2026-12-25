@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { takeLanguagePacks } from '../languagePacks';
 import { useStore } from '../store';
 import { takePendingSettingsPage } from '../settingsPage';
 import { PluginPageView } from '../components/PluginPage';
@@ -83,6 +84,20 @@ describe('the Plugins page (#5461)', () => {
     await click(host.querySelector('[data-plugin-section="layouts"]'));
     await click(host.querySelector('[data-plugin-section="all"]'));
     expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('All');
+  });
+
+  it('lists the languages with the one in use, a plugin’s among them (#5467)', async () => {
+    const saved = vi.fn(async (patch: object) => ({ ...useStore.getState().settings, ...patch }));
+    Object.assign(window.nekko, { updateSettings: saved });
+    act(() => takeLanguagePacks([{ plugin: 'nekko.italiano', name: 'Italiano', id: 'it', label: 'Italiano', texts: { Languages: 'Lingue' } }]));
+    await show(() => useStore.getState().openPlugins('languages'));
+    const rows = () => [...host.querySelectorAll('[data-language-option]')].map((e) => e.getAttribute('data-language-option'));
+    expect(rows()).toEqual(['system', 'en', 'es', 'fr', 'de', 'pt', 'ja', 'zh', 'it']);
+    expect((host.querySelector('#language-system') as HTMLInputElement).checked).toBe(true);
+    await click(host.querySelector('#language-it'));
+    expect(saved).toHaveBeenCalledWith({ language: 'it' });
+    act(() => takeLanguagePacks([]));
+    expect(rows()).not.toContain('it');
   });
 
   it('holds a plugin’s own settings on its page while it is on, and no other plugin’s (#5784)', async () => {

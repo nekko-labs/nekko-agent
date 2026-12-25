@@ -89,6 +89,9 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
     for s in &c.saved_prompts {
         add("savedPrompt", s.id.clone(), Some(s.label.clone()), None, json!(s));
     }
+    for l in &c.languages {
+        add("language", l.id.clone(), Some(l.label.clone()), file(&l.file), json!(l));
+    }
     for (kind, list) in [("panel", &c.panels), ("monitor", &c.monitors), ("statusitem", &c.status_items)] {
         for s in list {
             add(kind, s.id.clone(), Some(s.label.clone()), file(&s.entry), json!(s));

@@ -1,6 +1,6 @@
 // Run on > Fleet and the Fleet management page (#5130): the Run on menu with Fleet ready,
 // chosen (the router sizes each task, #5220), and locked; a Fleet send that no computer can handle, queued; and the
-// Fleet page's four tabs; and Fleet setup (#5225): the first visit, Set it up myself, the agent chat and its setup card. Real ChatPane and FleetView via the layout fixture; synthetic
+// Fleet page's four tabs; and Fleet's opening and guided setup (#5793), the agent chat and its setup card (#5225). Real ChatPane and FleetView via the layout fixture; synthetic
 // bridge only. Hidden, off-screen, non-focusable; renderer input only.
 //   NEKKO_LAYOUT_SANDBOX=fleet-run-on-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
 // Baseline: add NEKKO_TEST_SOURCE=<base worktree> NEKKO_TEST_LABEL=before. PNGs land in .shots/fleet-run-on.
@@ -85,6 +85,8 @@ app.whenReady().then(async () => {
     // Fleet is an experiment: turn its page on, as Settings > Experimental would.
     const fleetOn = () => run(`(async()=>{const s=layoutFixture.store;const st=s.getState().settings;const next=await window.nekko.updateSettings({experimental:{...(st.experimental||{}),fleet:true}});s.setState({settings:{...st,...next}})})()`);
     await fleetOn();
+    // NEKKO_FLEET_PART=page checks the Fleet page alone.
+    if (process.env.NEKKO_FLEET_PART !== 'page') {
     await run(`layoutFixture.composerSeed = (r) => { r.messages = []; window.__chatRecord = r; }; 0`);
     await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
     await wait('.composer'); await sleep(600);
@@ -92,7 +94,9 @@ app.whenReady().then(async () => {
     await setComputers([STUDIO, MINI, LAB]);
     await sleep(500);
     await wait('[data-composer-mode-row]');
-    await wait('[data-run-on]');
+    // Run on is in the Configurations panel.
+    const openRunOn = async () => { if (!(await has('[data-run-on]'))) await click('button[aria-label^="Configurations:"]'); await wait('[data-run-on]'); await sleep(200); };
+    await openRunOn();
 
     // 1. Run on, Fleet ready.
     await click('[data-run-on]');
@@ -122,6 +126,7 @@ app.whenReady().then(async () => {
       check('Cancel puts the prompt back', (await draftNow()).includes('Refactor the search') && !(await has('[data-fleet-queued]')));
       await setComputers([STUDIO, MINI, LAB].map(c => ({ ...c, relayUrl: CLOUD })));
       await sleep(300);
+      await openRunOn();
       await click('[data-run-on]');
       await wait('[data-run-on-menu]'); await sleep(500);
       check('Fleet is locked with both ways in', await has('[data-run-on-fleet="locked"] [data-fleet-see-plans]') && await has('[data-run-on-fleet="locked"] [data-fleet-own-server]'));
@@ -129,6 +134,7 @@ app.whenReady().then(async () => {
       await shot('4-run-on-locked', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
       await click('[data-run-on]'); await sleep(300);
       await setComputers([STUDIO, MINI, LAB]);
+    }
     }
 
     // 5. The Fleet page, in the full App (showFolderComposer mounts the composer alone).
@@ -173,29 +179,50 @@ app.whenReady().then(async () => {
       await run(`(()=>{const p=layoutFixture.store.getState().settings?.activeProfileId ?? 'default';localStorage.setItem('fleet:'+p, '{}');})()`);
       await reload();
       await run(`layoutFixture.store.getState().setView('fleet')`);
-      await wait('[data-fleet-setup="how"]');
-      check('first visit opens Fleet setup', true);
-      for (let i = 0; i < 60 && (await has('[data-fleet-setup-agent][disabled]')); i++) await sleep(100);
-      check('easy setup with an agent is offered first', await run(`(()=>{const rows=[...document.querySelectorAll('[data-fleet-setup] [data-fleet-setup-agent], [data-fleet-setup] [data-fleet-setup-manual]')];return rows[0]?.hasAttribute('data-fleet-setup-agent')&&rows.length===2})()`));
-      await shot('9-setup-first-visit', await rectOf('[data-fleet-page]'));
-      await click('[data-fleet-setup-manual]'); await sleep(400);
+      // 9. The opening (#5793): computers that become marks, then one person's guided steps.
+      await wait('[data-fleet-setup="open"]');
+      check('the first visit opens with what Fleet is for', await has('[data-fleet-solo]') && await has('[data-fleet-company]'));
+      check('it starts as computers people recognize', await run(`document.querySelector('[data-fleet-company] svg').dataset.step==='1'`));
+      await shot('9-opening-computers', await rectOf('[data-fleet-page]'));
+      for (let i = 0; i < 60 && !(await has('[data-fleet-company] svg[data-step="3"]')); i++) await sleep(100);
+      const settled = () => run(`[...document.querySelectorAll('.fleet-near-computer')].every(e=>getComputedStyle(e).opacity==='0')&&[...document.querySelectorAll('.fleet-near-mark,.fleet-far')].every(e=>getComputedStyle(e).opacity==='1')`);
+      for (let i = 0; i < 60 && !(await settled()); i++) await sleep(100);
+      check('each computer ends as its mark', await settled());
+      await shot('9-opening-marks', await rectOf('[data-fleet-page]'));
+      await click('[data-fleet-solo]'); await wait('[data-fleet-setup="computers"]'); await sleep(400);
+      check('with a server of your own, setup goes straight to your computers', (await run(`document.querySelectorAll('[data-fleet-found]').length`)) === 4);
+      await shot('10-guide-computers', await rectOf('[data-fleet-page]'));
+      await click('[data-fleet-setup-add]'); await sleep(500);
+      await run(`layoutFixture.store.getState().setView('fleet')`); await wait('[data-fleet-setup]');
+      check('coming back from Settings returns to the same step', await has('[data-fleet-setup="computers"]'));
+      await click('[data-fleet-setup-next]'); await wait('[data-fleet-setup="parts"]');
+      for (let i = 0; i < 60 && (await has('[data-fleet-setup-next][disabled]')); i++) await sleep(100);
       const value = (label) => run(`document.querySelector('[data-fleet-setup] [role=radiogroup][aria-label=${js(label)}] [aria-checked=true]')?.textContent.trim() ?? null`);
-      check('recommended: Studio is Dedicated, Heavy, on its largest model', (await value('Studio role')) === 'Dedicated' && (await value('Studio largest task')) === 'Heavy' && (await run(`document.querySelector('[data-fleet-setup] select[aria-label="Studio model"]').value`)) === 'qwen3-32b');
-      check('recommended: this computer is Personal, Quick', (await value('This computer role')) === 'Personal' && (await value('This computer largest task')) === 'Quick');
-      check('recommended: an offline computer takes no work', await run(`document.querySelector('[data-fleet-setup] [role=switch][aria-label="Build VM takes Fleet work"]')?.getAttribute('aria-checked')==='false'`));
-      // Change one recommendation before applying.
-      await run(`[...document.querySelectorAll('[data-fleet-setup] [role=radiogroup][aria-label="Home mini largest task"] [role=radio]')].find(b=>b.textContent.trim()==='Quick').click()`); await sleep(200);
-      await shot('10-setup-computers', await rectOf('[data-fleet-page]'));
-      await run(`[...document.querySelectorAll('[data-fleet-setup] button')].find(b=>b.textContent.trim()==='Review').click()`); await sleep(400);
-      check('nothing changes before Apply', await run(`!Object.keys(window.__fleetHosts?.() ?? {}).length`) && !(await run(`JSON.parse(localStorage.getItem('fleet:'+(layoutFixture.store.getState().settings?.activeProfileId ?? 'default'))||'{}').hosts?.studio`)));
-      await shot('11-setup-review', await rectOf('[data-fleet-page]'));
-      await click('[data-fleet-setup-apply]'); await sleep(500);
+      check('suggested: Studio is always on, this computer when free', (await value('When Studio works')) === 'Always on' && (await value('When This computer works')) === 'When free');
+      check('an offline computer has nothing to choose', !(await run(`document.querySelector('[data-fleet-setup-computer=lab] [role=radio]')`)));
+      await run(`document.querySelector('[data-fleet-setup-computer=mini] [data-fleet-setup-more]').click()`); await sleep(300);
+      await run(`[...document.querySelectorAll('[role=radiogroup][aria-label="Largest task on Home mini"] [role=radio]')].find(b=>b.textContent.trim()==='Quick').click()`); await sleep(200);
+      check('nothing changes before Looks good', !(await run(`JSON.parse(localStorage.getItem('fleet:'+(layoutFixture.store.getState().settings?.activeProfileId ?? 'default'))||'{}').hosts?.studio`)));
+      await shot('11-guide-parts', await rectOf('[data-fleet-page]'));
+      win.setContentSize(620, 900); await sleep(500);
+      check('narrow: nothing runs off the side', await run(`(()=>{const g=document.querySelector('.fleet-guide').getBoundingClientRect();return [...document.querySelectorAll('.fleet-guide *')].every(e=>e.getBoundingClientRect().right<=g.right+9)})()`));
+      await shot('11-guide-parts-narrow', await rectOf('[data-fleet-page]'));
+      win.setContentSize(1300, 900); await sleep(400);
+      await run(`document.documentElement.dataset.theme='light'`); await sleep(300);
+      await shot('11-guide-parts-light', await rectOf('[data-fleet-page]'));
+      await run(`document.documentElement.dataset.theme='dark'`);
+      await click('[data-fleet-setup-next]'); await wait('[data-fleet-setup="first"]'); await sleep(900);
       const saved = await run(`JSON.parse(localStorage.getItem('fleet:'+(layoutFixture.store.getState().settings?.activeProfileId ?? 'default'))||'{}')`);
-      check('Apply sets each computer as reviewed, with the change kept', saved.hosts?.studio?.tier === 'Heavy' && saved.hosts?.studio?.dedicated === true && saved.hosts?.mini?.tier === 'Quick' && !saved.hosts?.lab && saved.setupSeen === true);
-      check('after Apply the page is back', !(await has('[data-fleet-setup]')) && await has('[data-fleet-figures]'));
+      check('Looks good sets each computer as shown, with the change kept', saved.hosts?.studio?.tier === 'Heavy' && saved.hosts?.studio?.dedicated === true && saved.hosts?.mini?.tier === 'Quick' && !saved.hosts?.lab && saved.setupSeen === true);
+      check('a first job is offered', (await run(`document.querySelectorAll('[data-fleet-first-job]:not([disabled])').length`)) === 3);
+      await shot('12-guide-first-job', await rectOf('[data-fleet-page]'));
+      await run(`document.querySelector('.fleet-guide-foot button').click()`); await sleep(400);
+      check('then the page is there, with marks on its computers', !(await has('[data-fleet-setup]')) && await has('[data-fleet-figures]') && await has('[data-fleet-live] [data-mark=always]'));
+      await shot('13-overview-marks', await rectOf('[data-fleet-page]'));
       // Set up stays in the head and opens it again; the agent path starts the fleet-setup skill.
-      await click('[data-fleet-setup-open]'); await wait('[data-fleet-setup="how"]');
-      check('Set up opens setup again', true);
+      await click('[data-fleet-setup-open]'); await wait('[data-fleet-setup="computers"]');
+      check('Set up opens the steps again, past the opening', true);
+      await click('[data-fleet-setup-next]'); await wait('[data-fleet-setup="parts"]');
       await run(`(()=>{window.__sent=[];const n=window.nekko;n.createSession=async()=>({id:'fs1'});n.setSessionOptions=async()=>true;n.sendChat=async(r)=>{window.__sent.push(r)};})()`);
       for (let i = 0; i < 60 && (await has('[data-fleet-setup-agent][disabled]')); i++) await sleep(100);
       await click('[data-fleet-setup-agent]');
@@ -203,7 +230,7 @@ app.whenReady().then(async () => {
       const sent = await run(`window.__sent[0] ?? null`);
       check('the agent chat runs the built-in fleet-setup skill with what Nekko found', sent?.skill?.name === 'fleet-setup' && sent.text.includes('"name": "Studio"') && sent.text.includes('qwen3-32b') && !/relay\.example/.test(sent.text));
 
-      // 12. The agent's reply ends in a setup card to change and apply.
+      // 14. The agent's reply ends in a setup card to change and apply.
       await reload();
       const reply = 'Studio has a 32B model and nobody was using it, so it can take your heavy work full time. This computer is yours, so it helps with small tasks while you are away. Build VM is offline.\n\n```fleet-setup\n' + JSON.stringify({ preference: 'Balanced', computers: [
         { id: 'studio', name: 'Studio', takesWork: true, model: 'qwen3-32b', role: 'Dedicated', largestTask: 'Heavy', why: 'Nobody was using it' },
@@ -214,12 +241,18 @@ app.whenReady().then(async () => {
       await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
       await wait('[data-fleet-setup-card]'); await sleep(500);
       check('a fleet-setup reply shows the setup card', await has('[data-fleet-setup-card] [data-fleet-setup-card-apply]'));
-      await shot('12-setup-card-in-chat', crop([await rectOf('[data-fleet-setup-card]')], 160));
+      await shot('14-setup-card-in-chat', crop([await rectOf('[data-fleet-setup-card]')], 160));
       await click('[data-fleet-setup-card-apply]'); await sleep(400);
       const after = await run(`JSON.parse(localStorage.getItem('fleet:'+(layoutFixture.store.getState().settings?.activeProfileId ?? 'default'))||'{}')`);
       check('the card applies to Fleet', after.hosts?.studio?.tier === 'Heavy' && after.hosts?.here?.model === 'llama3.2-3b' && await has('[data-fleet-setup-card] [role=status]'));
     } else {
-      await shot('5-fleet-page', { x: 0, y: 0, width: 1300, height: 900 });
+      await shot('13-overview-marks', await rectOf('[data-fleet-page]'));
+      await run(`(()=>{const p=layoutFixture.store.getState().settings?.activeProfileId ?? 'default';localStorage.setItem('fleet:'+p, '{}');})()`);
+      await win.loadFile(path.join(out, 'index.html'));
+      for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
+      await sleep(900); await fleetOn(); await setComputers([STUDIO, MINI, LAB]);
+      await run(`layoutFixture.store.getState().setView('fleet')`); await sleep(1200);
+      await shot('9-opening-marks', await rectOf('[data-fleet-page]'));
     }
     report.background = { visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds() };
     if (report.background.visible || report.background.focused) throw Error('Unsafe window state');

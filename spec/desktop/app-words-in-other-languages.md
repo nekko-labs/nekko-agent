@@ -22,6 +22,8 @@ area: desktop
 
 Texts are looked up as a page is drawn, never while a file loads, and the language in use is worked out once per change, not per text (`currentLang`).
 
+A plugin can bring another language with the same map ([Languages](../platform/plugins.md), #5467).
+
 The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts` (setup) keep their own lists for now.
 
 ## Covered

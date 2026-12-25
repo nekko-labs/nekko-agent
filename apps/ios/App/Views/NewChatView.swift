@@ -52,7 +52,10 @@ struct NewChatView: View {
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
     /// Files for the first message: they go to the computer once the chat exists.
-    @State private var fileTray = FileTray()
+    private var fileTray: FileTray {
+        get { app.newChatFiles }
+        nonmutating set { app.newChatFiles = newValue }
+    }
     /// Set on the phone: this is the Agents bar's open composer (ComposerMorph), not a pushed page.
     var morph: ComposerMorph?
     private var anchored: Bool { morph != nil }
@@ -1099,7 +1102,7 @@ struct NewChatView: View {
     /// Text shared from another app becomes the first message, still editable.
     private func takeShared() {
         guard let shared = app.sharedText else { return }
-        text = shared
+        text = Draft.adding(shared, to: text)
         app.sharedText = nil
     }
 
@@ -1385,6 +1388,7 @@ struct NewChatView: View {
             text = ""
             images = []
             photos = []
+            fileTray = FileTray()
             store.drafts.clear(DraftStore.newChat)
             opened(id)
             return
@@ -1465,6 +1469,7 @@ struct NewChatView: View {
                 let id = try await store.createVoiceChat(workspaceId: folder)
                 guard store.activeId == computer else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
                 store.drafts.clear(DraftStore.newChat)
+                fileTray = FileTray()
                 if !first.isEmpty { store.drafts.set(id, Draft(text: first)) }
                 opened(id)
             } catch { self.error = error.localizedDescription }
@@ -1482,6 +1487,7 @@ struct NewChatView: View {
             do {
                 let id = try await store.createImageChat(params: params, workspaceId: folder)
                 store.drafts.clear(DraftStore.newChat)
+                fileTray = FileTray()
                 store.drafts.set(id, Draft(text: first))
                 app.firstMessages[.init(computerId: computer, sessionId: id)] = UnsentPrompt(text: first, skill: nil, images: [])
                 opened(id)

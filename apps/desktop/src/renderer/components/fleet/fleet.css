@@ -1,0 +1,37 @@
+/* Fleet's opening and guided setup (#5793). */
+.fleet-guide { container-type: inline-size; max-width: 640px; margin-top: 20px; }
+.fleet-guide h2 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+.fleet-guide-lead { max-width: 460px; margin: 4px 0 20px; font-size: var(--text-sm); color: var(--ink-soft); }
+.fleet-guide-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 28px; }
+.fleet-guide-steps { display: flex; gap: 4px; margin-bottom: 20px; }
+.fleet-guide-steps li { flex: 1; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 9%, transparent); transition: background-color var(--dur-med) var(--ease-out); }
+.fleet-guide-steps li[data-done='true'] { background: var(--accent); }
+
+.fleet-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fleet-who button { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; border-radius: 18px; background: var(--surface); text-align: start; cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease-out); }
+.fleet-who button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) { .fleet-who button:hover { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+.fleet-who b { padding: 12px 16px 0; font-size: var(--text-base); font-weight: 600; }
+.fleet-who button > span { padding: 0 16px; font-size: var(--text-xs); color: var(--ink-soft); }
+.fleet-picture { display: block; width: 100%; aspect-ratio: 300 / 188; }
+
+/* Transitions, not keyframes: an inactive window pauses animations, and a paused picture would never reach its marks. */
+.fleet-near { transition: transform 900ms var(--ease-out); }
+.fleet-near-computer, .fleet-near-mark { transition: opacity 400ms var(--ease-out), transform 900ms var(--ease-out); }
+.fleet-near-mark, .fleet-far { opacity: 0; }
+.fleet-far { transition: opacity 300ms var(--ease-out); }
+[data-step='2'] .fleet-near-computer { opacity: 0.16; }
+[data-step='2'] .fleet-near-mark { opacity: 1; }
+[data-step='3'] .fleet-near-computer { opacity: 0; transform: scale(0.2); }
+[data-step='3'] .fleet-near-mark { opacity: 1; transform: scale(0.346); }
+[data-step='3'] .fleet-far { opacity: 1; }
+
+.fleet-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px; font-size: var(--text-xs); color: var(--ink-soft); }
+.fleet-legend li { display: inline-flex; align-items: center; gap: 6px; }
+
+.fleet-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; }
+.fleet-part-name { flex: 1 1 180px; min-width: 0; }
+.fleet-part-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 500; }
+.fleet-part-name span { display: block; font-size: var(--text-xs); color: var(--ink-faint); }
+@container (max-width: 520px) { .fleet-who { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .fleet-near, .fleet-near-computer, .fleet-near-mark, .fleet-far, .fleet-guide-steps li, .fleet-who button { transition: none; } }

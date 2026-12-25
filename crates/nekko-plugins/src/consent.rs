@@ -73,6 +73,11 @@ pub fn consent(m: &Manifest) -> Consent {
         named("A theme", "themes", &theme_names),
         (!c.pieces.is_empty()).then(|| "Changes which parts of Nekko show".to_string()),
         named("A saved prompt", "saved prompts", &c.saved_prompts.iter().map(|p| p.label.clone()).collect::<Vec<_>>()),
+        named(
+            "A language for the app",
+            "languages for the app",
+            &c.languages.iter().map(|l| l.label.clone()).collect::<Vec<_>>(),
+        ),
         named("A panel", "panels", &labels(&c.panels)),
         named("A dock monitor", "dock monitors", &labels(&c.monitors)),
         named("A status bar item", "status bar items", &labels(&c.status_items)),
