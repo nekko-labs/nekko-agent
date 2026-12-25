@@ -7,7 +7,7 @@ import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
-import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
+import type { CreateDependencyProject, DependencyProject, DependencyProjectSetup, WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
 import type {
   DirEntry,
   FileContent,
@@ -320,6 +320,8 @@ export const IpcChannels = {
   memorySave: 'memory:save',
   memoryDelete: 'memory:delete',
 
+  dependencyProjectSetup: 'dependencyProjects:setup',
+  dependencyProjectCreate: 'dependencyProjects:create',
   workspaceList: 'workspace:list',
   workspaceAdd: 'workspace:add',
   workspaceAddByPath: 'workspace:addByPath',
@@ -1568,6 +1570,8 @@ export interface NekkoApi {
   saveMemory(entry: MemoryEntry): Promise<MemoryEntry[]>;
   deleteMemory(id: string): Promise<void>;
 
+  dependencyProjectSetup(): Promise<DependencyProjectSetup>;
+  createDependencyProject(input: CreateDependencyProject): Promise<DependencyProject>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;
   /** Ask the user for a folder; null when cancelled. Registers nothing. */
   pickFolder(): Promise<string | null>;

@@ -57,6 +57,8 @@ pub const PERSON: &[&str] = &[
     "computers:setIcon",
     "computers:stats",
     "data:wipe",
+    "dependencyProjects:create",
+    "dependencyProjects:setup",
     "dialog:message",
     "dialog:openFiles",
     "dialog:pickFolder",

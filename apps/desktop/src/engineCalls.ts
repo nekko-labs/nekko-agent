@@ -266,6 +266,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     deleteMemory: (id) => call(IpcChannels.memoryDelete, id),
 
+    dependencyProjectSetup: () => call(IpcChannels.dependencyProjectSetup),
+    createDependencyProject: (input) => call(IpcChannels.dependencyProjectCreate, input),
     listWorkspaces: () => call(IpcChannels.workspaceList),
 
     addWorkspaceByPath: (path) => call(IpcChannels.workspaceAddByPath, path),

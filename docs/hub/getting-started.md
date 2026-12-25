@@ -290,6 +290,14 @@ When you ask the agent to change a project or repository that is not in the chat
 
 When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
 
+### Group repositories into a project
+
+Open **Settings > Git > Repository projects > New project**. Choose **Group repositories**, name the project and select one or more folders already saved in your active profile. To save a folder first, use a chat’s **Environment** picker. Grouping does not change file permissions, your profile, sign-ins or existing checkouts.
+
+**Separate security domain** is shown for comparison but cannot be created. Keeping code, credentials and activity apart would require a compatible computer and tool setup, use more storage and could make setup and builds slower. No current route enforces that project-wide boundary.
+
+Leave **Private to each worktree** selected unless you trust every selected repository and its package registries. **Reuse within this project** saves your preference for eligible managed worktrees; it does not activate sharing or change current checkouts. Private caches are not a sandbox.
+
 ### Let Nekko pick the model: Fusion
 
 Not sure which model to use? Open the model picker and turn on the switch in the
