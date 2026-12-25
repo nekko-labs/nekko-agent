@@ -124,6 +124,116 @@ async fn dependency_pilot_is_off_without_operator_opt_in() {
     assert!(!data.path().join("dependency-pilots-v1").exists());
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn reviewed_setup_is_revoked_on_chat_or_profile_change() {
+    use std::fs;
+    let fixture = tempfile::tempdir_in("/private/tmp").unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let data = root.join("data");
+    let source = root.join("repo");
+    fs::create_dir_all(data.join("sessions")).unwrap();
+    fs::create_dir(&source).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Fixture",
+        ],
+    ] {
+        let out = Command::new("/usr/bin/git").args(args).current_dir(&source).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    let model = scripted_model(vec![say_text("read-only fixture")]).await;
+    let sid = "s_setup_revocation";
+    let wid = "w_setup";
+    fs::write(data.join("settings.json"), json!({
+        "experimental": {"profiles":true},
+        "profiles": [{"id":"p_home","name":"Home"}, {"id":"p_work","name":"Work"}],
+        "activeProfileId":"p_home",
+        "providers": [{"id":"fixture","kind":"openai-compat","enabled":true,"baseUrl":format!("http://127.0.0.1:{}/v1", model.port)}],
+        "dependencyProjects": [{"id":"dp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Setup fixture","boundary":"group","reuse":"private","workspaceIds":[wid]}],
+        "workspaces": [{"id":wid,"name":"Fixture","path":source,"worktreeSetup":"touch started; /bin/sleep 20; touch finished"}]
+    }).to_string()).unwrap();
+    fs::write(
+        data.join("sessions").join(format!("{sid}.json")),
+        json!({
+            "id":sid,"title":"Setup fixture","titleAuto":false,"profileId":"p_home","workspaceId":wid,
+            "executionMode":"worktree","gitIsolation":true,"messages":[],"createdAt":1,"updatedAt":1
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let d = start_with_env(&data, json!({}), &[("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))]);
+    let call = |channel, args| post(d.port, channel, args, Some(TOKEN));
+    let (code, response) = call(
+        "chat:send",
+        json!([{"sessionId":sid,"providerId":"fixture","modelId":"fixture-model","text":"Read only."}]),
+    )
+    .await;
+    assert_eq!(code, 200, "{response}");
+    let (_, session) = call("session:get", json!([sid])).await;
+    let checkout = std::path::PathBuf::from(session["gitWorktrees"][wid]["root"].as_str().expect("managed checkout"));
+    let prepare = |action, extra: Value| {
+        let mut input = json!({"sessionId":sid,"workspaceId":wid,"action":action});
+        input.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!([input])
+    };
+    let channel = "chat:prepareDependencies";
+    let storage = call(channel, prepare("storage", json!({}))).await;
+    assert_eq!(storage.0, 200, "{}", storage.1);
+    assert_eq!(storage.1["logicalBytes"], 0);
+    assert!(call(channel, prepare("setBudget", json!({"maxBytes":1024}))).await.0 >= 400);
+    let saved = call(channel, prepare("setBudget", json!({"maxBytes":1024,"confirm":true}))).await;
+    assert_eq!((saved.0, &saved.1["maxBytes"]), (200, &json!(1024)));
+    assert_eq!(call(channel, prepare("clearIdle", json!({"confirm":true}))).await.0, 200);
+    let mut old = Value::Null;
+    for switch_profiles in [false, true] {
+        let (code, status) = call(channel, prepare("status", json!({}))).await;
+        assert_eq!(code, 200, "{status}");
+        assert_ne!(status["recipeId"], old);
+        if !old.is_null() {
+            assert!(call(channel, prepare("run", json!({"recipeId":old,"confirm":true}))).await.0 >= 400);
+        }
+        old = status["recipeId"].clone();
+        assert!(!checkout.join("started").exists(), "status/storage never start setup");
+        let args = prepare("run", json!({"recipeId":old,"confirm":true}));
+        let port = d.port;
+        let running = tokio::spawn(async move { post(port, channel, args, Some(TOKEN)).await });
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !checkout.join("started").exists() {
+                assert!(!running.is_finished(), "setup returned without starting its command");
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("setup starts");
+        let (code, refused) = call("sessions:move", json!([[sid], "p_work"])).await;
+        assert!(code >= 400 && refused.to_string().contains("dependency setup"), "{code} {refused}");
+        if switch_profiles {
+            assert_eq!(call("profiles:setActive", json!(["p_work"])).await.0, 200);
+            assert!(call(channel, prepare("status", json!({}))).await.0 >= 400);
+            assert_eq!(call("profiles:setActive", json!(["p_home"])).await.0, 200);
+        } else {
+            assert_eq!(call("session:setOptions", json!([sid, {"offline":true}])).await.0, 200);
+            assert!(call(channel, prepare("status", json!({}))).await.0 >= 400);
+            assert_eq!(call("session:setOptions", json!([sid, {"offline":false}])).await.0, 200);
+        }
+        let (code, result) = tokio::time::timeout(Duration::from_secs(8), running).await.unwrap().unwrap();
+        assert_eq!((code, result["status"].as_str()), (200, Some("canceled")), "{result}");
+        assert!(!checkout.join("finished").exists());
+        fs::remove_file(checkout.join("started")).unwrap();
+    }
+    assert!(call(channel, prepare("run", json!({"recipeId":old,"confirm":true}))).await.0 >= 400);
+    assert_eq!(call("sessions:move", json!([[sid], "p_work"])).await.0, 200);
+}
+
 /// Use only an already installed npm 11 distribution. The env input is the
 /// operator's Node tool pin JSON, not a wire field. No registries or downloads.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

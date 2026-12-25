@@ -81,20 +81,35 @@ fn opted_in(session: &Value, id: &str, settings: &Value) -> Result<bool, String>
     Ok(group.is_some())
 }
 
-pub fn managed(session: &Value, settings: &Value) -> Result<bool, String> {
-    let mut any = false;
+fn managed_project<'a>(session: &Value, settings: &'a Value) -> Result<Option<&'a str>, String> {
+    let mut managed = None;
+    let mut legacy = false;
     for id in crate::worktrees::session_workspace_ids(session) {
-        any |= opted_in(session, &id, settings)?;
+        if !opted_in(session, &id, settings)? {
+            legacy = true;
+            continue;
+        }
+        let group = project(settings, &id)?.ok_or(MEMBERSHIP)?;
+        if settings.as_object().and_then(|s| nekko_settings::saved_workspace_path(s, &id)).is_none() {
+            return Err(MEMBERSHIP.into());
+        }
+        if managed.replace(group.id).is_some_and(|previous| previous != group.id) {
+            return Err("Use separate chats for folders in different dependency projects. No setup was started.".into());
+        }
     }
-    Ok(any)
+    if managed.is_some() && legacy {
+        return Err("Use separate chats for managed and legacy folders. No setup was started.".into());
+    }
+    Ok(managed)
+}
+
+pub fn managed(session: &Value, settings: &Value) -> Result<bool, String> {
+    Ok(managed_project(session, settings)?.is_some())
 }
 
 pub fn check_route(session: &Value, settings: &Value, provider: &str, admitted: bool) -> Result<bool, String> {
     if !managed(session, settings)? {
         return Ok(false);
-    }
-    if crate::worktrees::session_workspace_ids(session).iter().any(|id| opted_in(session, id, settings) == Ok(false)) {
-        return Err("Use separate chats for managed and legacy folders. No setup was started.".into());
     }
     if !admitted
         || matches!(provider, "claude-code" | "acp-agent")
@@ -125,6 +140,8 @@ pub fn reserved_cwd(cwd: &str) -> bool {
 }
 
 pub fn verify_prepared(before: &Value, session: &Value, settings: &Value) -> Result<(), String> {
+    managed(before, settings)?;
+    managed(session, settings)?;
     for id in crate::worktrees::session_workspace_ids(session) {
         if opted_in(before, &id, settings)? && session["gitWorktrees"][&id].get("managedProjectId").is_none() {
             return Err(UNAVAILABLE.into());
@@ -246,6 +263,9 @@ fn resolve_with(
         return Err(UNAVAILABLE.into());
     }
     let project = project(settings, id)?.ok_or(MEMBERSHIP)?;
+    if managed_project(session, settings)? != Some(project.id) {
+        return Err(MEMBERSHIP.into());
+    }
     let row = &session["gitWorktrees"][id];
     if row.get("followUpFrom").is_some() {
         return Err("Open the restored checkout with a read-only project tool, then review its saved setup.".into());
@@ -486,60 +506,227 @@ impl Status {
 
 #[derive(Default)]
 pub struct SetupStates {
-    jobs: Mutex<HashMap<String, State>>,
+    registry: Mutex<Registry>,
+    nonce: std::sync::OnceLock<[u8; 16]>,
     #[cfg(target_os = "macos")]
     caches: project_cache::Stores,
     pub(crate) pilots: pilots::Jobs,
 }
+
+#[derive(Default)]
+struct Registry {
+    jobs: HashMap<String, State>,
+    global: Version,
+    sessions: HashMap<String, Version>,
+    pilot_requests: HashMap<String, usize>,
+}
+
+#[derive(Default)]
+struct Version {
+    epoch: u64,
+    changing: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Epoch(u64, u64);
+
+const CHANGED: &str = "Saved dependency setup or its permissions changed. Review the current recipe before proceeding.";
+
+impl Registry {
+    fn epoch(&self, sid: &str) -> Result<Epoch, String> {
+        let session = self.sessions.get(sid);
+        if self.global.changing != 0 || session.is_some_and(|v| v.changing != 0) {
+            return Err(CHANGED.into());
+        }
+        Ok(Epoch(self.global.epoch, session.map_or(0, |v| v.epoch)))
+    }
+}
+
 struct State {
+    profile: String,
     session: String,
+    workspace: String,
+    approval: String,
     recipe: String,
     status: Status,
     cancel: nekko_tools::Cancel,
+    done: nekko_tools::Cancel,
+}
+
+pub(crate) struct ScopeChange<'a> {
+    states: &'a SetupStates,
+    sessions: Option<Vec<String>>,
+    done: Vec<nekko_tools::Cancel>,
+}
+
+impl ScopeChange<'_> {
+    pub(crate) async fn drain(&self) {
+        for done in &self.done {
+            done.cancelled().await;
+        }
+    }
+}
+
+impl Drop for ScopeChange<'_> {
+    fn drop(&mut self) {
+        let mut reg = self.states.lock();
+        match &self.sessions {
+            None => reg.global.changing -= 1,
+            Some(ids) => {
+                for id in ids {
+                    reg.sessions.get_mut(id).expect("registered scope change").changing -= 1;
+                }
+            }
+        }
+    }
+}
+
+struct PilotRequest<'a>(&'a SetupStates, &'a str);
+
+impl Drop for PilotRequest<'_> {
+    fn drop(&mut self) {
+        let mut reg = self.0.lock();
+        if let Some(count) = reg.pilot_requests.get_mut(self.1) {
+            *count -= 1;
+            if *count == 0 {
+                reg.pilot_requests.remove(self.1);
+            }
+        }
+    }
 }
 
 impl SetupStates {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn notice_pilot<'a>(&'a self, sid: &'a str) -> Result<PilotRequest<'a>, String> {
+        let mut reg = self.lock();
+        reg.epoch(sid)?;
+        *reg.pilot_requests.entry(sid.into()).or_default() += 1;
+        Ok(PilotRequest(self, sid))
+    }
+
+    /// Invalidate reviews before any write and refuse new setup until it finishes.
+    /// Don’t wait on a worker under the registry lock: it needs the lock to finish.
+    pub(crate) fn change(&self, sessions: Option<Vec<String>>) -> ScopeChange<'_> {
+        self.change_scope(sessions, false).expect("revocation does not refuse running jobs")
+    }
+
+    /// A move must not carry a chat (or one of its descendants) out from under a worker.
+    pub(crate) fn move_scope(&self, sessions: Vec<String>) -> Result<ScopeChange<'_>, String> {
+        self.change_scope(Some(sessions), true)
+    }
+
+    fn change_scope(&self, sessions: Option<Vec<String>>, moving: bool) -> Result<ScopeChange<'_>, String> {
+        let mut reg = self.lock();
+        let mut done = Vec::new();
+        if moving && sessions.as_ref().is_some_and(|ids| ids.iter().any(|id| reg.pilot_requests.contains_key(id))) {
+            return Err("Wait for dependency setup to finish before moving this chat.".into());
+        }
+        for state in reg.jobs.values() {
+            if state.status != Status::Running || sessions.as_ref().is_some_and(|ids| !ids.contains(&state.session)) {
+                continue;
+            }
+            if moving {
+                return Err("Wait for dependency setup to finish before moving this chat.".into());
+            }
+            state.cancel.cancel();
+            done.push(state.done.clone());
+        }
+        let advance = |v: &mut Version| {
+            v.epoch += 1;
+            v.changing += 1;
+        };
+        match &sessions {
+            None => advance(&mut reg.global),
+            Some(ids) => {
+                for id in ids {
+                    advance(reg.sessions.entry(id.clone()).or_default());
+                }
+            }
+        }
+        Ok(ScopeChange { states: self, sessions, done })
+    }
+
     fn status(&self, key: &str, recipe: &str) -> Status {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.lock()
+            .jobs
             .get(key)
             .filter(|s| s.recipe == recipe || s.status == Status::Running)
             .map_or(Status::Pending, |s| s.status)
     }
 
-    fn begin(&self, key: &str, recipe: &str, session: &str) -> Result<SetupRun<'_>, Status> {
-        let mut states = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = states.get(key)
-            && (s.status == Status::Running || (s.recipe == recipe && s.status == Status::Ready))
+    fn begin(&self, key: &str, binding: &Binding, epoch: Epoch) -> Result<Result<SetupRun<'_>, Status>, String> {
+        let mut reg = self.lock();
+        if reg.epoch(&binding.session)? != epoch {
+            return Err(CHANGED.into());
+        }
+        if let Some(s) = reg.jobs.get(key)
+            && (s.status == Status::Running || (s.recipe == binding.recipe && s.status == Status::Ready))
         {
-            return Err(s.status);
+            return Ok(Err(s.status));
         }
         let cancel = nekko_tools::Cancel::new();
-        states.insert(
+        reg.jobs.insert(
             key.into(),
-            State { session: session.into(), recipe: recipe.into(), status: Status::Running, cancel: cancel.clone() },
+            State {
+                profile: binding.profile.clone(),
+                session: binding.session.clone(),
+                workspace: binding.workspace.clone(),
+                approval: binding.approval.clone(),
+                recipe: binding.recipe.clone(),
+                status: Status::Running,
+                cancel: cancel.clone(),
+                done: nekko_tools::Cancel::new(),
+            },
         );
-        Ok(SetupRun { states: self, key: key.into(), cancel, finished: false })
+        Ok(Ok(SetupRun { states: self, key: key.into(), cancel, finished: false }))
     }
 
     pub fn cancel_session(&self, session: &str) {
         self.pilots.cancel_session(session);
-        for s in self.jobs.lock().unwrap_or_else(|e| e.into_inner()).values() {
+        for s in self.lock().jobs.values() {
             if s.session == session && s.status == Status::Running {
                 s.cancel.cancel();
             }
         }
     }
 
-    fn cancel(&self, key: &str, recipe: &str) {
-        if let Some(s) = self.jobs.lock().unwrap_or_else(|e| e.into_inner()).get(key)
-            && s.recipe == recipe
-            && s.status == Status::Running
-        {
+    fn cancel(&self, profile: &str, sid: &str, wid: &str, approval: &str) -> bool {
+        let reg = self.lock();
+        if let Some(s) = reg.jobs.values().find(|s| {
+            s.status == Status::Running
+                && s.profile == profile
+                && s.session == sid
+                && s.workspace == wid
+                && s.approval == approval
+        }) {
             s.cancel.cancel();
+            return true;
         }
+        false
     }
+}
+
+struct Binding {
+    profile: String,
+    session: String,
+    workspace: String,
+    approval: String,
+    recipe: String,
+}
+
+fn approval_id(
+    nonce: &[u8; 16],
+    epoch: Epoch,
+    profile: &str,
+    sid: &str,
+    wid: &str,
+    recipe: &str,
+    scope: &Value,
+) -> String {
+    digest(&json!(["saved-dependency-setup-v1", nonce, epoch.0, epoch.1, profile, sid, wid, recipe, scope]))
 }
 
 struct SetupRun<'a> {
@@ -550,8 +737,8 @@ struct SetupRun<'a> {
 }
 impl SetupRun<'_> {
     fn finish(&mut self, ok: bool) -> Status {
-        let mut states = self.states.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        let s = states.get_mut(&self.key).expect("running setup remains registered");
+        let mut reg = self.states.lock();
+        let s = reg.jobs.get_mut(&self.key).expect("running setup remains registered");
         s.status = if self.cancel.is_cancelled() {
             Status::Canceled
         } else if ok {
@@ -560,6 +747,7 @@ impl SetupRun<'_> {
             Status::Failed
         };
         self.finished = true;
+        s.done.cancel();
         s.status
     }
 }
@@ -575,6 +763,7 @@ impl Drop for SetupRun<'_> {
 struct Recipe {
     id: String,
     steps: Vec<(String, PathBuf, String)>,
+    head: String,
 }
 fn recipe(checkout: &Checkout, session: &Value, settings: &Value) -> Result<Recipe, String> {
     let mut steps = Vec::new();
@@ -605,7 +794,7 @@ fn recipe(checkout: &Checkout, session: &Value, settings: &Value) -> Result<Reci
         }
     }
     let head = git(&checkout.root, &["rev-parse", "HEAD"])?;
-    Ok(Recipe { id: digest(&json!([checkout.key, checkout.project_reuse, head, steps])), steps })
+    Ok(Recipe { id: digest(&json!([checkout.key, checkout.project_reuse, head, steps])), steps, head })
 }
 
 /// Called after shell guardrail/approval checks, for the actual working directory.
@@ -655,40 +844,142 @@ pub fn for_command(
     Err("Choose a saved managed workspace in this chat for the shell command.".into())
 }
 
+const SESSION_SCOPE: &[&str] = &[
+    "profileId",
+    "workspaceId",
+    "supportingWorkspaceIds",
+    "gitWorktrees",
+    "gitStackParent",
+    "executionMode",
+    "gitIsolation",
+    "offline",
+    "incognito",
+    "archivedAt",
+    "providerId",
+    "provider",
+];
+
+pub(crate) fn changes_session_scope(options: &Value) -> bool {
+    SESSION_SCOPE.iter().any(|key| options.get(*key).is_some())
+}
+
+fn provider<'a>(session: &'a Value, settings: &'a Value) -> &'a str {
+    let id = s(session, "providerId");
+    settings["providers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| !id.is_empty() && s(p, "id") == id)
+        .map_or(s(session, "provider"), |p| s(p, "kind"))
+}
+
+struct Review {
+    session: Value,
+    settings: std::sync::Arc<Value>,
+    deny: nekko_tools::DenySet,
+    scope: Value,
+}
+
+fn review(
+    ctx: &crate::routes::Ctx,
+    profile: &str,
+    sid: &str,
+    stores: &crate::profiles::ProfileStores,
+) -> Result<Review, String> {
+    if ctx.profiles.active() != profile || !ctx.profiles.holds(profile, sid) {
+        return Err("Open this chat's profile to manage its dependency setup.".into());
+    }
+    if ctx.profiles.is_flat() && ctx.profiles.ids().len() > 1 {
+        return Err("Restart Nekko Agent to finish separating profile settings before preparing dependencies.".into());
+    }
+    let session = stores.sessions.meta(sid).filter(|m| m.messages_array).ok_or("Session not found.")?.into_value();
+    let settings = stores.settings.store.shared();
+    if s(&session, "id") != sid
+        || nekko_js::truthy(session.get("archivedAt"))
+        || !check_route(&session, &settings, provider(&session, &settings), true)?
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let deny = ctx.profiles.deny_for(profile);
+    let folders = crate::worktrees::session_workspace_ids(&session);
+    let workspaces = settings["workspaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| folders.iter().any(|id| id == s(row, "id")))
+        .map(|row| json!([row["id"], row["path"], row["worktreeSetup"]]))
+        .collect::<Vec<_>>();
+    let scope = json!([
+        SESSION_SCOPE.iter().map(|key| &session[*key]).collect::<Vec<_>>(),
+        folders.iter().map(|id| project(&settings, id).ok().flatten().map(|g| (g.id, g.reuse))).collect::<Vec<_>>(),
+        workspaces,
+        provider(&session, &settings),
+        deny.roots().map(|r| (&r.root, &r.owner)).collect::<Vec<_>>()
+    ]);
+    Ok(Review { session, settings, deny, scope })
+}
+
+// Keep polling the runner after revocation so its cancellation path reaps the
+// process group. Dropping the runner future is not a substitute for cleanup.
+async fn while_authorized<T, F: std::future::Future<Output = bool>>(
+    work: impl std::future::Future<Output = T>,
+    cancel: &nekko_tools::Cancel,
+    mut current: impl FnMut() -> F,
+) -> T {
+    let mut work = std::pin::pin!(work);
+    loop {
+        tokio::select! {
+            result = &mut work => return result,
+            _ = cancel.cancelled() => return work.await,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
+                let authorized = tokio::select! {
+                    result = &mut work => return result,
+                    _ = cancel.cancelled() => return work.await,
+                    authorized = current() => authorized,
+                };
+                if !authorized {
+                    cancel.cancel();
+                    return work.await;
+                }
+            }
+        }
+    }
+}
+
 pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let [input] = args else { return Err("Dependency preparation needs one request.".into()) };
     let (sid, id, action) = (s(input, "sessionId"), s(input, "workspaceId"), s(input, "action"));
-    if matches!(action, "pilotStatus" | "pilot") {
+    let states = &ctx.turns.dependency_setup;
+    if pilots::pilot_action(CHANNEL, args) {
+        let _pilot = if action == "pilot" { Some(states.notice_pilot(sid)?) } else { None };
         return pilots::route(ctx, input).await;
     }
     let storage = matches!(action, "storage" | "clearIdle" | "setBudget");
     if !(storage || matches!(action, "status" | "run" | "cancel")) || !nekko_store::valid_id(sid) {
         return Err("Choose a valid chat, workspace and dependency setup action.".into());
     }
-    let (profile, stores) = ctx.profiles.locate(sid);
-    if ctx.profiles.active_stores().0 != profile {
-        return Err("Open this chat's profile to manage its dependency setup.".into());
-    }
-    if pilots::cancel(ctx, &profile, sid, id, input) {
+    let (profile, stores) = ctx.profiles.active_stores();
+    if action == "cancel" && ctx.profiles.holds(&profile, sid) && pilots::cancel(ctx, &profile, sid, id, input) {
         return Ok(json!({"status": "canceling", "recipeId": s(input, "recipeId")}));
     }
-    let session = stores.sessions.get(sid).ok_or("Session not found.")?;
-    let settings = stores.settings.store.get();
-    if ctx.profiles.is_flat() && ctx.profiles.ids().len() > 1 {
-        return Err("Restart Nekko Agent to finish separating profile settings before preparing dependencies.".into());
-    }
-    check_route(&session, &settings, "", true)?;
+    let epoch = states.lock().epoch(sid)?;
     let data = stores.scope.dir();
+    let Review { session, settings, deny, scope } = review(ctx, &profile, sid, &stores)?;
     let checkout = resolve(&session, &settings, data, id)?;
-    let states = &ctx.turns.dependency_setup;
     if storage {
         #[cfg(target_os = "macos")]
         {
             let states = states.clone();
             let input = input.clone();
-            return tokio::task::spawn_blocking(move || states.caches.action(&checkout, &input))
-                .await
-                .map_err(|_| UNAVAILABLE.to_owned())?;
+            let sid = sid.to_owned();
+            return tokio::task::spawn_blocking(move || {
+                if states.lock().epoch(&sid)? != epoch {
+                    return Err(CHANGED.into());
+                }
+                states.caches.action(&checkout, &input)
+            })
+            .await
+            .map_err(|_| UNAVAILABLE.to_owned())?;
         }
         #[cfg(not(target_os = "macos"))]
         return Err(UNAVAILABLE.into());
@@ -698,34 +989,86 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
     let uses_project = project_cache::Input::resolve(&checkout, &checkout.cwd).is_some();
     #[cfg(not(target_os = "macos"))]
     let uses_project = false;
+    let nonce = match states.nonce.get() {
+        Some(nonce) => nonce,
+        None => {
+            let mut nonce = [0; 16];
+            getrandom::fill(&mut nonce).map_err(|_| UNAVAILABLE)?;
+            states.nonce.get_or_init(|| nonce)
+        }
+    };
+    let binding = Binding {
+        profile: profile.clone(),
+        session: sid.into(),
+        workspace: id.into(),
+        recipe: recipe.id.clone(),
+        approval: approval_id(nonce, epoch, &profile, sid, id, &recipe.id, &scope),
+    };
     let show = |status: Status| {
-        json!({ "status": status.name(), "recipeId": recipe.id,
+        json!({ "status": status.name(), "recipeId": binding.approval,
         "reuse": if uses_project { "project" } else { "private" }, "projectReusePending": false,
         "steps": recipe.steps.iter().map(|(id, cwd, command)| json!({"workspaceId": id, "cwd": cwd, "command": command})).collect::<Vec<_>>() })
     };
+    if states.lock().epoch(sid)? != epoch {
+        return Err(CHANGED.into());
+    }
     if recipe.steps.is_empty() {
         return Ok(show(Status::Ready));
     }
     if action == "status" {
         return Ok(show(states.status(&checkout.key, &recipe.id)));
     }
-    if s(input, "recipeId") != recipe.id {
-        return Err("Saved dependency setup changed. Review the current recipe before proceeding.".into());
+    if s(input, "recipeId") != binding.approval {
+        return Err(CHANGED.into());
     }
     if action == "cancel" {
-        states.cancel(&checkout.key, &recipe.id);
+        states.cancel(&profile, sid, id, &binding.approval);
         return Ok(show(states.status(&checkout.key, &recipe.id)));
     }
     if input.get("confirm") != Some(&Value::Bool(true)) {
         return Err("Confirm the reviewed saved dependency setup before running it.".into());
     }
-    let mut run = match states.begin(&checkout.key, &recipe.id, sid) {
+    let mut run = match states.begin(&checkout.key, &binding, epoch)? {
         Ok(r) => r,
         Err(status) => return Ok(show(status)),
     };
-    let deny = ctx.profiles.deny_for(&profile);
+    // Route writes revoke immediately. Also re-read the authorization during
+    // the command for changes outside those routes (e.g. a sync or Git write).
+    let current = |full: bool| {
+        let (ctx, profile, sid, stores, id, scope, deny, key, root, head, recipe_id) = (
+            ctx.clone(),
+            profile.clone(),
+            sid.to_owned(),
+            stores.clone(),
+            id.to_owned(),
+            scope.clone(),
+            deny.clone(),
+            checkout.key.clone(),
+            checkout.root.clone(),
+            recipe.head.clone(),
+            recipe.id.clone(),
+        );
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let Ok(live) = review(&ctx, &profile, &sid, &stores) else { return false };
+                if live.scope != scope || live.deny != deny {
+                    return false;
+                }
+                if !full {
+                    return git(&root, &["rev-parse", "HEAD"]).is_ok_and(|current| current == head);
+                }
+                resolve(&live.session, &live.settings, stores.scope.dir(), &id).is_ok_and(|live_checkout| {
+                    live_checkout.key == key
+                        && self::recipe(&live_checkout, &live.session, &live.settings).is_ok_and(|r| r.id == recipe_id)
+                })
+            })
+            .await
+            .unwrap_or(false)
+        }
+    };
     for (folder, cwd, command) in &recipe.steps {
-        if run.cancel.is_cancelled() {
+        if run.cancel.is_cancelled() || !current(true).await {
+            run.cancel.cancel();
             return Ok(show(run.finish(false)));
         }
         let launch = {
@@ -745,30 +1088,26 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
             .await
             .map_err(|_| UNAVAILABLE.to_owned())??
         };
-        let ok = crate::admission::run_managed_setup(
-            &ctx.turns,
-            sid,
-            folder,
-            text(cwd)?,
-            command,
+        let ok = while_authorized(
+            crate::admission::run_managed_setup(
+                &ctx.turns,
+                sid,
+                folder,
+                text(cwd)?,
+                command,
+                &run.cancel,
+                &launch.managed,
+            ),
             &run.cancel,
-            &launch.managed,
+            || current(false),
         )
         .await;
-        if !ok {
+        if !ok || run.cancel.is_cancelled() {
             return Ok(show(run.finish(false)));
         }
-        // An approved command may have changed the recipe or workspace settings.
-        // Never proceed to the next step, or mark the old recipe ready, on revocation.
-        let current_id = (|| {
-            let current = stores.settings.store.get();
-            let latest = stores.sessions.get(sid).ok_or("Session not found.")?;
-            let live = resolve(&latest, &current, data, id)?;
-            Ok::<String, String>(self::recipe(&live, &latest, &current)?.id)
-        })();
-        if current_id.as_ref() != Ok(&recipe.id) || ctx.profiles.active_stores().0 != profile {
-            run.finish(false);
-            return Err("The authorized dependency setup changed while it was running. Review it again.".into());
+        if !current(true).await {
+            run.cancel.cancel();
+            return Ok(show(run.finish(false)));
         }
         #[cfg(target_os = "macos")]
         if let Some((input, npm)) = launch.project_cache {
@@ -808,6 +1147,9 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
             .map_err(|_| UNAVAILABLE.to_owned())?;
         }
     }
+    if !run.cancel.is_cancelled() && !current(true).await {
+        run.cancel.cancel();
+    }
     Ok(show(run.finish(true)))
 }
 
@@ -824,7 +1166,7 @@ mod tests {
 
     #[test]
     fn membership_is_by_saved_id_and_fails_closed() {
-        let settings = json!({"dependencyProjects": [group(A, "private")]});
+        let settings = json!({"dependencyProjects": [group(A, "private")], "workspaces": [{"id":"saved", "path": std::env::temp_dir()}]});
         assert_eq!(project(&settings, "saved"), Ok(Some(Project { id: A, reuse: false })));
         assert_eq!(project(&settings, "other"), Ok(None));
         let session = json!({"workspaceId": "saved", "dependencyProjectId": B});
@@ -848,23 +1190,132 @@ mod tests {
     }
 
     #[test]
+    fn rejects_mixed_or_wrong_membership_even_before_worktree_creation() {
+        let session = json!({"workspaceId":"saved", "supportingWorkspaceIds":["other"]});
+        let mut settings = json!({"dependencyProjects": [group(A, "private"), group(B, "project")],
+            "workspaces":[{"id":"saved","path": std::env::temp_dir()}, {"id":"other","path": std::env::temp_dir()}]});
+        settings["dependencyProjects"][1]["workspaceIds"] = json!(["other"]);
+        assert!(managed(&session, &settings).unwrap_err().contains("different dependency projects"));
+        settings["dependencyProjects"] = json!([group(A, "private")]);
+        assert!(managed(&session, &settings).unwrap_err().contains("managed and legacy"));
+        settings["dependencyProjects"][0]["workspaceIds"] = json!(["saved", "other"]);
+        assert_eq!(managed(&session, &settings), Ok(true));
+        let mut wrong = session.clone();
+        wrong["gitWorktrees"]["other"]["managedProjectId"] = json!(B);
+        assert!(managed(&wrong, &settings).is_err());
+        settings["workspaces"][1]["id"] = json!("missing");
+        assert!(managed(&session, &settings).is_err());
+    }
+
+    #[tokio::test]
+    async fn scope_revocation_blocks_admission_and_move_until_cleanup() {
+        let states = SetupStates::default();
+        let epoch = states.lock().epoch("s1").unwrap();
+        let binding = binding("s1", "old");
+        let mut run = states.begin("checkout", &binding, epoch).unwrap().ok().unwrap();
+        let mut other = begin_test(&states, "sibling-checkout", "old", "s2").ok().unwrap();
+        assert!(states.move_scope(vec!["parent".into(), "s1".into()]).is_err());
+        assert!(!states.cancel("other", "s1", "saved", "reviewed"));
+        assert!(!states.cancel("profile", "unrelated", "saved", "reviewed"));
+        assert!(!other.cancel.is_cancelled());
+        assert!(!states.cancel("profile", "s1", "wrong", "reviewed"));
+        assert!(!states.cancel("profile", "s1", "saved", "stale"));
+        assert!(!run.cancel.is_cancelled());
+
+        let changed = states.change(Some(vec!["s1".into()]));
+        assert!(run.cancel.is_cancelled());
+        assert!(states.move_scope(vec!["s1".into()]).is_err());
+        assert!(states.begin("checkout", &binding, epoch).is_err());
+        assert_eq!(run.finish(true), Status::Canceled);
+        changed.drain().await;
+        drop(changed);
+        let revised = states.lock().epoch("s1").unwrap();
+        assert_ne!(revised, epoch);
+        assert!(states.begin("checkout", &binding, epoch).is_err());
+        let moved = states.move_scope(vec!["s1".into()]).unwrap();
+        assert!(states.notice_pilot("s1").is_err());
+        drop(moved);
+        let pilot = states.notice_pilot("s1").unwrap();
+        assert!(states.move_scope(vec!["s1".into()]).is_err());
+        drop(pilot);
+        let switched = states.change(None);
+        assert!(other.cancel.is_cancelled());
+        assert_eq!(other.finish(true), Status::Canceled);
+        switched.drain().await;
+    }
+
+    #[test]
+    fn approval_is_bound_to_daemon_profile_chat_workspace_recipe_and_scope() {
+        let scope = json!(["managed settings"]);
+        let nonce = [1; 16];
+        let epoch = Epoch(2, 3);
+        let original = approval_id(&nonce, epoch, "profile", "chat", "saved", "recipe", &scope);
+        for changed in [
+            approval_id(&[0; 16], epoch, "profile", "chat", "saved", "recipe", &scope),
+            approval_id(&nonce, Epoch(3, 3), "profile", "chat", "saved", "recipe", &scope),
+            approval_id(&nonce, Epoch(2, 4), "profile", "chat", "saved", "recipe", &scope),
+            approval_id(&nonce, epoch, "other", "chat", "saved", "recipe", &scope),
+            approval_id(&nonce, epoch, "profile", "other", "saved", "recipe", &scope),
+            approval_id(&nonce, epoch, "profile", "chat", "other", "recipe", &scope),
+            approval_id(&nonce, epoch, "profile", "chat", "saved", "other", &scope),
+            approval_id(&nonce, epoch, "profile", "chat", "saved", "recipe", &json!(["changed settings"])),
+        ] {
+            assert_ne!(changed, original);
+        }
+    }
+
+    #[tokio::test]
+    async fn live_scope_loss_cancels_and_awaits_runner() {
+        let cancel = nekko_tools::Cancel::new();
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            while_authorized(
+                async {
+                    cancel.cancelled().await;
+                    "worker reaped"
+                },
+                &cancel,
+                async || false,
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output, "worker reaped");
+    }
+
+    fn binding(sid: &str, recipe: &str) -> Binding {
+        Binding {
+            profile: "profile".into(),
+            session: sid.into(),
+            workspace: "saved".into(),
+            recipe: recipe.into(),
+            approval: "reviewed".into(),
+        }
+    }
+
+    fn begin_test<'a>(states: &'a SetupStates, key: &str, recipe: &str, sid: &str) -> Result<SetupRun<'a>, Status> {
+        let epoch = states.lock().epoch(sid).unwrap();
+        states.begin(key, &binding(sid, recipe), epoch).unwrap()
+    }
+
+    #[test]
     fn setup_deduplication_failure_cancel_retry_and_revision_change() {
         let states = SetupStates::default();
         assert_eq!(states.status("checkout", "old"), Status::Pending);
-        let mut run = states.begin("checkout", "old", "s1").ok().unwrap();
-        assert_eq!(states.begin("checkout", "new", "s2").err(), Some(Status::Running));
+        let mut run = begin_test(&states, "checkout", "old", "s1").ok().unwrap();
+        assert_eq!(begin_test(&states, "checkout", "new", "s2").err(), Some(Status::Running));
         assert_eq!(run.finish(false), Status::Failed);
-        let mut retry = states.begin("checkout", "old", "s1").ok().unwrap();
+        let mut retry = begin_test(&states, "checkout", "old", "s1").ok().unwrap();
         states.cancel_session("other");
         assert!(!retry.cancel.is_cancelled());
         states.cancel_session("s1");
         assert_eq!(retry.finish(true), Status::Canceled);
-        let mut retry = states.begin("checkout", "old", "s1").ok().unwrap();
+        let mut retry = begin_test(&states, "checkout", "old", "s1").ok().unwrap();
         assert_eq!(retry.finish(true), Status::Ready);
-        assert_eq!(states.begin("checkout", "old", "s1").err(), Some(Status::Ready));
+        assert_eq!(begin_test(&states, "checkout", "old", "s1").err(), Some(Status::Ready));
         assert_eq!(states.status("checkout", "new"), Status::Pending);
         assert_eq!(states.status("another", "old"), Status::Pending);
-        drop(states.begin("checkout", "new", "s1").ok().unwrap());
+        drop(begin_test(&states, "checkout", "new", "s1").ok().unwrap());
         assert_eq!(states.status("checkout", "new"), Status::Canceled);
     }
 
@@ -971,7 +1422,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
         let recipe = recipe(&checkout, &first, &settings).unwrap();
-        let mut job = states.begin(&checkout.key, &recipe.id, "fixture-one").ok().unwrap();
+        let mut job = begin_test(&states, &checkout.key, &recipe.id, "fixture-one").ok().unwrap();
         assert!(run(recipe.steps[0].2.clone()).await.failure.is_none());
         assert_eq!(job.finish(true), Status::Ready);
         assert!(checkout.root.join("did-run-setup").exists());
