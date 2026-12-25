@@ -35,10 +35,25 @@ const listing = [
         sourceUrl: 'https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm',
         license: 'MIT',
       },
+      {
+        id: 'gh-nekko-labs-vaizer-nyaa',
+        name: 'nyaa',
+        description: 'Cats',
+        repo: 'nekko-labs/vaizer',
+        ref: 'main',
+        path: 'skills/nyaa',
+        sourceUrl: 'https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/nyaa',
+        license: 'MIT',
+      },
     ],
   },
   { source: { repo: 'me/my-skills', path: 'plugins/vaizer/skills' }, state: 'none', skills: [] },
 ];
+
+/** The Marketplace opens on Nekko Labs' skills; everyone else's are under GitHub. */
+const openSide = async (host: HTMLElement, side: string) => {
+  await act(async () => { [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === side)!.click(); });
+};
 
 async function mountMarketplace() {
   const listSkillSources = vi.fn(async () => listing);
@@ -83,8 +98,20 @@ describe('the Marketplace shelves', () => {
     expect(host.textContent).toContain('Plan before code');
   });
 
-  it('keeps Load for a shelf the user added, and offers it only there', async () => {
+  it('opens on Nekko Labs, with a card for each of its skills and nothing of anyone else', async () => {
     const { host } = await mountMarketplace();
+    expect([...host.querySelectorAll('[role="radio"]')].map((b) => b.textContent).slice(0, 3)).toEqual(['Nekko Labs', 'GitHub', 'Link']);
+    expect([...host.querySelectorAll('article')].map((a) => a.getAttribute('aria-label'))).toEqual(['brainstorm', 'nyaa']);
+    expect(host.textContent).not.toContain('me/my-skills');
+    expect(host.textContent).not.toContain('Trending on GitHub');
+  });
+
+  it('has what is trending and the shelves the user added under GitHub, with Load only there', async () => {
+    const { host } = await mountMarketplace();
+    expect(host.textContent).not.toContain('⤓ Load');
+    await openSide(host, 'GitHub');
+    expect(host.textContent).toContain('Trending on GitHub');
+    expect(host.textContent).not.toContain('brainstorm');
     const loads = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('⤓ Load'));
     expect(loads.map((b) => b.textContent)).toEqual(['⤓ Load']);
     expect(host.textContent).toContain('me/my-skills');
