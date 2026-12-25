@@ -391,8 +391,7 @@
      "offline": true,
      "incognito": false,
      "disabledTools": [],
-     "models": "local",
-     "toolApproach": "code"
+     "models": "local"
     }
    },
    {

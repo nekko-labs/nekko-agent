@@ -21,7 +21,11 @@ Open the composer's **Mode** panel and turn on **Code mode** in the *Approach* c
 
 Code mode is separate from which tools are on. The **Tools** row still decides that: a tool you switch off there is left out of code mode too, and the script cannot call it.
 
-Code mode is on by default for every chat, on any model, as long as you have not turned it off for that chat yourself. Long tool lists cost every model context and tokens, and hurt small local models most: every definition takes context the model needs for your work, and a model that writes a short loop is often more reliable than one making a dozen calls in a row. Turn the switch off and the chat keeps the tool list from then on. Chats run by Claude Code or another agent app use that app's own tools, so code mode does not apply to them.
+If you haven't chosen an approach, the daemon gives known small local models, such as Gemma 4 E4B, the direct tool list. They can call a tool without first writing JavaScript. This also applies to small models on a connected computer's Model Server. Larger local models, unrecognized model IDs, and hosted models still default to code mode.
+
+The default follows the model that actually answers each turn, even when Auto chooses a different one. If you explicitly turn code mode on or off, that choice sticks, including when it comes from a saved mode or your new-chat defaults. Sub-agents inherit an explicit choice; otherwise their own model determines the default. Claude Code and other agent apps run their own tools, so code mode does not apply to them.
+
+The **Local only** starter leaves the tool approach alone, so an explicit choice stays in effect and a chat without one follows its model. A previously saved **Local only** preset that includes Code mode still applies it.
 
 Sandbox chats always use the tool list. Their few tools already run in the container.
 

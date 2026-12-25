@@ -83,6 +83,34 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
+/// Size and reach of the admitted route, not the chat's home pick, the loaded
+/// context window, or the user's prompt profile or Fusion tier override.
+fn small_local_model(provider: &Value, model_id: &str) -> bool {
+    if !turn::providers::runs_a_local_model(provider) {
+        return false;
+    }
+    // Shared tiers can match the active size (A3B) of a much larger model.
+    // Use the total for explicitly sized MoEs, at the shared small/medium cutoff.
+    if let Some((total, _)) = nekko_machine::speed::moe_size_from_name(model_id) {
+        return total < 14.0;
+    }
+    let model = json!({"id": model_id});
+    if let Some(tier) = nekko_messaging::auto::capability(&model, None) {
+        return tier == "small";
+    }
+    // Gemma 4's E2B/E4B names use effective-size labels, not the plain `4B`
+    // form in the tier table. Match the specific variants, not Gemma as a family.
+    let lower = model_id.to_ascii_lowercase();
+    let mut parts = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).peekable();
+    while let Some(part) = parts.next() {
+        let gemma4 = part == "gemma4" || (part == "gemma" && parts.next_if_eq(&"4").is_some());
+        if gemma4 && matches!(parts.peek(), Some(&("e2b" | "e4b"))) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Claude's permission-prompt contract expects answers keyed by the original
 /// question text, not Nekko's question IDs. A skipped or stopped question must
 /// be denied rather than letting Claude choose on the user's behalf.
@@ -1943,10 +1971,12 @@ impl Turns {
         if swarm_lead {
             tools.retain(|tool| orchestrate_state::coordinator_tool(turn::catalog::name(tool)));
         }
-        // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
-        // `run_code` in place of the tools code can call (nekko-codemode). A
-        // chat that never chose runs it on every model; an explicit `list` is kept.
-        let approach = turn::providers::tool_approach(&loaded);
+        // Use the model selected for this turn (including Auto and delegated turns).
+        let turn_model = str_at(opts, "modelId").filter(|m| !js::trim(m).is_empty() && *m != "__auto__");
+        let small_local = !sandbox && !external && turn_model.is_some_and(|m| small_local_model(&facts["provider"], m));
+        let approach = turn::providers::tool_approach(&loaded, small_local);
+        // Code mode offers `search_tools` and `run_code` in place of the tools
+        // a script can call. Small local models get the direct list by default.
         // What every chat shares first, so a new chat starts on a warm prompt
         // cache (#4764). Ordered before the split too: `run_code`'s index
         // follows the order of the tools it wraps.
@@ -1968,7 +1998,6 @@ impl Turns {
         } else {
             None
         };
-        let turn_model = str_at(opts, "modelId").filter(|m| !js::trim(m).is_empty() && *m != "__auto__");
         // Reuse this snapshot for the harness so the displayed default and the
         // launch setting cannot disagree if settings change before streaming.
         let claude_subagent_model = if claude_code {
@@ -6183,6 +6212,24 @@ pub(crate) fn fusion_strategy_of(session: &Value, settings: &Value) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_model_default_uses_known_sizes_not_a_family_name() {
+        let local = json!({"kind": "ollama"});
+        for (id, small) in [
+            ("qwen3-8b", true),
+            ("llama-2-13b", true),
+            ("qwen3-14b", false),
+            ("Gemma-4-E4B-it-Q4_K_M.gguf", true),
+            ("gemma4:e2b", true),
+            ("gemma-4", false),
+            ("gemma-4-26b-a4b", false),
+            ("qwen3.6-35b-a3b", false),
+            ("unknown", false),
+        ] {
+            assert_eq!(small_local_model(&local, id), small, "{id}");
+        }
+    }
 
     #[test]
     fn the_open_plan_step_is_the_active_one_else_the_first_pending() {
