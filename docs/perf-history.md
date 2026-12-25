@@ -66,6 +66,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5792 Native iOS uses the image's own iPhone simulator (2026-12-25)
+Area: CI runner
+Result: improvement in the simulator's boot; about 1 min 20 s sooner through the first UI test, and no difference shown for the whole job
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, both jobs in copies of one saved VM. The pairing leg's real steps, light only, one run each (run 51696361888), both passed. The Mac was in use, with the live runner's VM beside them.
+
+| Metric | Before (new iPhone 18 Pro) | After (the image's, warmed before the save) |
+|---|---|---|
+| `simctl bootstatus`, elapsed | 2:01 | 0:19 |
+| Start of the simulator step to the end of the first UI test (notification warm-up) | 6:32 | 5:13 |
+| Whole simulator step | 15:17 | 14:51 |
+| Whole job | 24:40 | 24:39 |
+
+Why: a new simulator migrates its data on its first boot; the image's iPhone did that before the VM was saved. Part of the gain goes back right after the boot: the first UI test's runner took 104 s to start on the image's iPhone and 54 s on the new one, cause not known. The rest of the job is not a fair comparison, since a live CI job started beside the "after" run's pairing journey. Only our own runner's saved VMs gain; on a hosted Mac the image's iPhone was not booted before.
+
 ### #5757 CI jobs start from a saved VM (2026-12-25)
 Area: CI runner
 Result: improvement in idle memory and time to take a job; no effect measured on Native iOS's own simulator boot
