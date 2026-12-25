@@ -159,14 +159,9 @@ fn failure_signature<'a>(name: &str, result: &Value, output: &'a str) -> Option<
     {
         return None;
     }
-    // QuickJS puts source positions on later stack lines. Only collapse the
-    // parser diagnostic; other tools may have identical headers but different
-    // failure details on later lines. Don't copy diagnostics into the nudge.
-    let syntax = name == "run_code"
-        && (control.starts_with("syntaxerror:")
-            || output
-                .lines()
-                .any(|line| line.starts_with("Retry with only a plain JavaScript async function body in `code`:")));
+    // Code Mode keeps the parser message on the first line and reports the
+    // source location separately. Never collapse unrelated multiline errors.
+    let syntax = name == "run_code" && first.starts_with("Error: JavaScript syntax error: ");
     Some((if syntax { first } else { output }, syntax))
 }
 

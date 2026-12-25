@@ -256,7 +256,7 @@ fn code_call(i: usize) -> Value {
 }
 
 fn syntax_error(i: usize, diagnostic: &str) -> Value {
-    json!({ "isError": true, "output": format!("Error: {diagnostic}\n    at <eval> (eval_script:{}:8)\n\nRetry with only a plain JavaScript async function body in `code`: no Markdown fences, TypeScript types, or imports.", i + 1) })
+    json!({ "isError": true, "output": format!("Error: JavaScript syntax error: {diagnostic}\nCheck near line {} of `code`.\n\nNo code or tools ran.", i + 1) })
 }
 
 #[tokio::test]
