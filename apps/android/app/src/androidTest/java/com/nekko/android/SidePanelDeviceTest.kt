@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipe
@@ -196,7 +197,7 @@ class SidePanelDeviceTest {
         assertEquals("ten chats", 10, count("panel.recent"))
         assertTrue("Show more", has("panel.showMore"))
         shot("light-open")
-        compose.onAllNodesWithTag("panel.showMore").onFirst().performClick()
+        compose.onAllNodesWithTag("panel.showMore").onFirst().performScrollTo().performClick()
         settle()
         assertEquals("all fourteen", 14, count("panel.recent"))
         assertTrue("no more to show", !has("panel.showMore"))
