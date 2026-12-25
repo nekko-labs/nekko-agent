@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import type { WallLayoutMode } from '@nekko-agent/shared';
 import { displaysBridge, prefersReducedMotion, rememberOpenerMode, useDisplays, type DesktopInfo, type DisplayInfo, type DisplayPlacement, type DisplaysState, type SpacesMode } from '../displays.js';
 import { useStore } from '../store.js';
-import { SettingsSection } from './SettingsSection.js';
+import { ChoiceList, SettingsLabel, SettingsSection } from './SettingsSection.js';
 import './screenCardControls.css';
 
 /** Two screens side by side: the toolbar button's glyph. */
@@ -173,23 +173,14 @@ export function OpenNewAgentsOptions({ state, onPlacement, onSpacesMode }: {
   const spaces = state.spaces;
   // Once the desktop mode is chosen it is a second group of options.
   const spacesChosen = !!spaces && spaces.mode !== 'ask';
+  const choices = <K extends string>(options: Array<{ key: K; label: string; hint: string }>) => options.map((o) => ({ value: o.key, label: o.label, detail: o.hint }));
   return <>
-    {/* Two separate choices: each gets a group label, and a group gap between them. */}
-    {spacesChosen && <p className="quiet-group-label screens-group-label mt-(--q-group)">Across screens</p>}
-    <div role="radiogroup" aria-label="Where new agent windows open" className="screens-options mt-(--q-inline)">
-      {PLACEMENT_OPTIONS.map((o) => <label key={o.key} className="screens-option">
-        <input type="radio" name="screens-placement" checked={state.placement === o.key} onChange={() => onPlacement(o.key)} />
-        <span><strong>{o.label}</strong><span>{o.hint}</span></span>
-      </label>)}
-    </div>
-    {spacesChosen && <div className="screens-group" data-spaces-group>
-      <p className="quiet-group-label screens-group-label">On another desktop</p>
-      <div role="radiogroup" aria-label="How a desktop is reached" className="screens-options">
-        {SPACES_OPTIONS.map((o) => <label key={o.key} className="screens-option">
-          <input type="radio" name="screens-spaces-mode" checked={spaces.mode === o.key} onChange={() => onSpacesMode(o.key)} />
-          <span><strong>{o.label}</strong><span>{o.hint}</span></span>
-        </label>)}
-      </div>
+    {/* Two separate choices: each gets a label. */}
+    {spacesChosen && <SettingsLabel>Across screens</SettingsLabel>}
+    <ChoiceList label="Where new agent windows open" value={state.placement} onChange={onPlacement} items={choices(PLACEMENT_OPTIONS)} />
+    {spacesChosen && <div data-spaces-group>
+      <SettingsLabel>On another desktop</SettingsLabel>
+      <ChoiceList label="How a desktop is reached" value={spaces.mode as Exclude<SpacesMode, 'ask'>} onChange={onSpacesMode} items={choices(SPACES_OPTIONS)} />
     </div>}
   </>;
 }

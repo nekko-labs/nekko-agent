@@ -387,7 +387,7 @@ export interface AppSettings {
   /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
   navOrderVersion?: number;
   /**
-   * Rail items the person hid (right-click > Hide, or Settings > Appearance >
+   * Rail items the person hid (right-click > Hide, or Settings > Look and layout >
    * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
    * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
    * hidden unless `true`; they now sit under Extras and show by default.

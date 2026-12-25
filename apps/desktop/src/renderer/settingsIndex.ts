@@ -35,7 +35,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'support' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'tools' | 'system' | 'developer';
+  group: 'support' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -49,7 +49,7 @@ const toggle = (get: (s: AppSettings) => boolean, set: (v: boolean, s: AppSettin
  */
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'telemetry', label: 'Help improve Nekko Agent', group: 'support', keywords: 'usage crash reports telemetry analytics privacy', control: toggle((s) => s.telemetry?.enabled === true, (v) => ({ telemetry: telemetryChoice(v) })) },
-  // Every rail item the person can hide (Settings > Appearance > Sidebar), experimental pages aside.
+  // Every rail item the person can hide (Settings > Look and layout > Sidebar and places), experimental pages aside.
   ...(['workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'fleet'] as const).map((key): SettingEntry => ({
     id: `sidebar-${key}`, label: `Show ${translate('en', `nav.${key}`)} in sidebar`, group: 'customize', keywords: 'view nav rail hide',
     control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
@@ -94,15 +94,14 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'storage', label: 'Storage', keywords: 'disk space cleanup caches chat history size nekko cloud storage' },
   { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account display name' },
   { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-    { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
+  { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'agent loop system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
-  { group: 'connectors', label: 'Connectors', keywords: 'accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
+  { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
-  { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged' },
-  { group: 'tools', label: 'Tools', keywords: 'project management pull requests terminal shell mcp servers' },
-  { group: 'system', label: 'System', keywords: 'updates backup data privacy' },
+  { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged project management issues pull requests' },
+  { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
   { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
 ];
 

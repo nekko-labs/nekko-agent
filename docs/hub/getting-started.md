@@ -117,7 +117,7 @@ Displaying a screenshot does not mean it has been inspected or approved. The age
 
 ## Make it yours
 
-In **Settings → Customize → Appearance**, choose a palette by its icon (a cat for Nekko, a blueberry for Blueberry, a wizard hat for Spooky, a knitted beanie for Winter, and so on), each drawn in that palette's color, then use the small sun/moon switch for light or dark mode. Every offered palette has both modes, including the seasonal Spooky and Winter. Switching mode keeps the palette and any custom colors; choosing another palette applies its own colors without changing the mode. Choose **Nekko** to return to the default palette.
+In **Settings → Look and layout → Theme and text**, choose a palette by its icon (a cat for Nekko, a blueberry for Blueberry, a wizard hat for Spooky, a knitted beanie for Winter, and so on), each drawn in that palette's color, then use the small sun/moon switch for light or dark mode. Every offered palette has both modes, including the seasonal Spooky and Winter. Switching mode keeps the palette and any custom colors; choosing another palette applies its own colors without changing the mode. Choose **Nekko** to return to the default palette.
 
 On desktop and the Local Web UI, light **Nekko** and **Indigo** use pale rose and indigo surfaces, tinted selections, and the same plum/violet/rose gradient colors as their dark counterparts. The selected chat keeps its color field from the greeting into the conversation; other panes stay quiet. Dark themes are unchanged, and reduced motion keeps a static field.
 
@@ -520,7 +520,7 @@ merge-ready**. While checks run, the row says so (**checks running**) without
 waking the agent, so waiting costs no tokens. Nekko keeps re-arming it until
 the PR is merged or closed.
 Cancelling the watch stops it for that PR. To turn it off for every PR, go to
-Settings › Tools, click **Show advanced settings** if it's there, then turn off
+Settings › Git › **Issues and pull requests**, then turn off
 **Watch each PR until it is merge-ready** under Pull requests.
 
 Suggested response buttons are gone;
@@ -543,13 +543,13 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 ### Customize your experience
 
-Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
+Open **Settings > Look and layout** for the theme, fonts, motion, what the sidebar shows, mascot options, agent-wall layout, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Each Settings page is a short list of panels: click one to open it. Your own instructions to agents are under **Settings > Agents**.
 
 ### The sidebar
 
 The desktop sidebar holds **Agents**, **Automations**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
-Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
+Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Look and layout > Sidebar and places**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
 **Plugins** adds themes, panels, skills, connectors and layouts to the desktop app, and shows how much each one can do before you install it. See [Plugins](/docs/plugins).
 

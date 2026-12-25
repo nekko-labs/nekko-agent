@@ -8,6 +8,7 @@ import { pairingAlts } from './RemoteAccess.js';
 import { Toggle } from './primitives/Toggle.js';
 import { StatusDot } from './primitives/index.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
+import { tx } from '../texts.js';
 
 const STATE_LABEL: Record<ComputerState, string> = {
   connecting: 'Connecting',
@@ -177,7 +178,7 @@ export function ComputersSection() {
 
   return (
     <SettingsSection
-      title="Computers"
+      title={tx('Computers')}
       help="See and run agents on your other computers from here. Each one stays on its own machine, with its own files, models and accounts."
       actions={<button className="btn btn-primary py-1 text-xs" onClick={() => { if (!adding) void lookNearby(); setAdding(!adding); setError(null); }}>Add a computer</button>}
     >

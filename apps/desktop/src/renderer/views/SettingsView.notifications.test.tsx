@@ -50,7 +50,7 @@ describe('Notifications settings', () => {
     const notifications = cards.filter((c) => c.includes('>Desktop notifications<'));
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toMatch(/^<section id="notifications"/);
-    const agentLoop = cards.find((c) => c.includes('>Agent loop</h2>'));
+    const agentLoop = cards.find((c) => c.includes('>Agent loop</h4>'));
     expect(agentLoop).toBeDefined();
     expect(agentLoop).not.toContain('Desktop notifications');
   });

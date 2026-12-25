@@ -25,7 +25,7 @@ interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children
 export function hideRailItem(key: RailKey, label: string) {
   const views = useStore.getState().settings?.sidebarViews;
   void saveSettings({ sidebarViews: { ...views, [key]: false } });
-  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.', { label }), {
+  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Look and layout > Sidebar and places.', { label }), {
     action: { label: tx('Undo'), run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
   });
 }

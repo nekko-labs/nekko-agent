@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'general', 'customize', 'agents', 'git', 'tools', 'safety', 'connectors', 'connections', 'phone', 'system', 'developer']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'general', 'customize', 'agents', 'git', 'connectors', 'safety', 'phone', 'system', 'developer']);
     // The id stays customize so links into it keep working; the rail says Look and layout.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
@@ -27,12 +27,11 @@ describe('Settings Customize section', () => {
     const groups = html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/);
     const git = groups.find(group => group.startsWith('<div id="settings-git"'))!;
     expect(git).toContain('id="git-mode"');
-    expect(git).toMatch(/aria-expanded="false"[^>]*><span[^>]*>Worktrees/);
+    expect(git).toMatch(/aria-expanded="false" aria-controls="settings-worktrees-body"/);
     expect(git).not.toContain('Loading worktrees');
-    expect(groups.find(group => group.startsWith('<div id="settings-tools"'))).not.toContain('git-management');
     const customize = groups.find(group => group.startsWith('<div id="settings-customize"'))!;
     const general = groups.find(group => group.startsWith('<div id="settings-general"'))!;
-    for (const label of ['Show Library in sidebar', 'Agents wall', 'Fonts and text']) {
+    for (const label of ['Show Library in sidebar', 'Agents wall', 'Text size']) {
       expect(customize).toContain(label);
       expect(general).not.toContain(label);
     }
@@ -43,7 +42,7 @@ describe('Settings Customize section', () => {
       expect(customize).not.toContain(label);
     }
     // What used to be pages of their own are panels of Account, in this order, under their old anchors.
-    const panels = [...profile.matchAll(/<section id="settings-([a-z]+)" class="account-fold"/g)].map((m) => m[1]);
+    const panels = [...profile.matchAll(/<section id="settings-([a-z]+)" class="settings-fold"/g)].map((m) => m[1]);
     expect(panels).toEqual(['cloud', 'fleet', 'hosting', 'profile', 'storage', 'support']);
     for (const id of ['settings-style', 'settings-animations', 'what-shows', 'settings-sidebar']) {
       expect(customize).toContain(`id="${id}"`);
@@ -55,17 +54,30 @@ describe('Settings Customize section', () => {
     expect(customize).not.toContain('System prompt');
     expect(agents).toContain('id="customization"');
     expect(general).toContain('Desktop notifications');
-    for (const id of ['account', 'phone', 'safety', 'connections', 'system']) {
+    for (const id of ['account', 'phone', 'safety', 'connectors', 'system']) {
       expect(groups.some(group => group.startsWith(`<div id="settings-${id}"`))).toBe(true);
       expect(customize).not.toContain(`data-settings-group="${id}"`);
     }
     expect(html.indexOf('Search settings')).toBeLessThan(html.indexOf('data-settings-group="general"'));
   });
 
+  it('keeps every place links name, once, inside a panel you can open (decision 0196)', () => {
+    const html = renderToStaticMarkup(<UpdateProvider><SettingsView /></UpdateProvider>);
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    const places = ['server', 'connections', 'computers', 'worktrees', 'style', 'animations', 'accessibility', 'sidebar', 'appearance',
+      'mcp-servers', 'what-shows', 'security-card', 'usage-reports', 'import-chats', 'fusion-routing', 'customization', 'notifications', 'desktop-behavior', 'automations', 'hooks', 'git-management', 'orchestration'];
+    expect(places.filter((id) => !ids.includes(`settings-${id}`) && !ids.includes(id))).toEqual([]);
+    // Every page but Account starts with one open panel, so none opens on a wall of closed rows.
+    for (const page of html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/).slice(2)) {
+      expect([...page.matchAll(/data-settings-panel="[^"]+"><h3><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]).indexOf('true')).toBe(0);
+    }
+  });
+
   it('shows one page at a time: Account first, every other group mounted but hidden', () => {
     const html = renderToStaticMarkup(<UpdateProvider><SettingsView /></UpdateProvider>);
     const open = [...html.matchAll(/<div id="settings-([a-z]+)" data-settings-group=[^>]*>/g)];
-    expect(open.length).toBeGreaterThan(10);
+    expect(open).toHaveLength(SETTINGS_GROUPS.length);
     for (const [tag, id] of open) expect(tag.includes('hidden=""')).toBe(id !== 'account');
     // The rail labels the second and third blocks, and marks the page on screen.
     expect(html).toContain('<div class="settings-nav-label">Nekko Agent</div>');

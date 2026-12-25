@@ -26,7 +26,7 @@ export function ThemeStep() {
     <div className="w-full">
       <h1 className="text-center text-2xl font-semibold tracking-tight">{t('look')}</h1>
       <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft">
-        Pick a look. It applies right away, and you can change it any time in Settings → Appearance.
+        Pick a look. It applies right away, and you can change it any time in Settings → Look and layout.
       </p>
       <div className="mt-6">
         <ThemePresetPicker settings={settings} update={update} showLabel={false} large />
