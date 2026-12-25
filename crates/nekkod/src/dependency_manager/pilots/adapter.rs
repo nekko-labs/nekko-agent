@@ -822,6 +822,17 @@ fn execute(
     result
 }
 
+fn snapshot_error(e: node::Unavailable) -> String {
+    match e {
+        node::Unavailable::Missing => "No verified snapshot is available for this recipe. Nothing was installed.",
+        node::Unavailable::SeedInstallFailed => {
+            "The scripts-disabled offline seed did not complete. Nothing was published."
+        }
+        _ => SELECT,
+    }
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -895,15 +906,4 @@ mod tests {
         assert_eq!(fs::read_to_string(cache.join("input")).unwrap(), "cache fixture");
         assert!(!checkout.join("output").exists());
     }
-}
-
-fn snapshot_error(e: node::Unavailable) -> String {
-    match e {
-        node::Unavailable::Missing => "No verified snapshot is available for this recipe. Nothing was installed.",
-        node::Unavailable::SeedInstallFailed => {
-            "The scripts-disabled offline seed did not complete. Nothing was published."
-        }
-        _ => SELECT,
-    }
-    .into()
 }
