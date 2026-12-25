@@ -27,6 +27,8 @@ Requested 2026-11-11: "when opening a design in the library, it doesn't load sin
 
 ## Privacy and boundaries
 
+An offline preview can't leave its own folder's pages, whether a script or a clicked link asks, since an address can carry data. On desktop the main process stops the navigation (`guardPreviewFrames`); in the Local Web UI the server frames the page inside one whose policy allows only the preview server's own address. A page allowed the internet may leave. `scripts/window-guards-evidence.cjs` checks this in Electron.
+
 The page reads nothing outside its folder and reaches no network until the user allows it for that preview. Its origin is opaque, so even on the Local Web UI's host it can't read the UI's cookies or session token. A Content-Security-Policy does not govern WebRTC, so a script could still open a peer connection while offline; what it could send is limited to its own folder. On a Local Web UI bound beyond loopback, the preview port is reachable on that network too, protected by the unguessable path.
 
 ## The design canvas's control script (2026-11-13)

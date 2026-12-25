@@ -21,24 +21,65 @@ export function remoteImageUrl(src: string): string | null {
   }
 }
 
+type EvidenceMessage = {
+  role: string;
+  content?: string;
+  toolCalls?: ReadonlyArray<{ id: string; name: string; input?: unknown }>;
+  toolResult?: { toolCallId?: string; output?: string };
+};
+
+/** Tools whose output is text from outside this computer (crates/nekkod/src/taint.rs `is_source`). */
+function isSource(name: string | undefined): boolean {
+  return name === 'fetch_url' || name === 'web_search' || name === 'browser' || !!name?.startsWith('mcp__');
+}
+
+/** Starts the message a watch wakes a chat with: the model wrote its prompt, not the user (crates/nekkod/src/watches.rs). */
+const WAKE_MARK = '[Agent watch ';
+
+/** Every string in a tool call's input. */
+function words(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  return value && typeof value === 'object' ? Object.values(value).flatMap(words) : [];
+}
+
+/** `output` without the addresses the call's own input carried: a search page repeats its query, an error its address. */
+function withoutRepeats(output: string, input: unknown): string {
+  let out = output;
+  if (!/https?:/i.test(out)) return out;
+  for (const token of words(input).flatMap((w) => w.split(/[\s"'<>`|()[\]{}]+/))) {
+    const bare = token.replace(/^https?:\/\//i, '').replace(/[.,;:!?*]+$/, '');
+    if (!/[./]/.test(bare)) continue;
+    for (const form of new Set([bare, bare.replace(/&/g, '&amp;'), bare.replace(/\//g, '\\/'), bare.replace(/&/g, '\\u0026')])) {
+      if (!out.includes(form)) continue;
+      const literal = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(new RegExp(`https?:(?:\\\\?/){2}${literal}(?=[.,;:!?*)\\]}]*(?:[\\s"'<>\`|\\\\]|$))`, 'gi'), '');
+    }
+  }
+  return out;
+}
+
 /**
- * Text a chat has actually seen from outside the model: tool results (search
- * results, fetched pages, browser output) and the user's own messages. A
- * remote image whose URL appears here loads by itself. One the model wrote
- * out of nowhere waits for a click: a URL invented by the model (or by a page
- * that injected instructions) can carry chat data in its query string, and
- * loading it would send that data to whoever owns the host.
+ * Text a chat has actually seen from outside the model: what its web and MCP
+ * tools returned, and the user's own messages. A remote image whose URL
+ * appears here loads by itself. One the model wrote out of nowhere waits for a
+ * click: a URL invented by the model (or by a page that injected instructions)
+ * can carry chat data in its query string, and loading it would send that data
+ * to whoever owns the host. Output of a command or a file is not evidence: the
+ * model can have written it itself.
  */
-export function remoteImageEvidence(messages: ReadonlyArray<{ role: string; content?: string; toolResult?: { output?: string } }>): string {
+export function remoteImageEvidence(messages: ReadonlyArray<EvidenceMessage>): string {
   const parts: string[] = [];
+  const calls = new Map<string, { name: string; input?: unknown }>();
   for (const m of messages) {
-    if (m.toolResult?.output) {
-      const output = m.toolResult.output;
+    for (const c of m.toolCalls ?? []) calls.set(c.id, c);
+    const call = calls.get(m.toolResult?.toolCallId ?? '');
+    if (m.toolResult?.output && isSource(call?.name)) {
+      const output = withoutRepeats(m.toolResult.output, call?.input);
       parts.push(output);
       // JSON embedded in page data often escapes query separators.
       if (/\\u0026/i.test(output)) parts.push(output.replace(/\\u0026/gi, '&'));
     }
-    if ((m.role === 'tool' || m.role === 'user') && m.content) parts.push(m.content);
+    if (m.role === 'user' && m.content && !m.content.startsWith(WAKE_MARK)) parts.push(m.content);
   }
   return parts.join('\n');
 }
