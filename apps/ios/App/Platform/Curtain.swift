@@ -116,13 +116,11 @@ enum Curtain {
 /// One moment of the curtain, ready to draw.
 struct CurtainFrame {
     let image: CGImage?
-    /// How bright it is at each side and in the middle, for the colour beside and behind the message box.
-    let left, middle, right: Double
 
     /// `lead` is the turn's tone and `second` the one that shows in places.
     init(after t: Double, seed: Int, top: Bool, lead: Color.Resolved, second: Color.Resolved) {
         let w = Curtain.columns, h = Curtain.rows, mix = Curtain.mix(after: t, seed: seed)
-        var bytes = [UInt8](repeating: 0, count: w * h * 4), sides = [0.0, 0.0, 0.0]
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
         for y in 0..<h {
             let d = Double(y) / Double(h - 1), row = (top ? y : h - 1 - y) * w
             for x in 0..<w {
@@ -133,12 +131,8 @@ struct CurtainFrame {
                 bytes[i + 1] = Self.byte((lead.green + (second.green - lead.green) * m) * a)
                 bytes[i + 2] = Self.byte((lead.blue + (second.blue - lead.blue) * m) * a)
                 bytes[i + 3] = Self.byte(a)
-                if y < 5 {
-                    if x == 0 { sides[0] += l.share / 5 } else if x == w / 2 { sides[1] += l.share / 5 } else if x == w - 1 { sides[2] += l.share / 5 }
-                }
             }
         }
-        (left, middle, right) = (sides[0], sides[1], sides[2])
         image = CGDataProvider(data: Data(bytes) as CFData).flatMap {
             CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                     space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
