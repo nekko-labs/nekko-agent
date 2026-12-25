@@ -1,4 +1,4 @@
-// Hidden, isolated evidence for Settings > Account and the rail's foot (#5762 to #5765).
+// Hidden, isolated evidence for Settings > Account and the account row that ends the rail (#5762 to #5765).
 // NEKKO_LAYOUT_SANDBOX=account-page-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs
 // Stub bridge only: no host, cloud or web. Interaction is DOM events, never OS input.
 const { app, BrowserWindow, session } = require('electron');
@@ -62,7 +62,17 @@ app.whenReady().then(async () => {
     await open(signedIn('pro')); await only(null); await shot('pro'); await fits('pro');
     for (const id of ['plan', 'cloud', 'fleet', 'hosting', 'profile', 'storage', 'data', 'support']) { await only(id); await shot(`p-${id}`); await fits(id); await still(id); }
     await only(null);
+    const move = (x, y) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    const box = (s) => `document.querySelector('${s}').getBoundingClientRect()`;
+    const gearShown = `${box('.rail-gear')}.right <= ${box('.rail-foot-row')}.right + 0.5`;
+    move(900, 450); await sleep(500); await shot('rail-rest');
+    await check('rail at rest: the account is its last row and the gear is out of sight', `${box('.rail-foot')}.top >= ${box('.rail-destinations')}.bottom && !(${gearShown})`);
+    const at = await run(`(() => { const b = ${box('.rail-account')}; return { x: Math.round(b.x + 20), y: Math.round(b.y + 20) }; })()`);
+    move(at.x, at.y); await sleep(600); await shot('rail-open');
+    await check('rail open: the gear is at the right end of the account row', `${gearShown} && ${box('.rail-gear')}.left >= ${box('.rail-account')}.right - 0.5`);
+    move(900, 450); await sleep(500);
     await run("document.querySelector('[data-testid=rail-account]').click()"); await sleep(400); await shot('menu');
+    await check('menu: beside the rail, never over the destinations', `${box('.rail-menu')}.left >= ${box('.rail')}.right`);
     await check('menu: its rows are painted', "(() => { const m = document.querySelector('.rail-menu'); let e = m; while (e) { const c = getComputedStyle(e); if (+c.opacity < 1 || c.visibility !== 'visible') { console.error('hidden by', e.className, c.opacity, c.visibility); return false; } e = e.parentElement; } return true; })()");
     await check('menu: focus starts inside', "document.activeElement?.closest('.rail-menu') !== null");
     await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))");
@@ -83,6 +93,9 @@ app.whenReady().then(async () => {
     await open(signedIn('pro'), { language: 'de' }); await only(null); await run("document.querySelector('[data-testid=rail-account]').click()"); await sleep(400); await shot('menu-de'); await fits('German');
     await run("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
     await open(signedIn('pro')); win.setContentSize(780, 560); await sleep(400); await only(null); await shot('short');
+    await run("document.querySelector('[data-testid=rail-account]').click()"); await sleep(400); await shot('short-menu');
+    await check('short window: the menu fits', `${box('.rail-menu')}.top >= 0 && ${box('.rail-menu')}.bottom <= innerHeight`);
+    await run("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))"); await sleep(300);
     await check('short window: the foot stays clear of the destinations', "document.querySelector('.rail-destinations').getBoundingClientRect().bottom <= document.querySelector('.rail-foot').getBoundingClientRect().top");
     win.setContentSize(400, 860); await sleep(400); await only('fleet'); await shot('narrow'); await fits('narrow'); await still('narrow');
     if (win.isVisible()) throw Error('fixture became visible');

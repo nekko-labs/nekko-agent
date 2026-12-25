@@ -1,9 +1,9 @@
 ---
-title: "Settings: one Account page, and your account at the foot of the rail"
+title: "Settings: one Account page, and your account on the rail"
 area: desktop
 ---
 
-# Settings: one Account page, and your account at the foot of the rail
+# Settings: one Account page, and your account on the rail
 
 `[implemented 2026-12-25 (#5762, #5763, #5764, #5765); desktop unit tests, and layout, menu and keyboard checks of the full App in a hidden renderer, dark and light, English and German, 1180, 780 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, and the live Nekko Cloud service]`
 
@@ -11,10 +11,16 @@ area: desktop
 
 Designs (navbar A, settings C): [settings and navbar](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v2.html). Fleet's own introduction is designed separately and not built.
 
-## The foot of the rail
+## Your account on the rail
 
-- Two buttons under the rail's shape: your profile's mark, and the gear for Settings. Pointing at either, or focusing one, widens them into one surface with your name and one line about your account. Settings and Send feedback are no longer rows in the rail's shape.
-- Your mark opens a menu above it: every profile (when there are two or more; `1` to `9` switches while it is open), Profile, Plan, Sync, Customization, Usage and limits, Send feedback. Arrows, Home and End move; Escape closes it and gives focus back; a click outside closes it.
+**User intent (Philip, 2026-12-25):** the account and Settings belong inside the rail that expands, not floating below it. A divider sets the account apart as the last item, and Settings shows only at its right end, never as an item of its own. This replaces the two buttons under the rail's shape.
+
+Implemented; desktop unit tests, and rest, open, menu, keyboard and short-window (780 x 560) checks of the full App in a hidden macOS renderer, dark and light, English and German. The packaged app, touch screens and the Local Web UI in a browser are not checked.
+
+- Your profile's mark is the last row of the rail's shape, under a divider. The rail at rest shows only the mark. Open, the row has your name, one line about your account, and the gear for Settings at its right end.
+- The gear is the one way to Settings on the rail. Tab reaches it while the rail is at rest, and focusing it opens the rail. While Settings is open the gear wears the active tile; at rest the mark's row wears it. On a touch screen, tapping the mark opens the rail and the gear with it.
+- The row stays in view when a short window makes the destinations scroll. It cannot be dragged or hidden.
+- Your mark opens a menu beside the rail, level with the row, so it never covers the destinations. The rail stays open while the menu is. The menu holds every profile (when there are two or more; `1` to `9` switches while it is open), Profile, Plan, Sync, Customization, Usage and limits, Send feedback. Arrows, Home and End move; Escape closes it and gives focus back; a click outside closes it.
 - Signed in, a dot on the mark is green while sync is well and amber when it needs you.
 - This replaces the profile switcher window. Making and editing a profile is in Settings > Account > Profiles.
 - Phones keep their bottom tabs.

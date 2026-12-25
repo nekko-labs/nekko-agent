@@ -1175,9 +1175,7 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   pointer-events: none;
   z-index: 1;
   /* Lift the whole section without moving it above a short viewport. */
-  top: max(0px, calc(5% - 42px));
-  /* Clear of the foot (components/account/RailAccount), whatever the window's height. */
-  bottom: max(104px, calc(5% + 42px));
+  top: max(0px, calc(5% - 42px)); bottom: calc(5% + 42px);
   transition: width var(--rail-close-ms) var(--rail-ease) var(--rail-close-delay);
 }
 .rail-space-before { flex: 1 1 0; }
