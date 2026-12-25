@@ -46,13 +46,23 @@ Sandbox chats always use the tool list. Their few tools already run in the conta
 
 - **`run_code`** runs JavaScript as the body of an async function. `await tools.<name>(input)` calls a tool and returns its output as a string, and a failed tool throws a `ToolError` the script can catch. `return` sets what the model sees, alongside anything sent to `console.log`. Its description lists the available tools, one line each.
 
+When the model calls a tool, it passes one JSON-serializable object with named fields. For example:
+
+```js
+const text = await tools.read_file({ path: 'notes.txt' });
+await tools.write_file({ path: 'copy.txt', content: text });
+return await tools.bash({ command: 'echo done' });
+```
+
+A tool without required fields can be called without an argument. The signatures from `search_tools` are a reference, not TypeScript to paste into the script. `run_code` takes plain JavaScript without Markdown fences or imports. It does not support Node.js APIs like `require('fs')`. A bare command is not a script; use the enabled shell tool with its `command` field instead. Invalid argument shapes are rejected before the call reaches the host, and script errors can tell the model how to retry.
+
 A few tools stay as direct calls because they are about the conversation itself: asking you a question, the plan, the chat's title, finishing the chat, and sub-agents.
 
 ## Safety
 
 Code mode adds no new permissions:
 
-- The script runs in an embedded QuickJS engine with nothing in it: no network, no files, no modules, no timers, no environment variables. The only way out is a tool your chat already has.
+- The script runs in an embedded QuickJS engine with no direct network, filesystem, modules, or environment access. Scripts can use `setTimeout` and `clearTimeout` within the run's time limit. The only way out is a tool your chat already has.
 - Every call a script makes goes through the same checks as a direct call: the chat's tool switches, guardrails, hooks and approvals. In **Ask** mode you approve each call the script makes, one by one.
 - A script stops after 5 minutes (time spent in tool calls counts), when you press **Stop**, if it uses more than 64 MB of memory, or after 100 tool calls. Output over 40,000 characters is cut.
 
