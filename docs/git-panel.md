@@ -15,6 +15,12 @@ Expand **Worktrees** to see the linked checkouts for your projects. The list sta
 
 Settings no longer has a per-project setup form. Setup commands you already saved still run in new chat worktrees. To copy ignored local files into a new worktree, list them in `.worktreeinclude` at the repository root; it still works as before.
 
+### External placement pilot
+
+New checkouts for an opted-in repository group can live beside the primary checkout on the same volume, instead of beneath its Git directory. This prevents Node from finding missing dependencies in the primary checkout’s parent-search chain. If Nekko finds a dependency directory in the destination’s ancestors or cannot verify the checkout, it stops rather than switching to a shared checkout. Check the reported location before retrying. After an interrupted checkout, keep unfamiliar files and inspect the path with Git; don’t delete an unknown directory just to retry.
+
+The pilot does not move existing worktrees or change their recovery. Managed cleanup removes only verified checkouts and keeps their branches. Managed `.worktreeinclude` inputs must be regular files or directories, not links or dependency installs. This is not a sandbox and does not turn on package cache sharing. The pilot is configured through daemon settings, not this panel.
+
 ## Connect a Git host
 
 Open the Git page. With nothing connected it shows a tile for each host:

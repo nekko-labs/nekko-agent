@@ -59,6 +59,7 @@ pub const PERSON: &[&str] = &[
     "data:wipe",
     "dependencyProjects:create",
     "dependencyProjects:setup",
+    crate::dependency_manager::CHANNEL,
     "dialog:message",
     "dialog:openFiles",
     "dialog:pickFolder",

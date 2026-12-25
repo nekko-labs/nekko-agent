@@ -23,6 +23,7 @@ mod auto_continue;
 mod automation;
 mod awake;
 mod background;
+mod dependency_manager;
 
 mod boot;
 mod builds;
