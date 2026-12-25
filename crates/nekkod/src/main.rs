@@ -911,6 +911,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 procgroup::hard_exit("shutdown took too long");
             });
             let _ = drain_tx.send(());
+            after.turns.dependency_setup.pilots.shutdown().await;
             if tokio::time::timeout(DRAIN, &mut serve).await.is_err() {
                 eprintln!("nekkod: open connections did not close; shutting down anyway");
             }

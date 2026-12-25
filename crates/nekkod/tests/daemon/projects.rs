@@ -105,3 +105,152 @@ async fn repository_projects_are_validated_and_profile_local() {
     assert_eq!(reset["dependencyProjects"][0]["id"], project["id"]);
     assert_eq!(reset["dependencyProjects"][0]["workspaceIds"], json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dependency_pilot_is_off_without_operator_opt_in() {
+    let data = tempfile::tempdir().unwrap();
+    let d = start_with_env(
+        data.path(),
+        json!({}),
+        &[("NEKKO_INTERNAL_DEPENDENCY_PILOT", None), ("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))],
+    );
+    let args = json!([{ "action": "pilotStatus", "sessionId": "s_denied", "workspaceId": "w1" }]);
+    let (status, result) = post(d.port, "chat:prepareDependencies", args.clone(), Some(TOKEN)).await;
+    assert!(
+        status >= 400 && result["error"].as_str().unwrap_or_default().contains("not available"),
+        "{status} {result}"
+    );
+    assert_eq!(post(d.port, "chat:prepareDependencies", args, None).await.0, 401);
+    assert!(!data.path().join("dependency-pilots-v1").exists());
+}
+
+/// Use only an already installed npm 11 distribution. The env input is the
+/// operator's Node tool pin JSON, not a wire field. No registries or downloads.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires an operator-pinned local npm 11 distribution on APFS"]
+async fn dependency_pilot_seed_and_restore_through_daemon_wire() {
+    use std::fs;
+    let node: Value =
+        serde_json::from_str(&std::env::var("NEKKO_TEST_DEPENDENCY_NODE").expect("pin Node/npm first")).unwrap();
+    let temp = tempfile::tempdir_in("/private/tmp").unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let data = root.join("data");
+    let source = root.join("repo");
+    let sid = "s_dependency_pilot";
+    let project = "dp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let folder = "w1";
+    fs::create_dir_all(data.join("sessions")).unwrap();
+    fs::create_dir_all(source.join("packages/local")).unwrap();
+    let git = |path: &std::path::Path, args: &[&str]| {
+        let out = Command::new("/usr/bin/git").args(args).current_dir(path).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let manifest = json!({"name":"pilot-fixture","version":"1.0.0","private":true,"workspaces":["packages/local"],
+        "scripts":{"postinstall":"touch lifecycle-ran"}});
+    let lock = json!({"name":"pilot-fixture","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{
+        "":{"name":"pilot-fixture","version":"1.0.0","workspaces":["packages/local"]},
+        "node_modules/pilot-local":{"resolved":"packages/local","link":true},
+        "packages/local":{"name":"pilot-local","version":"1.0.0"}
+    }});
+    fs::write(source.join("package.json"), manifest.to_string()).unwrap();
+    fs::write(source.join("package-lock.json"), lock.to_string()).unwrap();
+    fs::write(source.join("packages/local/package.json"), r#"{"name":"pilot-local","version":"1.0.0"}"#).unwrap();
+    fs::write(source.join("packages/local/index.js"), "module.exports = 79;\n").unwrap();
+    git(&source, &["init", "-q"]);
+    git(&source, &["add", "."]);
+    git(&source, &["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "Fixture"]);
+    let revision = git(&source, &["rev-parse", "HEAD"]);
+    let model = scripted_model(vec![say_text("read-only fixture")]).await;
+    fs::write(data.join("settings.json"), json!({
+        "providers": [{"id":"pilot-provider","kind":"openai-compat","enabled":true,"baseUrl":format!("http://127.0.0.1:{}/v1", model.port)}],
+        "dependencyProjects": [{"id":project,"name":"Pilot fixture","boundary":"group","reuse":"project","workspaceIds":[folder]}],
+        "workspaces": [{"id":folder,"name":"Fixture","path":source,"worktreeSetup":"touch saved-setup-ran"}]
+    }).to_string()).unwrap();
+    fs::write(
+        data.join("sessions").join(format!("{sid}.json")),
+        json!({"id":sid,"title":"Pilot fixture","titleAuto":false,
+        "profileId":"p_personal","workspaceId":folder,"executionMode":"worktree","gitIsolation":true,
+        "messages":[],"createdAt":1,"updatedAt":1})
+        .to_string(),
+    )
+    .unwrap();
+    let config =
+        json!({"profile":"p_personal","project":project,"source":source,"revision":revision,"node":node}).to_string();
+    let d = start_with_env(
+        &data,
+        json!({}),
+        &[("NEKKO_INTERNAL_DEPENDENCY_PILOT", Some(&config)), ("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))],
+    );
+    let chat = post(
+        d.port,
+        "chat:send",
+        json!([{"sessionId":sid,"providerId":"pilot-provider","modelId":"fixture-model","text":"Read only."}]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(chat.0, 200, "{}", chat.1);
+    let get = post(d.port, "session:get", json!([sid]), Some(TOKEN)).await;
+    let checkout = std::path::PathBuf::from(get.1["gitWorktrees"][folder]["root"].as_str().expect("managed checkout"));
+    let port = d.port;
+    let call = |input| async move {
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            post(port, "chat:prepareDependencies", json!([input]), Some(TOKEN)),
+        )
+        .await
+        .expect("pilot request finishes within fixture deadline")
+    };
+    let status = || call(json!({"sessionId":sid,"workspaceId":folder,"action":"pilotStatus"}));
+    let (code, ready) = status().await;
+    assert_eq!(code, 200, "{ready}");
+    assert_eq!(ready["options"], json!(["restore", "seed"]));
+    assert!(!data.join("dependency-pilots-v1").exists());
+    let recipe = ready["recipeId"].as_str().unwrap();
+    let run = |option, recipe_id, confirm| {
+        call(json!({"sessionId":sid,"workspaceId":folder,"action":"pilot",
+        "option":option,"recipeId":recipe_id,"confirm":confirm}))
+    };
+    assert!(run("seed", recipe, false).await.0 >= 400);
+    let stale = "0".repeat(64);
+    assert!(run("seed", &stale, true).await.0 >= 400);
+    assert!(!data.join("dependency-pilots-v1").exists());
+    assert!(run("restore", recipe, true).await.0 >= 400);
+    assert!(!checkout.join("node_modules").exists());
+    let start = Instant::now();
+    let (code, seeded) = run("seed", recipe, true).await;
+    assert_eq!(code, 200, "{seeded}");
+    assert_eq!(seeded["status"], "seeded");
+    eprintln!("offline seed fixture: {:?}", start.elapsed());
+    assert!(!checkout.join("node_modules").exists());
+    let start = Instant::now();
+    let (code, restored) = run("restore", recipe, true).await;
+    assert_eq!(code, 200, "{restored}");
+    assert_eq!(restored["status"], "restored");
+    eprintln!("verified restore fixture: {:?}", start.elapsed());
+    assert_eq!(
+        fs::read_to_string(checkout.join("node_modules/pilot-local/index.js")).unwrap(),
+        "module.exports = 79;\n"
+    );
+    assert!(!checkout.join("lifecycle-ran").exists());
+    assert!(!checkout.join("saved-setup-ran").exists());
+    let (_, setup) = call(json!({"sessionId":sid,"workspaceId":folder,"action":"status"})).await;
+    assert_eq!(setup["status"], "pending");
+    assert!(run("restore", recipe, true).await.0 >= 400);
+    git(
+        &checkout,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Changed revision",
+        ],
+    );
+    assert!(status().await.0 >= 400);
+    assert!(run("seed", recipe, true).await.0 >= 400);
+}

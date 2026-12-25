@@ -9,6 +9,7 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+pub(crate) mod pilots;
 #[cfg(target_os = "macos")]
 mod project_cache;
 
@@ -231,6 +232,16 @@ struct Checkout {
 }
 
 fn resolve(session: &Value, settings: &Value, profile_dir: &Path, id: &str) -> Result<Checkout, String> {
+    resolve_with(session, settings, profile_dir, id, crate::worktrees::managed::verify_launch)
+}
+
+fn resolve_with(
+    session: &Value,
+    settings: &Value,
+    profile_dir: &Path,
+    id: &str,
+    verify: impl FnOnce(&Value, &Value) -> Result<(), String>,
+) -> Result<Checkout, String> {
     if !crate::worktrees::session_workspace_ids(session).iter().any(|w| w == id) || !opted_in(session, id, settings)? {
         return Err(UNAVAILABLE.into());
     }
@@ -242,7 +253,7 @@ fn resolve(session: &Value, settings: &Value, profile_dir: &Path, id: &str) -> R
     if s(row, "managedProjectId") != project.id {
         return Err(UNAVAILABLE.into());
     }
-    crate::worktrees::managed::verify_launch(session, row)?;
+    verify(session, row)?;
     let (root, cwd, source) =
         (canonical(s(row, "root"))?, canonical(s(row, "path"))?, canonical(s(row, "sourceRoot"))?);
     let configured = settings["workspaces"].as_array().ok_or(MEMBERSHIP)?;
@@ -478,6 +489,7 @@ pub struct SetupStates {
     jobs: Mutex<HashMap<String, State>>,
     #[cfg(target_os = "macos")]
     caches: project_cache::Stores,
+    pub(crate) pilots: pilots::Jobs,
 }
 struct State {
     session: String,
@@ -512,6 +524,7 @@ impl SetupStates {
     }
 
     pub fn cancel_session(&self, session: &str) {
+        self.pilots.cancel_session(session);
         for s in self.jobs.lock().unwrap_or_else(|e| e.into_inner()).values() {
             if s.session == session && s.status == Status::Running {
                 s.cancel.cancel();
@@ -645,6 +658,9 @@ pub fn for_command(
 pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let [input] = args else { return Err("Dependency preparation needs one request.".into()) };
     let (sid, id, action) = (s(input, "sessionId"), s(input, "workspaceId"), s(input, "action"));
+    if matches!(action, "pilotStatus" | "pilot") {
+        return pilots::route(ctx, input).await;
+    }
     let storage = matches!(action, "storage" | "clearIdle" | "setBudget");
     if !(storage || matches!(action, "status" | "run" | "cancel")) || !nekko_store::valid_id(sid) {
         return Err("Choose a valid chat, workspace and dependency setup action.".into());
@@ -652,6 +668,9 @@ pub async fn route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, St
     let (profile, stores) = ctx.profiles.locate(sid);
     if ctx.profiles.active_stores().0 != profile {
         return Err("Open this chat's profile to manage its dependency setup.".into());
+    }
+    if pilots::cancel(ctx, &profile, sid, id, input) {
+        return Ok(json!({"status": "canceling", "recipeId": s(input, "recipeId")}));
     }
     let session = stores.sessions.get(sid).ok_or("Session not found.")?;
     let settings = stores.settings.store.get();

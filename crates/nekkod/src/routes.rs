@@ -1184,6 +1184,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     scope_summary_args(caller, channel, &mut args);
+    if crate::dependency_manager::pilots::pilot_action(channel, &args)
+        && !matches!(caller, Caller::Window | Caller::LocalWebUi)
+    {
+        return Err("Dependency pilots require an authenticated local app request.".into());
+    }
     if crate::projects::CHANNELS.contains(&channel) && !matches!(caller, Caller::Window | Caller::LocalWebUi) {
         return Err(format!("{channel} is only available in the app."));
     }
@@ -1221,6 +1226,7 @@ fn scope_summary_args(caller: &Caller, channel: &str, args: &mut Vec<Value>) {
 
 /// The checks every caller gets, then the channel's handler.
 async fn route_unchecked(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    let _foreground = crate::dependency_manager::pilots::foreground(ctx, channel, &args).await;
     if channel == "session:setOptions"
         && ["executionMode", "gitIsolation"].iter().any(|key| arg(&args, 1).get(*key).is_some())
     {

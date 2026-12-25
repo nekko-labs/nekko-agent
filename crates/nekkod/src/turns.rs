@@ -1540,6 +1540,7 @@ impl Turns {
             } else {
                 None
             };
+            let _foreground = crate::dependency_manager::pilots::reserve_foreground(me.dependency_setup.clone()).await;
             let summary = me.run_turn(&hub, store.clone(), &spec, &shared, rx, slot).await;
             lock(&me.running).remove(&turn_id);
             if claude_code {

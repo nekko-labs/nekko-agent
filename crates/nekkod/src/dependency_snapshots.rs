@@ -59,6 +59,13 @@ pub(crate) enum Unavailable {
     ActivationFailed,
 }
 
+/// Read-only capability discovery. Store and target suitability are checked again
+/// by the requested operation, under its reservation.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) fn eligible(tools: &Toolchain<'_>, checkout: &Path) -> bool {
+    mac::eligible(tools, checkout)
+}
+
 /// Compute the private scope directory. A trusted provisioner creates this
 /// directory (0700) and, for seeding only, its own `npm-cache` (0700).
 pub(crate) fn scope_storage_root(managed_root: &Path, scope: &Scope<'_>) -> Option<PathBuf> {
@@ -525,6 +532,10 @@ mod mac {
                     .map_err(|_| Unavailable::UnsafeInputs)?;
             Ok(hash(&bytes))
         }
+    }
+
+    pub(super) fn eligible(tools: &Toolchain<'_>, checkout: &Path) -> bool {
+        local_apfs(checkout) && inspect_checkout(checkout, false).is_ok() && Plan::read(checkout, tools).is_ok()
     }
 
     fn check_manager(pkg: &Value, tools: &Toolchain<'_>) -> Result<()> {

@@ -102,6 +102,11 @@ impl Admission {
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn any_admitting(&self) -> bool {
+        !self.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
     fn begin(self: &Arc<Self>, id: &str) -> Result<AdmissionGuard, String> {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if pending.contains_key(id) {
@@ -936,6 +941,7 @@ pub(crate) async fn provision(
     cancel: &Cancel,
 ) -> Result<(), String> {
     let (turns, hub) = runtime;
+    let _foreground = crate::dependency_manager::pilots::reserve_foreground(turns.dependency_setup.clone()).await;
     let managed_before = crate::dependency_manager::managed(session, settings)?;
     let before = nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null));
     let (mut s2, set) = (session.clone(), settings.clone());

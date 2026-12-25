@@ -103,9 +103,54 @@ There is no cache integration, automatic prewarming, cleanup or quota enforcemen
 - Do not blanket-delete `.cache`: model downloads live there.
 - CI capture and performance artifacts have explicit 14-day retention. Published PR evidence has separate durable storage. Changing retention does not retroactively delete old artifacts.
 
+## Internal dependency pilot requests
+
+These daemon requests are disabled unless the local operator starts the daemon
+with `NEKKO_INTERNAL_DEPENDENCY_PILOT` set to an operator-owned JSON pin. This
+is not a chat setting, a UI rollout, or an isolation claim. Restart without the
+pin to disable all experiments; omit `node` or `rust` to disable either path
+independently. The daemon does not search `PATH`, fetch binaries, or install a
+toolchain for the experiments.
+
+The pin contains `profile`, `project`, the canonical saved primary repository
+`source`, and the exact trusted `revision` commit ID. Optional `node` contains
+canonical `binary`, `npmCli`, `nodeVersion`, `npmVersion`, `abi`, `distribution`,
+`libraries` (exact additional local dylibs needed, if any), and separate
+`allowSeed` and `allowRestore` booleans. Optional `rust` contains native
+`toolchain`, `clang`, `linker`, `sdk`, `sccache` and `buildIdentity` pins. All tool
+paths refer to an already provisioned, operator-trusted distribution, independent
+of the checkout or its scripts. Use synthetic fixtures and keep the tool pins
+current; the caller must not offer one as an input to the daemon request.
+
+On the local app wire, use `chat:prepareDependencies` with one object:
+
+- `{sessionId, workspaceId, action: "pilotStatus"}` → `{recipeId, options}`. An
+  eligible option does not promise a cache hit or build success.
+- `{sessionId, workspaceId, action: "pilot", option, recipeId, confirm: true}`
+  starts only `restore`, `seed`, or `warmRust` as selected. Each is a separate
+  explicit confirmation. `{sessionId, workspaceId, action: "cancel", recipeId}`
+  cancels a matching active request, even if its revision changed meanwhile.
+
+Only a daemon-owned, trusted group checkout at the exact pinned commit qualifies.
+Seed and warm materialize plain tracked blobs in a bounded, leased export. They
+never look to the live checkout for credentials or copied dependencies. The seed
+uses only its scope's read-only offline npm cache (empty unless provisioned
+independently); Rust does not fetch or use host Cargo sources. A restore compares
+tracked inputs to the pinned tree and never replaces an existing install. Neither
+success changes the saved setup recipe's readiness.
+
+Admission charges both retained pilot stores in the active profile, including
+older pins, before reserving space for the export and conservative stage
+headroom. The Node and Rust adapters enforce stricter limits on their own stores.
+These checks are not filesystem quotas or a user-facing cache inventory. There is no user-facing cleanup
+or adoption of interrupted temporary exports. In this narrow pilot, the daemon
+runs at most one action at a time, stops it when foreground work arrives, and
+releases authorization, process and storage guards before admitting overlapping
+work. There is no automatic fallback, retry, or reuse by ordinary commands.
+
 ## Internal managed Rust compiler pilot
 
-This is a daemon component, not a setting users can turn on yet. It does not
+This is an internal daemon component, not a product setting. It does not
 change the Cargo target pool below, global Cargo settings, or normal builds.
 
 Integration lives in `crates/nekkod/src/dependency_warm.rs`:

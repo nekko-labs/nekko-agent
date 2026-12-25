@@ -241,6 +241,16 @@ pub(super) struct Placement {
 
 impl Placement {
     pub(super) fn open(source: &str, group: &str, profile: &str, fresh: bool) -> Result<Self, String> {
+        Self::open_with_lock(source, group, profile, fresh, lock)
+    }
+
+    fn open_with_lock(
+        source: &str,
+        group: &str,
+        profile: &str,
+        fresh: bool,
+        acquire: impl FnOnce(&Path) -> Result<File, String>,
+    ) -> Result<Self, String> {
         if !cfg!(unix) {
             return Err("External managed worktrees are not supported on this platform yet.".into());
         }
@@ -265,7 +275,7 @@ impl Placement {
         if !fresh {
             directory(&ledger)?;
         }
-        let _lock = lock(&ledger)?;
+        let _lock = acquire(&ledger)?;
         let placement = Self { common, ledger, home, primary, _lock };
         let proof = home_proof(&placement.ledger, &placement.home);
         match load(&proof)? {
@@ -491,6 +501,48 @@ pub(super) fn lock_owned(common: &str, root: &str) -> Result<File, String> {
     let lock = lock(&ledger)?;
     owned(text(&common)?, root)?;
     Ok(lock)
+}
+
+/// A pilot's read-only reservation on the existing placement ledger. Reuse
+/// this proof for revalidation rather than waiting on the lock it already holds.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) struct PilotReservation(Placement);
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+impl PilotReservation {
+    pub(crate) fn open(session: &Value, row: &Value) -> Result<Self, String> {
+        let try_existing = |ledger: &Path| {
+            let path = ledger.join("lock");
+            if !metadata(&path)?.is_some_and(|m| m.is_file()) {
+                return Err(UNKNOWN.into());
+            }
+            use std::os::unix::fs::OpenOptionsExt;
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(path)
+                .map_err(fs_error)?;
+            file.try_lock().map_err(|_| UNKNOWN.to_owned())?;
+            Ok(file)
+        };
+        Placement::open_with_lock(
+            s(row, "sourceRoot"),
+            s(row, "managedProjectId"),
+            s(session, "profileId"),
+            false,
+            try_existing,
+        )
+        .map(Self)
+    }
+
+    pub(crate) fn verify(&self, session: &Value, row: &Value) -> Result<(), String> {
+        let source = s(row, "sourceRoot");
+        if common_dir(source)? != self.0.common || !self.0.present(session, source, row)? {
+            return Err(UNKNOWN.into());
+        }
+        Ok(())
+    }
 }
 
 /// The source may be selected through an alias, but the checked-out subfolder
