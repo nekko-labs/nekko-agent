@@ -25,7 +25,7 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 
 1. **Membership card.** Signed out: "Nekko on this computer, free", how long you have used it, and Sign up or sign in. Signed in: the plan, your name, how long you have been a member, chats kept safe and devices; on Enterprise, people and computers; on a trial, the days left. Pro and Enterprise have a colour each.
 2. **Milestones.** Twelve firsts (first chat, first automation, 50 chats, a month in, first fleet and so on). Worked out from what is on this computer, kept in the browser's storage and never sent. One reached stays reached. No streaks, points or reminders. Hide puts the row away.
-3. **Panels**, each with its state in words on its closed row:
+3. **Panels**, [one open at a time](settings-section-nav.md#pages-of-panels-5880), each with its state in words on its closed row:
 
 | Panel | Holds | Anchor |
 | --- | --- | --- |

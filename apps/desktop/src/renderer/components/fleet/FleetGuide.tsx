@@ -7,7 +7,7 @@ import { applySetup, recommend, type Found, type SetupChoice } from '../../fleet
 import { here, tiers, type Tier } from '../../views/fleetRouting.js';
 import { saveDraft } from '../../composerDrafts.js';
 import { openSettingsPage } from '../../settingsPage.js';
-import { showAccountPanel } from '../account/accountPanels.js';
+import { openSettingsPanel } from '../settingsPanels.js';
 import { msg, tx, useTexts } from '../../texts.js';
 import { Group, QuietTabs, Row } from '../primitives/Quiet.js';
 import { CheckIcon, PhoneIcon, UserIcon } from '../../icons.js';
@@ -93,7 +93,7 @@ function Opening({ onSolo, onClose }: { onSolo: () => void; onClose: () => void 
     <p className="fleet-guide-lead">{tx('You have more power than you use. Fleet sends each chat to a computer that is free.')}</p>
     <div className="fleet-who">
       <button type="button" data-fleet-solo onClick={onSolo}><HandOffPicture /><b>{tx('Just me')}</b><span>{tx('A laptop and a spare PC, a Mac mini or a server')}</span></button>
-      <button type="button" data-fleet-company onClick={() => { showAccountPanel('fleet'); openSettingsPage('account'); }}><FleetPicture /><b>{tx('My team or company')}</b><span>{tx('Computers, servers and VMs that people share')}</span></button>
+      <button type="button" data-fleet-company onClick={() => { openSettingsPanel('fleet'); openSettingsPage('account'); }}><FleetPicture /><b>{tx('My team or company')}</b><span>{tx('Computers, servers and VMs that people share')}</span></button>
     </div>
     <ul className="fleet-legend">{LEGEND.map((l) => <li key={l.text}><ComputerArt kind={l.kind} state={l.state} width={26} />{tx(l.text)}</li>)}</ul>
     <div className="fleet-guide-foot"><button type="button" className="btn btn-quiet" onClick={onClose}>{tx('Skip for now')}</button></div>
@@ -125,7 +125,7 @@ function Find({ plan }: { plan: boolean }) {
     </div>
     <Foot back="open" next={tx('Continue')} onNext={() => {
       goToGuide('computers');
-      if (way === 'cloud' && !plan) { showAccountPanel('plan'); openSettingsPage('account'); }
+      if (way === 'cloud' && !plan) { openSettingsPanel('plan'); openSettingsPage('account'); }
     }} />
   </>;
 }

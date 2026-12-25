@@ -52,4 +52,4 @@ If you turned reports on before 4 December 2026, you agreed to reports without l
 
 ## Seeing what is sent
 
-Every send shows in **Settings > Connections > Usage and crash reports**, with its time and size; plugin installs show under **Plugins** there. **All connections off** stops reports along with everything else.
+Every send shows in **Settings > Safety > Connections > Usage and crash reports**, with its time and size; plugin installs show under **Plugins** there. **All connections off** stops reports along with everything else.

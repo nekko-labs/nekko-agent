@@ -44,12 +44,12 @@ app.whenReady().then(async () => {
       b.importBatches = async () => []; b.listPlugins = async () => [{ id: 'x' }]; b.listWorkflows = async () => ({ workflows: [{}], runs: [] }); b.connectionsStatus = async () => ({ connections: [] }); b.telemetryStatus = async () => ({ configured: true });
       Object.assign(f.settings, { language: '${language}', guardrails: [], userName: 'Alex', profiles: ${js(profiles)}, activeProfileId: 'p1', experimental: { profiles: true }, theme: '${theme}', themePreset: '${theme === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' });
       const st = f.store.getState(); f.store.setState({ view: 'artifacts', hasFleet: ${fleets} && s.signedIn, settings: { ...f.settings }, sessions: st.sessions.map((x, i) => ({ ...x, createdAt: ${now} - (i + 1) * 12 * ${DAY} })) });
-      f.store.getState().applyTheme(); f.panels.setState({ open: null }); })()`);
+      f.store.getState().applyTheme(); f.panels.setState({}, true); })()`);
     await sleep(250);
     await run("layoutFixture.store.setState({ view: 'settings' })");
     await sleep(900);
   };
-  const only = async (id) => { await run(`layoutFixture.panels.setState({ open: ${js(id ? [id] : [])} })`); await sleep(350); await run(id ? `document.getElementById('settings-${id}').scrollIntoView({ block: 'start' })` : "document.querySelector('.settings-content').scrollTop = 0"); await sleep(150); };
+  const only = async (id) => { await run(`layoutFixture.panels.setState({ account: ${js(id)} })`); await sleep(350); await run(id ? `document.getElementById('settings-${id}').scrollIntoView({ block: 'start' })` : "document.querySelector('.settings-content').scrollTop = 0"); await sleep(150); };
   const still = (name) => check(`${name}: only the page scrolls, never the window`, 'document.scrollingElement.scrollTop === 0 && document.scrollingElement.scrollHeight <= innerHeight');
   const fits = (name) => check(`${name}: nothing wider than the page`, "(() => { const p = document.querySelector('.account-page').getBoundingClientRect(); return ![...document.querySelectorAll('.account-page *')].some((e) => e.getClientRects().length && !e.closest('svg') && e.getBoundingClientRect().right > p.right + 1); })()");
   try {

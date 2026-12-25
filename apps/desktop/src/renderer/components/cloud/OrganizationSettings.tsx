@@ -10,7 +10,8 @@ import {
 } from './orgModel.js';
 import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
 import { putCachedSession } from '../../sessionCache.js';
-import { goToAccountPanel, useAccountPanels } from '../account/accountPanels.js';
+import { useFleetGlance } from '../account/fleetGlance.js';
+import { goToSettingsPanel } from '../settingsPanels.js';
 import { useFleetInSidebar } from '../account/FleetOnOwnServer.js';
 import { saveSettings } from '../../settingsIndex.js';
 import './cloud.css';
@@ -444,9 +445,9 @@ export function OrganizationSettings() {
   // The panel's folded line and the membership card say how the fleet is doing.
   const list = snap?.fleet?.computers;
   useEffect(() => {
-    useAccountPanels.setState({ fleet: detail ? { name: detail.name, role: roleLabel(detail.role), people: detail.members.length, computers: list?.length ?? 0, online: list?.filter((c) => c.online).length ?? 0 } : null });
+    useFleetGlance.setState({ fleet: detail ? { name: detail.name, role: roleLabel(detail.role), people: detail.members.length, computers: list?.length ?? 0, online: list?.filter((c) => c.online).length ?? 0 } : null });
   }, [detail, list]);
-  useEffect(() => () => useAccountPanels.setState({ fleet: null }), []);
+  useEffect(() => () => useFleetGlance.setState({ fleet: null }), []);
 
   const handlers: OrgHandlers = {
     onSelect: (id) => { setError(''); wanted.current = id; void reload(); },
@@ -482,8 +483,8 @@ export function OrganizationSettings() {
       void act('delete', async () => { await window.nekko.orgDelete(detail.id); wanted.current = null; });
     },
     onOpenFleet: sidebar.reachable ? () => useStore.getState().setView('fleet') : undefined,
-    onGoToSync: () => goToAccountPanel('cloud'),
-    onSeePlans: status?.account?.features?.billing ? () => goToAccountPanel('plan') : undefined,
+    onGoToSync: () => goToSettingsPanel('cloud'),
+    onSeePlans: status?.account?.features?.billing ? () => goToSettingsPanel('plan') : undefined,
   };
 
   return (

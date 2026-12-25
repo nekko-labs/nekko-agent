@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import type { AppSettings } from '@nekko-agent/shared';
+// The sections are called as plain functions here, so a context gives its default.
+vi.mock('react', async (original) => ({ ...await original<object>(), useContext: (c: { _currentValue: unknown }) => c._currentValue }));
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }) }));
 vi.mock('../i18n.js', async (original) => ({ ...await original<object>(), useT: () => (key: string) => key === 'settings.mascot' ? 'Show Nekko mascot' : key }));
 vi.mock('./SettingsView.js', () => ({ Toggle: ({ on, onChange, ...props }: any) => <button role="switch" aria-checked={on} onClick={() => onChange(!on)} {...props} /> }));
