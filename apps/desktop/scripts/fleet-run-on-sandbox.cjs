@@ -230,6 +230,14 @@ app.whenReady().then(async () => {
       const sent = await run(`window.__sent[0] ?? null`);
       check('the agent chat runs the built-in fleet-setup skill with what Nekko found', sent?.skill?.name === 'fleet-setup' && sent.text.includes('"name": "Studio"') && sent.text.includes('qwen3-32b') && !/relay\.example/.test(sent.text));
 
+      // A phone asked for Fleet setup here (#5794): the link opens the page on setup, saying so.
+      await run(`(()=>{const p=layoutFixture.store.getState().settings?.activeProfileId ?? 'default';localStorage.setItem('fleet:'+p, '{}');})()`);
+      await reload();
+      await run(`openDeepLink('nekko-agent://fleet/setup')`);
+      await wait('[data-fleet-from-phone]'); await sleep(4500);
+      check('a phone\'s request opens setup and says where it came from', await has('[data-fleet-setup="open"]'));
+      await shot('15-opened-from-phone', await rectOf('[data-fleet-page]'));
+
       // 14. The agent's reply ends in a setup card to change and apply.
       await reload();
       const reply = 'Studio has a 32B model and nobody was using it, so it can take your heavy work full time. This computer is yours, so it helps with small tasks while you are away. Build VM is offline.\n\n```fleet-setup\n' + JSON.stringify({ preference: 'Balanced', computers: [

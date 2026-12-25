@@ -152,6 +152,27 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "computer-fleet-runners")
     }
 
+    /// Set up now on my computer (#5794): Computers, the picker, the computer's answer, and no computer to use.
+    func testFleetSetup() {
+        if baseline { return }
+        let app = launch(["-uiTestFleetSetup"])
+        let now = app.buttons["fleetSetup.now"].firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-1-computers")
+        now.tap()
+        XCTAssertTrue(app.staticTexts["Nobody is using it"].waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-2-pick")
+        app.buttons["fleetSetup.computer"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["It’s open on Studio Mac"].waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-3-opened")
+        app.buttons["Pick another computer"].tap()
+        let other = app.buttons["fleetSetup.other"]
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        other.tap()
+        XCTAssertTrue(app.staticTexts["First, a computer"].waitForExistence(timeout: 5))
+        attach(app, "fleet-setup-4-no-computers")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",

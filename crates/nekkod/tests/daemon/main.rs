@@ -23,6 +23,7 @@ mod desktop;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports, unused_variables))]
 mod edit;
 mod engine;
+mod fleet_setup;
 mod git;
 mod image_boundary;
 mod injection;

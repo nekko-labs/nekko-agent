@@ -111,6 +111,7 @@ object Routes {
     const val PAIR = "pair?link={link}"
     const val COMPUTERS = "computers"
     const val COMPUTER = "computers/{id}"
+    const val FLEET_SETUP = "fleet-setup"
     fun computer(id: String) = "computers/${Uri.encode(id)}"
     const val SETTINGS = "settings"
     const val LICENSES = "settings/licenses"
@@ -484,7 +485,11 @@ fun NekkoNavHost(
                     onBack = { nav.popBackStack() },
                     onPair = { nav.navigate(Routes.pair()) },
                     onOpen = { id -> nav.navigate(Routes.computer(id)) },
+                    onFleetSetup = { nav.navigate(Routes.FLEET_SETUP) { launchSingleTop = true } },
                 )
+            }
+            composable(Routes.FLEET_SETUP) {
+                com.nekko.android.ui.screens.FleetSetupScreen(repo = repo, onBack = { nav.popBackStack() }, onPair = { nav.navigate(Routes.pair()) })
             }
             composable(Routes.COMPUTER, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 ComputerScreen(

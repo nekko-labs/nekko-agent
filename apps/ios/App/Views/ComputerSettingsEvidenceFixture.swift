@@ -37,6 +37,7 @@ struct ComputerSettingsEvidenceFixture: View {
             }
             .navigationDestination(for: Route.self) { route in
                 if case .computer(let id) = route { ComputerDetailView(computerId: id) }
+                if case .fleetSetup = route { FleetSetupView() }
             }
         } }
         .environment(store)
@@ -109,6 +110,11 @@ private final class ComputerEvidenceConnection: RemoteConnection, @unchecked Sen
                     ["label": "office", "state": "ready", "busy": 0, "slots": 2]]],
                 ["deviceId": "d3", "name": "Travel laptop", "os": "macos", "online": false, "runners": [
                     ["label": "laptop", "state": "ready", "busy": 0, "slots": 1]]]]]]]
+        case Channels.settingsGet where ProcessInfo.processInfo.arguments.contains("-uiTestFleetSetup"):
+            return ["experimental": ["fleet": true]]
+        case Channels.activityState where ProcessInfo.processInfo.arguments.contains("-uiTestFleetSetup"):
+            return ["userActive": false, "chatActive": false, "headless": false, "strain": []]
+        case Channels.fleetOpenSetup: return ["shown": "window"]
         case "service:updateState":
             return ["state": "idle", "currentVersion": "1.0.0", "notesUrl": "https://example.invalid", "edition": "desktop"]
         default: return .null

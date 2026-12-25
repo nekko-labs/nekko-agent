@@ -751,6 +751,10 @@ export const IpcChannels = {
   fleetList: 'fleet:list',
   fleetStatus: 'fleet:status',
   fleetRunners: 'fleet:runners',
+  /** A phone asks this computer to show Fleet setup (#5794); answered with what was shown. */
+  fleetOpenSetup: 'fleet:openSetup',
+  /** Main tells the engine what it showed for a `fleet:setupAsked`: `(id, 'window' | 'notice' | 'muted')`. */
+  fleetSetupShown: 'fleet:setupShown',
   // Settings > Connections (crates/nekkod/src/connections.rs).
   connectionsStatus: 'connections:status',
   connectionsEvents: 'connections:events',
@@ -835,6 +839,8 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
+  fleetSetupAsked: 'fleet:setupAsked',
   /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
   todosUpdated: 'todos:updated',
   /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */

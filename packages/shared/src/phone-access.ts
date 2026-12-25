@@ -190,6 +190,7 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:openSetup',
   'fleet:runners',
   'git:branches',
   'git:commit',
@@ -566,6 +567,8 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'tool:approve',
   'voice:transcribe',
   'workflow:run',
+  // Shows Fleet setup on the computer (#5794). It carries nothing and changes nothing; the person sets it up there.
+  'fleet:openSetup',
 ];
 /** Any paired phone, whatever its switches: which Nekko Agent version it talks to. */
 export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
@@ -746,6 +749,8 @@ export const PHONE_SETTINGS_VIEW = [
   'defaultProviderId',
   'machineIcon',
   'favoriteModels',
+  // Read-only: whether this computer shows Fleet, so the phone offers its setup.
+  'experimental.fleet',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).
   'orchestration.strategy',
   // Read-only: show the computer's effort before the phone has a saved choice.
@@ -1710,6 +1715,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, ['id', 'title']) : null;
     case 'engine:settings':
       return pick(result, PHONE_MODEL_SERVER_VIEW);
+    case 'fleet:openSetup':
+      return pick(result, ['shown']);
     case 'activity:state':
       return pick(result, PHONE_ACTIVITY_VIEW);
     case 'tasks:list':

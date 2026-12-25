@@ -1005,6 +1005,7 @@ impl Table {
         register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
+        register_routes!(t, fleet_setup);
         register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
         t.add(

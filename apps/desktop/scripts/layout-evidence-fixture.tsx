@@ -15,12 +15,15 @@ const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT
 const session = (id: string, title: string, workspaceId?: string) => ({ id, title, createdAt: now, updatedAt: now - 3600e3, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: 'multimodal', workspaceId, messages: [], attachments: [], queuedPrompts: [] });
 const records = [session('a', 'Persist quota history'), session('b', 'Diagnose failed build'), session('c', 'Audit sandbox policy'), session('d', 'New chat')];
 const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, guardrails: [], ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
+const linkListeners = new Set<(url: string) => void>();
+(window as any).openDeepLink = (url: string) => linkListeners.forEach((listener) => listener(url));
 const agentListeners = new Set<(event: any) => void>();
 const emitAgent = (event: any) => { for (const listener of agentListeners) listener(event); };
 const cloudListeners = new Set<(status: any) => void>();
 const emitCloud = (status: any) => { for (const listener of cloudListeners) listener(status); };
 const bridge: any = {
   onCloudStatus: (listener: (status: any) => void) => { cloudListeners.add(listener); return () => cloudListeners.delete(listener); },
+  onDeepLink: (listener: (url: string) => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener); },
   onAgentEvent: (listener: (event: any) => void) => { agentListeners.add(listener); return () => agentListeners.delete(listener); },
   sendChat: async (opts: any) => { (window as any).layoutFixture.lastSend = opts; },
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
