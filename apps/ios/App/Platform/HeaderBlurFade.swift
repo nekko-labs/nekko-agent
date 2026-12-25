@@ -19,6 +19,7 @@ struct HeaderBlurFade: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(SoftTopEdge())
+            .mask { textFade }
             .overlay {
                 GeometryReader { g in
                     let header = g.safeAreaInsets.top
@@ -31,6 +32,29 @@ struct HeaderBlurFade: ViewModifier {
             }
             .toolbarBackground(.hidden, for: .navigationBar)
     }
+
+    /// What scrolls under the title fades itself, so the chat's glow behind it keeps its colour: a tint of the
+    /// ground over both reads as a dark box behind the title.
+    private var textFade: some View {
+        GeometryReader { g in
+            let header = g.safeAreaInsets.top, total = header + Self.reach
+            VStack(spacing: 0) {
+                if Self.fadesText, !reduceTransparency {
+                    LinearGradient(stops: [.init(color: .black.opacity(0.35), location: max(0, (header - 41) / total)),
+                                           .init(color: .black.opacity(0.65), location: min(1, (header + 1) / total)),
+                                           .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: total)
+                }
+                Color.black
+            }
+            // Out to the screen's top and foot, where the transcript also draws.
+            .frame(width: g.size.width, height: header + g.size.height + g.safeAreaInsets.bottom)
+            .offset(y: -header)
+        }
+    }
+
+    /// Before iOS 26 the materials and their tint do this instead.
+    private static var fadesText: Bool { if #available(iOS 26.0, *) { true } else { false } }
 
     private func veil(header: CGFloat) -> some View {
         let total = header + Self.reach
@@ -45,8 +69,7 @@ struct HeaderBlurFade: ViewModifier {
             if reduceTransparency {
                 tint(1, 1)
             } else if #available(iOS 26.0, *) {
-                // No tint: it lies over the chat's glow too, which then reads as a dark box behind the title.
-                EmptyView()
+                EmptyView() // `textFade` and the system's soft edge.
             } else {
                 // The lower blur is thin and reaches the end; the second adds to it behind the title.
                 blur(solid: at(-6), clear: 1)
