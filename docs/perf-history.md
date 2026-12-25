@@ -89,7 +89,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
-### Brain #79: Confirmed dependency pilots through the local daemon (2026-12-26)
+### #5906 Cold chat paint with dependency controls (2026-12-26)
+Area: renderer, cold chat switch
+Result: the original run missed the 48 ms gate. Both matched head samples passed and fell within the base range.
+Conditions: Linux, AMD EPYC 7763 (4 threads), Chrome/159.0.8154.58. The original p95 attempts at `3711edd20` were 48.7, 51.3 and 54.1 ms. The same runner then alternated unprofiled attempts in the order below.
+
+| Cold frame paint (ms) | Base 1 | Head 1 | Head 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| p50 | 35.7 | 35.7 | 36.7 | 36.7 |
+| p95 | 49.7 | 47.5 | 46.8 | 46.2 |
+
+The unchanged base also missed once. The two pairs do not establish a consistent regression or a speedup. Keep the gate unchanged and track the variation in [#712](https://github.com/nekko-labs/nekko-agent/issues/712). [CI report and matched comparison](https://github.com/nekko-labs/nekko-agent/actions/runs/51830084349/job/160237026717).
+
+### #5906 Confirmed dependency pilots through the local daemon (2026-12-26)
 Area: worktree dependency preparation
 Result: npm seed/restore correctness repaired; no performance benefit established
 Conditions: Apple M1 Max, macOS 27.2.1, local APFS, debug daemon, installed
