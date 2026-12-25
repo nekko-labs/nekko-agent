@@ -30,7 +30,7 @@ import {
   unloadModel,
   waitForDownload,
 } from './local-models.js';
-import { cliCommand, normalizeInstallTarget, triggerLabel } from '@nekko-agent/shared';
+import { cliCommand, isLocalModelProvider, normalizeInstallTarget, triggerLabel } from '@nekko-agent/shared';
 import type { AgentEvent, NewTask } from '@nekko-agent/shared';
 
 export const EXIT_CODES = {
@@ -98,6 +98,7 @@ Target (first one that applies wins):
 
 chat:
   --session <id> --new --workspace <id> --provider <id> --model <id>
+  New Model Server chats are temporary. Resuming a session keeps its history.
   --file <path>                  Read a multi-line prompt from a file
   --approve <guardrails|yolo|ask> Approval policy (default: guardrails, or NEKKO_APPROVE)
   --json                         One JSON result object
@@ -228,6 +229,7 @@ export async function runCli(argv: string[]): Promise<void> {
   // `computer` pairs and lists other devices, which reach every profile: the person at this computer, not one profile.
   const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), person: cmd === 'computer', longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
+  let temporaryChat: string | undefined;
   try {
     if (cmd === 'status') {
       const [s, sessions, remote] = await Promise.all([
@@ -282,18 +284,27 @@ export async function runCli(argv: string[]): Promise<void> {
     }
     if (cmd === 'chat') {
       const text = await promptInput(_, flags);
-      let sessionId = value(flags, 'session');
-      if (!sessionId && !flags.new) sessionId = (await client.listSessionSummaries())[0]?.id;
-      if (!sessionId) sessionId = (await client.createSession(value(flags, 'workspace'))).id;
-      const session = await client.getSession(sessionId);
-      if (!session) throw new CliError(`Session ${sessionId} not found`, EXIT_CODES.usage);
+      const resume = value(flags, 'session') || (!flags.new && (await client.listSessionSummaries())[0]?.id);
       const settings = await client.getSettings();
+      const session = resume ? await client.getSession(resume) : await client.createSession(value(flags, 'workspace'));
+      if (!session) throw new CliError(`Session ${resume} not found`, EXIT_CODES.usage);
+      const sessionId = session.id;
       const { providerId, modelId } = resolveModel(settings, {
         provider: value(flags, 'provider'),
         model: value(flags, 'model'),
         sessionProvider: session.providerId,
         sessionModel: session.modelId,
       });
+      const provider = settings.providers.find((p) => p.id === providerId);
+      if (!resume && provider && isLocalModelProvider(provider)) {
+        // Deleting after the turn alone would still write the prompt during it. Confirm
+        // the host is holding this new chat in memory before giving it any text.
+        temporaryChat = sessionId;
+        await client.setSessionOptions(sessionId, { incognito: true, title: 'Model Server CLI' });
+        if ((await client.getSession(sessionId))?.incognito !== true) {
+          throw new CliError('The server could not enable a temporary chat. No prompt was sent.');
+        }
+      }
       const policy = approvalPolicy(value(flags, 'approve'));
       if (!flags.quiet && !json) {
         process.stderr.write(`· session ${sessionId} · ${modelId} · approve=${policy}\n`);
@@ -611,6 +622,15 @@ export async function runCli(argv: string[]): Promise<void> {
     const message = (e as Error).message;
     throw new CliError(message, exitCodeForError(message));
   } finally {
+    // Only a chat created here can be discarded. Keep a timeout or turn error
+    // intact if the connection was lost and the host cannot remove the shell.
+    if (temporaryChat) {
+      try {
+        await client.deleteSession(temporaryChat);
+      } catch {
+        console.error(`Could not remove temporary chat ${terminalText(temporaryChat)}. Check the server connection.`);
+      }
+    }
     // A local engine this command started stops with it.
     await client.close?.();
   }
