@@ -2424,6 +2424,159 @@ async fn a_turn_records_that_code_mode_was_the_default() {
     }
 }
 
+const SMALL_GGUF: &str = "chat/unsloth_gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M";
+
+fn assert_tool_approach(request: &Value, code: bool) {
+    let names = tool_names(request);
+    let has = |name: &str| names.iter().any(|n| n == name);
+    assert_eq!(
+        (has("read_file"), has("bash"), has("search_tools"), has("run_code")),
+        (!code, !code, code, code),
+        "model {} got {names:?}",
+        request["model"]
+    );
+}
+
+/// Auto/Fusion comes in with a concrete route, which may differ from the
+/// saved home model in either direction. Inspect the actual inference payload.
+#[tokio::test(flavor = "multi_thread")]
+async fn small_local_tool_default_uses_the_admitted_route() {
+    let rig = turn_rig("small-local-default", json!({ "id": "s_seed", "messages": [] }));
+    let cases = [
+        ("s_small", "local", SMALL_GGUF, None, false),
+        ("s_force_code", "local", SMALL_GGUF, Some("code"), true),
+        ("s_force_list", "local", "llama-3.3-70b", Some("list"), false),
+        ("s_large", "local", "llama-3.3-70b", None, true),
+        ("s_moe", "local", "Qwen3.6-35B-A3B-GGUF", None, true),
+        ("s_unknown", "local", "unclassified-model", None, true),
+        ("s_cloud", "cloud", SMALL_GGUF, None, true),
+        ("s_compat", "compat", SMALL_GGUF, None, true),
+    ];
+    let model = scripted_model(vec![say_text("Done."); cases.len()]).await;
+    let mut settings = scripted_settings(&rig, &model);
+    let url = &settings["providers"][0]["baseUrl"];
+    settings["providers"] = json!([
+        {"id": "local", "kind": "llamacpp", "baseUrl": url, "enabled": true},
+        {"id": "cloud", "kind": "openai", "baseUrl": url, "enabled": true, "apiKey": "test-key"},
+        {"id": "compat", "kind": "openai-compat", "baseUrl": url, "enabled": true},
+    ]);
+    settings["promptProfiles"]["models"] =
+        json!({(format!("local::{SMALL_GGUF}")): "large", "local::unclassified-model": "small"});
+    write_settings(&rig, settings).await;
+    for (ix, (id, provider, selected, explicit, code)) in cases.into_iter().enumerate() {
+        let (home_provider, home_model) = if selected == SMALL_GGUF && provider == "local" {
+            ("cloud", "llama-3.3-70b")
+        } else {
+            ("local", SMALL_GGUF)
+        };
+        let mut session = json!({
+            "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
+            "createdAt": 1, "updatedAt": 1, "autoModel": true, "autoProviderSwitch": true,
+            "providerId": home_provider, "modelId": home_model,
+        });
+        if let Some(approach) = explicit {
+            session["toolApproach"] = json!(approach);
+        }
+        std::fs::write(rig.data.join("sessions").join(format!("{id}.json")), session.to_string()).unwrap();
+        let opts = json!({"sessionId": id, "providerId": provider, "modelId": selected, "text": "Read the first file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{id}: {body}");
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), ix + 1, "one request for {id}");
+        assert_eq!(requests[ix]["model"], selected);
+        assert_tool_approach(&requests[ix], code);
+        let saved = saved_session(&rig, id);
+        assert_eq!(saved.get("toolApproach").and_then(Value::as_str), explicit);
+        let strategy = &saved["messages"][0]["turnStrategy"];
+        assert_eq!(strategy["tools"], if code { "code" } else { "list" });
+        assert_eq!(
+            strategy.get("toolsDefault").and_then(Value::as_str),
+            (code && explicit.is_none()).then_some("default")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_connected_model_defaults_to_direct_tools() {
+    let rig = turn_rig(
+        "small-connected-default",
+        json!({ "id": "s_connected", "title": "Fixture", "titleAuto": false, "messages": [] }),
+    );
+    let model = scripted_model(vec![say_text("Done.")]).await;
+    let mut spec = turn_spec(&rig, &model, "t_connected", "s_connected", json!({"modelId": SMALL_GGUF}));
+    // The app's Model Server tunnel appears as OpenAI-compatible with a computer ID.
+    spec["facts"]["provider"]["computerId"] = json!("fixture-computer");
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "t_connected", "s_connected").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let requests = turn_requests(&model);
+    assert_eq!(requests.len(), 1);
+    assert_tool_approach(&requests[0], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_chat_tool_defaults_are_explicit_overrides() {
+    let rig = turn_rig("small-local-chat-defaults", json!({ "id": "s_seed", "messages": [] }));
+    let model = scripted_model(vec![say_text("Done."); 2]).await;
+    for (ix, (approach, selected, code)) in
+        [("code", SMALL_GGUF, true), ("list", "llama-3.3-70b", false)].into_iter().enumerate()
+    {
+        let mut settings = scripted_settings(&rig, &model);
+        settings["providers"][0]["kind"] = json!("llamacpp");
+        settings["defaultSessionOptions"] = json!({"toolApproach": approach});
+        write_settings(&rig, settings).await;
+        let (status, created) = post(rig.d.port, "session:create", json!(["w1"]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{created}");
+        assert_eq!(created["toolApproach"], approach);
+        let opts =
+            json!({"sessionId": created["id"], "providerId": "p1", "modelId": selected, "text": "Read the first file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), ix + 1);
+        assert_tool_approach(&requests[ix], code);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn small_local_subagents_inherit_the_choice_not_the_default() {
+    let rig = turn_rig("small-local-child", json!({"id": "s_seed", "messages": []}));
+    let round = || {
+        [
+            call_tool("c_spawn", "spawn_agent", json!({"task": "Check the file"})),
+            say_text("Child done."),
+            say_text("Parent done."),
+        ]
+    };
+    let model = scripted_model([round(), round()].into_iter().flatten().collect()).await;
+    let mut settings = scripted_settings(&rig, &model);
+    settings["providers"][0]["kind"] = json!("llamacpp");
+    write_settings(&rig, settings).await;
+    for (ix, (id, explicit)) in [("s_child_default", None), ("s_child_override", Some("code"))].into_iter().enumerate()
+    {
+        let mut session = json!({
+            "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
+            "createdAt": 1, "updatedAt": 1,
+        });
+        if let Some(approach) = explicit {
+            session["toolApproach"] = json!(approach);
+        }
+        std::fs::write(rig.data.join("sessions").join(format!("{id}.json")), session.to_string()).unwrap();
+        let opts = json!({"sessionId": id, "providerId": "p1", "modelId": SMALL_GGUF, "text": "Check the file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{id}: {body}");
+        let child = child_of(&rig, id).expect("daemon-created child chat");
+        assert_eq!(child["modelId"], SMALL_GGUF);
+        assert_eq!(child.get("toolApproach").and_then(Value::as_str), explicit);
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), (ix + 1) * 3);
+        let child_request = &requests[ix * 3 + 1];
+        assert_eq!(child_request["model"], SMALL_GGUF);
+        assert_tool_approach(child_request, explicit.is_some());
+    }
+}
+
 /// Writes the first request of six new local chats (three left to the
 /// default approach, three on the tool list; the third of each incognito; this
 /// repository's AGENTS.md as the project's guidance) to

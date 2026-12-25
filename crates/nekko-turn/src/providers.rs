@@ -66,7 +66,9 @@ pub enum ToolApproach {
     List,
     /// The chat chose code mode.
     Code,
-    /// The chat chose nothing: code mode, on every model.
+    /// The chat chose nothing and the selected model is known to be small and local.
+    ListDefault,
+    /// The chat chose nothing: use the usual code-mode default.
     Default,
 }
 
@@ -76,14 +78,14 @@ impl ToolApproach {
     }
 }
 
-/// The chat's own `toolApproach` when it set one (`list` or `code`), else code
-/// mode: it is on for every chat unless turned off. Claude Code, agent apps and
-/// sandboxes are the caller's to rule out: they never run code mode whatever
-/// this says.
-pub fn tool_approach(session: &Value) -> ToolApproach {
+/// The chat's own `toolApproach` when it set one (`list` or `code`), otherwise
+/// direct tools on known small local models and code mode elsewhere. Claude
+/// Code, agent apps and sandboxes never run code mode; the caller enforces that.
+pub fn tool_approach(session: &Value, small_local_model: bool) -> ToolApproach {
     match session.get("toolApproach").and_then(Value::as_str) {
         Some("code") => ToolApproach::Code,
         Some("list") => ToolApproach::List,
+        _ if small_local_model => ToolApproach::ListDefault,
         _ => ToolApproach::Default,
     }
 }
@@ -134,15 +136,18 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_that_chose_keeps_its_choice_and_one_that_did_not_runs_code_mode() {
+    fn an_explicit_tool_approach_wins_over_either_default() {
         let chat = |approach: Value| json!({ "id": "s", "toolApproach": approach });
-        assert_eq!(tool_approach(&chat(json!("list"))), ToolApproach::List, "explicit list stays");
-        assert_eq!(tool_approach(&chat(json!("code"))), ToolApproach::Code, "explicit code stays");
+        for small_local in [false, true] {
+            assert_eq!(tool_approach(&chat(json!("list")), small_local), ToolApproach::List);
+            assert_eq!(tool_approach(&chat(json!("code")), small_local), ToolApproach::Code);
+        }
         for unset in [json!({ "id": "s" }), chat(Value::Null), chat(json!("")), chat(json!("auto"))] {
-            assert_eq!(tool_approach(&unset), ToolApproach::Default);
+            assert_eq!(tool_approach(&unset, false), ToolApproach::Default);
+            assert_eq!(tool_approach(&unset, true), ToolApproach::ListDefault);
         }
         assert!(ToolApproach::Default.code() && ToolApproach::Code.code());
-        assert!(!ToolApproach::List.code());
+        assert!(!ToolApproach::List.code() && !ToolApproach::ListDefault.code());
     }
 
     #[test]
