@@ -1310,6 +1310,7 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     assert_eq!(messages[2]["content"], "Summary of decisions and next steps.");
     let compaction = &messages[2]["compaction"];
     assert_eq!(compaction["summarized"], 2);
+    assert!(messages[2].get("untrusted").is_none(), "a chat that read nothing from outside");
     assert_eq!(compaction["estimated"], true);
     assert!(compaction["completedAt"].is_number());
     assert!(compaction["tokensAfter"].as_u64().unwrap() < compaction["tokensBefore"].as_u64().unwrap());
@@ -1342,6 +1343,8 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     // To a new chat: this one is left as it was.
     let mut fresh = compaction_chat("s_fresh");
     fresh["providerId"] = json!("p2");
+    // It read outside text, which the summary may repeat.
+    fresh["messages"][0]["untrusted"] = json!(true);
     std::fs::write(rig.data.join("sessions/s_fresh.json"), fresh.to_string()).unwrap();
     let before = saved_session(&rig, "s_fresh")["messages"].clone();
     let (status, next) = post(rig.d.port, "chat:compact", json!(["s_fresh", { "newChat": true }]), Some(TOKEN)).await;
@@ -1349,6 +1352,7 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     let new_id = next["id"].as_str().unwrap().to_string();
     assert_ne!(new_id, "s_fresh");
     assert_eq!(next["title"], "Long chat (continued)");
+    assert_eq!(next["messages"][0]["untrusted"], true, "the new chat still asks before sending data out");
     assert_eq!(next["workspaceId"], "w1");
     let compaction = &next["messages"][0]["compaction"];
     assert_eq!(compaction["summarized"], 2);
