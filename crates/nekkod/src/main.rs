@@ -23,6 +23,8 @@ mod auto_continue;
 mod automation;
 mod awake;
 mod background;
+mod billing;
+mod energy;
 
 mod boot;
 mod builds;

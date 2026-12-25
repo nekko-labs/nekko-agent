@@ -807,6 +807,7 @@ public final class ComputersStore {
         let wasActive = activeId == id
         if wasActive { disconnect() } else { dropLink(id) }
         store.set(Self.secretKey(id), nil)
+        store.set(FleetUsageModel.snapshotKey(id), nil)
         chatListCache?.remove(id)
         if wasActive {
             drafts.load(nil)

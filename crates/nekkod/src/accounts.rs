@@ -20,7 +20,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The channels served here.
-pub const CHANNELS: &[&str] = &["usage:summary", "limits:get", "limits:problem", "limits:poll", "limits:clear"];
+pub const CHANNELS: &[&str] = &[
+    "billing:connect",
+    "billing:disconnect",
+    "billing:read",
+    "usage:summary",
+    "limits:get",
+    "limits:problem",
+    "limits:poll",
+    "limits:clear",
+];
 
 const POLL_INTERVAL_MS: f64 = 30_000.0;
 const CHATGPT_BASE: &str = "https://chatgpt.com/backend-api";
@@ -94,6 +103,7 @@ impl TurnAccount {
 }
 
 pub struct Accounts {
+    pub energy: crate::energy::Meter,
     dir: PathBuf,
     /// Where the profile's sign-in tokens are (keys.rs).
     keys: (MachineDir, ProfileScope),
@@ -154,6 +164,7 @@ impl Accounts {
             hub,
             http,
             state: Mutex::default(),
+            energy: Default::default(),
             append: Mutex::new(()),
             oauth: std::sync::OnceLock::new(),
         }
@@ -163,19 +174,46 @@ impl Accounts {
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         let key = arg(0).as_str().unwrap_or_default().to_string();
         match channel {
+            "billing:connect" | "billing:disconnect" | "billing:read" => {
+                crate::billing::route(&self.keys, channel, args).await
+            }
             "usage:summary" => {
                 let (dir, settings) = (self.dir.clone(), self.settings.clone());
-                tokio::task::spawn_blocking(move || {
+                let mut result = tokio::task::spawn_blocking(move || {
                     // The providers come from the profile's settings, which in a split
                     // layout are not all in the one settings.json beside the logs.
                     let files = nekko_usage::UsageFiles {
                         settings: Some(Value::Object(settings.read_files()).to_string()),
                         ..nekko_usage::UsageFiles::read(&dir)
                     };
-                    nekko_usage::usage_summary(&files)
+                    let mut result = nekko_usage::summary::spending_summary(&files, nekko_js::now_ms_f64())?;
+                    let settings: Value =
+                        serde_json::from_str(files.settings.as_deref().unwrap_or_default()).unwrap_or_default();
+                    let rate = settings["electricityUsdPerKwh"].as_f64().filter(|v| *v >= 0.0);
+                    if let Ok(log) = std::fs::File::open(dir.join("energy.jsonl")) {
+                        use std::io::BufRead;
+                        let mut total = None;
+                        for line in std::io::BufReader::new(log).lines().map_while(Result::ok) {
+                            let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
+                            let Some(ts) = row["ts"].as_f64() else { continue };
+                            if nekko_usage::date::iso_date(ts).is_some_and(|day| {
+                                day.starts_with(result["spending"]["month"].as_str().unwrap_or_default())
+                            }) && let Some(kwh) = row["gpuKwh"].as_f64().filter(|n| *n >= 0.0)
+                            {
+                                *total.get_or_insert(0.0) += kwh;
+                            }
+                        }
+                        if let Some(kwh) = total {
+                            result["spending"]["gpuKwh"] = json!(kwh);
+                            result["spending"]["gpuElectricityUsd"] = json!(rate.map(|r| r * kwh));
+                        }
+                    }
+                    Ok::<_, String>(result)
                 })
                 .await
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())??;
+                self.include_router_spend(&mut result["spending"]).await;
+                Ok(result)
             }
             "limits:get" => Ok(self.get_limits(&key, arg(1) == &json!(true)).await.unwrap_or(Value::Null)),
             "limits:problem" => Ok(lock(&self.state).problems.get(&key).map_or(Value::Null, Failure::value)),
@@ -186,6 +224,55 @@ impl Accounts {
             }
             other => Err(format!("{other} is not an accounting channel")),
         }
+    }
+
+    // One read per distinct ordinary OpenRouter key. Never poll custom endpoints
+    // from a summary request. Missing or stale readings leave local costs intact.
+    async fn include_router_spend(self: &Arc<Self>, spending: &mut Value) {
+        let mut seen = std::collections::HashSet::new();
+        let mut total = 0.0;
+        let mut count = 0;
+        for p in self.providers() {
+            if p["kind"] != "openrouter" || p["enabled"] != true || p["auth"] == "subscription" {
+                continue;
+            }
+            let base = p["baseUrl"].as_str().unwrap_or_default().trim_end_matches('/');
+            if !base.is_empty() && base != OPENROUTER_BASE {
+                continue;
+            }
+            let (Some(id), Some(key)) = (p["id"].as_str(), p["apiKey"].as_str().filter(|s| !s.is_empty())) else {
+                continue;
+            };
+            if !seen.insert(key.to_owned()) {
+                continue;
+            }
+            let token = format!("provider:{id}");
+            let snapshot = match self.get(&token) {
+                Some(v) if v["updatedAt"].as_f64().is_some_and(|ts| nekko_js::now_ms_f64() - ts < POLL_INTERVAL_MS) => {
+                    v
+                }
+                _ => match tokio::time::timeout(Duration::from_secs(2), self.poll(&token)).await {
+                    Ok(Some(v)) => v,
+                    _ => continue,
+                },
+            };
+            let Some(day) = snapshot["updatedAt"].as_f64().and_then(nekko_usage::date::iso_date) else { continue };
+            if spending["month"] != day.get(..7).unwrap_or_default() {
+                continue;
+            }
+            if let Some(usd) = snapshot["keyMonthUsd"].as_f64().filter(|v| *v >= 0.0) {
+                total += usd;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            reconcile_router(spending, total);
+        }
+    }
+
+    pub fn record_energy(&self, kwh: f64) {
+        let row = json!({"ts":nekko_js::now_ms_f64() as u64, "gpuKwh":kwh});
+        self.append_line("energy.jsonl", &row.to_string(), true);
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -252,7 +339,15 @@ impl Accounts {
             stats,
             nekko_js::now_ms_f64() as u64,
         );
-        if let Some(r) = reply {
+        if let Some(mut r) = reply {
+            if r.get("codeModeNetTokens").is_some() {
+                r["auth"] = account.provider["auth"].clone();
+                r["local"] = json!(
+                    account.provider["kind"]
+                        .as_str()
+                        .is_some_and(|k| nekko_usage::summary::LOCAL_PROVIDER_KINDS.contains(&k))
+                );
+            }
             self.append_line("replies.jsonl", &nekko_js::stringify(&r), false);
         }
         if account.subscription
@@ -551,7 +646,15 @@ async fn send(req: reqwest::RequestBuilder) -> Result<(u16, Option<Value>), Prob
 async fn read_openrouter(http: &reqwest::Client, base: &str, bearer: &str) -> Result<Value, Problem> {
     let url = format!("{}/key", base.trim_end_matches('/'));
     let (status, body) = send(http.get(url).header("Authorization", format!("Bearer {bearer}"))).await?;
-    nekko_usage::parse_openrouter_key(body.as_ref(), status, nekko_js::now_ms_f64()).map_err(Problem::Read)
+    let mut limits =
+        nekko_usage::parse_openrouter_key(body.as_ref(), status, nekko_js::now_ms_f64()).map_err(Problem::Read)?;
+    if base.trim_end_matches('/') == OPENROUTER_BASE
+        && let Some(monthly) =
+            body.as_ref().and_then(|b| b.pointer("/data/usage_monthly")).and_then(Value::as_f64).filter(|v| *v >= 0.0)
+    {
+        limits["keyMonthUsd"] = json!(monthly);
+    }
+    Ok(limits)
 }
 
 #[cfg(test)]
@@ -682,4 +785,41 @@ mod tests {
         assert!(line.starts_with(r#"{"ts":"#) && line.ends_with(&format!("{tail}\n")), "{line}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+// The provider total includes Nekko's replies. Apply only the excess, not
+// the entire invoice, and retain higher local readings during reporting lag.
+fn reconcile_router(month: &mut Value, total: f64) {
+    fn threshold(usd: f64, cap: &Value) -> Value {
+        json!(nekko_usage::budget::next_alert(
+            (usd * 1e6).round() as u128,
+            cap.as_f64().map(|v| (v * 1e6).round() as u64),
+            0
+        ))
+    }
+    let Some(row) =
+        month["providers"].as_array_mut().and_then(|rows| rows.iter_mut().find(|r| r["provider"] == "openrouter"))
+    else {
+        return;
+    };
+    let delta = (total - row["spentUsd"].as_f64().unwrap_or_default()).max(0.0);
+    if delta == 0.0 {
+        return;
+    }
+    row["spentUsd"] = json!(total);
+    row["alertPercent"] = threshold(total, &row["limitUsd"]);
+    let paid = month["reportedUsd"].as_f64().unwrap_or_default() + delta;
+    month["reportedUsd"] = json!(paid);
+    month["alertPercent"] = threshold(paid + month["estimatedUsd"].as_f64().unwrap_or_default(), &month["limitUsd"]);
+}
+
+#[test]
+fn router_key_usage_replaces_overlap_and_crosses_shared_thresholds() {
+    let mut month = json!({"providers":[{"provider":"openrouter","spentUsd":3,"limitUsd":8}],"reportedUsd":3,"estimatedUsd":2,"limitUsd":12});
+    for usd in [8.0, 8.0, 5.0] {
+        reconcile_router(&mut month, usd);
+    }
+    assert_eq!(month["reportedUsd"], 8.0);
+    assert_eq!(month["alertPercent"], 80);
+    assert_eq!(month["providers"][0]["alertPercent"], 100);
 }

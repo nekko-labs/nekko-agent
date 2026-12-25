@@ -2181,6 +2181,34 @@ impl Turns {
             Err(e) => return early(&e),
         };
 
+        // Check paid turns before writing the running marker. Subscription and
+        // local inference stay available even if the monetary cap is zero.
+        let attribution = usage_attribution(opts, &lock(&session));
+        let policy = shared.stores.settings.store.shared();
+        let billing = &facts["account"];
+        let kind = billing["kind"].as_str().unwrap_or_default();
+        let action = policy["budgetAction"].as_str().unwrap_or("pauseBackground");
+        let should_pause =
+            action == "stopPaid" || (action == "pauseBackground" && attribution["origin"] == "background");
+        if should_pause
+            && billing["auth"] != "subscription"
+            && !nekko_usage::summary::LOCAL_PROVIDER_KINDS.contains(&kind)
+            && (policy["monthlyBudgetUsd"].is_number() || policy["providerBudgetsUsd"][kind].is_number())
+        {
+            let result = shared.stores.accounts.route("usage:summary", &[]).await;
+            let Ok(summary) = result else { return early("Could not check the spending limit. Try again.") };
+            let month = &summary["spending"];
+            if month["alertPercent"] == 100
+                || month["providers"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|p| p["provider"] == kind && p["alertPercent"] == 100))
+            {
+                return early(
+                    "Monthly API spending limit reached. Use a subscription or a local model, or change the limit in Settings.",
+                );
+            }
+        }
+
         // On disk while the turn runs, so a restart knows it was cut off.
         // `afterMessageId` is the last message before the turn's own (its
         // prompt, or for a wake-up the end of the turn before it), where a
@@ -2228,7 +2256,7 @@ impl Turns {
         let forwarder = tokio::spawn(forward(
             rx,
             Forward {
-                account: (shared.stores.accounts.clone(), account.clone(), usage_attribution(opts, &lock(&session))),
+                account: (shared.stores.accounts.clone(), account.clone(), attribution),
                 hub: hub.clone(),
                 store: store.clone(),
                 session: session.clone(),
@@ -2310,6 +2338,14 @@ impl Turns {
         let thinking = config.kind != ProviderKind::Llamacpp
             || config.managed_cache_prompt != Some(true)
             || facts.get("thinking") != Some(&json!(false));
+        let measure = cfg!(any(target_os = "windows", target_os = "linux"))
+            && matches!(
+                config.kind,
+                ProviderKind::Llamacpp | ProviderKind::Ollama | ProviderKind::Lmstudio | ProviderKind::Vllm
+            )
+            && reqwest::Url::parse(&config.base_url)
+                .ok()
+                .is_some_and(|u| matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
         let provider = create_provider(config);
         // An Anthropic API key's own rate limits, read off each response.
         let client = if let Some(key) = str_at(facts, "apiLimitsKey").map(str::to_string) {
@@ -2323,6 +2359,7 @@ impl Turns {
         } else {
             ProviderClient::new(provider)
         };
+        let client = if measure { client.metered(shared.stores.accounts.clone()) } else { client };
         let client = ShieldedClient::new(client, shield.clone());
         let assignment_offered = role_guard.is_some() && !worker;
         let role_guard = role_guard.map(|(worker, projected_children)| orchestrate_state::LiveRole {

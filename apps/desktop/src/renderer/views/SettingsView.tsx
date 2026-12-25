@@ -3,7 +3,8 @@ import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { AboutYouSection } from './AboutYouSettings.js';
 import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
-import { CHAT_MODE_ICON, GfIcon, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
+import { UsageSettings } from './UsageSettings.js';
+import { GfGaugeIcon, CHAT_MODE_ICON, GfIcon, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
 import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
 import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, TerminalRenderer, UpdateCheckSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -96,6 +97,7 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
  */
 export const SETTINGS_GROUPS = [
   { id: 'account', label: msg('Account'), icon: UserIcon },
+  { id: 'usage', label: msg('Usage and limits'), icon: GfGaugeIcon },
   { id: 'general', label: msg('General'), icon: SunIcon, section: msg('Nekko Agent') },
   { id: 'customize', label: msg('Look and layout'), icon: SlidersIcon, section: msg('Nekko Agent') },
   { id: 'agents', label: msg('Agents'), icon: RobotIcon, section: msg('Nekko Agent') },
@@ -309,6 +311,9 @@ export function SettingsView() {
                   openPage(page);
                 }} />
               </ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="usage">
+              {(active === 'usage' || searching) && <ErrorBoundary label="Usage and limits"><UsageSettings settings={settings} /></ErrorBoundary>}
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
               <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>

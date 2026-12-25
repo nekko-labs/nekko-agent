@@ -35,3 +35,19 @@ User intent (Philip): the icons on the monitor headers should have the colour an
 ### Compact subscription labels (#3929)
 
 Implemented in the shared renderer: shorten the subscription billing descriptor to `(sub)` in Utilization, for example `Claude (sub) · personal`. Keep account names and email suffixes intact; do not rename saved providers or change quota, sign-in, or network behavior. Native mobile is outside this change.
+
+## OpenRouter chat charges (#5854)
+
+Implemented locally in the daemon; live billing verification pending. Each OpenRouter call with a nonnegative numeric usage.cost records that USD amount against its chat instead of estimating from tokens. Zero is a reported charge. Missing or invalid charges retain the existing estimate. Other compatible servers cannot override the estimate. Only the amount is copied, not the raw billing response or key. Local and subscription usage remain outside paid API spending.
+
+## Monthly comparisons and local power (#5854)
+
+Implemented locally in the daemon and exposed on desktop, iOS and Android. UI interaction verification pending. Current UTC month totals separate reported and estimated charges. Cache comparisons use the difference between ordinary input and cache reads and writes, including write premiums. Code mode logs the signed net token difference once per non-incognito reply, after search overhead. Only priced paid API or cloud replies contribute to the code mode USD estimate. These comparisons do not reduce spending a second time.
+
+On Windows and Linux, loopback local providers share a single NVIDIA board power sampler during overlapping chat streams. Two valid samples at most five seconds apart contribute trapezoidal kWh. This includes other work on the same GPUs and excludes the rest of the computer. Only interval energy and timestamps are saved. No reading means not counted, not zero. Cost uses the configured USD/kWh rate; absent rate means unknown cost. Physical hardware and end-to-end settings remain unverified. Whole-computer metering is not implemented.
+
+Desktop settings expose monthly and provider limits, 80% and 100% notices and optional OpenAI and Claude admin billing. The local daemon checks new paid turns, not in-flight calls. Default: pause paid background work. No admin secret may enter usage records, phone projections or synced preferences.
+
+Local progress: the daemon has separate OpenAI and Anthropic organization cost readers with fixed endpoints, no redirects, and profile keystore storage only. The Anthropic report excludes the current UTC day. Provider totals are not added to the local ledger. Parser fixtures passed; live API access and client interactions are unverified. The shared budget calculator takes the newest cumulative reading per source ledger and credential, then groups by credential and provider. It selects the highest newly crossed threshold (80% or 100%). The calculator is not yet connected to a synchronized ledger. Desktop remembers the highest announced threshold per profile, month and provider (or overall) in local storage. When storage is unavailable the mark lasts for the session. Cross-device policy sync, shared alert suppression and live enforcement tests remain pending.
+
+OpenRouter (#5854): for enabled ordinary keys at the official endpoint, the monthly summary compares the sum of distinct key reports with local OpenRouter spend and counts the larger amount. This includes other clients using the same keys without adding the local replies twice. This is a lower bound if only some keys report. A missing report falls back to local records. Live provider calls, other providers’ shared ledgers, and policy synchronization remain unverified or pending.

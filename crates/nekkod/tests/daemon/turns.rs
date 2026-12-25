@@ -1165,8 +1165,20 @@ async fn a_daemon_turn_writes_its_own_usage_and_reply_lines() {
     // `origin` (#2494): a turn the person sent; no `parentSessionId` for a chat of its own.
     assert_eq!(
         keys,
-        ["ts", "providerId", "modelId", "inputTokens", "outputTokens", "sessionId", "auth", "local", "origin"]
+        [
+            "ts",
+            "providerId",
+            "modelId",
+            "inputTokens",
+            "outputTokens",
+            "sessionId",
+            "auth",
+            "providerKind",
+            "local",
+            "origin"
+        ]
     );
+    assert_eq!(lines[0]["providerKind"], "openai-compat");
     assert_eq!(lines[0]["origin"], "user");
     assert_eq!(lines[0]["inputTokens"], 10);
     assert_eq!(lines[0]["outputTokens"], 3);
