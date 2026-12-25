@@ -1441,7 +1441,7 @@ impl Workflows {
         };
         list.iter()
             .filter(|wf| nekko_js::truthy(wf.get("enabled")))
-            .filter(|wf| !id_of(wf).is_some_and(|i| self.lane(i).available_permits() == 0))
+            .filter(|wf| id_of(wf).is_none_or(|i| self.lane(i).available_permits() > 0))
             .filter(|wf| {
                 wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| {
                     ts.iter().any(|t| str_field(t, "kind") == Some("schedule") && rules::trigger_enabled(t))
