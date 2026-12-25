@@ -8,7 +8,7 @@ Run powerful AI models on your own computer, or bring in supported online provid
 
 Free and open source. MIT licensed. No account needed for local AI. Local work can run offline after setup.
 
-[**Download**](https://github.com/nekko-labs/nekko-agent/releases/latest) · [Website](https://nekkoagent.com) · [Documentation](https://nekkoagent.com/docs) · [Features and limitations](https://nekkoagent.com/docs/features)
+[**Download**](https://github.com/nekko-labs/nekko-agent/releases/latest) · [npm](https://www.npmjs.com/package/nekko-agent) · [Website](https://nekkoagent.com) · [Documentation](https://nekkoagent.com/docs) · [Features and limitations](https://nekkoagent.com/docs/features)
 
 [![Nekko Agent MCP server](https://glama.ai/mcp/servers/nekko-labs/nekko-agent/badges/score.svg)](https://glama.ai/mcp/servers/nekko-labs/nekko-agent)
 
@@ -21,7 +21,7 @@ Free and open source. MIT licensed. No account needed for local AI. Local work c
 - **Automate repeat work.** Schedule tasks or run them on supported triggers, with run history and output.
 - **Delegate and follow progress.** Split independent jobs into sub-agents. Connect GitHub, Linear, Slack, Discord, Gmail and Drive.
 - **Create more than code.** Produce reports, Mermaid diagrams and editable HTML prototypes from the workbench.
-- **CLI and MCP.** Drive the same engine from Claude Code, Codex, Cursor or any MCP client. See [CLI and MCP](docs/CLI.md).
+- **CLI and MCP.** Drive the same engine from Claude Code, Codex, Cursor or any MCP client. Install it from [npm](https://www.npmjs.com/package/nekko-agent); see [CLI and MCP](docs/CLI.md).
 - **Continue from your phone (beta).** Pair a native iOS or Android app to follow chats, answer questions and approve commands on your computer.
 
 ![Two agent chats side by side: one on a local model, one on an online model](docs/media/side-by-side.png)
@@ -29,6 +29,23 @@ Free and open source. MIT licensed. No account needed for local AI. Local work c
 ## Install
 
 Download the latest build for Windows, Apple-silicon macOS or Linux from the [GitHub releases page](https://github.com/nekko-labs/nekko-agent/releases/latest). macOS builds are signed and notarized when release signing is configured. Windows builds are currently unsigned. See [signing and verification](docs/signing.md) before trusting a build.
+
+### Install from npm
+
+For the terminal, or an MCP server inside Claude Code, Codex or Cursor, install [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) from npm. The engine is included. It needs Node.js 22.12 or newer.
+
+```bash
+npm install --global nekko-agent
+nekko-agent status
+```
+
+For the full app in your browser, run [`nekko-agent-local-web-ui`](https://www.npmjs.com/package/nekko-agent-local-web-ui):
+
+```bash
+npx nekko-agent-local-web-ui
+```
+
+More in [Install from npm](https://nekkoagent.com/docs/npm).
 
 ## Run from source
 

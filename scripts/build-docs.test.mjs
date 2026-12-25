@@ -130,6 +130,7 @@ test('the homepage and demo use the same canonical publisher and generated docs 
   assert.deepEqual(app.publisher, ref);
   assert.deepEqual(video.publisher, publisher);
   assert.equal(app['@id'], 'https://nekkoagent.com/#app');
+  assert.ok(app.sameAs.includes('https://www.npmjs.com/package/nekko-agent'));
   assert.equal(video['@id'], 'https://nekkoagent.com/video#video');
   assert.equal(video.about['@id'], app['@id']);
   assert.equal(app.subjectOf['@id'], video['@id']);
@@ -189,6 +190,7 @@ test('task queries find canonical guides, including facts beyond the old 600-cha
     ['sub-agents', '/docs/features'],
     ['local-first', '/docs/features'],
     ['MCP server', '/docs/cli'],
+    ['install npm', '/docs/npm'],
     ['scheduled tasks', '/docs/workflows'],
   ];
   for (const [query, target] of queries) {

@@ -30,10 +30,10 @@ Each page also links its Markdown version at the top, next to the title.
 Nekko Agent can be a subagent for Claude Code, Codex, Cursor and other tools: they hand it work, and it runs that work on your local models. Register its MCP server once, for example in Claude Code:
 
 ```bash
-claude mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+claude mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
-The tools, the other harnesses and the CLI commands are in [CLI and MCP](/docs/cli).
+This runs [`nekko-agent` from npm](/docs/npm), so Node.js is all you need first. The tools, the other harnesses and the CLI commands are in [CLI and MCP](/docs/cli).
 
 ## Working on the code
 
