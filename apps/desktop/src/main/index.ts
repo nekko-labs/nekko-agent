@@ -10,14 +10,15 @@ import { clearAppCaches, START_FRESH_CHANNEL, startFresh, STORAGE_CLEAR_CACHES_C
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { defaultUserDataDir, legacyUserDataDirs, migrateUserData, prepareUserDataRoot } from '@nekko-agent/profile/user-data';
+import { defaultUserDataDir } from '@nekko-agent/profile/user-data';
 import { brandEnv, IpcChannels, IpcEvents, type AppSettings } from '@nekko-agent/shared';
 import { pickFolderDialog, registerIpc, shellBridge } from './ipc.js';
 import { fixedWindowBounds, initialWindowBounds, loadWindowBounds, MIN_WINDOW, saveWindowBounds, setWindowStateDir } from './windowState.js';
 import { registerDevLaunch } from './devLaunchProcess.js';
 import { startMonitorFeed } from './monitorFeed.js';
 import { openMonitorTerminal } from './monitorTerminal.js';
-import { preservePackagedProfile, windowsAppDetails, windowsAppId } from './appIdentity.js';
+import { preservePackagedProfile, useStagingProfile, windowsAppDetails, windowsAppId } from './appIdentity.js';
+import { clearStagingProfile, planProfileMove, runProfileMove } from './profileMove.js';
 import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
@@ -150,8 +151,15 @@ if (!app.isPackaged && demoPort && /^\d+$/.test(demoPort)) {
   app.commandLine.appendSwitch('remote-debugging-port', demoPort);
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 }
-const previousProfile = app.getPath('userData');
-preservePackagedProfile(app);
+const profilePlaces = { previousProfile: app.getPath('userData'), appData: app.getPath('appData') };
+// Decided before Chromium opens a profile: an older one can only move into a data folder nothing has open.
+const profileMove = planProfileMove(profilePlaces);
+if (profileMove) {
+  useStagingProfile(app);
+} else {
+  preservePackagedProfile(app);
+  clearStagingProfile();
+}
 
 /**
  * What the native buttons look like before the renderer has told us the theme.
@@ -743,25 +751,25 @@ app.whenReady().then(async () => {
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   else installMacAppMenu();
 
-  // Where user data lives is decided here, before the engine starts, because a
-  // move from an older profile needs a native dialog and the user's answer.
-  let dataDir = defaultUserDataDir();
-  const devSource = join(previousProfile, 'nekko-agent');
-  try {
-    if (!brandEnv('DATA_DIR') && !existsSync(join(dataDir, 'settings.json')) && existsSync(join(devSource, 'settings.json'))) throw new Error('An existing desktop profile needs confirmation before moving.');
-    dataDir = prepareUserDataRoot();
-  } catch (e) {
-    if (brandEnv('DATA_DIR')) throw e;
-    const sources = [...new Set([...legacyUserDataDirs(undefined, app.getPath('appData')), ...(existsSync(join(devSource, 'settings.json')) ? [devSource] : [])])];
-    if (!sources.length) { dialog.showErrorBox('Data migration needs attention', (e as Error).message); app.quit(); return; }
-    const choice = dialog.showMessageBoxSync({ type: 'question', title: 'Move Nekko Agent data', message: `Choose the profile to move into ${dataDir}`, detail: `Close all other Nekko Agent desktop, web and CLI instances first. Settings, sessions and managed model files will move to ${dataDir}. Borrowed model folders are unchanged. Other profiles are not merged or deleted.`, buttons: ['Cancel', ...sources.map(p => `Move ${p}`)], defaultId: 0, cancelId: 0, noLink: true });
-    if (choice === 0) { app.quit(); return; }
-    try {
-      const source = sources[choice - 1];
-      migrateUserData(source, dataDir, source === devSource || source === join(app.getPath('appData'), 'Nekko Agent', 'nekko-agent') ? join(source, '..') : undefined);
+  // An older profile moves in first, on a launch of its own: this process runs on a
+  // throwaway profile, and the app starts again on the moved one.
+  if (profileMove) {
+    const moved = runProfileMove(profileMove, profilePlaces, {
+      choose: ({ dataDir: to, sources }) => {
+        const pick = dialog.showMessageBoxSync({ type: 'question', title: 'Move Nekko Agent data', message: `Choose the profile to move into ${to}`, detail: `Close all other Nekko Agent desktop, web and CLI instances first. Settings, sessions and managed model files will move to ${to}. Borrowed model folders are unchanged. Other profiles are not merged or deleted. Nekko Agent restarts when the move is done.`, buttons: ['Cancel', ...sources.map(p => `Move ${p}`)], defaultId: 0, cancelId: 0, noLink: true });
+        return pick === 0 ? null : pick - 1;
+      },
+      fail: (title, detail) => dialog.showErrorBox(title, detail),
+    });
+    if (moved) {
+      // A dev launcher owns its app process and stops with it, so it cannot be restarted from here.
+      if (app.isPackaged) app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined);
+      else dialog.showMessageBoxSync({ type: 'info', title: 'Nekko Agent', message: 'Your data has moved', detail: 'Start Nekko Agent again to use it.', buttons: ['OK'] });
     }
-    catch (failure) { dialog.showErrorBox('Data migration stopped', (failure as Error).message); app.quit(); return; }
+    app.quit();
+    return;
   }
+  const dataDir = defaultUserDataDir();
   // Earlier names of the app leave their own folders behind. Offer to fold them
   // in on every launch while any remain; the engine is not running yet, so the
   // data folder is quiet.

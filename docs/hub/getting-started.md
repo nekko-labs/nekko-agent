@@ -288,7 +288,7 @@ When you ask the agent to change a project or repository that is not in the chat
 
 **Shared Nekko folder.** Chats running on this computer, including their subagents, can read and write `~/.nekko` without adding it as a project folder. Nekko Agent keeps its data in `~/.nekko/nekko-agent` by default. Normal approvals and read-only rules still apply; this does not grant the rest of your home folder, change the chat's working directory, or expose the host folder to Sandbox containers. The shared folder may contain sensitive local data.
 
-When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
+When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Nekko Agent restarts once the move is done; if another program has a file open, it says which, and the move carries on the next time you open the app. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
 
 ### Let Nekko pick the model: Fusion
 
