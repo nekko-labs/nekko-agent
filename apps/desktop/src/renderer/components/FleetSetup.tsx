@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SKILLS, skillTurnText } from '@nekko-agent/shared';
-import { defaultChatFolder, useStore } from '../store.js';
+import { useStore } from '../store.js';
+import { createChat } from '../newChatFolders.js';
 import { useFleet } from '../fleet.js';
 import { applySetup, recommendAll, setupBrief, type Found, type Role, type SetupChoice, type SetupProposal } from '../fleetSetup.js';
 import { here, tiers, type Preference, type Tier } from '../views/fleetRouting.js';
@@ -47,7 +48,7 @@ export async function startFleetSetupChat(found: Found[]): Promise<string> {
     const brain = initialChatBrain(null, state);
     const modelId = brain.modelId ?? state.models.find((m) => m.providerId === brain.providerId)?.id;
     if (!brain.providerId || !modelId) { state.setView('models'); throw new Error('Choose a chat model, then start Fleet setup again.'); }
-    const session = await window.nekko.createSession(defaultChatFolder(state));
+    const session = await createChat(state);
     await window.nekko.setSessionOptions(session.id, { title: 'Fleet setup', mode: 'ask', orchestrate: false }, { chatOnly: true });
     await state.refreshSessions();
     state.showNewChat(session.id);

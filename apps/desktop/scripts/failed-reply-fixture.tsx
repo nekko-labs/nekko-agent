@@ -90,6 +90,8 @@ function Fixture() {
     claudeSignedOut: () => { claudeLoggedIn = false; const s = makeSession('t1'); open({ ...s, providerId: 'fixture', turnFailure: { ...s.turnFailure, message: SIGNED_OUT } }, claudeCode); },
     claudeLogin: () => { claudeLoggedIn = true; },
     badKey: () => { const s = makeSession('t1'); open({ ...s, turnFailure: { ...s.turnFailure, message: 'openai 401: Incorrect API key provided (invalid_api_key)' } }, openaiKey); },
+    // A Claude subscription chat with no folder never starts (#5848): the notice leads with adding one.
+    noFolder: () => { const s = makeSession('t1'); open({ ...s, messages: s.messages.slice(0, 1), turnFailure: { message: 'A Claude subscription chat needs a workspace folder to run in.', afterMessageId: 'u1' } }, claudeCode); },
     view: () => useStore.getState().view,
     reopen: () => open(record),
     calls: () => calls,

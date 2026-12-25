@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
 import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
+import { createChat } from '../newChatFolders.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
 import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js';
@@ -49,7 +50,7 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     if (localOnly && draft) throw Error('Private drafts stay on this computer.');
     const previous = localOnly ? null : await api.getComposerDraft(fromId);
     if (!draft && previous?.draft) throw Error('This chat has a draft on its host. Reopen it before moving.');
-    const next = computerId ? await api.createSessionOn(computerId, folderId) : await api.createSession(folderId ?? store.activeProjectId ?? undefined);
+    const next = computerId ? await api.createSessionOn(computerId, folderId) : await createChat(store, folderId);
     // Show it now: the other computer's list may not hold it yet, and a list without it would close its pane.
     addCreatedSession(next);
     const check = () => {

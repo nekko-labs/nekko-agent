@@ -207,6 +207,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const panelMark = inModePanel ? { 'data-mode-panel': '' } : {};
 
   // Portalled and placed like the Mode menu, to escape the composer's clipping.
+  // One layer above the panel (z 100): opened together, the panel would be painted over it.
   useLayoutEffect(() => {
     if (!open) return;
     let last = '';
@@ -228,9 +229,15 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       if (key !== last) { last = key; setPosition(next); }
     };
     place();
+    // Opened together with the panel it sits in, the button has no place yet: follow it until it settles.
+    let frames = 0;
+    let frame = requestAnimationFrame(function settle() {
+      place();
+      if (++frames < 20) frame = requestAnimationFrame(settle);
+    });
     document.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
-    return () => { document.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
   }, [open]);
 
   useEffect(() => {
@@ -287,6 +294,12 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   };
   const inChat = (id: string, c = latest.current) => c?.workspaceId === id || !!c?.supportingWorkspaceIds?.includes(id);
   const toggle = (id: string) => apply((c) => inChat(id, c) ? withExcluded(c, id) : withIncluded(c, id));
+  // Starring in a chat that has not started connects the folder to it too: it is a new chat.
+  const star = (id: string) => {
+    const starring = !defaults.includes(id);
+    toggleDefaultFolder(id);
+    if (starring && session && !session.messages.length && !inChat(id)) toggle(id);
+  };
   const makeMain = (id: string) => apply((c) => withPrimary(c, id));
   const clear = () => { if (latest.current?.workspaceId) apply(withoutPrimary); else useStore.getState().setActiveProject(null); };
   const add = () => { void enqueue(() => addFolderToChat(sessionId, latest.current, 'include')); };
@@ -353,14 +366,14 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       </button>
       {open && createPortal(
         mode === 'repos'
-          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a repository')}>
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a repository')}>
               <button type="button" className="mb-1 flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Environment')}
               </button>
               <RepoBrowser onPick={toggleRepo} onConnect={connectRepos} isAdded={repoAdded} />
             </div>
           : mode === 'path'
-          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a folder on that computer')}>
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a folder on that computer')}>
               <button type="button" className="flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Environment')}
               </button>
@@ -370,13 +383,13 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
                 <button type="submit" className="self-start rounded-lg px-2 py-1 text-xs text-accent hover:bg-surface-2 disabled:opacity-45" disabled={!typed.trim()}>{tx('Add folder')}</button>
               </form>
             </div>
-          : <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Environment')}>
+          : <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Environment')}>
               <FolderPickerMenu folders={folders} chat={chat} defaults={computerId ? NO_DEFAULTS : defaults} onToggle={toggle} onMakeMain={makeMain} onClear={clear}
                 {...(computerId
                   ? { onAdd: () => setMode('path') }
                   : otherProfile
                   ? { addHint: tx('To add a folder, switch to {profile}. Folders are kept per profile.', { profile: otherProfileName ?? '' }) }
-                  : { onAdd: add, onRemove: remove, onToggleDefault: toggleDefaultFolder, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
+                  : { onAdd: add, onRemove: remove, onToggleDefault: star, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
                 sandboxRepos={sandboxRepos}
                 onRemoveSandboxRepo={session && !session.sandbox && !computerId ? (r) => { void enqueue(() => window.nekko.setSandboxRepos(sessionId, (session.sandboxRepos ?? []).filter((x) => x !== r))); } : undefined} />
             </div>, document.body,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@nekko-agent/shared';
 import { WarningIcon, CloseIcon } from '../icons.js';
 import { useStore } from '../store.js';
+import { createChatIn, foldersLike } from '../newChatFolders.js';
 import { clearCompaction, describeProgress, useCompaction, useCompactionStore } from '../compactionStatus.js';
 
 /** Thresholds as fraction of the context window. */
@@ -97,7 +98,7 @@ export function ContextWarning({
   const stop = () => void window.nekko.cancelSessionCompaction(sessionId).catch(() => {});
 
   const openBlankChat = async () => {
-    const created = await window.nekko.createSession(session?.workspaceId ?? undefined);
+    const created = await createChatIn(useStore.getState(), foldersLike(useStore.getState(), session));
     if (session?.providerId || session?.modelId) {
       const opts: { providerId?: string; modelId?: string; autoModel?: boolean; autoProviderSwitch?: boolean } = {};
       if (session.providerId) opts.providerId = session.providerId;
@@ -107,9 +108,6 @@ export function ContextWarning({
       if (!session.autoModel && session.modelId) opts.modelId = session.modelId;
       // A copy of this chat's setup, not a new choice: leave the saved defaults alone.
       await window.nekko.setSessionOptions(created.id, opts, { chatOnly: true }).catch(() => {});
-    }
-    if (session?.supportingWorkspaceIds?.length) {
-      await window.nekko.setSessionSupportingWorkspaces(created.id, session.supportingWorkspaceIds).catch(() => {});
     }
     useStore.getState().refreshSessions();
     useStore.getState().openChatPane(created.id);

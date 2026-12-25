@@ -56,6 +56,7 @@ export function describeInterruption(message: string, canContinue: boolean, sign
     paused: continues || overflow,
     continues,
     signInExpired,
+    needsFolder: isFolderNeeded(message),
     reason,
     title: paused ? tx('Reply paused') : interrupted ? tx('Reply interrupted') : overflow ? tx('Out of context') : signInExpired ? tx('Sign-in expired') : tx('Reply failed'),
     detail: `${reason} ${continues
@@ -83,6 +84,11 @@ export function subagentResumeRequest(title: string | undefined, failure: string
  */
 export function isAuthError(message: string): boolean {
   return /\b401\b|unauthori[sz]ed|token_expired|invalid_api_key|authentication_(error|failed)|sign(ing)? in again|\bnot (signed|logged) in\b|please run \/login/i.test(message);
+}
+
+/** Whether a reply never started because its chat has no folder: agent apps, Claude's own included, run in one. */
+export function isFolderNeeded(message: string): boolean {
+  return /needs a workspace folder to run in/i.test(message);
 }
 
 /** What a signed-out notice says, in place of the provider's raw error. */

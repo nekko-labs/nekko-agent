@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NEKKO_CLOUD_LIVE } from '../RemoteAccess.js';
-import { defaultChatFolder, useStore } from '../../store.js';
+import { useStore } from '../../store.js';
+import { createChat } from '../../newChatFolders.js';
 import { fleetGate, useFleet } from '../../fleet.js';
 import { applySetup, recommend, type Found, type SetupChoice } from '../../fleetSetup.js';
 import { here, tiers, type Tier } from '../../views/fleetRouting.js';
@@ -41,7 +42,7 @@ const toastError = (e: unknown) => useStore.getState().pushToast('error', e inst
 
 /** A blank chat set to run on Fleet, with the job typed in and not sent. */
 async function startFirstJob(text: string): Promise<void> {
-  const session = await window.nekko.createSession(defaultChatFolder(useStore.getState()));
+  const session = await createChat(useStore.getState());
   if (text) saveDraft(session.id, { text, images: [] });
   useFleet.getState().choose(session.id, true);
   await useStore.getState().refreshSessions();
