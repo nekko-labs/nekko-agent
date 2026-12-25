@@ -313,18 +313,22 @@ jobs:
       - name: Validate plists
         run: |
           plutil -lint apps/ios/Info.plist apps/ios/Widgets/Info.plist apps/ios/App/NekkoNative.entitlements apps/ios/Widgets/NekkoWidgets.entitlements apps/ios/Share/Info.plist apps/ios/Share/NekkoShare.entitlements apps/ios/App/PrivacyInfo.xcprivacy apps/ios/Watch/PrivacyInfo.xcprivacy apps/ios/Watch/NekkoWatch.entitlements apps/ios/WatchWidgets/Info.plist apps/ios/WatchWidgets/NekkoWatchWidgets.entitlements apps/ios/WatchWidgets/PrivacyInfo.xcprivacy
-      # Created, not booted: the build below needs its id. Booting it in the
+      # Chosen, not booted: the build below needs its id. Booting it in the
       # background slowed whatever ran beside it (`swift test` 4.7x, the cargo build
       # 2.7x, the Xcode build 2.5x; nekkod failed to start beside the relay itest)
       # and saved about 17 s overall (runs 40132995453, 40136579251, 40138086476).
-      - name: Create the simulator
+      - name: Choose the simulator
         run: |
           # The newest iPhone Pro on the newest iOS runtime that has one: the xcode-27 image's
           # iOS 27.1 runtime only carries the iPhone Duo, a foldable the UI tests aren't laid out for.
           read -r RUNTIME TYPE < <(xcrun simctl list runtimes -j | ruby -rjson -e 'JSON.parse(STDIN.read)["runtimes"].select { |r| r["isAvailable"] && r["identifier"].include?("iOS") }.reverse_each { |r| pro = r.fetch("supportedDeviceTypes").map { |d| d["identifier"] }.grep(/iPhone-\d+-Pro$/).max_by { |i| i[/\d+/].to_i }; next unless pro; puts "#{r.fetch("identifier")} #{pro}"; break }')
           echo "Simulator: $TYPE on $RUNTIME"
+          # The image's own iPhone when it has one: our runners start it before a VM is saved, so it
+          # skips the minutes of data migration in a new simulator's first boot.
+          DEVICE=$(xcrun simctl list devices available -j | TYPE="$TYPE" RUNTIME="$RUNTIME" ruby -rjson -e 'puts JSON.parse(STDIN.read)["devices"].fetch(ENV["RUNTIME"], []).find { |d| d["deviceTypeIdentifier"] == ENV["TYPE"] }&.fetch("udid")')
           # An assignment, not an echo, so a failed create fails this step.
-          DEVICE=$(xcrun simctl create Nekko-CI "$TYPE" "$RUNTIME")
+          [ -n "$DEVICE" ] || DEVICE=$(xcrun simctl create Nekko-CI "$TYPE" "$RUNTIME")
+          echo "Device: $DEVICE"
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
       # One build for the bundle checks and every test run below: for the test
       # device's architecture only, ad-hoc signed as the UI tests need.
