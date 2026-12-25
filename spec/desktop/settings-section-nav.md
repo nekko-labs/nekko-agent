@@ -7,20 +7,52 @@ area: desktop
 
 User intent: find the QR code that links a phone without hunting through one long Settings page, and see Settings split into clear sections.
 
-**Updated 2026-12-25:** Profile, Help out the Nekko Team, Nekko Cloud and Storage are now panels of [One Account page](account-page.md). Where a later section here gives them a page of their own, it is history.
+## Pages of panels (#5880)
 
-- Settings has a section list on the left: **Account**; then, under the label **Nekko Agent**, **General**, **Appearance**, **Agents**, [**Git**](#git-settings-5650), **Tools**; then, under **Privacy and devices**, **Safety**, **Connections**, **Phone and computers**, **System**. Clicking one shows that group as its own page, from its top, and marks it in the rail ([one page per area](#one-page-per-area-under-a-labelled-rail-3102)). In a narrow window the list becomes a wrapping row above the page.
-- Each page is one group under its name at page-title size (see [Quiet Settings](#quiet-settings-and-where-each-setting-lives-2563) for the order inside each):
-  - Account: the membership card, milestones, and a panel each for Plan and billing, Sync, Fleet, Server, Profiles, Storage, Privacy and data, and Help out the Nekko team ([Account](account-page.md)).
-  - General: Notifications, Chats, Desktop behavior, Language and help, Dictation, and a pointer to Chat history, which moved to Storage.
-  - Appearance: Theme, Fonts and text ([Style](style-fonts-and-text-size.md)), Animations, Agents wall, Sidebar ([Code and More](rail-code-and-more-groups.md)), Simple mode visibility, Fun.
-  - Agents: Agent loop, Customization (system prompt and server prompt wrapper), System prompt size, Spec-driven development, Agent orchestration, Delegation routes, Hooks, Automations, Claude plan features.
-  - Safety: Chat modes, Sandbox, Guardrails, Security.
-  - Connections: every connection with its log, then All connections off at the bottom in danger red ([Connections](../platform/connections-switch-and-activity-log.md)).
-  - Git: New chat checkout, Worktree baseline, Remove worktrees after their PR merges, and the Worktrees inventory.
-  - Tools: Project management, Pull requests, Terminal, MCP servers.
-  - Phone and computers: Remote access, then Connected computers and pairing (only Remote access, titled Phone pairing, in Simple until a computer is connected).
-  - System: Nekko Agent service, Updates, Developer, Experimental, Backup & restore, Data & privacy.
+`[implemented 2026-12-25; desktop unit tests, and every page rendered in the full App in a hidden renderer: dark, light, German, 1180 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, live services behind the panels]`
+
+**User intent (Philip, 2026-12-25):** find the less useful settings, group the rest better, and give every Settings page the look the Account page got. Design: [settings panels](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-panels-design.html), decision [0196](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0196-settings-pages-are-panels.md).
+
+Where a later section here says something else about where a setting lives, it is history.
+
+- The rail has ten pages: **Account**; then, under **Nekko Agent**, **General**, **Look and layout**, **Agents**, **Git**, **Connectors and tools**; then, under **Privacy and devices**, **Safety**, **Phone and computers**, **System**, **Developer**. Customize and Agent server are no longer rows above the search box.
+- A page is a column of panels that fold. A closed panel is one row: its icon, its name, its state in a word or two when there is one that is always true (Archive after 30 days, 2 on, All connections off), and a chevron. The first panel of a page starts open.
+- **One panel at a time** (Philip, 2026-12-25): opening a panel, by pressing it or through a link, closes the other one on its page. Pressing the open one closes it. Each page remembers its own until the app restarts.
+- **Your place is kept.** The row you press stays where it is on screen while the panel above it closes. Only at the very top of a page can it not stay, because there is nothing left to scroll: the panels then slide to their places in 200ms (at once under reduced motion). A closing panel keeps what you typed in it. A link inside a panel that closes moves the focus to the panel it opens.
+- [Account](account-page.md) is unchanged.
+
+| Page | Panels, in order |
+| --- | --- |
+| General | Notifications; Chats (top-right action, archive idle agents, confirm deletions, repositories folder); Window and memory; Language and help; Voice (dictation, voice downloads) |
+| Look and layout | Theme and text; Agents page (layout, agents wall, where new agents open); In a chat (message box, plan display, working steps, [What shows](show-or-hide-each-piece.md)); Sidebar and places; Motion and fun; Your look |
+| Agents | Your instructions (system prompt); How agents work (workflow, orchestration, spec-driven development); While you’re away (unattended questions, resume after internet returns, automations, Claude plan features); Pictures and delegation; Hooks; Advanced (server prompt wrapper, system prompt size) |
+| Git | Chat checkouts; Worktrees (the list loads only when opened); Issues and pull requests |
+| Connectors and tools | Accounts; MCP servers; Agent server; Terminal |
+| Safety | What agents may do (chat modes, sandbox); Guardrails; Security; Connections, with All connections off last in danger red ([Connections](../platform/connections-switch-and-activity-log.md)) |
+| Phone and computers | Remote access; Computers |
+| System | Updates; Nekko Agent service; Backup and import; Delete and reset |
+| Developer | Setup; Experimental; Open a state; Controls |
+
+Removed, because something else already does it:
+
+- **Service updates** under Nekko Agent service: a second updater beside Updates. Updates checks for, downloads and installs the same version.
+- **Advanced settings** in What shows, and the *Show advanced settings* fold it opened: nothing is hidden behind a mode any more, a closed panel is enough. A saved choice for it is ignored.
+- **Prompt caching** (2026-12-25): caching is always on, for everyone, including anyone who had turned it off.
+- **Output cap per response, local models** (2026-12-25): local replies run until they end. A saved cap is ignored.
+- **Tray farewell** (2026-12-25): the goodbye always plays; only its switch is gone.
+- **Grid rows** and **Grid columns** (2026-12-25): **Fixed grid** stays and [sizes itself](focused-mode-transitions-calmer-focus-ring-and-layout-controls.md).
+- **Terminal renderer** (2026-12-25): xterm.js is the only one; the experimental Ghostty renderer is removed.
+- **Text preview** under Fonts and text: the text size applies to the whole window as you pick it.
+- The **Chat history** pointer in General and the links between pages that only said a setting had moved.
+
+Links and search:
+
+- Every older place still answers: `server` and `tools` open Connectors and tools, `connections` opens Safety, `computers` opens Phone and computers, and each section keeps its own anchor. A link opens the panel that holds it, then scrolls there. A test lists the anchors and checks each is on the page once.
+- Search within Settings opens every panel while it is on.
+
+Privacy and safety: layout and copy only. No setting value, default, save path, permission or network behavior changes. "Set up" on the security prompt in Remote access now opens Safety > Security; it used to scroll to a page that was hidden.
+
+- Each page's name is at page-title size.
 - In Remote access, **Paired devices** and **+ Pair a device** come first once remote access is on, and the pairing QR opens directly under the button, above the device list. Relay details, the local relay, network visibility, phone changes and phone access follow. Before remote access is on, the card offers two ways to connect, Tailscale or Nekko Cloud (see [remote control](../phone/driving-your-home-model-from-your-phone-remote-control.md)).
 - The card keeps the name "Remote access", so every "Settings → Remote access" instruction in the apps and docs still points to it.
 - Search within Settings stays in the rail and searches every page; the section list is not searched.

@@ -61,11 +61,7 @@ struct AdvancedChatSettings: View {
                          isOn: s?.executionMode == "worktree", locked: ChatConfigurationRules.worktreeLock(f) != nil, id: "run.gitIsolation") { on in
                 run { try await chat.setRunOption("gitIsolation", .bool(on)) }
             }
-            Button { open = .folders } label: {
-                ConfigRow(symbol: "folder", title: "Folders", detail: nil, value: folderNames, opens: true, id: nil)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("configurations.folders")
+            ConnectedFolderRows(chat: chat, run: run) { open = .folders }
             ConfigChoice(symbol: "brain", title: "Memory", detail: ChatConfigurationRules.memoryLock(f) ?? memoryDetail,
                          options: [("all", String(localized: "Everything")), ("project", String(localized: "Project")), ("off", String(localized: "Off"))],
                          selection: chat.runOptions["memory"]?.string ?? "all", locked: ChatConfigurationRules.memoryLock(f) != nil, id: "run.memory") { v in
@@ -187,13 +183,6 @@ struct AdvancedChatSettings: View {
         }
     }
 
-    private var folderNames: String {
-        guard let s = chat.session else { return "" }
-        let ids = (s.workspaceId.map { [$0] } ?? []) + s.supportingWorkspaceIds
-        if ids.isEmpty { return String(localized: "No folder") }
-        return ids.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }.joined(separator: ", ")
-    }
-
     private func mcpValue(_ f: ChatConfigurationRules.Facts) -> String {
         if let lock = ChatConfigurationRules.outsideLock(f) { return lock }
         guard let servers = store.pcSettings.mcpServers else { return String(localized: "Set on the computer") }
@@ -214,8 +203,6 @@ struct AdvancedChatSettings: View {
 struct AdvancedChatSheet: View {
     let chat: any AdvancedChat
     let which: AdvancedChatSettings.Open
-    /// New chat's main folder menu, in place of the row that says which a started chat has.
-    var mainFolder: AnyView? = nil
     @Environment(ComputersStore.self) private var store
 
     var body: some View {
@@ -254,7 +241,7 @@ struct AdvancedChatSheet: View {
                        items: (store.pcSettings.connectors ?? []).map { .init(id: $0, name: ChatConfigurationRules.connectorName($0), detail: nil, locked: f.sandbox || f.offline) },
                        on: { kind in !(chat.session?.disabledConnectors ?? []).contains(kind) }, set: { try await chat.setConnector($0, on: $1) })
         case .folders:
-            ChatFoldersSheet(chat: chat, mainFolder: mainFolder)
+            ChatFoldersSheet(chat: chat)
         case .grants:
             ChatGrantsList(tools: { chat.allowedMcpTools }, recipients: { chat.knownRecipients },
                            revokeTool: { try await chat.revokeAlwaysAllowed($0) },
@@ -483,62 +470,3 @@ struct SwitchList: View {
     }
 }
 
-/// The chat's folders: its main one first (set when the chat starts, so New chat can still pick it), then the others, which can be
-/// taken out; Add a folder picks one of the computer's saved folders or types a path.
-struct ChatFoldersSheet: View {
-    let chat: any AdvancedChat
-    var mainFolder: AnyView? = nil
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    @State private var adding = false
-    @State private var error: String?
-
-    private func name(_ id: String) -> String { store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }
-
-    var body: some View {
-        let s = chat.session
-        NavigationStack {
-            List {
-                if let error { Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.danger) }
-                Section {
-                    if let mainFolder {
-                        mainFolder
-                    } else if let main = s?.workspaceId {
-                        ConfigRow(symbol: "folder", text: Text(verbatim: name(main)), detail: String(localized: "Main folder, set when the chat starts"), id: "folders.main")
-                    } else if s?.supportingWorkspaceIds.isEmpty ?? true {
-                        Text("No folder").foregroundStyle(palette.inkSoft)
-                    }
-                    ForEach(s?.supportingWorkspaceIds ?? [], id: \.self) { id in
-                        ConfigRow(symbol: "folder", text: Text(verbatim: name(id)), detail: nil, id: "folders.\(id)")
-                            .swipeActions {
-                                Button(role: .destructive) { remove(id) } label: { Label("Remove", systemImage: "minus.circle") }
-                            }
-                            .contextMenu { Button(role: .destructive) { remove(id) } label: { Label("Remove from this chat", systemImage: "minus.circle") } }
-                    }
-                    Button { adding = true } label: { Label("Add a folder", systemImage: "plus") }
-                        .foregroundStyle(palette.accent)
-                        .disabled(chat.running)
-                        .accessibilityIdentifier("folders.add")
-                } footer: {
-                    Text(chat.running ? "Folders can change once the reply finishes." : "Swipe a folder to take it out of this chat.")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(palette.paper)
-            .navigationTitle("Folders")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .presentationBackground(palette.paper)
-        .sheet(isPresented: $adding) {
-            FolderPicker(load: { try await chat.foldersToPick() }, addSaved: { try await chat.addSavedFolder($0) },
-                         addTyped: { try await chat.addTypedFolder($0) }) { _ in }
-        }
-    }
-
-    private func remove(_ id: String) {
-        error = nil
-        Task { do { try await chat.removeFolder(id) } catch { self.error = error.localizedDescription } }
-    }
-}

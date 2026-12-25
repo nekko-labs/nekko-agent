@@ -661,8 +661,8 @@ export class SimulatedBillingProvider implements BillingProvider {
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
         await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
           key: sub.id, data: { reason: "payment_failed", endedAt: now.toISOString() } }).catch(() => {});
-      } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === true) {
-        // Card still declines: increment retry, reschedule, fire payment_failed again.
+      } else {
+        // Card still declines, or there is none to charge: increment retry, reschedule, fire payment_failed again.
         const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
         const amount = sub.interval === "year" ? yearlyCents : monthlyCents;
         const nextRetryAt = addDays(now, 3).toISOString();
@@ -976,7 +976,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       if (!caller) return reply;
       const body = (req.body ?? {}) as { test?: unknown };
       const testId = typeof body.test === "string" ? body.test as TestMethodId : null;
-      if (!testId || !(testId in TEST_METHODS)) {
+      if (!testId || !Object.hasOwn(TEST_METHODS, testId)) {
         return reply.code(400).send({ error: "bad-test-method",
           validMethods: Object.keys(TEST_METHODS),
           note: "Simulated mode only accepts named test methods. Real card numbers are never accepted in test mode." });

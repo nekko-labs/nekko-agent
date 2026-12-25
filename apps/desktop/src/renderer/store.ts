@@ -20,6 +20,7 @@ import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
+import { createChat, terminalFolder } from './newChatFolders.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { applyReduceMotion } from './motion.js';
@@ -255,7 +256,7 @@ const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Each action toast's handlers, by id; they do not belong in the store's state. */
 const toastHandlers = new Map<string, ToastOptions>();
 
-interface UiState {
+export interface UiState {
   archiveTipSessionId: string | null;
   /** Open the Automations page on System automations (Next up's What I did asks). */
   systemAutomationsFocus: boolean;
@@ -744,20 +745,11 @@ function updateWorkspace(s: UiState, id: string, fn: (w: Workspace) => Workspace
   };
 }
 
-export function defaultChatFolder(state: UiState): string | undefined {
-  // A saved default folder wins; supporting defaults are applied where a new
-  // agent is configured (the wall), this path takes only the primary.
-  const saved = state.settings?.defaultWorkspaceIds?.find((d) => state.settings?.workspaces.some((w) => w.id === d));
-  if (saved) return saved;
-  const id = state.activeProjectId;
-  return id && (!state.settingsLoaded || state.settings?.workspaces.some((w) => w.id === id)) ? id : undefined;
-}
-
 /** Target the active chat, creating one if there isn't a usable session, and show it. */
 async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => void): Promise<string> {
   let sid = get().activeSessionId;
   if (!sid || !get().sessions.some((s) => s.id === sid)) {
-    const s = await window.nekko.createSession(defaultChatFolder(get()));
+    const s = await createChat(get());
     await get().refreshSessions();
     sid = s.id;
     set({ activeSessionId: sid });
@@ -992,7 +984,7 @@ export const useStore = create<UiState>((set, get) => ({
     // A provider can be slow or unavailable. Opening an editable chat never
     // needs its catalog; refresh it independently for the model picker.
     void get().refreshProviders().catch(() => {});
-    const s = await window.nekko.createSession(workspaceId ?? defaultChatFolder(get()));
+    const s = await createChat(get(), workspaceId);
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
     putCachedSession(s);
@@ -1007,7 +999,7 @@ export const useStore = create<UiState>((set, get) => ({
     get().pushToast('success', tx('New chat starts from this PR in its own worktree.'));
   },
   newImageChat: async (modelId, defaults) => {
-    const created = await window.nekko.createSession(defaultChatFolder(get()));
+    const created = await createChat(get());
     const s = (await window.nekko.setSessionOptions(created.id, {
       chatType: 'image',
       imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(defaultStartPatch(get().settings, 'image').imageParams ?? {}), ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
@@ -1405,7 +1397,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   newTerminalWorkspace: async (workspaceId, shell) => {
-    const t = await window.nekko.createTerminal({ workspaceId: workspaceId ?? get().activeProjectId ?? undefined, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set((s) => ({ ...addWorkspace(s, { id: newPaneId(), kind: 'terminal', refId: t.id }), view: 'command' }));
   },
@@ -1426,7 +1418,7 @@ export const useStore = create<UiState>((set, get) => ({
   openClaudeCodeSignIn: async (account) => {
     try {
       const t = await window.nekko.createTerminal({
-        workspaceId: get().activeProjectId ?? undefined,
+        workspaceId: terminalFolder(get()),
         title: account ? `Claude Code sign-in (${account})` : 'Claude Code sign-in',
         ...(account ? { claudeAccount: account } : {}),
       });
@@ -1441,7 +1433,7 @@ export const useStore = create<UiState>((set, get) => ({
 
   runInNekkoTerminal: async ({ title, command, workspaceId, cwd, agentEnv }) => {
     try {
-      const t = await window.nekko.createTerminal({ title, workspaceId: workspaceId ?? (cwd ? undefined : get().activeProjectId ?? undefined), cwd, agentEnv });
+      const t = await window.nekko.createTerminal({ title, workspaceId: cwd ? workspaceId : terminalFolder(get(), workspaceId), cwd, agentEnv });
       await get().refreshTerminals();
       set({ view: 'command' });
       get().openTerminalPane(t.id);
@@ -1454,8 +1446,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   newTerminal: async (workspaceId, shell) => {
-    const wid = workspaceId ?? get().activeProjectId ?? undefined;
-    const t = await window.nekko.createTerminal({ workspaceId: wid, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set({ view: 'command' });
     get().openTerminalPane(t.id);
@@ -1950,14 +1941,13 @@ export const useStore = create<UiState>((set, get) => ({
   // split rather than the global one: a second agent added to a project's
   // workspace belongs to that project.
   newChatInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
-    const session = await window.nekko.createSession(project);
+    const session = await createChat(get(), projectOfPane(get(), paneId));
     await get().refreshSessions();
     get().splitPane(paneId, dir, 'chat', session.id);
   },
 
   newTerminalInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
+    const project = terminalFolder(get(), projectOfPane(get(), paneId));
     const term = await window.nekko.createTerminal({ workspaceId: project, sessionId: chatOfPane(get(), paneId) });
     await get().refreshTerminals();
     get().splitPane(paneId, dir, 'terminal', term.id);

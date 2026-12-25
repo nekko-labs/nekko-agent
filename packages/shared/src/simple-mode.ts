@@ -85,7 +85,6 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   // Configure menu are what it shows (mon-hw and mon-budget were here until 2026-11-06).
   { id: 'ci', area: 'Workflows', label: 'CI runners', hint: 'Use this computer as a CI runner. Shows on its own once it is one', platforms: D, default: 'auto', when: 'runners' },
   { id: 'engine', area: 'Models', label: 'Model server details', hint: 'Engine, load settings and advanced flags', platforms: D, default: 'hide' },
-  { id: 'set-tools', area: 'Settings', label: 'Advanced settings', hint: 'Tools, agent loop, hooks, sandbox, developer pages and pairing a first computer', platforms: D, default: 'hide' },
   { id: 'ph-monitors', area: 'Phone · chats list', label: 'Monitors row', hint: 'Hardware and loaded models in Chats', platforms: P, default: 'auto', when: 'localModel' },
   { id: 'statusbar', area: 'Window', label: 'Status bar', hint: 'Branch, folder, model, context used and CPU along the bottom of the window', platforms: D, default: 'hide' },
 ];
@@ -184,7 +183,7 @@ export function parseSimpleChoices(raw: unknown, keepDefaults = false): Record<s
 }
 
 /** Items whose default was Detailed only before 2026-12-04; the rest defaulted to Show, or to auto for the monitors. */
-const WAS_DETAILED_ONLY = new Set(['worktree', 'logs', 'agent-monitor', 'ph-subtitle', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'run-settings', 'ph-git', 'cardmeta', 'ci', 'engine', 'set-tools']);
+const WAS_DETAILED_ONLY = new Set(['worktree', 'logs', 'agent-monitor', 'ph-subtitle', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'run-settings', 'ph-git', 'cardmeta', 'ci', 'engine']);
 const OLD_AUTO = new Set(['hardware', 'ph-monitors']);
 /** Pieces that were part of Detailed's layout rather than a listed control. */
 const DETAILED_LAYOUT = ['change-lines'];

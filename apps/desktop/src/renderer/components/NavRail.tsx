@@ -25,7 +25,7 @@ interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children
 export function hideRailItem(key: RailKey, label: string) {
   const views = useStore.getState().settings?.sidebarViews;
   void saveSettings({ sidebarViews: { ...views, [key]: false } });
-  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.', { label }), {
+  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Look and layout > Sidebar and places.', { label }), {
     action: { label: tx('Undo'), run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
   });
 }
@@ -46,6 +46,7 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const [expanded, setExpanded] = useState<Record<RailGroupId, boolean>>({ code: false });
   const rail = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; key: RailKey } | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const order = navOrder(RAIL_KEYS, settings?.navOrder);
   // Until settings arrive the rail is drawn as it last showed, so the frame paints at once and does not reshuffle.
@@ -53,7 +54,7 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const early = !settingsLoaded && before ? before : null;
   // A rail remembered before the groups existed has no group in it: draw them where they now go.
   const earlyHasGroups = !!early?.some(isRailGroup);
-  // Settings sits at the rail's foot beside the account, not among the destinations.
+  // Settings is the gear on the account row that ends the rail, not a destination of its own.
   const shown = (k: RailKey) => k !== 'settings' && (early
     ? early.includes(k) || (isRailGroup(k) && !earlyHasGroups)
     : (isRailGroup(k) || viewEnabled(k as View, settings)) && railItemVisible(k, settings?.sidebarViews));
@@ -165,18 +166,18 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
       <div
         ref={rail}
         className="rail absolute inset-y-0 left-0 flex flex-col py-4"
-        data-open={menu ? '' : undefined}
+        data-open={menu || accountOpen ? '' : undefined}
       >
         <div className="rail-space-before" aria-hidden="true" />
         <div className="rail-group">
           <RailBackdrop />
           <div className="rail-destinations">
             {/* One tile slides to the active row. Where the brand row heads the
-                list (no title bar), it starts below that 36px row and its 12px margin. */}
+                list (no title bar), it starts below that row (h-9) and its margin (mb-3). */}
             <span
               className="rail-indicator"
               aria-hidden="true"
-              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(48px + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
+              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(var(--spacing) * 12 + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
             />
             {/* The brand mark heads the rail. The wordmark joins it only where
                 there is no title bar to carry it (web and phone builds), so the
@@ -214,10 +215,11 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
               </button>
             ))}
           </div>
+          {/* Outside the scrolling rows, so on a short window it stays in view and its menu is not clipped. */}
+          <ErrorBoundary label={msg('Account')}><RailAccount profilesOn={profilesOn} open={accountOpen} setOpen={setAccountOpen} /></ErrorBoundary>
         </div>
         <div className="rail-space-after" aria-hidden="true" />
       </div>
-      <ErrorBoundary label={msg('Account')}><RailAccount profilesOn={profilesOn} /></ErrorBoundary>
       {menu && menuItem && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           {!LOCKED_RAIL.includes(menu.key) && (

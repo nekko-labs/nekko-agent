@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipe
@@ -143,18 +144,21 @@ class SidePanelDeviceTest {
     @Test fun reachesEveryDestinationAndClosesWithBack() {
         show(chats = 3, dark = true)
         open()
-        for (tag in listOf("chats.menu.search", "panel.new", "panel.library", "panel.code", "panel.more", "chats.menu.account", "chats.menu.settings")) {
+        for (tag in listOf("chats.menu.search", "panel.new", "panel.automations", "panel.library", "panel.code", "panel.more", "chats.menu.account", "chats.menu.settings")) {
             assertTrue("$tag in the panel", has(tag))
         }
         assertTrue("Next up is not in the left sidebar", !has("panel.nextUp"))
         assertEquals("three chats", 3, count("panel.recent"))
-        for (tag in listOf("chats.menu.pullRequests", "panel.automations", "computer.logs", "computer.files")) assertTrue("$tag stays inside Code until it opens", !has(tag))
+        for (tag in listOf("chats.menu.pullRequests", "computer.logs", "computer.files")) assertTrue("$tag stays inside Code until it opens", !has(tag))
+        val tops = listOf("panel.chats", "panel.automations", "panel.library", "panel.code").map { compose.onAllNodesWithTag(it).onFirst().fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("Chats, Automations, Library, Code", tops.sorted(), tops)
         shot("dark-open")
 
         compose.onAllNodesWithTag("panel.code").onFirst().performClick()
         settle()
-        for (tag in listOf("chats.menu.pullRequests", "panel.automations", "computer.logs", "computer.files")) assertTrue("$tag in Code", has(tag))
+        for (tag in listOf("chats.menu.pullRequests", "computer.logs", "computer.files")) assertTrue("$tag in Code", has(tag))
         assertEquals("Code is remembered", "true", store["side_panel_code"])
+        assertEquals("Automations is not also under Code", 1, count("panel.automations"))
         assertTrue("Extras stays closed on its own", !has("panel.connectors"))
         compose.onAllNodesWithTag("computer.files").onFirst().performClick()
         settle()
@@ -178,7 +182,7 @@ class SidePanelDeviceTest {
         compose.onAllNodesWithTag("panel.connectors").onFirst().performClick()
         settle()
         assertEquals("Connectors opens its route", listOf("settings/connectors"), routes.toList())
-        assertTrue("Automations and Logs are not in Extras", !has("panel.automations") && !has("computer.logs"))
+        assertTrue("Logs is not in Extras", !has("computer.logs"))
         assertTrue("the panel closed", !has("panel.chats"))
 
         open()
@@ -193,7 +197,7 @@ class SidePanelDeviceTest {
         assertEquals("ten chats", 10, count("panel.recent"))
         assertTrue("Show more", has("panel.showMore"))
         shot("light-open")
-        compose.onAllNodesWithTag("panel.showMore").onFirst().performClick()
+        compose.onAllNodesWithTag("panel.showMore").onFirst().performScrollTo().performClick()
         settle()
         assertEquals("all fourteen", 14, count("panel.recent"))
         assertTrue("no more to show", !has("panel.showMore"))

@@ -3,14 +3,15 @@
 //! after everything it depends on, so one that no longer fits is simply not found.
 
 use super::vm::READY_TO_SAVE;
+use serde::Serialize;
 use sha2::Digest as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Booting, warming up, going quiet and saving, all together.
+/// Booting, warming up, going quiet and saving, all together, without the time it was paused.
 pub const MAKE_LIMIT: Duration = Duration::from_secs(40 * 60);
-/// After one was stopped for something else (a job, a busy Mac), doubling each time.
+/// After one was stopped for something else (a job, tight memory), doubling each time.
 const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const RETRY_MAX: Duration = Duration::from_secs(4 * 3600);
 /// Failures to make one or to start from it before Nekko leaves it be until it restarts.
@@ -27,6 +28,17 @@ struct Tries {
     failures: u32,
     stops: u32,
     next_at: f64,
+    why: Vec<String>,
+}
+
+/// Why there is no saved VM, and when one is made next.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWait {
+    /// `Reason` names, or the supervisor's own (`job`, `imageBuild`, `slept`, `screenLocked`, `failed`).
+    pub why: Vec<String>,
+    /// Unix seconds; `None` when it is not tried again until Nekko restarts.
+    pub retry_at: Option<u64>,
 }
 
 pub struct SavedVms {
@@ -69,21 +81,39 @@ impl SavedVms {
         std::fs::rename(&both, self.dir.join(name))
     }
 
+    /// Why the last try left none; `None` when there is one or it was never tried.
+    pub fn wait(&self, name: &str) -> Option<SavedWait> {
+        let t = self.tries.get(name).filter(|_| self.find(name).is_none())?;
+        Some(SavedWait { why: t.why.clone(), retry_at: (t.failures < MAX_FAILURES).then_some(t.next_at as u64) })
+    }
+
     /// Making it was stopped for something else.
-    pub fn stopped(&mut self, name: &str, now: f64) {
+    pub fn stopped(&mut self, name: &str, now: f64, why: Vec<String>) {
         let t = self.tries.entry(name.to_owned()).or_default();
         let wait = RETRY_AFTER.saturating_mul(1 << t.stops.min(8)).min(RETRY_MAX);
+        eprintln!(
+            "runner: stopped making the saved VM {name} ({}); next try in {} min at the earliest",
+            why.join(", "),
+            wait.as_secs() / 60
+        );
         t.stops += 1;
         t.next_at = now + wait.as_secs_f64();
+        t.why = why;
     }
 
     /// It could not be made, or a job could not start from it: gone, and made again at most once.
     pub fn failed(&mut self, name: &str, now: f64, why: &str) {
-        eprintln!("runner: the saved VM {name} is not usable: {why}");
         self.remove(name);
         let t = self.tries.entry(name.to_owned()).or_default();
         t.failures += 1;
         t.next_at = now + RETRY_AFTER.as_secs_f64();
+        t.why = vec!["failed".into()];
+        let next = if t.failures < MAX_FAILURES {
+            format!("next try in {} min at the earliest", RETRY_AFTER.as_secs() / 60)
+        } else {
+            "not tried again until Nekko restarts".to_owned()
+        };
+        eprintln!("runner: the saved VM {name} is not usable: {why}; {next}");
     }
 
     /// Deletes every saved VM but `wanted`.
@@ -164,18 +194,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut s = SavedVms::new(dir.path());
         assert!(s.may_make("a", 0.0));
-        s.stopped("a", 0.0);
+        assert_eq!(s.wait("a"), None, "never tried");
+        s.stopped("a", 0.0, vec!["job".into()]);
         assert!(!s.may_make("a", 599.0) && s.may_make("a", 600.0));
-        s.stopped("a", 600.0);
+        assert_eq!(s.wait("a"), Some(SavedWait { why: vec!["job".into()], retry_at: Some(600) }));
+        s.stopped("a", 600.0, vec![]);
         assert!(!s.may_make("a", 1799.0) && s.may_make("a", 1800.0));
         for _ in 0..40 {
-            s.stopped("a", 0.0);
+            s.stopped("a", 0.0, vec![]);
         }
         assert!(s.may_make("a", RETRY_MAX.as_secs_f64()));
         s.failed("b", 0.0, "test");
         assert!(s.may_make("b", 600.0));
         s.failed("b", 600.0, "test");
         assert!(!s.may_make("b", 1e9));
+        assert_eq!(s.wait("b"), Some(SavedWait { why: vec!["failed".into()], retry_at: None }));
+        std::fs::create_dir_all(dir.path().join("saved/b")).unwrap();
+        assert_eq!(s.wait("b"), None, "there is one");
     }
 
     #[test]

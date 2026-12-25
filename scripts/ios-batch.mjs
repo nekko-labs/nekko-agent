@@ -168,7 +168,10 @@ function branchRuns(repo, branch) {
 
 /** Starts Native iOS on a PR's branch and returns the new run's URL once it is listed (undefined if it never shows). */
 function dispatchOnBranch(repo, pr) {
-  const out = sh('gh', ['workflow', 'run', 'ios-native.yml', '-R', repo, '--ref', pr.headRefName]);
+  const args = ['workflow', 'run', 'ios-native.yml', '-R', repo, '--ref', pr.headRefName];
+  let out;
+  // A branch from before the must-pass suite refuses the input: it runs what its own workflow has.
+  try { out = sh('gh', [...args, '-f', 'suite=must-pass']); } catch { out = sh('gh', args); }
   const printed = out.match(/https:\/\/\S+\/actions\/runs\/\d+/)?.[0];
   if (printed) return printed;
   for (let tries = 0; tries < 10; tries++) {

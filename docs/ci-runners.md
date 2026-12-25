@@ -392,6 +392,14 @@ fix. macOS can't open a saved VM while the screen is locked, so jobs that arrive
 too. If your Mac is locked whenever it runs jobs and you want them to start at once, keep 1 VM
 ready.
 
+Your own work comes first while the saved VM is being made. When your apps are busy or the Mac runs
+hot, that VM is paused: it uses no CPU, keeps its memory, and goes on where it was once the Mac is
+free. A waiting job, an image build, tight memory, sleep, a battery below what the mode allows or a
+network you don't trust stops it instead. The runner then says why and when it tries again, for
+example **Stopped making a saved VM (memory is tight). Next try after 14:05.** The wait is 10 minutes
+the first time and doubles each time, up to 4 hours. The same reason and wait are in
+`~/.nekko/nekko-agent/logs/nekkod.log`. Meanwhile jobs boot normally.
+
 ## Keep awake
 
 - **System default**. The Mac follows its own Energy settings. If it sleeps mid-job, the job is

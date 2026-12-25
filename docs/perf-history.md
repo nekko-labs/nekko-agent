@@ -15,6 +15,29 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5856 Fleet's map with 2,401 computers (2026-12-25)
+Area: renderer
+Result: new surface, first measurement
+Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1300x900 at 2x, synthetic computers; script time of one redraw over 60 scroll steps. Compositing and GPU time are not in these numbers.
+
+| View | Computers drawn | Median | Worst |
+|---|---:|---:|---:|
+| As it opens | 700 | 0.9 ms | 1.3 ms |
+| Fit, all in view | 2,401 | 2.3 ms | 2.5 ms |
+
+Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
+
+### #5789 follow-up. Speed contract: press the app rail's buttons without the pointer (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Linux x64, headless Chromium, `--quick --only memory`, the browser's GPU process paused for 700 ms as Settings is pressed.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that timed out waiting for the Fixed grid setting | 2 of 19 | 0 of 10 |
+
+Why: the rail opens under the pointer and moves Settings 44 px down, away from it, so the rail closes again. A button measured while the rail is closed looks still, and the press can still land on the page. Waiting for the pointer to be over the button did not fix it either (1 failure in 26 runs). The harness now calls the button's own click. These presses are setup, never timed.
+
 ### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
 Area: perf harness
 Result: measurement fix (no app performance change)
@@ -65,6 +88,46 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
+Area: CI runner
+Result: less scheduled work, not a measured wall-clock change
+Conditions: [Native iOS 51662495042, attempt 1](https://github.com/nekko-labs/nekko-agent/actions/runs/51662495042/attempts/1), hosted Macs, full suite. XCTest case times summed across three successful fixture jobs. After is selection tested locally, not a timed hosted run.
+
+| Metric | Before | After |
+|---|---|---|
+| Capture recipes selected in fixtures / chat / heavy | 5 / 5 / 2 | 0 / 0 / 0 |
+| Combined time of those cases | 712.986 s | Not scheduled |
+
+Why: these pictures are not compared in CI. Their checks run in other tests, including new assertions for artifact text, suggestion acceptance and the mic. Jobs overlap, so the sum is not time saved on the critical path. Check the next full run for job durations.
+
+### #5843 Share default computer settings and composer launches (2026-12-25)
+Area: iPhone UI tests
+Result: improvement in the matched local selection, not a hosted CI measurement
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.3 Debug, separate fresh iPhone 18 Pro simulators on iOS 27.2. One serial XCTest run each, without retries. Baseline `4daa84148`. All ComputerSettingsEvidenceUITests, plus ComposerConfigurationsEvidenceTests/testChat and the chip width check now inside it. Build and boot excluded.
+
+| Metric | Before | After |
+|---|---|---|
+| Launches | 15 | 10 |
+| Settings | 177.592 s | 127.713 s |
+| Composer | 79.357 s | 78.857 s |
+| Total XCTest time | 256.948 s | 206.570 s |
+
+Why: visit the default settings once instead of five times. Restoring Advanced in the composer costs another interaction, and the small difference there may be noise. Check hosted job times separately.
+
+### #5792 Native iOS uses the image's own iPhone simulator (2026-12-25)
+Area: CI runner
+Result: improvement in the simulator's boot; about 1 min 20 s sooner through the first UI test, and no difference shown for the whole job
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, both jobs in copies of one saved VM. The pairing leg's real steps, light only, one run each (run 51696361888), both passed. The Mac was in use, with the live runner's VM beside them.
+
+| Metric | Before (new iPhone 18 Pro) | After (the image's, warmed before the save) |
+|---|---|---|
+| `simctl bootstatus`, elapsed | 2:01 | 0:19 |
+| Start of the simulator step to the end of the first UI test (notification warm-up) | 6:32 | 5:13 |
+| Whole simulator step | 15:17 | 14:51 |
+| Whole job | 24:40 | 24:39 |
+
+Why: a new simulator migrates its data on its first boot; the image's iPhone did that before the VM was saved. Part of the gain goes back right after the boot: the first UI test's runner took 104 s to start on the image's iPhone and 54 s on the new one, cause not known. The rest of the job is not a fair comparison, since a live CI job started beside the "after" run's pairing journey. Only our own runner's saved VMs gain; on a hosted Mac the image's iPhone was not booted before.
 
 ### #5757 CI jobs start from a saved VM (2026-12-25)
 Area: CI runner

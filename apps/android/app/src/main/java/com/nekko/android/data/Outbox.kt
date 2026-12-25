@@ -118,7 +118,8 @@ data class OutboxItem(
     /** The draft this prompt becomes when it is taken back (Edit) or refused. */
     fun asDraft(refusal: String? = null): Draft {
         val n = newChat.takeIf { startsOver }
-        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal, n?.savedModeId, n?.supportingWorkspaceIds.orEmpty(), n?.options.orEmpty())
+        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal, n?.savedModeId, n?.supportingWorkspaceIds.orEmpty(),
+            foldersChosen = n != null, options = n?.options.orEmpty())
     }
 
     /**

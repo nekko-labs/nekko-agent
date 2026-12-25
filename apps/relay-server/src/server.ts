@@ -168,6 +168,10 @@ export const MAX_ACCOUNT_SOCKETS = 64;
 export const MAX_SIGNAL_BYTES = 16 * 1024;
 /** How long a socket may wait before it authenticates. */
 const AUTH_WAIT_MS = 10_000;
+/** What an account socket may send before its ticket is accepted: the ticket is about 1 KB, so this is ample. */
+const MAX_PRE_AUTH_BYTES = 64 * 1024;
+/** Most answers kept from `authzUrl`; the oldest goes first. */
+export const MAX_AUTHZ_CACHE = 10_000;
 
 interface PushRegistration {
   token: string;
@@ -374,6 +378,8 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     } catch {
       ok = false;
     }
+    authzCache.delete(key);
+    if (authzCache.size >= MAX_AUTHZ_CACHE) authzCache.delete(authzCache.keys().next().value!);
     authzCache.set(key, { ok, until: Date.now() + 5 * 60_000 });
     return ok;
   };
@@ -418,6 +424,17 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     socket.on('message', alive);
     socket.on('close', () => beating.delete(socket));
   };
+  /** Handle a socket's frames. One that throws ends only its own socket: every room shares this process. */
+  const onFrame = (socket: any, handle: (data: Buffer) => void) => {
+    socket.on('message', (data: Buffer) => {
+      try {
+        handle(data);
+      } catch (e) {
+        console.error('relay: closed a socket whose frame could not be handled:', (e as Error)?.message);
+        socket.close(1011, 'bad frame');
+      }
+    });
+  };
 
   app.register(async () => {
     app.get('/relay', { websocket: true }, async (socket: any, req) => {
@@ -434,17 +451,17 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         return;
       }
       const hash = sha256(key);
-      const r = room(code);
-      if (!r) {
-        socket.close(1013, 'relay full');
-        return;
-      }
-      const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
-
+      let granted: boolean | Ticket = false;
       if (role === 'agent') {
+        // Before the room is looked up: asking can take seconds, in which the room may go or this socket close.
+        let closed = false;
+        socket.on('close', () => {
+          closed = true;
+        });
         // A repeated query parameter arrives as an array: only a single string is a ticket or token.
         const access = typeof q.access === 'string' ? q.access : undefined;
-        const granted = await authorizeAgent(access, code);
+        granted = await authorizeAgent(access, code);
+        if (closed) return;
         if (!granted) {
           socket.close(
             4003,
@@ -456,9 +473,17 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               ? 'Nekko Cloud Relay needs a ticket: sign in to Nekko Cloud on a plan that includes it'
               : 'unauthenticated enrollment disabled; set NEKKO_RELAY_ALLOW_UNAUTHENTICATED=1 or configure NEKKO_RELAY_AUTHZ_URL',
           );
-          cleanup(code);
           return;
         }
+      }
+      const r = room(code);
+      if (!r) {
+        socket.close(1013, 'relay full');
+        return;
+      }
+      const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
+
+      if (role === 'agent') {
         const ticket = typeof granted === 'object' ? granted : null;
         // A room held under one account's ticket is that account's while its agent is on.
         if (ticket && r.agent && r.access && r.access.acct !== ticket.acct) {
@@ -492,7 +517,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           safeSend(c, { type: 'agent-online' });
           safeSend(socket, { type: 'client-open', cid });
         }
-        socket.on('message', (data: Buffer) => {
+        onFrame(socket, (data) => {
           if (r.agent !== socket) return;
           if (!allow(bucket, limits)) {
             r.attentionKnown = false; // A dropped delta may have changed the set.
@@ -501,6 +526,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           const s = data.toString();
           const ctrl = controlFrame(s);
           if (!ctrl) return; // v2 agents always speak routing envelopes
+          const cid = typeof ctrl.cid === 'string' ? ctrl.cid : '';
           switch (ctrl.type) {
             case 'access': {
               // Renewing the ticket this agent connected with: same account, same room.
@@ -515,7 +541,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             case 'd': {
-              const c = r.clients.get(String(ctrl.cid));
+              const c = r.clients.get(cid);
               if (c && typeof ctrl.data === 'string') {
                 try {
                   c.send(ctrl.data);
@@ -526,13 +552,13 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             case 'kick': {
-              const c = r.clients.get(String(ctrl.cid));
-              r.welcomed.delete(String(ctrl.cid));
+              const c = r.clients.get(cid);
+              r.welcomed.delete(cid);
               if (c) c.close(4001, 'kicked by agent');
               return;
             }
             case 'welcomed': {
-              if (r.clients.has(String(ctrl.cid)) && typeof ctrl.deviceId === 'string') r.welcomed.set(String(ctrl.cid), ctrl.deviceId);
+              if (r.clients.has(cid) && typeof ctrl.deviceId === 'string') r.welcomed.set(cid, ctrl.deviceId);
               return;
             }
             case 'attention-snapshot': {
@@ -694,7 +720,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         r.clients.set(cid, socket);
         safeSend(socket, { type: r.agent ? 'agent-online' : 'agent-offline' });
         if (r.agent) safeSend(r.agent, { type: 'client-open', cid });
-        socket.on('message', (data: Buffer) => {
+        onFrame(socket, (data) => {
           if (!allow(bucket, limits)) return;
           const s = data.toString();
           const ctrl = controlFrame(s);
@@ -813,8 +839,15 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   };
   if (opts.ticketKey) {
     app.register(async () => {
-      app.get('/account', { websocket: true }, (socket: any) => {
+      app.get('/account', { websocket: true }, (socket: any, req) => {
         watch(socket);
+        // `maxFrameBytes` is for sealed frames: count what arrives before a ticket, so nobody without one fills memory.
+        let early = 0;
+        const count = (chunk: Buffer) => {
+          early += chunk.length;
+          if (early > MAX_PRE_AUTH_BYTES) socket.terminate();
+        };
+        req.raw.socket.on('data', count);
         const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
         let me: Member | null = null;
         let acct = '';
@@ -825,7 +858,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         const others = (fn: (m: Member) => void) => {
           for (const m of members()?.values() ?? []) if (m !== me && m.dev !== me?.dev) fn(m);
         };
-        socket.on('message', (data: Buffer) => {
+        onFrame(socket, (data) => {
           if (!allow(bucket, limits)) return;
           const ctrl = controlFrame(data.toString());
           if (!ctrl) return;
@@ -850,6 +883,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             clearTimeout(waiting);
+            req.raw.socket.off('data', count);
             acct = t.acct;
             const first = !online(group, t.dev);
             me = { socket, dev: t.dev, kind, exp: t.exp, timer: atExpiry(t.exp, () => socket.close(4003, 'Nekko Cloud Relay ticket expired')) };

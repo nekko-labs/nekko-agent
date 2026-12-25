@@ -223,29 +223,49 @@ On a PR, Native iOS checks dark mode only when the change touches colours
 (`scripts/ios-theme-scope.mjs`); add `ci:theme` to force light and dark for theme work
 the script cannot see. The nightly run always checks both.
 
+### What Native iOS runs, and when
+
+| When | Suite | Macs |
+| --- | --- | --- |
+| A PR (in a batch) and a merge to `main` | **must-pass**: the unit tests, one screen test per main flow (`MUST_PASS` in `scripts/ios-suite-shards.mjs`), and a real pairing with a computer | 2 |
+| Nightly on `main` | **full**: every regression test, light and dark. A failure opens the `ios-nightly` issue, or comments on it, naming the tests | 6 |
+| `gh workflow run ios-native.yml --ref <branch>` | **full**; add `-f suite=must-pass` for what a PR runs | 6 or 2 |
+
+Run the full suite on your branch before merging a change many screens share (navigation,
+the message box, the theme). A new test is a unit test by default (`apps/ios/Protocol`,
+no simulator); write a screen test only for what needs a real screen, and it runs nightly.
+A test joins `MUST_PASS` only when its flow breaking would stop people using the app and it
+passes first time every time; keep the list under 12 minutes.
+
+The full suite excludes the individual `CAPTURE_ONLY` methods in `scripts/ios-suite-shards.mjs`.
+These are local screenshot recipes, not quarantined tests. Run them with
+`node scripts/ios-evidence-local.mjs --preset mode --baseline <sha> --source <sha> --test-file apps/ios/UITests/<Class>.swift --only-testing NekkoNativeUITests/<Class>/<method>`.
+Before adding a method, move any unique checks to a retained test. Update the selector test and
+verify the remaining methods in that class still run. Never exclude a must-pass method.
+
 ### Native iOS suite shards (#2035)
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
-per-shard duration remain unverified. The required `protocol-and-build` matrix
-has four isolated jobs, each keeping the existing 85-minute timeout:
+per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
+has six isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures:** every unit/fixture UI suite except `LiveRelayTests` and the
-  `HEAVY` classes, selected by broad exclusion so future non-live suites are
-  included automatically.
-- **fixtures-heavy:** the `HEAVY` classes listed in `ios-native.yml`, the slowest
-  fixture suites by measured time (#1165: serial on a hosted 3-vCPU Mac, all
-  fixtures together took 71 of 85 minutes). Move a class into `HEAVY` when the
-  `fixtures` leg grows toward its timeout again.
+- **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+  in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
+- **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
+  so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a
+  shorter one. A leg that reaches 85 is cancelled, and the classes later in the
+  alphabet never run: that hid half of this leg until December 2026.
 - **pairing:** the pair/stream/approval journey for every scoped appearance, with
-  both fresh-stack attempts preserved.
-- **journeys:** the remaining seven live journeys, serial against fresh stacks.
+  both fresh-stack attempts preserved, and the relay test.
+- **journeys:** the remaining seven live journeys, serial against fresh stacks. The shortest leg,
+  so the protocol and app-state unit tests run here, once. (On a PR, `must-pass` runs them.)
 
-All legs retain the protocol/relay checks, build and bundle audits. Repeating setup
-costs more runner time but avoids transferring simulator builds between hosts.
+Every leg builds the app and audits its bundle: repeating that costs about 4 minutes but
+avoids transferring simulator builds between hosts. Only the two live legs build the relay
+and nekkod, which saves each fixture leg about 7 minutes.
 `fail-fast: false` lets the other legs finish and retain their diagnostics if
 one fails. Screenshot export remains unconditional, with distinct artifacts:
-`native-ios-evidence-fixtures`, `native-ios-evidence-fixtures-heavy`, `native-ios-evidence-pairing` and
-`native-ios-evidence-journeys`. Failed live stacks still print their logs.
+one `native-ios-evidence-<leg>` per leg. Failed live stacks still print their logs.
 
 Only the dependent `report-batch` job reports `Native iOS (batch)` after the
 whole matrix finishes, never an individual leg. Only aggregate success passes;
@@ -258,7 +278,7 @@ or pairing leg alone is not a passing batch. The label gate and theme scope are
 unchanged.
 
 Before calling the timeout repair hosted-verified, inspect a full macOS run:
-all three legs and their durations under 85 minutes, the scoped appearances,
+all six legs and their durations under 85 minutes, the scoped appearances,
 all screenshot artifacts, and the aggregate status on the batch's PR heads.
 Local regression command (Node built-ins only, no workspace build required):
 

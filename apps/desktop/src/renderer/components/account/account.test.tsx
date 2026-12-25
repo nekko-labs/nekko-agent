@@ -26,7 +26,7 @@ const facts = (over: Partial<MilestoneFacts> = {}): MilestoneFacts => ({ session
 
 describe('the sidebar line', () => {
   it('says what sync is doing, and puts what needs you first', () => {
-    expect(accountLine(null)).toBe('Sync, Fleet and more');
+    expect(accountLine(null)).toBe('Sync and Fleet');
     expect(accountLine(cloud())).toBe('Pro · Up to date');
     expect(accountLine(cloud('free', { phase: 'needs-plan' }))).toBe('Free · Sync off');
     const waiting = cloud('pro', { devices: [device(), device({ id: 'd2', thisDevice: false, trusted: false, askedToJoin: true })] });

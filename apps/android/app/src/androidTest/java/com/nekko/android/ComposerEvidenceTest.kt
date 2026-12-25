@@ -340,7 +340,7 @@ class ComposerEvidenceTest {
         compose.onAllNodesWithTag("newChat.device").assertCountEquals(0)
         compose.onNodeWithTag("newChat.configurations").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.device").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("newChat.folder").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasTestTag("mode.adv.folders") or androidx.compose.ui.test.hasTestTag("mode.simple.folders")).assertExists()
         shot("chip-new-chat-configurations-$tone")
     }
 
@@ -385,10 +385,8 @@ class ComposerEvidenceTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.pickPhotos").fetchSemanticsNodes().isEmpty() }
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Tidy the settings page")
         compose.onNodeWithTag("newChat.configurations").performScrollTo().performClick()
-        // Advanced keeps the main folder in its Folders list (#5724).
         compose.onNodeWithTag("mode.adv.folders").performScrollTo().performClick()
-        compose.onNodeWithTag("newChat.folder").performClick()
-        compose.onNodeWithTag("newChat.folder.app").performClick()
+        compose.onNodeWithTag("folders.other.app").performClick()
         shot("new-chat-configurations")
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("mode.adv.foldersSheet").fetchSemanticsNodes().isEmpty() }

@@ -185,7 +185,7 @@ Each chat row on the iPhone and on Android reads like the desktop's agent card. 
 
 On the iPhone a row is two lines at most, with no preview of the conversation and no divider lines: the title and when it last moved, then those facts. Under a chat, each sub-agent it spawned gets its own line, hanging from the chat on a thin tree line as on the desktop, with its status, its title and, at the end, the model it runs on (*Haiku 5.5*). Tap one to open the sub-agent's chat; **View → Card details → Sub-agents** hides them. Android still shows the preview and no sub-agent lines.
 
-From New chat's folder picker, choose **Manage folders** to add a computer path or remove a saved folder. Removing never deletes files. Stars select default folders for future chats: the first is primary, and the others are supporting folders. An explicit folder choice overrides those defaults for the current chat. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
+**Configurations** lists the folders and repositories in the chat, the main one first. Tap × to take one out, or **Folders** to open the list: what is in the chat is on top, and a tap adds one of the others. **Add a folder** takes a path on the computer, and in a started chat **Add a repository** clones one from your connected GitHub or GitLab account. Starred ones are connected in every new chat, the first as the main folder; what you pick for a chat replaces them. To remove a saved folder from the computer's list, open **Files**. Removing never deletes files. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
 
 ## The phone app
 

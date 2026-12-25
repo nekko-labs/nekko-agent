@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { CheckIcon } from '../icons.js';
+
+/** The name of the panel a section sits in: a section of the same name doesn't repeat it. */
+export const PanelTitle = createContext<string | null>(null);
 
 /**
  * Settings on quiet surfaces (docs/design-system.md), the way Security does it:
@@ -21,10 +24,12 @@ export function SettingsSection({
   className?: string;
 } & Omit<React.HTMLAttributes<HTMLElement>, 'title'>) {
   const headingId = id ? `${id}-heading` : undefined;
-  if (bare) {
+  const panel = useContext(PanelTitle);
+  const Heading = panel === null ? 'h2' : 'h4';
+  if (bare || (panel !== null && panel === title)) {
     return (
       <section id={id} aria-labelledby={headingId} className={`min-w-0 ${className}`} {...rest}>
-        <h2 id={headingId} className="sr-only">{title}</h2>
+        <Heading id={headingId} className="sr-only">{title}</Heading>
         {(help != null || meta != null || actions != null) && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             {help != null && <p className="min-w-0 flex-1 basis-48 text-xs text-ink-faint">{help}</p>}
@@ -38,7 +43,7 @@ export function SettingsSection({
   return (
     <section id={id} aria-labelledby={headingId} className={`settings-section min-w-0 ${className}`} {...rest}>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id={headingId} className="text-base font-semibold">{title}</h2>
+        <Heading id={headingId} className={`${panel === null ? 'text-base' : 'text-sm'} font-semibold`}>{title}</Heading>
         {meta != null && <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft">{meta}</span>}
         {actions != null && <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>

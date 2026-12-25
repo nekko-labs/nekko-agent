@@ -1005,6 +1005,7 @@ impl Table {
         register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
+        register_routes!(t, fleet_setup);
         register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
         t.add(
@@ -1097,7 +1098,10 @@ impl Table {
                     None
                 };
                 let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
-                let result = session_ops(ctx, protected, channel, args).await?;
+                let result = match channel {
+                    "session:fork" if from_elsewhere(ctx, &id).await => fork_here(ctx, &id, &args).await?,
+                    _ => session_ops(ctx, protected, channel, args).await?,
+                };
                 if receipt && result == Value::Bool(true) {
                     ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
                 }
@@ -1172,6 +1176,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     scope_summary_args(caller, channel, &mut args);
+    // The window, the Local Web UI and the CLI were checked where they can be
+    // asked to confirm (wire.rs).
+    if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {
+        let (security, ch) = (ctx.security.clone(), channel.to_string());
+        tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
+    }
     match callers::admit(ctx, caller, channel, &mut args)? {
         // Paired computers arrive as Phone after their device gate. They can
         // change the reset time, not author a failure. Dismiss (null) is a clear.
@@ -1747,6 +1757,52 @@ pub async fn create_session_in(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The folders new chats start with that are still saved here, the main one first
+/// (`settings.defaultWorkspaceIds`, the starred ones; a repository's clone is a saved folder too).
+pub fn default_folders(settings: &Value) -> Vec<String> {
+    let saved = settings.get("workspaces").and_then(Value::as_array);
+    let known = |id: &str| saved.is_some_and(|ws| ws.iter().any(|f| f.get("id").and_then(Value::as_str) == Some(id)));
+    let mut out: Vec<String> = Vec::new();
+    for id in settings.get("defaultWorkspaceIds").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(id) = id.as_str().filter(|id| known(id))
+            && !out.iter().any(|x| x == id)
+        {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
+/// Whether a chat started somewhere else: a copy synced from another computer, or an import.
+async fn from_elsewhere(ctx: &Ctx, id: &str) -> bool {
+    let (store, id) = (ctx.sessions_of(id), id.to_string());
+    tokio::task::spawn_blocking(move || {
+        store.meta(&id).is_some_and(|m| {
+            m.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str).is_some_and(|d| !d.is_empty())
+                || m.get("imported").is_some_and(Value::is_object)
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Continue here (#5848): a chat from another computer carried on in a new one that starts as any new chat
+/// here does. Its folders, model and configuration were that computer's and mean nothing on this one.
+async fn fork_here(ctx: &Ctx, id: &str, args: &[Value]) -> Result<Value, String> {
+    let (profile, stores) = ctx.profiles.locate(id);
+    let mut settings = crate::settings::of_chat(ctx, id).await;
+    // The store stamps a top-level chat with `activeProfileId`: the copy stays in its source's profile.
+    if let Some(s) = settings.as_object_mut() {
+        s.insert("activeProfileId".into(), json!(profile));
+    }
+    let folders = default_folders(&settings);
+    let (id, before) = (id.to_string(), arg(args, 1).clone());
+    tokio::task::spawn_blocking(move || stores.sessions.fork_here(&id, &before, &folders, &settings))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|s| s.unwrap_or(Value::Null))
 }
 
 /// A chat's plugin chat data (its file in every plugin's chats folder, #5069) goes

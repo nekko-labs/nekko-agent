@@ -50,9 +50,9 @@ final class TitleComposerEvidenceTests: XCTestCase {
         }
         app.openNewChatConfigurations()
         app.buttons["configurations.detail.simple"].tap()
-        XCTAssertTrue(app.buttons["newChat.folder"].waitForExistence(timeout: 5))
-        app.buttons["newChat.folder"].tap()
-        XCTAssertTrue(app.buttons["Manage folders"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["configurations.folders"].waitForExistence(timeout: 5))
+        app.buttons["configurations.folders"].tap()
+        XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 3))
         attach(app, "new-chat-folder-menu")
         app.terminate()
 

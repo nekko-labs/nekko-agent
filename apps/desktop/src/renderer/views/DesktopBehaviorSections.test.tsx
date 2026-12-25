@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import type { AppSettings } from '@nekko-agent/shared';
+// The sections are called as plain functions here, so a context gives its default.
+vi.mock('react', async (original) => ({ ...await original<object>(), useContext: (c: { _currentValue: unknown }) => c._currentValue }));
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }) }));
 vi.mock('../i18n.js', async (original) => ({ ...await original<object>(), useT: () => (key: string) => key === 'settings.mascot' ? 'Show Nekko mascot' : key }));
 vi.mock('./SettingsView.js', () => ({ Toggle: ({ on, onChange, ...props }: any) => <button role="switch" aria-checked={on} onClick={() => onChange(!on)} {...props} /> }));
@@ -37,9 +39,9 @@ describe('Desktop and Fun settings', () => {
     byId(tree, 'desktop-low-memory').props.onChange({ target: { value: 'ask' } }); expect(update).toHaveBeenLastCalledWith({ lowMemoryAction: undefined });
     elements(tree).find((e) => e.props['aria-label'] === 'Stop closing PioneerGame')!.props.onClick(); expect(update).toHaveBeenLastCalledWith({ lowMemoryCloseApps: ['chrome'] });
   });
-  it('groups independent mascot and default-on farewell switches under Fun', () => {
+  it('keeps the mascot switch under Fun, and none for the tray farewell', () => {
     const html = renderToStaticMarkup(<FunSection settings={{ mascotEnabled: false } as AppSettings} update={vi.fn()} />);
-    expect(html).toContain('>Fun</h2>'); expect(html).toContain('aria-checked="true" aria-label="Tray farewell"');
+    expect(html).toContain('>Fun</h2>'); expect(html).not.toContain('Tray farewell');
     expect(html).toContain('aria-checked="false" aria-label="Show Nekko mascot"');
   });
 });

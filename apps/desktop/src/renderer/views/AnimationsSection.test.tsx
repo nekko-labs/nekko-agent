@@ -6,14 +6,12 @@ import { matchSettingsPages } from '../settingsIndex.js';
 import { stepTextScale, TEXT_SCALES } from '../textScale.js';
 import { AccessibilitySection, AnimationsSection } from './DesktopBehaviorSections.js';
 import { matchSettings } from '../settingsIndex.js';
-import { StyleSection } from './StyleSection.js';
 import { SETTINGS_GROUPS } from './SettingsView.js';
 
 vi.mock('../chrome.js', () => ({ hasAppChrome: false }));
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }), textScaleOf: (v?: number) => v ?? 100 }));
 
 const render = (settings: Partial<AppSettings>) => renderToStaticMarkup(<AnimationsSection settings={settings as AppSettings} update={() => {}} />);
-const renderStyle = (settings: Partial<AppSettings>) => renderToStaticMarkup(<StyleSection settings={settings as AppSettings} update={() => {}} />);
 
 describe('Settings > Customize > Animations', () => {
   it('lives under Customize and remains discoverable by animations, accessibility and font size', () => {
@@ -29,22 +27,6 @@ describe('Settings > Customize > Animations', () => {
     expect(render({ agentActivityAnimation: false })).toMatch(/aria-checked="false"/);
   });
 
-  it('has no text size of its own', () => {
-    const html = render({ textScale: 125 });
-    expect(html).toContain('>Animations<');
-    expect(html).not.toContain('Text size');
-    expect(html).not.toContain('data-text-size-preview');
-  });
-});
-
-describe('Settings > Style text preview', () => {
-  it('sits right after the code font and shows the current size, with nothing to apply', () => {
-    const html = renderStyle({ textScale: 125 });
-    expect(html.indexOf('Code font')).toBeLessThan(html.indexOf('data-text-size-preview'));
-    expect(html.indexOf('data-text-size-preview')).toBeLessThan(html.indexOf('Add your own fonts'));
-    expect(html).toContain('Preview at 125%');
-    expect(html).not.toMatch(/Apply \d/);
-  });
 });
 
 describe('stepTextScale', () => {

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { GitCheckItem, GitChecks, GitHygiene, GitMergeMethod, GitMergeRequest, GitPr, GitPrList, GitThread, GitThreads } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
+import { createChat } from '../../newChatFolders.js';
 import { readScope, writeScope, type GitScope } from './gitScope.js';
 
 /**
@@ -233,7 +234,7 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
             toast('success', `Sent to ${target.title}`);
           }
         } else {
-          const created = await window.nekko.createSession(target.workspaceId);
+          const created = await createChat(store, target.workspaceId);
           void store.refreshSessions();
           const branchNote = `Work on the PR's branch \`${pr.head}\`.\n\n`;
           useStore.setState({ composerInbox: { sessionId: created.id, text: branchNote + text, run: true } });

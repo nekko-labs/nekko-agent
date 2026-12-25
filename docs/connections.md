@@ -1,6 +1,6 @@
 # Connections
 
-**Settings > Connections** lists everything Nekko Agent connects to besides your own computer. Nekko Agent sends no usage or crash reports unless you turn them on ([Usage and crash reports](usage-reports.md)).
+**Settings > Safety > Connections** lists everything Nekko Agent connects to besides your own computer. Nekko Agent sends no usage or crash reports unless you turn them on ([Usage and crash reports](usage-reports.md)).
 
 ## Product dashboards in Nekko Cloud
 
@@ -28,7 +28,7 @@ Each row has its own switch. Turning a row off blocks that connection everywhere
 
 For native online model replies, the daemon checks reachability on the **computer running the agent**, not on a paired phone or browser. Timestamped loss/restoration notices appear in the chat's **Internet connectivity** history and, outside Incognito, its command log. Saved tool results are retained; notices are never sent to the model.
 
-**Settings > Agent loop > Automatically resume after internet restoration** is **off by default**. With it off, confirmed loss interrupts the reply; select **Continue** after reconnecting. With it on, the same model request may continue after stable restoration for up to 30 minutes. **Additional provider usage may incur charges.** Completed tools are not replayed, and Stop ends the wait immediately. Turning it on after a reply already ended does not restart that reply. Existing retries for provider-specific failures are unchanged.
+**Settings > Agents > While you’re away > Automatically resume after internet restoration** is **off by default**. With it off, confirmed loss interrupts the reply; select **Continue** after reconnecting. With it on, the same model request may continue after stable restoration for up to 30 minutes. **Additional provider usage may incur charges.** Completed tools are not replayed, and Stop ends the wait immediately. Turning it on after a reply already ended does not restart that reply. Existing retries for provider-specific failures are unchanged.
 
 While native public-model work is active, or an interrupted reply awaits a restoration notice (at most 30 minutes), Nekko requests two public HTTPS 204 endpoints: `www.gstatic.com/generate_204` and `cp.cloudflare.com/generate_204`. No prompt, account token, cookie or session identifier is sent, but these services see your source IP. Requests are bounded, debounced, recorded under **Model providers**, and stop when that connection or **All connections off** is disabled. Local/LAN inference does not trigger these probes. Blocking both destinations or a captive portal can look unreachable, even if other sites work.
 

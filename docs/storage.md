@@ -148,7 +148,7 @@ against uncooperative or invisible writers. No production hibernation is enabled
 A plugin can keep data of its own, such as the Notes plugin's notes for each chat. It stays on this computer:
 
 - **It never syncs.** Nekko Cloud doesn't carry it, on any plan. A synced chat reaches your other computers without the notes a plugin kept beside it. How you arranged the app does sync, and can name a plugin's panel or theme, never what the plugin saved.
-- **It isn't in Export settings** (Settings > System > Backup & restore).
+- **It isn't in Export settings** (Settings > System > Backup and import).
 - **It is a plain file**, not encrypted, in the `plugins` folder of Nekko's data folder (`~/.nekko/nekko-agent` unless you chose another).
 - **Your own backups copy it.** If you put the data folder in iCloud Drive or Dropbox, or a backup such as Time Machine covers it, plugin data goes there with the rest.
 - **To delete it:** removing a plugin deletes all it saved, deleting a chat deletes what plugins kept for that chat, and **Delete everything** removes every plugin with its data.
@@ -157,7 +157,7 @@ This is about what Nekko does with the data. A plugin you allowed to reach the i
 
 ## Delete everything
 
-**Settings > System > Data & privacy > Delete everything** removes what Nekko keeps about you from this computer, for every profile: chats with their audit trail and pictures, files agents made in Nekko's own scratch folder, memory notes, to-dos and reminders, voices you made, plugins and skills you added, settings and how you arranged the app, sign-ins and keys, automations, remote access, and logs. The app then starts again as new. If something can't be deleted, the rest still is, and a message names what stayed.
+**Settings > System > Delete and reset > Delete everything** removes what Nekko keeps about you from this computer, for every profile: chats with their audit trail and pictures, files agents made in Nekko's own scratch folder, memory notes, to-dos and reminders, voices you made, plugins and skills you added, settings and how you arranged the app, sign-ins and keys, automations, remote access, and logs. The app then starts again as new. If something can't be deleted, the rest still is, and a message names what stayed.
 
 It leaves:
 

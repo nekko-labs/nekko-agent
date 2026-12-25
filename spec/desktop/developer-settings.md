@@ -15,7 +15,7 @@ area: desktop
 
 ## The page `[implemented; unit-tested, fixture-verified]`
 
-- **Setup**: pick a page (Hello, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows.- **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
+- **Setup**: pick a page (Hello, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows.- **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **New automations** (2026-12-25) is there ahead of its screens and changes nothing yet; see [Automations: set up by asking](../automation/automations-made-by-asking.md#the-switch-implemented-2026-12-25-unit-tests-and-a-hidden-renderer-capture). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
 - **Open a state**: show a screen that is hard to reach once used (see below).
 - **Controls**: Show server controls and Show model-switch token notice, moved as they were from System > Developer.
 

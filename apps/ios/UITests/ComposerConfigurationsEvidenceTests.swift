@@ -13,7 +13,10 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
             attach(app, "chat-\(tag)")
             let configurations = app.buttons["chat.configurations"]
+            let checkWidth = expert && theme == "light"
+            if checkWidth { XCTAssertTrue(configurations.waitForExistence(timeout: 15)) }
             guard configurations.exists else { app.terminate(); continue }
+            if checkWidth { checkChipWidth(configurations, in: app) }
             let add = app.buttons["composer.add"].frame
             for id in ["chat.mode", "composer.mic"] { XCTAssertEqual(app.buttons[id].frame.midY, add.midY, accuracy: 1, id) }
             XCTAssertTrue(app.buttons["Send"].exists, "Send is beside the mic at all times")
@@ -187,7 +190,7 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             attach(app, "new-chat-advanced-\(theme)-changed")
             reveal(app.buttons["configurations.folders"], in: sheet)
             app.buttons["configurations.folders"].tap()
-            XCTAssertTrue(app.buttons["newChat.folder"].waitForExistence(timeout: 5), "the main folder is picked with the others")
+            XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 5), "the folders are picked in their list")
             attach(app, "new-chat-advanced-\(theme)-folders")
             app.navigationBars["Folders"].buttons["Done"].tap()
             let simple = app.buttons["configurations.detail.simple"]
@@ -228,22 +231,22 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         attach(app, "new-chat-offline-mcp")
     }
 
-    /// The chip never shows setting icons, in Advanced or Simple (2026-12-24): switching keeps it the same width.
-    func testTheChipShowsNoIconsInEitherView() {
-        let app = launch("light", true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
-        let chip = app.buttons["chat.configurations"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 15))
-        _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
+    /// Compare the same empty composer, then restore Advanced before testing its controls.
+    private func checkChipWidth(_ chip: XCUIElement, in app: XCUIApplication) {
         let advanced = chip.frame.width
         attach(app, "chip-advanced")
-        chip.tap()
-        let simple = app.buttons["configurations.detail.simple"]
-        XCTAssertTrue(simple.waitForExistence(timeout: 5))
-        simple.tap()
-        app.buttons["Done"].tap()
-        XCTAssertTrue(simple.waitForNonExistence(timeout: 5))
-        attach(app, "chip-simple")
-        XCTAssertEqual(chip.frame.width, advanced, accuracy: 1, "Advanced showed no extra icons")
+        for view in ["simple", "advanced"] {
+            chip.tap()
+            let button = app.buttons["configurations.detail.\(view)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            app.buttons["Done"].tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+            if view == "simple" {
+                attach(app, "chip-simple")
+                XCTAssertEqual(chip.frame.width, advanced, accuracy: 1, "Advanced showed no extra icons")
+            }
+        }
     }
 
     /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above. One the lazy list

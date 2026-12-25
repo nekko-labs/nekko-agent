@@ -98,7 +98,7 @@ function ViewBody({ view }: { view: View }) {
 }
 
 /** Phone bottom-tab destinations (the remote-control essentials). */
-const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
+const MOBILE_NAV: View[] = ['command', 'workflows', 'training', 'settings'];
 
 // Once: the built-in arrangement follows the chosen layout (layouts.ts).
 followArrangement();

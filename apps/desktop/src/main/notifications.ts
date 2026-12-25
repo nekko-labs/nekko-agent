@@ -1,5 +1,5 @@
 import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, decideReminderNotice, decideRunNotice, type Notice } from '../notificationPolicy.js';
+import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, fleetSetupNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -15,6 +15,7 @@ export function startMainNotifications(
   post: (notice: Notice) => void,
   makeSocket: (url: string) => WebSocket = url => new WebSocket(url),
   context: () => { windowHidden: boolean; visibleSessionId: string | null; visibleView?: string | null } = () => ({ windowHidden: true, visibleSessionId: null }),
+  openLink: (url: string) => void = () => {},
 ): () => void {
   let disposed = false;
   let socket: WebSocket | null = null;
@@ -115,6 +116,22 @@ export function startMainNotifications(
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
   };
 
+  /** A phone asked for Fleet setup here (#5794): open it when nobody is at the computer, else ask with a notification. */
+  const showFleetSetup = async (asked: { id?: unknown; open?: unknown }) => {
+    if (typeof asked?.id !== 'number') return;
+    let shown = 'window';
+    try {
+      if (asked.open === true) openLink(FLEET_SETUP_LINK);
+      else {
+        const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+        if (disposed) return;
+        shown = settings?.desktopNotifications === false ? 'muted' : 'notice';
+        if (shown === 'notice') post(fleetSetupNotice());
+      }
+      await engine.call(IpcChannels.fleetSetupShown, asked.id, shown);
+    } catch { /* No answer: the phone says it could not be shown. */ }
+  };
+
   const schedule = () => {
     if (disposed) return;
     clearTimeout(timer);
@@ -157,6 +174,8 @@ export function startMainNotifications(
             notifySafetyExit(frame.payload as RemoteSafetyExit);
           } else if (frame.channel === IpcEvents.runnersFleetAlert && frame.payload) {
             void notifyFleetAlert(frame.payload);
+          } else if (frame.channel === IpcEvents.fleetSetupAsked && frame.payload) {
+            void showFleetSetup(frame.payload);
           } else if (frame.channel === IpcEvents.todosReminder && frame.payload) {
             void notifyReminder(frame.payload);
           }

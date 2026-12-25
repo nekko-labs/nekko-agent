@@ -40,6 +40,7 @@ const SETTINGS = {
   phoneChanges: true,
   accent: '#6d5efc',
   accent2: '#22d3ee',
+  experimental: { fleet: true, voice: true },
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',
@@ -254,6 +255,7 @@ describe('settings from a phone', () => {
       expect(view.connectors).toEqual([{ connected: true, kind: 'github' }]);
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
+      expect(view.experimental).toEqual({ fleet: true });
       expect(view.defaultModelId).toBe('m1');
       expect(view.effort).toBe('high');
     }

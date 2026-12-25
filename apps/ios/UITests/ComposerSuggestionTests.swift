@@ -84,8 +84,12 @@ final class ComposerSuggestionTests: XCTestCase {
         XCTAssertFalse(app.buttons["composer.useSuggestion"].exists)
         let field = app.textViews["chat.message"]
         XCTAssertEqual(field.value as? String ?? "", "", "the suggestion is not a draft yet")
+        let send = app.buttons["Send"]
+        XCTAssertFalse(send.isEnabled, "Offering a suggestion should not enable Send")
         use.tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5), "the suggestion is waiting for Send")
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed, "Use makes the draft ready to send")
         XCTAssertEqual(field.value as? String, suggestion)
         XCTAssertFalse(use.exists, "the accepted suggestion no longer shows")
         XCTAssertFalse(transcript.staticTexts.matching(NSPredicate(format: "label == %@", "You: " + suggestion)).firstMatch.exists, "the suggestion was not sent")

@@ -16,6 +16,7 @@ import {
   runnerTitle,
   scopeName,
   sizeNotice,
+  savedVmText,
   slotLines,
   stepText,
   formatMinutes,
@@ -511,6 +512,7 @@ export function RunnerCard({ view: given, now, image = null, compact = false, on
   const slots = slotLines(view, now).filter((s) => !s.busy && (!compact || (s.vm && !idleVms.has(s.vm))));
   const stateLabel = `${STATE_LABELS[state] ?? state}${compact && idleVms.size ? ` · ${idleVms.size} idle` : ''}`;
   const waitingTip = [stateLabel, ...view.reasons.map((r) => reasonText(r).sentence)].join('\n');
+  const savedVm = savedVmText(view, now);
   const reasons = state === 'draining' ? view.reasons.slice(0, compact ? 1 : undefined) : [];
 
   const setEnabled = async (enabled: boolean) => {
@@ -556,6 +558,7 @@ export function RunnerCard({ view: given, now, image = null, compact = false, on
         {image && settingUp && <ImageRow image={image} onSetup={onSetup} />}
         {missingTools.length > 0 && <MissingToolsRow tools={missingTools} onAddTools={onAddTools} />}
         <SizeNoticeRow view={view} beginReply={beginReply} />
+        {savedVm && <p className="text-xs text-ink-soft" data-saved-vm>{savedVm}</p>}
         {reasons.length > 0 && (
           <ul className="text-xs text-ink-soft" data-runner-reasons>
             {reasons.map((r) => <li key={r}>{reasonText(r).sentence}</li>)}

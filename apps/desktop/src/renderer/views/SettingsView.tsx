@@ -1,11 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ImportChatsSection } from '../components/ImportChatsSection.js';
-import { AboutYouSection } from './AboutYouSettings.js';
-import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
 import { CHAT_MODE_ICON, GfIcon, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
-import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
-import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, TerminalRenderer, UpdateCheckSettings } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
+import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, UpdateCheckSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store.js';
 import { PromptProfilesSettings } from '../components/PromptProfilesSettings.js';
@@ -13,17 +11,18 @@ import { QuietTabs, StatusDot } from '../components/primitives/index.js';
 import { UpdateProgress, useUpdater } from '../components/UpdateBanner.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
-import { ThemeLine } from '../components/ThemeGallery.js';
+import { themeName, ThemeLine } from '../components/ThemeGallery.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
-import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, ChevronIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, PlugIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
+import { ArchiveIcon, BellIcon, BoltIcon, BranchIcon, ChatIcon, CodeIcon, DocTextIcon, DownloadIcon, GlobeIcon, HandIcon, LaptopIcon, LayoutIcon, LockIcon, MoonIcon, PanelLeftIcon, PhoneIcon, PhotoIcon, PlugIcon, RepeatIcon, RobotIcon, RouteIcon, ShieldCheckIcon, ShieldIcon, SlidersIcon, SparkleIcon, SunIcon, TerminalIcon, TrashIcon, UserIcon, WaveformIcon, WorktreeIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
 import { AccountPage } from '../components/account/AccountPage.js';
-import { goToAccountPanel, isAccountPanel, settingsPageOf, showAccountPanel } from '../components/account/accountPanels.js';
+import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
+import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
@@ -49,11 +48,10 @@ import { usePluginConnectors, usePluginHooks } from '../components/pluginConnect
 import { DeleteEverythingDialog, startFresh, wipeEverything } from '../components/DeleteEverythingDialog.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
-import { openCustomize } from '../components/CustomizeExperience.js';
 import { WhatShowsSettings } from '../components/WhatShowsSettings.js';
 import { WorkingStepsChoice } from '../components/WorkingStepsSetting.js';
 import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
-import { useShown } from '../simpleMode.js';
+import { useAgentsView } from '../agentsView.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { YourLookSection } from '../components/YourLookSection.js';
@@ -90,9 +88,9 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 
 /**
  * You first: Account holds your plan, sync, fleet, server, profiles, storage and
- * privacy as panels (components/account/AccountPage.tsx).
- * The rest sit under two rail labels: how Nekko Agent works, then privacy and
- * the devices it reaches, with Developer last. Each group is its own page.
+ * privacy (components/account/AccountPage.tsx). The rest sit under two rail
+ * labels: how Nekko Agent works, then privacy and the devices it reaches, with
+ * Developer last. Each is a page of panels that fold (decision 0196).
  */
 export const SETTINGS_GROUPS = [
   { id: 'account', label: msg('Account'), icon: UserIcon },
@@ -100,24 +98,18 @@ export const SETTINGS_GROUPS = [
   { id: 'customize', label: msg('Look and layout'), icon: SlidersIcon, section: msg('Nekko Agent') },
   { id: 'agents', label: msg('Agents'), icon: RobotIcon, section: msg('Nekko Agent') },
   { id: 'git', label: msg('Git'), icon: ({ className }: { className: string }) => <GfIcon name="git-merge" className={className} />, section: msg('Nekko Agent') },
-  { id: 'tools', label: msg('Tools'), icon: WrenchIcon, section: msg('Nekko Agent') },
+  { id: 'connectors', label: msg('Connectors and tools'), icon: PlugIcon, section: msg('Nekko Agent') },
   { id: 'safety', label: msg('Safety'), icon: ShieldIcon, section: msg('Privacy and devices') },
-  { id: 'connectors', label: msg('Connectors'), icon: PlugIcon, section: msg('Privacy and devices') },
-  { id: 'connections', label: msg('Connections'), icon: GlobeIcon, section: msg('Privacy and devices') },
   { id: 'phone', label: msg('Phone and computers'), icon: PhoneIcon, section: msg('Privacy and devices') },
   { id: 'system', label: msg('System'), icon: SettingsIcon, section: msg('Privacy and devices') },
   { id: 'developer', label: msg('Developer'), icon: CodeIcon, section: msg('Privacy and devices') },
 ] as const;
 /** The rail label a group sits under, if any (Account has none). */
 export const groupSection = (g: (typeof SETTINGS_GROUPS)[number]): string | undefined => ('section' in g ? g.section : undefined);
-/**
- * Server sits in the rail's top block, after Connectors, and leads the page:
- * the agent server is how other programs reach this app, so it is found where
- * the app's own connections are, not on the Models page it used to share.
- */
-export const SERVER_GROUP = { id: 'server', label: msg('Agent server'), icon: GfServerIcon } as const;
-type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]['id'] | typeof SERVER_GROUP.id;
-const GROUP_IDS = new Set<string>([SERVER_GROUP.id, ...SETTINGS_GROUPS.map((g) => g.id)]);
+type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]['id'];
+const GROUP_IDS = new Set<string>(SETTINGS_GROUPS.map((g) => g.id));
+
+const GitPullRequestIcon = ({ className }: { className?: string }) => <GfIcon name="git-pull-request" className={className} />;
 
 /** Which group is on screen; `all` while searching, so a search reaches every page. */
 const PageContext = createContext<{ active: SettingsGroupId; all: boolean }>({ active: SETTINGS_GROUPS[0].id, all: true });
@@ -127,29 +119,13 @@ let lastPage: SettingsGroupId = SETTINGS_GROUPS[0].id;
 
 function SettingsGroup({ id, label, children }: { id: SettingsGroupId; label?: string; children: React.ReactNode }) {
   const page = useContext(PageContext);
-  const title = label ?? tx([SERVER_GROUP, ...SETTINGS_GROUPS].find((g) => g.id === id)!.label);
+  const title = label ?? tx(SETTINGS_GROUPS.find((g) => g.id === id)!.label);
   // Every group stays mounted, only hidden: deep links, anchors and search find it by id.
   return (
     <div id={`settings-${id}`} data-settings-group={id} className="settings-group" aria-labelledby={`settings-${id}-title`} role="region" hidden={!page.all && page.active !== id}>
       <h2 id={`settings-${id}-title`} className="settings-group-title">{title}</h2>
-      {children}
+      <SettingsPageId.Provider value={id}>{children}</SettingsPageId.Provider>
     </div>
-  );
-}
-
-/**
- * Developer settings while Advanced settings is hidden (Customize > What shows):
- * folded behind one row rather than gone, so they stay one click away.
- */
-function AdvancedFold({ children }: { children: React.ReactNode }) {
-  const shown = useShown('set-tools');
-  const [open, setOpen] = useState(false);
-  if (shown || open) return <>{children}</>;
-  return (
-    <section className="settings-section flex flex-wrap items-center gap-4" data-advanced-fold>
-      <p className="min-w-0 flex-1 text-xs text-ink-soft">{tx('Turn on Advanced settings in What shows to keep these tools visible.')}</p>
-      <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setOpen(true)}>{tx('Show advanced settings')}</button>
-    </section>
   );
 }
 
@@ -167,24 +143,23 @@ export function SettingsView() {
   useTexts();
   const { applyTheme, onboardingOpen, wavePreset, settings, settingsError, refreshSettings } = useStore(useShallow((s) => ({ applyTheme: s.applyTheme, onboardingOpen: s.onboardingOpen, wavePreset: s.resolvedPreset, settings: s.settings, settingsError: s.settingsError, refreshSettings: s.refreshSettings })));
   const tr = useT();
+  const agentsView = useAgentsView();
   const prevOnboardingOpen = useRef(onboardingOpen);
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActiveState] = useState<SettingsGroupId>(() => {
     const asked = takePendingSettingsPage();
     const page = asked && settingsPageOf(asked);
-    if (asked && isAccountPanel(asked)) showAccountPanel(asked);
+    if (asked && isPanelPage(asked)) openSettingsPanel(asked);
     if (page && GROUP_IDS.has(page)) lastPage = page as SettingsGroupId;
     return lastPage;
   });
-  const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
-  const [worktreesOpen, setWorktreesOpen] = useState(false);
+  const setActive = (id: SettingsGroupId) => {
+    lastPage = id;
+    setActiveState(id);
+    if (pageRef.current) pageRef.current.style.minHeight = ''; // keepInPlace's spare height is for the page you left.
+  };
   const [searching, setSearching] = useState(false);
-  // Nothing about computers until one is connected; Advanced settings is where the first one is paired.
-  const advanced = useShown('set-tools');
-  const hasComputers = useStore((s) => s.computers.length > 0);
-  const computersPage = advanced || hasComputers;
-  const phoneLabel = computersPage ? undefined : tx('Phone pairing');
   const goTo = (id: SettingsGroupId) => {
     setActive(id);
     const scroller = scrollRef.current;
@@ -193,12 +168,12 @@ export function SettingsView() {
     if (searching) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' });
     else scroller.scrollTop = 0;
   };
-  /** Any page by id, including the ones that are panels of Account now (Storage, Sync). */
+  /** Any page by id, including the ones that are panels now (Storage, Connections). */
   const openPage = (id: string) => {
     const page = settingsPageOf(id);
     if (!GROUP_IDS.has(page)) return;
     goTo(page as SettingsGroupId);
-    if (isAccountPanel(id)) goToAccountPanel(id);
+    if (isPanelPage(id)) goToSettingsPanel(id);
   };
   useEffect(() => {
     const onPage = (e: Event) => { const id = (e as CustomEvent<string>).detail; takePendingSettingsPage(); openPage(id); };
@@ -210,8 +185,8 @@ export function SettingsView() {
     const group = el?.closest<HTMLElement>('[data-settings-group]')?.dataset.settingsGroup;
     if (!el || !group || !GROUP_IDS.has(group)) return false;
     setActive(group as SettingsGroupId);
-    const panel = el.closest<HTMLElement>('[data-account-panel]')?.dataset.accountPanel;
-    if (panel && isAccountPanel(panel)) showAccountPanel(panel);
+    const panel = el.closest<HTMLElement>('[data-settings-panel]')?.dataset.settingsPanel;
+    if (panel) openSettingsPanel(panel, group);
     requestAnimationFrame(() => el.scrollIntoView({ block }));
     return true;
   };
@@ -263,16 +238,15 @@ export function SettingsView() {
 
   if (!settings) return <ServiceLoadState label="settings" error={settingsError} retry={reload} />;
 
+  // What the closed panels say.
+  const archiveDays = autoArchiveDays(settings.autoCompleteAfterDays);
+  const hooksOn = (settings.hooks ?? []).filter((h) => h.enabled !== false).length;
+  const mcpOn = (settings.mcpServers ?? []).filter((m) => m.enabled).length;
+
   return (
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        <div aria-label={tx('Shortcuts')} className="settings-shortcuts">
-          <button className="settings-nav-item" onClick={openCustomize}>{tx('Customize')}</button>
-          <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
-            <SERVER_GROUP.icon className="h-4 w-4 shrink-0" />{tx(SERVER_GROUP.label)}
-          </button>
-        </div>
         <SettingsSearch root={pageRef} onOpenChange={onSearchOpen} />
         <nav aria-label={tx('Settings sections')} className="settings-nav">
           {SETTINGS_GROUPS.map((g, i) => {
@@ -286,7 +260,7 @@ export function SettingsView() {
                   aria-current={active === g.id ? 'page' : undefined}
                   onClick={() => goTo(g.id)}
                 >
-                  <g.icon className="h-4 w-4 shrink-0" />{g.id === 'general' ? tr('settings.general') : g.id === 'phone' ? phoneLabel ?? tx(g.label) : tx(g.label)}
+                  <g.icon className="h-4 w-4 shrink-0" />{g.id === 'general' ? tr('settings.general') : tx(g.label)}
                 </button>
               </React.Fragment>
             );
@@ -295,248 +269,307 @@ export function SettingsView() {
       </aside>
       <div ref={scrollRef} className="settings-content">
         <PageContext.Provider value={{ active, all: searching }}>
+        <SearchingSettings.Provider value={searching}>
         <div ref={pageRef} className="settings-page" data-settings-paged={searching ? undefined : ''} data-presenter-exempt>
           <AgentsBreadcrumb />
           {settingsError && <ServiceLoadState label="settings" error={settingsError} retry={reload} />}
           <div className="min-w-0">
-            <SettingsGroup id="server">
-              <ErrorBoundary label="Agent server"><AgentServerSection /></ErrorBoundary>
-            </SettingsGroup>
             <SettingsGroup id="account">
               <ErrorBoundary label="Account">
-                <AccountPage settings={settings} update={update} active={active === 'account'} searching={searching} goTo={(page) => {
-                  if (page === 'git') setWorktreesOpen(true);
-                  openPage(page);
+                <AccountPage settings={settings} update={update} active={active === 'account'} goTo={(page) => {
+                  // Storage's "See all" is about the worktrees.
+                  if (page === 'git') showElement(document.getElementById('settings-worktrees'));
+                  else openPage(page);
                 }} />
               </ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
-              <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="chats" title={tx('Chats')}>
-                <SettingRow
-                  htmlFor="chat-pane-action"
-                  title={tx('Chat pane top-right action')}
-                  detail={tx('Archive keeps the chat under Archived until you delete it.')}
-                  control={
-                    <select id="chat-pane-action" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={settings.chatPaneAction === 'delete' ? 'delete' : 'complete'} onChange={(e) => update({ chatPaneAction: e.target.value === 'delete' ? 'delete' : 'complete' })}>
-                      {/* Stored as 'complete' for older builds and the phones; it means Archive. */}
-                      <option value="complete">{tx('Archive (default)')}</option>
-                      <option value="delete">{tx('Delete')}</option>
-                    </select>
-                  }
-                />
-                <SettingRow
-                  htmlFor="auto-archive-after"
-                  title={tx('Archive idle agents after')}
-                  detail={tx('Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.')}
-                  control={
-                    <select id="auto-archive-after" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={autoArchiveDays(settings.autoCompleteAfterDays)} onChange={(e) => update({ autoCompleteAfterDays: Number(e.target.value) })}>
-                      {AUTO_ARCHIVE_CHOICES.map((c) => (
-                        <option key={c.days} value={c.days}>{c.label}{c.days === AUTO_ARCHIVE_DEFAULT_DAYS ? ` ${tx('(default)')}` : ''}</option>
-                      ))}
-                    </select>
-                  }
-                />
-                <SettingRow title={tx('Confirm deletions')} control={<Toggle aria-label={tx('Confirm deletions')} on={settings.skipDeleteConfirmation !== true} onChange={(v) => update({ skipDeleteConfirmation: !v })} />} />
-              </SettingsSection>
-              <ErrorBoundary label="Desktop behavior"><DesktopBehaviorSection settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="language-and-help" title={tr('settings.languageAndHelp')}>
-                <SettingRow
-                  htmlFor="settings-language"
-                  title={tr('settings.language')}
-                  detail={tr('settings.languageHint')}
-                  detailId="settings-language-hint"
-                  control={<LanguagePicker id="settings-language" describedBy="settings-language-hint" />}
-                />
-                <SettingRow title={tr('settings.showTips')} control={<Toggle aria-label={tr('settings.showTips')} data-testid="Show tips" on={settings.showTips !== false} onChange={(v) => update({ showTips: v })} />} />
-                <SettingRow
-                  title={tr('settings.setupWizard')}
-                  detail={tr('settings.setupWizardHint')}
-                  control={<button className="btn btn-ghost py-1 text-xs" onClick={() => void replaySetup()}>{tr('settings.replaySetup')}</button>}
-                />
-              </SettingsSection>
-              <ErrorBoundary label="Voice settings"><VoiceSettings /></ErrorBoundary>
-              <ErrorBoundary label="Voice downloads"><VoicePacksSection /></ErrorBoundary>
-              <SettingsSection id="chat-history" title={tx('Chat history')}>
-                <SettingRow title={tx('Chat history moved to Storage.')} detail={tx('Its size and cleanup sit beside everything else Nekko keeps on this computer.')} control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => openPage('storage')}>{tx('Open Storage')}</button>} />
-              </SettingsSection>
-              <section className="card mt-5 p-5" data-repo-folder>
-                <h2 className="font-semibold">{tx('Repositories folder')}</h2>
-                <p className="mt-1 text-xs text-ink-soft">{tx('Where a repository added to a chat is cloned when no copy is already on this computer. Repositories already added stay where they are.')}</p>
-                <div className="mt-3 flex min-w-0 items-center gap-3">
-                  <span className="min-w-0 flex-1 truncate text-xs" title={settings.repoCloneDir}>{settings.repoCloneDir || tx('Not chosen yet. You are asked the first time a repository needs cloning.')}</span>
-                  <button type="button" className="btn btn-outline shrink-0 text-xs" onClick={async () => { const dir = await window.nekko.pickFolder(); if (dir) update({ repoCloneDir: dir }); }}>
-                    {settings.repoCloneDir ? tx('Change…') : tx('Choose…')}
-                  </button>
-                </div>
-              </section>
-            </SettingsGroup>
-            <SettingsGroup id="phone" label={phoneLabel}>
-              {/* Remote access (relay) */}
-              <ErrorBoundary label="Remote access"><RemoteAccess /></ErrorBoundary>
-              {/* settings-computers: the old group's anchor, so links to it still land here. */}
-              {computersPage && <div id="settings-computers">
-                <ErrorBoundary label="Computers"><ComputersSection /></ErrorBoundary>
-              </div>}
-            </SettingsGroup>
-            <SettingsGroup id="customize">
-              <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
-              <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
-              <ErrorBoundary label="Message box"><ComposerStyleSection /></ErrorBoundary>
-              <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
-              <SettingsSection id="appearance" title={tx('Theme')}>
-                <ErrorBoundary label="Appearance"><ThemeLine settings={settings} /></ErrorBoundary>
-                <SettingRow
-                  title={tx('Background animation')}
-                  detailId="background-animation-hint"
-                  detail={pixelWaveFor(wavePreset)
-                    ? tx('Moving pixel dots only in empty new-agent windows. Turn off for lower power use.')
-                    : tx('Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.')}
-                  control={<Toggle aria-label={tx('Background animation')} aria-describedby="background-animation-hint" on={settings.backgroundAnimation !== false} onChange={(v) => update({ backgroundAnimation: v })} />}
-                />
-              </SettingsSection>
-              {/* Keep existing subsection anchors while the rail groups them under Customize. */}
-              <div id="settings-accessibility">
-                <AccessibilitySection settings={settings} update={update} />
-              </div>
-              <div id="settings-style">
-                <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
-              </div>
-              <div id="settings-animations">
-                <AnimationsSection settings={settings} update={update} />
-              </div>
-              <SettingsSection id="agents-wall" title={tx('Agents wall')}>
-                <SettingRow title={tx('Plan display')} htmlFor="plan-display" detail={tx('Choose how much of the plan appears above the message box.')}
-                  control={<select id="plan-display" className="quiet-field" value={settings.planDisplay ?? 'balanced'} onChange={e => update({ planDisplay: e.target.value as PlanDisplay })}>
-                    {PLAN_DISPLAYS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                  </select>} />
-                <WallLayoutSettings settings={settings} update={update} />
-                <SettingRow
-                  title={tx('Auto-add new agents')}
-                  detail={tx('Add newly created top-level agents to the wall automatically.')}
-                  control={<Toggle aria-label={tx('Auto-add new agents')} on={loadWallState(localStorage, settings.commandWall).autoAdd} onChange={async (v) => {
-                    const wall = { ...loadWallState(localStorage, settings.commandWall), autoAdd: v };
-                    await update({ commandWall: toWallSetting(wall) });
-                    saveWallState(localStorage, wall);
-                  }} />}
-                />
-              </SettingsSection>
-              <ErrorBoundary label="Open new agents"><OpenNewAgentsSettings /></ErrorBoundary>
-              <ErrorBoundary label="Sidebar"><SidebarSettings settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="working-steps" title={tx('Working steps')} help={tx('The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.')}>
-                <WorkingStepsChoice />
-              </SettingsSection>
-              <ErrorBoundary label="What shows"><WhatShowsSettings /></ErrorBoundary>
-              <FunSection settings={settings} update={update} />
-            </SettingsGroup>
-            <SettingsGroup id="agents">
-              <WorkflowSetting settings={settings} update={update} />
-              <ErrorBoundary label="Agent loop"><AgentLoopSection settings={settings} update={update} /></ErrorBoundary>
-              {/* The system prompt shapes how agents answer, so it lives with them, not with Appearance. */}
-              <ErrorBoundary label="Customization"><CustomizationSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="System prompt size"><PromptProfilesSettings settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="spec-driven" title={tx('Spec-driven development')} help={tx('The default workflow for building a spec and tasks from a conversation. Each chat can override it in the Context panel.')}>
-                <ChoiceList
-                  label={tx('Spec-driven development')}
-                  value={settings.specMethodology ?? DEFAULT_SPEC_METHODOLOGY}
-                  onChange={(id) => update({ specMethodology: id })}
-                  items={SPEC_METHODOLOGIES.map((m) => ({ value: m.id, label: m.label, detail: m.description }))}
-                />
-              </SettingsSection>
-              <SettingsSection id="orchestration" title={tx('Orchestration mode')} help={tx('Default for chats. No subagents blocks delegation in all Nekko chats.')}>
-                <ChoiceList
-                  label={tx('Orchestration mode')}
-                  value={(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy}
-                  onChange={(strategy) => update({ orchestration: { ...(settings.orchestration ?? DEFAULT_ORCHESTRATION), strategy } })}
-                  items={ORCHESTRATION_CHOICES.map((st) => ({ value: st.id, label: st.label, detail: st.description }))}
-                />
-                {(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy !== 'solo' && ([
-                  { key: 'maxDepth', label: msg('Max nesting depth'), min: 1, max: 4 },
-                  { key: 'maxParallel', label: msg('Parallel sub-agents (advisory)'), min: 1, max: 12 },
-                ] as const).map((f) => {
-                  const cur = settings.orchestration ?? DEFAULT_ORCHESTRATION;
-                  return (
+              <div className="settings-panels">
+                <SettingsPanel id="notify" title={tx('Notifications')} Icon={BellIcon} line={settings.desktopNotifications !== false ? tx('On') : tx('Off')} openByDefault>
+                  <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="chats-files" title={tx('Chats')} Icon={ChatIcon} line={archiveDays ? tx('Archive after {n} days', { n: archiveDays }) : tx('Never archived')}>
+                  <SettingsSection id="chats" title={tx('Chats')}>
                     <SettingRow
-                      key={f.key}
-                      htmlFor={`orchestration-${f.key}`}
-                      title={tx(f.label)}
+                      htmlFor="chat-pane-action"
+                      title={tx('Chat pane top-right action')}
+                      detail={tx('Archive keeps the chat under Archived until you delete it.')}
                       control={
-                        <input
-                          id={`orchestration-${f.key}`}
-                          type="number"
-                          min={f.min}
-                          max={f.max}
-                          value={cur[f.key]}
-                          onChange={(e) => {
-                            const n = Math.max(f.min, Math.min(f.max, Number(e.target.value) || f.min));
-                            update({ orchestration: { ...cur, [f.key]: n } });
-                          }}
-                          className="quiet-field w-20 py-1 tabular-nums"
-                        />
+                        <select id="chat-pane-action" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={settings.chatPaneAction === 'delete' ? 'delete' : 'complete'} onChange={(e) => update({ chatPaneAction: e.target.value === 'delete' ? 'delete' : 'complete' })}>
+                          {/* Stored as 'complete' for older builds and the phones; it means Archive. */}
+                          <option value="complete">{tx('Archive (default)')}</option>
+                          <option value="delete">{tx('Delete')}</option>
+                        </select>
                       }
                     />
-                  );
-                })}
-              </SettingsSection>
-              <SettingsSection id="agent-pictures" title={tx('Pictures')} help={tx('Agents in chats on this computer can make and edit pictures with its picture models, or with paid cloud models on your OpenRouter account, which ask first.')}><div className="mt-(--q-inline)"><ErrorBoundary label="Pictures"><PictureModelSettings settings={settings} update={update} /></ErrorBoundary></div></SettingsSection>
-              <SettingsSection id="delegation-routes" title={tx('Delegation routes')}><div className="mt-(--q-inline)"><ErrorBoundary label="Delegation routes"><DelegationRouteSettings settings={settings} update={update} /></ErrorBoundary></div></SettingsSection>
-              <ErrorBoundary label="Hooks"><HooksSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Automations"><AutomationsSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Claude plan features"><ClaudePlanFeaturesSection settings={settings} update={update} /></ErrorBoundary>
+                    <SettingRow
+                      htmlFor="auto-archive-after"
+                      title={tx('Archive idle agents after')}
+                      detail={tx('Pinned, running, waiting and sub-agent chats are skipped. Restore any from Show archived.')}
+                      control={
+                        <select id="auto-archive-after" className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1" value={autoArchiveDays(settings.autoCompleteAfterDays)} onChange={(e) => update({ autoCompleteAfterDays: Number(e.target.value) })}>
+                          {AUTO_ARCHIVE_CHOICES.map((c) => (
+                            <option key={c.days} value={c.days}>{c.label}{c.days === AUTO_ARCHIVE_DEFAULT_DAYS ? ` ${tx('(default)')}` : ''}</option>
+                          ))}
+                        </select>
+                      }
+                    />
+                    <SettingRow title={tx('Confirm deletions')} control={<Toggle aria-label={tx('Confirm deletions')} on={settings.skipDeleteConfirmation !== true} onChange={(v) => update({ skipDeleteConfirmation: !v })} />} />
+                    <SettingRow
+                      data-repo-folder
+                      title={tx('Repositories folder')}
+                      detail={<>{tx('Where a repository added to a chat is cloned when no copy is already on this computer. Repositories already added stay where they are.')}
+                        <span className="mt-(--q-tight) block break-all text-ink-soft">{settings.repoCloneDir || tx('Not chosen yet. You are asked the first time a repository needs cloning.')}</span></>}
+                      control={<button type="button" className="btn" onClick={async () => { const dir = await window.nekko.pickFolder(); if (dir) update({ repoCloneDir: dir }); }}>
+                        {settings.repoCloneDir ? tx('Change…') : tx('Choose…')}
+                      </button>}
+                    />
+                  </SettingsSection>
+                </SettingsPanel>
+                <SettingsPanel id="window" title={tx('Window and memory')} Icon={LaptopIcon} line={settings.desktopCloseBehavior === 'shutdown' ? tx('Shut down Nekko') : tx('Keep running in tray')}>
+                  <ErrorBoundary label="Desktop behavior"><DesktopBehaviorSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="help" title={tr('settings.languageAndHelp')} Icon={GlobeIcon}>
+                  <SettingsSection id="language-and-help" title={tr('settings.languageAndHelp')}>
+                    <SettingRow
+                      htmlFor="settings-language"
+                      title={tr('settings.language')}
+                      detail={tr('settings.languageHint')}
+                      detailId="settings-language-hint"
+                      control={<LanguagePicker id="settings-language" describedBy="settings-language-hint" />}
+                    />
+                    <SettingRow title={tr('settings.showTips')} control={<Toggle aria-label={tr('settings.showTips')} data-testid="Show tips" on={settings.showTips !== false} onChange={(v) => update({ showTips: v })} />} />
+                    <SettingRow
+                      title={tr('settings.setupWizard')}
+                      detail={tr('settings.setupWizardHint')}
+                      control={<button className="btn btn-ghost py-1 text-xs" onClick={() => void replaySetup()}>{tr('settings.replaySetup')}</button>}
+                    />
+                  </SettingsSection>
+                </SettingsPanel>
+                <SettingsPanel id="voice" title={tx('Voice')} Icon={WaveformIcon}>
+                  <ErrorBoundary label="Voice settings"><VoiceSettings /></ErrorBoundary>
+                  <ErrorBoundary label="Voice downloads"><VoicePacksSection /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
-            <SettingsGroup id="safety">
-              {/* The default chat mode is the first safety decision, so it leads (moved from Agents). */}
-              <SettingsSection id="chat-modes" title={tr('settings.chatModes')} help="How chats run tools. New chats start here; each chat can change it from the composer.">
-                <ChoiceList
-                  label={tr('settings.chatModes')}
-                  value={settings.defaultChatMode ?? 'guardrails'}
-                  onChange={(mode) => void allowModeChange(settings.defaultChatMode, mode).then((ok) => { if (ok) update({ defaultChatMode: mode }); })}
-                  items={CHAT_MODES.map((m) => ({ value: m.value, label: m.label, detail: m.desc, icon: React.createElement(CHAT_MODE_ICON[m.value], { className: 'h-3.5 w-3.5' }) }))}
-                />
-                <SettingRow
-                  title="Warn before No restrictions"
-                  detail="Explain what No restrictions lets through before a chat or the default switches to it."
-                  control={<Toggle aria-label="Warn before No restrictions" on={settings.skipYoloWarning !== true} onChange={(v) => update({ skipYoloWarning: !v })} />}
-                />
-              </SettingsSection>
-              <SettingsSection id="sandbox" title={tr('settings.sandbox')} help="How Nekko Agent is allowed to touch your machine.">
-                <ChoiceList
-                  label={tr('settings.sandbox')}
-                  value={settings.sandboxMode}
-                  onChange={(sandboxMode) => update({ sandboxMode })}
-                  items={SANDBOX_OPTS.map((o) => ({ value: o.value, label: o.label, detail: o.desc }))}
-                />
-              </SettingsSection>
-              <ErrorBoundary label="Guardrails"><GuardrailsSection settings={settings} update={update} updateGuardrail={updateGuardrail} /></ErrorBoundary>
-              {/* Security: hardware keys and step-up (SK-4) */}
-              <ErrorBoundary label="Security"><SecuritySettings /></ErrorBoundary>
+            <SettingsGroup id="customize">
+              <div className="settings-panels">
+                <SettingsPanel id="look-theme" title={tx('Theme and text')} Icon={SunIcon} line={themeName(settings)} openByDefault>
+                  <ErrorBoundary label="Appearance"><ThemeLine settings={settings} /></ErrorBoundary>
+                  <div id="settings-style">
+                    <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
+                  </div>
+                </SettingsPanel>
+                <SettingsPanel id="agents-page" title={tx('Agents page')} Icon={LayoutIcon} line={agentsView === 'tabs' ? tx('Tabs') : tx('Board')}>
+                  <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
+                  <SettingsSection id="agents-wall" title={tx('Agents wall')}>
+                    <WallLayoutSettings settings={settings} update={update} />
+                    <SettingRow
+                      title={tx('Auto-add new agents')}
+                      detail={tx('Add newly created top-level agents to the wall automatically.')}
+                      control={<Toggle aria-label={tx('Auto-add new agents')} on={loadWallState(localStorage, settings.commandWall).autoAdd} onChange={async (v) => {
+                        const wall = { ...loadWallState(localStorage, settings.commandWall), autoAdd: v };
+                        await update({ commandWall: toWallSetting(wall) });
+                        saveWallState(localStorage, wall);
+                      }} />}
+                    />
+                  </SettingsSection>
+                  <ErrorBoundary label="Open new agents"><OpenNewAgentsSettings /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="in-chat" title={tx('In a chat')} Icon={ChatIcon}>
+                  <ErrorBoundary label="Message box"><ComposerStyleSection>
+                    <SettingRow title={tx('Plan display')} htmlFor="plan-display" detail={tx('Choose how much of the plan appears above the message box.')}
+                      control={<select id="plan-display" className="quiet-field" value={settings.planDisplay ?? 'balanced'} onChange={e => update({ planDisplay: e.target.value as PlanDisplay })}>
+                        {PLAN_DISPLAYS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                      </select>} />
+                  </ComposerStyleSection></ErrorBoundary>
+                  <SettingsSection id="working-steps" title={tx('Working steps')} help={tx('The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.')}>
+                    <WorkingStepsChoice />
+                  </SettingsSection>
+                  <ErrorBoundary label="What shows"><WhatShowsSettings /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="places" title={tx('Sidebar and places')} Icon={PanelLeftIcon}>
+                  <ErrorBoundary label="Sidebar"><SidebarSettings settings={settings} update={update} /></ErrorBoundary>
+                  <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="motion" title={tx('Motion and fun')} Icon={SparkleIcon}>
+                  {/* The old subsection anchors. */}
+                  <div id="settings-accessibility"><AccessibilitySection settings={settings} update={update} /></div>
+                  <SettingRow
+                    title={tx('Background animation')}
+                    detailId="background-animation-hint"
+                    detail={pixelWaveFor(wavePreset)
+                      ? tx('Moving pixel dots only in empty new-agent windows. Turn off for lower power use.')
+                      : tx('Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.')}
+                    control={<Toggle aria-label={tx('Background animation')} aria-describedby="background-animation-hint" on={settings.backgroundAnimation !== false} onChange={(v) => update({ backgroundAnimation: v })} />}
+                  />
+                  <div id="settings-animations"><AnimationsSection settings={settings} update={update} /></div>
+                  <FunSection settings={settings} update={update} />
+                </SettingsPanel>
+                <SettingsPanel id="look" title={tx('Your look')} Icon={RepeatIcon}>
+                  <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
-            <SettingsGroup id="connectors">
-              <ErrorBoundary label="Connectors"><ConnectorAccountsSettings active={active === 'connectors'} /></ErrorBoundary>
-            </SettingsGroup>
-            <SettingsGroup id="connections">
-              <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>
+            <SettingsGroup id="agents">
+              <div className="settings-panels">
+                <SettingsPanel id="instructions" title={tx('Your instructions')} Icon={DocTextIcon} line={settings.systemInstructions?.trim() ? tx('Added') : tx('None')} openByDefault>
+                  <SystemPromptSection settings={settings} update={update} />
+                </SettingsPanel>
+                <SettingsPanel id="how-agents-work" title={tx('How agents work')} Icon={RouteIcon}>
+                  <WorkflowSetting settings={settings} update={update} />
+                  <SettingsSection id="orchestration" title={tx('Orchestration mode')} help={tx('Default for chats. No subagents blocks delegation in all Nekko chats.')}>
+                    <ChoiceList
+                      label={tx('Orchestration mode')}
+                      value={(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy}
+                      onChange={(strategy) => update({ orchestration: { ...(settings.orchestration ?? DEFAULT_ORCHESTRATION), strategy } })}
+                      items={ORCHESTRATION_CHOICES.map((st) => ({ value: st.id, label: st.label, detail: st.description }))}
+                    />
+                    {(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy !== 'solo' && ([
+                      { key: 'maxDepth', label: msg('Max nesting depth'), min: 1, max: 4 },
+                      { key: 'maxParallel', label: msg('Parallel sub-agents (advisory)'), min: 1, max: 12 },
+                    ] as const).map((f) => {
+                      const cur = settings.orchestration ?? DEFAULT_ORCHESTRATION;
+                      return (
+                        <SettingRow
+                          key={f.key}
+                          htmlFor={`orchestration-${f.key}`}
+                          title={tx(f.label)}
+                          control={
+                            <input
+                              id={`orchestration-${f.key}`}
+                              type="number"
+                              min={f.min}
+                              max={f.max}
+                              value={cur[f.key]}
+                              onChange={(e) => {
+                                const n = Math.max(f.min, Math.min(f.max, Number(e.target.value) || f.min));
+                                update({ orchestration: { ...cur, [f.key]: n } });
+                              }}
+                              className="quiet-field w-20 py-1 tabular-nums"
+                            />
+                          }
+                        />
+                      );
+                    })}
+                  </SettingsSection>
+                  <SettingsSection id="spec-driven" title={tx('Spec-driven development')} help={tx('The default workflow for building a spec and tasks from a conversation. Each chat can override it in the Context panel.')}>
+                    <ChoiceList
+                      label={tx('Spec-driven development')}
+                      value={settings.specMethodology ?? DEFAULT_SPEC_METHODOLOGY}
+                      onChange={(id) => update({ specMethodology: id })}
+                      items={SPEC_METHODOLOGIES.map((m) => ({ value: m.id, label: m.label, detail: m.description }))}
+                    />
+                  </SettingsSection>
+                </SettingsPanel>
+                <SettingsPanel id="away" title={tx('While you’re away')} Icon={MoonIcon}>
+                  <UnattendedQuestionsSetting settings={settings} update={update} />
+                  <InternetRecoverySetting settings={settings} update={update} />
+                  <ErrorBoundary label="Automations"><AutomationsSection settings={settings} update={update} /></ErrorBoundary>
+                  <ErrorBoundary label="Claude plan features"><ClaudePlanFeaturesSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="pictures" title={tx('Pictures and delegation')} Icon={PhotoIcon}>
+                  <SettingsSection id="agent-pictures" title={tx('Pictures')} help={tx('Agents in chats on this computer can make and edit pictures with its picture models, or with paid cloud models on your OpenRouter account, which ask first.')}><div className="mt-(--q-inline)"><ErrorBoundary label="Pictures"><PictureModelSettings settings={settings} update={update} /></ErrorBoundary></div></SettingsSection>
+                  <SettingsSection id="delegation-routes" title={tx('Delegation routes')}><div className="mt-(--q-inline)"><ErrorBoundary label="Delegation routes"><DelegationRouteSettings settings={settings} update={update} /></ErrorBoundary></div></SettingsSection>
+                </SettingsPanel>
+                <SettingsPanel id="agent-hooks" title={tx('Hooks')} Icon={BoltIcon} line={hooksOn ? tx('{n} on', { n: hooksOn }) : tx('None')}>
+                  <ErrorBoundary label="Hooks"><HooksSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="agents-advanced" title={tx('Advanced')} Icon={SlidersIcon}>
+                  <PromptWrapperSection settings={settings} update={update} />
+                  <ErrorBoundary label="System prompt size"><PromptProfilesSettings settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
             <SettingsGroup id="git">
-              <ErrorBoundary label="Git">
-                <GitManagementSection settings={settings} update={update} />
-                <WorktreePanel open={worktreesOpen && (active === 'git' || searching)} onOpen={setWorktreesOpen} />
-              </ErrorBoundary>
+              <div className="settings-panels">
+                <SettingsPanel id="checkouts" title={tx('Chat checkouts')} Icon={BranchIcon} line={settings.gitManagement?.mode === 'shared' ? tx('Shared project checkout') : tx('Isolated worktree')} openByDefault>
+                  <ErrorBoundary label="Git"><GitManagementSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <WorktreesPanel active={active === 'git' || searching} />
+                <SettingsPanel id="issues-prs" title={tx('Issues and pull requests')} Icon={GitPullRequestIcon}>
+                  <ErrorBoundary label="Project management"><ProjectManagementSection settings={settings} update={update} /></ErrorBoundary>
+                  <ErrorBoundary label="Pull requests"><PullRequestsSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
-            <SettingsGroup id="tools">
-              <AdvancedFold>
-              <ErrorBoundary label="Project management"><ProjectManagementSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Pull requests"><PullRequestsSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Terminal"><TerminalSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
-              </AdvancedFold>
+            <SettingsGroup id="connectors">
+              <div className="settings-panels">
+                <SettingsPanel id="accounts" title={tx('Accounts')} Icon={PlugIcon} openByDefault>
+                  <ErrorBoundary label="Connectors"><ConnectorAccountsSettings active={active === 'connectors'} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="mcp" title={tx('MCP servers')} Icon={WrenchIcon} line={mcpOn ? tx('{n} on', { n: mcpOn }) : tx('None')}>
+                  <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="server" title={tx('Agent server')} Icon={GfServerIcon}>
+                  <ErrorBoundary label="Agent server"><AgentServerSection /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="shell" title={tx('Terminal')} Icon={TerminalIcon}>
+                  <ErrorBoundary label="Terminal"><TerminalSection settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup id="safety">
+              <div className="settings-panels">
+                <SettingsPanel id="agents-may" title={tx('What agents may do')} Icon={HandIcon} openByDefault>
+                  <SettingsSection id="chat-modes" title={tr('settings.chatModes')} help="How chats run tools. New chats start here; each chat can change it from the composer.">
+                    <ChoiceList
+                      label={tr('settings.chatModes')}
+                      value={settings.defaultChatMode ?? 'guardrails'}
+                      onChange={(mode) => void allowModeChange(settings.defaultChatMode, mode).then((ok) => { if (ok) update({ defaultChatMode: mode }); })}
+                      items={CHAT_MODES.map((m) => ({ value: m.value, label: m.label, detail: m.desc, icon: React.createElement(CHAT_MODE_ICON[m.value], { className: 'h-3.5 w-3.5' }) }))}
+                    />
+                    <SettingRow
+                      title="Warn before No restrictions"
+                      detail="Explain what No restrictions lets through before a chat or the default switches to it."
+                      control={<Toggle aria-label="Warn before No restrictions" on={settings.skipYoloWarning !== true} onChange={(v) => update({ skipYoloWarning: !v })} />}
+                    />
+                  </SettingsSection>
+                  <SettingsSection id="sandbox" title={tr('settings.sandbox')} help="How Nekko Agent is allowed to touch your machine.">
+                    <ChoiceList
+                      label={tr('settings.sandbox')}
+                      value={settings.sandboxMode}
+                      onChange={(sandboxMode) => update({ sandboxMode })}
+                      items={SANDBOX_OPTS.map((o) => ({ value: o.value, label: o.label, detail: o.desc }))}
+                    />
+                  </SettingsSection>
+                </SettingsPanel>
+                <SettingsPanel id="rules" title={tx('Guardrails')} Icon={ShieldCheckIcon}>
+                  <ErrorBoundary label="Guardrails"><GuardrailsSection settings={settings} update={update} updateGuardrail={updateGuardrail} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="security" title={tx('Security')} Icon={LockIcon}>
+                  {/* Hardware keys and step-up (SK-4) */}
+                  <ErrorBoundary label="Security"><SecuritySettings /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="connections" title={tx('Connections')} Icon={GlobeIcon} line={settings.connections?.allOff ? tx('All connections off') : tx('On')} attention={settings.connections?.allOff === true}>
+                  <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup id="phone">
+              <div className="settings-panels">
+                <SettingsPanel id="remote" title={tx('Remote access')} Icon={PhoneIcon} openByDefault>
+                  <ErrorBoundary label="Remote access"><RemoteAccess /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="computers" title={tx('Computers')} Icon={LaptopIcon}>
+                  <ErrorBoundary label="Computers"><ComputersSection /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
             <SettingsGroup id="system">
-              <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
-              <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
-              <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
-              <ErrorBoundary label="Data and privacy"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+              <div className="settings-panels">
+                <ErrorBoundary label="Updates"><UpdatesPanel settings={settings} update={update} /></ErrorBoundary>
+                <SettingsPanel id="service" title={tx('Nekko Agent service')} Icon={GfServerIcon}>
+                  <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="backup-import" title={tx('Backup and import')} Icon={ArchiveIcon}>
+                  <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+                  <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="reset" title={tx('Delete and reset')} Icon={TrashIcon}>
+                  <ErrorBoundary label="Delete and reset"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+                </SettingsPanel>
+              </div>
             </SettingsGroup>
             <SettingsGroup id="developer">
               <ErrorBoundary label="Developer"><DeveloperSettings settings={settings} /></ErrorBoundary>
@@ -544,28 +577,15 @@ export function SettingsView() {
             <p className="mt-(--q-section) text-center text-2xs text-ink-faint">{tx('Nekko Agent · open source · MIT')}</p>
           </div>
         </div>
+        </SearchingSettings.Provider>
         </PageContext.Provider>
       </div>
     </div>
   );
 }
 
-/**
- * Replies have no tool-step limit; the output cap saves on blur/Enter.
- */
-function AgentLoopSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
-  // 0 is "no limit" and shows as an empty field with a "No limit" placeholder.
-  const outText = (n: number) => (n > 0 ? String(n) : '');
-  const savedOut = clampMaxOutputTokens(settings.maxOutputTokens);
-  const [out, setOut] = useState(outText(savedOut));
-  useEffect(() => { setOut(outText(clampMaxOutputTokens(settings.maxOutputTokens))); }, [settings.maxOutputTokens]);
-
-  const commitOut = () => {
-    const next = clampMaxOutputTokens(Number(out));
-    setOut(outText(next));
-    if (next !== savedOut) update({ maxOutputTokens: next });
-  };
-
+/** How long an agent's question waits for you; saves on blur or Enter. */
+function UnattendedQuestionsSetting({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
   const savedWait = Math.max(0, Math.round(settings.unattendedQuestionMinutes ?? 0));
   const [wait, setWait] = useState(String(savedWait));
   useEffect(() => { setWait(String(Math.max(0, Math.round(settings.unattendedQuestionMinutes ?? 0)))); }, [settings.unattendedQuestionMinutes]);
@@ -577,51 +597,25 @@ function AgentLoopSection({ settings, update }: { settings: AppSettings; update:
   };
 
   return (
-    <SettingsSection id="agent-loop" title={tx('Agent loop')} help={tx('Agents keep working until the task is finished or you press Stop. Loop detection catches repeated calls and error streaks.')}>
-      <InternetRecoverySetting settings={settings} update={update} />
-      <SettingRow
-        title={tx('Prompt caching')}
-        detailId="prompt-caching-hint"
-        detail={tx("On by default. Native caching on supported cloud providers and local KV cache reuse where supported. Off stops Nekko's own cache requests; providers may still cache. Local models pick up a change when reloaded.")}
-        control={<Toggle on={promptCachingEnabled(settings)} onChange={(v) => update({ promptCaching: v })} aria-label={tx('Prompt caching')} aria-describedby="prompt-caching-hint" />}
-      />
-      <SettingRow
-        title={tx('Output cap per response, local models')}
-        detail={tx('No limit by default, so thinking models can finish long plans. Set one only if you want replies to stop at a fixed length; thinking counts towards it. Leave empty for no limit, or {min}–{max}. Cloud providers are never capped.', { min: MAX_OUTPUT_TOKENS_RANGE.min, max: MAX_OUTPUT_TOKENS_RANGE.max.toLocaleString() })}
-        control={<input
+    <SettingRow
+      title={tx('Unattended questions: decide after')}
+      detail={tx("Minutes an agent's question waits before the agent picks the most reasonable option itself and says so. 0 waits for ever. Approvals of risky commands never time out.")}
+      control={<>
+        <input
           type="number"
-          className="quiet-field w-[110px] py-1 tabular-nums"
-          min={MAX_OUTPUT_TOKENS_RANGE.min}
-          max={MAX_OUTPUT_TOKENS_RANGE.max}
-          step={256}
-          value={out}
-          placeholder={tx('No limit')}
-          aria-label={tx('Output cap per response')}
-          onChange={(e) => setOut(e.target.value)}
-          onBlur={commitOut}
+          className="quiet-field w-[90px] py-1 tabular-nums"
+          min={0}
+          max={1440}
+          step={5}
+          value={wait}
+          aria-label={tx('Unattended questions: decide after minutes')}
+          onChange={(e) => setWait(e.target.value)}
+          onBlur={commitWait}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        />}
-      />
-      <SettingRow
-        title={tx('Unattended questions: decide after')}
-        detail={tx("Minutes an agent's question waits before the agent picks the most reasonable option itself and says so. 0 waits for ever. Approvals of risky commands never time out.")}
-        control={<>
-          <input
-            type="number"
-            className="quiet-field w-[90px] py-1 tabular-nums"
-            min={0}
-            max={1440}
-            step={5}
-            value={wait}
-            aria-label={tx('Unattended questions: decide after minutes')}
-            onChange={(e) => setWait(e.target.value)}
-            onBlur={commitWait}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-          />
-          <span className="text-xs text-ink-faint">{tx('min')}</span>
-        </>}
-      />
-    </SettingsSection>
+        />
+        <span className="text-xs text-ink-faint">{tx('min')}</span>
+      </>}
+    />
   );
 }
 
@@ -641,7 +635,7 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
   const edit = (id: string, patch: Partial<HookRule>) => save(hooks.map((h) => (h.id === id ? { ...h, ...patch } : h)));
   const add = () => save([...hooks, { id: `hook_${Date.now().toString(36)}`, event: 'PreToolUse', matcher: '', command: '', enabled: true }]);
   return (
-    <SettingsSection id="hooks" title="Hooks" help="Your own commands around the agent's actions." actions={<button className="btn btn-ghost py-1 text-xs" onClick={add}>Add hook</button>}>
+    <SettingsSection id="hooks" title={tx('Hooks')} help="Your own commands around the agent's actions." actions={<button className="btn btn-ghost py-1 text-xs" onClick={add}>Add hook</button>}>
       <details className="mt-(--q-tight) text-xs text-ink-faint">
         <summary className="w-fit cursor-pointer transition-colors duration-(--dur-fast) hover:text-ink">How hooks run</summary>
         <p className="mt-(--q-tight)">
@@ -701,11 +695,6 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
   );
 }
 
-/**
- * Which renderer terminals use. xterm.js on WebGL is the default because it
- * holds the one-frame budget under heavy output; Ghostty's core is offered as
- * an experiment until its canvas renderer does too.
- */
 function TerminalSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
   const [shells, setShells] = useState<ShellOption[]>([]);
   useEffect(() => { window.nekko.listShells().then(setShells).catch(() => {}); }, []);
@@ -716,17 +705,6 @@ function TerminalSection({ settings, update }: { settings: AppSettings; update: 
           <option value="">{tx('Auto-detect')}</option>
           {settings.defaultShellPath && !shells.some((shell) => shell.path === settings.defaultShellPath) && <option value={settings.defaultShellPath}>{tx('{path} (unavailable)', { path: settings.defaultShellPath })}</option>}
           {shells.map((shell) => <option key={shell.id} value={shell.path}>{shell.label}</option>)}
-        </select>
-      } />
-      <SettingRow title={tx('Renderer')} detail={tx("xterm.js stays smooth under heavy output. Ghostty uses the Ghostty app's terminal core but can lag on a lot of output.")} control={
-        <select
-          className="quiet-field w-auto min-w-[180px] max-w-[280px] py-1"
-          aria-label={tx('Terminal renderer')}
-          value={settings.terminal?.renderer ?? 'xterm'}
-          onChange={(e) => update({ terminal: { ...settings.terminal, renderer: e.target.value as TerminalRenderer } })}
-        >
-          <option value="xterm">{tx('xterm.js')}</option>
-          <option value="ghostty">{tx('Ghostty (experimental)')}</option>
         </select>
       } />
     </SettingsSection>
@@ -823,7 +801,7 @@ function DataSection({ onSettings }: { onSettings: (s: AppSettings) => void }) {
   };
 
   return (
-    <SettingsSection id="data-privacy" title="Data &amp; privacy" help="Everything stays on your machine. Clean it up here whenever you want.">
+    <SettingsSection id="data-privacy" title={tx('Delete and reset')} help="Everything stays on your machine. Clean it up here whenever you want.">
       <SettingRow title="Delete chats" control={
         <div className="flex flex-wrap gap-1">
           <button className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => clear('today', "today's chats")}>Today</button>
@@ -904,7 +882,7 @@ export function McpSection({
   return (
     <SettingsSection
       id="mcp-servers"
-      title="MCP servers"
+      title={tx('MCP servers')}
       help="Extra tools for the agent. Enabled servers' tools are offered in every chat."
       actions={<>
         <button className="btn btn-ghost py-1 text-xs" onClick={connect} disabled={busy || servers.length + fromPlugins.length === 0}>
@@ -1123,14 +1101,12 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
   );
 }
 
-function WorktreePanel({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
+function WorktreesPanel({ active }: { active: boolean }) {
+  const open = useSettingsPanelOpen('worktrees');
   return (
-    <div className="fold-panel mt-(--q-group)" data-open={open || undefined}>
-      <button type="button" className="fold-panel-head w-full text-left" aria-expanded={open} onClick={() => onOpen(!open)}>
-        <span className="fold-panel-title">{tx('Worktrees')}<ChevronIcon className="fold-panel-chevron" aria-hidden="true" /></span>
-      </button>
-      {open && <WorktreeList />}
-    </div>
+    <SettingsPanel id="worktrees" title={tx('Worktrees')} Icon={WorktreeIcon}>
+      {open && active ? <WorktreeList /> : <p className="text-xs text-ink-faint">{tx('Git keeps worktrees with local changes and only deletes merged branches.')}</p>}
+    </SettingsPanel>
   );
 }
 
@@ -1174,7 +1150,7 @@ function WorktreeList() {
     }
   };
   return (
-    <div className="fold-panel-body">
+    <div>
       <div className="flex items-center justify-between gap-4">
         <p className="text-xs text-ink-faint">{tx('Git keeps worktrees with local changes and only deletes merged branches.')}</p>
         <button type="button" className="btn btn-ghost text-xs" onClick={refresh}>{tx('Refresh')}</button>
@@ -1189,25 +1165,30 @@ function WorktreeList() {
   );
 }
 
-function CustomizationSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+/** Your standing instructions, sent on every turn. */
+function SystemPromptSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
   return (
-    <SettingsSection id="customization" title={tx('Customization')} help={tx('Sent to the selected provider on every chat turn, so leave secrets out. Edits save when you leave a field.')}>
-      {([
-        { key: 'systemInstructions', label: msg('System prompt'), hint: msg('Additional standing instructions for how Nekko should work with you.'), fallback: '' },
-        { key: 'turnWrapper', label: msg('Server prompt wrapper'), hint: msg('Applied server-side to each user turn without altering the saved user message. Titles and plans use app tools when available.'), fallback: DEFAULT_TURN_WRAPPER },
-      ] as const).map((field) => (
-        <label key={field.key} className="mt-(--q-group) block">
-          <span className="block text-sm font-medium">{tx(field.label)}</span>
-          <p className="mt-(--q-tight) text-xs text-ink-faint">{tx(field.hint)}</p>
-          <textarea key={settings[field.key] ?? field.fallback} aria-label={tx(field.label)} className="quiet-field mt-(--q-inline) min-h-[100px] resize-y text-xs leading-relaxed" defaultValue={settings[field.key] ?? field.fallback} onBlur={(e) => { if (e.target.value !== (settings[field.key] ?? field.fallback)) update({ [field.key]: e.target.value }); }} />
-        </label>
-      ))}
+    <SettingsSection id="customization" title={tx('System prompt')} help={tx('Additional standing instructions for how Nekko should work with you.')}>
+      <PromptField label={tx('System prompt')} value={settings.systemInstructions ?? ''} save={(systemInstructions) => update({ systemInstructions })} />
+      <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Sent to the selected provider on every chat turn, so leave secrets out. Edits save when you leave a field.')}</p>
+    </SettingsSection>
+  );
+}
+
+function PromptWrapperSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  return (
+    <SettingsSection id="turn-wrapper" title={tx('Server prompt wrapper')} help={tx('Applied server-side to each user turn without altering the saved user message. Titles and plans use app tools when available.')}>
+      <PromptField label={tx('Server prompt wrapper')} value={settings.turnWrapper ?? DEFAULT_TURN_WRAPPER} save={(turnWrapper) => update({ turnWrapper })} />
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-4">
         <p className="min-w-0 flex-1 text-xs text-ink-faint">{tx('An empty wrapper turns off the extra per-turn instructions.')}</p>
         <button className="btn btn-ghost py-1 text-xs" onClick={() => update({ turnWrapper: DEFAULT_TURN_WRAPPER })}>{tx('Reset wrapper to recommended points')}</button>
       </div>
     </SettingsSection>
   );
+}
+
+function PromptField({ label, value, save }: { label: string; value: string; save: (text: string) => void }) {
+  return <textarea key={value} aria-label={label} className="quiet-field mt-(--q-inline) min-h-[100px] resize-y text-xs leading-relaxed" defaultValue={value} onBlur={(e) => { if (e.target.value !== value) save(e.target.value); }} />;
 }
 
 function GuardrailsSection({
@@ -1260,7 +1241,7 @@ function GuardrailsSection({
   return (
     <SettingsSection
       id="guardrails"
-      title="Guardrails"
+      title={tx('Guardrails')}
       help={<>In {CHAT_MODE_LABEL.guardrails}, only read-only commands run without asking. Allow lets a matching command run too, ask always asks, deny blocks in every mode. The dot marks each rule's default.</>}
       actions={<button className="btn btn-ghost py-1 text-xs" onClick={() => (jsonMode ? setJsonMode(false) : openJson())}>{jsonMode ? 'Visual editor' : 'Edit as JSON'}</button>}
     >
@@ -1317,6 +1298,18 @@ function GuardrailsSection({
         </button>
       </div>
     </SettingsSection>
+  );
+}
+
+/** Its closed line is the version, or the update waiting for you. */
+function UpdatesPanel({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  const { app, info, stage } = useUpdater();
+  const waiting = stage === 'available' || stage === 'downloaded';
+  return (
+    <SettingsPanel id="app-updates" title={tx('Updates')} Icon={DownloadIcon} openByDefault attention={waiting}
+      line={waiting ? tx('Update available: v{version}', { version: info?.version ?? '' }) : app ? `v${app.version}` : undefined}>
+      <UpdatesSection settings={settings} update={update} />
+    </SettingsPanel>
   );
 }
 

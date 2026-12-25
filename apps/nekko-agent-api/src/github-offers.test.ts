@@ -408,6 +408,42 @@ describe("GET /v1/nekko-app/offers (no-wait)", () => {
   });
 });
 
+describe("offers: replaced polls and bad ids", () => {
+  let pg: PGlite;
+  let db: Db;
+  let app: ReturnType<typeof buildServer>;
+
+  beforeEach(async () => {
+    pg = new PGlite();
+    db = pgliteDb(pg);
+    await migrate(db);
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
+    await app.ready();
+  });
+
+  afterEach(async () => { await app.close(); await pg.close(); });
+
+  it("answers a waiting poll when the same device starts a newer one", async () => {
+    const { token } = await setupUser(db, "twice@test.com", 21);
+    const poll = (wait: number) => app.inject({ method: "GET", url: `/v1/nekko-app/offers?wait=${wait}&repos=owner/repo`, headers: { authorization: `Bearer ${token}` } });
+    const first = poll(30);
+    await new Promise((r) => setTimeout(r, 300)); // the first is waiting by now
+    const second = poll(1);
+    expect((await first).statusCode).toBe(409);
+    expect((await second).statusCode).toBe(204);
+  });
+
+  it("400 for an id that is not one", async () => {
+    const { token } = await setupUser(db, "badid@test.com", 22);
+    for (const action of ["accept", "heartbeat", "done"]) {
+      for (const id of ["abc", "1.5", "0", "99999999999999999999"]) {
+        const res = await app.inject({ method: "POST", url: `/v1/nekko-app/offers/${id}/${action}`, headers: { authorization: `Bearer ${token}` } });
+        expect(res.statusCode, `${action} ${id}`).toBe(400);
+      }
+    }
+  });
+});
+
 describe("GitHub identity linking at sign-in", () => {
   let pg: PGlite;
   let db: Db;
