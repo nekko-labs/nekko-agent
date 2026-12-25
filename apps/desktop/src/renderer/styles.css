@@ -1156,7 +1156,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .rail {
   --rail-w-rest: 52px;
   --rail-w-open: 198px;
-  --rail-row: 40px;
+  /* A row is h-10, so the active tile follows the theme's density with it (40px, 35px in compact). */
+  --rail-row: calc(var(--spacing) * 10);
   --rail-gap: 7px;
   --rail-ease: var(--ease-out);
   --rail-slide: ease-out;
