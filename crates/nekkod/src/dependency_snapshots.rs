@@ -53,7 +53,7 @@ pub(crate) enum Unavailable {
     Missing,
     InputsChanged,
     Corrupt,
-    CloneUnavailable,
+    CloneNotPossible,
     Capacity,
     SeedInstallFailed,
     ActivationFailed,
@@ -550,7 +550,7 @@ mod mac {
             }
             let meta = private_dir(&scope).map_err(|_| Unavailable::UnsafeStorage)?;
             if meta.dev() != target.dev() || !local_apfs(&scope) {
-                return Err(Unavailable::CloneUnavailable);
+                return Err(Unavailable::CloneNotPossible);
             }
             let root = scope.join(FORMAT);
             // Only the scope owner can create entries. Lock the directory inode;
@@ -836,12 +836,12 @@ mod mac {
         Ok((CString::new(a.as_os_str().as_bytes())?, CString::new(b.as_os_str().as_bytes())?))
     }
     fn clone_install(from: &Path, to: &Path) -> Result<()> {
-        let (src, dst) = raw_paths(&from.join(ROOT), &to.join(ROOT)).map_err(|_| Unavailable::CloneUnavailable)?;
+        let (src, dst) = raw_paths(&from.join(ROOT), &to.join(ROOT)).map_err(|_| Unavailable::CloneNotPossible)?;
         // Darwin <sys/clonefile.h>: CLONE_NOFOLLOW. APFS clones keep separate
         // inodes; no fallback to a hardlink or copy with weaker guarantees.
         const CLONE_NOFOLLOW: u32 = 1;
         if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), CLONE_NOFOLLOW) } != 0 {
-            return Err(Unavailable::CloneUnavailable);
+            return Err(Unavailable::CloneNotPossible);
         }
         Ok(())
     }
