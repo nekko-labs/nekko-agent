@@ -28,7 +28,7 @@ Only a successful, explicitly approved setup can publish, and only if the daemon
 
 The daemon reports logical bytes and a persistent budget for owned project cache entries. Changing the budget or clearing idle entries requires confirmation. Budget and disk reserve control publication; cleanup only removes idle owned entries, never actively leased entries, worktree files or checkout-local copies. Private worktree caches are not metered or removed by these project controls.
 
-Not supported: project reuse for pnpm, Python or Cargo, private registries, on-demand downloads or prewarming, external agent and interactive terminal launch support, and an enforced separate security domain. Cross-platform eligibility and any performance benefit remain unverified.
+Not supported: project reuse for pnpm, Python or Cargo, private registries, on-demand downloads or automatic prewarming, external agent and interactive terminal launch support, and an enforced separate security domain. Cross-platform eligibility and any performance benefit remain unverified.
 
 ## Internal opt-in experiments
 
