@@ -3907,7 +3907,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   {agentRow && <>
                   <FleetPlaced sessionId={sessionId} />
-                  {!videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  {!videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   </>}
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
                   {panelMode && session && <ConfigurationsChip session={session} open={configurationsOpen} onToggle={() => setConfigurationsOpen(!configurationsOpen)} busy={streaming} />}

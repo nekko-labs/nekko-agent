@@ -424,7 +424,8 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         Some(sep) => js::split_count(&cur, sep),
     };
     if count == 0 {
-        return Ok(ToolResult::err(call, "old_string not found in file."));
+        let hint = crate::edit_miss::recovery(&cur, old.as_deref().unwrap_or_default(), false);
+        return Ok(ToolResult::err(call, format!("old_string not found in file. {hint}")));
     }
     if count > 1 {
         return Ok(ToolResult::err(call, format!("old_string matched {count} times; make it unique.")));

@@ -56,6 +56,12 @@ All replacements validate before snapshot recording or writing. A missing or amb
 
 The batch uses the same approval, read-only-folder, path-containment and Git-configuration gates as a single edit. The sandbox helper validates batches too, but durable host recovery is limited to the native tool path; a valid sandbox batch is not evidence of a host snapshot.
 
+## What if the edit cannot find `old_string`?
+
+For native edits, reread the same path with `read_file`. Use the suggested `start_line` and `end_line` when present, or search for an unchanged fragment with `grep` first. Copy a unique exact match without the displayed line numbers, preserving indentation, trailing spaces, and line endings (`\r\n` for CRLF). The error may point out a likely mismatch but does not quote file contents or change the file.
+
+If an ordered batch fails, the error names the failed entry. Earlier entries have not reached disk. After rereading, build `old_string` for the text as it would appear *after* those entries, then retry the whole batch.
+
 ## Is this a workspace checkpoint or an atomic transaction?
 
 **No.** Validation prevents a partially applied *invalid replacement batch*. Snapshot recording and file writing are separate operations, and another writer or a filesystem failure can interfere. There is no cross-file transaction or per-tool-step checkpoint history.
