@@ -60,10 +60,18 @@ private final class RefreshFixtureSecrets: SecureStore, @unchecked Sendable {
 private final class RefreshFixtureConnection: RemoteConnection, @unchecked Sendable {
     private let lock = NSLock()
     private var reads = 0
+    /// The words streamed before the person pressed Stop (`-refreshStream`).
+    private var streamed = ""
+    private var stopped = false
     private var event: (@Sendable (String, JSONValue) -> Void)?
+    private var status: (@Sendable (RelayStatus) -> Void)?
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
-                     onWelcome: (@Sendable (WelcomedDevice) -> Void)?) { lock.withLock { event = onEvent } }
-    func connect() {}
+                     onWelcome: (@Sendable (WelcomedDevice) -> Void)?) { lock.withLock { event = onEvent; status = onStatus } }
+    /// `-refreshOnline`: the computer answers, so a stopped reply offers Continue and Edit.
+    func connect() {
+        guard ProcessInfo.processInfo.arguments.contains("-refreshOnline") else { return }
+        lock.withLock { status }?(RelayStatus(.online))
+    }
     func close() {}
     func nudge() {}
     func reconnect() {}
@@ -74,6 +82,12 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
         let smartCoding = launch.contains("-refreshSmartCoding")
         let smartGeneral = launch.contains("-refreshSmartGeneral")
         if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
+        if channel == Channels.chatAbort {
+            // As the computer does: the turn ends with an error "Stopped", and the chat keeps what was written.
+            let handler = lock.withLock { stopped = true; return event }
+            handler?(Events.agentEvent, ["type": "error", "sessionId": "refresh-fixture", "message": "Stopped"])
+            return .null
+        }
         guard channel == Channels.sessionGet else { return .null }
         if smartCoding || smartGeneral {
             let messages: [JSONValue] = [
@@ -102,6 +116,8 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
                 try? await Task.sleep(for: .seconds(4))
                 let words = (1...120).map { "Streaming line \($0): the incoming answer should stay steady while words arrive.\n\n" }.joined().split(separator: " ", omittingEmptySubsequences: false)
                 for word in words {
+                    let going = lock.withLock { if !stopped { streamed += String(word) + " " }; return !stopped }
+                    guard going else { return }
                     handler?(Events.agentEvent, ["type": "text", "sessionId": "refresh-fixture", "delta": .string(String(word) + " ")])
                     try? await Task.sleep(for: .milliseconds(70))
                 }
@@ -141,12 +157,19 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
                     "updatedAt": 1793800000000, "messages": .array(messages)]
         }
         let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2
-        let messages: [JSONValue] = (1...count).map { i in
+        var messages: [JSONValue] = (1...count).map { i in
             ["id": .string("m-\(i)"), "role": .string(i % 2 == 0 ? "assistant" : "user"),
              "content": .string(i == count ? "You are at the latest message." : "Message \(i): let’s check the refresh at the end of this chat.")]
         }
+        let (cut, partial) = lock.withLock { (stopped, streamed) }
+        guard cut else {
+            return ["id": "refresh-fixture", "title": "Refresh from the latest", "modelId": "claude-opus-5-5",
+                    "updatedAt": 1793800000000, "messages": .array(messages)]
+        }
+        messages.append(["id": "stopped-reply", "role": "assistant", "content": .string(partial)])
         return ["id": "refresh-fixture", "title": "Refresh from the latest", "modelId": "claude-opus-5-5",
-                "updatedAt": 1793800000000, "messages": .array(messages)]
+                "updatedAt": 1793800000000, "messages": .array(messages),
+                "turnFailure": ["message": "Stopped", "afterMessageId": "stopped-reply"]]
     }
 }
 #endif

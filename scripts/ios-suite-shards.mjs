@@ -26,12 +26,38 @@ export const FIXTURE_LEGS = {
     'OrchestrateEvidenceTests',
   ],
 };
-export const SUITE_SHARDS = ['fixtures', ...Object.keys(FIXTURE_LEGS), 'pairing', 'journeys'];
+/** Every leg, for the nightly run and a branch dispatch. */
+export const FULL_SHARDS = ['fixtures', ...Object.keys(FIXTURE_LEGS), 'pairing', 'journeys'];
+
+// What a PR, a batch and a merge to main run: the unit tests, one screen test per main flow, and (the pairing
+// leg) a real pairing with a computer. Aim for under 30 minutes on two Macs. A test belongs here only when its
+// flow breaking would stop people using the app, and only while it passes first time, every time. Everything
+// else is nightly. To add one, take one out or show it still fits. The numbers are seconds.
+export const MUST_PASS = {
+  'FirstRunTests/testWelcomeLeadsToPairing': 39, // first open to pairing
+  'FirstRunTests/testRefusesALinkWithNoHostKey': 39, // an unsafe pairing link is refused
+  'SidePanelTests/testPanelReachesEveryDestination': 40, // every page can be reached
+  'NewChatEntryTests/testPencilAndSlimBarOpenNewChat': 45, // New chat opens and keeps the draft
+  'NewChatChoicesTests/testConcreteChoicesAndIndependentRecommendations': 28, // choosing the model and effort
+  'ReusableNewChatEvidenceTests/testExplicitStartSendsFirstTurnWithSkill': 23, // sending the first message
+  'ChatRefreshTests/testALateTranscriptShowsItsEndWithoutScrolling': 18, // opening a chat at its latest message
+  'StopReplyTests/testStopEndsTheReplyAndOffersToContinue': 25, // stopping a reply
+  'ChatAnswersEvidenceTests/testStoppedReply': 39, // carrying on after a stop
+  'ChatAnswersEvidenceTests/testEditAStoppedMessage': 67, // editing a message
+  'PendingResponsesUITests/testPendingApprovalEvidence': 49, // an approval given offline is sent once
+  'SecurityEvidenceTests/testAlwaysAllowAndYoloWarningEvidence': 30, // No restrictions warns first
+  'PhoneDirectCloudTests/testDirectTextChatWithoutComputer': 30, // a chat with no computer
+  'PhoneParityTests/testTalkRunsInTheMessageBoxUntilEnd': 41, // talking
+  'LibraryTests/testASharedLinkWithAChangedByteIsRefused': 17, // a tampered shared file is refused
+};
+export const PR_SHARDS = ['must-pass', 'pairing'];
+export const SUITE_SHARDS = [...FULL_SHARDS, 'must-pass'];
 
 /** The xcodebuild selection of one fixture leg. */
 export function fixtureSelectors(shard) {
   const ui = name => `NekkoNativeUITests/${name}`;
   if (shard === 'fixtures') return ['LiveRelayTests', ...Object.values(FIXTURE_LEGS).flat()].map(name => `-skip-testing:${ui(name)}`);
+  if (shard === 'must-pass') return ['-only-testing:NekkoNativeTests', ...Object.keys(MUST_PASS).map(name => `-only-testing:${ui(name)}`)];
   if (!Object.hasOwn(FIXTURE_LEGS, shard)) throw new Error(`Not a fixture leg: ${shard}`);
   return FIXTURE_LEGS[shard].map(name => `-only-testing:${ui(name)}`);
 }
@@ -43,7 +69,52 @@ export function validateShard(shard) {
 
 export const batchState = result => result === 'success' ? 'success' : result === 'cancelled' ? 'error' : 'failure';
 
-const gh = args => execFileSync('gh', args, { encoding: 'utf8' }).trim();
+const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).trim();
+
+/** The UI and app tests that never passed in a job's log, retries included. */
+export function failedTests(log) {
+  const seen = new Map();
+  for (const [, suite, name, verdict] of log.matchAll(/Test Case '-\[\w+\.(\w+) (\w+)\]' (passed|failed)/g)) {
+    const test = `${suite}/${name}`;
+    seen.set(test, seen.get(test) === 'passed' ? 'passed' : verdict);
+  }
+  return [...seen].filter(([, verdict]) => verdict === 'failed').map(([test]) => test).sort();
+}
+
+/** A finished job's log, or '' when it can't be read. Newer versions of gh print nothing for it without the flag, and older ones refuse the flag. */
+function jobLog(repository, id, request) {
+  const path = `repos/${repository}/actions/jobs/${id}/logs`;
+  for (const args of [['api', '--allow-escape-sequences', path], ['api', path]]) {
+    try { const log = request(args); if (log) return log; } catch { /* the other form */ }
+  }
+  return '';
+}
+
+export const NIGHTLY_LABEL = 'ios-nightly';
+const NIGHTLY_TITLE = 'The nightly iPhone tests are failing on main';
+
+/** A red nightly opens one issue, or comments on the one already open, naming the tests that failed. */
+export function reportNightly({ result, repository, sha, url, runId }, request = gh) {
+  if (result === 'success') return { reported: false };
+  const { jobs } = JSON.parse(request(['api', `repos/${repository}/actions/runs/${runId}/jobs?per_page=100`]));
+  const legs = jobs.filter(j => j.name.startsWith('protocol-and-build') && j.conclusion !== 'success').map(j => {
+    const leg = j.name.match(/\((.+)\)/)?.[1] ?? j.name;
+    const log = jobLog(repository, j.id, request);
+    const tests = failedTests(log);
+    const what = !log ? 'its log could not be read' : tests.length ? tests.map(t => `\`${t}\``).join(', ') : 'no test failed: see the log';
+    return `- **${leg}** (${j.conclusion}): ${what}`;
+  });
+  const body = [`The nightly iPhone run did not pass on ${sha}: ${url}`, '', ...(legs.length ? legs : ['No leg reported a result.'])].join('\n');
+  const open = request(['issue', 'list', '-R', repository, '--label', NIGHTLY_LABEL, '--state', 'open', '--limit', '1', '--json', 'number', '-q', '.[0].number // empty']);
+  if (open) {
+    request(['issue', 'comment', open, '-R', repository, '--body', body]);
+    return { reported: true, issue: open };
+  }
+  request(['label', 'create', NIGHTLY_LABEL, '-R', repository, '--force', '--description', 'The nightly iPhone test run failed']);
+  request(['issue', 'create', '-R', repository, '--label', NIGHTLY_LABEL, '--title', NIGHTLY_TITLE,
+    '--body', `${body}\n\nPRs run only the must-pass tests, so this is where the rest show up. Close this issue once a nightly run is green.`]);
+  return { reported: true, issue: null };
+}
 
 /** Only the aggregate job calls this, never an individual matrix leg. */
 export function reportBatch({ result, batch, repository, sha, url }, request = gh) {
@@ -84,7 +155,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const outcome = reportBatch({ result, batch, repository, sha, url });
     console.log(JSON.stringify(outcome));
     if (outcome.state !== 'success' && !outcome.superseded) process.exitCode = 1;
+  } else if (command === 'nightly' && !args.length) {
+    const { RESULT: result, GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, URL: url, GITHUB_RUN_ID: runId } = process.env;
+    console.log(JSON.stringify(reportNightly({ result, repository, sha, url, runId })));
   } else {
-    throw new Error(`Usage: ios-suite-shards.mjs shard <${SUITE_SHARDS.join('|')}> | select <fixture leg> | report`);
+    throw new Error(`Usage: ios-suite-shards.mjs shard <${SUITE_SHARDS.join('|')}> | select <fixture leg> | report | nightly`);
   }
 }
