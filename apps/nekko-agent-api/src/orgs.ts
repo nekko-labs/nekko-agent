@@ -82,6 +82,12 @@ const ORG_SELECT = `select o.id, o.name, m.role, o.key_id, o.created_at,
 const lockUser = (tx: Db, userId: string) => tx.query("select pg_advisory_xact_lock(hashtext($1))", [`sync:${userId}`]);
 const lockOrg = (tx: Db, orgId: string) => tx.query("select pg_advisory_xact_lock(hashtext($1))", [`org:${orgId}`]);
 
+/** Both locks in one round trip; the subquery is there so the user's lock always comes first. */
+const lockBeat = (tx: Db, userId: string, orgId: string) => tx.query(
+  "select pg_advisory_xact_lock_shared(hashtext($2)) from (select pg_advisory_xact_lock(hashtext($1)) offset 0) u",
+  [`sync:${userId}`, `org:${orgId}`],
+);
+
 const cleanName = (v: unknown): string | null => {
   if (typeof v !== "string" || v.length > 400 || CONTROL.test(v.replace(/\s/g, " "))) return null;
   const name = v.trim().replace(/\s+/g, " ");
@@ -118,14 +124,18 @@ function namedDevices(query: unknown): string[] | null | "bad" {
 }
 
 type Gate = "none" | "allowlist";
-type Lock = "none" | "user" | "org";
+type Lock = "none" | "user" | "org" | "beat";
 
 interface RouteOptions {
   /** `allowlist` applies NEKKO_ORGS_ALLOWED_EMAILS. */
   gate: Gate;
   /** Publishing and creating need a sync plan; everything else works on any plan. */
   write?: boolean;
-  /** `org` takes the user lock, then the org lock (always in that order). */
+  /**
+   * `org` takes the user lock, then the org lock (always in that order). `beat` takes the same two,
+   * the org's shared: heartbeats run beside each other and still wait for, and hold off, anything
+   * that removes a member or rotates the key.
+   */
   lock: Lock;
 }
 
@@ -158,7 +168,8 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
       return reply.code(402).send({ error: "plan-required", plan: caller.plan, needs: ["pro", "team"] });
     }
     return db.transaction(async (tx) => {
-      if (o.lock !== "none") await lockUser(tx, caller.userId);
+      if (o.lock === "beat") await lockBeat(tx, caller.userId, orgId);
+      else if (o.lock !== "none") await lockUser(tx, caller.userId);
       if (o.lock === "org" && orgId) await lockOrg(tx, orgId);
       let cached: string | undefined;
       const email = async () => (cached ??= await emailOf(tx, caller.userId));
@@ -545,20 +556,32 @@ export function registerOrgs(app: FastifyInstance, db: Db, opts: OrgsOptions = {
     }
     const verified = { keyId: null as number | null };
     const due = { write: true };
-    const out = await handle(req, reply, { gate: "allowlist", write: true, lock: "org" }, async (tx, caller, orgId) => {
-      const m = await membership(tx, orgId, caller.userId);
-      if (!m) return notFound(reply);
-      if (!(await unlocked(tx, caller, reply))) return;
+    const out = await handle(req, reply, { gate: "allowlist", write: true, lock: "beat" }, async (tx, caller, orgId) => {
       // Revalidating does not have to write: seen_at is refreshed only when it is due.
       due.write = !rowKey || presence.writeDue(rowKey);
-      const { rows } = await tx.query(
-        `${due.write ? "update org_fleet_computers set seen_at = now()" : "select device_id from org_fleet_computers"}
-          where org_id = $1 and user_id = $2 and device_id = $3 and token_id = $4 and org_key_id = $5 and not withdrawn
-          ${due.write ? "returning device_id" : ""}`,
-        [orgId, caller.userId, caller.deviceId, caller.tokenId, m.keyId],
+      // Every check (`membership`, `unlocked`) and the row in one statement: after a restart, each
+      // computer of a large organization comes through here within one beat.
+      const { rows } = await tx.query<{ org_key_id: number }>(
+        `${due.write ? "update org_fleet_computers f set seen_at = now() from" : "select f.org_key_id from org_fleet_computers f,"}
+           orgs o, org_members m, sync_keyrings k, sync_key_wraps w, sync_devices d, api_tokens t
+          where f.org_id = $1 and f.user_id = $2 and f.device_id = $3 and f.token_id = $4 and not f.withdrawn
+            and o.id = f.org_id and o.key_id = f.org_key_id
+            and m.org_id = f.org_id and m.user_id = f.user_id
+            and k.user_id = f.user_id and k.key_id = (select max(key_id) from sync_keyrings where user_id = $2) and k.proof_hash is not null
+            and w.user_id = f.user_id and w.device_id = f.device_id and w.key_id = k.key_id
+            and d.id = f.device_id and d.revoked_at is null
+            and t.id = f.token_id and t.user_id = f.user_id and t.device_id = f.device_id and t.sync_proven_key_id = k.key_id
+            and t.revoked_at is null and (t.expires_at is null or t.expires_at > now())
+          ${due.write ? "returning f.org_key_id" : ""}`,
+        [orgId, caller.userId, caller.deviceId, caller.tokenId],
       );
-      if (!rows.length) return reply.code(409).send({ error: "publish-required" });
-      verified.keyId = m.keyId;
+      if (!rows.length) {
+        // Which check it was.
+        if (!(await membership(tx, orgId, caller.userId))) return notFound(reply);
+        if (!(await unlocked(tx, caller, reply))) return;
+        return reply.code(409).send({ error: "publish-required" });
+      }
+      verified.keyId = rows[0].org_key_id;
       return { leaseSeconds: FLEET_LEASE_SECONDS };
     });
     if (verified.keyId !== null && rowKey && caller.deviceId) {

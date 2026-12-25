@@ -10,6 +10,7 @@ import {
 } from './orgModel.js';
 import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
 import { putCachedSession } from '../../sessionCache.js';
+import { LongList } from './LongList.js';
 import { goToAccountPanel, useAccountPanels } from '../account/accountPanels.js';
 import { useFleetInSidebar } from '../account/FleetOnOwnServer.js';
 import { saveSettings } from '../../settingsIndex.js';
@@ -217,7 +218,8 @@ function Computers(p: OrgViewProps & { org: OrgDetail }) {
       ) : list.length === 0 ? (
         <p className="text-sm text-ink-soft" data-testid="org-empty">{tx('No computers shared with {name} yet.', { name: org.name })}</p>
       ) : (
-        <ul>{list.map((c) => <ComputerRow key={c.deviceId} c={c} now={p.now} onOpenChat={p.onOpenChat} />)}</ul>
+        <LongList key={org.id} items={list} find={tx('Find a computer')} text={(c) => `${c.name} ${osLabel(c.os)} ${c.ownerEmail ?? ''}`}
+          row={(c) => <ComputerRow key={c.deviceId} c={c} now={p.now} onOpenChat={p.onOpenChat} />} />
       )}
       {p.fleetError && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text" data-testid="org-fleet-error">{p.fleetError}</p>}
     </div>
@@ -284,8 +286,8 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
   return (
     <div className="mt-(--q-group)" data-testid="org-members">
       <div className="quiet-group-label mb-(--q-heading)">{tx('Members')}</div>
-      <ul>
-        {org.members.map((m) => (
+      <LongList key={org.id} items={org.members} find={tx('Find a member')} text={(m) => `${m.email} ${roleLabel(m.role)}`}
+        row={(m) => (
           <li key={m.userId} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
             <div className="min-w-0 text-sm">
               <span className="truncate font-medium text-ink">{m.email}</span>
@@ -300,17 +302,15 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
               )}</span>
             </div>
           </li>
-        ))}
-      </ul>
+        )} />
       {manager && org.invites.length > 0 && (
-        <ul className="mt-(--q-inline)" data-testid="org-sent-invites">
-          {org.invites.map((i) => (
+        <LongList key={`${org.id}:invites`} className="mt-(--q-inline)" testId="org-sent-invites" items={org.invites} find={tx('Find an invitation')} text={(i) => i.email}
+          row={(i) => (
             <li key={i.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
               <div className="min-w-0 truncate text-sm text-ink-soft">{i.email}<span className="ml-2 text-xs text-ink-faint">{i.role === 'admin' ? tx('Invited as admin') : tx('Invited as member')}</span></div>
               <button className="btn btn-ghost quiet-row-action shrink-0 py-1! text-xs!" disabled={!!p.busy} onClick={() => p.onRevokeInvite(i.id)}>{tx('Cancel invite')}</button>
             </li>
-          ))}
-        </ul>
+          )} />
       )}
       {manager && <InviteForm busy={p.busy === 'invite'} onInvite={p.onInvite} />}
     </div>
