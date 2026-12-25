@@ -93,11 +93,6 @@ export function parseProposal(code: string): SetupProposal | null {
   return { preference, computers };
 }
 
-/** One line for a choice: "Dedicated · Heavy · qwen3-32b", or why it stays out. */
-export function choiceLine(c: SetupChoice): string {
-  return c.takesWork && c.model ? `${c.role} · ${c.largestTask} · ${c.model}` : 'Not in the fleet';
-}
-
 /**
  * Apply what the person reviewed: computers that take work get their part;
  * ones turned off are paused if they were in the fleet. Computers this app

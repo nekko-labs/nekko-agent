@@ -8,7 +8,10 @@ import { Group, QuietTabs, Row } from '../components/primitives/Quiet.js';
 import { StatusDot } from '../components/primitives/Badge.js';
 import { Toggle } from '../components/primitives/Toggle.js';
 import { openSettingsPage } from '../settingsPage.js';
-import { FleetSetup, Routing, ROUTING } from '../components/FleetSetup.js';
+import { Routing, ROUTING } from '../components/FleetSetup.js';
+import { FleetGuide, goToGuide, useFleetGuide } from '../components/fleet/FleetGuide.js';
+import { FleetMark, type FleetMode } from '../components/fleet/FleetMark.js';
+import { UserIcon } from '../icons.js';
 import { activityOf, here, loaded, tiers, writable, type Activity, type Preference, type Tier } from './fleetRouting.js';
 
 /**
@@ -20,15 +23,7 @@ import { activityOf, here, loaded, tiers, writable, type Activity, type Preferen
 type Tab = 'overview' | 'computers' | 'allocation' | 'tasks';
 type Live = 'free' | 'person' | 'working' | 'strained' | 'paused' | 'offline' | 'unknown';
 
-const LIVE: Record<Live, { word: string; tone: 'neutral' | 'info' | 'success' | 'warning' | null }> = {
-  free: { word: 'Free', tone: 'neutral' },
-  person: { word: 'In use', tone: 'info' },
-  working: { word: 'Working', tone: 'success' },
-  strained: { word: 'Busy', tone: 'warning' },
-  paused: { word: 'Paused', tone: 'warning' },
-  offline: { word: 'Offline', tone: null },
-  unknown: { word: 'Checking…', tone: null },
-};
+const LIVE: Record<Live, string> = { free: 'Free', person: 'In use', working: 'Working', strained: 'Busy', paused: 'Paused', offline: 'Offline', unknown: 'Checking…' };
 
 export function FleetView() {
   useFleetProfile();
@@ -38,7 +33,7 @@ export function FleetView() {
   const [focus, setFocus] = useState<string>(here);
   const [activity, setActivity] = useState<Record<string, Activity | null>>({});
   const [models, setModels] = useState<Record<string, string[] | undefined>>({});
-  const [setup, setSetup] = useState(false);
+  const guide = useFleetGuide((g) => g.step);
   const pool = useMemo(() => [{ id: here, name: 'This computer', online: true }, ...computers.map((c) => ({ id: c.id, name: c.name, online: writable(c) }))], [computers]);
   const ids = pool.filter((p) => p.online).map((p) => p.id).join(',');
 
@@ -54,9 +49,9 @@ export function FleetView() {
     return () => { live = false; };
   }, [ids]);
   useVisibleInterval(probe, 15_000, { deps: [ids] });
-  // The first visit opens setup (#5225); Set up in the head opens it again.
+  // The first visit opens with what Fleet is for (#5793); Set up in the head opens it again.
   useEffect(() => {
-    if (fleet.profile && !fleet.setupSeen) { setSetup(true); fleet.seeSetup(); }
+    if (fleet.profile && !fleet.setupSeen) { goToGuide('open'); fleet.seeSetup(); }
   }, [fleet.profile, fleet.setupSeen]);
 
   const liveOf = (id: string, online: boolean): Live => {
@@ -67,14 +62,14 @@ export function FleetView() {
   const rows = pool.map((p) => ({ ...p, live: liveOf(p.id, p.online), host: fleet.hosts[p.id] }));
   const openAllocation = (id: string) => { setFocus(id); setTab('allocation'); };
 
-  return <div className="h-full overflow-y-auto" data-fleet-page>
+  return <div className="fleet-page h-full overflow-y-auto" data-fleet-page>
     <div className="mx-auto flex min-w-0 max-w-3xl flex-col px-5 py-8">
       <div className="mb-3 flex items-center gap-2">
         <h1 className="view-title flex items-center gap-2"><FleetColorIcon className="h-6 w-6" /> Fleet</h1>
-        <button type="button" className="btn ml-auto" aria-pressed={setup} data-fleet-setup-open onClick={() => setSetup((v) => !v)}>Set up</button>
+        <button type="button" className="btn ml-auto" aria-pressed={!!guide} data-fleet-setup-open onClick={() => goToGuide(guide ? null : Object.values(fleet.hosts).some((h) => h.model) ? 'computers' : 'open')}>Set up</button>
         <button type="button" className="btn" onClick={() => openSettingsPage('phone')}>Add computer</button>
       </div>
-      {setup ? <FleetSetup found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: activity[p.id] }))} onClose={() => { setSetup(false); setTab('overview'); }} /> : <>
+      {guide ? <FleetGuide step={guide} found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: activity[p.id] }))} onClose={() => { goToGuide(null); setTab('overview'); }} /> : <>
       <QuietTabs<Tab> label="Fleet" value={tab} onChange={setTab} className="mb-5" items={[
         { value: 'overview', label: 'Overview' }, { value: 'computers', label: 'Computers' },
         { value: 'allocation', label: 'Allocation' }, { value: 'tasks', label: 'Tasks' },
@@ -90,11 +85,12 @@ export function FleetView() {
 
 type FleetRow = { id: string; name: string; online: boolean; live: Live; host?: { model: string; tier: Tier; dedicated: boolean; paused?: boolean } };
 
-function LiveWord({ live }: { live: Live }) {
-  const l = LIVE[live];
-  return <span className="inline-flex items-center gap-1 text-xs text-ink-soft" data-fleet-live={live}>
-    {l.tone ? <StatusDot tone={l.tone} /> : <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ boxShadow: 'inset 0 0 0 1.5px var(--neutral)' }} />}
-    <span style={live === 'paused' ? { color: 'var(--warning-text)' } : undefined}>{l.word}</span>
+/** What a computer is doing, as its mark (#5793) and a word: the shape says when it takes Fleet work. */
+function LiveWord({ live, host }: { live: Live; host?: FleetRow['host'] }) {
+  const mode: FleetMode = live === 'offline' || live === 'paused' || !host?.model ? 'off' : host.dedicated ? 'always' : 'idle';
+  return <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft" data-fleet-live={live}>
+    {live === 'person' ? <UserIcon className="h-3 w-3" /> : live === 'strained' ? <StatusDot tone="warning" /> : <FleetMark mode={mode} working={live === 'working'} />}
+    <span style={live === 'paused' ? { color: 'var(--warning-text)' } : undefined}>{LIVE[live]}</span>
   </span>;
 }
 
@@ -114,7 +110,7 @@ function Overview({ rows, waiting, placements, preference, onOpen, onRouting }: 
         {groups.map(([title, lives]) => {
           const list = rows.filter((r) => lives.includes(r.live));
           return list.length > 0 && <Group key={title} title={title}>
-            {list.map((r) => <Row key={r.id} title={r.name} stacked detail={roleLine(r.host)} meta={<LiveWord live={r.live} />} onClick={() => onOpen(r.id)} />)}
+            {list.map((r) => <Row key={r.id} title={r.name} stacked detail={roleLine(r.host)} meta={<LiveWord live={r.live} host={r.host} />} onClick={() => onOpen(r.id)} />)}
           </Group>;
         })}
       </div>
@@ -140,9 +136,9 @@ function Computers({ rows, onOpen }: { rows: FleetRow[]; onOpen: (id: string) =>
     <input className="quiet-field mb-3 max-w-xs" placeholder="Find a computer" aria-label="Find a computer" value={q} onChange={(e) => setQ(e.target.value)} />
     {shown.map((r) => {
       const on = picked.has(r.id);
-      return <Row key={r.id} selected={on} title={r.name} stacked detail={roleLine(r.host)} meta={<LiveWord live={r.live} />}
+      return <Row key={r.id} selected={on} title={r.name} stacked detail={roleLine(r.host)} meta={<LiveWord live={r.live} host={r.host} />}
         leading={<input type="checkbox" aria-label={`Select ${r.name}`} checked={on} className="accent-(--accent)" onChange={() => setPicked((p) => { const n = new Set(p); if (on) n.delete(r.id); else n.add(r.id); return n; })} />}
-        trailing={<button type="button" className="btn btn-ghost text-xs" onClick={() => onOpen(r.id)}>Allocation</button>} />;
+        trailing={<button type="button" className="btn btn-quiet" onClick={() => onOpen(r.id)}>Allocation</button>} />;
     })}
     {shown.length === 0 && <p className="text-xs text-ink-faint">No computer matches. Add one in Settings › Phone and computers.</p>}
     {picked.size > 0 && <div className="sticky bottom-4 mx-auto mt-4 flex w-fit items-center gap-3 rounded-xl bg-surface px-3 py-2 text-xs shadow-(--shadow-float)" data-fleet-bulk>
@@ -171,7 +167,7 @@ function Allocation({ rows, focus, setFocus, models }: { rows: FleetRow[]; focus
       {rows.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
     </select>}>
       {!r ? <p className="text-xs text-ink-faint">Choose a computer to set its part in the fleet.</p> : <>
-        <div className="mb-2"><LiveWord live={r.live} /></div>
+        <div className="mb-2"><LiveWord live={r.live} host={r.host} /></div>
         <Row title="Takes Fleet work" detail={h.model ? undefined : 'Choose a model first'} trailing={<Toggle label="Takes Fleet work" value={!!h.model && !h.paused} disabled={!h.model} onChange={(v) => setHost(r.id, { paused: !v })} />} />
         <Row title="Model" stacked detail="Loaded in its Model Server" trailing={<select className="quiet-field text-xs" aria-label={`${r.name} model`} value={h.model} onChange={(e) => setHost(r.id, { model: e.target.value })}>
           <option value="">{!r.online ? 'Offline' : !list ? 'Checking…' : list.length ? 'None' : 'No model loaded'}</option>
@@ -191,7 +187,7 @@ function Tasks({ placements, queue }: { placements: Placement[]; queue: Queued[]
   const sessions = useStore((s) => s.sessions);
   const waiting = queue.length > 0 && <Group title="Waiting" meta="Sends when a computer that can handle it is available">
     {queue.map((q, i) => <Row key={q.id} title={q.text} stacked detail={`${q.effort} · ${i === 0 ? 'next' : `${i} ahead`} · queued ${new Date(q.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-      trailing={<button type="button" className="btn btn-ghost text-xs" data-fleet-cancel-queued onClick={() => cancelQueued(q.id)}>Cancel</button>} />)}
+      trailing={<button type="button" className="btn btn-quiet" data-fleet-cancel-queued onClick={() => cancelQueued(q.id)}>Cancel</button>} />)}
   </Group>;
   if (!placements.length && !waiting) return <p className="text-xs text-ink-faint">Nothing placed yet. Choose Run on › Fleet in a new chat.</p>;
   const day = new Date().toDateString();
