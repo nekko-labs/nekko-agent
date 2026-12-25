@@ -89,7 +89,7 @@ The figures are estimates at about 4 characters a token, the same rule the Conte
 
 - You want to watch each tool call appear in the transcript as it happens. In code mode a script's calls show up as approvals and in the script's output, not as separate rows.
 - The chat has only a handful of small tools, and replies make one or two calls.
-- The model writes TypeScript annotations. Scripts must be JavaScript; a syntax error goes back to the model, which usually fixes it on the next try.
+- The model keeps writing TypeScript annotations. Scripts must be JavaScript. After the same syntax error twice in a row, even at different lines, Nekko asks the model to look up the tool and start with one minimal JavaScript call. If the model keeps repeating the failure, it wraps up without tools. You can turn off Code mode and try again with the tool list.
 
 ## Coming next
 

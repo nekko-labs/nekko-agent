@@ -18,6 +18,8 @@ For a chat on a connected computer, the computer running the chat must have gran
 
 Open the group marked **1 failed**, then hover, focus, or expand the failed call. Its recorded error appears above its input. Shell commands are shown as commands, with options such as the working directory underneath. Other inputs use formatted JSON. Code blocks in replies use syntax colors when the agent labels the language; **Copy** still copies the original code.
 
+If consecutive calls to the same tool hit the same error, Nekko asks the model to change its approach, even if it changed the arguments. If the model stays stuck, the reply wraps up without more tool calls and explains what blocked it.
+
 ## Thoughts in the conversation
 
 When a provider supplies thought text, the desktop app and Local Web UI show it directly in the conversation with a thought-bubble icon. Thoughts stay visible while streaming and after the reply is saved, even when the tool activity is collapsed. They appear between tool groups in the order they arrived.
