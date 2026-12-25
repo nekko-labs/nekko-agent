@@ -101,6 +101,30 @@ async fn a_vm_is_saved_on_request_and_restored_from_the_file() {
 }
 
 #[tokio::test]
+async fn a_vm_being_saved_is_paused_and_resumed_by_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let said = dir.path().join("said");
+    let d = said.display();
+    let h = helper(
+        dir.path(),
+        &format!(
+            "trap 'echo pause >> {d}' USR2\ntrap 'echo resume >> {d}' CONT\necho '{{\"event\":\"started\"}}'\nwhile :; do sleep 0.05; done"
+        ),
+    );
+    let handle = vm(h, true).start(spec(dir.path())).await.unwrap();
+    for (on, all) in [(true, "pause\n"), (false, "pause\nresume\n")] {
+        handle.pause(on);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while std::fs::read_to_string(&said).unwrap_or_default() != all {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_saved_vms_copy_keeps_its_network_address() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().display();
