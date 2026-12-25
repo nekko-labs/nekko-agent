@@ -65,7 +65,7 @@ struct ConnectedFolderRows: View {
                         .accessibilityIdentifier("connected.remove.\(f.id)")
                 }
             }
-            .padding(.leading, 32).frame(minHeight: 44)
+            .padding(.leading, 32).frame(minHeight: 46)
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 8))
             .listRowSeparator(.hidden, edges: f.id == folders.last?.id ? .top : .all)
             .accessibilityElement(children: .contain)
@@ -88,7 +88,8 @@ private struct RemoveButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkSoft)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                // iOS draws a half-height sheet at 0.96, so 44 would be 42 on screen.
+                .frame(width: 46, height: 46).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Remove \(name) from this chat")
@@ -188,7 +189,7 @@ struct ChatFoldersSheet: View {
                     .disabled(blocked).accessibilityIdentifier("folders.remove.\(f.id)")
             } else if count > 1 {
                 // The main folder's star stays in line with the others.
-                Color.clear.frame(width: 44, height: 1)
+                Color.clear.frame(width: 46, height: 1)
             }
         }
         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 8))
