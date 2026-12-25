@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// A chat's header with no bar and no line (phone-chat-header-fade-design.html, B): what scrolls up under the
-/// title blurs more the higher it goes, under a tint of the ground that thins out to nothing `reach` below the
-/// header. It replaces the navigation bar's own background, which ends in a straight edge.
+/// title blurs more the higher it goes, and the effect is gone `reach` below the header. It replaces the navigation bar's own background, which ends in a straight edge.
 ///
 /// The blur is the system's soft scroll edge; before iOS 26, which has none, two of its materials. Nothing here
 /// animates. (A UIKit blur held part way by a paused animation looks the same, but counts as an animation that
@@ -46,7 +45,8 @@ struct HeaderBlurFade: ViewModifier {
             if reduceTransparency {
                 tint(1, 1)
             } else if #available(iOS 26.0, *) {
-                tint(0.65, 0.35)
+                // No tint: it lies over the chat's glow too, which then reads as a dark box behind the title.
+                EmptyView()
             } else {
                 // The lower blur is thin and reaches the end; the second adds to it behind the title.
                 blur(solid: at(-6), clear: 1)
