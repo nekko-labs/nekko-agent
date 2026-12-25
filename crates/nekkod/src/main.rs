@@ -48,6 +48,9 @@ mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
+// The authenticated dependency approval and foreground policy wire up this pilot separately.
+#[allow(dead_code)]
+mod dependency_warm;
 mod desktop;
 mod dlp;
 mod downloads;
