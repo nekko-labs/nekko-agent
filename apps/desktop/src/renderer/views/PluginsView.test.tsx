@@ -2,8 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { takeLanguagePacks } from '../languagePacks';
 import { useStore } from '../store';
 import { takePendingSettingsPage } from '../settingsPage';
+import { PluginPageView } from '../components/PluginPage';
 import { PluginsView } from './PluginsView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +73,44 @@ describe('the Plugins page (#5461)', () => {
     // A plugin that adds two kinds of thing is in both.
     await click(host.querySelector('[data-plugin-section="layouts"]'));
     expect([...host.querySelectorAll('[data-catalog-plugin]')].map((e) => e.getAttribute('data-catalog-plugin'))).toEqual(['nekko.ide']);
+  });
+
+  it('opens on what is installed when Settings sends you there, even with Plugins off the side bar (#5784)', async () => {
+    await show(() => useStore.getState().setView('plugins'));
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('All');
+    await act(async () => { useStore.setState({ view: 'command' }); useStore.getState().openPlugins('installed'); });
+    expect(useStore.getState().view).toBe('plugins');
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Installed');
+    await click(host.querySelector('[data-plugin-section="layouts"]'));
+    await click(host.querySelector('[data-plugin-section="all"]'));
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('All');
+  });
+
+  it('lists the languages with the one in use, a plugin’s among them (#5467)', async () => {
+    const saved = vi.fn(async (patch: object) => ({ ...useStore.getState().settings, ...patch }));
+    Object.assign(window.nekko, { updateSettings: saved });
+    act(() => takeLanguagePacks([{ plugin: 'nekko.italiano', name: 'Italiano', id: 'it', label: 'Italiano', texts: { Languages: 'Lingue' } }]));
+    await show(() => useStore.getState().openPlugins('languages'));
+    const rows = () => [...host.querySelectorAll('[data-language-option]')].map((e) => e.getAttribute('data-language-option'));
+    expect(rows()).toEqual(['system', 'en', 'es', 'fr', 'de', 'pt', 'ja', 'zh', 'it']);
+    expect((host.querySelector('#language-system') as HTMLInputElement).checked).toBe(true);
+    await click(host.querySelector('#language-it'));
+    expect(saved).toHaveBeenCalledWith({ language: 'it' });
+    act(() => takeLanguagePacks([]));
+    expect(rows()).not.toContain('it');
+  });
+
+  it('holds a plugin’s own settings on its page while it is on, and no other plugin’s (#5784)', async () => {
+    const panel = (id: string) => ({ id: `${id}:settings`, kind: 'panel', label: id, entry: 'settings.html', slots: ['settings.section'], from: { plugin: id, name: id } });
+    const mine = { id: 'nekko.notes', name: 'Notes', level: 'mod', version: '1.0.0', enabled: true, permissions: [] };
+    const page = async (enabled: boolean) => { await act(async () => { root.render(<PluginPageView plugin={undefined} installed={{ ...mine, enabled } as never} adds={{ status: 'none' }} busy={false} onBack={() => {}} onAdd={() => {}} onRemove={() => {}} />); }); };
+    useStore.setState({ pluginSurfaces: [panel('nekko.notes'), panel('com.example.other')] } as never);
+    const shown = () => [...host.querySelectorAll('[data-plugin-surface]')].map((e) => e.getAttribute('data-plugin-surface'));
+    await page(true);
+    expect(shown()).toEqual(['nekko.notes:settings']);
+    await page(false);
+    expect(shown()).toEqual([]);
+    useStore.setState({ pluginSurfaces: [] } as never);
   });
 
   it('keeps the three skills pages inside Skills, on the one a jump asked for', async () => {

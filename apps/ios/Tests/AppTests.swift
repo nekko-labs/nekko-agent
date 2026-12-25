@@ -34,6 +34,16 @@ final class CompactChatPathTests: XCTestCase {
         XCTAssertEqual(host.compactPath, [.chat("draft-session"), .settings])
     }
 
+    func testPanesKnowNewChatIsOpenAsContentOrPushed() {
+        let host = PaneHost()
+        XCTAssertFalse(host.composing)
+        host.push(.newChat)
+        XCTAssertTrue(host.composing)
+        let other = PaneHost()
+        other.open(.newChat)
+        XCTAssertTrue(other.composing)
+    }
+
     func testNewStaysNewWithOrWithoutAnotherSession() {
         let host = PaneHost()
         host.open(.newChat)

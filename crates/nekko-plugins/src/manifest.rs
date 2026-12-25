@@ -68,6 +68,7 @@ pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
     ("themes", Placement::Level(Level::Style)),
     ("pieces", Placement::Level(Level::Style)),
     ("savedPrompts", Placement::Level(Level::Style)),
+    ("languages", Placement::Level(Level::Style)),
     ("panels", Placement::Level(Level::Mod)),
     ("monitors", Placement::Level(Level::Mod)),
     ("statusItems", Placement::Level(Level::Mod)),
@@ -225,6 +226,20 @@ pub struct SavedPrompt {
     pub text: String,
 }
 
+/// A language of the app (#5467): a JSON file that maps the app's English texts to this language.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Language {
+    /// Its two or three letter code, like `it`.
+    pub id: String,
+    /// Its name in the language itself, like `Italiano`.
+    pub label: String,
+    /// The JSON file inside the package ([`crate::language`]).
+    pub file: String,
+}
+
+/// The languages Nekko ships. A plugin adds others; it doesn't replace these.
+pub const SHIPPED_LANGUAGES: &[&str] = &["en", "es", "fr", "de", "pt", "ja", "zh"];
+
 /// A panel or dock monitor drawn in the sandboxed frame.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Surface {
@@ -351,6 +366,7 @@ pub struct Contributes {
     /// Which pieces of the interface show, by What shows piece id.
     pub pieces: Map<String, Value>,
     pub saved_prompts: Vec<SavedPrompt>,
+    pub languages: Vec<Language>,
     pub panels: Vec<Surface>,
     pub monitors: Vec<Surface>,
     /// Items in the status bar: a page that only gives Nekko the text to draw (#4976).
@@ -370,6 +386,7 @@ impl Contributes {
             "themes" => !self.themes.is_empty(),
             "pieces" => !self.pieces.is_empty(),
             "savedPrompts" => !self.saved_prompts.is_empty(),
+            "languages" => !self.languages.is_empty(),
             "panels" => !self.panels.is_empty(),
             "monitors" => !self.monitors.is_empty(),
             "statusItems" => !self.status_items.is_empty(),
@@ -452,6 +469,7 @@ fn plain_name(key: &str) -> &'static str {
         "themes" => "themes",
         "pieces" => "choices of what shows",
         "savedPrompts" => "saved prompts",
+        "languages" => "languages",
         "panels" => "panels",
         "monitors" => "monitors",
         "statusItems" => "status bar items",
@@ -972,6 +990,33 @@ impl Reader {
             Some(SavedPrompt { id: id?, label: label?, text: text? })
         });
 
+        let mut seen: Vec<String> = Vec::new();
+        out.languages = self.list(c, "languages", &["id", "label", "file"], |r, w, o| {
+            let id = match o.get("id").and_then(Value::as_str) {
+                Some(c) if SHIPPED_LANGUAGES.contains(&c) => {
+                    r.err(format!("{w}.id: Nekko already speaks \"{c}\""));
+                    None
+                }
+                Some(c) if (2..=3).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_lowercase()) => {
+                    if seen.iter().any(|s| s == c) {
+                        r.err(format!("{w}.id \"{c}\" is used twice"));
+                    }
+                    seen.push(c.to_string());
+                    Some(c.to_string())
+                }
+                _ => {
+                    r.err(format!("{w}.id must be a language code of two or three letters, like \"it\""));
+                    None
+                }
+            };
+            let label = r.label(w, o, "label");
+            let file = r.path(&format!("{w}.file"), o.get("file"), true);
+            if file.as_deref().is_some_and(|f| !f.ends_with(".json")) {
+                r.err(format!("{w}.file must be a .json file"));
+            }
+            Some(Language { id: id?, label: label?, file: file? })
+        });
+
         // Panels, monitors and status bar items share one id space: all are surfaces in the registry.
         let mut seen = Vec::new();
         out.panels = self.surfaces(c, "panels", &mut seen, crate::surfaces::PANEL_SLOTS);
@@ -1429,6 +1474,7 @@ mod tests {
             ("themes", Placement::Level(Level::Style)),
             ("pieces", Placement::Level(Level::Style)),
             ("savedPrompts", Placement::Level(Level::Style)),
+            ("languages", Placement::Level(Level::Style)),
             ("panels", Placement::Level(Level::Mod)),
             ("monitors", Placement::Level(Level::Mod)),
             ("statusItems", Placement::Level(Level::Mod)),
@@ -1441,6 +1487,25 @@ mod tests {
         ];
         assert_eq!(CONTRIBUTIONS, &expected);
         assert_eq!(Placement::Connector.level(), None);
+    }
+
+    #[test]
+    fn a_language_is_style_and_adds_one_nekko_does_not_ship() {
+        let lang = |id: &str, file: &str| json!({ "id": id, "label": "Italiano", "file": file });
+        let m = ok(with(json!({ "contributes": { "languages": [lang("it", "it.json")] } })));
+        assert_eq!((m.level, m.contributes.languages[0].id.as_str()), (Level::Style, "it"));
+        let e = errs(with(json!({ "contributes": { "languages": [
+            lang("de", "de.json"), lang("it-IT", "it.json"), lang("it", "it.txt"), lang("it", "x.json")
+        ] } })));
+        assert_eq!(
+            e,
+            [
+                "contributes.languages[0].id: Nekko already speaks \"de\"",
+                "contributes.languages[1].id must be a language code of two or three letters, like \"it\"",
+                "contributes.languages[2].file must be a .json file",
+                "contributes.languages[3].id \"it\" is used twice",
+            ]
+        );
     }
 
     #[test]

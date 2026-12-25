@@ -23,6 +23,7 @@ import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { applyReduceMotion } from './motion.js';
+import { hasLanguagePacks, takeLanguagePacks } from './languagePacks.js';
 import { tx } from './texts.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
@@ -387,6 +388,10 @@ interface UiState {
   /** Which section the Plugins page shows (#5461): a group of plugins, or everything. */
   pluginSection: PluginSection;
   setPluginSection: (section: PluginSection) => void;
+  /** Go to the Plugins page, on one section; `installed` opens All on what is installed. Works with Plugins off the side bar too. */
+  openPlugins: (section?: PluginSection | 'installed') => void;
+  /** All opens on what is installed: set by `openPlugins`, until another section is picked. */
+  pluginsInstalled: boolean;
   /** Go to the Skills page, on one of its tabs. */
   openSkillsPage: (tab?: SkillsTab) => void;
 
@@ -447,6 +452,10 @@ interface UiState {
   pluginSurfaces: SurfaceEntry[];
   /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
   textsVersion: number;
+  /** Rises when the plugins' languages change (`languagePacks.ts`, #5467). */
+  packsVersion: number;
+  /** Reads the languages the plugins that are on bring. */
+  loadLanguagePacks: () => Promise<void>;
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
   pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
@@ -1014,7 +1023,7 @@ export const useStore = create<UiState>((set, get) => ({
   // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
   setView: (v) => set((s) => {
     const section: PluginSection = v === 'skills' || v === 'connectors' ? v : 'all';
-    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, skillsTab: 'library' };
+    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, pluginsInstalled: false, skillsTab: 'library' };
   }),
   pluginPage: null,
   setPluginPage: (id) => set({ pluginPage: id }),
@@ -1141,7 +1150,9 @@ export const useStore = create<UiState>((set, get) => ({
     set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
   skillsTab: 'library',
   pluginSection: 'all',
-  setPluginSection: (pluginSection) => set({ pluginSection, skillsTab: 'library' }),
+  pluginsInstalled: false,
+  setPluginSection: (pluginSection) => set({ pluginSection, pluginsInstalled: false, skillsTab: 'library' }),
+  openPlugins: (to = 'all') => set({ view: 'plugins', pluginPage: null, pluginSection: to === 'installed' ? 'all' : to, pluginsInstalled: to === 'installed', skillsTab: 'library' }),
   openSkillsPage: (tab = 'library') => {
     get().setView('skills');
     set({ skillsTab: tab });
@@ -1252,9 +1263,13 @@ export const useStore = create<UiState>((set, get) => ({
     }
   },
   pluginPrompts: [],
+  packsVersion: 0,
+  loadLanguagePacks: async () => takeLanguagePacks((await window.nekko.pluginLanguages?.()) ?? []),
   loadPluginThemes: async () => {
     try {
       const { items } = await window.nekko.pluginContributions();
+      // Their texts are read only when a plugin brings a language, or the last one is gone.
+      if (items.some((i) => i.kind === 'language') || hasLanguagePacks()) await get().loadLanguagePacks();
       setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
       // A Style plugin's choices of what shows, under the person's own (#4335).
       setPluginPieces(piecesFromPlugins(items));

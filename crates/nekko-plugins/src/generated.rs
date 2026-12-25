@@ -5,7 +5,7 @@
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{
     CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LAYOUT_ARRANGEMENTS, LEVELS, Level, MAX_STATUS_ITEMS, PERMISSIONS,
-    PLATFORMS, THEME_SHAPES, THEME_TOKENS,
+    PLATFORMS, SHIPPED_LANGUAGES, THEME_SHAPES, THEME_TOKENS,
 };
 use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS, STATUS_ITEM_SLOTS};
 use serde_json::{Value, json};
@@ -87,6 +87,11 @@ pub fn schema() -> Value {
                 "label": label(),
                 "text": { "type": "string", "minLength": 1, "maxLength": 10000 }
             }))), "savedPrompts"),
+            "languages": described(list_of(object(&["id", "label", "file"], json!({
+                "id": { "type": "string", "pattern": "^[a-z]{2,3}$", "not": { "enum": SHIPPED_LANGUAGES } },
+                "label": label(),
+                "file": { "$ref": "#/$defs/path" }
+            }))), "languages"),
             "panels": described(list_of(surface(PANEL_SLOTS)), "panels"),
             "monitors": described(list_of(surface(MONITOR_SLOTS)), "monitors"),
             "statusItems": described(few_status_items, "statusItems"),
@@ -205,6 +210,8 @@ export interface PluginSurface {{ id: string; label: string; slots: string[]; en
 export interface PluginCommand {{ id: string; label: string; shortcut: string | null }}\n\
 export interface PluginLayout {{ id: string; label: string; entry?: string; arrangement?: {layout_arrangements} }}\n\
 export interface PluginSavedPrompt {{ id: string; label: string; text: string }}\n\
+/** A language of the app: `file` maps the app's English texts to it. */\n\
+export interface PluginLanguage {{ id: string; label: string; file: string }}\n\
 export interface PluginSkill {{ path: string }}\n\
 export interface PluginHook {{ id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }}\n\
 /** A local connector has `command` and runs a program; a remote one has an https `url`. */\n\
@@ -214,6 +221,7 @@ export interface PluginContributes {{\n\
   themes: PluginTheme[];\n\
   pieces: Record<string, boolean>;\n\
   savedPrompts: PluginSavedPrompt[];\n\
+  languages: PluginLanguage[];\n\
   panels: PluginSurface[];\n\
   monitors: PluginSurface[];\n\
   statusItems: PluginSurface[];\n\

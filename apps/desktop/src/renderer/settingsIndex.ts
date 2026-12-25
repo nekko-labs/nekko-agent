@@ -1,5 +1,5 @@
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, promptCachingEnabled, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
-import { LANGUAGES, languagePatch, supportedLanguage, translate } from './i18n.js';
+import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from './planDisplay.js';
@@ -54,7 +54,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
   })),
   { id: 'background-animation', label: 'Background animation', group: 'customize', keywords: 'appearance pixel wave power', control: toggle((s) => s.backgroundAnimation !== false, (v) => ({ backgroundAnimation: v })) },
-  { id: 'language', label: 'Language', group: 'general', keywords: 'locale translation', control: { kind: 'select', options: [{ value: '', label: 'System default' }, ...LANGUAGES.map((l) => ({ value: l.code, label: l.label }))], get: (s) => supportedLanguage(s.language) ?? '', set: (v) => languagePatch(supportedLanguage(v) ?? '') } },
+  { id: 'language', label: 'Language', group: 'general', keywords: 'locale translation', control: { kind: 'select', get options() { return [{ value: '', label: 'System default' }, ...languageChoices().map((l) => ({ value: l.code, label: l.label }))]; }, get: (s) => supportedLanguage(s.language) ?? '', set: (v) => languagePatch(supportedLanguage(v) ?? '') } },
   { id: 'chat-pane-action', label: 'Chat pane top-right action', group: 'general', keywords: 'archive complete delete close x', control: { kind: 'select', options: [{ value: 'complete', label: 'Archive' }, { value: 'delete', label: 'Delete' }], get: (s) => s.chatPaneAction ?? 'complete', set: (v) => ({ chatPaneAction: v === 'delete' ? 'delete' : 'complete' }) } },
   { id: 'auto-archive', label: 'Archive idle agents after', group: 'general', keywords: 'archive complete inactive', control: { kind: 'select', options: AUTO_ARCHIVE_CHOICES.map((c) => ({ value: String(c.days), label: c.label })), get: (s) => String(autoArchiveDays(s.autoCompleteAfterDays)), set: (v) => ({ autoCompleteAfterDays: Number(v) }) } },
   { id: 'tips', label: 'Show tips', group: 'general', control: toggle((s) => s.showTips !== false, (v) => ({ showTips: v })) },
@@ -99,7 +99,6 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'connectors', label: 'Connectors', keywords: 'accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
-  { group: 'plugins', label: 'Plugins', keywords: 'browse install update remove catalog featured newly added languages panels commands skills connectors layouts mod full access nekko labs search from file' },
   { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged' },
   { group: 'tools', label: 'Tools', keywords: 'project management pull requests terminal shell mcp servers' },
   { group: 'system', label: 'System', keywords: 'updates backup data privacy' },

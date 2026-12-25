@@ -50,6 +50,33 @@ final class DraftSelectionTests: XCTestCase {
         attach(app, "draft-selection-toolbar-new")
     }
 
+    /// A large iPhone turned sideways swaps the list for two panes; the open composer must come along.
+    func testTurningThePhoneKeepsTheOpenComposer() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestReset", "YES",
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES",
+                               "-theme", "light", "-AppleLanguages", "(en)"]
+        app.launch()
+        let bar = app.buttons["agents.compose"]
+        let prompt = app.input("newChat.prompt")
+        let text = "Typed before turning"
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        bar.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.tap()
+        prompt.typeText(text)
+        expectValue(text, in: prompt)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expectValue(text, in: prompt)
+        attach(app, "draft-rotation-sideways")
+        XCUIDevice.shared.orientation = .portrait
+        expectValue(text, in: prompt)
+        attach(app, "draft-rotation-upright")
+    }
+
     private func expectValue(_ text: String, in element: XCUIElement) {
         expectation(for: NSPredicate(format: "exists == true AND value == %@", text), evaluatedWith: element)
         waitForExpectations(timeout: 8)

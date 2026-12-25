@@ -44,7 +44,6 @@ import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
 import { formatBytes } from '../components/StorageSettings.js';
-import { PluginsSettings } from '../components/PluginsSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
 import { usePluginConnectors, usePluginHooks } from '../components/pluginConnectors.js';
 import { DeleteEverythingDialog, startFresh, wipeEverything } from '../components/DeleteEverythingDialog.js';
@@ -102,7 +101,6 @@ export const SETTINGS_GROUPS = [
   { id: 'agents', label: msg('Agents'), icon: RobotIcon, section: msg('Nekko Agent') },
   { id: 'git', label: msg('Git'), icon: ({ className }: { className: string }) => <GfIcon name="git-merge" className={className} />, section: msg('Nekko Agent') },
   { id: 'tools', label: msg('Tools'), icon: WrenchIcon, section: msg('Nekko Agent') },
-  { id: 'plugins', label: msg('Plugins'), icon: CubeIcon, section: msg('Nekko Agent') },
   { id: 'safety', label: msg('Safety'), icon: ShieldIcon, section: msg('Privacy and devices') },
   { id: 'connectors', label: msg('Connectors'), icon: PlugIcon, section: msg('Privacy and devices') },
   { id: 'connections', label: msg('Connections'), icon: GlobeIcon, section: msg('Privacy and devices') },
@@ -533,9 +531,6 @@ export function SettingsView() {
               <ErrorBoundary label="MCP servers"><McpSection settings={settings} update={update} reload={reload} /></ErrorBoundary>
               </AdvancedFold>
             </SettingsGroup>
-            <SettingsGroup id="plugins">
-              <ErrorBoundary label="Plugins"><PluginsSettings /></ErrorBoundary>
-            </SettingsGroup>
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
@@ -693,7 +688,7 @@ export function HooksSection({ settings, update }: { settings: AppSettings; upda
                 title={h.name || h.command}
                 detail={<>From {h.pluginName} · {ev.label}{tools} · <span className="font-mono">{h.command}</span></>}
                 control={
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => useStore.getState().openPlugins('installed')}>
                     Manage
                   </button>
                 }
@@ -1015,7 +1010,7 @@ export function McpSection({
                       {st.connected ? `${st.tools.length} tools` : 'offline'}
                     </span>
                   )}
-                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => openSettingsPage('plugins')}>
+                  <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => useStore.getState().openPlugins('installed')}>
                     Manage
                   </button>
                 </>}

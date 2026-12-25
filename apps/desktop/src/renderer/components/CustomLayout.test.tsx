@@ -14,6 +14,7 @@ const grid: SurfaceEntry = {
 let AgentsPage: typeof import('./CustomLayout.js').AgentsPage;
 let READY_MS: number;
 let LayoutSection: typeof import('./LayoutSection.js').LayoutSection;
+let LayoutGallery: typeof import('./LayoutGallery.js').LayoutGallery;
 let ModFrame: typeof import('../mods/ModFrame.js').ModFrame;
 let layouts: typeof import('../layouts.js');
 let useStore: typeof import('../store.js').useStore;
@@ -26,6 +27,7 @@ beforeAll(async () => {
   (window as unknown as { nekko: object }).nekko = { updateCustomizations: update };
   ({ AgentsPage, READY_MS } = await import('./CustomLayout.js'));
   ({ LayoutSection } = await import('./LayoutSection.js'));
+  ({ LayoutGallery } = await import('./LayoutGallery.js'));
   ({ ModFrame } = await import('../mods/ModFrame.js'));
   layouts = await import('../layouts.js');
   ({ useStore } = await import('../store.js'));
@@ -121,9 +123,9 @@ describe('layout.ready', () => {
   });
 });
 
-describe('Settings › Look and layout › Layout', () => {
+describe('Plugins › Layouts (#5785)', () => {
   it("offers Nekko's layout and each plugin layout, and saves the choice", async () => {
-    render(<LayoutSection />);
+    render(<LayoutGallery catalog={[]} more={() => null} />);
     const options = [...host.querySelectorAll('[data-layout-option]')].map((o) => o.getAttribute('data-layout-option'));
     expect(options).toEqual(['nekko', 'com.example.grid:main']);
     expect((host.querySelector('#layout-nekko') as HTMLInputElement).checked).toBe(true);
@@ -134,7 +136,7 @@ describe('Settings › Look and layout › Layout', () => {
 
   it('says when the chosen layout is off with its plugin, or failed to draw', () => {
     act(() => layouts.takeLayout('com.example.gone:main'));
-    render(<LayoutSection />);
+    render(<LayoutGallery catalog={[]} more={() => null} />);
     expect(host.querySelector('[data-layout-missing]')).not.toBeNull();
     expect((host.querySelector('#layout-nekko') as HTMLInputElement).checked).toBe(true);
     act(() => { layouts.takeLayout('com.example.grid:main'); layouts.layoutFailed('com.example.grid:main'); });
@@ -143,9 +145,25 @@ describe('Settings › Look and layout › Layout', () => {
     expect(host.textContent).not.toContain('It didn’t draw');
   });
 
-  it('says where layouts come from when no plugin brings one', () => {
-    act(() => useStore.setState({ pluginSurfaces: [] }));
+  it('shows the catalog’s layouts that are not here yet', () => {
+    render(<LayoutGallery catalog={[{ id: 'nekko.ide' } as never]} more={(c) => <span key={c.id} data-more={c.id} />} />);
+    expect(host.querySelector('[data-layout-more] [data-more="nekko.ide"]')).not.toBeNull();
+    render(<LayoutGallery catalog={[]} more={() => null} />);
+    expect(host.querySelector('[data-layout-more]')).toBeNull();
+  });
+});
+
+describe('Settings › Look and layout › Layout', () => {
+  it('names the layout in use and leads to Plugins › Layouts', () => {
     render(<LayoutSection />);
-    expect(host.querySelector('[data-layout-none]')).not.toBeNull();
+    const line = () => host.querySelector('[data-layout-line]')!.textContent;
+    expect(host.querySelector('[data-layout-option]')).toBeNull();
+    expect(line()).toContain('Nekko’s layout');
+    act(() => layouts.takeLayout('com.example.gone:main'));
+    expect(line()).toContain('off or removed with its plugin');
+    act(() => { layouts.takeLayout('com.example.grid:main'); layouts.layoutFailed('com.example.grid:main'); });
+    expect(line()).toContain('It didn’t draw');
+    act(() => (host.querySelector('[data-layout-change]') as HTMLButtonElement).click());
+    expect(useStore.getState()).toMatchObject({ view: 'plugins', pluginSection: 'layouts' });
   });
 });

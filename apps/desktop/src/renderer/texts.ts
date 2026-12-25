@@ -1,6 +1,6 @@
 import { currentLang, useLanguage, type Language } from './i18n.js';
 import { useStore } from './store.js';
-import { fillText, type TextVars } from '../languages.js';
+import { fillText, isShipped, packOf, type ShippedLanguage, type TextVars } from '../languages.js';
 
 /*
  * The app's words in the person's language (#3464).
@@ -13,6 +13,7 @@ import { fillText, type TextVars } from '../languages.js';
  *
  * Blanks are named: `tx('Added {n} days ago', { n })`. Two English texts that
  * are the same but mean different things take a note after a bar: `tx('Open|state')`.
+ * A plugin can bring another language (#5467, `languagePacks.ts`): the same map.
  * What people or plugins write is never passed here.
  *
  * `store.ts` uses this file and this file uses the store, so `tx` and `msg` are
@@ -22,7 +23,7 @@ import { fillText, type TextVars } from '../languages.js';
 
 type Texts = Record<string, string>;
 
-const load: Record<Exclude<Language, 'en'>, () => Promise<{ default: Texts }>> = {
+const load: Record<Exclude<ShippedLanguage, 'en'>, () => Promise<{ default: Texts }>> = {
   es: () => import('./locales/es.json'),
   fr: () => import('./locales/fr.json'),
   de: () => import('./locales/de.json'),
@@ -35,7 +36,7 @@ const loaded = new Map<Language, Texts>();
 
 /** Reads a language's texts once. Only the language in use is ever read. */
 export async function loadTexts(lang: Language): Promise<void> {
-  if (lang === 'en' || loaded.has(lang)) return;
+  if (!isShipped(lang) || lang === 'en' || loaded.has(lang)) return;
   try {
     loaded.set(lang, (await load[lang]()).default);
     useStore.setState({ textsVersion: loaded.size });
@@ -44,7 +45,7 @@ export async function loadTexts(lang: Language): Promise<void> {
 
 /** One text in `lang`. */
 export function textIn(lang: Language, english: string, vars?: TextVars): string {
-  return fillText(loaded.get(lang)?.[english] ?? english.replace(/\|[^|]*$/, ''), vars);
+  return fillText((loaded.get(lang) ?? packOf(lang)?.texts)?.[english] ?? english.replace(/\|[^|]*$/, ''), vars);
 }
 
 /** One text in the language in use now. The page that shows it calls `useTexts`, so it follows a change. */

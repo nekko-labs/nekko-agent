@@ -182,10 +182,11 @@ final class DraftStoreTests: XCTestCase {
         XCTAssertEqual(again.draft("s1").skill?.name, "review")
         XCTAssertEqual(again.draft("s1").images, [photo])
         XCTAssertEqual(again.draft(DraftStore.newChat), Draft(text: "start", providerId: "p", modelId: "m", workspaceId: "w", mode: "ask"))
-        // Another computer has its own.
+        // Another computer has its own chats' drafts; New chat's words come along.
         again.load("c2")
-        XCTAssertTrue(again.drafts.isEmpty)
+        XCTAssertEqual(again.drafts, [DraftStore.newChat: Draft(text: "start")])
         again.load("c1")
+        XCTAssertEqual(again.draft(DraftStore.newChat), Draft(text: "start", providerId: "p", modelId: "m", workspaceId: "w", mode: "ask"))
         // Emptying a composer removes its draft.
         again.set("s1", Draft())
         again.clear(DraftStore.newChat)
@@ -197,6 +198,52 @@ final class DraftStoreTests: XCTestCase {
         files.files["c1/drafts"] = ["v": 99, "drafts": ["s1": ["text": "x"]]]
         third.load("c1")
         XCTAssertTrue(third.drafts.isEmpty)
+    }
+
+    func testNewChatsUnsentMessageFollowsTheActiveComputerAndLeavesNoCopy() {
+        let files = MemoryOfflineFiles()
+        let d = DraftStore(files: files, debounce: 60)
+        let skill = SkillSummary(name: "review", description: "Review")
+        d.load("c1")
+        d.set(DraftStore.newChat, Draft(text: "Plan the trip", skill: skill, images: ["photo"], modelId: "m1", workspaceId: "w1"))
+
+        // Opening a chat on another computer: the words are there, that computer's choices are not.
+        d.load("c2")
+        XCTAssertEqual(d.draft(DraftStore.newChat), Draft(text: "Plan the trip", images: ["photo"]))
+        d.set(DraftStore.newChat, Draft(text: "Plan the trip to Kyoto", images: ["photo"], modelId: "m2"))
+
+        // Back again: the words as they are now, with the first computer's own model, folder and skill.
+        d.load("c1")
+        XCTAssertEqual(d.draft(DraftStore.newChat),
+                       Draft(text: "Plan the trip to Kyoto", skill: skill, images: ["photo"], modelId: "m1", workspaceId: "w1"))
+
+        // Sent from the second computer: nothing turns up later on the first, or after a restart.
+        d.load("c2")
+        d.clear(DraftStore.newChat)
+        for store in [d, DraftStore(files: files)] {
+            store.load("c1")
+            XCTAssertFalse(store.draft(DraftStore.newChat).hasContent)
+            store.load("c2")
+            XCTAssertFalse(store.draft(DraftStore.newChat).hasContent)
+        }
+    }
+
+    func testArrivingWordsNeverReplaceOrRepeatWhatIsThere() {
+        let files = MemoryOfflineFiles()
+        func arrive(_ words: String, on there: String) -> String {
+            files.files["c2/drafts"] = ["v": 1, "drafts": ["new": ["text": .string(there)]]]
+            let d = DraftStore(files: files, debounce: 60)
+            d.load("c1")
+            d.set(DraftStore.newChat, Draft(text: words))
+            d.load("c2")
+            return d.draft(DraftStore.newChat).text
+        }
+        XCTAssertEqual(arrive("Plan the trip", on: "Plan the"), "Plan the trip")
+        XCTAssertEqual(arrive("Plan the", on: "Plan the trip"), "Plan the trip")
+        XCTAssertEqual(arrive("Plan the trip", on: "Fix the build"), "Fix the build\n\nPlan the trip")
+        XCTAssertEqual(Draft.adding("Review PR 7", to: " "), "Review PR 7")
+        XCTAssertEqual(Draft.adding("Review PR 7", to: "half a thought"), "Review PR 7\n\nhalf a thought")
+        XCTAssertEqual(Draft.adding("Review PR 7", to: "Review PR 7 please"), "Review PR 7 please")
     }
 
     func testPhotoChangesSurviveRestartWithoutWaitingForTypingDebounce() {

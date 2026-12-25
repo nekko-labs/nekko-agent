@@ -62,7 +62,7 @@ export const PLACE_WORDS: Record<string, string> = {
   main: msg('Its own page'),
   'dock.monitors': msg('Monitors panel'),
   'chat.footer': msg('Under the message box'),
-  'settings.section': msg('Settings › Plugins'),
+  'settings.section': msg('Its plugin’s page'),
   'chat.composer': msg('Message box'),
   'titlebar.end': msg('Title bar'),
   'statusbar.start': msg('Status bar, left'),

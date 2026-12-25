@@ -464,6 +464,7 @@ export const IpcChannels = {
   pluginsSetEnabled: 'plugins:setEnabled',
   pluginsRemove: 'plugins:remove',
   pluginsContributions: 'plugins:contributions',
+  pluginsLanguages: 'plugins:languages',
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
@@ -1797,13 +1798,15 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
-  /** Plugins: the engine reads, checks and installs them; Settings › Plugins only shows what it answers. */
+  /** Plugins: the engine reads, checks and installs them; the Plugins page only shows what it answers. */
   listPlugins(): Promise<import('./plugins.js').InstalledPlugin[]>;
   inspectPlugin(pkg: import('./plugins.js').PluginPackageRef): Promise<import('./plugins.js').PluginInspection>;
   /** `approve` is the fingerprint the person was shown; without it a new plugin comes back as `needsApproval`. */
   installPlugin(pkg: import('./plugins.js').PluginPackageRef, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   setPluginEnabled(id: string, enabled: boolean): Promise<import('./plugins.js').InstalledPlugin>;
   removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
+  /** The languages the plugins that are on bring, with their texts (#5467). An older engine has none. */
+  pluginLanguages?(): Promise<import('./plugins.js').PluginLanguagePack[]>;
   pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */

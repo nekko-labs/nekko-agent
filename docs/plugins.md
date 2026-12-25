@@ -12,7 +12,7 @@ Open **Plugins** in the sidebar. The list on the left sorts them by what they ad
 | **Skills** | The skills you have, the Marketplace, and your saved prompts |
 | **Connectors** | MCP servers, Telegram and Hypergate |
 | **Themes** | Colours for the app |
-| **Languages** | Language packs. There are none yet |
+| **Languages** | The app in another language |
 | **Panels & commands** | Panels beside your chats, and status bar items |
 | **Layouts** | Another way to draw the Agents page |
 
@@ -24,7 +24,7 @@ Every plugin shows a level. Nekko works it out from what is inside the plugin, s
 
 | Level | What it means | What puts a plugin there |
 | --- | --- | --- |
-| **Style** | Safe, styling only. Nothing in it runs | Themes, which parts of the app show, saved prompts |
+| **Style** | Safe, styling only. Nothing in it runs | Themes, languages, which parts of the app show, saved prompts |
 | **Mod** | Runs in a sandbox and asks for permissions | Panels, status bar items, layouts, skills that are only text, connections to a server on the web |
 | **Full access** | Runs code on your computer, and can be harmful | Hooks, connectors that start a program, skills that come with scripts, permission to use the agent's tools |
 
@@ -41,10 +41,11 @@ An update installs quietly unless it asks for more or adds something new that ca
 
 ## Where do its pieces show up?
 
-- **Themes:** in **Settings › Look and layout**, under **From plugins**.
-- **Panels:** where the panel says: on the Agents wall (the **+** menu, **From plugins**), under the message box, in the Monitors panel, in Settings, or as a page of its own. A panel that can sit in more than one place can be moved in **Settings › Look and layout › Edit layout**.
+- **Themes:** in **Plugins › Themes**, under **From your plugins**.
+- **Panels:** where the panel says: on the Agents wall (the **+** menu, **From plugins**), under the message box, in the Monitors panel, on the plugin's own page in **Plugins**, or as a page of its own. A panel that can sit in more than one place can be moved in **Settings › Look and layout › Edit layout**.
 - **Status bar items:** in the bar along the bottom of the window. The bar is off until you turn it on in **Settings › Look and layout › What shows**.
-- **Layouts:** in **Settings › Look and layout › Layout**.
+- **Layouts:** in **Plugins › Layouts**.
+- **Languages:** in the list at **Settings › General › Language**. Installing one from **Plugins › Languages** switches to it.
 - **Skills and saved prompts:** in the message box's **/** and **+** menus.
 - **Connectors:** in **Plugins › Connectors**, on while the plugin is on.
 
