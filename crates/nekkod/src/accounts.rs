@@ -179,14 +179,15 @@ impl Accounts {
             }
             "usage:summary" => {
                 let (dir, settings) = (self.dir.clone(), self.settings.clone());
-                let mut result = tokio::task::spawn_blocking(move || {
+                let (mut result, accounts) = tokio::task::spawn_blocking(move || {
                     // The providers come from the profile's settings, which in a split
                     // layout are not all in the one settings.json beside the logs.
                     let files = nekko_usage::UsageFiles {
                         settings: Some(Value::Object(settings.read_files()).to_string()),
                         ..nekko_usage::UsageFiles::read(&dir)
                     };
-                    let mut result = nekko_usage::summary::spending_summary(&files, nekko_js::now_ms_f64())?;
+                    let (mut result, accounts) =
+                        nekko_usage::summary::spending_with_accounts(&files, nekko_js::now_ms_f64())?;
                     let settings: Value =
                         serde_json::from_str(files.settings.as_deref().unwrap_or_default()).unwrap_or_default();
                     let rate = settings["electricityUsdPerKwh"].as_f64().filter(|v| *v >= 0.0);
@@ -208,11 +209,11 @@ impl Accounts {
                             result["spending"]["gpuElectricityUsd"] = json!(rate.map(|r| r * kwh));
                         }
                     }
-                    Ok::<_, String>(result)
+                    Ok::<_, String>((result, accounts))
                 })
                 .await
                 .map_err(|e| e.to_string())??;
-                self.include_router_spend(&mut result["spending"]).await;
+                self.include_router_spend(&mut result["spending"], accounts).await;
                 Ok(result)
             }
             "limits:get" => Ok(self.get_limits(&key, arg(1) == &json!(true)).await.unwrap_or(Value::Null)),
@@ -228,10 +229,8 @@ impl Accounts {
 
     // One read per distinct ordinary OpenRouter key. Never poll custom endpoints
     // from a summary request. Missing or stale readings leave local costs intact.
-    async fn include_router_spend(self: &Arc<Self>, spending: &mut Value) {
-        let mut seen = std::collections::HashSet::new();
-        let mut total = 0.0;
-        let mut count = 0;
+    async fn include_router_spend(self: &Arc<Self>, spending: &mut Value, accounts: HashMap<String, f64>) {
+        let mut groups = HashMap::<String, Vec<String>>::new();
         for p in self.providers() {
             if p["kind"] != "openrouter" || p["enabled"] != true || p["auth"] == "subscription" {
                 continue;
@@ -243,10 +242,11 @@ impl Accounts {
             let (Some(id), Some(key)) = (p["id"].as_str(), p["apiKey"].as_str().filter(|s| !s.is_empty())) else {
                 continue;
             };
-            if !seen.insert(key.to_owned()) {
-                continue;
-            }
-            let token = format!("provider:{id}");
+            groups.entry(key.to_owned()).or_default().push(id.to_owned());
+        }
+        let mut reports = Vec::new();
+        for ids in groups.into_values() {
+            let token = format!("provider:{}", ids[0]);
             let snapshot = match self.get(&token) {
                 Some(v) if v["updatedAt"].as_f64().is_some_and(|ts| nekko_js::now_ms_f64() - ts < POLL_INTERVAL_MS) => {
                     v
@@ -261,13 +261,10 @@ impl Accounts {
                 continue;
             }
             if let Some(usd) = snapshot["keyMonthUsd"].as_f64().filter(|v| *v >= 0.0) {
-                total += usd;
-                count += 1;
+                reports.push((ids, usd));
             }
         }
-        if count > 0 {
-            reconcile_router(spending, total);
-        }
+        reconcile_accounts(spending, &accounts, reports);
     }
 
     pub fn record_energy(&self, kwh: f64) {
@@ -822,4 +819,32 @@ fn router_key_usage_replaces_overlap_and_crosses_shared_thresholds() {
     assert_eq!(month["reportedUsd"], 8.0);
     assert_eq!(month["alertPercent"], 80);
     assert_eq!(month["providers"][0]["alertPercent"], 100);
+}
+
+// Match a key report against all local aliases for that key, not the entire
+// provider. Leave unmatched local calls in place. Older unassigned rows may
+// overlap any key and are therefore covered by the same lower bound.
+fn reconcile_accounts(month: &mut Value, accounts: &HashMap<String, f64>, reports: Vec<(Vec<String>, f64)>) {
+    if reports.is_empty() {
+        return;
+    }
+    let mut total: f64 = accounts.values().sum();
+    for (ids, reported) in reports {
+        let recorded: f64 = ids.iter().filter_map(|id| accounts.get(id)).sum();
+        total += (reported - recorded).max(0.0);
+    }
+    reconcile_router(month, total);
+}
+
+#[test]
+fn partial_key_reports_keep_unreported_keys_and_count_aliases_once() {
+    let mut month = json!({"providers":[{"provider":"openrouter","spentUsd":10,"limitUsd":15}],"reportedUsd":10,"estimatedUsd":0,"limitUsd":20});
+    let local = HashMap::from([("a".into(), 2.0), ("alias".into(), 1.0), ("b".into(), 7.0)]);
+    for _ in 0..2 {
+        reconcile_accounts(&mut month, &local, vec![(vec!["a".into(), "alias".into()], 9.0)]);
+    }
+    assert_eq!(month["reportedUsd"], 16.0);
+    assert_eq!(month["providers"][0]["alertPercent"], 100);
+    assert_eq!(month["alertPercent"], 80);
+    assert!(!month.to_string().contains("alias"));
 }

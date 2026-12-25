@@ -223,13 +223,20 @@ fn has_paid_comparison(model: Option<&Value>) -> bool {
 /// whose `ts` is not a valid date (`toISOString`), a `null` line, or a model
 /// id that is not a string.
 pub fn usage_summary(files: &UsageFiles) -> Result<Value, String> {
-    summarize(files, None)
+    summarize(files, None, &mut HashMap::new())
 }
 
 /// Add this UTC month's spending without changing the legacy summary contract.
 pub fn spending_summary(files: &UsageFiles, now: f64) -> Result<Value, String> {
+    spending_with_accounts(files, now).map(|(summary, _)| summary)
+}
+
+/// Local account subtotals stay in the daemon, outside the public summary.
+pub fn spending_with_accounts(files: &UsageFiles, now: f64) -> Result<(Value, HashMap<String, f64>), String> {
     let date = crate::date::iso_date(now).ok_or("Invalid time value")?;
-    summarize(files, Some(&date[..7]))
+    let mut accounts = HashMap::new();
+    let summary = summarize(files, Some(&date[..7]), &mut accounts)?;
+    Ok((summary, accounts))
 }
 
 #[derive(Default)]
@@ -257,7 +264,7 @@ impl Spending {
     }
 }
 
-fn summarize(files: &UsageFiles, month: Option<&str>) -> Result<Value, String> {
+fn summarize(files: &UsageFiles, month: Option<&str>, accounts: &mut HashMap<String, f64>) -> Result<Value, String> {
     let mut spending = Spending::default();
     let settings = settings(files.settings.as_deref());
     let replies = files
@@ -360,6 +367,11 @@ fn summarize(files: &UsageFiles, month: Option<&str>) -> Result<Value, String> {
                     .and_then(Value::as_str)
                     .unwrap_or("other");
                 *spending.providers.entry(kind.to_owned()).or_default() += cost;
+                if kind == "openrouter"
+                    && let Some(id) = r["providerId"].as_str()
+                {
+                    *accounts.entry(id.to_owned()).or_default() += cost;
+                }
                 if reported.is_some() {
                     spending.reported += cost;
                 } else if exact.is_none() || auth == Some("unknown") {
