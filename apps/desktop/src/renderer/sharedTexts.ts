@@ -20,4 +20,6 @@ export const SHARED_TEXTS: readonly string[] = [
   ...WORKING_STEPS.flatMap((s) => [s.label, s.detail]),
   ...[...ORCHESTRATION_CHOICES, ...SUBAGENT_MODEL_CHOICES, ...FUSION_APPROACHES].flatMap((c) => [c.label, c.description]),
   ...Object.keys(TONES),
+  // Returned by the daemon's repository project setup.
+  'No computer or tool setup currently enforces a separate project security domain.',
 ];
