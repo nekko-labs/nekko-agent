@@ -353,14 +353,23 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(await dropCodeModeOnClaudeAgent(api, { id: 'chat' })).toBeNull();
     expect(api.setSessionOptions).toHaveBeenCalledOnce();
   });
-  it('leaves toolApproach out when a saved mode is applied to it, and out of the modes it saves', async () => {
-    const d = deps({ claudeAgent: true } as never);
+  it('applies the Local only starter without changing an explicit tool approach', async () => {
+    session = { ...base, toolApproach: 'list' };
+    const d = deps();
     await modePanelActions(d).applyMode(starter('local'));
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.objectContaining({ offline: true }));
+    expect(vi.mocked(window.nekko.setSessionOptions).mock.lastCall![1]).not.toHaveProperty('toolApproach');
+    expect(d.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ offline: true, toolApproach: 'list' }));
+  });
+  it('leaves toolApproach out when a saved mode is applied to it, and out of the modes it saves', async () => {
+    const savedWithCode = { ...starter('local'), id: 'mine', name: 'Mine', options: { ...starter('local').options, toolApproach: 'code' as const } };
+    const d = deps({ claudeAgent: true } as never);
+    await modePanelActions(d).applyMode(savedWithCode);
     expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.not.objectContaining({ toolApproach: expect.anything() }));
-    await modePanelActions(deps()).applyMode(starter('local'));
+    await modePanelActions(deps()).applyMode(savedWithCode);
     expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.objectContaining({ toolApproach: 'code' }));
     session = { ...base, toolApproach: 'list' };
-    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, { id: 'mine', name: 'Mine', icon: 'sparkle', options: { ...starter('local').options, toolApproach: 'code' } }] };
+    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, savedWithCode] };
     await modePanelActions(deps({ session, claudeAgent: true } as never)).updateMode('mine');
     expect(vi.mocked(window.nekko.updateSettings).mock.lastCall![0].savedModes!.at(-1)!.options.toolApproach).toBe('code');
     const saved = await modePanelActions(deps({ session, claudeAgent: true } as never)).saveMode('New', false);
@@ -368,6 +377,8 @@ describe('Code mode on a Claude Agent chat', () => {
   });
   it('still recognises a saved mode that pairs code mode with this chat', () => {
     session = { ...base, offline: true, toolApproach: 'list' };
+    const local = starter('local');
+    store.settings.savedModes = [{ ...local, options: { ...local.options, toolApproach: 'code' } }];
     expect(chatModeState(session, store.settings).active?.id).not.toBe('local');
     expect(chatModeState(session, store.settings, { claudeAgent: true }).active?.id).toBe('local');
   });
