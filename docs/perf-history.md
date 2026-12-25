@@ -120,6 +120,18 @@ before and after cloning. This fixture shows no latency benefit from that trade.
 Checkout creation, contention, physical storage, and actual project builds were
 not measured. Reproduce with the `verified_restore_vs_warm_npm` test described
 in the [integration contract](build-storage.md#verified-node-snapshot-adapter).
+### Local Rust compiler warming fixture (2026-12-26)
+Area: daemon build setup
+Result: cache hit, but slower on the fixture; leave disabled
+Conditions: arm64 macOS 27.2.1, APFS, Rust/Cargo 1.96.0, Xcode 27.3, sccache 0.23.0. One matched two-crate fixture with non-incremental compilation for the dependency only. One sequential sample per condition via the exact new module in a focused test harness, while a separate local daemon test binary was compiling. Includes approval, metadata, temporary target setup and teardown, and optional server startup and stats. Compiles tests without running them.
+
+| Condition | Wall time | Rust cache hits |
+|---|---:|---:|
+| No wrapper | 980.965542 ms | n/a |
+| Cold prewarm | 1.554995167 s | 0 |
+| Foreground compile after prewarm | 1.499688167 s | 1 |
+
+An otherwise identical compile under another trust scope missed. Cache startup and the continuing need to compile/link the main test mean this small run did not demonstrate a speedup, even before charging for the warm job. This is not a first-passing-test, repeat-edit, or four-chat load benchmark; cross-checkout hits, toolchain/target/feature variations, aggregate disk pressure and crash recovery are unverified. Reproduce with the `optional_sccache_reuses_only_eligible_artifacts_and_not_another_scope` daemon test and a trusted `NEKKO_RUST_WARM_SCCACHE` path.
 
 ### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
 Area: CI runner

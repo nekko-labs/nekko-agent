@@ -52,6 +52,9 @@ mod decisions;
 // Built and tested independently; admission integration is opt-in and separate.
 #[allow(dead_code)]
 mod dependency_snapshots;
+// The authenticated dependency approval and foreground policy wire up this pilot separately.
+#[allow(dead_code)]
+mod dependency_warm;
 mod desktop;
 mod dlp;
 mod downloads;

@@ -68,6 +68,63 @@ There is no cache integration, automatic prewarming, cleanup or quota enforcemen
 - Do not blanket-delete `.cache`: model downloads live there.
 - CI capture and performance artifacts have explicit 14-day retention. Published PR evidence has separate durable storage. Changing retention does not retroactively delete old artifacts.
 
+## Internal managed Rust compiler pilot
+
+This is a daemon component, not a setting users can turn on yet. It does not
+change the Cargo target pool below, global Cargo settings, or normal builds.
+
+Integration lives in `crates/nekkod/src/dependency_warm.rs`:
+
+1. Resolve the authenticated **local** owner, profile, canonical repo identity,
+   managed checkout and its saved project marker, trusted revision and vetted
+   source context on the daemon. Read the active profile's
+   `dependencyProjects: [{id, name, boundary: "group", reuse: "private" | "project", workspaceIds}]`.
+   Call `Scope::for_group(&settings, Membership { principal, profile,
+   managed_project, workspace, repo, trust, sources })`. No client-supplied
+   scope or path, no guessing a repo from its name, and no isolated-domain or
+   remote route. A private or ambiguous group is rejected before tool launch.
+2. Create `Service::new(owned_root, Tools { build_identity, rust_toolchain,
+   clang, linker, sdk, sccache }, Arc<dyn Policy>)` once per daemon. Use a new
+   child of a canonical daemon-owned data directory. Use exact trusted native
+   tools (not shims), with a version identity covering Rust, linker and SDK.
+   Set `sccache` only for a tested local Unix-socket-capable install; the runner
+   does not install it or look it up on `PATH`.
+3. After the person approves the exact operation, call `start(Request { scope,
+   checkout, revision, approval, source, vendor, purpose, cache })`. Bind the
+   grant to the recipe and exact materialization, not just a branch name. The
+   source is a leased, immutable, canonical export (never a live worktree or
+   a copy of ignored/local inputs); `vendor` is an optional approved relative
+   Cargo vendor directory within it. Keep the lease until the returned `Job`
+   reaches a terminal state. `Purpose::Warm` requires `Cache::Local` and an
+   idle daemon; `Purpose::Compile` is an explicitly approved foreground run
+   of the same fixed recipe and can use `Cache::Off`. Neither returns an
+   executable or a mutable target tree.
+4. Implement `Policy::approved(&Request)` as a fast current check of local
+   authorization, membership, trust, source lease, revision, toolchain and all
+   relevant grants. Revoke it immediately on any change; do not capture a
+   stale boolean. `Policy::idle()` is the foreground/pressure gate. Call
+   `preempt_warm()` when foreground work arrives; for shutdown call
+   `cancel_active()` and await its `Job::wait()`. `Job::cancel()` is shared by
+   deduplicated handles. `Job::state()` reports progress. `Busy` is an internal
+   result with no job, scope details, or automatic retry. Do not expose other
+   projects' activity or global disk information.
+
+The macOS runner allows only pinned tools, approved files, scratch writes and
+one private Unix socket for a job's local sccache server. It uses clean process
+environments, frozen Cargo resolution and `cargo test --no-run` with one Cargo
+job. It rejects build scripts and proc macros in resolved Cargo metadata,
+checkout/ancestor Cargo overrides, missing lockfiles and missing dependencies.
+Compiler caching never turns incremental compilation off. Job wall time is
+120 seconds, with per-process CPU/file limits and reduced warm priority. The
+runner reserves free space before starting and rechecks volume and owned-tree
+usage while running: 1 GiB free-space floor, 2 GiB store ceiling, 512 MiB scratch
+ceiling and a 256 MiB sccache disk target. These are admission and cancellation
+checks, not synchronous disk quotas. Contents of job outputs are discarded at
+completion; completed sccache entries may remain. An interrupted scratch tree
+is not adopted. Crash recovery, idle cache reclamation, and tool/runner rollout
+aren't implemented here. No credentialed source setup, custom build recipes,
+cross-checkout hit guarantee or path normalization is provided.
+
 ## Opt-in Cargo target pool
 
 On macOS or Linux with Python 3.11+ and Cargo, choose a **new** absolute, canonical
