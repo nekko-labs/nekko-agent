@@ -340,6 +340,14 @@ impl Making {
         self.handle.pause(self.paused_at.is_some());
     }
 
+    /// Saves it, paused or not. The limit counts again, so a save that hangs ends too.
+    fn save(&mut self, now: f64) {
+        self.saving = true;
+        self.paused_why.clear();
+        self.paused_secs += self.paused_at.take().map_or(0.0, |at| now - at);
+        self.handle.save();
+    }
+
     /// Seconds it has run, pauses left out.
     fn ran(&self, now: f64) -> f64 {
         self.paused_at.unwrap_or(now) - self.since - self.paused_secs
@@ -1299,8 +1307,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 if stop.is_some() {
                     making.kill(stop);
                 } else if ready_to_save(&vms.join(&making.vm).join(CONSOLE_LOG)) {
-                    making.saving = true;
-                    making.handle.save();
+                    making.save(now);
                 } else {
                     making.pause(&r.idle_why, now);
                 }

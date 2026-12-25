@@ -207,11 +207,14 @@ impl Vm for FakeVm {
                     Halt::Resume => "resume",
                 };
                 me.1.lock().unwrap().push(format!("{what} {run}"));
+                if me.0.lock().unwrap().hold_done {
+                    continue;
+                }
                 if let (Halt::Save, Memory::SaveTo(to)) = (h, &spec.memory) {
                     std::fs::write(to, b"memory").unwrap();
                     me.finish(run, Stopped::Saved);
                 }
-                if !matches!(h, Halt::Pause | Halt::Resume) && !me.0.lock().unwrap().hold_done {
+                if !matches!(h, Halt::Pause | Halt::Resume) {
                     me.finish(run, if h == Halt::Kill { Stopped::Error("killed".into()) } else { Stopped::Signal });
                 }
             }
@@ -774,6 +777,19 @@ async fn a_vm_being_saved_is_paused_while_the_mac_is_busy() {
     h.mac(|m| m.user_cpu_pct = 90.0);
     h.tick_for(10).await;
     assert_eq!((h.count("pause"), h.saved().len()), (0, 1));
+
+    // One that turns out warm once paused is saved too, and the limit counts while it is.
+    let mut h = saving(Priority::Balanced);
+    h.vm.0.lock().unwrap().hold_done = true;
+    h.tick_for(60).await;
+    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.tick_for(3000).await;
+    h.warm();
+    h.tick_for(10).await;
+    assert_eq!((h.count("pause 0"), h.count("save 0"), h.count("resume 0")), (1, 1, 0));
+    assert!(h.view().slots[0].paused_why.is_empty());
+    h.tick_for(2400).await;
+    assert_eq!(h.count("kill 0"), 1, "a save that hangs");
 
     // Its running time still has a limit.
     let mut h = saving(Priority::Balanced);
