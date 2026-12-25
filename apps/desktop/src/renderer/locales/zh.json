@@ -4469,5 +4469,10 @@
   "✓ copied": "✓ 已复制",
   "✓ Photo model · on this computer": "✓ 照片模型 · 在这台电脑上",
   "📷 Scan QR code": "📷 扫描二维码",
-  "Choose the folder this chat works in, then retry": "选择此聊天使用的文件夹，然后重试"
+  "Choose the folder this chat works in, then retry": "选择此聊天使用的文件夹，然后重试",
+  "In this chat": "此聊天中",
+  "Starred ones are connected in every new chat.": "加星标的会在每个新聊天中自动连接。",
+  "Folders and repositories in this chat": "此聊天中的文件夹和仓库",
+  "and {n} more": "以及另外 {n} 个",
+  "Add or change": "添加或更改"
 }

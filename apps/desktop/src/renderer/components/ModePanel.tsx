@@ -550,7 +550,7 @@ export function ModePanel({
         <span className="min-w-0 flex-1"><span className="mode-t">{tx('Incognito')}</span><span className="mode-s">{aboutIncognito('Not saved to your history.', isCloudModel)}</span></span>
         {sw(!!session.incognito, () => void actions.toggle('incognito'), tx('Incognito'))}
       </div>
-      <div className="mode-row" data-mode-folders>
+      <div className="mode-row is-stacked" data-mode-folders>
         <span className="mode-ic"><FolderIcon /></span>
         <span className="min-w-0 flex-1">{title(tx('Folders'), foldersTip)}</span>
         {folderPicker}

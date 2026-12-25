@@ -462,7 +462,10 @@ classes, interfaces, types) so the agent and search have a fast map of your code
 - **Search** across the indexed files instantly, or browse the file list with
   per-file symbol counts.
 
-**Start every new chat with the same folders.** In a chat's folder list, click the star beside a
+**See what a chat can work in.** Configurations lists the chat's folders and repositories, the main one first.
+Point at one and click × to take it out, or choose **Add or change** to connect more.
+
+**Start every new chat with the same folders.** In that list, click the star beside a
 folder or repository. New chats connect every starred one; the first you starred is the main folder,
 where the agent works. With none starred, a new chat uses the last folder you worked in. A folder this
 computer no longer has is skipped, and a chat with no folder still opens, so you can add one there.

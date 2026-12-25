@@ -4469,5 +4469,10 @@
   "✓ copied": "✓ コピーしました",
   "✓ Photo model · on this computer": "✓ 写真モデル · このコンピューターにあります",
   "📷 Scan QR code": "📷 QR コードをスキャン",
-  "Choose the folder this chat works in, then retry": "このチャットの作業フォルダーを選んで、もう一度お試しください"
+  "Choose the folder this chat works in, then retry": "このチャットの作業フォルダーを選んで、もう一度お試しください",
+  "In this chat": "このチャット",
+  "Starred ones are connected in every new chat.": "スター付きのものは新しいチャットすべてに接続されます。",
+  "Folders and repositories in this chat": "このチャットのフォルダーとリポジトリ",
+  "and {n} more": "ほか {n} 件",
+  "Add or change": "追加または変更"
 }
