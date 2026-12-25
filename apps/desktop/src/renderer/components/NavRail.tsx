@@ -172,11 +172,11 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
           <RailBackdrop />
           <div className="rail-destinations">
             {/* One tile slides to the active row. Where the brand row heads the
-                list (no title bar), it starts below that 36px row and its 12px margin. */}
+                list (no title bar), it starts below that row (h-9) and its margin (mb-3). */}
             <span
               className="rail-indicator"
               aria-hidden="true"
-              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(48px + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
+              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(var(--spacing) * 12 + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
             />
             {/* The brand mark heads the rail. The wordmark joins it only where
                 there is no title bar to carry it (web and phone builds), so the

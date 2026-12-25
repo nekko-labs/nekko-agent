@@ -100,6 +100,12 @@ describe('compact board and navigation spacing', () => {
     }
   });
 
+  it('sizes the active tile on the same spacing step as the rows, so a compact theme keeps them aligned', () => {
+    expect(cssRule(styles, '.rail')['--rail-row']).toBe(cssValue('calc(var(--spacing) * 10)'));
+    expect(cssRule(styles, '.rail-indicator').height).toBe('var(--rail-row)');
+    expect(styles.toString()).toMatch(/@utility nav-item \{\s*@apply [^;]*\bh-10\b/);
+  });
+
   it('draws the backdrop behind the destinations and slides one indicator, in a 52px column', async () => {
     const html = await renderApp({});
     const nav = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
