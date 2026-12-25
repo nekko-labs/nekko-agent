@@ -119,7 +119,7 @@ test('workflow isolates diagnostics from normal shards, evidence dispatches and 
   assert.equal((workflow.match(/!inputs.turn_details_diagnostic && inputs\./g) ?? []).length, 7);
   // Infrastructure only: the normal matrix's commands stay byte-identical.
   const matrix = s => s.split('  protocol-and-build:\n')[1].split('    steps:\n')[1].split('  report-batch:\n')[0];
-  // SHA256 of default matrix commands, last changed when PRs moved to the must-pass suite; changes need deliberate review.
-  assert.equal(createHash('sha256').update(matrix(workflow)).digest('hex'), 'fae1482cad62eebfa3048893e44ffa098672bd6232db9377f5225a1e7a9bcd0a');
+  // SHA256 of default matrix commands, last changed when the job started using the image's own iPhone; changes need deliberate review.
+  assert.equal(createHash('sha256').update(matrix(workflow)).digest('hex'), '2467d35c412717f94772d8e3d1a89775b2ff27522d0b1397cf74409f409df0b0');
   assert.equal(DEVICE_TYPE, 'com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro');
 });

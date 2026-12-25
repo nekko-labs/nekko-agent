@@ -49,6 +49,10 @@ describe('command palette settings search', () => {
     const design = SETTINGS_INDEX.find((e) => e.id === 'experimental-design')!.control;
     if (design.kind !== 'toggle') throw new Error('toggle expected');
     expect(design.set(true, s)).toEqual({ experimental: { memory: true, design: true } });
+    const automations = SETTINGS_INDEX.find((e) => e.id === 'experimental-newAutomations')!.control;
+    if (automations.kind !== 'toggle') throw new Error('toggle expected');
+    expect(automations.get(s)).toBe(false);
+    expect(automations.set(true, s)).toEqual({ experimental: { memory: true, newAutomations: true } });
     const confirm = SETTINGS_INDEX.find((e) => e.id === 'confirm-deletions')!.control;
     if (confirm.kind !== 'toggle') throw new Error('toggle expected');
     expect(confirm.get(s)).toBe(false);
