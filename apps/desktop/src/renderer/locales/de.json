@@ -4469,5 +4469,10 @@
   "✓ copied": "✓ kopiert",
   "✓ Photo model · on this computer": "✓ Fotomodell · auf diesem Computer",
   "📷 Scan QR code": "📷 QR-Code scannen",
-  "Choose the folder this chat works in, then retry": "Wähle den Ordner, in dem dieser Chat arbeitet, und versuche es dann erneut"
+  "Choose the folder this chat works in, then retry": "Wähle den Ordner, in dem dieser Chat arbeitet, und versuche es dann erneut",
+  "In this chat": "In diesem Chat",
+  "Starred ones are connected in every new chat.": "Markierte sind in jedem neuen Chat verbunden.",
+  "Folders and repositories in this chat": "Ordner und Repositorys in diesem Chat",
+  "and {n} more": "und {n} weitere",
+  "Add or change": "Hinzufügen oder ändern"
 }
