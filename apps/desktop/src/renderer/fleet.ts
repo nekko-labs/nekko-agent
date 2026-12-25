@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { isCloudRelay, type CloudStatus, type ComputerStatus } from '@nekko-agent/shared';
-import type { Host, Preference, Tier } from './views/fleetRouting.js';
+import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
 import { setHasFleet, useStore } from './store.js';
 
 /**
@@ -38,12 +38,14 @@ export interface FleetSaved {
   hosts: Record<string, Omit<Host, 'id' | 'name'>>;
   placements: Placement[];
   queue: Queued[];
+  /** What each computer said it is (#5796), kept so an offline one is still drawn as itself. */
+  forms: Record<string, Form>;
   /** Setup was offered (#5225): the first visit to Fleet opens it, Set up opens it again. */
   setupSeen: boolean;
 }
 
 const KEEP_PLACEMENTS = 50;
-const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], setupSeen: false };
+const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false };
 const isQueued = (q: unknown): q is Queued => !!q && typeof q === 'object' && typeof (q as Queued).id === 'string' && typeof (q as Queued).sessionId === 'string' && typeof (q as Queued).text === 'string';
 
 const keyFor = (profile: string) => 'fleet:' + profile;
@@ -59,6 +61,7 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
       hosts: raw?.hosts && typeof raw.hosts === 'object' ? raw.hosts : {},
       placements: Array.isArray(raw?.placements) ? raw.placements.slice(0, KEEP_PLACEMENTS) : [],
       queue: Array.isArray(raw?.queue) ? raw.queue.filter(isQueued) : [],
+      forms: raw?.forms && typeof raw.forms === 'object' ? raw.forms : {},
       // Someone who set computers up before setup existed has seen enough.
       setupSeen: raw?.setupSeen === true || (!!raw?.hosts && typeof raw.hosts === 'object' && Object.keys(raw.hosts).length > 0),
     };
@@ -80,13 +83,15 @@ interface FleetState extends FleetSaved {
   enqueue: (q: Omit<Queued, 'id' | 'at'>) => Queued;
   /** Take a prompt off the queue; returns it, or null when it already left. */
   dequeue: (id: string) => Queued | null;
+  /** Remember what computers said they are. */
+  setForms: (said: Record<string, Form>) => void;
   /** Setup was offered, opened or skipped: the next visit doesn't open it. */
   seeSetup: () => void;
 }
 
 const persist = (s: FleetState) => {
   if (!s.profile) return;
-  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, setupSeen: s.setupSeen };
+  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, forms: s.forms, setupSeen: s.setupSeen };
   try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
 };
 
@@ -126,6 +131,7 @@ export const useFleet = create<FleetState>((set, get) => ({
     if (item) { set({ queue: get().queue.filter((x) => x.id !== id) }); persist(get()); }
     return item;
   },
+  setForms: (said) => { if (Object.entries(said).some(([id, form]) => get().forms[id] !== form)) { set({ forms: { ...get().forms, ...said } }); persist(get()); } },
   seeSetup: () => { if (!get().setupSeen) { set({ setupSeen: true }); persist(get()); } },
 }));
 

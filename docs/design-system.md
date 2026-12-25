@@ -85,7 +85,7 @@ Agents show their status with our glyphs, never a generic dot:
 
 Inside a chat, the live reply row under the transcript (the thought bubble or terminal before "Thinking", "Running 1 tool") is tinted `--accent`, the theme's primary colour, not `--success`: it is the chat's own activity, the same plum as the live activity group above it.
 
-A computer in Fleet shows a mark (`FleetMark`) and a word: full square always on, half square when nobody is using it, round a VM, outline asleep or off, a hole while it works. The shape says it; colour only repeats it.
+A computer in Fleet is drawn as what it is (`ComputerArt`: laptop, desktop, server, or a VM in a dashed frame), with a word beside it in lists. A lit screen is working, a green light free, amber busy, faded asleep or not taking work. `fleetArt.ts` holds the parts for the page and for the map's canvas (`FleetMap`); under 34px it uses simpler ones.
 
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 
@@ -111,7 +111,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | Popover, menu | Fades in, rises 4px, scales from 0.98 at its anchor | 200ms in, 150ms out |
 | Tooltip | Fades in, moves 4px out from its anchor, scales from 0.98; none when sliding between tips | 200ms in, gone at once |
 | Status change | Word crossfades, glyph changes | 200ms |
-| Fleet's opening | Computers people recognise hold 1.3s, each fades to its mark, then the twelve shrink into the whole fleet as the rest fade in from the middle out. Once per visit. Reduced motion shows the end | About 3.5s |
+| Fleet's opening | Twelve computers hold 1.3s, then shrink into the whole fleet as the rest fade in from the middle out. Beside it Nekko hands a task to a second computer, whose progress bar fills. Once per visit. Reduced motion shows the end | About 3s |
 | Meter, theme | Width or colour eases to the new value | `--dur-slow` 260ms |
 | Toast | Rises 8px and fades in; fades out after 4s | 200ms |
 | Ambient glow (phone chat) | The end whose turn it is brightens from half; the other dims first. That end moves like quiet northern lights (`Curtain`): five scenes (Drift, Rays, Sweep, Ripple, Arc) that melt into each other in a new order every turn and never loop, at most 30fps: top during work, bottom for 45s after a reply, then it slows to a stop. Its tone leads, with a hint of a second: `--info` with green at the top, the accent with `--info` at the foot. Never more than 13.6% of colour behind text; on iPhone the bottom also animates throughout recording. On both phones the foot is as tall as the message box: its colour runs up both sides of the box and fades 40 past its top, at the same strength. On iPhone the same colour also lights the ground behind the box in a rounded rise that is gone by the box's top edge, so a glass box (New chat) sits in the light instead of on a darker block framed by the gutters; the panel's own shadow is never clipped to a straight edge. Motion stops in Low Power Mode, Battery Saver and reduced motion. | Dim 220ms, brighten 300ms after 80ms, 16s a scene of which 6s melts into the next, 3s to slow to a stop |

@@ -4574,12 +4574,12 @@ mod tests {
             assert!(has(&policy().read_channels, "activity:state"));
             let results = json!({ "activity:state": {
                 "userActive": true, "present": ["input"], "strain": ["battery"], "idleSeconds": 12.5, "headless": false,
-                "idleAfterSeconds": 300, "chatActive": false, "power": { "onBattery": true, "percent": 40 }, "cpuC": 71, "gpuC": 65,
+                "idleAfterSeconds": 300, "chatActive": false, "form": "vm", "power": { "onBattery": true, "percent": 40 }, "cpuC": 71, "gpuC": 65,
             }});
             let (got, calls) = call_with(results, "activity:state", json!([{ "idleAfterSeconds": 1 }]));
             assert_eq!(
                 got.unwrap(),
-                json!({ "userActive": true, "chatActive": false, "headless": false, "strain": ["battery"] })
+                json!({ "userActive": true, "chatActive": false, "form": "vm", "headless": false, "strain": ["battery"] })
             );
             assert_eq!(calls, vec![json!(["activity:state", []])], "the phone never sets the threshold");
         }

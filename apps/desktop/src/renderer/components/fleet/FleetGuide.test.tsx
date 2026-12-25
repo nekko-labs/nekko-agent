@@ -13,6 +13,7 @@ const { FleetGuide, choiceFor, whenOf } = await import('./FleetGuide.js');
 const { goToGuide, openFleetSetup, useFleetGuide } = await import('./openFleetSetup.js');
 const { useStore } = await import('../../store.js');
 const { useFleet } = await import('../../fleet.js');
+const { DEFAULT_HOURS } = await import('../../fleetHours.js');
 const { loadDraft } = await import('../../composerDrafts.js');
 
 const own = { id: 'studio', name: 'Studio', state: 'online', read: true, change: true, relayUrl: 'wss://relay.example.com' };
@@ -43,6 +44,8 @@ it('says when a computer works with one choice', () => {
   expect(whenOf({ takesWork: true, model: 'm', role: 'Dedicated' })).toBe('always');
   expect(whenOf({ takesWork: true, model: 'm', role: 'Personal' })).toBe('idle');
   expect(whenOf({ takesWork: true, model: '', role: 'Dedicated' })).toBe('off');
+  expect(whenOf({ takesWork: true, model: 'm', role: 'Dedicated', hours: DEFAULT_HOURS })).toBe('hours');
+  expect(choiceFor('hours').hours).toEqual(DEFAULT_HOURS);
   expect(choiceFor('off')).toEqual({ takesWork: false });
   expect(choiceFor('idle')).toEqual({ takesWork: true, role: 'Personal' });
 });
@@ -76,6 +79,16 @@ it('sets each computer as shown, then types the first job into a chat on Fleet w
   expect(page()).toBe('closed');
   expect(loadDraft('job1')?.text).toBe('Review my last commit');
   expect(useFleet.getState().chosen.job1).toBe(true);
+});
+
+it('keeps the hours a computer already has when setup runs again', async () => {
+  useStore.setState({ computers: [own] } as never);
+  useFleet.setState({ hosts: { studio: { model: 'qwen3-32b', tier: 'Heavy', dedicated: true, hours: DEFAULT_HOURS } } });
+  goToGuide('parts');
+  await show(<Guide />);
+  expect(document.querySelector('[data-fleet-setup-computer=studio] [aria-checked=true]')!.textContent).toBe('Set hours');
+  await click('Looks good');
+  expect(useFleet.getState().hosts.studio.hours).toEqual(DEFAULT_HOURS);
 });
 
 it('a phone\'s request opens setup where it is, and only where Fleet is on', async () => {

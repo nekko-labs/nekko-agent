@@ -10,10 +10,12 @@ import { openSettingsPage } from '../../settingsPage.js';
 import { showAccountPanel } from '../account/accountPanels.js';
 import { msg, tx, useTexts } from '../../texts.js';
 import { Group, QuietTabs, Row } from '../primitives/Quiet.js';
-import { CheckIcon, ComputerIcon, LaptopIcon, PhoneIcon, UserIcon } from '../../icons.js';
+import { CheckIcon, PhoneIcon, UserIcon } from '../../icons.js';
 import { startFleetSetupChat } from '../FleetSetup.js';
-import { FleetMark, type FleetMode } from './FleetMark.js';
-import { FleetPicture, PairPicture } from './FleetPicture.js';
+import { ComputerArt } from './ComputerArt.js';
+import { kindOf, type ArtState, type Kind } from './fleetArt.js';
+import { FleetPicture, HandOffPicture } from './FleetPicture.js';
+import { HoursEditor, partFor, WhenPicker, whenOf as whenOfPart, type When } from './WhenPicker.js';
 import { goToGuide, useFleetGuide, type GuideStep } from './openFleetSetup.js';
 import './fleet.css';
 
@@ -25,17 +27,19 @@ import './fleet.css';
  */
 
 const STEPS: readonly GuideStep[] = ['find', 'computers', 'parts', 'first'];
-const LEGEND: readonly { mode: FleetMode; text: string; working?: boolean }[] = [
-  { mode: 'always', text: msg('Always on') }, { mode: 'idle', text: msg('When nobody is using it') }, { mode: 'vm', text: msg('VM') },
-  { mode: 'off', text: msg('Asleep') }, { mode: 'always', text: msg('Working'), working: true },
+const LEGEND: readonly { kind: Kind; state: ArtState; text: string }[] = [
+  { kind: 'laptop', state: 'free', text: msg('Laptop') }, { kind: 'pc', state: 'free', text: msg('Desktop') }, { kind: 'server', state: 'free', text: msg('Server') },
+  { kind: 'vm', state: 'free', text: msg('VM') }, { kind: 'server', state: 'working', text: msg('Working') }, { kind: 'laptop', state: 'off', text: msg('Asleep') },
 ];
 const JOBS = [msg('Summarize a long PDF'), msg('Review my last commit'), msg('Plan a small project')] as const;
 const TASKS: Record<Tier, string> = { Quick: msg('Quick tasks, with {model}'), Standard: msg('Everyday tasks, with {model}'), Heavy: msg('Heavy tasks, with {model}') };
 
-/** When a computer takes work, in the one choice the guide asks for. */
-type When = 'always' | 'idle' | 'off';
-export const whenOf = (c: Pick<SetupChoice, 'takesWork' | 'model' | 'role'>): When => !c.takesWork || !c.model ? 'off' : c.role === 'Dedicated' ? 'always' : 'idle';
-export const choiceFor = (when: When): Partial<SetupChoice> => when === 'off' ? { takesWork: false } : { takesWork: true, role: when === 'always' ? 'Dedicated' : 'Personal' };
+export const whenOf = (c: Pick<SetupChoice, 'takesWork' | 'model' | 'role' | 'hours'>): When => whenOfPart({ takes: c.takesWork && !!c.model, dedicated: c.role === 'Dedicated', hours: c.hours });
+export function choiceFor(when: When, before?: SetupChoice['hours']): Partial<SetupChoice> {
+  if (when === 'off') return { takesWork: false };
+  const { dedicated, hours } = partFor(when, before);
+  return { takesWork: true, role: dedicated ? 'Dedicated' : 'Personal', hours };
+}
 
 const nameOf = (f: { id: string; name: string }) => f.id === here ? tx('This computer') : f.name;
 const toastError = (e: unknown) => useStore.getState().pushToast('error', e instanceof Error ? e.message : String(e));
@@ -88,10 +92,10 @@ function Opening({ onSolo, onClose }: { onSolo: () => void; onClose: () => void 
     <h2>{tx('Put every computer to work')}</h2>
     <p className="fleet-guide-lead">{tx('You have more power than you use. Fleet sends each chat to a computer that is free.')}</p>
     <div className="fleet-who">
-      <button type="button" data-fleet-solo onClick={onSolo}><PairPicture /><b>{tx('Just me')}</b><span>{tx('A laptop and a spare PC, a Mac mini or a server')}</span></button>
+      <button type="button" data-fleet-solo onClick={onSolo}><HandOffPicture /><b>{tx('Just me')}</b><span>{tx('A laptop and a spare PC, a Mac mini or a server')}</span></button>
       <button type="button" data-fleet-company onClick={() => { showAccountPanel('fleet'); openSettingsPage('account'); }}><FleetPicture /><b>{tx('My team or company')}</b><span>{tx('Computers, servers and VMs that people share')}</span></button>
     </div>
-    <ul className="fleet-legend">{LEGEND.map((l) => <li key={l.text}><FleetMark mode={l.mode} working={l.working} />{tx(l.text)}</li>)}</ul>
+    <ul className="fleet-legend">{LEGEND.map((l) => <li key={l.text}><ComputerArt kind={l.kind} state={l.state} width={26} />{tx(l.text)}</li>)}</ul>
     <div className="fleet-guide-foot"><button type="button" className="btn btn-quiet" onClick={onClose}>{tx('Skip for now')}</button></div>
   </>;
 }
@@ -126,13 +130,20 @@ function Find({ plan }: { plan: boolean }) {
   </>;
 }
 
+/** What each computer is, for its drawing. */
+function useKinds(): (id: string) => Kind {
+  const forms = useFleet((f) => f.forms), computers = useStore((s) => s.computers), icon = useStore((s) => s.settings?.machineIcon);
+  return (id) => kindOf(forms[id], id === here ? icon : computers.find((c) => c.id === id)?.icon);
+}
+
 function Computers({ found, skippedFind, onClose }: { found: Found[]; skippedFind: boolean; onClose: () => void }) {
   const others = found.filter((f) => f.id !== here);
+  const kind = useKinds();
   return <>
     <h2>{others.length ? tx('Your computers') : tx('Bring in your other computer')}</h2>
     <p className="fleet-guide-lead">{others.length ? tx('Add more now, or whenever you like.') : tx('Open Nekko Agent there, then connect it here. It shows up by itself.')}</p>
     <Group label={tx('Your computers')}>
-      {found.map((f) => <Row key={f.id} leading={f.id === here ? <LaptopIcon className="h-4 w-4" /> : <ComputerIcon className="h-4 w-4" />} title={nameOf(f)} data-fleet-found={f.id}
+      {found.map((f) => <Row key={f.id} leading={<ComputerArt kind={kind(f.id)} state={stateOf(f)} width={40} />} title={nameOf(f)} data-fleet-found={f.id}
         meta={<Now found={f} />} />)}
     </Group>
     <button type="button" className="btn mt-2" data-fleet-setup-add onClick={() => openSettingsPage('phone')}>{tx('Add a computer')}</button>
@@ -142,14 +153,13 @@ function Computers({ found, skippedFind, onClose }: { found: Found[]; skippedFin
   </>;
 }
 
-/** What a computer is doing now, as its mark and a word. */
+const stateOf = (f: Found): ArtState => !f.online ? 'off' : f.id !== here && (f.activity === 'working' || f.activity === 'strained') ? 'working' : 'free';
+
+/** What a computer is doing now, in a word beside its drawing. */
 function Now({ found: f }: { found: Found }) {
-  const say = (mark: React.ReactNode, word: string) => <span className="inline-flex items-center gap-1.5 text-ink-soft">{mark}{word}</span>;
-  if (!f.online) return say(<FleetMark mode="off" />, tx('Offline'));
-  if (f.id === here) return say(<FleetMark mode="idle" />, tx('Ready'));
-  if (f.activity === 'person') return say(<UserIcon className="h-3 w-3" />, tx('Someone is using it'));
-  if (f.activity === 'working' || f.activity === 'strained') return say(<FleetMark mode="always" working />, tx('Working'));
-  return say(<FleetMark mode="always" />, tx('Ready'));
+  const person = f.online && f.id !== here && f.activity === 'person';
+  const word = !f.online ? tx('Offline') : person ? tx('Someone is using it') : stateOf(f) === 'working' ? tx('Working') : tx('Ready');
+  return <span className="inline-flex items-center gap-1.5 text-ink-soft">{person && <UserIcon className="h-3 w-3" />}{word}</span>;
 }
 
 function Parts({ found, onClose }: { found: Found[]; onClose: () => void }) {
@@ -157,7 +167,10 @@ function Parts({ found, onClose }: { found: Found[]; onClose: () => void }) {
   const [more, setMore] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const checking = found.some((f) => f.online && !f.models);
-  const choices = found.map((f) => ({ ...recommend(f), ...edits[f.id] }));
+  const hosts = useFleet((f) => f.hosts);
+  const kind = useKinds();
+  // Hours someone chose before are kept until they choose otherwise here.
+  const choices: SetupChoice[] = found.map((f) => ({ ...recommend(f), ...(hosts[f.id]?.hours ? { hours: hosts[f.id].hours } : {}), ...edits[f.id] }));
   const edit = (id: string, patch: Partial<SetupChoice>) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
   const line = (c: SetupChoice, f: Found) => !f.online ? tx('Offline. Set it up when it is back.') : !f.models ? tx('Checking…') : !f.models.length ? tx('No model loaded there') : tx(TASKS[c.largestTask], { model: c.model });
   const withAgent = async () => {
@@ -172,13 +185,13 @@ function Parts({ found, onClose }: { found: Found[]; onClose: () => void }) {
       const f = found[i], can = f.online && !!f.models?.length, open = more === c.id && can;
       return <div key={c.id} data-fleet-setup-computer={c.id}>
         <div className="fleet-part">
+          <ComputerArt kind={kind(c.id)} state={stateOf(f)} width={40} />
           <div className="fleet-part-name"><b>{nameOf(c)}</b><span>{line(c, f)}</span></div>
-          {can && <QuietTabs<When> role="radiogroup" label={tx('When {name} works', { name: nameOf(c) })} value={whenOf(c)} onChange={(w) => edit(c.id, choiceFor(w))} items={[
-            { value: 'always', label: tx('Always on'), icon: <FleetMark mode="always" /> }, { value: 'idle', label: tx('When free'), icon: <FleetMark mode="idle" /> }, { value: 'off', label: tx('Never'), icon: <FleetMark mode="off" /> },
-          ]} />}
+          {can && <WhenPicker name={nameOf(c)} value={whenOf(c)} onChange={(w) => edit(c.id, choiceFor(w, c.hours))} />}
           {can && <button type="button" className="btn btn-quiet" aria-expanded={open} data-fleet-setup-more onClick={() => setMore(open ? null : c.id)}>{tx('More')}</button>}
           {f.id === here && f.online && f.models?.length === 0 && <button type="button" className="btn" onClick={() => useStore.getState().setView('models')}>{tx('Choose a model')}</button>}
         </div>
+        {can && whenOf(c) === 'hours' && <div className="pb-3"><HoursEditor name={nameOf(c)} value={c.hours!} onChange={(hours) => edit(c.id, { hours })} /></div>}
         {open && <div className="pb-3">
           <Row title={tx('Model')} trailing={<select className="quiet-field text-xs" aria-label={tx('Model on {name}', { name: nameOf(c) })} value={c.model} onChange={(e) => edit(c.id, { model: e.target.value })}>{f.models!.map((m) => <option key={m} value={m}>{m}</option>)}</select>} />
           <Row title={tx('Largest task')} trailing={<QuietTabs<Tier> role="radiogroup" label={tx('Largest task on {name}', { name: nameOf(c) })} value={c.largestTask} onChange={(largestTask) => edit(c.id, { largestTask })} items={tiers.map((t) => ({ value: t, label: { Quick: tx('Quick'), Standard: tx('Everyday'), Heavy: tx('Heavy') }[t] }))} />} />
