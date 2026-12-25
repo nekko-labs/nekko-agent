@@ -144,9 +144,12 @@ pub(crate) fn run_with_env(
         // account?), whatever the line above says. Nobody asked for this git.
         cmd.env("GCM_INTERACTIVE", "never");
     }
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
+    // A folder's own configuration must not name programs for these to run.
+    cmd.envs(match program {
+        "git" => nekko_tools::git_safe::git_env(cwd, args, env),
+        "gh" => env.iter().cloned().chain(nekko_tools::git_safe::gh_env(cwd)).collect(),
+        _ => env.to_vec(),
+    });
     // Its own process group, so a timeout also ends what it started (a
     // fetch's `git remote-https`), which would otherwise hold the pipes open.
     #[cfg(unix)]
@@ -495,7 +498,8 @@ fn make_checkout(
     }
     let local_changes = settings.pointer("/gitManagement/baseline").and_then(Value::as_str) == Some("local-changes");
     if parent.is_none() && dirty && local_changes {
-        let (code, patch, err) = run("git", &["diff", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
+        let (code, patch, err) =
+            run("git", &["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
         if code != 0 {
             return Err(format!("Error: Command failed: git diff --binary HEAD\n{}", String::from_utf8_lossy(&err)));
         }

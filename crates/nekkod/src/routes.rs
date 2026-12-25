@@ -1176,6 +1176,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     scope_summary_args(caller, channel, &mut args);
+    // The window, the Local Web UI and the CLI were checked where they can be
+    // asked to confirm (wire.rs).
+    if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {
+        let (security, ch) = (ctx.security.clone(), channel.to_string());
+        tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
+    }
     match callers::admit(ctx, caller, channel, &mut args)? {
         // Paired computers arrive as Phone after their device gate. They can
         // change the reset time, not author a failure. Dismiss (null) is a clear.

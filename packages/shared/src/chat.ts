@@ -788,7 +788,8 @@ export function chatCodeModeSavings(messages: readonly { turnStats?: TurnStats }
 /** Display-only engine notices. Never included in model history. */
 export interface ConnectivityNotice {
   id: string;
-  kind: 'lost' | 'restored' | 'resuming';
+  /** `folderSettings`: a folder's own Claude Code settings were left out. */
+  kind: 'lost' | 'restored' | 'resuming' | 'folderSettings';
   createdAt: number;
   content: string;
 }

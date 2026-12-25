@@ -57,6 +57,7 @@ async fn signed_out_end_to_end() {
         config_dir: None,
         env: Vec::new(),
         private: false,
+        own_settings_only: false,
         append_system_prompt: None,
     })
     .expect("spawn");
