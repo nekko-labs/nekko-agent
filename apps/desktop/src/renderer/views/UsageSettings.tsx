@@ -69,7 +69,7 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
     return () => { live = false; clearInterval(timer); };
   }, [settings]);
   const cap = settings.monthlyBudgetUsd;
-  const paid = data && data.reportedUsd + data.estimatedUsd;
+  const paid = data && data.reportedUsd + data.estimatedUsd + (data.peerUsd ?? 0);
   return <>
     <SettingsSection title="Monthly API spending" meta={data && data.month + ' · UTC'} help="Recorded calls only. Provider bills can include other apps.">
       {error && <p role="alert">Current spending is unavailable.</p>}
@@ -78,6 +78,7 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
         <div className="text-2xl font-semibold tabular-nums">{usd(paid)}{cap != null && ' of ' + usd(cap)}</div>
         {cap != null && cap > 0 && <progress aria-label="Monthly spending" className="w-full" max={cap} value={paid} />}
         {data.alertPercent && <p role="alert">Monthly spending reached the {data.alertPercent}% threshold.</p>}
+        {data.peerUsd != null && <SettingRow title="Other computers" detail="Last synced paid usage" control={usd(data.peerUsd)} />}
         <SettingRow title="Reported charges" control={usd(data.reportedUsd)} />
         <SettingRow title="Estimated charges" control={usd(data.estimatedUsd)} />
         {data.unpricedRecords > 0 && <p>Some records have no price.</p>}
@@ -96,6 +97,10 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
         detail="Use Nekko Cloud sync for caps and actions. Turn this on for each computer. Usage logs stay local."
         control={<input id="sync-spending-limits" type="checkbox" checked={settings.syncSpendingLimits === true}
           onChange={e => void saveSettings({ syncSpendingLimits: e.target.checked })} />} />
+      <SettingRow title="Share monthly spending" htmlFor="share-monthly-spend"
+        detail="Sync monthly provider amounts through Nekko Cloud. No chats or keys. Offline updates can be late. OpenRouter uses its own key reports."
+        control={<input id="share-monthly-spend" type="checkbox" checked={settings.shareMonthlySpend === true}
+          onChange={e => void saveSettings({ shareMonthlySpend: e.target.checked })} />} />
       <SettingRow title="All paid providers" control={<Amount label="Monthly limit" value={cap} save={monthlyBudgetUsd => void saveSettings({ monthlyBudgetUsd: monthlyBudgetUsd ?? null })} />} />
       <SettingRow title="At the limit" detail="Local and subscription replies stay available." control={
         <select aria-label="At the limit" className="quiet-field" value={settings.budgetAction ?? 'pauseBackground'}

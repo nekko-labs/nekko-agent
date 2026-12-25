@@ -118,6 +118,29 @@ impl Local {
 }
 
 impl Store for Local {
+    fn contribution(&self) -> Option<nekko_cloud::prefs::Contribution> {
+        let settings = self.settings.shared();
+        if settings["shareMonthlySpend"] != true {
+            return None;
+        }
+        let files = nekko_usage::UsageFiles {
+            settings: Some(settings.to_string()),
+            usage: Some(std::fs::read_to_string(self.dir.join("usage.jsonl")).ok()?),
+            replies: None,
+        };
+        let local = nekko_usage::summary::spending_summary(&files, nekko_js::now_ms_f64()).ok()?;
+        let m = &local["spending"];
+        let mut providers = std::collections::BTreeMap::new();
+        for row in m["providers"].as_array()? {
+            let kind = row["provider"].as_str()?;
+            let usd = row["spentUsd"].as_f64()?;
+            if nekko_cloud::prefs::metered_kind(kind) && usd > 0.0 {
+                providers.insert(kind.to_owned(), usd);
+            }
+        }
+        Some(nekko_cloud::prefs::Contribution { month: m["month"].as_str()?.to_owned(), providers })
+    }
+
     fn snapshot(&self) -> Result<Snapshot, String> {
         Ok(self.values())
     }

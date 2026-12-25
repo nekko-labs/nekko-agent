@@ -33,7 +33,35 @@ pub struct Snapshot {
     pub device_only: Vec<String>,
 }
 
+/// One source's cumulative USD for this UTC month. No keys, paths or chat ids.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Contribution {
+    pub month: String,
+    pub providers: BTreeMap<String, f64>,
+}
+
+pub fn metered_kind(k: &str) -> bool {
+    matches!(k, "openai" | "anthropic" | "openai-compat" | "claude-code" | "bedrock" | "vertex" | "foundry")
+}
+
+impl Contribution {
+    fn valid(&self) -> bool {
+        self.month.len() == 7
+            && self
+                .month
+                .as_bytes()
+                .iter()
+                .enumerate()
+                .all(|(i, b)| if i == 4 { *b == b'-' } else { b.is_ascii_digit() })
+            && self.providers.iter().all(|(kind, n)| metered_kind(kind) && (0.0..=1e9).contains(n))
+    }
+}
+
 pub trait Store: Send + Sync {
+    fn contribution(&self) -> Option<Contribution> {
+        None
+    }
     fn snapshot(&self) -> Result<Snapshot, String>;
     /// Sets `field` to `next` (None: back to its default) if it is still
     /// `expected`; false when it changed since it was read.
@@ -96,7 +124,31 @@ pub(crate) fn decide(
     }
 }
 
+fn combine(rows: &BTreeMap<String, Contribution>, me: &str, month: &str) -> BTreeMap<String, f64> {
+    let mut totals = BTreeMap::new();
+    for (id, c) in rows {
+        if id == me || c.month != month || !c.valid() {
+            continue;
+        }
+        for (kind, n) in &c.providers {
+            *totals.entry(kind.clone()).or_default() += n;
+        }
+    }
+    totals
+}
+
 impl Cloud {
+    /// Each record replaces the previous one for that account device. Never
+    /// include this device's echo or forward a peer's amounts as our own.
+    pub fn peer_spending(&self, month: &str) -> BTreeMap<String, f64> {
+        let s = lock(&self.state);
+        if !s.enabled || s.account.is_none() || s.skips_collection(COLLECTION) {
+            return BTreeMap::new();
+        }
+        let Some(me) = s.device_id.as_deref() else { return BTreeMap::new() };
+        combine(&s.spending, me, month)
+    }
+
     pub fn attach_prefs(&self, store: Arc<dyn Store>) {
         let _ = self.prefs.set(store);
     }
@@ -118,6 +170,22 @@ impl Cloud {
             return Ok(());
         }
         let Ok(Record { field, value }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
+        if let Some(id) = field.strip_prefix("paid:") {
+            if id.is_empty() || id.len() > 128 || object_id(keyring, COLLECTION, &field).as_deref() != Ok(oid) {
+                return Ok(());
+            }
+            let Some(c) =
+                value.and_then(|v| serde_json::from_value::<Contribution>(v).ok()).filter(Contribution::valid)
+            else {
+                return Ok(());
+            };
+            return self.edit(|s| {
+                if s.device_id.as_deref() != Some(id) && (s.spending.len() < 128 || s.spending.contains_key(id)) {
+                    s.spending.insert(id.to_owned(), c);
+                }
+                s.revisions.insert(oid.into(), rev);
+            });
+        }
         if !FIELDS.contains(&field.as_str()) || object_id(keyring, COLLECTION, &field).as_deref() != Ok(oid) {
             return Ok(());
         }
@@ -202,12 +270,22 @@ impl Cloud {
         }
         self.follow_again(token, &store.snapshot()?).await?;
         let prior = lock(&self.state).prefs.clone();
-        let snap = store.snapshot()?;
+        let mut snap = store.snapshot()?;
+        let source = lock(&self.state).device_id.clone();
+        let mut fields = FIELDS.to_vec();
+        let source_field;
+        if let Some(id) = source
+            && let Some(c) = store.contribution().filter(Contribution::valid)
+        {
+            source_field = format!("paid:{id}");
+            snap.values.insert(source_field.clone(), json!(c));
+            fields.push(source_field.as_str());
+        }
         let account = self.account_id()?;
         let kid = self.key_id();
         let ring = self.keyring(kid).ok_or("This device has no sync keys.")?;
         let mut queue = Vec::new();
-        for field in FIELDS {
+        for field in &fields {
             if snap.device_only.iter().any(|f| f == field) {
                 continue;
             }
@@ -298,4 +376,26 @@ mod tests {
         assert_eq!(decide(true, Some(&d("a")), &d("a"), &d("b")), Take::Keep);
         assert_eq!(decide(true, None, &None, &d("b")), Take::Keep);
     }
+}
+
+#[test]
+fn monthly_contributions_exclude_echoes_and_roll_over() {
+    let mut rows = BTreeMap::new();
+    let contribution = |month: &str, kind: &str, amount: f64| Contribution {
+        month: month.into(),
+        providers: BTreeMap::from([(kind.into(), amount)]),
+    };
+    for (source, month, kind, n) in [
+        ("a", "2026-12", "openai", 4.0),
+        ("b", "2026-12", "openai", 2.0),
+        ("b", "2026-12", "openai", 5.0),
+        ("c", "2026-12", "openai", 3.0),
+        ("d", "2026-11", "openai", 90.0),
+        ("e", "2026-12", "openrouter", 7.0),
+    ] {
+        rows.insert(source.into(), contribution(month, kind, n));
+    }
+    assert_eq!(combine(&rows, "a", "2026-12"), BTreeMap::from([("openai".into(), 8.0)]));
+    assert!(combine(&rows, "a", "2027-01").is_empty());
+    assert!(!contribution("2026-12", "unrecognized", 100.0).valid());
 }

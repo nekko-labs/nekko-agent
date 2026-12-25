@@ -103,6 +103,7 @@ impl TurnAccount {
 }
 
 pub struct Accounts {
+    pub cloud: std::sync::OnceLock<std::sync::Weak<nekko_cloud::Cloud>>,
     pub energy: crate::energy::Meter,
     dir: PathBuf,
     /// Where the profile's sign-in tokens are (keys.rs).
@@ -164,6 +165,7 @@ impl Accounts {
             hub,
             http,
             state: Mutex::default(),
+            cloud: Default::default(),
             energy: Default::default(),
             append: Mutex::new(()),
             oauth: std::sync::OnceLock::new(),
@@ -214,6 +216,13 @@ impl Accounts {
                 .await
                 .map_err(|e| e.to_string())??;
                 self.include_router_spend(&mut result["spending"], accounts).await;
+                let policy = self.settings.shared();
+                if policy["shareMonthlySpend"] == true
+                    && let Some(cloud) = self.cloud.get().and_then(std::sync::Weak::upgrade)
+                {
+                    let peers = cloud.peer_spending(result["spending"]["month"].as_str().unwrap_or_default());
+                    add_peers(&mut result["spending"], &policy, peers);
+                }
                 Ok(result)
             }
             "limits:get" => Ok(self.get_limits(&key, arg(1) == &json!(true)).await.unwrap_or(Value::Null)),
@@ -786,14 +795,40 @@ mod tests {
 
 // The provider total includes Nekko's replies. Apply only the excess, not
 // the entire invoice, and retain higher local readings during reporting lag.
-fn reconcile_router(month: &mut Value, total: f64) {
-    fn threshold(usd: f64, cap: &Value) -> Value {
-        json!(nekko_usage::budget::next_alert(
-            (usd * 1e6).round() as u128,
-            cap.as_f64().map(|v| (v * 1e6).round() as u64),
-            0
-        ))
+fn add_peers(month: &mut Value, policy: &Value, peers: std::collections::BTreeMap<String, f64>) {
+    let Some(rows) = month["providers"].as_array_mut() else { return };
+    let mut extra = 0.0;
+    for (kind, paid) in peers {
+        if !nekko_cloud::prefs::metered_kind(&kind) || paid <= 0.0 {
+            continue;
+        }
+        let index = rows.iter().position(|r| r["provider"] == kind).unwrap_or_else(|| {
+            rows.push(json!({"provider":kind,"limitUsd":policy["providerBudgetsUsd"][&kind]}));
+            rows.len() - 1
+        });
+        let row = &mut rows[index];
+        let total = row["spentUsd"].as_f64().unwrap_or_default() + paid;
+        row["spentUsd"] = json!(total);
+        row["alertPercent"] = threshold(total, &row["limitUsd"]);
+        extra += paid;
     }
+    if extra > 0.0 {
+        month["peerUsd"] = json!(extra);
+        let total = extra
+            + month["estimatedUsd"].as_f64().unwrap_or_default()
+            + month["reportedUsd"].as_f64().unwrap_or_default();
+        month["alertPercent"] = threshold(total, &month["limitUsd"]);
+    }
+}
+
+fn threshold(usd: f64, cap: &Value) -> Value {
+    json!(nekko_usage::budget::next_alert(
+        (usd * 1e6).round() as u128,
+        cap.as_f64().map(|v| (v * 1e6).round() as u64),
+        0
+    ))
+}
+fn reconcile_router(month: &mut Value, total: f64) {
     let Some(row) =
         month["providers"].as_array_mut().and_then(|rows| rows.iter_mut().find(|r| r["provider"] == "openrouter"))
     else {
@@ -847,4 +882,17 @@ fn partial_key_reports_keep_unreported_keys_and_count_aliases_once() {
     assert_eq!(month["providers"][0]["alertPercent"], 100);
     assert_eq!(month["alertPercent"], 80);
     assert!(!month.to_string().contains("alias"));
+}
+
+#[test]
+fn peer_spend_triggers_monthly_and_provider_thresholds() {
+    let mut m = json!({"limitUsd":10,"estimatedUsd":2,"reportedUsd":1,"providers":[{"provider":"openai","limitUsd":6,"spentUsd":1}]});
+    add_peers(
+        &mut m,
+        &json!({}),
+        std::collections::BTreeMap::from([("openai".into(), 5.0), ("openrouter".into(), 30.0)]),
+    );
+    assert_eq!(m["peerUsd"], 5.0);
+    assert_eq!(m["providers"][0]["alertPercent"], 100);
+    assert_eq!(m["alertPercent"], 80);
 }
