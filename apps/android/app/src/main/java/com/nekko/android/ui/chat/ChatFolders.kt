@@ -226,6 +226,8 @@ private fun FoldersSheet(chat: ChatUi, computers: ComputersState, actions: ModeS
                     FolderName(f, main = inChat.size > 1 && f.id == chat.workspaceId, path = true, Modifier.weight(1f).padding(start = 14.dp, end = 8.dp))
                     star(f)
                     if (actions.canRemove(chat, f.id)) RemoveFolder(f.label, !blocked, "folders.remove.${f.id}") { act(f.id) { actions.removeFolder(f.id) } }
+                    // The main folder's star stays in line with the others.
+                    else if (inChat.size > 1) Box(Modifier.size(48.dp))
                 }
             }
             actions.makeMain?.takeIf { inChat.size > 1 }?.let { makeMain ->

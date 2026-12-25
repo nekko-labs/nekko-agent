@@ -103,7 +103,7 @@ class ModeLineDeviceTest {
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() && compose.onAllNodes(hasText("The settings page is tidy now.")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() && (newChat || compose.onAllNodes(hasText("The settings page is tidy now.")).fetchSemanticsNodes().isNotEmpty()) }
         return vm
     }
 

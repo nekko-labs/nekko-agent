@@ -53,11 +53,13 @@ struct ConnectedFolderRows: View {
         .accessibilityIdentifier("configurations.folders")
         .listRowSeparator(folders.isEmpty ? .automatic : .hidden, edges: .bottom)
         ForEach(folders.prefix(Self.shown)) { f in
-            HStack(spacing: 12) {
-                FolderMark(folder: f)
-                Text(verbatim: f.label).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
-                if folders.count > 1 && f.id == chat.session?.workspaceId { MainTag() }
-                Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                FolderMark(folder: f).padding(.trailing, 12)
+                HStack(spacing: 6) {
+                    Text(verbatim: f.label).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
+                    if folders.count > 1 && f.id == chat.session?.workspaceId { MainTag() }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if removable(f.id, from: chat) {
                     RemoveButton(name: f.label) { run { try await chat.removeFolder(f.id) } }
                         .accessibilityIdentifier("connected.remove.\(f.id)")
@@ -179,12 +181,14 @@ struct ChatFoldersSheet: View {
 
     private func connectedRow(_ f: WorkspaceFolder, of count: Int) -> some View {
         HStack(spacing: 0) {
-            name(f, main: count > 1 && f.id == main)
-            Spacer(minLength: 8)
+            name(f, main: count > 1 && f.id == main).frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
             star(f)
             if removable(f.id, from: chat) {
                 RemoveButton(name: f.label) { act(f.id) { try await chat.removeFolder(f.id) } }
                     .disabled(blocked).accessibilityIdentifier("folders.remove.\(f.id)")
+            } else if count > 1 {
+                // The main folder's star stays in line with the others.
+                Color.clear.frame(width: 44, height: 1)
             }
         }
         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 8))

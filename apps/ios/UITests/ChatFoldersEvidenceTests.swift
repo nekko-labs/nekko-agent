@@ -19,8 +19,8 @@ final class ChatFoldersEvidenceTests: XCTestCase {
             app.buttons["configurations.folders"].tap()
             XCTAssertTrue(app.buttons["folders.other.docs"].waitForExistence(timeout: 5))
             XCTAssertFalse(any["folders.other.tree"].exists, "a chat's worktree is not offered")
-            for id in ["folders.remove.design", "folders.star.docs"] { assertTarget(app.buttons[id]) }
             settle()
+            for id in ["folders.remove.design", "folders.star.docs"] { assertTarget(app.buttons[id]) }
             attach(app, "chat-folders-\(tag)")
             app.buttons["folders.remove.design"].tap()
             XCTAssertTrue(app.buttons["folders.other.design"].waitForExistence(timeout: 5), "taken out, it can join again")

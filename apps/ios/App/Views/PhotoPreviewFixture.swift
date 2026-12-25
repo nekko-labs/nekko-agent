@@ -23,6 +23,7 @@ struct PhotoPreviewFixture: View {
         }
         .environment(store)
         .task {
+            store.changeSigner = SoftwareChangeSigner()
             store.load()
             try? await store.pair(PairingLink(relayUrl: "wss://fixture.invalid", room: "a1b2c3d4e5f60718",
                                             key: "00112233445566778899aabbccddeeff",
@@ -59,7 +60,7 @@ private final class PhotoFixtureSecrets: SecureStore, @unchecked Sendable {
     func set(_ key: String, _ value: String?) { lock.withLock { values[key] = value } }
 }
 
-private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendable {
+private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unchecked Sendable {
     private let lock = NSLock()
     private var status: (@Sendable (RelayStatus) -> Void)?
     private var event: (@Sendable (String, JSONValue) -> Void)?
@@ -177,6 +178,11 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
     func reconnect() { connect() }
     func registerPush(token: String) async throws {}
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
+
+    /// A signed change (the chat's folders): the fixture takes any key and proof.
+    func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        channel == ChangeProof.keyChannel ? ["registered": true] : try await call(channel, args, timeout: timeout)
+    }
 
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
