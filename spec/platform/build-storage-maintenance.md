@@ -32,6 +32,24 @@ on macOS with disposable concurrency, ownership and eviction fixtures and an
 offline Cargo build. Linux runtime verification and full-workspace performance
 measurements remain open. See the [usage guide](../../docs/build-storage.md).
 
+## Managed dependency-cache storage
+
+Daemon foundation implemented; not wired to setup, settings, or a user-facing
+cleanup action. An authorized local cache namespace can account for logical
+bytes, estimated allocated bytes, and outstanding writer reservations without
+listing other scopes or disclosing volume free space. An optional write must
+fit the namespace budget and pass a disk reserve check. Over-budget or
+age-based cleanup may reclaim only idle slots the daemon created; it never
+adopts unmanaged stores. Cleanup and admission refuse unsafe links, substituted
+paths, and ambiguous ownership. Interrupted slots stay unavailable until their
+previous users have stopped and the daemon can safely discard them.
+
+Acceptance before enabling: retain leases through worker and descendant exit,
+verify bounded growth, preserve neighboring domains and unmanaged files under
+pressure, and keep unsupported or interrupted caches unavailable. Usage for
+active slots is a baseline plus reservations, not a live size or a filesystem
+quota. See the [daemon integration contract](../../docs/build-storage.md#managed-dependency-cache-storage).
+
 ## Opt-in storage budgets and growth checks (#4883)
 
 Developers can measure explicitly named local roots, set per-root logical byte

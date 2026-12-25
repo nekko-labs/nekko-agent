@@ -48,6 +48,10 @@ mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
+// The scoped setup caller lands separately.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
+mod dependency_storage;
 mod desktop;
 mod dlp;
 mod downloads;
