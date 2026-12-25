@@ -943,6 +943,10 @@ impl Table {
             handler!(|ctx, channel, args| ctx.sandboxes.clone().route(ctx, channel, &args).await),
         );
         t.add(
+            crate::projects::CHANNELS,
+            handler!(|ctx, channel, args| crate::projects::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::settings::CHANNELS,
             handler!(|ctx, channel, args| crate::settings::serve(ctx, channel, &args).await),
         );
@@ -1176,6 +1180,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     scope_summary_args(caller, channel, &mut args);
+    if crate::projects::CHANNELS.contains(&channel) && !matches!(caller, Caller::Window | Caller::LocalWebUi) {
+        return Err(format!("{channel} is only available in the app."));
+    }
     // The window, the Local Web UI and the CLI were checked where they can be
     // asked to confirm (wire.rs).
     if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {

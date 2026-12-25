@@ -115,6 +115,7 @@ mod processes;
 mod procgroup;
 mod profile_cloud;
 mod profiles;
+mod projects;
 mod prompt_profile;
 mod providers;
 mod remote;
