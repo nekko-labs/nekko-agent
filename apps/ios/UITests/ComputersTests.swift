@@ -64,9 +64,7 @@ final class ComputersTests: XCTestCase {
         // rather than inside the next tap's interruption handling.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
-        // The pairing celebration covers the app until it goes; Let's go closes it early.
-        let celebrated = app.buttons["pairSuccess.done"]
-        if celebrated.waitForExistence(timeout: 2) { celebrated.tap() }
+        passPairingCelebration(app)
         if app.buttons["Not now"].waitForExistence(timeout: 3) { app.buttons["Not now"].tap() }
     }
 

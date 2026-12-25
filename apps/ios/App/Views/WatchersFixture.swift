@@ -13,6 +13,7 @@ struct WatchersFixture: View {
     @State private var store = ComputersStore(
         store: WatchersSecrets(), makeConnection: { _ in WatchersConnection(one: flags.contains("-watchersOne"), fails: flags.contains("-watchersFail")) },
         deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 0, count: 32) }, offlineFiles: nil)
+    @Environment(Prefs.self) private var prefs
     @State private var path: [Route] = []
     @State private var ready = false
 
@@ -23,6 +24,8 @@ struct WatchersFixture: View {
         .environment(store)
         .task {
             guard !ready else { return }
+            // Watching is a status group: an earlier fixture may have saved another grouping.
+            if Self.flags.contains("-watchersList") { prefs.chatListView = .standard }
             store.load()
             _ = try? await store.pair(PairingLink(
                 relayUrl: "ws://localhost:1440", room: "a1b2c3d4e5f60718", key: "00112233445566778899aabbccddeeff",

@@ -4,7 +4,37 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { BATCH_BRANCH, BATCH_CONTEXT } from './ios-batch.mjs';
 
-export const SUITE_SHARDS = ['fixtures', 'fixtures-heavy', 'pairing', 'journeys'];
+// The fixture suites, split so each leg ends well inside its 85 minutes on a hosted 3-vCPU Mac, where they
+// run serially. About 15 of those minutes are setup, the build and the screenshots, so keep a
+// list near 50 minutes. Minutes are for light and dark, the slowest of the December 2026 runs. A class in no
+// list, so every new one, runs in `fixtures` with the unit tests. When a leg passes 75 minutes, move a class.
+export const FIXTURE_LEGS = {
+  'fixtures-heavy': [ // 50
+    'MarkdownTests', 'FirstRunTests', 'AuditTrailTests', 'ThemeLanguageTests', 'PermissionChecklistUITests', 'TurnDetailsTests',
+    'IconThemeEvidenceTests', 'ComputerSettingsEvidenceUITests', 'PhoneDirectCloudTests', 'NewChatChoicesTests',
+  ],
+  'fixtures-chat': [ // 50
+    'ComposerConfigurationsEvidenceTests', 'ComposerParityEvidenceTests', 'ChatHeaderFadeEvidenceTests', 'ChatStartEvidenceTests',
+    'GlowAndEffortEvidenceTests', 'ChatAnswersEvidenceTests', 'ChatRefreshTests', 'ComposerSuggestionTests', 'ComposerModeLineEvidenceTests',
+    'ImageChatEvidenceTests', 'ComposerChipEvidenceTests', 'ContextBreakdownEvidenceTests', 'ComposerEvidenceTests', 'CompactPlanTests',
+    'ChatSearchMessagesTests', 'ChatStrategyEvidenceTests', 'ChatStatusTests', 'LiveComposerEvidenceTests', 'KeyboardDismissEvidenceTests',
+    'VoiceChatEvidenceTests', 'VoiceTurnEvidenceTests',
+  ],
+  'fixtures-pages': [ // 42, of which LibraryTests 18
+    'LibraryTests', 'PhoneParityTests', 'PhoneParityEvidenceTests', 'PreviewsTests', 'NextUpTests', 'PasskeysEvidenceTests',
+    'PendingResponsesUITests', 'NewChatEntryTests', 'PhotoPreviewTests', 'ModelServerTests', 'ModelTabsTests', 'PillTuckTests',
+    'OrchestrateEvidenceTests',
+  ],
+};
+export const SUITE_SHARDS = ['fixtures', ...Object.keys(FIXTURE_LEGS), 'pairing', 'journeys'];
+
+/** The xcodebuild selection of one fixture leg. */
+export function fixtureSelectors(shard) {
+  const ui = name => `NekkoNativeUITests/${name}`;
+  if (shard === 'fixtures') return ['LiveRelayTests', ...Object.values(FIXTURE_LEGS).flat()].map(name => `-skip-testing:${ui(name)}`);
+  if (!Object.hasOwn(FIXTURE_LEGS, shard)) throw new Error(`Not a fixture leg: ${shard}`);
+  return FIXTURE_LEGS[shard].map(name => `-only-testing:${ui(name)}`);
+}
 
 export function validateShard(shard) {
   if (!SUITE_SHARDS.includes(shard)) throw new Error(`Unknown Native iOS suite shard: ${shard}`);
@@ -47,12 +77,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'shard' && args.length === 1) {
     console.log(validateShard(args[0]));
+  } else if (command === 'select' && args.length === 1) {
+    console.log(fixtureSelectors(args[0]).join(' '));
   } else if (command === 'report' && !args.length) {
     const { RESULT: result, BATCH: batch, GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, URL: url } = process.env;
     const outcome = reportBatch({ result, batch, repository, sha, url });
     console.log(JSON.stringify(outcome));
     if (outcome.state !== 'success' && !outcome.superseded) process.exitCode = 1;
   } else {
-    throw new Error('Usage: ios-suite-shards.mjs shard <fixtures|fixtures-heavy|pairing|journeys> | report');
+    throw new Error(`Usage: ios-suite-shards.mjs shard <${SUITE_SHARDS.join('|')}> | select <fixture leg> | report`);
   }
 }

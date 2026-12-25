@@ -40,14 +40,14 @@ final class PhoneParityTests: XCTestCase {
     func testTalkRunsInTheMessageBoxUntilEnd() {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
-            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-theme", name])
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkSlow", "YES", "-theme", name])
             XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 8))
             XCTAssertTrue(app.descendants(matching: .any)["talk.live"].waitForExistence(timeout: 5), "the words show as they are said")
             attach(app, "talk-listening-\(name)")
-            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.staticTexts["Mic on"].exists)
             attach(app, "talk-thinking-\(name)")
-            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.staticTexts["Talk to interrupt"].exists)
             attach(app, "talk-speaking-\(name)")
             app.buttons["talk.end"].tap()
