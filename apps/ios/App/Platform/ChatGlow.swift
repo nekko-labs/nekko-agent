@@ -11,9 +11,9 @@ import UIKit
 /// times a second and stretched, only on the end whose turn it is: the top while the agent works, the bottom throughout recording and for 45 s
 /// after a reply lands. It stops in Low Power Mode and with Reduce Motion, and nothing hidden moves.
 ///
-/// The glow is as tall as what sits on it: the foot reaches up both sides of the message box and fades out just
-/// over it, following the box as it grows and as the keyboard lifts it, and lights the ground behind the box in a
-/// rounded rise so a glass box sits in the light, not on a darker block. The top reaches as far past the title.
+/// The glow is as tall as what sits on it: the foot fades out past the message box, following it as it grows and as
+/// the keyboard lifts it, and the top past the title. Each end is one even light across the whole width, as on
+/// Android. Never add stronger strips at the screen's edges: they frame the middle, which then reads as a dark box.
 struct ChatGlow: View {
     /// The agent is working: the top's turn.
     var agentTurn: Bool
@@ -28,8 +28,8 @@ struct ChatGlow: View {
     /// The curtain's share where it is brightest. It takes the resting glow's place on that end's turn.
     static let lightCurtain = 0.136, darkCurtain = 0.135
     static let rest = 0.5
-    /// How far an end's stronger colour runs past the box (or the title) before it is gone, and how wide it is in the gutters.
-    static let past: CGFloat = 40, gutter: CGFloat = 14
+    /// How far an end's glow runs past the box (or the title).
+    static let past: CGFloat = 40
     /// The title bar's reach, and the box's until it is measured.
     static let reach: CGFloat = 130
 
@@ -90,15 +90,12 @@ struct ChatGlow: View {
         let second = top ? palette.success : palette.info
         let lit = on && listening
         let height = Self.height(screen: size.height, reach: reach, top: top)
-        let edge = dark ? 0.26 : 0.18
         let from: UnitPoint = top ? .top : .bottom, to: UnitPoint = top ? .bottom : .top
         let hold = max(0.5, min(0.8, reach / height))
         func wash(_ share: Double) -> LinearGradient {
             LinearGradient(stops: [.init(color: tone.opacity(share), location: 0), .init(color: tone.opacity(share * 0.8), location: hold),
                                    .init(color: tone.opacity(0), location: 1)], startPoint: from, endPoint: to)
         }
-        /// A level of the curtain as the strength of the colour beside or behind the box, which never goes out.
-        func strength(_ level: Double) -> Double { on ? min(1, level + 0.25) : 1 }
         // Brightening waits 80 ms for the other end to start dimming (design v3, handoff).
         let handoff: Animation = on ? .easeOut(duration: 0.3).delay(0.08) : .easeOut(duration: 0.22)
         return MovingCurtain(on: on, moving: moving, still: reduceMotion, top: top, lead: tone, second: second, clock: top ? box.topCurtain : box.footCurtain) { curtain in
@@ -106,37 +103,8 @@ struct ChatGlow: View {
                 wash(share).opacity(on ? 0 : Self.rest).animation(handoff, value: on)
                 CurtainPicture(image: curtain.image)
                     .opacity(on ? Self.strongestShare(dark: dark) : 0).animation(handoff, value: on)
-                // Carry colour across the width behind the bars, not just a spot at their centre.
-                // Concentrate the extra saturation in the outermost strip, clear of the text.
-                ZStack(alignment: top ? .top : .bottom) {
-                    // Behind the box, as strong as the gutters and rounded: without it the box sits on the faint wash
-                    // and the gutters and foot band frame it as a dark rectangle. It is gone by the box's top edge,
-                    // so text above the box keeps the wash's contrast (`strongestShare`).
-                    if !top {
-                        EllipticalGradient(stops: [.init(color: tone.opacity(edge), location: 0), .init(color: tone.opacity(edge * 0.7), location: 0.45),
-                                                   .init(color: tone.opacity(edge * 0.25), location: 0.8), .init(color: tone.opacity(0), location: 1)],
-                                           center: .bottom, endRadiusFraction: 1)
-                            .frame(height: reach)
-                            .opacity(strength(curtain.middle))
-                    }
-                    LinearGradient(colors: [tone.opacity(edge), tone.opacity(0)], startPoint: from, endPoint: to)
-                        .frame(height: 24)
-                        .opacity(strength(curtain.middle))
-                    // The same colour in the gutters, beside the box: it runs its whole height and fades out past it.
-                    HStack(spacing: 0) {
-                        LinearGradient(colors: [tone.opacity(edge), tone.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(width: Self.gutter)
-                            .opacity(strength(curtain.left))
-                        Spacer(minLength: 0)
-                        LinearGradient(colors: [tone.opacity(0), tone.opacity(edge)], startPoint: .leading, endPoint: .trailing).frame(width: Self.gutter)
-                            .opacity(strength(curtain.right))
-                    }
-                    .frame(height: min(height, reach + Self.past))
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: reach / (reach + Self.past)),
-                                                 .init(color: .clear, location: 1)], startPoint: from, endPoint: to))
-                    TurnEdge(top: top, tone: tone).opacity(lit ? 1 : 0)
-                        .animation(.easeOut(duration: lit ? 0.3 : 0.22), value: lit)
-                }
-                .opacity(on ? 1 : Self.rest).animation(handoff, value: on)
+                TurnEdge(top: top, tone: tone).opacity(lit ? 1 : 0)
+                    .animation(.easeOut(duration: lit ? 0.3 : 0.22), value: lit)
             }
         }
         .frame(width: size.width, height: height)
