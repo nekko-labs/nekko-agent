@@ -35,7 +35,7 @@ export function ManagedDependencies({ sessionId, folders, checkouts, prepare }: 
   if (!checkout) return null;
   const name = (id: string) => folders?.find((folder) => folder.id === id)?.name || tx('Saved folder');
   return <>
-    <button type="button" className="btn btn-ghost shrink-0 px-2 text-xs" aria-haspopup="dialog" aria-expanded={open}
+    <button type="button" className="btn btn-ghost shrink-0 px-2 text-xs" aria-haspopup="dialog" aria-expanded={open} data-testid="chat-dependencies"
       onClick={() => setOpen(true)}>{tx('Dependencies')}</button>
     {open && <Modal title={tx('Dependencies')} labelledBy={title} onClose={() => setOpen(false)}
       scrim="color-mix(in srgb, var(--paper) 68%, transparent)" zIndex={100} className="models-open-in mx-2 max-h-[calc(100dvh-32px)] w-[480px] max-w-full overflow-y-auto rounded-2xl bg-surface p-5 text-ink shadow-(--shadow-float)">
@@ -148,9 +148,9 @@ function DependencySetup({ sessionId, workspaceId, projectReuse, prepare, name }
         {!starting && <button type="button" className="btn" disabled={refreshing || stopping} onClick={() => void refresh()}>{tx('Check setup again')}</button>}
       </div>}
       {setup?.steps.length ? <div className="flex flex-wrap gap-2">
-        {running ? <button type="button" className="btn btn-quiet-danger" disabled={stopping}
+        {running ? <button type="button" className="btn btn-quiet-danger" data-testid="dependency-setup-cancel" disabled={stopping}
           onClick={() => void change('cancel')}>{tx('Cancel setup')}</button> : setup.status !== 'ready' && !starting &&
-          <button type="button" className="btn btn-primary" disabled={refreshing || stopping}
+          <button type="button" className="btn btn-primary" data-testid="dependency-setup-run" disabled={refreshing || stopping}
             onClick={() => void change('run')}>{tx('Run saved setup')}</button>}
       </div> : null}
     </section>

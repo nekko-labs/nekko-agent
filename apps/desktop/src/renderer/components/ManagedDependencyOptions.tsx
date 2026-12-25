@@ -5,7 +5,7 @@ import { tx } from '../texts.js';
 type Props = { sessionId: string; workspaceId: string; prepare: NonNullable<NekkoApi['prepareDependencies']> };
 
 export function dependencyError(error: unknown) {
-  return error instanceof Error ? error.message : tx('The dependency action could not be completed.');
+  return error instanceof Error ? tx(error.message.replace(/^chat:prepareDependencies: /, '')) : tx('The dependency action could not be completed.');
 }
 
 const MIB = 1024 ** 2;
@@ -17,7 +17,7 @@ function byteLabel(bytes: number) {
 }
 
 export function DependencyCache(props: Props) {
-  return <Disclosure title={tx('Manage cache')}><CacheControls {...props} /></Disclosure>;
+  return <Disclosure data-testid="dependency-cache" title={tx('Manage cache')}><CacheControls {...props} /></Disclosure>;
 }
 
 function CacheControls({ sessionId, workspaceId, prepare }: Props) {
@@ -47,7 +47,7 @@ function CacheControls({ sessionId, workspaceId, prepare }: Props) {
     try {
       const scope = { sessionId, workspaceId, confirm: true } as const;
       setStorage(await (editing === 'clear' ? prepare({ ...scope, action: 'clearIdle' }) : prepare({ ...scope, action: 'setBudget', maxBytes })));
-      setNotice(editing === 'clear' ? tx('Idle caches cleared.') : tx('Cache budget saved.'));
+      setNotice(editing === 'clear' ? tx('Idle cache cleanup finished.') : tx('Cache budget saved.'));
       setEditing(undefined);
     } catch (error) { setProblem(dependencyError(error)); }
     finally { submitting.current = false; setBusy(false); }
@@ -59,18 +59,21 @@ function CacheControls({ sessionId, workspaceId, prepare }: Props) {
         : !problem && tx('Checking cache storage…')}
     </div>
     {storage && !editing && <div className="flex flex-wrap gap-2">
-      <button type="button" className="btn" onClick={() => { setBudget(String(storage.maxBytes / MIB)); setNotice(''); setEditing('budget'); }}>{tx('Change budget')}</button>
-      <button type="button" className="btn btn-quiet-danger" onClick={() => { setNotice(''); setEditing('clear'); }}>{tx('Clear idle caches')}</button>
+      <button type="button" className="btn" data-testid="dependency-cache-change-budget" onClick={() => { setProblem(''); setBudget(String(storage.maxBytes / MIB)); setNotice(''); setEditing('budget'); }}>{tx('Change budget')}</button>
+      <button type="button" className="btn btn-quiet-danger" data-testid="dependency-cache-clear-idle" onClick={() => { setProblem(''); setNotice(''); setEditing('clear'); }}>{tx('Clear idle caches')}</button>
     </div>}
     {editing && <form className="models-open-in grid gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       {editing === 'clear' ? <p className="text-xs text-ink-soft">{tx('Delete idle dependency caches? Active caches and worktree files are kept.')}</p>
-        : <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-          {tx('Budget (MiB)')}
-          <input type="number" className="quiet-field w-36 max-w-full" min="0" step="any" required disabled={busy} value={budget} onChange={(e) => setBudget(e.target.value)} />
-        </label>}
+        : <>
+          <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            {tx('Budget (MiB)')}
+            <input type="number" className="quiet-field w-36 max-w-full" min="0" step="any" required disabled={busy} value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </label>
+          <p className="text-xs text-ink-soft">{tx('Saving a lower budget can delete idle cache entries. Active caches and worktree files are kept.')}</p>
+        </>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setEditing(undefined); setProblem(''); }}>{tx('Back')}</button>
-        <button type="submit" className={`btn ${editing === 'clear' ? 'btn-confirm-danger' : ''}`} disabled={busy || (editing === 'budget' && !valid)}>
+        <button type="submit" data-testid="dependency-cache-confirm" className={`btn ${editing === 'clear' ? 'btn-confirm-danger' : ''}`} disabled={busy || (editing === 'budget' && !valid)}>
           {busy ? tx('Saving…') : editing === 'clear' ? tx('Delete idle caches') : tx('Save budget')}
         </button>
       </div>
@@ -88,7 +91,7 @@ const pilots = {
 } satisfies Record<DependencyPilotOption, { label: () => string; detail: () => string }>;
 
 export function DependencyPilots(props: Props) {
-  return <Disclosure title={tx('Experimental project reuse')}><PilotControls {...props} /></Disclosure>;
+  return <Disclosure data-testid="dependency-pilots" title={tx('Experimental project reuse')}><PilotControls {...props} /></Disclosure>;
 }
 
 function PilotControls({ sessionId, workspaceId, prepare }: Props) {
@@ -146,10 +149,10 @@ function PilotControls({ sessionId, workspaceId, prepare }: Props) {
   </div>;
 }
 
-function Disclosure({ title, children }: { title: string; children: React.ReactNode }) {
+function Disclosure({ 'data-testid': testId, title, children }: { 'data-testid': string; title: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm font-medium">{title}</summary>
+    <summary data-testid={testId} className="cursor-pointer text-sm font-medium">{title}</summary>
     {open && <div className="models-open-in mt-2">{children}</div>}
   </details>;
 }

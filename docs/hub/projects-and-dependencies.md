@@ -6,7 +6,7 @@ Group related repositories without changing what your agents can access. If you 
 
 ## Choose how to group your repositories
 
-In **Settings > Git > Repository projects > New project**, choose **Group repositories**, name the project and select folders already saved in the active profile. A profile keeps your settings and sign-ins and can contain several groups. A group records which folders belong together. It does not grant new access, restrict tools or code that already have access to other files, move existing checkouts, or change your sign-ins or connected computers.
+In **Settings > Git > Repository projects > New project**, choose **Group repositories**, name the project and select folders already saved in the active profile. A profile keeps your settings and sign-ins and can contain several groups. A group records which folders belong together. Before you select **Create repository group**, check that you can start new chats with those folders in a local macOS worktree using Nekko’s built-in tools. External agents and interactive terminals are not supported. Cancel and leave those folders ungrouped if you need those routes; Settings cannot edit or remove a group yet. It does not grant new access, restrict tools or code that already have access to other files, move existing checkouts, or change your sign-ins or connected computers.
 
 **Separate security domain** is a different design, not a stronger setting you can turn on today. It would require a compatible runner that separates repository storage, chat and tool activity, execution, credentials and network access. No computer or tool combination qualifies today, including Docker hosts. Nekko refuses to create the domain rather than substituting a group. If enforcement becomes available in the future, a route that loses it must stop rather than run with wider access.
 
@@ -55,6 +55,6 @@ Cold scoped caches may be slower than a warm host cache. Copying, verification a
 
 ## Storage and cleanup
 
-The daemon has building blocks for accounting and reserving space in caches it owns. A budget and free-space check can refuse optional writes; they are not hard filesystem quotas. Only verified idle entries are eligible for reclamation. Active leases, worktree files, user data and unmanaged caches are not cleanup targets. The experimental **Manage cache** work is scoped to owned project entries, not the whole computer or private checkout installations. Cleanup requires confirmation where offered, and logical bytes removed need not equal disk space reclaimed.
+The daemon has building blocks for accounting and reserving space in caches it owns. A budget and free-space check can refuse optional writes; they are not hard filesystem quotas. Only verified idle entries are eligible for reclamation. Active leases, worktree files, user data and unmanaged caches are not cleanup targets. The experimental **Manage cache** work is scoped to owned project entries, not the whole computer or private checkout installations. Budget changes and cleanup both require confirmation. Saving a lower budget can evict idle entries. Logical bytes removed need not equal physical disk space reclaimed.
 
 For the tools available outside the pilot, see [Storage](../storage.md). For where chats and settings live, see [Architecture](architecture.md#where-data-lives).

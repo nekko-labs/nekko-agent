@@ -292,7 +292,7 @@ When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko 
 
 ### Group repositories into a project
 
-Open **Settings > Git > Repository projects > New project**. Choose **Group repositories**, name the project and select one or more folders already saved in your active profile. To save a folder first, use a chat’s **Environment** picker. Grouping does not change file permissions, your profile, sign-ins or existing checkouts.
+Open **Settings > Git > Repository projects > New project**. Choose **Group repositories**, name the project and select one or more folders already saved in your active profile. To save a folder first, use a chat’s **Environment** picker. Grouping does not change file permissions, your profile, sign-ins or existing checkouts. New chats in the group currently need a local macOS worktree and built-in tools. If you still need an external agent or interactive terminal, cancel and leave those folders ungrouped; groups cannot be edited or removed in Settings yet.
 
 **Separate security domain** is shown for comparison but cannot be created. Keeping code, credentials and activity apart would require a compatible computer and tool setup, use more storage and could make setup and builds slower. No current route enforces that project-wide boundary.
 

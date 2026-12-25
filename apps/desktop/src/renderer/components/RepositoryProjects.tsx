@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { CreateDependencyProject, DependencyProjectSetup } from '@nekko-agent/shared';
+import { useStore } from '../store.js';
 import { tx } from '../texts.js';
 import { SettingsSection } from './SettingsSection.js';
 
@@ -10,7 +11,7 @@ export function RepositoryProjects({ active }: { active: boolean }) {
   const [editing, setEditing] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!active) return;
+    if (!active) { setEditing(false); return; }
     let current = true;
     setProblem('');
     setSetup(undefined);
@@ -31,28 +32,30 @@ export function RepositoryProjects({ active }: { active: boolean }) {
       {problem || tx('Loading repository projects…')}
       {problem && <button type="button" className="btn" onClick={() => setRetry((n) => n + 1)}>{tx('Try again')}</button>}
     </div> : <>
-      {!setup.projects.length && <p className="text-xs text-ink-faint">{tx('No repository projects in this profile. Existing folders are not in a separate security domain.')}</p>}
+      {!setup.projects.length && <p className="text-xs text-ink-faint">{tx('No repository projects in this profile.')}</p>}
       {!!setup.projects.length && <ul className="space-y-2" aria-label={tx('Saved repository projects')}>
         {setup.projects.map((project) => {
           const names = project.workspaceIds.map((id) => setup.workspaces.find((folder) => folder.id === id)?.name).filter(Boolean);
           return <li key={project.id} className="min-w-0 break-words py-1">
             <div className="text-sm font-medium">{project.name}</div>
-            <div className="text-xs text-ink-faint">{tx('Repository group · Not a security domain')}{' · '}{project.reuse === 'project' ? tx('Project reuse requested') : tx('Private requested')}</div>
+            <div className="text-xs text-ink-faint">{tx('Repository group · Not a security domain')}{' · '}{project.reuse === 'project' ? tx('Project reuse requested') : tx('Private to each worktree')}</div>
             <div className="text-xs text-ink-soft">{names.length ? names.join(', ') : tx('No saved folders remain')}</div>
           </li>;
         })}
       </ul>}
-      {!editing && <button ref={add} type="button" className="btn btn-primary mt-2" onClick={() => setEditing(true)}>{tx('New project')}</button>}
+      {!editing && <button ref={add} type="button" className="btn btn-primary mt-2" data-testid="repository-project-new" onClick={() => setEditing(true)}>{tx('New project')}</button>}
       {editing && active && <ProjectForm setup={setup} onCancel={close} onSave={(project) => {
         setSetup((now) => now && { ...now, projects: [...now.projects, project] });
         close();
+        void useStore.getState().refreshSettings(false);
       }} />}
     </>}
   </SettingsSection>;
 }
 
 function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+  const detail = error instanceof Error ? error.message : String(error);
+  return tx(detail.replace(/^dependencyProjects:(?:setup|create): /, ''));
 }
 
 function ProjectForm({ setup, onCancel, onSave }: {
@@ -67,13 +70,14 @@ function ProjectForm({ setup, onCancel, onSave }: {
   const [reuse, setReuse] = useState<CreateDependencyProject['reuse']>('private');
   const [selected, setSelected] = useState<string[]>([]);
   const [trusted, setTrusted] = useState(false);
+  const [understood, setUnderstood] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
   const assigned = new Set(setup.projects.flatMap((project) => project.workspaceIds));
   const available = setup.workspaces.filter((folder) => !assigned.has(folder.id));
   const selection = available.filter((folder) => selected.includes(folder.id));
-  const ready = boundary === 'group' && !!name.trim() && !!selection.length && (reuse === 'private' || trusted);
+  const ready = boundary === 'group' && !!name.trim() && !!selection.length && understood && (reuse === 'private' || trusted);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -91,7 +95,8 @@ function ProjectForm({ setup, onCancel, onSave }: {
     }
   }
 
-  return <form className="models-open-in mt-5" onSubmit={(e) => void submit(e)} aria-label={tx('New repository project')}>
+  return <form className="models-open-in mt-5" onSubmit={(e) => void submit(e)}
+    onKeyDown={(e) => { if (e.key === 'Escape' && !saving) { e.stopPropagation(); onCancel(); } }} aria-label={tx('New repository project')}>
     <fieldset disabled={saving} className="flex min-w-0 flex-col gap-5">
       <fieldset className="min-w-0">
         <legend className="text-sm font-semibold">{tx('How should this project be separated?')}</legend>
@@ -102,6 +107,7 @@ function ProjectForm({ setup, onCancel, onSave }: {
         {boundary === 'separateDomain' && <p className="models-open-in mt-2 text-xs text-info" role="status">{tx(setup.separateDomainUnavailable)}</p>}
       </fieldset>
       {boundary === 'group' && <div className="models-open-in flex min-w-0 flex-col gap-5">
+        <p className="text-xs text-info">{tx('New chats with these folders need a local macOS worktree and built-in tools. External agents and interactive terminals aren’t supported.')}</p>
         <label className="grid min-w-0 gap-2 text-sm font-medium">
           {tx('Project name')}
           <input className="quiet-field min-w-0" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
@@ -123,13 +129,14 @@ function ProjectForm({ setup, onCancel, onSave }: {
             label={tx('Reuse within this project')} detail={tx('Only for trusted, compatible repositories and registries. Untrusted work stays private.')} />
           {reuse === 'project' && <Choice checked={trusted} onChange={() => setTrusted(!trusted)}
             label={tx('I trust all selected repositories and their package registries.')} />}
-          <p className="mt-2 text-xs text-ink-faint">{tx('Saving this preference does not change how existing checkouts run.')}</p>
         </fieldset>
+        <Choice label={tx('I understand the requirements for new chats.')} checked={understood} onChange={() => setUnderstood(!understood)}
+          detail={tx('Existing checkouts stay as they are. You can’t edit or remove the group here yet.')} />
       </div>}
       {problem && <p className="text-xs text-danger-text" role="alert">{problem}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn" onClick={onCancel}>{tx('Cancel')}</button>
-        {boundary === 'group' && <button type="submit" className="btn btn-primary" disabled={!ready || saving}>{saving ? tx('Creating…') : tx('Create project')}</button>}
+        <button type="button" className="btn" data-testid="repository-project-cancel" onClick={onCancel}>{tx('Cancel')}</button>
+        {boundary === 'group' && <button type="submit" className="btn btn-primary" data-testid="repository-project-create" disabled={!ready || saving}>{saving ? tx('Creating…') : tx('Create repository group')}</button>}
       </div>
     </fieldset>
   </form>;
