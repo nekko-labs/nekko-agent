@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-mod managed;
+pub(crate) mod managed;
 mod outputs;
 
 pub const CHANNELS: &[&str] = &[

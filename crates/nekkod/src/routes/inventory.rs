@@ -57,6 +57,7 @@ pub const PERSON: &[&str] = &[
     "computers:setIcon",
     "computers:stats",
     "data:wipe",
+    crate::dependency_manager::CHANNEL,
     "dialog:message",
     "dialog:openFiles",
     "dialog:pickFolder",

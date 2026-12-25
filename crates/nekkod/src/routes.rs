@@ -735,6 +735,10 @@ impl Table {
         register_routes!(t, cloud_media);
         register_routes!(t, side);
         register_routes!(t, privacy);
+        t.add(
+            &[crate::dependency_manager::CHANNEL],
+            handler!(|ctx, channel, args| crate::dependency_manager::route(ctx, &args).await),
+        );
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
@@ -1272,6 +1276,7 @@ async fn chat_tree(ctx: &Ctx, session_id: &str) -> Vec<String> {
 async fn stop_chats(ctx: &Ctx, ids: &[String]) -> Result<Value, String> {
     for id in ids {
         ctx.admission.abort(id);
+        ctx.turns.dependency_setup.cancel_session(id);
         ctx.image_turns.abort(id);
         ctx.turns.abort_session(id);
         ctx.turns.processes.kill_session(id);
@@ -1616,6 +1621,10 @@ fn dim(opts: &Value, key: &str, default: u16) -> u16 {
 async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let settings = crate::settings::current(ctx).await;
     let s = |k: &str| opts.get(k).and_then(Value::as_str);
+    let cwd = resolve_cwd(&settings, s("workspaceId"), s("cwd"));
+    if cwd.to_str().is_some_and(crate::dependency_manager::reserved_cwd) {
+        return Err("The interactive terminal has no managed dependency launch path. Use built-in chat tools for this checkout.".into());
+    }
     let shell = resolve_shell(s("shell"), settings.get("defaultShellPath").and_then(Value::as_str));
     // `claudeAccount`: a terminal for signing in to a second Claude Code
     // account, so a `claude` typed there uses that account's folder. Only a
@@ -1633,7 +1642,7 @@ async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         title: s("title").map(str::to_string),
         workspace_id: s("workspaceId").map(str::to_string),
         session_id: s("sessionId").map(str::to_string),
-        cwd: resolve_cwd(&settings, s("workspaceId"), s("cwd")),
+        cwd,
         shell,
         cols: dim(opts, "cols", 80),
         rows: dim(opts, "rows", 24),

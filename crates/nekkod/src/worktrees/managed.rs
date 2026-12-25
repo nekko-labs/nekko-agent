@@ -457,6 +457,17 @@ fn verify_checkout(common: &Path, root: &Path, receipt: &Value) -> Result<(), St
     Ok(())
 }
 
+/// Same owner, placement proof, and Git footprint used by restore. No create
+/// or repair is permitted from a shell launch.
+pub(crate) fn verify_launch(session: &Value, row: &Value) -> Result<(), String> {
+    let source = s(row, "sourceRoot");
+    let placement = Placement::open(source, s(row, "managedProjectId"), s(session, "profileId"), false)?;
+    if !placement.present(session, source, row)? {
+        return Err(UNKNOWN.into());
+    }
+    Ok(())
+}
+
 /// Inventory and deletion do not create or repair metadata. An older or foreign
 /// Git registration in a reserved path is not enough to authorize operations.
 pub(super) fn owned(common: &str, root: &str) -> Result<(), String> {
