@@ -17,8 +17,10 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
  * 3: the Code and Extras groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
  * 5: Models above Code (2026-12-11). 6: Plugins on the rail itself, above Extras, with Skills and
  * Connectors inside it (#5461). 7: Extras is gone, Fleet right below Plugins (2026-12-24).
+ * 8: Automations left the Code group: right after Agents by default, and beside Code in an order
+ * someone arranged (#5802).
  */
-export const NAV_ORDER_VERSION = 7;
+export const NAV_ORDER_VERSION = 8;
 
 /** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
 export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
@@ -33,6 +35,7 @@ export function upgradeNavOrder<T extends string>(order: readonly T[], savedVers
     next.splice(next.indexOf('more' as T), 0, 'plugins' as T);
   }
   if (savedVersion < 7) next = placeAfter(next.filter((k) => k !== 'more'), 'fleet' as T, 'plugins' as T);
+  if (savedVersion < 8) next = placeAfter(next, 'workflows' as T, 'code' as T);
   return next;
 }
 
@@ -70,7 +73,7 @@ export type RailGroupId = 'code';
  * A second group, Extras (id `more` in older saved settings), went away on 2026-12-24.
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
-  code: ['git', 'workflows'],
+  code: ['git'],
 };
 
 export const isRailGroup = (key: string): key is RailGroupId => key === 'code';

@@ -94,10 +94,10 @@ const STATUS_END: &[&str] = &["statusbar.end", "statusbar.start"];
 pub const OFFICIAL: &[Official] = &[
     // Views: the pages on the rail.
     s("view.command", "view", "Agents", "Chats, terminals and the Agents wall", RAIL, DP),
+    s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
     s("view.artifacts", "view", "Library", "Files, pictures and other artifacts your chats made", RAIL, D),
     s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.git", "view", "Git", "Repositories, branches and pull requests", RAIL, D),
-    s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
     // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
     s("view.skills", "view", "Skills", "Installed skills and the skill catalog", &["main"], D),
     s("view.connectors", "view", "Connectors", "MCP servers and app integrations", &["main"], D),

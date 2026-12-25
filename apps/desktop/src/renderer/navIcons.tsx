@@ -126,17 +126,10 @@ export const TrainingColorIcon = (p: P) => (
   </Svg>
 );
 
-/** Automations: Gentleface bolt (0.6.0, MIT), in the rail's gold. The same glyph
- * marks Automations in the Monitors dock, so both say "this runs by itself".
- * Source: https://gentleface.com/icons/bolt.json (solid-round).
- */
-export const AutomationsColorIcon = ({ className }: P) => (
-  <svg viewBox="0 0 16 16" width="22" height="22" className={className} data-gentleface-icon="bolt">
-    <path fill="#fbbf24" d="M9 6L11.5 6C11.641 6 11.759 6.048 11.856 6.144C11.952 6.241 12 6.359 12 6.5C12 6.596 11.975 6.684 11.924 6.765L6.924 14.765C6.849 14.885 6.746 14.96 6.613 14.99C6.481 15.021 6.355 14.999 6.235 14.924C6.161 14.878 6.104 14.818 6.062 14.743C6.021 14.668 6 14.587 6 14.5L6 10L3.5 10C3.359 10 3.241 9.952 3.144 9.856C3.048 9.759 3 9.641 3 9.5C3 9.404 3.025 9.316 3.076 9.235L8.076 1.235C8.149 1.118 8.253 1.044 8.388 1.013C8.522 0.982 8.648 1.003 8.765 1.076C8.839 1.122 8.896 1.182 8.938 1.257C8.979 1.332 9 1.413 9 1.5L9 6Z" />
-  </svg>
-);
+/** Automations: our own mark, drawn once in automationsIcon.tsx. */
+export { AutomationsColorIcon } from './automationsIcon.js';
 
-/** Code: Gentleface code (0.1.0, MIT), the purple the phone's Code group wears. Heads Git and Automations. */
+/** Code: Gentleface code (0.1.0, MIT), the purple the phone's Code group wears. Heads Git. */
 export const CodeColorIcon = ({ className }: P) => (
   <svg viewBox="0 0 16 16" width="22" height="22" className={className} data-gentleface-icon="code">
     <path fill="#9333ea" d="M10.053 2.276C10.116 2.15 10.212 2.066 10.341 2.023C10.47 1.98 10.598 1.99 10.724 2.053C10.85 2.116 10.934 2.212 10.977 2.341C11.02 2.47 11.01 2.598 10.947 2.724L5.947 12.724C5.885 12.847 5.789 12.931 5.658 12.974C5.527 13.018 5.4 13.009 5.276 12.947C5.15 12.884 5.066 12.788 5.023 12.659C4.98 12.53 4.99 12.402 5.053 12.276L10.053 2.276ZM2.207 7.5L4.854 10.146C4.953 10.246 5.003 10.364 5.003 10.5C5.003 10.636 4.953 10.754 4.854 10.854C4.756 10.951 4.638 11 4.5 11C4.362 11 4.244 10.951 4.146 10.854L1.146 7.854C1.049 7.756 1 7.638 1 7.5C1 7.362 1.049 7.244 1.146 7.146L4.146 4.146C4.246 4.047 4.364 3.997 4.5 3.997C4.636 3.997 4.754 4.047 4.854 4.146C4.953 4.246 5.003 4.364 5.003 4.5C5.003 4.636 4.953 4.754 4.854 4.854L2.207 7.5ZM14.854 7.146C14.953 7.246 15.003 7.364 15.003 7.5C15.003 7.636 14.953 7.754 14.854 7.854L11.854 10.854C11.754 10.953 11.636 11.003 11.5 11.003C11.364 11.003 11.246 10.953 11.146 10.854C11.047 10.754 10.997 10.636 10.997 10.5C10.997 10.364 11.047 10.246 11.146 10.146L13.793 7.5L11.146 4.854C11.049 4.756 11 4.638 11 4.5C11 4.362 11.049 4.244 11.146 4.146C11.246 4.047 11.364 3.997 11.5 3.997C11.636 3.997 11.754 4.047 11.854 4.146L14.854 7.146Z" />

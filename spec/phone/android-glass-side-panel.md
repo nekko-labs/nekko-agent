@@ -13,7 +13,7 @@ Philip asked (2026-12-07) to extend the iPhone's glass side panel design to Andr
 
 ## What the user sees
 
-The same panel as the iPhone, with the same rows, order, words and colourful icons: Search and New (a plus) at the top; Chats, Library, Code and Extras (called More until 2026-12-11); Code (a purple code glyph) holding Git, Automations, Logs and Files; Extras holding Computers, Models on this phone (while the phone runs chats), Connectors and Send feedback; Code and Extras each remembered open or closed, their rows indented under them; Show chats from with more than one place; Chats, 10 then Show more; and the account (Profile, Customization, Usage and limits) beside Settings. Kitts take a big row before Chats when they ship.
+The same panel as the iPhone, with the same rows, order, words and colourful icons: Search and New (a plus) at the top; Chats, Automations (its own row since 2026-12-25, #5802), Library, Code and Extras (called More until 2026-12-11); Code (a purple code glyph) holding Git, Logs and Files; Extras holding Computers, Models on this phone (while the phone runs chats), Connectors and Send feedback; Code and Extras each remembered open or closed, their rows indented under them; Show chats from with more than one place; Chats, 10 then Show more; and the account (Profile, Customization, Usage and limits) beside Settings. Kitts take a big row before Chats when they ship.
 
 Where Android differs:
 
@@ -30,9 +30,9 @@ Where Android differs:
 
 ## Acceptance criteria
 
-- The button opens the panel with Search, New, Chats, Library, Code, Extras, the account and Settings (SidePanelDeviceTest).
+- The button opens the panel with Search, New, Chats, Automations, Library, Code, Extras, the account and Settings (SidePanelDeviceTest).
 - The button shows no name and no online count, and its label still says the state (ListsAndControlsTest, SidePanelEvidenceTest).
-- Code opens in place, is kept on this phone, and holds Git (`chats.menu.pullRequests`), Automations, Logs and Files (`computer.files`, opens the file browser); Extras does not hold Automations or Logs (SidePanelDeviceTest).
+- Code opens in place, is kept on this phone, and holds Git (`chats.menu.pullRequests`), Logs and Files (`computer.files`, opens the file browser); Automations is a row of its own right after Chats, and Extras does not hold Logs (SidePanelDeviceTest).
 - A short swipe right on a chat opens the panel and pins nothing; a long one pins it and leaves the panel closed; a swipe beside the chats opens the panel (SidePanelDeviceTest). The haptics need a device: not yet felt on one.
 - Extras opens in place and is kept on this phone; the account opens its three rows; Connectors opens its route and closes the panel (SidePanelDeviceTest).
 - Back closes it, and so does a tap beside it (SidePanelDeviceTest).
