@@ -6,6 +6,8 @@ import { parseArtifactLink, parseSharedLink } from '../artifactLinks.js';
 import { openSharedLink } from './library/SharedFileLoader.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
+import { FLEET_SETUP_LINK } from '../../notificationPolicy.js';
+import { openFleetSetup } from './fleet/openFleetSetup.js';
 import { openSettingsPage } from '../settingsPage.js';
 import { Modal } from './primitives/index.js';
 import { feedbackLinkSource, openFeedback } from './FeedbackSheet.js';
@@ -44,6 +46,10 @@ export function DeepLinkListener() {
       const feedbackFrom = feedbackLinkSource(url);
       if (feedbackFrom) {
         openFeedback(feedbackFrom);
+        return;
+      }
+      if (url === FLEET_SETUP_LINK) {
+        openFleetSetup();
         return;
       }
       if (url === 'nekko-agent://settings/account') {

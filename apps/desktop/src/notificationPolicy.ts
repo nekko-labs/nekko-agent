@@ -17,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -71,6 +71,14 @@ export function decideReminderNotice(reminder: { id?: unknown; title?: unknown; 
   if (!enabled || typeof reminder?.id !== 'string' || typeof reminder.title !== 'string' || !reminder.title.trim()) return null;
   const body = typeof reminder.body === 'string' && reminder.body.trim() ? reminder.body : tx('Reminder from your to-dos');
   return { sessionId: `todo:${reminder.id}`, kind: 'reminder', title: reminder.title.slice(0, 120), body: body.slice(0, 120), link: TODOS_LINK };
+}
+
+/** Opens Fleet's guided setup, saying a phone asked for it. */
+export const FLEET_SETUP_LINK = 'nekko-agent://fleet/setup';
+
+/** A phone asked for Fleet setup while someone is at this computer. */
+export function fleetSetupNotice(): Notice {
+  return { sessionId: 'fleet:setup', kind: 'fleet-setup', title: tx('Set up Fleet on this computer?'), body: tx('Asked from your phone'), link: FLEET_SETUP_LINK };
 }
 
 /** Opens a workflow run in the Workflows view. */

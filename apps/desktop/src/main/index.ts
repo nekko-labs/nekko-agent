@@ -856,7 +856,7 @@ app.whenReady().then(async () => {
     const owned = focused && applicationWindows.has(focused.webContents.id) ? focused : null;
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
-  });
+  }, deliverLink);
   // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
   const postHeld = holdNotices(foreground, nativeNotifications.post);
   ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {

@@ -1003,6 +1003,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             _ => json!([]),
         },
         "fleet:runners" => fleet_runners_view(&result),
+        "fleet:openSetup" => pick(&result, &["shown".into()]),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
         "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
         "session:page" => page_view(result, policy().session_text_chars),
@@ -1312,6 +1313,8 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "system:stats" | "gpu:stats" | "engine:status" => Vec::new(),
         // The computer's own idle threshold: the phone never sets it.
         "activity:state" => Vec::new(),
+        // Opens Fleet setup on the computer's screen (#5794): the request carries nothing.
+        "fleet:openSetup" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
         "context:preview" => vec![first.clone(), json!([])],
         "privacy:preview" => args[..2].to_vec(),
@@ -4579,6 +4582,16 @@ mod tests {
                 json!({ "userActive": true, "chatActive": false, "headless": false, "strain": ["battery"] })
             );
             assert_eq!(calls, vec![json!(["activity:state", []])], "the phone never sets the threshold");
+        }
+
+        #[test]
+        fn asks_for_fleet_setup_with_nothing_and_hears_only_what_was_shown() {
+            assert!(has(&policy().agent_channels, "fleet:openSetup"), "a change: refused with Change off");
+            assert!(!has(&policy().channels, "fleet:setupShown"), "only the desktop app answers");
+            let results = json!({ "fleet:openSetup": { "shown": "notice", "title": "private" } });
+            let (got, calls) = call_with(results, "fleet:openSetup", json!([{ "step": "parts", "url": "x" }]));
+            assert_eq!(got.unwrap(), json!({ "shown": "notice" }));
+            assert_eq!(calls, vec![json!(["fleet:openSetup", []])]);
         }
 
         #[test]

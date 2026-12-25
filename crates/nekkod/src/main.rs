@@ -56,6 +56,7 @@ mod federation;
 mod feedback;
 mod fleet;
 mod fleet_alerts;
+mod fleet_setup;
 mod gcp;
 mod harness;
 mod heic;

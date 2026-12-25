@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { create } from 'zustand';
 import { NEKKO_CLOUD_LIVE } from '../RemoteAccess.js';
 import { defaultChatFolder, useStore } from '../../store.js';
 import { fleetGate, useFleet } from '../../fleet.js';
@@ -10,10 +9,11 @@ import { openSettingsPage } from '../../settingsPage.js';
 import { showAccountPanel } from '../account/accountPanels.js';
 import { msg, tx, useTexts } from '../../texts.js';
 import { Group, QuietTabs, Row } from '../primitives/Quiet.js';
-import { CheckIcon, ComputerIcon, LaptopIcon, UserIcon } from '../../icons.js';
+import { CheckIcon, ComputerIcon, LaptopIcon, PhoneIcon, UserIcon } from '../../icons.js';
 import { startFleetSetupChat } from '../FleetSetup.js';
 import { FleetMark, type FleetMode } from './FleetMark.js';
 import { FleetPicture, PairPicture } from './FleetPicture.js';
+import { goToGuide, useFleetGuide, type GuideStep } from './openFleetSetup.js';
 import './fleet.css';
 
 /**
@@ -22,9 +22,6 @@ import './fleet.css';
  * takes work, and a first job. The step is kept outside the page, so signing
  * in or adding a computer in Settings comes back to the same place.
  */
-export type GuideStep = 'open' | 'find' | 'computers' | 'parts' | 'first';
-export const useFleetGuide = create<{ step: GuideStep | null }>(() => ({ step: null }));
-export const goToGuide = (step: GuideStep | null) => useFleetGuide.setState({ step });
 
 const STEPS: readonly GuideStep[] = ['find', 'computers', 'parts', 'first'];
 const LEGEND: readonly { mode: FleetMode; text: string; working?: boolean }[] = [
@@ -68,12 +65,14 @@ function useFleetReady(): { ready: boolean; plan: boolean } | null {
 export function FleetGuide({ step, found, onClose }: { step: GuideStep; found: Found[]; onClose: () => void }) {
   useTexts();
   const access = useFleetReady();
+  const fromPhone = useFleetGuide((g) => g.fromPhone);
   const at = STEPS.indexOf(step);
   return (
     <section className="fleet-guide" aria-label={tx('Set up Fleet')} data-fleet-setup={step}>
       {at >= 0 && <ol className="fleet-guide-steps" aria-label={tx('Step {n} of {total}', { n: at + 1, total: STEPS.length })}>
         {STEPS.map((s, i) => <li key={s} data-done={i <= at} aria-current={s === step ? 'step' : undefined} />)}
       </ol>}
+      {fromPhone && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-soft" data-fleet-from-phone><PhoneIcon className="h-3.5 w-3.5" />{tx('Opened from your phone')}</p>}
       {step === 'open' && <Opening onSolo={() => goToGuide(access?.ready ? 'computers' : 'find')} onClose={onClose} />}
       {step === 'find' && <Find plan={!!access?.plan} />}
       {step === 'computers' && <Computers found={found} skippedFind={!!access?.ready} onClose={onClose} />}

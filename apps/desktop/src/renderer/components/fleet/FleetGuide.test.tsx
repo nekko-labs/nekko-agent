@@ -9,7 +9,8 @@ const nekko: Record<string, unknown> = {
 };
 Object.assign(window, { nekko });
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-const { FleetGuide, choiceFor, goToGuide, useFleetGuide, whenOf } = await import('./FleetGuide.js');
+const { FleetGuide, choiceFor, whenOf } = await import('./FleetGuide.js');
+const { goToGuide, openFleetSetup, useFleetGuide } = await import('./openFleetSetup.js');
 const { useStore } = await import('../../store.js');
 const { useFleet } = await import('../../fleet.js');
 const { loadDraft } = await import('../../composerDrafts.js');
@@ -75,4 +76,21 @@ it('sets each computer as shown, then types the first job into a chat on Fleet w
   expect(page()).toBe('closed');
   expect(loadDraft('job1')?.text).toBe('Review my last commit');
   expect(useFleet.getState().chosen.job1).toBe(true);
+});
+
+it('a phone\'s request opens setup where it is, and only where Fleet is on', async () => {
+  const setView = vi.fn(), pushToast = vi.fn();
+  useStore.setState({ setView, pushToast, hasFleet: false, settings: { experimental: {} } } as never);
+  openFleetSetup();
+  expect(setView).not.toHaveBeenCalled();
+  expect(pushToast).toHaveBeenCalledTimes(1);
+  useStore.setState({ settings: { experimental: { fleet: true } } } as never);
+  goToGuide('computers');
+  openFleetSetup();
+  expect(setView).toHaveBeenCalledWith('fleet');
+  await show(<Guide />);
+  expect(page()).toContain('Opened from your phone');
+  expect(useFleetGuide.getState().step).toBe('computers');
+  await act(async () => goToGuide(null));
+  expect(useFleetGuide.getState().fromPhone).toBe(false);
 });
