@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(crate) mod managed;
 mod outputs;
 
 pub const CHANNELS: &[&str] = &[
@@ -418,19 +419,16 @@ pub fn prepare_turn(session: &mut Value, settings: &Value, defer: bool) -> Resul
     if !session.get("gitWorktrees").is_some_and(Value::is_object) {
         session["gitWorktrees"] = json!({});
     }
-    let mut created = restore_removed(session, defer)?;
     let workspaces = workspaces_of(settings);
-    for id in session_workspace_ids(session) {
+    let selected = session_workspace_ids(session);
+    let mut new = Vec::new();
+    let mut groups = std::collections::HashMap::new();
+    // Check aliases before any checkout is written. A supporting workspace must not
+    // silently inherit a different placement from the first workspace visited.
+    for id in &selected {
         let Some(folder) = workspaces.iter().find(|w| s(w, "id") == id) else { continue };
-        if let Some(saved) = session["gitWorktrees"].get(&id).filter(|w| nekko_js::truthy(Some(w))).cloned() {
-            let sub = p_relative(s(&saved, "sourceRoot"), s(folder, "path"));
-            if sub == ".."
-                || sub.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR))
-                || Path::new(&sub).is_absolute()
-            {
-                return Err("The configured folder no longer belongs to this chat worktree.".into());
-            }
-            session["gitWorktrees"][&id]["path"] = json!(p_join(&[s(&saved, "root"), &sub]));
+        if let Some(saved) = session["gitWorktrees"].get(id).filter(|w| nekko_js::truthy(Some(w))) {
+            groups.insert(norm(s(saved, "sourceRoot")), saved.get("managedProjectId").and_then(Value::as_str));
             continue;
         }
         let (folder_path, folder_name) = (s(folder, "path").to_string(), s(folder, "name").to_string());
@@ -445,16 +443,57 @@ pub fn prepare_turn(session: &mut Value, settings: &Value, defer: bool) -> Resul
                 return Err(format!("Could not inspect Git project {folder_name}: {message}"));
             }
         };
-        let existing = session["gitWorktrees"]
-            .as_object()
-            .and_then(|m| m.values().find(|w| norm(s(w, "sourceRoot")) == norm(&root)).cloned());
+        let group = managed::project(settings, id)?;
+        new.push((id.clone(), folder_path, folder_name, root, group));
+    }
+    for (_, _, _, root, group) in &new {
+        if let Some(previous) = groups.insert(norm(root), *group)
+            && previous != *group
+        {
+            return Err("The selected folders in this checkout do not have the same dependency project placement. Start a new chat with folders from one group.".into());
+        }
+    }
+    let mut created = restore_removed(session, settings, defer)?;
+    for id in &selected {
+        let Some(folder) = workspaces.iter().find(|w| s(w, "id") == id) else { continue };
+        if let Some(saved) = session["gitWorktrees"].get(id).filter(|w| nekko_js::truthy(Some(w))).cloned() {
+            let sub = p_relative(s(&saved, "sourceRoot"), s(folder, "path"));
+            if sub == ".."
+                || sub.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR))
+                || Path::new(&sub).is_absolute()
+            {
+                return Err("The configured folder no longer belongs to this chat worktree.".into());
+            }
+            let root = s(&saved, "root");
+            let path = if saved.get("managedProjectId").is_some() {
+                managed::workspace_path(root, &sub, saved.get("followUpFrom").is_none())?
+            } else {
+                p_join(&[root, &sub])
+            };
+            session["gitWorktrees"][id]["path"] = json!(path);
+        }
+    }
+    for (id, folder_path, folder_name, root, group) in new {
+        let existing = session["gitWorktrees"].as_object().and_then(|m| {
+            m.iter()
+                .find(|(id, w)| selected.contains(id) && norm(s(w, "sourceRoot")) == norm(&root))
+                .map(|(_, w)| w.clone())
+        });
         if let Some(mut existing) = existing {
-            let path = p_join(&[s(&existing, "root"), &p_relative(&root, &folder_path)]);
+            if existing.get("managedProjectId").and_then(Value::as_str) != group {
+                return Err("The selected folders in this checkout do not have the same dependency project placement. Start a new chat with folders from one group.".into());
+            }
+            let sub = p_relative(&root, &folder_path);
+            let path = if group.is_some() {
+                managed::workspace_path(s(&existing, "root"), &sub, existing.get("followUpFrom").is_none())?
+            } else {
+                p_join(&[s(&existing, "root"), &sub])
+            };
             existing["path"] = json!(path);
             session["gitWorktrees"][&id] = existing;
             continue;
         }
-        let checkout = make_checkout(session, settings, &root, &folder_path, &id).map_err(|e| {
+        let checkout = make_checkout(session, settings, &root, &folder_path, &id, group).map_err(|e| {
             format!("Could not prepare isolated checkout for {folder_name}. No shared-checkout fallback was used: {e}")
         });
         let checkout = checkout?;
@@ -470,6 +509,7 @@ fn make_checkout(
     root: &str,
     folder_path: &str,
     workspace_id: &str,
+    group: Option<&str>,
 ) -> Result<Value, String> {
     let gm = |e: GitError| e.message;
     let parent = session.get("gitStackParent").filter(|p| s(p, "workspaceId") == workspace_id);
@@ -482,61 +522,83 @@ fn make_checkout(
     }
     let dirty = !git(root, &["status", "--porcelain"]).map_err(gm)?.is_empty();
     let common = p_resolve(&[root, &git(root, &["rev-parse", "--git-common-dir"]).map_err(gm)?]);
-    let home = p_join(&[&common, "nekko-worktrees"]);
-    let taken = |n: &str| {
-        exists(&p_join(&[&home, n]))
-            || git_ok(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/nekko/{n}")])
-    };
-    let name = worktree_name(session, &taken, &mut math_random);
-    let target = p_join(&[&home, &name]);
-    let branch = format!("nekko/{name}");
-    std::fs::create_dir_all(&home).map_err(|e| format!("Error: {e}"))?;
-    git(root, &["worktree", "add", "-b", &branch, &target, parent.map(|p| s(p, "sha")).unwrap_or("HEAD")])
-        .map_err(gm)?;
-    if let Some(parent) = parent {
-        git(&target, &["config", &format!("branch.{branch}.gh-merge-base"), s(parent, "branch")]).map_err(gm)?;
-    }
-    let local_changes = settings.pointer("/gitManagement/baseline").and_then(Value::as_str) == Some("local-changes");
-    if parent.is_none() && dirty && local_changes {
-        let (code, patch, err) =
-            run("git", &["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
-        if code != 0 {
-            return Err(format!("Error: Command failed: git diff --binary HEAD\n{}", String::from_utf8_lossy(&err)));
+    let sub = p_relative(root, folder_path);
+    let build = |target: &str, branch: &str| -> Result<Value, String> {
+        let base = parent.map(|p| s(p, "sha")).unwrap_or("HEAD");
+        git(root, &["worktree", "add", "-b", branch, target, base]).map_err(gm)?;
+        let path = match group {
+            Some(_) => managed::workspace_path(target, &sub, true)?,
+            None => p_join(&[target, &sub]),
+        };
+        if let Some(parent) = parent {
+            git(target, &["config", &format!("branch.{branch}.gh-merge-base"), s(parent, "branch")]).map_err(gm)?;
         }
-        if !patch.is_empty() {
-            let patch_path = p_join(&[&common, "nekko-worktrees", &format!("{}.patch", s(session, "id"))]);
-            std::fs::write(&patch_path, &patch).map_err(|e| format!("Error: {e}"))?;
-            let applied = git(&target, &["apply", &patch_path]);
-            let _ = std::fs::remove_file(&patch_path);
-            applied.map_err(gm)?;
+        let local_changes =
+            settings.pointer("/gitManagement/baseline").and_then(Value::as_str) == Some("local-changes");
+        if parent.is_none() && dirty && local_changes {
+            let (code, patch, err) =
+                run("git", &["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
+            if code != 0 {
+                return Err(format!(
+                    "Error: Command failed: git diff --binary HEAD\n{}",
+                    String::from_utf8_lossy(&err)
+                ));
+            }
+            if !patch.is_empty() {
+                let (code, _, err) = run("git", &["apply", "-"], target, Some(&patch), GIT_TIMEOUT)?;
+                if code != 0 {
+                    return Err(format!(
+                        "Error: Git could not copy tracked changes: {}",
+                        String::from_utf8_lossy(&err)
+                    ));
+                }
+            }
         }
-        // Untracked files are not copied: they may include secrets or large build artifacts.
-    }
-    let copied = copy_worktree_includes(root, &target).map_err(|e| e.to_string())?;
-    let parent_notice = parent.map(stack_notice);
-    let base = if let Some(notice) = &parent_notice {
-        notice.as_str()
-    } else if dirty {
-        if local_changes {
-            "This chat uses an isolated worktree with tracked local edits copied in. Untracked files were not copied."
+        let copied = copy_includes(root, target, group.is_some())?;
+        if group.is_some() {
+            managed::workspace_path(target, &sub, true)?;
+        }
+        let parent_notice = parent.map(stack_notice);
+        let base = if let Some(notice) = &parent_notice {
+            notice.as_str()
+        } else if dirty {
+            if local_changes {
+                "This chat uses an isolated worktree with tracked local edits copied in. Untracked files were not copied."
+            } else {
+                "This chat starts in an isolated worktree from committed HEAD. Existing local changes are not included."
+            }
         } else {
-            "This chat starts in an isolated worktree from committed HEAD. Existing local changes are not included."
+            "This chat uses an isolated Git worktree from committed HEAD."
+        };
+        let notice = include_notice(base.to_string(), &copied);
+        let mut checkout =
+            json!({"sourceRoot": root, "root": target, "path": path, "branch": branch, "notice": notice});
+        if let Some(group) = group {
+            checkout["managedProjectId"] = json!(group);
         }
-    } else {
-        "This chat uses an isolated Git worktree from committed HEAD."
+        Ok(checkout)
     };
-    let notice = if copied.is_empty() {
-        base.to_string()
+    if let Some(group) = group {
+        managed::Placement::open(root, group, s(session, "profileId"), true)?
+            .provision(session, root, None, false, false, build)
+            .map(|(checkout, _)| checkout)
     } else {
-        format!("{base} Copied from .worktreeinclude: {}.", copied.join(", "))
-    };
-    Ok(json!({
-        "sourceRoot": root,
-        "root": target,
-        "path": p_join(&[&target, &p_relative(root, folder_path)]),
-        "branch": branch,
-        "notice": notice,
-    }))
+        let home = p_join(&[&common, "nekko-worktrees"]);
+        let taken = |n: &str| {
+            exists(&p_join(&[&home, n]))
+                || git_ok(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/nekko/{n}")])
+        };
+        let name = worktree_name(session, &taken, &mut math_random);
+        std::fs::create_dir_all(&home).map_err(|e| format!("Error: {e}"))?;
+        build(&p_join(&[&home, &name]), &format!("nekko/{name}"))
+    }
+}
+
+fn include_notice(mut notice: String, copied: &[String]) -> String {
+    if !copied.is_empty() {
+        notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
+    }
+    notice
 }
 
 pub fn pending(session: &Value) -> bool {
@@ -547,7 +609,7 @@ pub fn pending(session: &Value) -> bool {
 }
 
 /// Plan a distinct path before building the prompt. No Git write or setup until a tool needs it.
-fn restore_removed(session: &mut Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
+fn restore_removed(session: &mut Value, settings: &Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
     let entries: Vec<(String, Value)> = session["gitWorktrees"]
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -561,13 +623,19 @@ fn restore_removed(session: &mut Value, defer: bool) -> Result<Vec<(String, Valu
     }
     let mut restored = Vec::new();
     for root in roots {
+        let Some((first_id, first)) = entries.iter().find(|(_, w)| s(w, "root") == root).cloned() else { continue };
+        if first.get("managedProjectId").is_some() || managed::reserved(&root) || managed::reserved(&norm(&root)) {
+            if let Some(checkout) = restore_managed(session, settings, &entries, &first, defer)? {
+                restored.push(checkout);
+            }
+            continue;
+        }
         // A linked worktree has a `.git` file; a bare folder left behind is not a checkout.
         if exists(&p_join(&[&root, ".git"]))
             && !entries.iter().any(|(_, w)| s(w, "root") == root && w.get("followUpFrom").is_some())
         {
             continue;
         }
-        let Some((first_id, first)) = entries.iter().find(|(_, w)| s(w, "root") == root).cloned() else { continue };
         let (source, branch) = (s(&first, "sourceRoot").to_string(), s(&first, "branch").to_string());
         let parent = session
             .get("gitStackParent")
@@ -645,10 +713,121 @@ fn restore_removed(session: &mut Value, defer: bool) -> Result<Vec<(String, Valu
     Ok(restored)
 }
 
+fn restore_managed(
+    session: &mut Value,
+    settings: &Value,
+    entries: &[(String, Value)],
+    first: &Value,
+    defer: bool,
+) -> Result<Option<(String, Value)>, String> {
+    let root = s(first, "root");
+    let group = s(first, "managedProjectId");
+    let source = s(first, "sourceRoot");
+    let mut aliases = Vec::new();
+    let workspaces = workspaces_of(settings);
+    let selected = session_workspace_ids(session);
+    for (id, entry) in entries.iter().filter(|(_, w)| s(w, "root") == root) {
+        if !selected.contains(id) {
+            continue;
+        }
+        let workspace =
+            workspaces.iter().find(|w| s(w, "id") == id).ok_or("The managed workspace is no longer saved.")?;
+        if group.is_empty()
+            || managed::project(settings, id)?.filter(|g| *g == group).is_none()
+            || s(entry, "managedProjectId") != group
+            || s(entry, "sourceRoot") != source
+        {
+            return Err(
+                "The managed checkout no longer belongs to its saved dependency project. No legacy fallback was used."
+                    .into(),
+            );
+        }
+        let actual = git(s(workspace, "path"), &["rev-parse", "--show-toplevel"]).map_err(|e| e.message)?;
+        if norm(&actual) != norm(source) {
+            return Err("The configured folder no longer belongs to this managed checkout's source repository.".into());
+        }
+        aliases.push((id, p_relative(source, s(workspace, "path"))));
+    }
+    if aliases.is_empty() {
+        return Ok(None);
+    }
+    let placement = managed::Placement::open(source, group, s(session, "profileId"), false)?;
+    let pending = first.get("followUpFrom").is_some();
+    let old = if pending {
+        first.get("managedPrevious").ok_or("The managed checkout recovery record is missing.")?
+    } else {
+        first
+    };
+    if placement.present(session, source, old)? {
+        if pending {
+            return Err("The old managed checkout has reappeared. Inspect it before continuing.".into());
+        }
+        return Ok(None);
+    }
+    let parent = session.get("gitStackParent").filter(|p| aliases.iter().any(|(id, _)| *id == s(p, "workspaceId")));
+    let previous = s(old, "branch");
+    let (mut checkout, ready) = placement.provision(session, source, Some(old), parent.is_some(), defer && parent.is_none(), |target, branch| {
+        let reference = format!("refs/heads/{previous}");
+        let kept = git_ok(source, &["rev-parse", "--verify", "--quiet", &reference]);
+        let notice = if let Some(parent) = parent {
+            if !kept {
+                return Err("This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD.".into());
+            }
+            git(source, &["worktree", "add", target, branch]).map_err(|e| e.message)?;
+            format!("{} Restored from {branch}.", stack_notice(parent))
+        } else {
+            let base = if kept && !git_ok(source, &["merge-base", "--is-ancestor", &reference, "HEAD"]) {
+                reference.as_str()
+            } else {
+                "HEAD"
+            };
+            git(source, &["worktree", "add", "-b", branch, target, base]).map_err(|e| e.message)?;
+            format!("Fresh checkout on {branch} from {base}. Use a new PR for changes.")
+        };
+        for (_, sub) in &aliases {
+            managed::workspace_path(target, sub, true)?;
+        }
+        let copied = copy_includes(source, target, true)?;
+        Ok(json!({"sourceRoot": source, "root": target, "branch": branch, "managedProjectId": group, "notice": include_notice(notice, &copied)}))
+    })?;
+    if !ready {
+        checkout["sourceRoot"] = json!(source);
+        checkout["managedProjectId"] = json!(group);
+        checkout["followUpFrom"] = json!(previous);
+        checkout["managedPrevious"] = json!({"root": s(old, "root"), "branch": previous});
+        checkout["notice"] = json!(format!(
+            "The old checkout was cleaned up. Project tools will create {}. Use a new PR for changes.",
+            s(&checkout, "branch")
+        ));
+    }
+    let setup_workspace = parent.map(|p| s(p, "workspaceId").to_string());
+    let mut restored = None;
+    for (id, sub) in aliases {
+        let mut entry = checkout.clone();
+        entry["path"] = json!(managed::workspace_path(s(&checkout, "root"), &sub, ready)?);
+        if ready && (restored.is_none() || setup_workspace.as_ref() == Some(id)) {
+            restored = Some((id.clone(), entry.clone()));
+        }
+        session["gitWorktrees"][id] = entry;
+    }
+    Ok(restored)
+}
+
 /// `copyWorktreeIncludes`: the gitignored files `.worktreeinclude` lists,
 /// copied into a new checkout, never over an existing file.
 pub fn copy_worktree_includes(root: &str, target: &str) -> Result<Vec<String>, String> {
+    copy_includes(root, target, false)
+}
+
+fn copy_includes(root: &str, target: &str, managed: bool) -> Result<Vec<String>, String> {
     let list = p_join(&[root, ".worktreeinclude"]);
+    if managed {
+        match std::fs::symlink_metadata(&list) {
+            Ok(m) if m.is_file() => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            _ => return Err("A managed checkout requires a regular .worktreeinclude file.".into()),
+        }
+    }
     if !exists(&list) {
         return Ok(Vec::new());
     }
@@ -670,10 +849,16 @@ pub fn copy_worktree_includes(root: &str, target: &str) -> Result<Vec<String>, S
     let mut copied = Vec::new();
     for rel in ignored {
         let to = p_join(&[target, &rel]);
-        if exists(&to) {
-            continue;
+        if managed {
+            if !managed::copy_include(root, target, &rel)? {
+                continue;
+            }
+        } else {
+            if exists(&to) {
+                continue;
+            }
+            copy_recursive(Path::new(&p_join(&[root, &rel])), Path::new(&to)).map_err(|e| format!("Error: {e}"))?;
         }
-        copy_recursive(Path::new(&p_join(&[root, &rel])), Path::new(&to)).map_err(|e| format!("Error: {e}"))?;
         copied.push(rel.trim_end_matches('/').to_string());
     }
     Ok(copied)
@@ -846,8 +1031,9 @@ pub(crate) struct Candidate {
     locked: Option<String>,
     chat: Option<Owner>,
     /// Made by a chat: under `<git-common-dir>/nekko-worktrees/`, or a chat's
-    /// own record names it. Only these are ever removed automatically.
+    /// own record names it, or a managed receipt proves ownership.
     made_by_chat: bool,
+    managed: bool,
 }
 
 /// At most this many worktrees are read at once: each read is two Git
@@ -1091,8 +1277,13 @@ fn candidates(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<C
             // whole line as the value when there is no reason.
             let locked =
                 b.get("locked").and_then(Value::as_str).map(|v| if v == "locked" { "" } else { v }.to_string());
+            let real = norm(&root);
+            let managed = managed::reserved(&root) || managed::reserved(&real);
+            if managed && managed::owned(&common, &root).is_err() {
+                continue;
+            }
             let chat = lookup(&root);
-            let made_by_chat = norm(&root).starts_with(&format!("{}{sep}", norm(&home))) || chat.is_some();
+            let made_by_chat = managed || real.starts_with(&format!("{}{sep}", norm(&home))) || chat.is_some();
             out.push(Candidate {
                 root,
                 common: common.clone(),
@@ -1103,6 +1294,7 @@ fn candidates(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<C
                 locked,
                 chat,
                 made_by_chat,
+                managed,
             });
         }
     }
@@ -1205,6 +1397,9 @@ fn last_activity(c: &Candidate) -> Result<std::time::SystemTime, Kept> {
 }
 
 fn protect_in_use(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    if c.managed && managed::owned(&c.common, &c.root).is_err() {
+        return Err(Kept::Dirty);
+    }
     if c.locked.is_some() {
         return Err(Kept::Locked);
     }
@@ -1369,6 +1564,7 @@ fn remove_idle(
     if still_running() {
         return Err(kept_message(Kept::Running).into());
     }
+    let _managed_lock = c.managed.then(|| managed::lock_owned(&c.common, &c.root)).transpose()?;
     git(&c.source_root, &["worktree", "remove", &c.root])
         .map_err(|e| format!("Git could not remove the worktree: {}", nekko_js::trim(&e.stderr_or_message())))?;
     Ok(())
@@ -1424,7 +1620,22 @@ fn remove_with(
         ));
     }
     let (source, wt) = (s(&entry, "sourceRoot").to_string(), s(&entry, "root").to_string());
+    let managed = managed::reserved(&wt) || managed::reserved(&norm(&wt));
+    let _managed_lock = if managed {
+        let c = target_in(settings, &wt, lookup)?;
+        let lock = managed::lock_owned(&c.common, &c.root)?;
+        clean_and_unused(&c, &nekko_machine::probe::process_cwds()).map_err(kept_message)?;
+        Some(lock)
+    } else {
+        None
+    };
     if let Err(e) = git(&source, &["worktree", "remove", &wt]) {
+        if managed {
+            return Err(format!(
+                "Git could not remove the managed worktree: {}",
+                nekko_js::trim(&e.stderr_or_message())
+            ));
+        }
         // Windows: Git deletes the files, then cannot delete a folder a terminal
         // still has open. Once Git has let go of it, the empty folder is harmless.
         git_ok(&source, &["worktree", "prune"]);
@@ -1437,17 +1648,21 @@ fn remove_with(
         }
     }
     let branch = entry.get("branch").and_then(Value::as_str).unwrap_or_default();
-    let deleted = !branch.is_empty() && git_ok(&source, &["branch", "-d", branch]);
+    let deleted = !managed && !branch.is_empty() && git_ok(&source, &["branch", "-d", branch]);
     Ok(json!({ "branchDeleted": deleted }))
 }
 
 /// The host's `chatOwner`: the chat whose checkout lives at `root`.
 fn owner_in(sessions: &[Value], running: &[String], root: &str) -> Option<Owner> {
-    let session = sessions.iter().find(|s| {
+    let normalized = norm(root);
+    let mut owners = sessions.iter().filter(|s| {
         s.get("gitWorktrees")
             .and_then(Value::as_object)
-            .is_some_and(|m| m.values().any(|w| norm(self::s(w, "root")) == norm(root)))
-    })?;
+            .is_some_and(|m| m.values().any(|w| norm(self::s(w, "root")) == normalized))
+    });
+    let first = owners.next()?;
+    let session =
+        std::iter::once(first).chain(owners).find(|s| running.iter().any(|id| id == self::s(s, "id"))).unwrap_or(first);
     let id = self::s(session, "id").to_string();
     Some(Owner { running: running.contains(&id), title: self::s(session, "title").to_string(), id })
 }
@@ -1519,7 +1734,9 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
             if remove_with(&s, &r, &lookup, true).is_err() {
                 return false;
             }
-            let _ = git(&source, &["branch", "-D", &b]);
+            if !managed::reserved(&r) {
+                let _ = git(&source, &["branch", "-D", &b]);
+            }
             true
         })
         .await

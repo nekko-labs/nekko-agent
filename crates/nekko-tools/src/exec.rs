@@ -741,6 +741,23 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         }
     }
     let cwd = cwd?;
+    let managed = if raw_command.is_some_and(Value::is_string) {
+        match ctx.managed_launch(call, &cwd).await {
+            Ok(launch) => launch,
+            Err(e) => return Ok(ToolResult::err(call, e)),
+        }
+    } else {
+        None
+    };
+    if ctx.cancel.is_cancelled() {
+        return Ok(ToolResult::err(call, "Command canceled before launch."));
+    }
+    if let Some(launch) = &managed {
+        env.clone_from(&launch.env);
+        if auto_git {
+            env.extend(hardened_git_env());
+        }
+    }
 
     let workspace_id = ctx.workspaces.iter().find(|w| w.path == cwd).map(|w| w.id.clone());
     let log_text = |text: &str| {
@@ -775,7 +792,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                     on_output: &mirror,
                     env: &env,
                     owner: ctx.session_id.as_deref(),
-                    confine: Some(&confinement),
+                    confine: Some(managed.as_ref().map_or(&confinement, |scope| &scope.confinement)),
                 })
                 .await
         }

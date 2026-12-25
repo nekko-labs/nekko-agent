@@ -98,7 +98,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
-  { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged project management issues pull requests' },
+  { group: 'git', label: 'Git', keywords: 'git management worktrees repository projects dependency reuse separate security domain repositories checkout branch baseline remove merged project management issues pull requests' },
   { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
   { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
 ];

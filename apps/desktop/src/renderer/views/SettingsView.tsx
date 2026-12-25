@@ -7,6 +7,7 @@ import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorkt
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store.js';
 import { PromptProfilesSettings } from '../components/PromptProfilesSettings.js';
+import { RepositoryProjects } from '../components/RepositoryProjects.js';
 import { QuietTabs, StatusDot } from '../components/primitives/index.js';
 import { UpdateProgress, useUpdater } from '../components/UpdateBanner.js';
 import { openWhatsNew } from '../whatsNew.js';
@@ -486,6 +487,7 @@ export function SettingsView() {
                 <SettingsPanel id="checkouts" title={tx('Chat checkouts')} Icon={BranchIcon} line={settings.gitManagement?.mode === 'shared' ? tx('Shared project checkout') : tx('Isolated worktree')} openByDefault>
                   <ErrorBoundary label="Git"><GitManagementSection settings={settings} update={update} /></ErrorBoundary>
                 </SettingsPanel>
+                <RepositoryProjectsPanel key={settings.activeProfileId} active={active === 'git' || searching} />
                 <WorktreesPanel active={active === 'git' || searching} />
                 <SettingsPanel id="issues-prs" title={tx('Issues and pull requests')} Icon={GitPullRequestIcon}>
                   <ErrorBoundary label="Project management"><ProjectManagementSection settings={settings} update={update} /></ErrorBoundary>
@@ -1099,6 +1101,14 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
       />
     </SettingsSection>
   );
+}
+
+function RepositoryProjectsPanel({ active }: { active: boolean }) {
+  const open = useSettingsPanelOpen('repository-projects');
+  const searching = useContext(SearchingSettings);
+  return <SettingsPanel id="repository-projects" title={tx('Repository projects')} Icon={BranchIcon}>
+    <ErrorBoundary label="Repository projects"><RepositoryProjects active={active && (open || searching)} /></ErrorBoundary>
+  </SettingsPanel>;
 }
 
 function WorktreesPanel({ active }: { active: boolean }) {

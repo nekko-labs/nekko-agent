@@ -290,6 +290,14 @@ When you ask the agent to change a project or repository that is not in the chat
 
 When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
 
+### Group repositories into a project
+
+Open **Settings > Git > Repository projects > New project**. Choose **Group repositories**, name the project and select one or more folders already saved in your active profile. To save a folder first, use a chat’s **Environment** picker. Grouping does not change file permissions, your profile, sign-ins or existing checkouts. New chats in the group currently need a local macOS worktree and built-in tools. If you still need an external agent or interactive terminal, cancel and leave those folders ungrouped; groups cannot be edited or removed in Settings yet.
+
+**Separate security domain** is shown for comparison but cannot be created. Keeping code, credentials and activity apart would require a compatible computer and tool setup, use more storage and could make setup and builds slower. No current route enforces that project-wide boundary.
+
+Leave **Private to each worktree** selected unless you trust every selected repository and its package registries. **Reuse within this project** records a preference for eligible experimental paths; it does not grant permissions or change current checkouts. See [Projects and dependencies](projects-and-dependencies.md) for what each choice does.
+
 ### Let Nekko pick the model: Fusion
 
 Not sure which model to use? Open the model picker and turn on the switch in the
@@ -615,3 +623,9 @@ Development builds show the latest reachable release tag plus a `dev` suffix, co
 Nekko Agent’s app icon uses a white cat on deep plum across desktop, browser and phone launchers. The desktop tray and notification icon use the same artwork. An already running or installed app keeps its bundled icon until you update and restart it; a development launch rebuilds its branded runtime when the icon changes.
 
 On iPhone, **Settings > Simple mode > Working steps** works as on the desktop: Smart (the default) folds a conversation's steps behind one status line, which reads the agent's latest progress note while it works, and shows the steps when the opening request is about coding, with or without an attached folder. Tap the status or its caret to expand or collapse the steps and notes. A checkmark and **Completed 3 tasks**, for example, mean the turn finished successfully. In the chat list, a finished chat's sub-agents fold behind **N sub-agents**; tap it to show them. On Android, progress notes start folded as **Progress note**. On both, compacted context starts folded as **Conversation summary**. Tap to read the full text; tap again to fold it. Closing replies and messages asking for your attention stay visible. A new prompt appended after a context summary stays visible too. This behavior is pending native verification on the development branch (#2452).
+
+## Managed dependency preparation (internal pilot)
+
+Managed worktree chats do not run optional saved setup just because a chat opens or a checkout is restored. [How managed worktrees are prepared](projects-and-dependencies.md#how-managed-worktrees-are-prepared) explains when setup can run, what stays private and how the experimental controls work. Existing legacy checkouts keep their setup behavior.
+
+The pilot is for daemon-managed macOS worktrees with built-in shell tools. npm, pnpm, uv, pip and Cargo start with private caches. They do not reuse your everyday caches, registry credentials, or compiler server. An offline cache miss is a stop, not permission to download. For an explicitly trusted group with **Reuse within this project**, clean checkouts at the saved source branch tip can reuse verified public-registry tarballs from a compatible npm lockfile. Setup and installed modules stay local to each worktree. Cache cleanup applies only to idle copies owned by the daemon, not your checkout files. Custom registries and project reuse for pnpm, Python and Cargo are not supported. A repository group is not a security domain. If an approved setup fails or is canceled, inspect the Agent commands output and any partial files before retrying. A successful run means the reviewed command finished, not that every dependency was verified.

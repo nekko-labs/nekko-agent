@@ -37,6 +37,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "import-staging",
     "linked-files",
     "scratch",
+    "dependency-cache",
     // Saved notes and what the user made.
     "memory",
     "skills.json",

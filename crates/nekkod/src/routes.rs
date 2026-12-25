@@ -735,6 +735,10 @@ impl Table {
         register_routes!(t, cloud_media);
         register_routes!(t, side);
         register_routes!(t, privacy);
+        t.add(
+            &[crate::dependency_manager::CHANNEL],
+            handler!(|ctx, channel, args| crate::dependency_manager::route(ctx, &args).await),
+        );
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
@@ -941,6 +945,10 @@ impl Table {
         t.add(
             crate::sandbox::CHANNELS,
             handler!(|ctx, channel, args| ctx.sandboxes.clone().route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::projects::CHANNELS,
+            handler!(|ctx, channel, args| crate::projects::route(ctx, channel, &args).await),
         );
         t.add(
             crate::settings::CHANNELS,
@@ -1176,6 +1184,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     scope_summary_args(caller, channel, &mut args);
+    admit_dependency_preparation(caller, channel)?;
+    if crate::projects::CHANNELS.contains(&channel) && !matches!(caller, Caller::Window | Caller::LocalWebUi) {
+        return Err(format!("{channel} is only available in the app."));
+    }
     // The window, the Local Web UI and the CLI were checked where they can be
     // asked to confirm (wire.rs).
     if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {
@@ -1200,6 +1212,47 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
     }
 }
 
+fn admit_dependency_preparation(caller: &Caller, channel: &str) -> Result<(), String> {
+    if channel == crate::dependency_manager::CHANNEL && !matches!(caller, Caller::Window | Caller::LocalWebUi) {
+        return Err("Dependency preparation requires an authenticated local app request.".into());
+    }
+    Ok(())
+}
+
+// Save scope changes behind a revocation guard. By the time handlers mutate
+// a checkout or its saved policy, running commands have already been signaled
+// and a concurrent Run cannot claim an approval for the old scope.
+async fn dependency_scope_change<'a>(
+    ctx: &'a Ctx,
+    channel: &str,
+    args: &[Value],
+) -> Option<crate::dependency_manager::ScopeChange<'a>> {
+    let states = &ctx.turns.dependency_setup;
+    let changed = match channel {
+        "settings:update"
+            if ["workspaces", "providers", "connections"].iter().any(|k| arg(args, 0).get(*k).is_some()) =>
+        {
+            None
+        }
+        "settings:reset"
+        | "profiles:resolveSharedFolder"
+        | "dependencyProjects:create"
+        | "storage:removeWorktrees"
+        | "chatWorktrees:remove" => None,
+        "session:delete" | "session:setOptions"
+            if channel == "session:delete" || arg(args, 1).get("archivedAt").is_some() =>
+        {
+            Some(chat_tree(ctx, str_arg(args, 0)?).await)
+        }
+        "session:setOptions" if crate::dependency_manager::changes_session_scope(arg(args, 1)) => {
+            Some(vec![str_arg(args, 0)?.to_owned()])
+        }
+        "session:setWorkspace" | "session:setSupportingWorkspaces" => Some(vec![str_arg(args, 0)?.to_owned()]),
+        _ => return None,
+    };
+    Some(states.change(changed))
+}
+
 /// Only the desktop socket can opt in to final-reply excerpts. The relay already
 /// drops summary arguments from phones and paired computers at its own gate.
 fn scope_summary_args(caller: &Caller, channel: &str, args: &mut Vec<Value>) {
@@ -1210,6 +1263,7 @@ fn scope_summary_args(caller: &Caller, channel: &str, args: &mut Vec<Value>) {
 
 /// The checks every caller gets, then the channel's handler.
 async fn route_unchecked(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    let _foreground = crate::dependency_manager::pilots::foreground(ctx, channel, &args).await;
     if channel == "session:setOptions"
         && ["executionMode", "gitIsolation"].iter().any(|key| arg(&args, 1).get(*key).is_some())
     {
@@ -1244,6 +1298,7 @@ async fn route_unchecked(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<V
             }
         }
     }
+    let _scope_change = dependency_scope_change(ctx, channel, &args).await;
     match ctx.routes.get(channel) {
         Some(handler) => handler(ctx, channel, args).await,
         None => Err(format!("unknown channel {channel}")),
@@ -1272,6 +1327,7 @@ async fn chat_tree(ctx: &Ctx, session_id: &str) -> Vec<String> {
 async fn stop_chats(ctx: &Ctx, ids: &[String]) -> Result<Value, String> {
     for id in ids {
         ctx.admission.abort(id);
+        ctx.turns.dependency_setup.cancel_session(id);
         ctx.image_turns.abort(id);
         ctx.turns.abort_session(id);
         ctx.turns.processes.kill_session(id);
@@ -1616,6 +1672,10 @@ fn dim(opts: &Value, key: &str, default: u16) -> u16 {
 async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let settings = crate::settings::current(ctx).await;
     let s = |k: &str| opts.get(k).and_then(Value::as_str);
+    let cwd = resolve_cwd(&settings, s("workspaceId"), s("cwd"));
+    if cwd.to_str().is_some_and(crate::dependency_manager::reserved_cwd) {
+        return Err("The interactive terminal has no managed dependency launch path. Use built-in chat tools for this checkout.".into());
+    }
     let shell = resolve_shell(s("shell"), settings.get("defaultShellPath").and_then(Value::as_str));
     // `claudeAccount`: a terminal for signing in to a second Claude Code
     // account, so a `claude` typed there uses that account's folder. Only a
@@ -1633,7 +1693,7 @@ async fn create_terminal(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         title: s("title").map(str::to_string),
         workspace_id: s("workspaceId").map(str::to_string),
         session_id: s("sessionId").map(str::to_string),
-        cwd: resolve_cwd(&settings, s("workspaceId"), s("cwd")),
+        cwd,
         shell,
         cols: dim(opts, "cols", 80),
         rows: dim(opts, "rows", 24),
@@ -2073,6 +2133,25 @@ async fn session_op(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dependency_preparation_is_only_admitted_for_local_app_callers() {
+        let channel = crate::dependency_manager::CHANNEL;
+        for caller in [Caller::Window, Caller::LocalWebUi] {
+            assert!(admit_dependency_preparation(&caller, channel).is_ok());
+        }
+        for caller in [
+            Caller::Daemon,
+            Caller::Phone,
+            Caller::Cli { profile: "p".into() },
+            Caller::ApiToken { profile: "p".into() },
+            Caller::HarnessBridge { profile: "p".into(), chat: "s".into() },
+            Caller::Agent { profile: "p".into(), chat: "s".into() },
+        ] {
+            assert!(admit_dependency_preparation(&caller, channel).is_err(), "{caller:?}");
+            assert!(admit_dependency_preparation(&caller, "session:get").is_ok());
+        }
+    }
+
     use super::*;
 
     #[test]

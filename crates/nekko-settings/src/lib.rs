@@ -197,9 +197,29 @@ pub fn unique_folders(folders: &Value) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+/// Profile-owned records written only by the daemon's project service.
+pub const DEPENDENCY_PROJECTS: &str = "dependencyProjects";
+
+/// The unambiguous saved path for an id. A changed path or duplicate id cannot
+/// inherit a project's membership through a generic workspace edit.
+pub fn saved_workspace_path<'a>(settings: &'a Map<String, Value>, id: &str) -> Option<&'a str> {
+    if id.is_empty() {
+        return None;
+    }
+    let mut matches = settings.get("workspaces")?.as_array()?.iter().filter(|w| w["id"].as_str() == Some(id));
+    let folder = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    folder["path"].as_str().filter(|p| std::path::Path::new(p).is_absolute())
+}
+
 /// `{ ...current, ...patch }` with `patch.workspaces` de-duplicated, or the
 /// error `saveSettings` throws (before anything is cached or written).
 pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, Value>, String> {
+    if patch.get(DEPENDENCY_PROJECTS).is_some() {
+        return Err("Repository projects are managed in Settings > Git > Repository projects.".into());
+    }
     let mut next = current.clone();
     nekko_js::spread_into(&mut next, patch);
     if patch.is_null() {
@@ -861,6 +881,28 @@ impl SettingsStore {
         })
     }
 
+    /// Validate against the same saved-folder and project snapshot we append to.
+    /// Not a channel: only the daemon's project service supplies this validator.
+    pub fn append_dependency_project(
+        &self,
+        validate: impl FnOnce(&Map<String, Value>) -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        self.change(|me, cache, st, current| {
+            let mut next = current.as_object().cloned().unwrap_or_default();
+            let project = validate(&next)?;
+            let records = next.entry(DEPENDENCY_PROJECTS).or_insert_with(|| Value::Array(Vec::new()));
+            let records = records.as_array_mut().ok_or("Saved repository projects could not be read.")?;
+            records.push(project.clone());
+            // A failed settings write must not enable a project in memory.
+            let result = me.commit_with(cache, st, next, Write::Changed);
+            if result.is_err() {
+                cache.value = Some(current);
+            }
+            let (_, machine_changed) = result?;
+            Ok((project, machine_changed))
+        })
+    }
+
     /// `resetSettings()`. The vault's secrets go too. In a split store only
     /// this profile's settings and secrets go back to the defaults: the
     /// machine's file (this computer's settings, the profile list, the
@@ -868,13 +910,21 @@ impl SettingsStore {
     /// [`reset_all`](Self::reset_all).
     pub fn reset(&self) -> Result<Value, String> {
         self.change(|me, cache, st, current| {
-            let Some(machine) = &me.machine else {
-                return me.commit_with(cache, st, defaults(), Write::All);
+            let (mut next, write) = match &me.machine {
+                Some(machine) => {
+                    // The machine's keys as they are, then the profile's defaults.
+                    let mut next = machine.file.part(current.as_object().unwrap_or(&Map::new()));
+                    next.extend(me.files[0].part(&defaults()));
+                    (next, Write::Profile)
+                }
+                None => (defaults(), Write::All),
             };
-            // The machine's keys as they are, then the profile's defaults.
-            let mut next = machine.file.part(current.as_object().unwrap_or(&Map::new()));
-            next.extend(me.files[0].part(&defaults()));
-            me.commit_with(cache, st, next, Write::Profile)
+            // Projects are user data, not preferences. Revoked folders lose
+            // membership at commit, but a settings reset cannot delete a project.
+            if let Some(projects) = current.get(DEPENDENCY_PROJECTS) {
+                next.insert(DEPENDENCY_PROJECTS.into(), projects.clone());
+            }
+            me.commit_with(cache, st, next, write)
         })
     }
 
@@ -893,11 +943,27 @@ impl SettingsStore {
         &self,
         cache: &mut Cache,
         st: Option<&mut MachineState>,
-        next: Map<String, Value>,
+        mut next: Map<String, Value>,
         write: Write,
     ) -> Result<(Value, bool), String> {
         let before = cache.value.clone();
         let before = before.as_deref().and_then(Value::as_object);
+        if let Some(before) = before
+            && before.get("workspaces") != next.get("workspaces")
+            && let Some(mut projects) = next.get(DEPENDENCY_PROJECTS).and_then(Value::as_array).cloned()
+        {
+            for project in &mut projects {
+                if let Some(ids) = project.get_mut("workspaceIds").and_then(Value::as_array_mut) {
+                    ids.retain(|id| {
+                        id.as_str().is_some_and(|id| {
+                            saved_workspace_path(before, id)
+                                .is_some_and(|path| saved_workspace_path(&next, id) == Some(path))
+                        })
+                    });
+                }
+            }
+            next.insert(DEPENDENCY_PROJECTS.into(), Value::Array(projects));
+        }
         let mut writes = Vec::new();
         let mut machine_changed = false;
         if let (Some(machine), Some(st)) = (&self.machine, st) {

@@ -19,6 +19,33 @@ export interface WorkspaceFolder {
   projectKey?: string;
 }
 
+/** Daemon-owned, profile-local project record. Grouping is not isolation or runtime authorization. */
+export interface DependencyProject {
+  id: string;
+  name: string;
+  boundary: 'group';
+  reuse: 'private' | 'project';
+  workspaceIds: string[];
+}
+
+export interface DependencyProjectSetup {
+  profileId: string;
+  projects: DependencyProject[];
+  workspaces: Pick<WorkspaceFolder, 'id' | 'name' | 'path'>[];
+  separateDomainUnavailable: string;
+}
+
+export interface CreateDependencyProject {
+  profileId: string;
+  name: string;
+  boundary: 'group' | 'separateDomain';
+  reuse: DependencyProject['reuse'];
+  workspaceIds: string[];
+  /** Exact saved paths shown for those IDs, in the same order. Refuse a stale selection. */
+  workspacePaths: string[];
+  confirmTrusted: boolean;
+}
+
 /** The git providers a chat's environment can add repositories from. */
 export type RepoProvider = 'github' | 'gitlab';
 export const REPO_PROVIDERS: RepoProvider[] = ['github', 'gitlab'];
