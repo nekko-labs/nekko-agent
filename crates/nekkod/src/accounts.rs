@@ -83,17 +83,34 @@ struct State {
 pub struct TurnAccount {
     pub provider: Value,
     pub token_key: Option<String>,
+    spending_tag: Option<String>,
     pub subscription: bool,
     pub incognito: bool,
 }
 
 impl TurnAccount {
+    // Bind once to the admission snapshot, never to a key rotated mid-stream.
+    pub fn admitted(spec: &Value, tag: impl FnOnce(&str, &str) -> Option<String>) -> Self {
+        let mut account = Self::from_facts(&spec["facts"]);
+        if !account.incognito
+            && !account.subscription
+            && let Some(id) = spec["opts"]["providerId"].as_str()
+            && let Some(kind) = account.provider["kind"].as_str()
+            && let Some(rows) = spec["settings"]["providers"].as_array()
+            && let Some(key) = rows.iter().find(|p| p["id"] == id).and_then(|p| p["apiKey"].as_str())
+        {
+            account.spending_tag = tag(kind, key);
+        }
+        account
+    }
+
     /// The turn's `facts.account`; a spec without one (a test's) counts as
     /// a non-subscription turn of no known provider kind.
     pub fn from_facts(facts: &Value) -> TurnAccount {
         let none = json!({});
         let a = facts.get("account").filter(|a| a.is_object()).unwrap_or(&none);
         TurnAccount {
+            spending_tag: None,
             provider: json!({ "auth": a.get("auth"), "kind": a.get("kind") }),
             token_key: a.get("tokenKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(str::to_string),
             subscription: a.get("auth").and_then(Value::as_str) == Some("subscription"),
@@ -328,18 +345,15 @@ impl Accounts {
         }
     }
 
+    pub fn admitted_account(&self, spec: &Value) -> TurnAccount {
+        TurnAccount::admitted(spec, |kind, key| self.cloud.get()?.upgrade()?.spending_tag(kind, key))
+    }
+
     /// `recordUsage(turnUsageRecord(...))` for one model call of a turn.
     pub fn turn_usage(&self, opts: &Value, account: &TurnAccount, event: &Value) {
         let mut rec = nekko_usage::turn_usage_record(opts, &account.provider, event, nekko_js::now_ms_f64() as u64);
-        if !account.incognito
-            && !account.subscription
+        if let Some(tag) = &account.spending_tag
             && self.settings.shared()["shareMonthlySpend"] == true
-            && let Some(id) = opts["providerId"].as_str()
-            && let Some(kind) = account.provider["kind"].as_str()
-            && let Some(p) = self.providers().into_iter().find(|p| p["id"] == id && p["kind"] == kind)
-            && let Some(key) = p["apiKey"].as_str()
-            && let Some(cloud) = self.cloud.get().and_then(std::sync::Weak::upgrade)
-            && let Some(tag) = cloud.spending_tag(kind, key)
         {
             rec["spendingTag"] = json!(tag);
         }
@@ -814,6 +828,18 @@ mod tests {
         assert_eq!(token_expires_at(&t), Some(2_000_000_000_000.0));
         assert_eq!(token_expires_at(&json!({ "provider": "claude", "accessToken": "x" })), None);
         assert_eq!(token_expires_at(&json!({ "expiresAt": 5 })), Some(5.0));
+    }
+
+    #[test]
+    fn rotation_does_not_reassign_admitted_usage() {
+        let mut spec = json!({"facts":{"account":{"kind":"openai","auth":"apikey"}},"opts":{"providerId":"p"},"settings":{"providers":[{"id":"p","apiKey":"first"}]}});
+        let tag = |_: &str, key: &str| Some(if key == "first" { "a" } else { "b" }.to_owned());
+        let original = TurnAccount::admitted(&spec, tag);
+        spec["settings"]["providers"][0]["apiKey"] = json!("second");
+        assert_eq!(original.spending_tag.as_deref(), Some("a"));
+        assert_eq!(TurnAccount::admitted(&spec, tag).spending_tag.as_deref(), Some("b"));
+        spec["facts"]["account"]["incognito"] = json!(true);
+        assert!(TurnAccount::admitted(&spec, tag).spending_tag.is_none());
     }
 
     #[test]

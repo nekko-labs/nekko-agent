@@ -2252,7 +2252,7 @@ impl Turns {
             identity.insert("effort".into(), e.clone());
         }
         // This daemon accounts every turn (admission always sends `facts.account`).
-        let account = TurnAccount::from_facts(facts);
+        let account = shared.stores.accounts.admitted_account(spec);
         let forwarder = tokio::spawn(forward(
             rx,
             Forward {
