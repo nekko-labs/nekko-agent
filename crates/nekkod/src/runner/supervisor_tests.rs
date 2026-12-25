@@ -203,13 +203,15 @@ impl Vm for FakeVm {
                     Halt::Kill => "kill",
                     Halt::Term => "request_stop",
                     Halt::Save => "save",
+                    Halt::Pause => "pause",
+                    Halt::Resume => "resume",
                 };
                 me.1.lock().unwrap().push(format!("{what} {run}"));
                 if let (Halt::Save, Memory::SaveTo(to)) = (h, &spec.memory) {
                     std::fs::write(to, b"memory").unwrap();
                     me.finish(run, Stopped::Saved);
                 }
-                if !me.0.lock().unwrap().hold_done {
+                if !matches!(h, Halt::Pause | Halt::Resume) && !me.0.lock().unwrap().hold_done {
                     me.finish(run, if h == Halt::Kill { Stopped::Error("killed".into()) } else { Stopped::Signal });
                 }
             }
@@ -729,11 +731,12 @@ async fn a_saved_vm_is_not_made_while_the_mac_is_in_use_or_a_build_wants_it() {
     h.mac(|m| m.user_cpu_pct = 5.0);
     h.tick_for(5).await;
     assert_eq!(h.count("make"), 1);
-    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.mac(|m| m.idle_seconds = Some(1.0));
     h.tick_for(5).await;
     assert_eq!((h.count("kill 0"), h.view().slots.len()), (1, 1));
     h.tick_for(5).await;
     assert!(h.view().slots.is_empty() && h.vms().is_empty());
+    assert_eq!(h.view().saved_vm.unwrap().why, ["userActive"]);
 
     let mut h = saving(Priority::Balanced);
     let slot = Arc::new(BuildSlot::new(Arc::default()));
@@ -748,6 +751,67 @@ async fn a_saved_vm_is_not_made_while_the_mac_is_in_use_or_a_build_wants_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_vm_being_saved_is_paused_while_the_mac_is_busy() {
+    let mut h = saving(Priority::Balanced);
+    h.tick_for(60).await;
+    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.tick_for(6000).await;
+    let slot = h.view().slots[0].clone();
+    assert_eq!((slot.state, slot.paused_why), (SlotState::Saving, vec![Reason::UserBusy]));
+    assert_eq!((h.count("pause 0"), h.count("resume 0"), h.count("kill")), (1, 0, 0), "paused time is not counted");
+    h.mac(|m| m.user_cpu_pct = 5.0);
+    h.tick_for(60).await;
+    assert!(h.view().slots[0].paused_why.is_empty());
+    assert_eq!((h.count("pause 0"), h.count("resume 0")), (1, 1));
+    h.warm();
+    h.tick_for(10).await;
+    assert_eq!((h.count("make"), h.saved().len(), h.view().saved_vm), (1, 1, None));
+
+    // One that is warm is saved even then: that ends its work soonest.
+    let mut h = saving(Priority::Balanced);
+    h.tick_for(5).await;
+    h.warm();
+    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.tick_for(10).await;
+    assert_eq!((h.count("pause"), h.saved().len()), (0, 1));
+
+    // Its running time still has a limit.
+    let mut h = saving(Priority::Balanced);
+    h.tick_for(1200).await;
+    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.tick_for(6000).await;
+    h.mac(|m| m.user_cpu_pct = 5.0);
+    h.tick_for(1190).await;
+    assert_eq!(h.count("kill"), 0);
+    h.tick_for(30).await;
+    assert_eq!(h.count("kill 0"), 1);
+    assert_eq!(h.view().saved_vm.unwrap().why, ["failed"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_runner_says_why_it_has_no_saved_vm_and_when_it_tries_again() {
+    let mut h = saving(Priority::Balanced);
+    h.tick_for(5).await;
+    assert_eq!(h.view().saved_vm, None, "being made");
+    h.mac(|m| m.user_cpu_pct = 90.0);
+    h.tick_for(5).await;
+    // A paused VM keeps its memory, so tight memory stops it.
+    h.mac(|m| m.host.as_mut().unwrap().memory = Pressure::Warning);
+    h.tick_for(10).await;
+    assert_eq!(h.count("kill 0"), 1);
+    let now = h.sense.0.lock().unwrap().wall_secs as u64;
+    let wait = h.view().saved_vm.unwrap();
+    assert_eq!(wait.why, ["memoryWarning", "userBusy"]);
+    assert!((580..=600).contains(&(wait.retry_at.unwrap() - now)), "{wait:?}");
+    assert_eq!(serde_json::to_value(h.view()).unwrap()["savedVm"]["why"], json!(["memoryWarning", "userBusy"]));
+
+    let mut h = saving(Priority::Balanced);
+    h.tick_for(5).await;
+    h.running().await;
+    assert_eq!(h.view().saved_vm.unwrap().why, ["job"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_vm_that_never_gets_warm_is_given_up() {
     let mut h = saving(Priority::Balanced);
     h.tick_for(2400).await;
@@ -757,6 +821,7 @@ async fn a_vm_that_never_gets_warm_is_given_up() {
     h.tick_for(20_000).await;
     assert_eq!(h.count("make"), 2);
     assert!(h.saved().is_empty() && h.vms().is_empty());
+    assert_eq!(h.view().saved_vm.unwrap().retry_at, None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -2452,7 +2517,8 @@ async fn a_job_the_provider_has_not_found_is_named_from_the_console() {
 /// `NEKKO_VM_HELPER`: a signed `nekko-vm` with `runner-image/` beside it. `NEKKO_TEST_IMAGE`: a macOS
 /// runner image, only ever cloned. `NEKKO_TEST_DIR`: an empty folder on the image's volume.
 /// `NEKKO_TEST_MINT`: a shell command that registers a runner named `$1` and prints its id and its
-/// JIT config on two lines. `NEKKO_TEST_JOBS`: how many jobs to wait for.
+/// JIT config on two lines. `NEKKO_TEST_JOBS`: how many jobs to wait for. `NEKKO_TEST_BUSY`: seconds
+/// from the start during which the Mac counts as busy, such as `20-380,700-1000`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "boots macOS VMs and runs jobs on GitHub"]
 async fn real_jobs_run_in_a_restored_vm() {
@@ -2460,6 +2526,11 @@ async fn real_jobs_run_in_a_restored_vm() {
     let helper = PathBuf::from(env("NEKKO_VM_HELPER"));
     let dir = PathBuf::from(env("NEKKO_TEST_DIR"));
     let jobs: usize = env("NEKKO_TEST_JOBS").parse().unwrap();
+    let busy: Vec<(f64, f64)> = std::env::var("NEKKO_TEST_BUSY")
+        .iter()
+        .flat_map(|b| b.split(','))
+        .map(|b| b.split_once('-').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap())
+        .collect();
     let host = Arc::new(std::sync::RwLock::new(crate::runner::hostnets::try_current().unwrap()));
     let egress = crate::runner::egress::spawn_watch(&helper);
     while egress.read().unwrap().is_none() {
@@ -2508,6 +2579,8 @@ async fn real_jobs_run_in_a_restored_vm() {
         {
             let mut m = sense.0.lock().unwrap();
             m.wall_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+            let at = start.elapsed().as_secs_f64();
+            m.user_cpu_pct = if busy.iter().any(|(a, b)| (*a..*b).contains(&at)) { 90.0 } else { 5.0 };
             m.host.as_mut().unwrap().screen_locked =
                 String::from_utf8_lossy(&ioreg.stdout).contains("\"IOConsoleLocked\" = Yes");
         }
@@ -2518,7 +2591,7 @@ async fn real_jobs_run_in_a_restored_vm() {
                 let mut p = h.prov.0.lock().unwrap();
                 (p.queued, p.status) = (0, RunnerStatus::Busy);
             }
-            let now = format!("{} {:?}", s.vm, s.state);
+            let now = format!("{} {:?} {:?}", s.vm, s.state, s.paused_why);
             if now != seen {
                 say(&now);
                 seen = now;

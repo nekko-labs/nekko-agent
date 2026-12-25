@@ -103,7 +103,7 @@ function run({ seed: files, env = {}, prepare, late } = {}) {
       NEKKO_SEED_DIR: seedDir,
       NEKKO_RUNNER_HOME: home,
       NEKKO_SEED_WAIT: '1',
-      NEKKO_LOGIN_WAIT: '1',
+      NEKKO_LOGIN_POLLS: '10',
       NEKKO_POLL: '0.1',
       NEKKO_DEV_DIR: join(root, 'dev'),
       NEKKO_STATS_EVERY: '0',
@@ -355,7 +355,7 @@ function runSaved(seedLine, contents = 'QUJD', env = {}) {
   blocks.write('fresh random bytes', 4096);
   blocks.write(contents, 8192);
   return run({
-    env: Object.assign(env, { NEKKO_SETTLE_WAIT: '20' }),
+    env: Object.assign(env, { NEKKO_SETTLE_SAMPLES: '20' }),
     prepare: () => {
       env.NEKKO_RANDOM = join(root, 'random');
       const wait = Buffer.alloc(18 * 4096);
