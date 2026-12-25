@@ -66,6 +66,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
+Area: CI runner
+Result: less scheduled work, not a measured wall-clock change
+Conditions: [Native iOS 51662495042, attempt 1](https://github.com/nekko-labs/nekko-agent/actions/runs/51662495042/attempts/1), hosted Macs, full suite. XCTest case times summed across three successful fixture jobs. After is selection tested locally, not a timed hosted run.
+
+| Metric | Before | After |
+|---|---|---|
+| Capture recipes selected in fixtures / chat / heavy | 5 / 5 / 2 | 0 / 0 / 0 |
+| Combined time of those cases | 712.986 s | Not scheduled |
+
+Why: these pictures are not compared in CI. Their checks run in other tests, including new assertions for artifact text, suggestion acceptance and the mic. Jobs overlap, so the sum is not time saved on the critical path. Check the next full run for job durations.
+
 ### #5843 Share default computer settings and composer launches (2026-12-25)
 Area: iPhone UI tests
 Result: improvement in the matched local selection, not a hosted CI measurement
