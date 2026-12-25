@@ -2468,3 +2468,38 @@ async fn measure_local_chat_requests() {
     }
     mcp_server.abort();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paid_admission_stops_before_the_provider_and_resumes_after_clearing() {
+    let rig = turn_rig(
+        "paid-admission",
+        json!({
+            "id":"s_budget", "title":"Named", "workspaceId":"w1", "messages":[], "createdAt":1, "updatedAt":1
+        }),
+    );
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    let opts = json!({"sessionId":"s_budget","providerId":"p1","modelId":"synthetic","text":"hello"});
+    let settings = json!({
+        "providers":[{"id":"p1","kind":"openai-compat","label":"Scripted","enabled":true,"auth":"apikey",
+           "baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}],
+        "workspaces":[{"id":"w1","name":"project","path":rig.workspace.to_string_lossy()}],
+        "monthlyBudgetUsd":0,"budgetAction":"stopPaid"
+    });
+    write_settings(&rig, settings).await;
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until_turn_end_heard(&rig.events, "s_budget").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let events = rig.events.lock().unwrap().clone();
+    assert!(
+        events.iter().any(|e| e["type"] == "error"
+            && e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached"))),
+        "{events:?}"
+    );
+    let (status, body) = post(rig.d.port, "settings:update", json!([{"monthlyBudgetUsd":null}]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    assert_eq!(saved_session(&rig, "s_budget")["messages"].as_array().unwrap().last().unwrap()["content"], "allowed");
+}
