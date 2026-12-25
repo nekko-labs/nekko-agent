@@ -15,7 +15,9 @@
 //! that are still pending when the script returns are dropped. `setInterval`
 //! is not available.
 
-use rquickjs::{CatchResultExt, CaughtError, Context, Function, Runtime, Value as JsValue};
+use rquickjs::{
+    CatchResultExt, CaughtError, Context, Ctx, Error, FromJs, Function, Promise, Runtime, Value as JsValue, qjs,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -212,12 +214,96 @@ fn cap(s: &str, max: usize) -> String {
 
 type Run = Result<(String, Vec<String>), (String, Vec<String>)>;
 
-const BODY_HINT: &str = "Retry with only a plain JavaScript async function body in `code`: no Markdown fences, TypeScript types, or imports. Use `await` and `return` directly.";
+const BODY_HINT: &str = "Use only a plain JavaScript async function body in `code`: no Markdown fences, TypeScript types, or imports. Use `await` and `return` directly.";
 
-fn script_error(error: CaughtError<'_>, evaluating_body: bool) -> String {
+const REPAIR_REQUEST: &str = "No code or tools ran. On your next step, send a new `run_code({ code })` call with the corrected script; do not resend the unchanged code.";
+
+fn syntax_diagnostic(error: &CaughtError<'_>) -> Option<String> {
+    let CaughtError::Exception(exception) = error else { return None };
+    // Only called for compile-only errors, before the script can spoof an exception.
+    if exception.as_object().get::<_, String>("name").ok().as_deref() != Some("SyntaxError") {
+        return None;
+    }
+    let message = exception.message().unwrap_or_else(|| "Invalid JavaScript".into());
+    let hint = match message.to_ascii_lowercase().as_str() {
+        "unexpected token ')'" | "unexpected token in expression: ')'" => {
+            " Check for an extra `)` or a missing expression before it."
+        }
+        "unexpected token ':'" | "unexpected token in expression: ':'" => {
+            " Remove TypeScript type annotations; named tool arguments go inside one object, as in `await tools.some_tool({ field: value })`."
+        }
+        _ => "",
+    };
+    // QuickJS reports a synthetic filename and location. Subtract the wrapper's
+    // opening line; never echo a source line or the full exception stack.
+    let location = exception.stack().and_then(|stack| {
+        let frame = stack.lines().next()?.trim().strip_prefix("at eval_script:")?;
+        let (line, _) = frame.split_once(':')?;
+        let line = line.parse::<usize>().ok()?.checked_sub(1)?;
+        (line > 0).then(|| format!("\nCheck near line {line} of `code`."))
+    });
+    // A parser diagnostic can itself quote a fragment of the model's source.
+    let mut chars = message.chars();
+    let mut detail: String = chars
+        .by_ref()
+        .take(160)
+        .map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c })
+        .collect();
+    if chars.next().is_some() {
+        detail.push('…');
+    }
+    Some(format!(
+        "Error: JavaScript syntax error: {}{hint}{}\n\n{REPAIR_REQUEST} {BODY_HINT}",
+        detail.trim_end(),
+        location.as_deref().unwrap_or_default(),
+    ))
+}
+
+// A compile failure is distinct from an exception thrown while starting or
+// awaiting the script. Only the former is safe to report as unexecuted.
+enum BodyError {
+    Syntax(String),
+    Other(String),
+}
+
+fn eval_body<'js>(ctx: &Ctx<'js>, mut source: String) -> Result<Promise<'js>, BodyError> {
+    // rquickjs's safe eval API combines these steps. Keep its strict, global
+    // eval semantics, but use QuickJS's compile-only flag to separate them.
+    let len = source.len();
+    source.push('\0');
+    let raw = ctx.as_raw().as_ptr();
+    // SAFETY: Context::with holds the runtime lock. The source is NUL-terminated,
+    // with len excluding that terminator, and the filename is a static C string.
+    let compiled = unsafe {
+        qjs::JS_Eval(
+            raw,
+            source.as_ptr().cast(),
+            len as _,
+            c"eval_script".as_ptr(),
+            (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_STRICT | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as _,
+        )
+    };
+    if unsafe { qjs::JS_IsException(compiled) } {
+        let error = CaughtError::from_error(ctx, Error::Exception);
+        return Err(match syntax_diagnostic(&error) {
+            Some(diagnostic) => BodyError::Syntax(diagnostic),
+            None => BodyError::Other(error.to_string()),
+        });
+    }
+    // SAFETY: This is owned bytecode from the same live context. JS_EvalFunction
+    // consumes it, including when execution throws.
+    let value = unsafe { qjs::JS_EvalFunction(raw, compiled) };
+    if unsafe { qjs::JS_IsException(value) } {
+        return Err(BodyError::Other(script_error(CaughtError::from_error(ctx, Error::Exception))));
+    }
+    // SAFETY: The non-exception result is owned and belongs to this context.
+    let value = unsafe { JsValue::from_raw(ctx.clone(), value) };
+    Promise::from_js(ctx, value).catch(ctx).map_err(|error| BodyError::Other(script_error(error)))
+}
+
+fn script_error(error: CaughtError<'_>) -> String {
     let hint = if let CaughtError::Exception(e) = &error {
         match e.as_object().get::<_, String>("name").as_deref() {
-            Ok("SyntaxError") if evaluating_body => Some(BODY_HINT),
             Ok("ReferenceError")
                 if e.message().is_some_and(|m| {
                     m.strip_suffix(" is not defined").is_some_and(|name| {
@@ -259,10 +345,13 @@ fn execute(
     records: Rc<RefCell<Vec<CallRecord>>>,
 ) -> Run {
     let fail = |m: String| Err((m, Vec::new()));
+    if cancelled() {
+        return fail("Stopped.".into());
+    }
     // QuickJS can parse backtick fences as tagged templates, not a syntax
     // error. Reject this wrapper explicitly; do not strip it and run the body.
     if code.trim_start().starts_with("```") {
-        return fail(format!("Error: `code` starts with a Markdown fence.\n\n{BODY_HINT}"));
+        return fail(format!("Error: `code` starts with a Markdown fence.\n\n{REPAIR_REQUEST} {BODY_HINT}"));
     }
     let rt = Runtime::new().map_err(|e| (format!("Could not start the sandbox: {e}"), Vec::new()))?;
     rt.set_memory_limit(limits.memory_bytes);
@@ -333,16 +422,39 @@ fn execute(
     let cancelled = Rc::new(cancelled);
     let cancelled_ih = cancelled.clone();
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline || cancelled_ih.as_ref()())));
-    let out = ctx.with(|ctx| -> Run {
+    let time_limit = || format!("Stopped: the code ran past its {}s limit.", limits.timeout.as_secs());
+    let finish_error = |message: String| {
+        if Instant::now() >= deadline {
+            time_limit()
+        } else if message.contains("interrupted") {
+            "Stopped.".to_string()
+        } else if message.contains("out of memory") {
+            format!("Stopped: the code used more than {} MB.", limits.memory_bytes >> 20)
+        } else if message.starts_with("Error") || message.contains("Error:") {
+            message.trim_end().to_string()
+        } else {
+            format!("Error: {}", message.trim_end())
+        }
+    };
+    ctx.with(|ctx| -> Run {
         // The model's code is an async function body: `return` is its result.
         let wrapped = format!(
             "(async () => {{\n{code}\n}})().then((v) => v === undefined ? '(no return value)' : typeof v === 'string' ? v : JSON.stringify(v, null, 2))"
         );
-        let p = match ctx.eval::<rquickjs::Promise, _>(wrapped.as_bytes()).catch(&ctx) {
+        let p = match eval_body(&ctx, wrapped) {
             Ok(p) => p,
-            Err(e) => {
+            Err(BodyError::Syntax(diagnostic)) => {
+                return fail(if cancelled() {
+                    "Stopped.".into()
+                } else if Instant::now() >= deadline {
+                    time_limit()
+                } else {
+                    diagnostic
+                });
+            }
+            Err(BodyError::Other(message)) => {
                 let logged = ctx.globals().get::<_, Vec<String>>("__nekko_logs").unwrap_or_default();
-                return Err((script_error(e, true), logged));
+                return Err((finish_error(message), logged));
             }
         };
         // Execution loop: drain pending JS jobs, then fire the next due timer
@@ -355,7 +467,7 @@ fn execute(
             while ctx.drain_jobs().is_err() {}
             // Check if the main promise settled.
             if let Some(result) = p.result::<JsValue>() {
-                break 'outer result.catch(&ctx).map_err(|e| script_error(e, false)).map(|v| {
+                break 'outer result.catch(&ctx).map_err(script_error).map(|v| {
                     v.as_string().and_then(|s| s.to_string().ok()).unwrap_or_else(|| "(no return value)".into())
                 });
             }
@@ -418,26 +530,9 @@ fn execute(
         let logged = ctx.globals().get::<_, Vec<String>>("__nekko_logs").unwrap_or_default();
         match settled {
             Ok(v) => Ok((v, logged)),
-            Err(e) => Err((e, logged)),
+            Err(e) => Err((finish_error(e), logged)),
         }
-    });
-    match out {
-        Err((message, logs)) => {
-            let message = if Instant::now() >= deadline {
-                format!("Stopped: the code ran past its {}s limit.", limits.timeout.as_secs())
-            } else if message.contains("interrupted") {
-                "Stopped.".to_string()
-            } else if message.contains("out of memory") {
-                format!("Stopped: the code used more than {} MB.", limits.memory_bytes >> 20)
-            } else if message.starts_with("Error") || message.contains("Error:") {
-                message.trim_end().to_string()
-            } else {
-                format!("Error: {}", message.trim_end())
-            };
-            Err((message, logs))
-        }
-        ok => ok,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -793,9 +888,99 @@ mod tests {
             assert!(out.output.contains("plain JavaScript async function body"), "{}", out.output);
             assert!(calls.is_empty());
         }
-        let (out, _) = go("return JSON.parse('not JSON');", Limits::default());
+    }
+
+    #[test]
+    fn unexpected_paren_and_colon_request_a_new_call_without_dispatching_tools() {
+        for (broken, token, hint, corrected, result) in [
+            ("return [1);", "')'", "extra `)` or a missing expression", "return [1];", "[\n  1\n]"),
+            ("return (1 + );", "')'", "extra `)` or a missing expression", "return (1 + 2);", "3"),
+            (
+                "return await tools.read(path: 'example.txt');",
+                "':'",
+                "named tool arguments go inside one object",
+                "return await tools.read({ path: 'example.txt' });",
+                "contents of example.txt",
+            ),
+        ] {
+            let log: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+            let run_body = |body: &str| {
+                run(
+                    &format!("await tools.list();\n{body}"),
+                    &names(&["list", "read"]),
+                    &Limits::default(),
+                    Box::new(|| false),
+                    host(log.clone()),
+                )
+            };
+            let out = run_body(broken);
+            assert!(out.is_error);
+            assert!(out.output.starts_with("Error: JavaScript syntax error: "), "{}", out.output);
+            assert!(out.output.contains("\nCheck near line 2 of `code`."), "{}", out.output);
+            assert!(out.output.to_ascii_lowercase().contains("unexpected token"), "{}", out.output);
+            assert!(out.output.contains(token), "{}", out.output);
+            assert!(out.output.contains(hint), "{}", out.output);
+            assert!(out.output.contains(REPAIR_REQUEST), "{}", out.output);
+            assert!(out.calls.is_empty());
+            assert!(log.borrow().is_empty());
+
+            // A separate model-issued call is required; only it executes tools.
+            let fixed = run_body(corrected);
+            assert!(!fixed.is_error, "{}", fixed.output);
+            assert_eq!(fixed.output, result);
+            let mut expected = vec![("list".to_string(), json!({}))];
+            if token == "':'" {
+                expected.push(("read".to_string(), json!({ "path": "example.txt" })));
+            }
+            assert_eq!(*log.borrow(), expected);
+        }
+    }
+
+    #[test]
+    fn syntax_diagnostic_does_not_echo_source_lines_and_bounds_quoted_tokens() {
+        let code = format!("const label = 'do-not-echo-this-line';\nreturn [1 {}];", "token".repeat(1000));
+        let (out, calls) = go(&code, Limits::default());
         assert!(out.is_error);
-        assert!(!out.output.contains("async function body"), "{}", out.output);
+        assert!(out.output.contains("Unexpected identifier 'token"), "{}", out.output);
+        assert!(out.output.chars().count() < 600, "{}", out.output);
+        assert!(!out.output.contains("do-not-echo-this-line"));
+        assert!(!out.output.contains("return [1"));
+        assert!(out.output.contains(REPAIR_REQUEST), "{}", out.output);
+        assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn runtime_syntax_errors_do_not_request_replay() {
+        for code in [
+            "await tools.list(); return JSON.parse('not JSON');",
+            "await tools.list(); throw new SyntaxError(\"Unexpected token ')'\");",
+            // The wrapper reads `.then` synchronously after starting the async
+            // body, so even the initial eval can throw after calling a tool.
+            "void tools.list(); Object.defineProperty(Promise.prototype, 'then', {\n\
+               get() { throw new SyntaxError(\"Unexpected token ':'\"); }\n\
+             });",
+        ] {
+            let (out, calls) = go(code, Limits::default());
+            assert!(out.is_error, "{code}: {}", out.output);
+            assert!(!out.output.contains("async function body"), "{}", out.output);
+            assert!(!out.output.contains(REPAIR_REQUEST), "{}", out.output);
+            assert_eq!(calls, [("list".into(), json!({}))]);
+            assert_eq!(out.calls.len(), 1);
+        }
+    }
+
+    #[test]
+    fn stopping_a_malformed_script_does_not_request_repair() {
+        let out = run(
+            "return (1 + );",
+            &[],
+            &Limits::default(),
+            Box::new(|| true),
+            Box::new(|_, _| panic!("stopped script reached the host")),
+        );
+        assert!(out.is_error);
+        assert_eq!(out.output, "Stopped.");
+        assert!(out.calls.is_empty());
     }
 
     #[test]

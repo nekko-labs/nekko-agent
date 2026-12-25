@@ -54,7 +54,9 @@ await tools.write_file({ path: 'copy.txt', content: text });
 return await tools.bash({ command: 'echo done' });
 ```
 
-A tool without required fields can be called without an argument. The signatures from `search_tools` are a reference, not TypeScript to paste into the script. `run_code` takes plain JavaScript without Markdown fences or imports. It does not support Node.js APIs like `require('fs')`. A bare command is not a script; use the enabled shell tool with its `command` field instead. Invalid argument shapes are rejected before the call reaches the host, and script errors can tell the model how to retry.
+A tool without required fields can be called without an argument. The signatures from `search_tools` are a reference, not TypeScript to paste into the script. `run_code` takes plain JavaScript without Markdown fences or imports. It does not support Node.js APIs like `require('fs')`. A bare command is not a script; use the enabled shell tool with its `command` field instead. Invalid argument shapes are rejected before the call reaches the host.
+
+If the script cannot be parsed, no part of it runs. The failed `run_code` result tells the model where the parser got stuck when a line is available, gives targeted hints for unexpected `)` and `:`, and asks the model to send a corrected call on its next normal step. The sandbox does not edit or rerun the script itself. Runtime errors do not get that retry instruction: earlier tool calls might already have run.
 
 A few tools stay as direct calls because they are about the conversation itself: asking you a question, the plan, the chat's title, finishing the chat, and sub-agents.
 
@@ -89,7 +91,7 @@ The figures are estimates at about 4 characters a token, the same rule the Conte
 
 - You want to watch each tool call appear in the transcript as it happens. In code mode a script's calls show up as approvals and in the script's output, not as separate rows.
 - The chat has only a handful of small tools, and replies make one or two calls.
-- The model writes TypeScript annotations. Scripts must be JavaScript; a syntax error goes back to the model, which usually fixes it on the next try.
+- The model keeps writing TypeScript annotations. Scripts must be JavaScript. After the same syntax error twice in a row, even at different lines, Nekko asks the model to look up the tool and start with one minimal JavaScript call. If the model keeps repeating the failure, it wraps up without tools. You can turn off Code mode and try again with the tool list.
 
 ## Coming next
 

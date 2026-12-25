@@ -4,8 +4,9 @@
 //! the scenarios in `golden/runs.json` (edit it by hand per
 //! docs/runbooks/golden-fixtures.md). This test plays
 //! the same scripts through `run_agent` with a fake client and tool runner and
-//! must produce the same events, transcript and requests after the same
-//! normalization (ids and timestamps).
+//! must produce the recorded events, transcript and requests after the same
+//! normalization (ids and timestamps), with deliberate behavior changes
+//! reflected in the fixtures.
 
 use nekko_loop::{Cancel, ChatRequest, Chunk, ChunkStream, ModelClient, RunOptions, ToolRunner, run_agent};
 use serde_json::{Value, json};
@@ -217,6 +218,125 @@ async fn every_scripted_run_matches_the_ts_loop() {
             assert_eq!(got[key], want[key], "{}: {key} differs", s["name"]);
         }
     }
+}
+
+async fn strategy_run(responses: Vec<Value>, results: Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let client = Fake { responses, abort_after: None, calls: Mutex::new(0), requests: Mutex::new(Vec::new()) };
+    let mut history = vec![json!({ "id": "u", "role": "user", "content": "go", "createdAt": 0 })];
+    let mut events = Vec::new();
+    run_agent(
+        RunOptions {
+            session_id: "s".into(),
+            model: "m".into(),
+            system: "SYSTEM".into(),
+            history: &mut history,
+            tools: vec![json!({ "name": "run_code" }), json!({ "name": "search_tools" })],
+            temperature: None,
+            effort: None,
+            think: None,
+            prompt_caching: Some(false),
+            max_history_turns: None,
+            context_window: None,
+            max_output_tokens: None,
+            image_input: None,
+            resume: false,
+            cancel: Cancel::default(),
+            steering: Default::default(),
+        },
+        &client,
+        &Tools(results),
+        &mut |e, _| events.push(e),
+    )
+    .await;
+    (client.requests.into_inner().unwrap(), history, events)
+}
+
+fn code_call(i: usize) -> Value {
+    json!({ "call": { "id": format!("c{i}"), "name": "run_code", "input": { "code": format!("{}const n: number = 1;", "\n".repeat(i)) } } })
+}
+
+fn syntax_error(i: usize, diagnostic: &str) -> Value {
+    json!({ "isError": true, "output": format!("Error: JavaScript syntax error: {diagnostic}\nCheck near line {} of `code`.\n\nNo code or tools ran.", i + 1) })
+}
+
+#[tokio::test]
+async fn recurring_code_mode_syntax_failure_changes_strategy_then_wraps_up() {
+    let mut responses: Vec<_> = (0..4).map(|i| json!([code_call(i)])).collect();
+    responses.push(json!([{ "text": "I could not run the script." }]));
+    let mut results = json!({});
+    for i in 0..4 {
+        results[format!("c{i}")] = syntax_error(i, "expecting '='");
+    }
+    let (requests, history, events) = strategy_run(responses, results.clone()).await;
+    assert_eq!(requests.len(), 5);
+    for (i, request) in requests.iter().enumerate().take(4) {
+        assert_eq!(request["tools"], json!(["run_code", "search_tools"]));
+        let last = request["messages"].as_array().unwrap().last().unwrap();
+        let content = last["content"].as_str().unwrap_or_default();
+        assert_eq!(content.starts_with("Change strategy:"), i == 2);
+        if i == 2 {
+            assert!(content.contains("search_tools") && content.contains("one minimal call"));
+            assert!(content.contains("plain JavaScript") && content.contains("explain the blocker"));
+            assert!(!content.contains("eval_script"));
+        }
+    }
+    assert_eq!(requests[4]["tools"], json!([]));
+    let last = requests[4]["messages"].as_array().unwrap().last().unwrap();
+    assert!(last["content"].as_str().unwrap().contains("no further tool calls are possible"));
+    assert_eq!(events.last().unwrap()["stop"], "loop");
+    assert_eq!(events.last().unwrap()["steps"], 4);
+    let outputs: Vec<_> = history.iter().filter_map(|m| m.get("toolResult")).collect();
+    assert_eq!(outputs.len(), 4);
+    for (i, result) in outputs.iter().enumerate() {
+        assert_eq!(result["output"], results[format!("c{i}")]["output"]);
+        assert_eq!(result["isError"], true);
+    }
+    assert!(!history.iter().any(|m| m["content"].as_str().is_some_and(|s| s.starts_with("Change strategy:"))));
+}
+
+#[tokio::test]
+async fn recovery_or_new_diagnostic_in_the_same_batch_needs_no_strategy_prompt() {
+    for final_result in [json!({ "output": "done" }), syntax_error(2, "unexpected token")] {
+        let results = json!({ "c0": syntax_error(0, "expecting '='"), "c1": syntax_error(1, "expecting '='"), "c2": final_result });
+        let (requests, _, events) = strategy_run(
+            vec![json!([code_call(0), code_call(1), code_call(2)]), json!([{ "text": "Finished." }])],
+            results,
+        )
+        .await;
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1]["tools"], json!(["run_code", "search_tools"]));
+        assert_eq!(requests[1]["messages"].as_array().unwrap().last().unwrap()["role"], "tool");
+        assert_eq!(events.last().unwrap()["stop"], "complete");
+    }
+}
+
+#[tokio::test]
+async fn a_successful_change_of_strategy_continues_with_tools() {
+    let results = json!({
+        "c0": syntax_error(0, "expecting '='"), "c1": syntax_error(1, "expecting '='"),
+        "lookup": { "output": "tool signature" }, "c2": { "output": "worked" }
+    });
+    let lookup = json!({ "call": { "id": "lookup", "name": "search_tools", "input": { "query": "list" } } });
+    let fixed = json!({ "call": { "id": "c2", "name": "run_code", "input": { "code": "return 1;" } } });
+    let (requests, _, events) = strategy_run(
+        vec![
+            json!([code_call(0)]),
+            json!([code_call(1)]),
+            json!([lookup]),
+            json!([fixed]),
+            json!([{ "text": "Done." }]),
+        ],
+        results,
+    )
+    .await;
+    assert_eq!(requests.len(), 5);
+    for (i, request) in requests.iter().enumerate() {
+        assert_eq!(request["tools"], json!(["run_code", "search_tools"]));
+        let last = request["messages"].as_array().unwrap().last().unwrap();
+        let content = last["content"].as_str().unwrap_or_default();
+        assert_eq!(content.starts_with("Change strategy:"), i == 2);
+    }
+    assert_eq!(events.last().unwrap()["stop"], "complete");
 }
 
 #[tokio::test]

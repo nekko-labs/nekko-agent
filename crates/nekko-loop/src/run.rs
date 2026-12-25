@@ -906,13 +906,24 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 self.event("tool_result", json!({ "result": result }));
             }
 
-            if let Some(reason) = tripped {
+            let trip = tripped
+                .map(|reason| {
+                    let prompt = loop_nudge(&reason);
+                    (reason, prompt)
+                })
+                .or_else(|| {
+                    if turn.calls.is_empty() || self.opts.cancel.is_cancelled() {
+                        return None;
+                    }
+                    loops.failure_strategy()
+                });
+            if let Some((reason, prompt)) = trip {
                 if nudged {
                     break reason;
                 }
                 nudged = true;
                 loops.reset();
-                loop_extra = vec![user_nudge(&loop_nudge(&reason))];
+                loop_extra = vec![user_nudge(&prompt)];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
                 loop_extra = vec![user_nudge(&checkpoint_note(steps))];
             } else if let Some(step) = carry_on {
