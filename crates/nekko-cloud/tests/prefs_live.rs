@@ -67,7 +67,10 @@ struct Device {
 }
 
 fn device(url: &str, label: &str, look: Arc<Look>) -> Device {
-    let dir = tempfile::tempdir().unwrap();
+    reopen(url, label, look, tempfile::tempdir().unwrap())
+}
+
+fn reopen(url: &str, label: &str, look: Arc<Look>, dir: tempfile::TempDir) -> Device {
     let cloud = Cloud::new(Options {
         dir: dir.path().join("cloud"),
         api_url: url.into(),
@@ -155,6 +158,27 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     assert_eq!(split.get(&tag), Some(&4.0));
     assert_eq!(split.get(&other), Some(&3.0));
     assert!(a.cloud.peer_spending("2027-01").is_empty());
+    // Close the desk while both machines accrue charges on the same key.
+    let Device { cloud, _dir } = a;
+    drop(cloud);
+    let mut local = paid(4.0).unwrap();
+    local.keys.insert(tag.clone(), 4.0);
+    *desk.1.lock().unwrap() = Some(local);
+    let mut remote = paid(9.0).unwrap();
+    remote.keys.insert(tag.clone(), 6.0);
+    remote.keys.insert(other.clone(), 3.0);
+    *laptop.1.lock().unwrap() = Some(remote);
+    call(&b, "sync:now", json!([])).await.unwrap();
+    let a = reopen(&url, "Desk", desk.clone(), _dir);
+    assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&7.0));
+    for _ in 0..2 {
+        call(&a, "sync:now", json!([])).await.unwrap();
+        call(&b, "sync:now", json!([])).await.unwrap();
+        assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&9.0));
+        assert_eq!(b.cloud.peer_spending("2026-12").get("openai"), Some(&4.0));
+        assert_eq!(a.cloud.peer_key_spending("2026-12").get(&tag), Some(&6.0));
+        assert_eq!(b.cloud.peer_key_spending("2026-12").get(&tag), Some(&4.0));
+    }
     *desk.1.lock().unwrap() = None;
     assert!(a.cloud.peer_spending("2026-12").is_empty());
     // The laptop follows its theme again: it takes the desk's, and the desk keeps it.

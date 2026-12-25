@@ -2187,22 +2187,11 @@ impl Turns {
         let policy = shared.stores.settings.store.shared();
         let billing = &facts["account"];
         let kind = billing["kind"].as_str().unwrap_or_default();
-        let action = policy["budgetAction"].as_str().unwrap_or("pauseBackground");
-        let should_pause =
-            action == "stopPaid" || (action == "pauseBackground" && attribution["origin"] == "background");
-        if should_pause
-            && billing["auth"] != "subscription"
-            && !nekko_usage::summary::LOCAL_PROVIDER_KINDS.contains(&kind)
-            && (policy["monthlyBudgetUsd"].is_number() || policy["providerBudgetsUsd"][kind].is_number())
-        {
+        if needs_spend_check(&policy, billing, &attribution) {
             let result = shared.stores.accounts.route("usage:summary", &[]).await;
             let Ok(summary) = result else { return early("Could not check the spending limit. Try again.") };
             let month = &summary["spending"];
-            if month["alertPercent"] == 100
-                || month["providers"]
-                    .as_array()
-                    .is_some_and(|rows| rows.iter().any(|p| p["provider"] == kind && p["alertPercent"] == 100))
-            {
+            if spend_blocked(month, kind) {
                 return early(
                     "Monthly API spending limit reached. Use a subscription or a local model, or change the limit in Settings.",
                 );
@@ -6080,6 +6069,39 @@ impl TurnTools {
             result(&call_id, turn::secret::skipped(&name, unattended))
         }
     }
+}
+
+fn needs_spend_check(policy: &Value, billing: &Value, attribution: &Value) -> bool {
+    let kind = billing["kind"].as_str().unwrap_or_default();
+    let action = policy["budgetAction"].as_str().unwrap_or("pauseBackground");
+    let should_pause = action == "stopPaid" || (action == "pauseBackground" && attribution["origin"] == "background");
+    should_pause
+        && billing["auth"] != "subscription"
+        && !nekko_usage::summary::LOCAL_PROVIDER_KINDS.contains(&kind)
+        && (policy["monthlyBudgetUsd"].is_number() || policy["providerBudgetsUsd"][kind].is_number())
+}
+
+fn spend_blocked(month: &Value, kind: &str) -> bool {
+    month["alertPercent"] == 100
+        || month["providers"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|p| p["provider"] == kind && p["alertPercent"] == 100))
+}
+
+#[test]
+fn shared_caps_preserve_local_subscription_and_uncapped_routes() {
+    let policy = json!({"budgetAction":"stopPaid","monthlyBudgetUsd":13});
+    let check = |kind: &str, auth: &str| {
+        needs_spend_check(&policy, &json!({"kind":kind,"auth":auth}), &json!({"origin":"user"}))
+    };
+    assert!(check("openai", "apikey"));
+    assert!(!check("openai", "subscription"));
+    assert!(!check("ollama", "apikey"));
+    let mut month = json!({"alertPercent":80,"providers":[{"provider":"openai","alertPercent":100}]});
+    assert!(spend_blocked(&month, "openai"));
+    assert!(!spend_blocked(&month, "anthropic"));
+    month["alertPercent"] = json!(100);
+    assert!(spend_blocked(&month, "anthropic"));
 }
 
 /// The turn's options as its usage lines record them (#2494): plus `origin`
