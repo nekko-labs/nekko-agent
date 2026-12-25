@@ -88,7 +88,6 @@ internal fun NewChatConfigurationsSheet(
     onDismiss: () -> Unit,
     /** The computer and folder rows ([PlaceRow]), which New chat owns. */
     runOn: @Composable () -> Unit,
-    folder: @Composable () -> Unit,
 ) {
     val p = Nekko.palette
     val simple = LocalSimple.current
@@ -127,12 +126,12 @@ internal fun NewChatConfigurationsSheet(
             if (simple.expert) {
                 AdvancedSettings(
                     chat, ms, modeSheetState(ms, start.starred?.id, running = false), computers, actions, busy = false,
-                    onApprovals = pickApprovals, onFailure = { error = it }, runOn = runOn, mainFolder = folder,
+                    onApprovals = pickApprovals, onFailure = { error = it }, runOn = runOn,
                 )
             } else {
                 Section(stringResource(R.string.configurations_where))
                 runOn()
-                folder()
+                ConnectedFolders(chat, computers, actions, "mode.simple.folders", onFailure = { error = it })
                 if (simple.shown("asks")) {
                     Section(stringResource(R.string.mode_sheet_approvals))
                     ApprovalRows(ms.current.mode, locked = sandboxed, enabled = true, pickApprovals)
@@ -189,7 +188,10 @@ internal fun newChatActions(
         setSavedPrompt = { id, on -> put("savedPromptIds", ChatConfigurationRules.picked(now().session.savedPromptIds, id, on)) },
         setMcpServer = { id, on -> put("disabledMcpServers", ChatConfigurationRules.offList(now().session.disabledMcpServers.orEmpty(), id, on)) },
         setConnector = { kind, on -> put("disabledConnectors", ChatConfigurationRules.offList(now().session.disabledConnectors.orEmpty(), kind, on)) },
-        removeFolder = { id -> now().let { setFolders(it.workspaceId, it.supportingWorkspaceIds - id) } },
+        // Taking out the main folder makes the next one the main folder.
+        removeFolder = { id -> (now().let { listOfNotNull(it.workspaceId) + it.supportingWorkspaceIds } - id).let { setFolders(it.firstOrNull(), it.drop(1)) } },
+        makeMain = { id -> (now().let { listOfNotNull(it.workspaceId) + it.supportingWorkspaceIds } - id).let { setFolders(id, it) } },
+        setDefaultFolder = repo::setDefaultWorkspace,
         environment = NewChatFolders(repo, resources, now, setFolders),
     )
 }
@@ -228,7 +230,7 @@ private class NewChatFolders(
     }
 }
 
-/** A row of the sheet whose value is a menu: the computer, the folder. */
+/** A row of the sheet whose value is a menu: the computer, the main folder. */
 @Composable
 internal fun PlaceRow(icon: @Composable () -> Unit, title: String, value: String, tag: String, menu: @Composable (close: () -> Unit) -> Unit) {
     val p = Nekko.palette

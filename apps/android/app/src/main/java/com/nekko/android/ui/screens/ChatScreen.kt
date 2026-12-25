@@ -510,6 +510,7 @@ private fun ChatScreenContent(
                 setMcpServer = { id, on -> vm.setMcpServer(id, on, latest.disabledMcpServers) },
                 setConnector = { kind, on -> vm.setConnector(kind, on, latest.disabledConnectors) },
                 removeFolder = vm::removeFolder,
+                setDefaultFolder = vm.repo::setDefaultWorkspace,
                 environment = vm.environment,
                 reload = { vm.refresh() },
             )

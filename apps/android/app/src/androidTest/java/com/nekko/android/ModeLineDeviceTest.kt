@@ -15,6 +15,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import com.nekko.protocol.*
 import com.nekko.android.lock.AppLock
 import com.nekko.android.lock.LocalAppLock
 import com.nekko.android.ui.screens.ChatScreen
+import com.nekko.android.ui.screens.NewChatScreen
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.simple.rememberSimpleView
 import com.nekko.android.ui.theme.NekkoTheme
@@ -72,7 +74,7 @@ class ModeLineDeviceTest {
 
     @After fun close() { stores.clear(); scope.cancel() }
 
-    private fun open(advanced: Boolean = true): ChatViewModel {
+    private fun open(advanced: Boolean = true, newChat: Boolean = false, dark: Boolean = false): ChatViewModel {
         prefs.set(EXPERT_MODE, advanced)
         val repo = ComputersRepository(ModeLineStore(), RemoteFactory { _, _ -> remote }, scope, { "Mode line fixture phone" },
             deriveKey = { _, _ -> ByteArray(32) }, changeSigner = SoftwareChangeSigner.generate(), offlineFiles = ModeLineFiles())
@@ -91,16 +93,17 @@ class ModeLineDeviceTest {
             compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         compose.setContent {
-            NekkoTheme(dark = false) {
+            NekkoTheme(dark = dark) {
                 CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.safeDrawingPadding()) {
-                        ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = false)
+                        if (newChat) NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = {})
+                        else ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = false)
                     }
                 }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() && compose.onAllNodes(hasText("The settings page is tidy now.")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() && (newChat || compose.onAllNodes(hasText("The settings page is tidy now.")).fetchSemanticsNodes().isNotEmpty()) }
         return vm
     }
 
@@ -235,6 +238,65 @@ class ModeLineDeviceTest {
         shot("sheet-advanced")
     }
 
+    /** #5860: the chat's folders and repositories by name, and the sheet that opens on what is in the chat. */
+    @Test fun chatFolders() {
+        remote.manyFolders()
+        open(advanced = false)
+        tag("composer.modeLine.mode").performClick()
+        waitFor("mode.sheet")
+        shot("folders-chat-simple")
+        if (before) {
+            tag("mode.view.advanced").performClick()
+            waitFor("mode.adv.folders")
+            tag("mode.adv.folders").performScrollTo().performClick()
+            waitFor("mode.adv.foldersSheet")
+            return shot("folders-chat-sheet")
+        }
+        compose.onNode(hasText("nekko-labs/nekko-agent")).assertExists()
+        assertFalse("a started chat keeps its main folder", has("connected.remove.app"))
+        tag("mode.simple.folders").performClick()
+        waitFor("folders.other.docs")
+        assertFalse("a chat's worktree is not offered", has("folders.other.tree"))
+        listOf("folders.remove.design", "folders.star.docs").map { tag(it).getBoundsInRoot() }.forEach {
+            assertTrue("48dp targets", it.right - it.left >= 47.9.dp && it.bottom - it.top >= 47.9.dp)
+        }
+        shot("folders-chat-sheet")
+        tag("folders.remove.design").performClick()
+        waitFor("folders.other.design")
+        tag("folders.other.docs").performScrollTo().performClick()
+        waitFor("folders.remove.docs")
+        assertEquals(listOf("billing", "docs"), remote.supporting())
+        tag("folders.star.docs").performScrollTo().performClick()
+        compose.waitUntil(8_000) { remote.starred == listOf("app", "design", "docs") }
+        shot("folders-chat-changed")
+    }
+
+    /** #5852, #5860: New chat starts with every starred folder and repository, and what is picked there replaces them. */
+    @Test fun newChatFolders() {
+        remote.manyFolders()
+        open(advanced = false, newChat = true, dark = true)
+        waitFor("newChat.configurations")
+        tag("newChat.configurations").performClick()
+        waitFor("newChat.configurationsSheet")
+        shot("folders-new-chat")
+        if (before) return
+        waitFor("connected.app")
+        waitFor("connected.design")
+        assertFalse("a starred folder that is gone is left out", has("connected.gone"))
+        tag("mode.simple.folders").performClick()
+        waitFor("newChat.folder")
+        shot("folders-new-chat-sheet")
+        tag("newChat.folder").performClick()
+        waitFor("newChat.folder.design")
+        tag("newChat.folder.design").performClick()
+        compose.waitUntil(8_000) { tag("folders.design").getBoundsInRoot().top < tag("folders.app").getBoundsInRoot().top }
+        tag("folders.remove.design").performClick()
+        waitFor("folders.other.design")
+        tag("folders.remove.app").performClick()
+        waitFor("folders.none")
+        shot("folders-new-chat-none")
+    }
+
     /** Update "Phil's" writes the chat's settings into the mode. */
     @Test fun updateWritesTheChatIntoTheMode() {
         if (before) return
@@ -327,6 +389,30 @@ private class ModeLineRemote : Remote {
         patch("incognito" to JsonPrimitive(m.incognito))
     }
 
+    @Volatile var workspaces = """[{"id":"app","name":"nekko-agent","path":"/code/nekko-agent"}]"""
+    @Volatile var starred: List<String> = emptyList()
+
+    /** A computer with folders and repositories saved, two starred (and one long gone), and a chat with three of them. */
+    fun manyFolders() {
+        workspaces = """[
+            {"id":"app","name":"nekko-agent","path":"/Users/alex/code/nekko-agent","repo":{"provider":"github","fullName":"nekko-labs/nekko-agent"}},
+            {"id":"design","name":"design-notes","path":"/Users/alex/Documents/design-notes"},
+            {"id":"billing","name":"billing","path":"/Users/alex/code/billing","repo":{"provider":"gitlab","fullName":"acme/payments/billing"}},
+            {"id":"docs","name":"docs","path":"/Users/alex/code/docs"},
+            {"id":"infra","name":"infra","path":"/Users/alex/work/infra"},
+            {"id":"site","name":"site","path":"/Users/alex/code/site","repo":{"provider":"github","fullName":"nekko-labs/site"}},
+            {"id":"tree","name":"calm-teal","path":"/Users/alex/code/nekko-agent/.git/nekko-worktrees/calm-teal"}]"""
+        starred = listOf("app", "gone", "design")
+        patch("supportingWorkspaceIds" to strings(listOf("design", "billing")))
+    }
+
+    fun supporting() = (session["supportingWorkspaceIds"] as JsonArray).map(::str)
+    private fun strings(list: List<String>) = JsonArray(list.map(::JsonPrimitive))
+    private fun settings() = JsonObject(list().toMutableMap().apply {
+        put("defaultProviderId", JsonPrimitive("engine")); put("defaultModelId", JsonPrimitive("text"))
+        put("defaultWorkspaceIds", strings(starred))
+    })
+
     override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = call(channel, *args)
     override suspend fun callWithStepUp(stepUp: StepUpProof, channel: String, vararg args: JsonElement) = call(channel, *args)
     override suspend fun callSigned(channel: String, args: JsonArray, proof: JsonObject, stepUp: StepUpProof?, timeoutMs: Long?): JsonElement {
@@ -341,9 +427,15 @@ private class ModeLineRemote : Remote {
         calls += channel
         return when (channel) {
             "app:info" -> json("""{"version":"mode-line-fixture","hostname":"Studio PC","capabilities":{}}""")
-            "settings:get" -> JsonObject(list().toMutableMap().apply {
-                put("defaultProviderId", JsonPrimitive("engine")); put("defaultModelId", JsonPrimitive("text"))
-            })
+            "settings:get" -> settings()
+            "settings:update" -> {
+                (args[0].jsonObject["defaultWorkspaceIds"] as? JsonArray)?.let { starred = it.map(::str) }
+                settings()
+            }
+            "session:setSupportingWorkspaces" -> {
+                patch("supportingWorkspaceIds" to args[1])
+                session
+            }
             "providers:list" -> json("""[{"id":"engine","kind":"engine","name":"Local","enabled":true}]""")
             "models:list" -> json("""[{"id":"text","name":"Opus 4.7","contextLength":200000,"effort":{"levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"max"}],"default":"high"}}]""")
             "context:preview" -> json("""{"usedTokens":84000,"contextWindow":200000,"sources":{"conversation":62000,"system":14200,"memory":7800}}""")
@@ -379,7 +471,7 @@ private class ModeLineRemote : Remote {
                 }
                 list()
             }
-            "workspace:list" -> json("""[{"id":"app","name":"nekko-agent","path":"/code/nekko-agent"}]""")
+            "workspace:list" -> json(workspaces)
             "skills:list", "skills:all", "skills:runnable", "prompts:list" -> JsonArray(emptyList())
             "engine:models" -> JsonArray(emptyList())
             "chat:pending" -> JsonObject(emptyMap())

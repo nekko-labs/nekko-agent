@@ -21,12 +21,10 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Power
@@ -37,15 +35,12 @@ import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -124,13 +119,13 @@ private fun lockText(lock: Lock): String = stringResource(
     },
 )
 
-private enum class Opened { SKILLS, PROMPTS, TOOLS, MCP, CONNECTORS, FOLDERS, GRANTS }
+private enum class Opened { SKILLS, PROMPTS, TOOLS, MCP, CONNECTORS, GRANTS }
 
 /**
  * Advanced's own settings for a chat: every row of the desktop's Advanced Configurations panel, in its order and
  * groups (Environment, Privacy, Approach), each changeable from the phone (#5707). A row that can't change from here,
  * or not with these settings, stays and says why, as the desktop's does. New chat shows it too, before there is a chat
- * (#5724), with [runOn] and [mainFolder] still to pick. The iPhone's twin is `AdvancedChatSettings`.
+ * (#5724), with [runOn] still to pick. The iPhone's twin is `AdvancedChatSettings`.
  */
 @Composable
 internal fun AdvancedSettings(
@@ -145,7 +140,6 @@ internal fun AdvancedSettings(
     /** New chat's Run on menu, in place of the row that says where a started chat runs. */
     runOn: (@Composable () -> Unit)? = null,
     /** New chat's main folder menu, first in the folders' sheet. */
-    mainFolder: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -176,8 +170,7 @@ internal fun AdvancedSettings(
         Icons.Outlined.AccountTree, stringResource(R.string.adv_worktrees), worktreeLock?.let { lockText(it) } ?: stringResource(R.string.adv_worktrees_detail),
         checked = ms.current.executionMode == "worktree", enabled = !busy && worktreeLock == null, tag = "mode.adv.worktree",
     ) { set("gitIsolation", JsonPrimitive(it)) }
-    val folderNames = (listOfNotNull(chat.workspaceId) + chat.supportingWorkspaceIds).map { id -> computers.workspaces.firstOrNull { it.id == id }?.name ?: id }
-    AdvRow(Icons.Outlined.Folder, stringResource(R.string.adv_folders), null, folderNames.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, opens = true, tag = "mode.adv.folders") { opened = Opened.FOLDERS }
+    ConnectedFolders(chat, computers, actions, "mode.adv.folders", onFailure)
     val memoryLock = ChatConfigurationRules.memoryLock(f)
     val memory = text("memory") ?: "all"
     AdvChoice(
@@ -272,7 +265,6 @@ internal fun AdvancedSettings(
             kinds.orEmpty().map { SwitchItem(it, ChatConfigurationRules.connectorName(it), null, locked = outside != null) },
             on = { it !in chat.disabledConnectors }, onDismiss = { opened = null },
         ) { id, on -> actions.setConnector(id, on) }
-        Opened.FOLDERS -> FoldersSheet(chat, computers, actions, mainFolder, onDismiss = { opened = null })
         Opened.GRANTS -> GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, actions.revokeTool, actions.forgetRecipient, onDismiss = { opened = null })
         null -> Unit
     }
@@ -396,39 +388,3 @@ private fun SwitchSheet(title: String, note: String, empty: String, items: List<
     }
 }
 
-/** The chat's folders: the main one first (set when the chat starts, so New chat can still pick it), then the others, each with a remove button; Add a folder opens the picker. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FoldersSheet(chat: ChatUi, computers: ComputersState, actions: ModeSheetActions, mainFolder: (@Composable () -> Unit)?, onDismiss: () -> Unit) {
-    val p = Nekko.palette
-    val scope = rememberCoroutineScope()
-    var error by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    fun name(id: String) = computers.workspaces.firstOrNull { it.id == id }?.name ?: id
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).verticalScroll(rememberScrollState()).testTag("mode.adv.foldersSheet")) {
-            Text(stringResource(R.string.adv_folders), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(horizontal = 20.dp)) }
-            if (mainFolder != null) mainFolder()
-            else chat.workspaceId?.let { SettingRow(Icons.Outlined.Folder, name(it), stringResource(R.string.adv_main_folder), Modifier.testTag("folders.main")) }
-            chat.supportingWorkspaceIds.forEach { id ->
-                val label = stringResource(R.string.adv_remove_folder, name(id))
-                SettingRow(Icons.Outlined.Folder, name(id), null, Modifier.testTag("folders.$id")) {
-                    IconButton(
-                        onClick = { scope.launch { try { actions.removeFolder(id) } catch (x: CancellationException) { throw x } catch (x: Exception) { error = x.message } } },
-                        enabled = !chat.running, modifier = Modifier.semantics { contentDescription = label },
-                    ) { Icon(Icons.Outlined.Close, contentDescription = null, tint = p.inkSoft) }
-                }
-            }
-            if (actions.environment != null) {
-                TextButton(onClick = { adding = true }, enabled = !chat.running, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("folders.add")) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.adv_add_folder), color = p.accent, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-            if (chat.running) Text(stringResource(R.string.adv_folders_busy), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 20.dp))
-        }
-    }
-    val env = actions.environment
-    if (adding && env != null) FolderPickerSheet(env, onDismiss = { adding = false }, onAdded = { adding = false; scope.launch { runCatching { actions.reload() } } })
-}

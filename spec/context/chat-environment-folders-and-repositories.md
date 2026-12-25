@@ -60,9 +60,20 @@ A chat's folders are its **environment**: the local folders and the git reposito
 - Option actions only add folders to the environment; they never remove, delete or overwrite anything.
 - A sandbox repository's clone uses the same token scoping and URL checks as any clone. The container itself still has no network: the agent works on a snapshot and cannot push from the sandbox, and apply-back stays off.
 
+## On the phones (2026-12-25, #5860)
+
+`[implemented 2026-12-25; UI tests on an iOS simulator and an Android emulator; not tried on a real phone]`
+
+- **Configurations**, Simple and Advanced, in a chat and in New chat: the Folders row reads *Add or change* (*No folder* when there is none), and under it is each folder and repository in the chat: a repository with its GitHub or GitLab mark and `owner/name`, the main one marked, each with a × to take it out. After four it says how many more. Before, the phones had one row of names, read-only in Simple, and New chat's Simple named only the main folder.
+- **The Folders sheet** opens on **In this chat** and its count, then **Folders** and **Repositories** that could join: tap one to add it. The star on every row is the desktop's star, and one line says *Starred ones are connected in every new chat.* **Add a folder** takes a typed path, since a phone can't browse the computer's disk. **Add a repository**, in a started chat, clones one from the connected accounts. Chats' own worktrees are not offered.
+- **The main folder** of a started chat can't change from a phone, and the sheet says so. In New chat, **Main folder** picks among the chat's folders; taking the main one out makes the next one main, and a chat can have none.
+- **New chat starts with every starred folder and repository** on both phones (Android since #5852). A pick for that chat replaces them, *No folder* included, and stays with the draft. An id the computer no longer has is skipped. With none starred, the iPhone takes the last folder used and Android takes none.
+- Two or more starred folders ask for Face ID or the screen lock when a chat starts from a phone: `session:setSupportingWorkspaces` is a signed change.
+- Targets are 44pt and 48dp. Phone views: `apps/ios/App/Views/ChatFolders.swift`, `apps/android/app/src/main/java/com/nekko/android/ui/chat/ChatFolders.kt`.
+
 ## Not yet
 
-- iPhone and Android: the phones show actioned options as plain answers and have no repository list. Folder adding on phones already exists (`workspace:addByPath`), and since 2026-12-01 the phone gate allows `repos:list` (read) and `repos:clone` (change, proof per call; [decision 0136](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0136-phones-list-and-clone-repositories-on-the-computer.md)). The phones' repository list and question actions are to follow in #2415; the repositories folder is still chosen on the computer (see the gaps row in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md)).
+- iPhone and Android: the first version showed actioned options as plain answers and had no repository list. Folder adding on phones already exists (`workspace:addByPath`), and since 2026-12-01 the phone gate allows `repos:list` (read) and `repos:clone` (change, proof per call; [decision 0136](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0136-phones-list-and-clone-repositories-on-the-computer.md)). The phones' repository list and question actions are to follow in #2415; the repositories folder is still chosen on the computer (see the gaps row in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md)).
 - A chat on another connected computer runs options as plain answers (the folder picker would open on this computer, not that one). Its folders are picked in the Folders picker, which adds by typed path.
 - A clone outside the searched folders is not found until it is added with Add folder. No private-repository clone over SSH; clones of very large repositories are capped at 15 minutes.
 

@@ -12,7 +12,5 @@
     <string name="model_clear_search">Effacer la recherche</string>
     <string name="model_limit_resets">Réinitialisation %1$s</string>
     <string name="configurations_where">Où il s’exécute</string>
-    <string name="configurations_manage_folders">Gérer les dossiers</string>
-    <string name="configurations_no_folder">Aucun dossier</string>
     <string name="configurations_gone">La configuration choisie a été supprimée sur votre ordinateur. Ce chat démarre avec celle affichée.</string>
 </resources>

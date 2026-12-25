@@ -139,8 +139,17 @@ public struct NewChatSettings: AdvancedChat {
         if let ids = ChatEnvironment.supporting(adding: id, primary: main, supporting: now.supportingWorkspaceIds) { setFolders(main, ids) }
     }
 
+    /// Taking out the main folder makes the next one the main folder.
     public func removeFolder(_ id: String) async throws {
         let now = current()
-        setFolders(now.workspaceId, now.supportingWorkspaceIds.filter { $0 != id })
+        let others = now.supportingWorkspaceIds.filter { $0 != id }
+        if now.workspaceId == id { setFolders(others.first, Array(others.dropFirst())) } else { setFolders(now.workspaceId, others) }
+    }
+
+    /// Makes a folder already in the chat its main one; the old main folder stays in the chat.
+    public func makeMain(_ id: String) {
+        let now = current()
+        guard now.workspaceId != id else { return }
+        setFolders(id, ((now.workspaceId.map { [$0] } ?? []) + now.supportingWorkspaceIds).filter { $0 != id })
     }
 }
