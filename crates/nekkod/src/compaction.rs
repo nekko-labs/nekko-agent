@@ -222,7 +222,6 @@ async fn run(
             model: model.clone(),
             session_id: session_id.clone(),
             max_output_tokens: v::compaction_sizes(window).1,
-            prompt_caching: settings.get("promptCaching") != Some(&json!(false)),
             ctx: ctx.clone(),
             job: job.clone(),
         };
@@ -308,7 +307,6 @@ struct SummaryCalls {
     model: String,
     session_id: String,
     max_output_tokens: u64,
-    prompt_caching: bool,
     ctx: Ctx,
     job: Arc<Job>,
 }
@@ -344,7 +342,7 @@ impl SummaryCalls {
             // default effort spends minutes per chunk.
             effort: Some(EffortLevel::Low),
             think: Some(false),
-            prompt_caching: Some(self.prompt_caching),
+            prompt_caching: Some(true),
             max_output_tokens: Some(self.max_output_tokens),
             signal: Some(self.job.abort.signal()),
             ..Default::default()

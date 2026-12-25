@@ -3501,7 +3501,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return shown && withUnsavedPrompt(shown, unsaved);
   }, [messages, liveTurn, transcriptThroughId, unsaved]);
   // The prompt cache (spec/models/prompt-cache-expiry.md): earlier expiries mark the transcript.
-  const cacheTtlFor = useMemo(() => cacheTtlLookup(providers, settings?.promptCaching !== false), [providers, settings?.promptCaching]);
+  const cacheTtlFor = useMemo(() => cacheTtlLookup(providers), [providers]);
   const coldTurns = useMemo(() => (settled ? coldPrompts(settled, cacheTtlFor) : undefined), [settled, cacheTtlFor]);
   const rows = useMemo(
     () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs, coldTurns) : []),

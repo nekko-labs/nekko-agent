@@ -56,7 +56,7 @@ describe('agent status glyphs', () => {
 
   it('puts the window number, then Nekko with its status badge, as the agent icon in wall window strips', async () => {
     const wall = (await loadWall()).render(
-      { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid', cols: 2, rows: 1 } },
+      { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' } },
       { sessions: [summary('a'), summary('b')], running: ['a'] },
     );
     expect(windowBody(wall, 'a')).toMatch(/data-frame-icon="true"><span class="wall-number" title="Agent window 1: Ctrl\+1 selects it" aria-label="Window 1">1<\/span><span data-agent-status="true"><span class="wall-mascot" role="img" aria-label="Working"/);
@@ -74,7 +74,7 @@ describe('agent status glyphs', () => {
 
   it('forwards watch counts to real wall strips without hiding working or input', async () => {
     const wall = (await loadWall()).render(
-      { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid', cols: 2, rows: 1 } },
+      { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' } },
       { sessions: [summary('a', { activeWatchCount: 1 }), summary('b', { activeWatchCount: 0 })] },
     );
     expect(windowBody(wall, 'a')).toMatch(/class="wall-mascot pixel-sleeping"[^>]*aria-label="Watching"/);

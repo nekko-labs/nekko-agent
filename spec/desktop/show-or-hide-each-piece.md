@@ -59,7 +59,7 @@ The first-run **Detail** step keeps its three cards as a preset for the switches
 
 ## Agents wall settings
 
-Settings > Look and layout > Agents page > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch.
+Settings > Look and layout > Agents page > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch; since 2026-12-25 it is the only grid setting, and the grid sizes itself.
 
 ## Not done
 

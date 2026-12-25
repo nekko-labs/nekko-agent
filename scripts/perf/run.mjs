@@ -638,7 +638,7 @@ async function measureMemory({ appUrl, mock, api, ids }) {
 
   // ---- GPU layers: every visible wall window working at once.
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: CFG.memory.scale, mobile: false });
-  // The 3 x 2 grid is Dynamic with Settings' Fixed grid on; it has no shortcut
+  // The even grid is Dynamic with Settings' Fixed grid on; it has no shortcut
   // or toolbar button. Turn it on there, as a person would, then come back: the
   // wall reads its layout when it mounts. Wait on the wall's own attribute.
   await app.pressNav('Settings');
