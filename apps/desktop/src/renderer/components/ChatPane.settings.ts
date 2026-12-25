@@ -20,6 +20,7 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     orchestration: settings.orchestration,
     prompts: settings.prompts,
     workspaces: settings.workspaces,
+    dependencyProjects: settings.dependencyProjects,
     defaultChatMode: settings.defaultChatMode,
     mascotEnabled: settings.mascotEnabled,
     agentWorkflow: settings.agentWorkflow,

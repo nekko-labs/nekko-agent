@@ -60,6 +60,41 @@ export interface ComposerDraft {
   videos: string[];
 }
 
+export interface DependencySetupStatus {
+  status: 'pending' | 'running' | 'ready' | 'canceled' | 'failed';
+  recipeId: string;
+  reuse: 'private';
+  projectReusePending: boolean;
+  steps: { workspaceId: string; cwd: string; command: string }[];
+}
+
+export interface DependencyCacheStorage {
+  logicalBytes: number;
+  maxBytes: number;
+}
+
+export type DependencyPilotOption = 'restore' | 'seed' | 'warmRust';
+
+export interface DependencyPilotStatus {
+  recipeId: string;
+  options: DependencyPilotOption[];
+}
+
+type DependencyPreparationScope = { sessionId: string; workspaceId: string };
+export type DependencyPreparationRequest = DependencyPreparationScope & (
+  | { action: 'status' | 'storage' | 'pilotStatus' }
+  | { action: 'run'; recipeId: string; confirm: true }
+  | { action: 'cancel'; recipeId: string }
+  | { action: 'clearIdle'; confirm: true }
+  | { action: 'setBudget'; maxBytes: number; confirm: true }
+  | { action: 'pilot'; option: DependencyPilotOption; recipeId: string; confirm: true }
+);
+
+type DependencyPreparationResult<A> = A extends 'status' | 'run' | 'cancel' ? DependencySetupStatus
+  : A extends 'storage' | 'clearIdle' | 'setBudget' ? DependencyCacheStorage
+  : A extends 'pilotStatus' ? DependencyPilotStatus
+  : unknown;
+
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
   settingsGet: 'settings:get',
@@ -218,6 +253,7 @@ export const IpcChannels = {
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
+  chatPrepareDependencies: 'chat:prepareDependencies',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -1570,6 +1606,8 @@ export interface NekkoApi {
   saveMemory(entry: MemoryEntry): Promise<MemoryEntry[]>;
   deleteMemory(id: string): Promise<void>;
 
+  /** Explicit desktop controls only; not available through the browser bridge or as an agent tool. */
+  prepareDependencies?<R extends DependencyPreparationRequest>(input: R): Promise<DependencyPreparationResult<R['action']>>;
   dependencyProjectSetup(): Promise<DependencyProjectSetup>;
   createDependencyProject(input: CreateDependencyProject): Promise<DependencyProject>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;

@@ -16,6 +16,6 @@ A person preparing a trusted Rust project should be able to approve local compil
 
 ## Status
 
-**Implemented, not exposed:** an internal macOS daemon runner for a fixed offline recipe and an optional local sccache server. It uses a separately approved immutable source export, rejects custom build scripts and proc macros, and deletes its checkout-specific scratch tree. The runner is not wired to approval, worktree admission, setup, arbitrary foreground Cargo commands, or any app control. Linux, Windows, hosted and security-domain routes remain disabled.
+**Implemented, not exposed:** an internal macOS daemon runner for a fixed offline recipe and an optional local sccache server. It uses a separately approved immutable source export, rejects custom build scripts and proc macros, and deletes its checkout-specific scratch tree. The runner is not wired to approval, worktree admission, setup, arbitrary foreground Cargo commands, or any app control on its own. The desktop [Dependencies panel](managed-dependency-preparation.md#desktop-controls) only offers this pilot if the daemon reports it eligible and a person separately confirms it. Linux, Windows, hosted and security-domain routes remain disabled.
 
 **Before a pilot:** wire the authenticated approval and export lifetimes, foreground pressure and shutdown hooks, and cache lifecycle/reclamation. Prove correctness and end-to-end benefit on representative projects before enabling. See [the daemon integration contract](../../docs/build-storage.md#internal-managed-rust-compiler-pilot).

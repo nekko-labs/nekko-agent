@@ -166,6 +166,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot, type ChatMascotHandle } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
+import { ManagedDependencies, managedDependencyCheckouts } from './ManagedDependencies.js';
 import { openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -3959,6 +3960,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
+  const prepareDependencies = window.nekko.prepareDependencies;
+  const managedCheckouts = session && prepareDependencies && paneShown && !readOnly && !computer && !otherProfile &&
+    !claudeCodeChat && !agentAppProvider ? managedDependencyCheckouts(session, settings?.dependencyProjects) : [];
+
   return (
     <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
@@ -3990,9 +3995,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             chat still needs a header of its own. */}
         {surface !== 'composer' && !cleanStart && (
         <ChatHeader title={session?.title || tx('New chat')} subAgent={Boolean(session?.parentSessionId)} inWall={commandCenter}  metadata={
-            git && showWorktree && (
+            session && ((git && showWorktree) || managedCheckouts.length > 0) && (
               <span className="flex min-w-0 shrink items-center gap-1 text-2xs">
-                {session && <WorktreeChip session={session} git={git} disabled={hasLive} onChange={setSession} />}
+                {git && showWorktree && <WorktreeChip session={session} git={git} disabled={hasLive} onChange={setSession} />}
+                {prepareDependencies && managedCheckouts.length > 0 && <ManagedDependencies key={session.id} sessionId={session.id}
+                  prepare={prepareDependencies} checkouts={managedCheckouts} folders={settings?.workspaces} />}
               </span>
             )}>
             {/* This agent's companions sit with its other tools (Logs) rather
