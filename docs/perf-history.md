@@ -66,6 +66,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5843 Share default computer settings and composer launches (2026-12-25)
+Area: iPhone UI tests
+Result: improvement in the matched local selection, not a hosted CI measurement
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.3 Debug, separate fresh iPhone 18 Pro simulators on iOS 27.2. One serial XCTest run each, without retries. Baseline `4daa84148`. All ComputerSettingsEvidenceUITests, plus ComposerConfigurationsEvidenceTests/testChat and the chip width check now inside it. Build and boot excluded.
+
+| Metric | Before | After |
+|---|---|---|
+| Launches | 15 | 10 |
+| Settings | 177.592 s | 127.713 s |
+| Composer | 79.357 s | 78.857 s |
+| Total XCTest time | 256.948 s | 206.570 s |
+
+Why: visit the default settings once instead of five times. Restoring Advanced in the composer costs another interaction, and the small difference there may be noise. Check hosted job times separately.
+
 ### #5792 Native iOS uses the image's own iPhone simulator (2026-12-25)
 Area: CI runner
 Result: improvement in the simulator's boot; about 1 min 20 s sooner through the first UI test, and no difference shown for the whole job
