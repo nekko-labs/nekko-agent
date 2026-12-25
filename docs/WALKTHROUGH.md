@@ -462,6 +462,18 @@ classes, interfaces, types) so the agent and search have a fast map of your code
 - **Search** across the indexed files instantly, or browse the file list with
   per-file symbol counts.
 
+**See what a chat can work in.** Configurations lists the chat's folders and repositories, the main one first.
+Point at one and click × to take it out, or choose **Add or change** to connect more.
+
+**Start every new chat with the same folders.** In that list, click the star beside a
+folder or repository. New chats connect every starred one; the first you starred is the main folder,
+where the agent works. With none starred, a new chat uses the last folder you worked in. A folder this
+computer no longer has is skipped, and a chat with no folder still opens, so you can add one there.
+
+**Continue here**, on a chat that belongs to another computer, copies the conversation into a new chat
+on this computer. It uses this computer's default model, starred folders and saved mode, not the other
+computer's.
+
 ---
 
 ## 7. Memory

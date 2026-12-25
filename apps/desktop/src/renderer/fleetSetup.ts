@@ -1,4 +1,5 @@
 import { useFleet } from './fleet.js';
+import type { Hours } from './fleetHours.js';
 import { here, tiers, type Activity, type Preference, type Tier } from './views/fleetRouting.js';
 
 /**
@@ -25,6 +26,8 @@ export interface SetupChoice {
   model: string;
   role: Role;
   largestTask: Tier;
+  /** It takes work only in these hours (#5796). Left out, the ones it has stay. */
+  hours?: Hours;
   why: string;
 }
 
@@ -104,7 +107,7 @@ export function applySetup(p: SetupProposal, known: ReadonlyArray<string>): numb
   for (const c of p.computers) {
     if (!known.includes(c.id)) continue;
     if (c.takesWork && c.model) {
-      fleet.setHost(c.id, { model: c.model, tier: c.largestTask, dedicated: c.role === 'Dedicated', paused: false });
+      fleet.setHost(c.id, { model: c.model, tier: c.largestTask, dedicated: c.role === 'Dedicated', paused: false, ...('hours' in c ? { hours: c.hours } : {}) });
       set++;
     } else if (useFleet.getState().hosts[c.id]?.model) fleet.setHost(c.id, { paused: true });
   }

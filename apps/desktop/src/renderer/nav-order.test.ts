@@ -50,35 +50,34 @@ describe('hiding rail items', () => {
 });
 
 describe('the Code group', () => {
-  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'training', 'fleet', 'memory', 'settings'];
+  const order = ['command', 'workflows', 'artifacts', 'code', 'git', 'models', 'training', 'fleet', 'memory', 'settings'];
   it('knows which group each destination sits in', () => {
     expect(railGroupOf('git')).toBe('code');
-    expect(railGroupOf('workflows')).toBe('code');
+    expect(railGroupOf('workflows')).toBeNull();
     expect(railGroupOf('fleet')).toBeNull();
     expect(railGroupOf('models')).toBeNull();
   });
-  it('nests each group\'s members under it, in the saved order', () => {
+  it('nests each group\'s members under it, and keeps Automations on the rail itself', () => {
     expect(railTree(order, () => true)).toEqual([
-      { key: 'command' }, { key: 'artifacts' },
-      { key: 'code', children: ['git', 'workflows'] },
+      { key: 'command' }, { key: 'workflows' }, { key: 'artifacts' },
+      { key: 'code', children: ['git'] },
       { key: 'models' },
       { key: 'training' }, { key: 'fleet' }, { key: 'memory' },
       { key: 'settings' },
     ]);
-    const moved = moveNav(order, 'git', 'workflows');
-    expect(railTree(moved, () => true).find((n) => n.key === 'code')?.children).toEqual(['workflows', 'git']);
   });
   it('leaves out hidden members, a hidden group, and a group with nothing shown', () => {
     const tree = railTree(order, (k) => !['fleet', 'memory', 'training', 'git'].includes(k));
-    expect(tree.map((n) => n.key)).toEqual(['command', 'artifacts', 'code', 'models', 'settings']);
-    expect(tree.find((n) => n.key === 'code')?.children).toEqual(['workflows']);
-    expect(railTree(order, (k) => k !== 'code').map((n) => n.key)).not.toContain('code');
+    expect(tree.map((n) => n.key)).toEqual(['command', 'workflows', 'artifacts', 'models', 'settings']);
+    const codeHidden = railTree(order, (k) => k !== 'code').map((n) => n.key);
+    expect(codeHidden).not.toContain('code');
+    expect(codeHidden, 'hiding Code no longer hides Automations').toContain('workflows');
   });
   it('places Code after Library in an order saved before them (navOrderVersion 3)', () => {
     const saved = ['command', 'models', 'artifacts', 'git', 'skills', 'workflows', 'connectors', 'settings'];
     expect(placeRailGroups(saved)).toEqual(['command', 'models', 'artifacts', 'code', 'git', 'skills', 'workflows', 'connectors', 'settings']);
     expect(placeRailGroups(['command', 'code'])).toEqual(['command', 'code']);
-    expect(NAV_ORDER_VERSION).toBe(7);
+    expect(NAV_ORDER_VERSION).toBe(8);
   });
   it('upgrades an order by every placement it missed, and only those', () => {
     const v1 = ['command', 'skills', 'artifacts', 'git', 'settings'];
@@ -92,7 +91,7 @@ describe('the Code group', () => {
     expect(placeAfter(['plugins', 'settings'], 'plugins', 'connectors')).toEqual(['plugins', 'settings']);
   });
   it('puts Models above Code in an order saved before it, and leaves one that already has it there (navOrderVersion 5)', () => {
-    expect(upgradeNavOrder(order, 4)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'training', 'fleet', 'memory', 'settings']);
+    expect(upgradeNavOrder(['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'training', 'fleet', 'memory', 'settings'], 4)).toEqual(['command', 'artifacts', 'models', 'code', 'workflows', 'git', 'training', 'fleet', 'memory', 'settings']);
     expect(upgradeNavOrder(['models', 'command', 'code', 'settings'], 4)).toEqual(['models', 'command', 'code', 'settings']);
     expect(upgradeNavOrder(['code', 'command', 'models'], 5)).toEqual(['code', 'command', 'models']);
   });
@@ -100,6 +99,16 @@ describe('the Code group', () => {
     expect(upgradeNavOrder(['command', 'more', 'fleet', 'plugins', 'settings'], 5)).toEqual(['command', 'plugins', 'fleet', 'settings']);
     expect(upgradeNavOrder(['fleet', 'plugins', 'command', 'more'], 6)).toEqual(['plugins', 'fleet', 'command']);
     expect(upgradeNavOrder(['fleet', 'plugins', 'command'], 7)).toEqual(['fleet', 'plugins', 'command']);
+  });
+  it('takes Automations out of Code and leaves it beside Code in an arranged order, once (navOrderVersion 8)', () => {
+    const arranged = ['settings', 'plugins', 'workflows', 'git', 'code', 'command', 'models', 'artifacts'];
+    const upgraded = upgradeNavOrder(arranged, 7);
+    expect(upgraded).toEqual(['settings', 'plugins', 'git', 'code', 'workflows', 'command', 'models', 'artifacts']);
+    expect(railTree(upgraded, () => true).map((n) => n.key)).toEqual(['settings', 'plugins', 'code', 'workflows', 'command', 'models', 'artifacts']);
+    // With Code hidden it still takes Code's place, and once moved it is left alone.
+    expect(railTree(upgraded, (k) => k !== 'code').map((n) => n.key)).toEqual(['settings', 'plugins', 'workflows', 'command', 'models', 'artifacts']);
+    const moved = moveNav(upgraded, 'workflows', 'settings');
+    expect(upgradeNavOrder(moved, NAV_ORDER_VERSION)).toEqual(moved);
   });
 });
 

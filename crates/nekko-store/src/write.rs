@@ -663,6 +663,21 @@ impl SessionStore {
         settings: &Value,
         snapshot: bool,
     ) -> Result<Value, String> {
+        let mut s = self.new_chat(workspace_id, parent_id, supporting, settings, snapshot)?;
+        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.with_chat(&id, || self.save(&mut s))?;
+        Ok(Value::Object(s))
+    }
+
+    /// The chat [`Self::create_with_mode_defaults`] saves, not yet written.
+    fn new_chat(
+        &self,
+        workspace_id: Option<&str>,
+        parent_id: Option<&str>,
+        supporting: Option<&Value>,
+        settings: &Value,
+        snapshot: bool,
+    ) -> Result<Map<String, Value>, String> {
         let now = nekko_js::now_ms();
         let mut rand = [0u8; 6];
         getrandom::fill(&mut rand).map_err(|e| e.to_string())?;
@@ -775,10 +790,7 @@ impl SessionStore {
                 s.set("gitIsolation", Some(json!(false)));
             }
         }
-        let mut s = s.into_map();
-        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        self.with_chat(&id, || self.save(&mut s))?;
-        Ok(Value::Object(s))
+        Ok(s.into_map())
     }
 
     /// `Object.assign(session, fields); saveSession(session)`, for a service
@@ -1314,7 +1326,55 @@ impl SessionStore {
         self.with_chat(id, || self.fork_held(id, before_message_id))
     }
 
+    /// [`Self::fork`] of a chat that did not start on this computer (a copy synced from another one, or
+    /// an import): the transcript and what protects it, in a chat that otherwise starts as a new one here
+    /// does. The source's folders, provider, model, configuration, tools and servers name things on its own
+    /// computer, so none of them come along. `folders` are this computer's, the main one first.
+    pub fn fork_here(
+        &self,
+        id: &str,
+        before_message_id: &Value,
+        folders: &[String],
+        settings: &Value,
+    ) -> Result<Option<Value>, String> {
+        let Some(copy) = self.with_chat(id, || self.fork_fields(id, before_message_id))? else { return Ok(None) };
+        let supporting = folders.get(1..).map(|rest| json!(rest));
+        let mut s = self.new_chat(folders.first().map(String::as_str), None, supporting.as_ref(), settings, true)?;
+        for key in ["title", "titleAuto", "messages", "chatType", "privacy"] {
+            if let Some(v) = copy.get(key) {
+                s.insert(key.into(), v.clone());
+            }
+        }
+        // What protects the transcript stays with it; this computer's own stricter choice does too.
+        for key in ["offline", "cloudOnly", "incognito", "syncOff"] {
+            if js::truthy(copy.get(key)) {
+                s.insert(key.into(), json!(true));
+            }
+        }
+        if copy.get("readOtherChats") == Some(&json!(false)) {
+            s.insert("readOtherChats".into(), json!(false));
+        }
+        // An offline chat stays on its model: Fusion could move it to a cloud one.
+        if js::truthy(s.get("offline")) {
+            s.insert("cloudOnly".into(), json!(false));
+        }
+        if js::truthy(copy.get("offline")) {
+            s.insert("autoModel".into(), json!(false));
+            s.insert("autoProviderSwitch".into(), json!(false));
+        }
+        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.with_chat(&id, || self.save(&mut s))?;
+        Ok(Some(Value::Object(s)))
+    }
+
     fn fork_held(&self, id: &str, before_message_id: &Value) -> Result<Option<Value>, String> {
+        let Some(mut s) = self.fork_fields(id, before_message_id)? else { return Ok(None) };
+        self.save(&mut s)?;
+        Ok(Some(Value::Object(s)))
+    }
+
+    /// The chat [`Self::fork`] saves, not yet written.
+    fn fork_fields(&self, id: &str, before_message_id: &Value) -> Result<Option<Map<String, Value>>, String> {
         let Some(src) = self.get_raw(id) else { return Ok(None) };
         let Some(src) = src.as_object() else { return Ok(None) };
         let messages = src.get("messages");
@@ -1420,8 +1480,7 @@ impl SessionStore {
         if sandbox {
             s.insert("mode".into(), json!("ask"));
         }
-        self.save(&mut s)?;
-        Ok(Some(Value::Object(s)))
+        Ok(Some(s))
     }
 
     /// `setSessionOptions`.

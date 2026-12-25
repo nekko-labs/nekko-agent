@@ -547,7 +547,7 @@ Open **Settings > Customize** for appearance, what the sidebar shows, desktop be
 
 ### The sidebar
 
-The desktop sidebar holds **Agents**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** and **Automations** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+The desktop sidebar holds **Agents**, **Automations**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
@@ -555,7 +555,9 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 **Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Account > Fleet**. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
 
-The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free** or **Never**, and send a first job. **Set up** at the top opens those steps again. The mark beside a computer says the same at a glance: a full square is always on, a half square works when nobody is using it, an outline is off or asleep, and a hole means it is working now.
+The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
+
+**Map** draws every computer as a laptop, desktop, server or VM. A lit screen is working, a green light is free, and a faded one is asleep or not taking work. Drag to move, pinch or hold Ctrl (Command on a Mac) and scroll to zoom, or use the arrow keys. Choose a computer to see its work, its automations and when it takes work.
 
 From your phone, open **Computers** and tap **Set up now on my computer** to open these steps on a computer you pick. If someone is using it, it shows a notification instead.
 

@@ -51,3 +51,14 @@ A chat belongs to the computer that runs it. A computer being asleep or switched
 ## Not yet
 
 - An account computer's chat list is not kept past a restart (its links are made again from the account), so after a restart an offline account computer lists no chats until it answers. Paired computers keep theirs.
+
+## Continue here starts from this computer's defaults (#5848)
+
+`[implemented 2026-12-25; daemon test with a synced copy, renderer unit tests; not yet between two real computers]`
+
+User intent (Philip): pressing **Continue here** on the laptop, on a chat from the desktop, "needs to switch models to our default one and other defaults like workspace folder, configuration, etc."
+
+- **Kept from the chat:** its title, the whole transcript, its kind (chat, image, ...), and what protects it: incognito, local only, cloud only, sync off, its privacy choices and **Read other chats** when it was off.
+- **Taken from this computer, as any new chat:** the model and account, the starred folders and repositories (the first is the main one; with none starred, the last folder used here), the approval mode, the starred saved mode, effort, tools and connectors. The other computer's folder ids, accounts and saved modes mean nothing here. Before, they were copied, and the first message failed with *A Claude subscription chat needs a workspace folder to run in*.
+- The same holds for a chat imported from another app. Forking a chat of this computer still copies its settings.
+- The daemon does this in `session:fork` (`fork_here`), so a phone that starts from the copy gets it too.

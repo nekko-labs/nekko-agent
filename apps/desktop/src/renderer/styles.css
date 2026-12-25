@@ -1775,7 +1775,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     color: var(--ink);
   }
   /* The rail is used hundreds of times a day, so it answers with colour and
-     opacity only: no spring, no wiggle, no pop on a view switch. */
+     opacity only: no spring, no wiggle, no pop on a view switch. Automations
+     draws its lines once on hover (.icon-draw below, #5830). */
   & svg {
     opacity: 0.82;
     transition: opacity var(--dur-fast) ease;
@@ -1787,6 +1788,20 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     &:hover svg {
       opacity: 1;
     }
+  }
+}
+
+/* The Automations mark on hover: its lines draw and the last block lands, once. */
+@keyframes icon-draw {
+  from { stroke-dashoffset: 1; }
+}
+@keyframes icon-land {
+  from { transform: translate(3px, 3px); opacity: 0; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.nav-item, .settings-nav-item):hover {
+    .icon-draw { stroke-dasharray: 1; animation: icon-draw 200ms var(--ease-out); }
+    .icon-land { animation: icon-land 200ms var(--ease-out); }
   }
 }
 
@@ -5107,6 +5122,36 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .mode-sec.is-sub .mode-info { color: var(--ink-faint); }
 /* A sub-header that starts a second group lower in the same column (Run with every chat). */
 .mode-sec.mode-sec-gap { margin-top: 20px; }
+/* The folders and repositories in a chat (#5849): the list in Configurations, then the menu that changes it. */
+.connected-folders { display: flex; flex-direction: column; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--text-xs); }
+.connected-folders li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; border-radius: 8px; color: var(--ink-soft); animation: folder-row-in var(--dur-med) var(--ease-out); }
+.connected-folders button { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; flex: none; border-radius: 6px; color: var(--ink-faint); }
+@keyframes folder-row-in { from { opacity: 0; } }
+.folder-menu > [role='group'] > p:first-child { padding: 0 8px 4px; }
+.folder-menu { padding-top: 4px; display: flex; flex-direction: column; gap: 16px; }
+.folder-menu-row { display: flex; width: 100%; align-items: center; gap: 4px; min-height: 40px; border-radius: 8px; text-align: left; color: var(--ink-faint); animation: folder-row-in var(--dur-med) var(--ease-out); }
+.folder-menu-row[role='menuitem'] { gap: 8px; min-height: 32px; color: var(--accent); }
+.folder-menu-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; text-align: left; }
+.folder-menu-row[data-connected] .folder-menu-main { color: var(--ink-soft); }
+.folder-menu-state { display: grid; flex: none; place-items: center; color: var(--accent); }
+.folder-menu-state > * { grid-area: 1 / 1; }
+.folder-menu-state > :last-child { display: none; }
+.folder-menu-act { display: grid; flex: none; place-items: center; min-width: 28px; height: 28px; border-radius: 6px; color: var(--ink-faint); }
+.folder-menu-act.text-accent { color: var(--accent); }
+.folder-menu :is(button):focus-visible, .connected-folders button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .connected-folders li:hover, .folder-menu-row:hover { background: var(--q-wash); }
+  .connected-folders button:hover, .folder-menu-act:hover { color: var(--ink); }
+  .connected-folders li:not(:hover, :focus-within) button { opacity: 0; }
+  .folder-menu-row:not(:hover, :focus-within) .folder-menu-quiet { display: none; }
+  .folder-menu-main:hover .folder-menu-state { color: var(--ink); }
+  .folder-menu-main:hover .folder-menu-state > :first-child { display: none; }
+  .folder-menu-main:hover .folder-menu-state > :last-child { display: block; }
+}
+@media (pointer: coarse) {
+  .connected-folders li, .connected-folders button, .folder-menu-row, .folder-menu-act { min-height: 44px; }
+  .connected-folders button, .folder-menu-act { min-width: 44px; }
+}
 /* The folder chip sits under its title like the tiles do. */
 [data-mode-folders] .ctl-menu { max-width: 100%; }
 .mode-row.is-nested { position: relative; margin-left: 10px; padding-left: 14px; }

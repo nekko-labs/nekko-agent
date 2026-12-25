@@ -5,13 +5,13 @@ import XCTest
 @MainActor
 final class ChatAnswersEvidenceTests: XCTestCase {
     func testStoppedReply() {
-        for theme in ["light", "dark"] {
+        for theme in uiTestThemes {
             let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestStoppedReply"])
             XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
             let notice = app.descendants(matching: .any)["stoppedReply"].firstMatch
-            _ = notice.waitForExistence(timeout: 5)
+            let found = notice.waitForExistence(timeout: 5)
             attach(app, "stopped-reply-\(theme)")
-            guard notice.exists else { app.terminate(); continue }
+            guard requireControl(found, "stopped reply notice", theme: theme) else { app.terminate(); continue }
             XCTAssertTrue(app.staticTexts["Usage limit reached"].exists)
             XCTAssertTrue(app.staticTexts["stoppedReply.when"].label.contains("The limit resets"))
             let retry = app.buttons["stoppedReply.resume"]
@@ -26,13 +26,13 @@ final class ChatAnswersEvidenceTests: XCTestCase {
 
     /// Stopped by the person: Continue, or the message's own words changed and sent in its place.
     func testEditAStoppedMessage() {
-        for theme in ["light", "dark"] {
+        for theme in uiTestThemes {
             let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestStoppedByPerson"])
             XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
             let edit = app.buttons["stoppedReply.edit"]
-            _ = edit.waitForExistence(timeout: 5)
+            let found = edit.waitForExistence(timeout: 5)
             attach(app, "stopped-by-person-\(theme)")
-            guard edit.exists else { app.terminate(); continue }
+            guard requireControl(found, "Edit message button", theme: theme) else { app.terminate(); continue }
             XCTAssertEqual(app.buttons["stoppedReply.resume"].label, "Continue")
             edit.tap()
             let editor = app.descendants(matching: .any)["stoppedReply.editor"].firstMatch
@@ -52,13 +52,13 @@ final class ChatAnswersEvidenceTests: XCTestCase {
     }
 
     func testChoices() {
-        for theme in ["light", "dark"] {
+        for theme in uiTestThemes {
             let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestChoices"])
             XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
             let first = app.buttons["replyChoices.item.0"]
-            _ = first.waitForExistence(timeout: 5)
+            let found = first.waitForExistence(timeout: 5)
             attach(app, "choices-\(theme)")
-            guard first.exists else { app.terminate(); continue }
+            guard requireControl(found, "first reply choice", theme: theme) else { app.terminate(); continue }
             XCTAssertTrue(first.isSelected, "the reply's own recommendation starts ticked")
             XCTAssertFalse(app.buttons["replyChoices.item.1"].isSelected)
             app.buttons["replyChoices.item.0"].tap()
@@ -82,6 +82,15 @@ final class ChatAnswersEvidenceTests: XCTestCase {
             attach(app, "choices-sent-\(theme)")
             app.terminate()
         }
+    }
+
+    // Only a deliberate before screenshot may predate the control being tested.
+    private func requireControl(_ found: Bool, _ name: String, theme: String,
+                                file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if !found && ProcessInfo.processInfo.environment["NEKKO_EVIDENCE_BASELINE"] != "1" {
+            XCTFail("Missing \(name) in \(theme)", file: file, line: line)
+        }
+        return found
     }
 
     private func launch(_ theme: String, _ extra: [String]) -> XCUIApplication {

@@ -572,18 +572,17 @@ fun ChatsScreen(
             onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
             big = listOf(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
+                PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
                 // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
                 PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
-                // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
+                // Code opens in place and is remembered, as on the iPhone: Git, Logs and Files.
                 PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
                 }, open = codeOpen, children = listOf(
                     PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
-                    PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
                     PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }),
                     PanelRow(stringResource(R.string.panel_files), R.drawable.panel_nav_files, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
                 )),
-                // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
                 PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
                 }, open = moreOpen, children = buildList {

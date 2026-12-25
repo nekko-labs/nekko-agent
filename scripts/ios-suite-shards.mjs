@@ -29,10 +29,27 @@ export const FIXTURE_LEGS = {
 /** Every leg, for the nightly run and a branch dispatch. */
 export const FULL_SHARDS = ['fixtures', ...Object.keys(FIXTURE_LEGS), 'pairing', 'journeys'];
 
+// Capture-only methods stay callable for local evidence, but no full fixture leg runs them (#5844).
+// Keep these at method level so functional tests in the same classes still run.
+const CAPTURE_ONLY = [
+  'AccountMenuEvidenceUITests/testSignedOutMenuEvidence',
+  'ArtifactCardsEvidenceTests/testArtifactReplyEvidence',
+  'ChatStartEvidenceTests/testTheNewestTextRestsPastTheMiddle',
+  'ComposerChipEvidenceTests/testChipEvidence',
+  'ComposerModeLineEvidenceTests/testModeLineEvidence',
+  'DuskTokensEvidenceTests/testDarkChatStatusEvidence',
+  'GlowAndEffortEvidenceTests/testGlowBesideTheBox',
+  'GlowAndEffortEvidenceTests/testTheGlowMoves',
+  'IconThemeEvidenceTests/testStatusGlyphsEvidence',
+  'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
+  'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
+  'VoiceMicEvidenceTests/testVoiceMicEvidence',
+];
+
 // What a PR, a batch and a merge to main run: the unit tests, one screen test per main flow, and (the pairing
 // leg) a real pairing with a computer. Aim for under 30 minutes on two Macs. A test belongs here only when its
-// flow breaking would stop people using the app, and only while it passes first time, every time. Everything
-// else is nightly. To add one, take one out or show it still fits. The numbers are seconds.
+// flow breaking would stop people using the app, and only while it passes first time, every time. Other
+// functional tests are nightly. To add one, take one out or show it still fits. The numbers are seconds.
 export const MUST_PASS = {
   'FirstRunTests/testWelcomeLeadsToPairing': 39, // first open to pairing
   'FirstRunTests/testRefusesALinkWithNoHostKey': 39, // an unsafe pairing link is refused
@@ -56,10 +73,17 @@ export const SUITE_SHARDS = [...FULL_SHARDS, 'must-pass'];
 /** The xcodebuild selection of one fixture leg. */
 export function fixtureSelectors(shard) {
   const ui = name => `NekkoNativeUITests/${name}`;
-  if (shard === 'fixtures') return ['LiveRelayTests', ...Object.values(FIXTURE_LEGS).flat()].map(name => `-skip-testing:${ui(name)}`);
-  if (shard === 'must-pass') return ['-only-testing:NekkoNativeTests', ...Object.keys(MUST_PASS).map(name => `-only-testing:${ui(name)}`)];
+  const skip = name => `-skip-testing:${ui(name)}`;
+  const only = name => `-only-testing:${ui(name)}`;
+  const inClasses = (name, classes) => classes.includes(name.split('/')[0]);
+  if (shard === 'must-pass') return ['-only-testing:NekkoNativeTests', ...Object.keys(MUST_PASS).map(only)];
+  if (shard === 'fixtures') {
+    const assigned = Object.values(FIXTURE_LEGS).flat();
+    return ['LiveRelayTests', ...assigned, ...CAPTURE_ONLY.filter(name => !inClasses(name, assigned))].map(skip);
+  }
   if (!Object.hasOwn(FIXTURE_LEGS, shard)) throw new Error(`Not a fixture leg: ${shard}`);
-  return FIXTURE_LEGS[shard].map(name => `-only-testing:${ui(name)}`);
+  const classes = FIXTURE_LEGS[shard];
+  return [...classes.map(only), ...CAPTURE_ONLY.filter(name => inClasses(name, classes)).map(skip)];
 }
 
 export function validateShard(shard) {

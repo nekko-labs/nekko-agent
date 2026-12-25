@@ -192,7 +192,8 @@ import { CREATE_OPTIONS } from './CreateMenu.js';
 import type { AgentWindowSelection } from './AgentWindowPicker.js';
 import { AgentLogsDrawer } from './AgentLogsDrawer.js';
 import { layoutWithLogsDrawer, overlayLogsDrawer, useWallLogs } from '../wallLogs.js';
-import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { AutomationsIcon } from '../automationsIcon.js';
 import { COMPANION_DEFAULT, clampCompanion, readCompanionWidth, saveCompanionWidth, shareFromPointer } from './companionWidth.js';
 import './commandWallLayouts.css';
 import { PaneVisibleContext } from '../paneVisibility.js';
@@ -924,7 +925,7 @@ export function CommandWall({
   const iconOf = (kind: PaneKind) => {
     const cls = 'h-3.5 w-3.5 shrink-0 text-ink-faint';
     if (kind === 'terminal') return <TerminalIcon className={cls} />;
-    if (kind === 'automations') return <BoltIcon className={cls} />;
+    if (kind === 'automations') return <AutomationsIcon className={cls} />;
     if (kind === 'insights' || isPluginSurfaceId(kind)) return <LayoutIcon className={cls} />;
     if (kind === 'files') return <FolderIcon className={cls} />;
     if (kind === 'file') return <FileIcon className={cls} />;

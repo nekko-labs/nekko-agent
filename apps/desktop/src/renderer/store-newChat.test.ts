@@ -157,3 +157,17 @@ it('creates an unconfigured media session without inventing a model id', async (
   expect(options.imageParams).not.toHaveProperty('modelId');
   expect(useStore.getState().view).toBe('command');
 });
+
+it('connects every starred folder and repository, and never fails on a folder that is gone (#5848)', async () => {
+  const setSessionSupportingWorkspaces = vi.fn().mockResolvedValue({ ...created, workspaceId: 'a', supportingWorkspaceIds: ['repo'] });
+  const createSession = vi.fn(async (id?: string) => { if (id === 'gone') throw new Error('Workspace not found'); return created; });
+  window.nekko = { createSession, setSessionSupportingWorkspaces, listProviders: vi.fn().mockResolvedValue([]), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+  useStore.setState({ settingsLoaded: true, activeProjectId: 'gone', settings: { workspaces: [{ id: 'a' }, { id: 'repo' }], defaultWorkspaceIds: ['a', 'repo'] } as any });
+  await useStore.getState().newChat();
+  expect(createSession).toHaveBeenLastCalledWith('a');
+  expect(setSessionSupportingWorkspaces).toHaveBeenCalledWith(created.id, ['repo']);
+  useStore.setState({ settings: { workspaces: [] } as any });
+  await useStore.getState().newChat();
+  expect(createSession).toHaveBeenLastCalledWith(undefined);
+  expect(useStore.getState().view).toBe('command');
+});

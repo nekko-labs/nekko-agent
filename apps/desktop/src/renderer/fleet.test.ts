@@ -20,7 +20,7 @@ it('unlocks Fleet with Pro, Team, staff or a server of your own', () => {
 });
 
 it('reads saved state, keeping the first page\'s preference', () => {
-  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [], setupSeen: false });
+  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false });
   expect(readSaved('p', store({ 'fleet-routing:p': 'Personal' })).preference).toBe('Personal');
   expect(readSaved('p', store({ 'fleet:p': '{"preference":"Dedicated","hosts":{"x":{"model":"m","tier":"Quick","dedicated":false}}}' })).hosts.x.model).toBe('m');
   expect(readSaved('p', store({ 'fleet:p': 'not json' })).preference).toBe('Balanced');
