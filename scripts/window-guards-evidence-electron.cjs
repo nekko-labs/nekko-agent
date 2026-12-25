@@ -1,5 +1,6 @@
 const {app,BrowserWindow,ipcMain,protocol,session}=require('electron');const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const dir=process.env.NEKKO_EVIDENCE_DIR,off=!!process.env.NEKKO_NO_GUARD;
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const profile=fs.mkdtempSync(path.join(dir,'profile-'));app.setPath('userData',profile);app.setPath('sessionData',profile);
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 const g=require(path.join(dir,'guards.cjs'));g.registerModScheme();
@@ -31,8 +32,8 @@ if(off)watched.setPermissionRequestHandler((_c,_p,done)=>done(true));else g.guar
 const win=new BrowserWindow({show:false,width:900,height:600,webPreferences:{preload:pre,sandbox:false,contextIsolation:true,webviewTag:true}});windows.add(win.webContents.id);
 if(!off){g.guardModFrames(win.webContents);g.guardPreviewFrames(win.webContents,pages.pageOf)}
 await win.loadFile(host);const run=js=>win.webContents.executeJavaScript(js,true);
-const frame=(name,src,sandbox='allow-scripts allow-forms allow-modals')=>run(`(()=>{let f=document.getElementsByName(${JSON.stringify(name)})[0];if(!f){f=document.createElement('iframe');f.name=${JSON.stringify(name)};f.sandbox=${JSON.stringify(sandbox)};document.body.append(f)}f.src=${JSON.stringify(src)}})()`);
-const serve=(name,internet=false)=>run(`nekko.call(${JSON.stringify('htmlPreview:serve')},${JSON.stringify(path.join(files,name))},{internet:${internet}})`);
+const frame=(name,src,sandbox='allow-scripts allow-forms allow-modals')=>run(`(()=>{let f=document.getElementsByName(${js(name)})[0];if(!f){f=document.createElement('iframe');f.name=${js(name)};f.sandbox=${js(sandbox)};document.body.append(f)}f.src=${js(src)}})()`);
+const serve=(name,internet=false)=>run(`nekko.call(${js('htmlPreview:serve')},${js(path.join(files,name))},{internet:${internet}})`);
 for(const n of ['script','refresh','blob','data','child','link','own'])await frame(n,(await serve(n+'.html')).url);
 await frame('online',(await serve('online.html',true)).url);await sleep(2500);
 const at=n=>win.webContents.mainFrame.frames.find(f=>f.name===n);
