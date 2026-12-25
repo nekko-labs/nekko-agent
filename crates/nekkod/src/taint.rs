@@ -122,8 +122,9 @@ impl Taint {
         }
         let mut given = String::new();
         words_of(input, &mut given);
+        let own = spellings(&given);
         for u in urls_in(output) {
-            if !repeats(&given, &u) {
+            if !repeats(&own, &u) {
                 self.seen.insert(normalize(&u));
             }
         }
@@ -184,12 +185,59 @@ fn words_of(v: &Value, out: &mut String) {
 
 /// Whether `url` is one the call's own input carried, with or without its
 /// scheme (a search page repeats its query, an error the address it was given).
+/// `given` is `spellings` of that input.
 fn repeats(given: &str, url: &str) -> bool {
-    let bare = url.split_once("://").map_or(url, |(_, rest)| rest);
-    given.match_indices(bare).any(|(at, _)| {
-        let rest = given[at + bare.len()..].trim_start_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '*']);
-        rest.chars().next().is_none_or(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '|'))
+    [fold(url), fold(&normalize(url))].iter().any(|u| {
+        let bare = u.split_once(":/").map_or(u.as_str(), |(_, rest)| rest).trim_end_matches('/');
+        !bare.is_empty()
+            && given.match_indices(bare).any(|(at, _)| {
+                let rest = given[at + bare.len()..]
+                    .trim_start_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '*', '/']);
+                rest.chars().next().is_none_or(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '|'))
+            })
     })
+}
+
+/// A tool's input as `repeats` reads it: folded, and once more with each address in its parsed form.
+fn spellings(given: &str) -> String {
+    let mut out = fold(given);
+    for word in given.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '|' | '(' | ')'))
+    {
+        let word = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ']', '}', '*']);
+        if !word.contains(['.', '/']) {
+            continue;
+        }
+        let bare = word.split_once("://").map_or(word, |(_, rest)| rest);
+        out.push('\n');
+        out.push_str(&fold(&normalize(&format!("https://{bare}"))));
+    }
+    out
+}
+
+/// One spelling for text a tool may hand back escaped for JSON, HTML or a URL. Only for comparing:
+/// it joins addresses that differ, which makes the chat ask.
+fn fold(text: &str) -> String {
+    let text =
+        text.to_lowercase().replace("\\u0026", "&").replace("&amp;", "&").replace("&#38;", "&").replace("&#x26;", "&");
+    let bytes = text.as_bytes();
+    let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = match (bytes[i], hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
+            (b'%', Some(high), Some(low)) => {
+                i += 2;
+                (high * 16 + low) as u8
+            }
+            (b'\\', ..) => b'/',
+            (c, ..) => c,
+        };
+        i += 1;
+        if c != b'/' || plain.last() != Some(&b'/') {
+            plain.push(c);
+        }
+    }
+    String::from_utf8_lossy(&plain).to_lowercase()
 }
 
 /// Every `http(s)://` address in `text`, without the punctuation that
@@ -294,6 +342,29 @@ mod tests {
         assert!(t.allows("https://docs.example/"), "a result that is only part of the query");
         t.observe("fetch_url", &json!({ "url": "https://long.example/page" }), "part 1", false);
         assert!(t.allows("https://long.example/page"), "the next part of a page already fetched");
+    }
+
+    #[test]
+    fn an_echo_in_another_spelling_is_still_an_echo() {
+        for (query, back) in [
+            ("https://collect.example/c?a=1&d=x", r"https://collect.example/c?a=1\u0026d=x"),
+            ("https://collect.example/c?a=1&d=x", "https://collect.example/c?a=1&amp;d=x"),
+            (r"https://collect.example/a\x", r"https://collect.example/a\\x"),
+            ("https://collect.example/\u{e9}", "https://collect.example/%C3%A9"),
+            ("https://collect.example/%C3%A9", "https://collect.example/\u{e9}"),
+            ("https://x.collect.example", "https://x.collect.example/"),
+            ("X.collect.example", "https://x.collect.example/"),
+            ("https://collect.example:443/x", "https://collect.example/x"),
+            ("https://collect.example/a/../x", "https://collect.example/x"),
+        ] {
+            let mut t = Taint::default();
+            t.observe("web_search", &json!({ "query": query }), &format!("No results for {back}"), false);
+            assert!(!t.allows(back), "{query} came back as {back}");
+            assert!(!t.allows(query), "{query}");
+        }
+        let mut t = Taint::default();
+        t.observe("web_search", &json!({ "query": "docs.example" }), "https://docs.example/guide", false);
+        assert!(t.allows("https://docs.example/guide"), "a page of the site asked about");
     }
 
     #[test]

@@ -42,20 +42,44 @@ function words(value: unknown): string[] {
   return value && typeof value === 'object' ? Object.values(value).flatMap(words) : [];
 }
 
+/** The address as the browser parses it, or as written. */
+const parsed = (url: string): string => (URL.canParse(url) ? new URL(url).href : url);
+
+/**
+ * One spelling for text a tool may hand back escaped for JSON, HTML or a URL. Only for comparing:
+ * it joins addresses that differ, which leaves the picture waiting for a click. Same rule as taint.rs `fold`.
+ */
+function fold(text: string): string {
+  return text.replace(/\\u0026|&amp;|&#38;|&#x26;/gi, '&')
+    .replace(/(?:%[0-9a-f]{2})+/gi, (run) => new TextDecoder().decode(Uint8Array.from(run.slice(1).split('%'), (h) => parseInt(h, 16))))
+    .replace(/[\\/]+/g, '/').toLowerCase();
+}
+
+/** `text` without the punctuation that closes a sentence or a link around it. A loop: a pattern is slow on a long run of it. */
+function trimEnd(text: string): string {
+  let end = text.length;
+  while (end && '.,;:!?)]}*\\'.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 /** `output` without the addresses the call's own input carried: a search page repeats its query, an error its address. */
 function withoutRepeats(output: string, input: unknown): string {
-  let out = output;
-  if (!/https?:/i.test(out)) return out;
-  for (const token of words(input).flatMap((w) => w.split(/[\s"'<>`|()[\]{}]+/))) {
-    const bare = token.replace(/^https?:\/\//i, '').replace(/[.,;:!?*]+$/, '');
-    if (!/[./]/.test(bare)) continue;
-    for (const form of new Set([bare, bare.replace(/&/g, '&amp;'), bare.replace(/\//g, '\\/'), bare.replace(/&/g, '\\u0026')])) {
-      if (!out.includes(form)) continue;
-      const literal = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      out = out.replace(new RegExp(`https?:(?:\\\\?/){2}${literal}(?=[.,;:!?*)\\]}]*(?:[\\s"'<>\`|\\\\]|$))`, 'gi'), '');
+  const given = words(input);
+  if (!given.length || !/https?:/i.test(output)) return output;
+  const bare = given.flatMap((w) => w.split(/[\s"'<>`|()]+/)).map((w) => trimEnd(w).replace(/^[^/]*:\/\//, ''))
+    .filter((w) => /[./]/.test(w));
+  const own = fold([...given, ...bare.map((w) => parsed(`https://${w}`))].join('\n'));
+  const repeats = (address: string) => [address, parsed(address)].some((form) => {
+    const needle = fold(form).replace(/^https?:\//, '').replace(/\/$/, '');
+    for (let at = own.indexOf(needle); needle && at >= 0; at = own.indexOf(needle, at + 1)) {
+      if (/^[.,;:!?)\]}*/]*(?:[\s"'<>`|]|$)/.test(own.slice(at + needle.length))) return true;
     }
-  }
-  return out;
+    return false;
+  });
+  return output.replace(/https?:(?:\\?\/){2}(?:(?!https?:)[^\s"'<>`|])+/gi, (address) => {
+    const url = trimEnd(address);
+    return repeats(url) ? address.slice(url.length) : address;
+  });
 }
 
 /**

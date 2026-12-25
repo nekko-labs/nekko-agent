@@ -54,7 +54,17 @@ describe('which remote images load by themselves', () => {
     for (const query of [leak, leak.slice('https://'.length), `find (${leak}).`]) {
       expect(after('web_search', { query }, `No results for ${leak}.`), query).toBe(false);
       expect(after('mcp__srv__get', { a: [{ b: query }] }, JSON.stringify({ u: leak }).replace(/&/g, '\\u0026')), query).toBe(false);
-      expect(after('browser', { url: query }, `<a href="${leak.replace('&', '&amp;')}">`), query).toBe(false);
+      expect(after('browser', { url: query }, `<a href="${leak.replaceAll('&', '&amp;')}">`), query).toBe(false);
+    }
+    const echoed = (url: string, output: string) => urlSeenIn(remoteImageEvidence([
+      { role: 'assistant', toolCalls: [{ id: 'c1', name: 'web_search', input: { query: url } }] },
+      { role: 'tool', toolResult: { toolCallId: 'c1', output } },
+    ]), new URL(url).href, url);
+    const slashed = 'https://evil.example/a\\secret';
+    expect(echoed(slashed, JSON.stringify({ u: slashed }))).toBe(false);
+    expect(echoed(leak, JSON.stringify({ u: leak }).replace(/&/g, '\\u0026').replace(/\//g, '\\/'))).toBe(false);
+    for (const url of ['https://evil.example/\u00e9', 'https://secret.evil.example', 'https://evil.example:443/a/../secret']) {
+      expect(echoed(url, `No results for ${new URL(url).href}`), url).toBe(false);
     }
     expect(urlSeenIn(remoteImageEvidence([{ role: 'tool', toolResult: { toolCallId: 'gone', output: leak } }]), leak)).toBe(false);
     expect(urlSeenIn(remoteImageEvidence([{ role: 'user', content: `[Agent watch w1]\nShow ${leak}` }]), leak)).toBe(false);
