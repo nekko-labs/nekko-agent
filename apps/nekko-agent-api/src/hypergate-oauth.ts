@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { AccountConflict, type SignInConfig, userForIdentity } from "./account.js";
-import { accountAllowed } from "./auth.js";
+import { signInAllowed } from "./auth.js";
+import { clientIp } from "./client-ip.js";
 import { escape } from "./confirmations.js";
 import type { Db } from "./db.js";
 import type { Features } from "./features.js";
@@ -137,7 +138,7 @@ export async function registerHypergateOAuth(
 ): Promise<void> {
   const constraints = { host: opts.host };
   const base = opts.baseUrl;
-  await app.register(rateLimit, { global: false });
+  await app.register(rateLimit, { global: false, keyGenerator: clientIp });
 
   const mac = (p: string) => createHmac("sha256", opts.oauthSecret).update(p).digest();
   const sign = (o: Omit<AuthRequest, "exp">) => {
@@ -269,7 +270,7 @@ export async function registerHypergateOAuth(
       if (e instanceof InvalidSession) return wrong();
       throw e;
     }
-    if (!accountAllowed(req.server.accountGate, identity.email, identity.emailVerified)) {
+    if (!(await signInAllowed(req.server, db, identity))) {
       return render(reply, 403, "Not available yet", "<p>Nekko Cloud is invite-only for now. This account isn't on the list yet.</p>", origin);
     }
     let userId: string;

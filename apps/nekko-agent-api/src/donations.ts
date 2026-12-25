@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
 import { bytes } from "./sync.js";
 
@@ -22,11 +23,11 @@ export function registerDonations(app: FastifyInstance, db: Db, rateLimit: { max
   // logLevel silent: Fastify's request log would otherwise record the sender's IP.
   app.post("/v1/donations", { bodyLimit: MAX_DONATION_BYTES * 2, logLevel: "silent" }, async (req, reply) => {
     const now = Date.now();
-    const hit = hits.get(req.ip);
+    const hit = hits.get(clientIp(req));
     if (hit && hit.resetAt > now) {
       if (++hit.count > rateLimit.max) return reply.code(429).send({ error: "rate-limited" });
     } else {
-      hits.set(req.ip, { count: 1, resetAt: now + rateLimit.windowMs });
+      hits.set(clientIp(req), { count: 1, resetAt: now + rateLimit.windowMs });
       if (hits.size > 10_000) for (const [ip, h] of hits) if (h.resetAt <= now) hits.delete(ip);
     }
     const body = (req.body ?? {}) as Record<string, unknown>;

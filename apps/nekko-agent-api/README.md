@@ -276,7 +276,8 @@ await sendTransactional(db, mailer, {
 Request log lines hold method, path (never the query string), status and
 timing: no client IP, port or host, so the tokens in confirm and unsubscribe
 links stay out of Fly's logs (`LOG_SERIALIZERS` in `src/server.ts`). Rate
-limits count IPs in memory only.
+limits count IPs in memory only (`src/client-ip.ts`): on Fly the address comes from
+`Fly-Client-IP`, and an IPv6 /64 counts as one client.
 
 With `ALERT_EMAIL` set (and `RESEND_API_KEY`), a 5xx answer or a failed
 background job emails that address, at most once per 15 minutes, naming only

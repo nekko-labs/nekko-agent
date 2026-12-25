@@ -7,6 +7,7 @@ import { registerAccountManagement, type AccountManagementOptions } from "./acco
 import { registerBilling, StripeProvider, type Stripe } from "./billing.js";
 import type { BillingProvider } from "./billing-provider.js";
 import { accountGateFrom } from "./auth.js";
+import { clientIp } from "./client-ip.js";
 import { type PasskeyConfig, registerPasskeys } from "./passkeys.js";
 import { DEFAULT_STAFF_EMAILS, type Feature, type Features, registerFeatures } from "./features.js";
 import type { Alert } from "./alerts.js";
@@ -155,6 +156,10 @@ export interface ServerOptions {
   blobStoreDir?: string;
   /** Tests: shorter timers and smaller limits for editing shared files together. */
   shareLive?: Partial<LiveLimits>;
+  /** Fly's proxy is in front (FLY_APP_NAME is set there), so rate limits read the client from its header. */
+  behindFly?: boolean;
+  /** Development only: the local web console is served from this app and runs scripts. */
+  pagePolicy?: string;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -185,10 +190,22 @@ export function databaseUnavailable(e: { message?: string; code?: unknown }): bo
 export const DEFAULT_PUBLIC_URL ="https://nekko-agent-api.fly.dev";
 export const DEFAULT_ORIGINS = ["https://nekkoagent.com", "https://www.nekkoagent.com", "https://app.nekkoagent.com"];
 
+/** Pages here are text, inline styles and forms that post back. */
+export const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 export function buildServer(opts: ServerOptions): FastifyInstance {
-  // Fly's proxy is the one hop in front of the service; trust it for the client IP.
+  // Fly's proxy is the one hop in front of the service. Rate limits read the client from its own header (client-ip.ts).
   const logger = opts.logger ? { serializers: LOG_SERIALIZERS, ...(typeof opts.logger === "object" ? opts.logger : {}) } : false;
   const app = Fastify({ logger, trustProxy: (_addr: string, hop: number) => hop === 0, bodyLimit: 8 * 1024 });
+  if (opts.behindFly ?? !!process.env.FLY_APP_NAME) app.decorate("behindFly", true as const);
+  // Nothing served here is meant to run a script, load from another site or sit in a frame.
+  // A page that needs its own policy (the OAuth forms) sets it first.
+  app.addHook("onSend", async (_req, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    if (String(reply.getHeader("content-type") ?? "").startsWith("text/html") && !reply.hasHeader("content-security-policy")) {
+      reply.header("content-security-policy", opts.pagePolicy ?? PAGE_POLICY);
+    }
+  });
   const origins = new Set(opts.allowedOrigins);
   const features: Features = {
     staff: new Set((opts.staffEmails ?? DEFAULT_STAFF_EMAILS).map((e) => e.trim().toLowerCase()).filter(Boolean)),
@@ -300,11 +317,12 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (origin && !origins.has(origin)) return reply.code(403).send({ error: "Origin not allowed." });
 
     const now = Date.now();
-    const hit = hits.get(req.ip);
+    const client = clientIp(req);
+    const hit = hits.get(client);
     if (hit && hit.resetAt > now) {
       if (++hit.count > max) return reply.code(429).send({ error: "Too many signups. Try again later." });
     } else {
-      hits.set(req.ip, { count: 1, resetAt: now + windowMs });
+      hits.set(client, { count: 1, resetAt: now + windowMs });
       if (hits.size > 10_000) for (const [ip, h] of hits) if (h.resetAt <= now) hits.delete(ip);
     }
 
@@ -386,7 +404,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   // limit of its own; reading the account is as cheap as any sync call.
   const auth = opts.authRateLimit ?? { max: 30, windowMs: 60 * 1000 };
   app.register(async (scope) => {
-    await scope.register(rateLimit, { max: sync.max, timeWindow: sync.windowMs });
+    await scope.register(rateLimit, { max: sync.max, timeWindow: sync.windowMs, keyGenerator: clientIp });
     registerHypergate(scope, opts.db, features, { max: sync.max, timeWindow: sync.windowMs });
     const reviewers = opts.privacyReviewers ?? [];
     if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers, opts.pushDispatch));
@@ -425,7 +443,11 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
   registerPluginInstalls(app, opts.db, opts.pluginInstalls);
-  if (opts.machines) registerMachines(app, opts.db, opts.machines);
+  const machines = opts.machines;
+  if (machines) app.register(async (scope) => {
+    await scope.register(rateLimit, { global: false, keyGenerator: clientIp });
+    registerMachines(scope, opts.db, features, machines);
+  });
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
   if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);

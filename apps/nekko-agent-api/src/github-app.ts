@@ -6,13 +6,15 @@
  * connected GitHub user.
  *
  * Privacy boundary: the caller's GitHub token is forwarded to api.github.com
- * only to identify the user (GET /user). It is never stored, never logged, and
- * never forwarded anywhere else.
+ * only to identify the user (GET /user) and to check that the token itself can
+ * write to the repo (GET /repos/{owner}/{repo}). It is never stored, never
+ * logged, and never forwarded anywhere else.
  */
 import { createHash, createSign } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { authenticate } from "./auth.js";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
 import { type Features, featuresFor } from "./features.js";
 
@@ -59,6 +61,9 @@ function makeAppJwt(clientId: string, privateKey: string): string {
 
 type FetchFn = typeof fetch;
 
+/** `scopes` is GitHub's `X-OAuth-Scopes`: null for tokens that have no scopes (fine-grained and App user tokens). */
+interface GhAnswer { ok: boolean; status: number; data: unknown; scopes: string[] | null }
+
 /**
  * GET a GitHub API path with the given bearer token. Caps the response body at
  * 512 KB. Never follows redirects.
@@ -67,7 +72,7 @@ async function ghGet(
   fetcher: FetchFn,
   path: string,
   token: string,
-): Promise<{ ok: boolean; status: number; data: unknown }> {
+): Promise<GhAnswer> {
   const res = await fetcher(`${GITHUB_API}${path}`, {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
@@ -89,7 +94,7 @@ async function ghPost(
   path: string,
   token: string,
   body: unknown,
-): Promise<{ ok: boolean; status: number; data: unknown }> {
+): Promise<GhAnswer> {
   const res = await fetcher(`${GITHUB_API}${path}`, {
     method: "POST",
     redirect: "error",
@@ -105,9 +110,10 @@ async function ghPost(
   return readGhBody(res);
 }
 
-async function readGhBody(res: Response): Promise<{ ok: boolean; status: number; data: unknown }> {
+async function readGhBody(res: Response): Promise<GhAnswer> {
+  const scopes = res.headers.get("x-oauth-scopes")?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
   const reader = res.body?.getReader();
-  if (!reader) return { ok: res.ok, status: res.status, data: null };
+  if (!reader) return { ok: res.ok, status: res.status, data: null, scopes };
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -128,7 +134,7 @@ async function readGhBody(res: Response): Promise<{ ok: boolean; status: number;
   } catch {
     // Non-JSON body: data stays null.
   }
-  return { ok: res.ok, status: res.status, data };
+  return { ok: res.ok, status: res.status, data, scopes };
 }
 
 /** Roles that count as write access to a repository. */
@@ -144,7 +150,9 @@ export type MintResult =
  * Core token-minting logic, extracted for unit testing with a stand-in fetcher.
  *
  * Steps:
- * 1. Identify the user via their own GitHub token (GET /user, token not stored).
+ * 1. Identify the user via their own GitHub token (GET /user, token not stored);
+ *    it must be the GitHub account linked to the caller, when one is linked.
+ *    Then check that the token itself may write to the repo.
  * 2. Find the App's installation on the repo (GET /repos/{owner}/{repo}/installation).
  * 3. Mint a metadata:read token to check collaborator permission.
  * 4. Confirm the user has write (admin/maintain/write) access.
@@ -156,12 +164,26 @@ export async function mintAppToken(
   owner: string,
   repoName: string,
   fetcher: FetchFn = fetch,
+  linkedGithubId: number | null = null,
 ): Promise<MintResult> {
   // Step 1: identify the caller from their own token (never stored or logged).
   const userRes = await ghGet(fetcher, "/user", githubToken);
   if (!userRes.ok) return { ok: false, error: "github-error" };
-  const userLogin = (userRes.data as Record<string, unknown> | null)?.login;
+  const { login: userLogin, id: userId } = (userRes.data ?? {}) as Record<string, unknown>;
   if (typeof userLogin !== "string" || !userLogin) return { ok: false, error: "github-error" };
+  if (linkedGithubId !== null && userId !== linkedGithubId) return { ok: false, error: "no-write-access" };
+
+  // The person's role (step 4) says nothing about this token: a token made for
+  // sign-in or for another repo must not come back as one that can write here.
+  const repoRes = await ghGet(fetcher, `/repos/${owner}/${repoName}`, githubToken);
+  if (!repoRes.ok) return { ok: false, error: repoRes.status === 403 || repoRes.status === 404 ? "no-write-access" : "github-error" };
+  const repo = repoRes.data as { private?: unknown; permissions?: { push?: unknown } } | null;
+  if (repo?.permissions?.push !== true) return { ok: false, error: "no-write-access" };
+  // `permissions` is the person's; a token with scopes also needs the one that covers this repo.
+  const { scopes } = repoRes;
+  if (scopes && !scopes.includes("repo") && !(repo.private === false && scopes.includes("public_repo"))) {
+    return { ok: false, error: "no-write-access" };
+  }
 
   const appJwt = makeAppJwt(config.clientId, config.privateKey);
 
@@ -243,7 +265,7 @@ export function registerGitHubApp(
       timeWindow: "1 minute",
       keyGenerator: (req) => {
         const auth = req.headers.authorization;
-        return typeof auth === "string" && auth ? `t:${createHash("sha256").update(auth).digest("hex")}` : `ip:${req.ip}`;
+        return typeof auth === "string" && auth ? `t:${createHash("sha256").update(auth).digest("hex")}` : `ip:${clientIp(req)}`;
       },
     });
 
@@ -269,7 +291,9 @@ export function registerGitHubApp(
       const owner = body.repo.slice(0, slashIdx);
       const repoName = body.repo.slice(slashIdx + 1);
 
-      const result = await mintAppToken(config, rawGithubToken, owner, repoName, fetcher);
+      const { rows: linked } = await db.query<{ github_user_id: string | number | null }>("select github_user_id from users where id = $1", [caller.userId]);
+      const linkedId = linked[0]?.github_user_id;
+      const result = await mintAppToken(config, rawGithubToken, owner, repoName, fetcher, linkedId == null ? null : Number(linkedId));
 
       if (!result.ok) {
         if (result.error === "not-installed") {
