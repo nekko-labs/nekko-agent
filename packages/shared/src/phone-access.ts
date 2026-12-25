@@ -25,6 +25,7 @@ import {
   phoneVoiceRequestProblem,
   PHONE_VOICE_REDO_CHANNELS,
 } from './phone-access-voice.js';
+import type { ImageCompanionRole } from './engine.js';
 import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
@@ -949,7 +950,11 @@ export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettin
 /** Refused with `server-locked` while the Model Server sets its own. */
 export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
-export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
+export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
+// A new companion role fails to compile here until a phone is refused its path too.
+type UnlistedRole = Exclude<ImageCompanionRole, (typeof PHONE_PRESET_PATH_KEYS)[number]>;
+const _everyRoleListed: [UnlistedRole] extends [never] ? true : UnlistedRole = true;
+void _everyRoleListed;
 
 /** Chat options that are on or off. */
 export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate', 'readOtherChats'] as const;

@@ -7,9 +7,11 @@
  * It listens only on the addresses it is given: this computer's Tailscale
  * address and, unless the owner switched it off, its private LAN addresses
  * (RFC 1918 only, see relay-listen.ts), so it is reachable from the tailnet
- * and the local network and nowhere else. Agent enrollment is open because
- * the only agent that can reach it is this computer; phones still need the
- * room key and a pairing code, and every frame stays end-to-end sealed. No
+ * and the local network and nowhere else. Agent enrollment is open: anyone on
+ * those networks can hold a room of their own here, so the relay must stand up
+ * to any agent. This computer's room stays its own while it holds it (another
+ * agent needs the room key), phones also need a pairing code and pin the
+ * computer's host key, and every frame stays end-to-end sealed. No
  * push: a private relay has no APNs or FCM keys.
  *
  * Environment: `NEKKO_RELAY_HOST`, `NEKKO_RELAY_PORT`, `NEKKO_RELAY_LAN_HOSTS`
