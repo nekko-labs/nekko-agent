@@ -39,13 +39,15 @@ app.whenReady().then(async () => {
   const run = (s) => win.webContents.executeJavaScript('(async () => { const r = await (' + s + '); return r instanceof Element ? true : r; })()', true);
   const wait = async (s) => { for (let i = 0; i < 100; i++) { if (await run(s)) return; await sleep(100); } throw Error('Timed out: ' + s); };
   const check = async (name, s) => { await wait(s); checks.push(name); };
+  // JSON for inside evaluated code: escapes the characters that could end the string or the script.
+  const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const box = (id) => `document.querySelector('[data-testid=${id}]')`;
   const rows = (id, row) => `${box(id)}.querySelectorAll('${row}').length`;
   const shot = async (name) => { win.webContents.invalidate(); await sleep(300); fs.writeFileSync(path.join(out, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); };
   const show = (id) => run(`${box(id)}.scrollIntoView({ block: 'start', behavior: 'instant' })`);
   // Time from the action to the frame after React drew it.
   const timed = (action) => run(`new Promise((done) => { const t = performance.now(); ${action}; requestAnimationFrame(() => setTimeout(() => done(performance.now() - t))); })`);
-  const type = (id, value) => `(() => { const el = ${box(id)}.querySelector('[data-testid=long-list-find]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+  const type = (id, value) => `(() => { const el = ${box(id)}.querySelector('[data-testid=long-list-find]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${js(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`;
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await wait('!!window.layoutFixture');
