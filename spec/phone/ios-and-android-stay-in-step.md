@@ -35,6 +35,10 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | Dictation fallback on the phone | Apple's speech recognizer | Android's speech recognizer |
 | Stay connected in the background | Background time and grace | Keep-alive foreground service |
 
+| Gap | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
+
 ## Live dashboard voice gaps (current worktree, native-unverified)
 
 Both implementations use scoped counts and initial English `status`, `send to NAME saying MESSAGE`, `confirm send to NAME saying MESSAGE`, `cancel` grammar. No focused-chat fallback, free-form assistant or approvals dispatcher is implemented. Exact confirmation expires after 60 seconds. See [dashboard behavior and pending checks](live-card-status-dashboard.md).

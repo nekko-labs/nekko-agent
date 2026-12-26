@@ -337,9 +337,9 @@ struct ChatView: View {
             .contentMargins(.top, topRoom, for: .scrollContent)
             .hidesPillOnScroll($pillHidden)
           }
-            // The bar has no background to hide what scrolls behind it: stop the transcript at the
-            // bar's top edge, and leave the top open so it still runs under the header.
-            .clipShape(Rectangle().scale(x: 1, y: 2, anchor: .bottom))
+            // The message box is the only glass: the transcript runs on behind it and fades softly
+            // into the bar's top edge, as it does under the header, with no clip line.
+            .modifier(BottomBarFade())
             .modifier(HeaderBlurFade())
             .nekkoPage()
             // Follow streamed output only while the reader is at the end, and
