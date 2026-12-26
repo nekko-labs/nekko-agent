@@ -2,7 +2,6 @@
 <!-- Translated from values/strings_connection.xml. -->
 <resources>
     <string name="conn_tailscale">Tailscale</string>
-    <string name="conn_word_tailscale_off">Tailscale 已关闭</string>
     <string name="conn_word_offline">离线</string>
     <string name="conn_word_no_answer">无响应</string>
     <string name="conn_word_not_found">未找到</string>
@@ -22,7 +21,7 @@
     <string name="conn_details">详情</string>
     <string name="conn_names_and">%1$s 和 %2$s</string>
     <string name="conn_names_list">%1$s、%2$s</string>
-    <string name="conn_tailscale_line">请打开 Tailscale 以连接 %1$s。</string>
+    <string name="conn_tailscale_fix">如果它已开机，请打开 Tailscale 以连接。</string>
     <string name="conn_waits_one">有 1 条提示词等待发送。</string>
     <string name="conn_waits_other">有 %1$d 条提示词等待发送。</string>
     <string name="conn_stopped_line">你已在此停止远程访问。</string>

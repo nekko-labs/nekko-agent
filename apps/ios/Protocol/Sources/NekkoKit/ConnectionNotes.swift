@@ -87,8 +87,9 @@ public struct ConnectionFacts: Equatable, Sendable {
 
 public enum ConnectionNotes {
     /// The strip's items: every computer in order, each saying its own problem.
-    /// A computer only Tailscale reaches says "Tailscale off" itself when Tailscale is off on this phone;
-    /// one this phone may also reach through Nekko Cloud Relay is never blamed on Tailscale.
+    /// A computer only Tailscale reaches is "offline" like any other when Tailscale is off on this phone (the phone
+    /// can't tell which of the two is off); opened, it offers Tailscale. One this phone may also reach through Nekko
+    /// Cloud Relay never mentions it.
     /// `time` formats a safety exit's moment (the app passes the locale's short time).
     public static func make(_ computers: [ConnectionFacts], tailscaleOn: Bool,
                             time: (Int64) -> String = { _ in "" }) -> [ConnectionNote] {
@@ -131,9 +132,9 @@ public enum ConnectionNotes {
                                "Open it there; this phone keeps trying.", [])
             }
         }
-        // Only Tailscale reaches it and Tailscale is off here: that is the fix, not a vague "no answer".
+        // Only Tailscale reaches it and Tailscale is off here: offline, with Tailscale as the thing to try behind the tap.
         if !c.offTailnet, TailscaleApp.shouldOffer(route: c.route, tailscaleOn: tailscaleOn, state: c.state) {
-            return problem(.warning, "Tailscale off", "Turn on Tailscale to reach \(name).", nil, [.openTailscale])
+            return problem(.warning, "offline", "\(name) is offline.", "If it’s on, turn on Tailscale to reach it.", [.openTailscale])
         }
         if c.detail == RelayStatus.badPairingKey || (c.state == .denied && (c.denied == .badKey || c.denied == .badCode)) {
             return problem(.danger, "key changed", "The pairing key no longer matches \(name).", "Pair again with a fresh code.", [.pairAgain])
