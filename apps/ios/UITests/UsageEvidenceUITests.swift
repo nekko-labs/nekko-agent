@@ -1,30 +1,26 @@
 import XCTest
 
 /// Evidence for Usage and limits (#5854): the real screen over a synthetic in-memory computer
-/// (`UsageEvidenceFixture`, debug builds only). The same checks run on the base revision, where the
+/// (`UsageEvidenceFixture`, debug builds only). The populated test also runs on the base revision, where the
 /// spending, savings and limit rows do not exist yet.
 @MainActor
 final class UsageEvidenceUITests: XCTestCase {
-    private var baseline: Bool { ProcessInfo.processInfo.environment["NEKKO_USAGE_BASELINE"] == "1" }
-
     func testPopulatedUsageEvidence() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Studio Mac"].waitForExistence(timeout: 10))
-        if !baseline { XCTAssertTrue(app.staticTexts["API spending"].exists) }
         attach(app, "iphone-usage-populated")
         app.swipeUp()
         attach(app, "iphone-usage-populated-scrolled")
     }
 
-    func testMonthlyLimit80Evidence() throws {
-        if baseline { throw XCTSkip("Limits are new") }
+    // The limit rows are new: run these on the source revision only.
+    func testMonthlyLimit80Evidence() {
         let app = launch(["-uiTestUsageLimit80"])
         XCTAssertTrue(app.staticTexts["Monthly spending reached the 80% threshold."].waitForExistence(timeout: 10))
         attach(app, "iphone-usage-limit-80")
     }
 
-    func testMonthlyLimit100Evidence() throws {
-        if baseline { throw XCTSkip("Limits are new") }
+    func testMonthlyLimit100Evidence() {
         let app = launch(["-uiTestUsageLimit100"])
         XCTAssertTrue(app.staticTexts["Monthly spending reached the 100% threshold."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Other computers"].exists)
