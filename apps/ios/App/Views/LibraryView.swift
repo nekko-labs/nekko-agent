@@ -651,6 +651,10 @@ struct LibraryItemView: View {
             if let cloud, let people = cloud.shareRecords[entry.id]?.people, !people.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareFaces(people: people, ring: palette.paper).contentShape(Rectangle()).onTapGesture { openShare() }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Shared with \(people.count)")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("library.item.faces")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

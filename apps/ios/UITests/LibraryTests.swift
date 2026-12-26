@@ -448,6 +448,17 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(toast(app, "Shared again"))
     }
 
+    /// The faces beside Share open Share too (#5744).
+    func testTappingThePeopleFacesOpensShare() {
+        let app = launch("-uiTestShareInvited")
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15))
+        row(app, "Launch notes").tap()
+        let faces = app.otherElements["library.item.faces"].firstMatch
+        XCTAssertTrue(faces.waitForExistence(timeout: 10), "the people it is shared with")
+        faces.tap()
+        XCTAssertTrue(app.staticTexts["library.share.title"].waitForExistence(timeout: 10), "the Share sheet")
+    }
+
     func testAnInviteThatDidNotGoKeepsThePersonAndTriesAgain() {
         let app = launch("-uiTestShareOffline")
         share(app)
