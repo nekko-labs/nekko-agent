@@ -2958,6 +2958,7 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 ## Unmeasured
 
 - Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
+- iPhone Library cards draw their own pictures (#5926): when a file's computer sent no picture, the phone makes one from the synced file, two web pages or diagrams and two others at a time, only for cards on screen, then keeps it as a small JPEG beside the file. A web page costs the most: a hidden 1440-wide web view for about a second, 28 s at the longest for one that is stuck. Unit tests check what is drawn for each kind of file; scroll frame times, memory and battery on a phone with a real account's Library are not measured.
 
 - Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 

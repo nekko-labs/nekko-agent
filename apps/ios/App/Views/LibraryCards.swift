@@ -14,6 +14,8 @@ struct LibraryShelfView<Header: View>: View {
     let groups: [LibraryShelf.Group]
     @Binding var built: [String: Int]
     let thumbnailURL: (LibraryEntry) -> URL?
+    /// The file itself, which a card with no thumbnail draws its picture from (`LibraryPictures`).
+    let fileURL: (LibraryEntry) -> URL?
     var open: (LibraryEntry) -> Void
     var refresh: (() async -> Void)?
     /// Hands the scroll view's proxy to the tour, which scrolls it.
@@ -151,7 +153,8 @@ struct LibraryShelfView<Header: View>: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: images ? 8 : 12, alignment: .top), count: images ? 3 : 2),
                           spacing: images ? 8 : 12) {
                     ForEach(g.shown) { e in
-                        LibraryCard(entry: e, url: e.id == LibraryShelf.exampleId ? nil : thumbnailURL(e), compact: images) { open(e) }
+                        LibraryCard(entry: e, url: e.id == LibraryShelf.exampleId ? nil : thumbnailURL(e),
+                                    file: e.id == LibraryShelf.exampleId ? nil : fileURL(e), compact: images) { open(e) }
                             .libraryTourTarget(e.id == LibraryShelf.exampleId ? "example" : nil)
                     }
                 }
@@ -220,6 +223,7 @@ struct CardPress: ButtonStyle {
 struct LibraryCard: View {
     let entry: LibraryEntry
     let url: URL?
+    let file: URL?
     var compact = false
     var open: () -> Void
     @Environment(\.palette) private var palette
@@ -235,7 +239,7 @@ struct LibraryCard: View {
                     if entry.id == LibraryShelf.exampleId {
                         KyotoPicture().frame(height: compact ? 112 : 122).frame(maxWidth: .infinity).clipped()
                     } else {
-                        LibraryCardPicture(entry: entry, url: url, height: compact ? 112 : 122)
+                        LibraryCardPicture(entry: entry, url: url, file: file, height: compact ? 112 : 122)
                     }
                     if entry.id == LibraryShelf.exampleId {
                         // Fixed ink on a fixed dark plate, over a picture whose colours do not follow the theme.
@@ -294,19 +298,22 @@ struct LibraryCard: View {
     }
 }
 
-/// A card's picture: a plain tile and the kind's glyph until the decoded picture is ready, which then fades in.
+/// A card's picture: a plain tile and the kind's glyph until the picture is ready, which then fades in. It is the
+/// thumbnail the file's computer sent, or one made here from the file.
 private struct LibraryCardPicture: View {
     let entry: LibraryEntry
     let url: URL?
+    let file: URL?
     let height: CGFloat
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
     @State private var width: CGFloat = 0
 
-    init(entry: LibraryEntry, url: URL?, height: CGFloat) {
+    init(entry: LibraryEntry, url: URL?, file: URL?, height: CGFloat) {
         self.entry = entry
         self.url = url
+        self.file = file
         self.height = height
         // Scrolling back to a card whose picture is still cached shows it at once.
         _image = State(initialValue: LibraryThumbnails.shared.cached(Self.key(entry, height)))
@@ -328,10 +335,11 @@ private struct LibraryCardPicture: View {
         .clipped()
         .animation(.easeOut(duration: 0.16), value: image == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width = $0 }
-        .task(id: "\(Self.key(entry, height))|\(Int(width))") {
-            guard image == nil, width > 0, let url else { return }
+        // Again once the file is here: a card can be on screen before its file has synced.
+        .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)") {
+            guard image == nil, width > 0 else { return }
             let box = CGSize(width: width, height: height)
-            let loaded = await LibraryThumbnails.shared.load(url, key: Self.key(entry, height), box: box, scale: scale)
+            let loaded = await LibraryPictures.shared.load(entry, synced: url, file: file, key: Self.key(entry, height), box: box, scale: scale)
             if !Task.isCancelled { image = loaded }
         }
         .accessibilityHidden(true)
@@ -357,6 +365,12 @@ final class LibraryThumbnails: @unchecked Sendable {
     func cached(_ key: String) -> UIImage? { lock.withLock { cache.value(for: key) } }
 
     func removeAll() { lock.withLock { cache.removeAll() } }
+
+    /// Keep a picture made here (`LibraryPictures`).
+    func remember(_ image: UIImage, key: String) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        lock.withLock { cache.insert(image, for: key, cost: cost) }
+    }
 
     func load(_ url: URL, key: String, box: CGSize, scale: CGFloat) async -> UIImage? {
         if let hit = cached(key) { return hit }

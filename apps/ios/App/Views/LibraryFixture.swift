@@ -9,6 +9,8 @@ import UIKit
 ///
 /// Library v2: the welcome and tour are marked seen unless `-uiTestLibraryWelcome` asks for the first visit, and
 /// `-uiTestLibraryMany` adds enough files of each kind for Show more (each kind's cards share the samples' pictures).
+/// `-uiTestLibraryNoThumbs` lists files whose computer sent no thumbnail, as most real ones arrive: each card draws
+/// its picture from the file.
 ///
 /// A share link (#4729): `-uiTestSharedLink` opens one over the list, against a stand-in Nekko Cloud that answers
 /// the share-format vector (`scripts/fixtures/share-v1-vector.json`), each step held long enough to photograph.
@@ -40,6 +42,34 @@ struct LibraryFixture: View {
                body: "", thumbOnly: true, color: .systemPink),
     ]
 
+    /// Files with no thumbnail, one of each way a card's picture is made (`LibraryPictureSource`).
+    private static let bare: [Sample] = [
+        Sample(id: "fx-bare-design", name: "checkout-design.html", title: "Checkout design", kind: "design", chat: "", body: """
+            <!doctype html><style>body{margin:0;font:28px system-ui;background:#f4f1fb;color:#221d33}main{display:flex;gap:40px;padding:60px}
+            section{flex:1;background:#fff;border-radius:28px;padding:40px;opacity:0;animation:in .4s forwards}@keyframes in{to{opacity:1}}
+            h1{font-size:64px;margin:0 0 24px}b{display:block;height:36px;border-radius:12px;background:#7c5cff;margin:22px 0}</style>
+            <main></main><script>for(const t of ["Bag","Address","Pay"])document.querySelector("main").innerHTML+=`<section><h1>${t}</h1><b></b><b style="width:60%"></b><b style="width:80%"></b></section>`</script>
+            """, thumbOnly: false, color: .clear),
+        Sample(id: "fx-bare-icons", name: "icons-design.html", title: "Icon options", kind: "design", chat: "", body: """
+            <!doctype html><style>body{margin:0;background:#12131c;display:grid;grid-template-columns:repeat(4,1fr);gap:48px;padding:64px}i{aspect-ratio:1;border-radius:28%;background:#14b8a6}i:nth-child(3n){background:#fbbf24;border-radius:50%}</style>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            """, thumbOnly: false, color: .clear),
+        Sample(id: "fx-bare-notes", name: "launch-notes.md", title: "Launch notes", kind: "doc", chat: "", body: """
+            # Launch notes
+
+            Ship on **Tuesday**, after the last check.
+
+            ## What is left
+            - Write the [release post](https://example.com)
+            - Ask Ada about the price
+            """, thumbOnly: false, color: .clear),
+        Sample(id: "fx-bare-map", name: "map.svg", title: "Site map", kind: "diagram", chat: "", body: """
+            <svg xmlns="http://www.w3.org/2000/svg" width="640" height="440"><g fill="none" stroke="#5a2352" stroke-width="10"><rect x="220" y="30" width="200" height="110" rx="20"/><rect x="40" y="290" width="200" height="110" rx="20"/><rect x="400" y="290" width="200" height="110" rx="20"/><path d="M320 140v70M140 290v-80h360v80"/></g></svg>
+            """, thumbOnly: false, color: .clear),
+        Sample(id: "fx-bare-flow", name: "flow.mmd", title: "Sign-in flow", kind: "diagram", chat: "", body: "graph TD\n  A[Open app] --> B[Sign in]\n  B --> C[Library]\n", thumbOnly: false, color: .clear),
+        Sample(id: "fx-bare-data", name: "numbers.csv", title: "Quarter numbers", kind: "data", chat: "", body: "month,total,new\njan,10,4\nfeb,12,6\nmar,19,9\napr,23,8\nmay,31,14\n", thumbOnly: false, color: .clear),
+    ]
+
     private let entries: [LibraryEntry]
     private let folder: URL
     private let page: LibraryGate.Page
@@ -53,20 +83,27 @@ struct LibraryFixture: View {
     nonisolated static let vectorBlob = "AcjJysvMzc7P0NHS0xF4Yff97pUCTh581ntlgHuV88HMYRjBQ4OHU5W3_YnF7vgInLBrT9JG0CzT3XsjneOQf9fneY5gfjgu4cw-eQCuzpoHTShBquOUJ1TI94DpDnODCkSiRq-6gyxGATSnJoA"
     static let shareId = "FixtureShare0000000001"
 
-    init() {
-        let args = ProcessInfo.processInfo.arguments
-        _cloud = State(initialValue: LibraryShareFixture.cloud(args))
+    /// Emptied once per launch. SwiftUI makes this view more than once, and cards read these files meanwhile.
+    private static let emptied: URL = {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("library-fixture", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        _cloud = State(initialValue: LibraryShareFixture.cloud(args))
+        let folder = Self.emptied
         self.folder = folder
         var made: [LibraryEntry] = []
-        for (i, s) in Self.samples.enumerated() {
-            if !s.thumbOnly { try? Data(s.body.utf8).write(to: folder.appendingPathComponent(s.name)) }
-            try? Self.thumbnail(s.color, kind: s.kind).write(to: folder.appendingPathComponent("\(s.id).thumb"))
+        let bare = args.contains("-uiTestLibraryNoThumbs")
+        for (i, s) in (bare ? Self.bare : Self.samples).enumerated() {
+            if !s.thumbOnly { try? Data(s.body.utf8).write(to: folder.appendingPathComponent(s.name), options: .atomic) }
+            if !bare { try? Self.thumbnail(s.color, kind: s.kind).write(to: folder.appendingPathComponent("\(s.id).thumb")) }
             made.append(LibraryEntry(id: s.id, deviceId: "dev-studio", device: "Studio Mac", path: "/Users/ada/\(s.name)", title: s.title,
                                      kind: s.kind, chat: s.chat, modifiedAt: 1_795_000_000_000 - Double(i) * 86_400_000,
-                                     size: Int64(s.body.utf8.count), thumbOnly: s.thumbOnly, hasThumb: true, fileName: s.name))
+                                     size: Int64(s.body.utf8.count), thumbOnly: s.thumbOnly, hasThumb: !bare, fileName: s.name))
         }
         if args.contains("-uiTestLibraryMany") {
             let titles: [(String, String, Int)] = [("design", "Pricing page", 40), ("doc", "Interview notes", 26), ("web", "Launch page", 8),
@@ -103,6 +140,7 @@ struct LibraryFixture: View {
             LibraryScreen(page: page, entries: entries, shared: shared, storefront: "GBR",
                           thumbnail: { try? Data(contentsOf: folder.appendingPathComponent("\($0.id).thumb")) },
                           thumbnailURL: { e in
+                              guard e.hasThumb else { return nil }
                               let own = folder.appendingPathComponent("\(e.id).thumb")
                               return FileManager.default.fileExists(atPath: own.path) ? own : folder.appendingPathComponent("kind-\(e.kind).thumb")
                           },
