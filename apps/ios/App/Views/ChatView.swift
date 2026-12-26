@@ -183,8 +183,12 @@ struct ChatView: View {
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
-                        Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
-                            .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
+                        if chat.paged && chat.savedAt == nil && store.conn == .online {
+                            earlierButton(chat, proxy: proxy)
+                        } else {
+                            Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
+                                .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
+                        }
                     }
                     // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
                     if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
@@ -647,6 +651,32 @@ struct ChatView: View {
             }
             .accessibilityIdentifier("chat.fork")
         }
+    }
+
+    private func earlierButton(_ chat: ChatModel, proxy: ScrollViewProxy) -> some View {
+        func load() {
+            guard !chat.loadingEarlier else { return }
+            let anchor = chat.blocks.first?.id
+            let count = chat.session?.omittedMessages ?? 0
+            Task { @MainActor in
+                await chat.loadEarlier()
+                guard let anchor, (chat.session?.omittedMessages ?? count) < count, !atBottom else { return }
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+        }
+        return Button(action: load) {
+            if chat.loadingEarlier { Text("Loading earlier messages…") }
+            else if chat.earlierFailed { Text("Try again") }
+            else { Text("Load earlier messages") }
+        }
+        .disabled(chat.loadingEarlier)
+        .font(.footnote).frame(maxWidth: .infinity, minHeight: 44)
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.frame(in: .scrollView).minY >= 0, initial: true) { _, visible in
+                if visible && !atBottom && !chat.earlierFailed { load() }
+            }
+        })
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {

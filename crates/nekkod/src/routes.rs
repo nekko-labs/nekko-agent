@@ -1751,6 +1751,7 @@ const SESSION_CHANNELS: &[&str] = &[
     "session:setComposerDraft",
     "session:blob",
     "session:page",
+    "session:toolOutput",
     "session:photo",
     "session:images",
     "session:delete",
@@ -2086,6 +2087,11 @@ async fn session_op(
                     }
                 }
                 Ok(page)
+            }
+            "session:toolOutput" => {
+                let offset = arg(&args, 2).as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+                let chat = store.get_refs(id).unwrap_or(Value::Null);
+                Ok(nekko_remote::phone::tool_output(&chat, str_arg(&args, 1).unwrap_or_default(), offset))
             }
             // User photos and generated assistant images are stored inline in `images`.
             // Only this exact message/index is readable. Never resolve an attachment path or URL.

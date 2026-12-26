@@ -272,6 +272,8 @@ export const IpcChannels = {
   sessionImages: 'session:images',
   /** A chat of another computer read a page at a time, newest first (`session:page`, #3439; served by the daemon). */
   sessionPage: 'session:page',
+  /** The rest of a tool's output that arrived cut (`session:toolOutput`, of a chat on another computer). */
+  sessionToolOutput: 'session:toolOutput',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
@@ -1387,6 +1389,13 @@ export interface NekkoApi {
    * A chat on another computer (`@computer:id`) is always inline.
    */
   getSession(id: string, opts?: { pictures?: 'refs' | 'inline' }): Promise<Session | null>;
+  /**
+   * A chat of another computer a page at a time: its newest messages with the chat's own fields, or
+   * with `before` (a message id) only `{ id, messages }` older than it. `omittedMessages` counts those older still.
+   */
+  getSessionPage(id: string, before?: string | null, limit?: number): Promise<Session | null>;
+  /** Part of a tool's output that arrived `truncated`, from `offset`; `next` is where the following part starts. */
+  readToolOutput(id: string, messageId: string, offset: number): Promise<{ text: string; next: number; total: number } | null>;
   /** The data URL of a picture a `pictures: 'refs'` chat names, or null when this computer does not have it. */
   sessionPicture(reference: string): Promise<string | null>;
   /**
@@ -1612,6 +1621,8 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
+  /** One base64 piece of a file for a chat on another computer, which attaches it once `total` bytes arrived. */
+  uploadAttachment(sessionId: string, uploadId: string, name: string, offset: number, total: number, chunk: string): Promise<{ received: number; done: boolean }>;
   /** What reading an attached PDF gives, for its chip; null for any other file. Never its contents. */
   inspectAttachment(path: string): Promise<import('./attachments.js').AttachmentInspection | null>;
   ocrStatus(): Promise<import('./attachments.js').OcrStatus>;

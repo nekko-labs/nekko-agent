@@ -1343,7 +1343,8 @@
    "model:cancel",
    "model:next",
    "session:getComposerDraft",
-   "session:images"
+   "session:images",
+   "session:toolOutput"
   ],
   "agent": [
    "attachment:import",

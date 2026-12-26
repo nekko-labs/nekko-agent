@@ -171,6 +171,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, review ?? null, true),
     createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
 
+    getSessionPage: (id, before, limit) => call(IpcChannels.sessionPage, id, before ?? null, ...(limit ? [limit] : [])),
+    readToolOutput: (id, messageId, offset) => call(IpcChannels.sessionToolOutput, id, messageId, offset),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
     getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
@@ -261,6 +263,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listTools: () => call(IpcChannels.toolsList),
 
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
+    uploadAttachment: (...piece) => call(IpcChannels.attachmentUpload, ...piece),
     inspectAttachment: (path) => call(IpcChannels.attachmentInspect, path),
     ocrStatus: () => call(IpcChannels.ocrStatus),
     ocrInstall: (opts) => call(IpcChannels.ocrInstall, ...(opts ? [opts] : [])),

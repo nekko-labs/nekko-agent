@@ -7,6 +7,24 @@ import XCTest
 /// a reconnect still do.
 @MainActor
 final class ReloadFanOutTests: XCTestCase {
+    func testOlderPageSurvivesRefreshOnlyAtMatchingBoundary() async throws {
+        let (s, c) = try await ChatModelTests.makeOnline()
+        c.sessionPages = true
+        c.replies[Channels.sessionPage] = { args in
+            if args.count == 1 { return ["id": "s", "omittedMessages": 1, "messages": [["id": "b", "role": "user"]]] }
+            return ["id": "s", "messages": [["id": "a", "role": "user"]]]
+        }
+        let chat = ChatModel(sessionId: "s", store: s)
+        await chat.reload()
+        await chat.loadEarlier()
+        await chat.reload()
+        XCTAssertEqual(chat.session?.messages.map(\.id), ["a", "b"])
+        XCTAssertEqual(c.callsTo(Channels.sessionPage), [["s"], ["s", "b", 40], ["s"]])
+        c.replies[Channels.sessionPage] = { _ in ["id": "s", "omittedMessages": 1, "messages": [["id": "c", "role": "user"]]] }
+        await chat.reload()
+        XCTAssertEqual(chat.session?.messages.map(\.id), ["c"])
+    }
+
     func testSkillsAreReadOnceNotOnEveryReload() async throws {
         let (s, c) = try await ChatModelTests.makeOnline()
         let chat = ChatModel(sessionId: "s", store: s)

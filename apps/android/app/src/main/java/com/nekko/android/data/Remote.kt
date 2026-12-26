@@ -24,6 +24,7 @@ private val NO_DISMISSALS: SharedFlow<String> = kotlinx.coroutines.flow.MutableS
 
 /** Request side of a computer connection: what chat screens need. */
 interface Caller {
+    val sessionPages: Boolean get() = false
     suspend fun call(channel: String, vararg args: JsonElement): JsonElement
     suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement): JsonElement
 }
@@ -69,6 +70,7 @@ fun interface RemoteFactory {
 class RelayRemote(private val client: RelayClient) : Remote {
     override val status get() = client.status
     override val events get() = client.events
+    override val sessionPages get() = client.sessionPages
     override val welcome get() = client.welcome
     override val dismissals get() = client.dismissals
     override fun connect() = client.connect()
