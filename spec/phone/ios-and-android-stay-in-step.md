@@ -273,6 +273,7 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
+| A reply's `secure-run` block, filled in on the computer the chat runs on ([spec](../chat/secure-run-card.md)); the phone says so instead of drawing a form | Not built: a code block ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931)) | Not built: a code block ([#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) | #5931, #5932 |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished

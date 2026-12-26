@@ -297,6 +297,11 @@ export const IpcChannels = {
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
+  /** A reply's secure run card (secure_run.rs): read its block, poll it, run it, end it. */
+  chatSecureRunCard: 'chat:secureRunCard',
+  chatSecureRunState: 'chat:secureRunState',
+  chatSecureRun: 'chat:secureRun',
+  chatSecureRunEnd: 'chat:secureRunEnd',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
   chatSubscriptionLoad: 'chat:subscriptionLoad',
@@ -953,6 +958,8 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'permission'; tool: string; executedBy?: string; decision: string; by: AuditBy | null; detail?: Record<string, unknown> }
   | { type: 'taint'; callId?: string; by: string }
   | { type: 'redactions'; counts: Record<string, number> }
+  /** The person ran an agent's command from a secure run card. `command` shows its blanks, never a value. */
+  | { type: 'secure_run'; title: string; command: string; fields: string[]; exitCode: number | null; stopped: boolean }
 );
 
 export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
@@ -1483,6 +1490,16 @@ export interface NekkoApi {
    * no turn waits on that call any more.
    */
   provideSecret(sessionId: string, callId: string, value: string | null): Promise<boolean>;
+  /**
+   * A reply's `secure-run` block as the engine reads it from the saved message,
+   * or why it can't run. `body` is the block's text, which names the card.
+   */
+  secureRunCard(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunView>;
+  secureRunState(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunState>;
+  /** Run the card's command with these values. A field left out keeps what a failed run left. Resolves once it has started. */
+  secureRun(sessionId: string, messageId: string, body: string, values: Record<string, import('./chat.js').SecureRunValue>): Promise<import('./chat.js').SecureRunState>;
+  /** Stop the run, skip the card, or claim its outcome to send. True for the one caller that did it. */
+  secureRunEnd(sessionId: string, messageId: string, body: string, how: 'stop' | 'skip' | 'tell'): Promise<boolean>;
   /**
    * Every session currently waiting on a person, keyed by session id. The board
    * reads this on mount so a question asked while it was closed is still there.
