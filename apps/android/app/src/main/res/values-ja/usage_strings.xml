@@ -14,4 +14,16 @@
     <string name="usage_subscriptions">サブスクリプション</string>
     <string name="usage_api">API</string>
     <string name="usage_tokens_only">このスマートフォンには料金表がありません: トークンのみ。</string>
+    <string name="usage_peers">他のコンピューター</string>
+    <string name="usage_paid">API の支出</string>
+    <string name="usage_reported">報告値</string>
+    <string name="usage_estimated">推定</string>
+    <string name="usage_cap">月間の上限</string>
+    <string name="usage_threshold">今月の支出がしきい値の %1$d%% に達しました。</string>
+    <string name="usage_unpriced">一部の価格を取得できません。</string>
+    <string name="usage_savings">推定の節約額</string>
+    <string name="usage_cache">プロンプトキャッシュ</string>
+    <string name="usage_power">GPU の電気代</string>
+    <string name="usage_unknown_power">集計対象外</string>
+    <string name="usage_code">コードモード</string>
 </resources>

@@ -14,4 +14,16 @@
     <string name="usage_subscriptions">Abonnements</string>
     <string name="usage_api">API</string>
     <string name="usage_tokens_only">Ce téléphone n’a pas de prix : tokens uniquement.</string>
+    <string name="usage_peers">Autres ordinateurs</string>
+    <string name="usage_paid">Dépenses d’API</string>
+    <string name="usage_reported">Déclaré</string>
+    <string name="usage_estimated">Estimé</string>
+    <string name="usage_cap">Limite mensuelle</string>
+    <string name="usage_threshold">Les dépenses du mois ont atteint le seuil de %1$d %%.</string>
+    <string name="usage_unpriced">Certains prix ne sont pas disponibles.</string>
+    <string name="usage_savings">Économies estimées</string>
+    <string name="usage_cache">Cache de prompts</string>
+    <string name="usage_power">Électricité du GPU</string>
+    <string name="usage_unknown_power">Non comptabilisé</string>
+    <string name="usage_code">Mode code</string>
 </resources>
