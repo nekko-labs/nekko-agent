@@ -4595,5 +4595,16 @@
   "Sort Hugging Face results": "Ordenar resultados do Hugging Face",
   "Best match": "Melhor correspondência",
   "Newest": "Mais recentes",
-  "Most downloads": "Mais downloads"
+  "Most downloads": "Mais downloads",
+  "Team": "Equipe",
+  "Share computers with your team": "Compartilhe computadores com sua equipe",
+  "Your fleet": "Sua frota",
+  "Name your fleet": "Dê um nome à sua frota",
+  "A shared fleet needs a Nekko Cloud account. Its list of computers is encrypted.": "Uma frota compartilhada precisa de uma conta do Nekko Cloud. A lista de computadores dela é criptografada.",
+  "Set this one up, or make another.": "Configure esta ou crie outra.",
+  "Usually the name of your team or company.": "Geralmente, o nome da sua equipe ou empresa.",
+  "Which computers join {name}?": "Quais computadores entram em {name}?",
+  "Share this one here. On your others, sign in with the same account and share them the same way. They show up by themselves.": "Compartilhe este aqui. Nos outros, entre com a mesma conta e compartilhe da mesma forma. Eles aparecem sozinhos.",
+  "Who is in {name}?": "Quem está em {name}?",
+  "People you invite see who is in the fleet. Seeing its computers and running work on them is not ready yet.": "As pessoas convidadas veem quem está na frota. Ver os computadores dela e executar trabalho neles ainda não está disponível."
 }

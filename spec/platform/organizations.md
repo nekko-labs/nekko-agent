@@ -26,6 +26,8 @@ A team in Nekko Cloud. Philip creates the organization "Nekko Labs", this Window
 
 On desktop and in the Local Web UI, an unlocked account can choose **Create a fleet** in Settings > Account > Fleet (**New fleet**, at the top right beside **Open Fleet**, once there is one), whether the list is empty or already has fleets. A failed lookup of one fleet does not hide the list, invitations, or the create action. If the list itself cannot load, the panel explains that and offers **Try again**, rather than treating it as an empty list. The form keeps the name if creation fails and selects the new fleet on success. A fleet is still an organization; creation does not share this computer or any chats. The hosted feature flag, plan and allowlist are unchanged. Production fleet creation is not verified.
 
+The Fleet page has the same fleet on its **Team** tab, and **My team or company** in its setup makes one without opening Settings (#5928, [connected computers](../desktop/connected-computers.md)).
+
 ## Implemented: Cloud API slice (#2586)
 
 `apps/nekko-agent-api/src/orgs.ts` and migration `0015_orgs.sql`. Routes exist only with `NEKKO_ORGS_ENABLED=1` (always on in `npm run dev:local`), independent of `NEKKO_FLEET_ENABLED`. `NEKKO_ORGS_ALLOWED_EMAILS` (comma-separated, compared lower-case; unset allows everyone) limits who may create orgs, accept invites or call org fleet routes (`403 {"error":"orgs-not-available"}`). Withdrawing one's own computer is never blocked by the allowlist. Routes, wire shapes and tables are in the [API README](../../apps/nekko-agent-api/README.md).

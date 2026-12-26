@@ -8,6 +8,7 @@ import { here, tiers, type Tier } from '../../views/fleetRouting.js';
 import { saveDraft } from '../../composerDrafts.js';
 import { openSettingsPage } from '../../settingsPage.js';
 import { openSettingsPanel } from '../settingsPanels.js';
+import { isTeamStep, TEAM_STEPS, TeamGuide } from './TeamGuide.js';
 import { msg, tx, useTexts } from '../../texts.js';
 import { Group, QuietTabs, Row } from '../primitives/Quiet.js';
 import { CheckIcon, PhoneIcon, UserIcon } from '../../icons.js';
@@ -67,22 +68,24 @@ function useFleetReady(): { ready: boolean; plan: boolean } | null {
   return cloud === undefined ? null : { ready: fleetGate(cloud, computers) === 'ready', plan: fleetGate(cloud, []) === 'ready' };
 }
 
-export function FleetGuide({ step, found, onClose }: { step: GuideStep; found: Found[]; onClose: () => void }) {
+export function FleetGuide({ step, found, onClose }: { step: GuideStep; found: Found[]; onClose: (to?: 'team') => void }) {
   useTexts();
   const access = useFleetReady();
   const fromPhone = useFleetGuide((g) => g.fromPhone);
-  const at = STEPS.indexOf(step);
+  const steps = isTeamStep(step) ? TEAM_STEPS : STEPS;
+  const at = steps.indexOf(step as never);
   return (
     <section className="fleet-guide" aria-label={tx('Set up Fleet')} data-fleet-setup={step}>
-      {at >= 0 && <ol className="fleet-guide-steps" aria-label={tx('Step {n} of {total}', { n: at + 1, total: STEPS.length })}>
-        {STEPS.map((s, i) => <li key={s} data-done={i <= at} aria-current={s === step ? 'step' : undefined} />)}
+      {at >= 0 && <ol className="fleet-guide-steps" aria-label={tx('Step {n} of {total}', { n: at + 1, total: steps.length })}>
+        {steps.map((s, i) => <li key={s} data-done={i <= at} aria-current={s === step ? 'step' : undefined} />)}
       </ol>}
       {fromPhone && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-soft" data-fleet-from-phone><PhoneIcon className="h-3.5 w-3.5" />{tx('Opened from your phone')}</p>}
-      {step === 'open' && <Opening onSolo={() => goToGuide(access?.ready ? 'computers' : 'find')} onClose={onClose} />}
+      {step === 'open' && <Opening onSolo={() => goToGuide(access?.ready ? 'computers' : 'find')} onClose={() => onClose()} />}
+      {isTeamStep(step) && <TeamGuide step={step} onClose={() => onClose('team')} />}
       {step === 'find' && <Find plan={!!access?.plan} />}
-      {step === 'computers' && <Computers found={found} skippedFind={!!access?.ready} onClose={onClose} />}
-      {step === 'parts' && <Parts found={found} onClose={onClose} />}
-      {step === 'first' && <FirstJob ready={!!access?.ready} checking={!access} onClose={onClose} />}
+      {step === 'computers' && <Computers found={found} skippedFind={!!access?.ready} onClose={() => onClose()} />}
+      {step === 'parts' && <Parts found={found} onClose={() => onClose()} />}
+      {step === 'first' && <FirstJob ready={!!access?.ready} checking={!access} onClose={() => onClose()} />}
     </section>
   );
 }
@@ -93,7 +96,7 @@ function Opening({ onSolo, onClose }: { onSolo: () => void; onClose: () => void 
     <p className="fleet-guide-lead">{tx('You have more power than you use. Fleet sends each chat to a computer that is free.')}</p>
     <div className="fleet-who">
       <button type="button" data-fleet-solo onClick={onSolo}><HandOffPicture /><b>{tx('Just me')}</b><span>{tx('A laptop and a spare PC, a Mac mini or a server')}</span></button>
-      <button type="button" data-fleet-company onClick={() => { openSettingsPanel('fleet'); openSettingsPage('account'); }}><FleetPicture /><b>{tx('My team or company')}</b><span>{tx('Computers, servers and VMs that people share')}</span></button>
+      <button type="button" data-fleet-company onClick={() => goToGuide('team')}><FleetPicture /><b>{tx('My team or company')}</b><span>{tx('Computers, servers and VMs that people share')}</span></button>
     </div>
     <ul className="fleet-legend">{LEGEND.map((l) => <li key={l.text}><ComputerArt kind={l.kind} state={l.state} width={26} />{tx(l.text)}</li>)}</ul>
     <div className="fleet-guide-foot"><button type="button" className="btn btn-quiet" onClick={onClose}>{tx('Skip for now')}</button></div>

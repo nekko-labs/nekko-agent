@@ -4595,5 +4595,16 @@
   "Sort Hugging Face results": "Hugging Face の結果を並べ替え",
   "Best match": "最適な一致",
   "Newest": "新着順",
-  "Most downloads": "ダウンロード数順"
+  "Most downloads": "ダウンロード数順",
+  "Team": "チーム",
+  "Share computers with your team": "チームとコンピューターを共有",
+  "Your fleet": "あなたのフリート",
+  "Name your fleet": "フリートに名前を付ける",
+  "A shared fleet needs a Nekko Cloud account. Its list of computers is encrypted.": "共有フリートには Nekko Cloud のアカウントが必要です。コンピューターの一覧は暗号化されます。",
+  "Set this one up, or make another.": "このフリートを設定するか、別のものを作成します。",
+  "Usually the name of your team or company.": "通常はチームや会社の名前です。",
+  "Which computers join {name}?": "{name} に参加するコンピューターは?",
+  "Share this one here. On your others, sign in with the same account and share them the same way. They show up by themselves.": "このコンピューターはここで共有します。ほかのコンピューターでは、同じアカウントでサインインして同じように共有してください。自動的に表示されます。",
+  "Who is in {name}?": "{name} のメンバー",
+  "People you invite see who is in the fleet. Seeing its computers and running work on them is not ready yet.": "招待した人には、フリートのメンバーが表示されます。フリートのコンピューターを見たり、そこで作業を実行したりすることはまだできません。"
 }
