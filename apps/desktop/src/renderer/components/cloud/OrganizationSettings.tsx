@@ -289,9 +289,9 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
       <LongList key={org.id} items={org.members} find={tx('Find a member')} text={(m) => `${m.email} ${roleLabel(m.role)}`}
         row={(m) => (
           <li key={m.userId} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
-            <div className="min-w-0 text-sm">
-              <span className="truncate font-medium text-ink">{m.email}</span>
-              {m.you && <span className="ml-2 text-xs text-ink-faint">{tx('You')}</span>}
+            <div className="flex min-w-0 items-baseline text-sm">
+              <span className="truncate font-medium text-ink" title={m.email}>{m.email}</span>
+              {m.you && <span className="ml-2 shrink-0 text-xs text-ink-faint">{tx('You')}</span>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="w-16 text-right text-xs text-ink-faint">{roleLabel(m.role)}</span>
