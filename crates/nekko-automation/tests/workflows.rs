@@ -114,6 +114,8 @@ struct Fake {
     checkout_error: Mutex<Option<String>>,
     /// A synthetic `activity:state`, in place of the OS reading (none: cannot tell).
     activity: Mutex<Option<Value>>,
+    /// When set, each shell step waits here for a permit before it finishes.
+    hold: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
 }
 
 impl WorkflowHost for Fake {
@@ -223,7 +225,13 @@ impl WorkflowHost for Fake {
             error: r.get("error").and_then(Value::as_str).map(str::to_string),
             killed: r.get("killed") == Some(&json!(true)),
         };
-        Box::pin(async move { res })
+        let hold = self.hold.lock().unwrap().clone();
+        Box::pin(async move {
+            if let Some(gate) = hold {
+                gate.acquire().await.unwrap().forget();
+            }
+            res
+        })
     }
     fn poll(&self, _: &str, _: &str, settings: Value, cursor: f64) -> BoxFut<'_, Option<Result<Value, String>>> {
         let next = self.poll_results.lock().unwrap().pop_front();
@@ -886,6 +894,172 @@ async fn a_cloud_schedule_and_a_manual_run_do_not_wait() {
         .unwrap();
     assert!(engine.run(local["id"].as_str().unwrap()).await.is_some(), "a person asked");
     assert_eq!(fake.turns.lock().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/* ------------------- events that arrive during a run ------------------- */
+
+/// A workflow with one shell step that names the pull request it ran for, and
+/// a gate that holds that step until the test adds a permit.
+async fn held_builds(
+    name: &str,
+) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, String, Arc<tokio::sync::Semaphore>) {
+    let (engine, fake, dir) = engine_with(name, local_settings());
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *fake.hold.lock().unwrap() = Some(gate.clone());
+    let wf = engine
+        .create(&json!({ "name": "Build", "triggers": [{ "id": "g", "kind": "git" }, { "id": "s", "kind": "schedule", "intervalMs": 60_000 }],
+            "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "build {{trigger.number}}" }] }))
+        .await
+        .unwrap();
+    (engine, fake, dir, wf["id"].as_str().unwrap().to_string(), gate)
+}
+
+fn push(n: u32) -> Value {
+    json!({ "kind": "git", "provider": "github", "event": "push", "repo": "o/r", "branch": format!("b{n}"), "payload": { "number": n } })
+}
+
+fn send(engine: &Arc<Workflows>, event: Value) -> tokio::task::JoinHandle<Vec<Value>> {
+    let engine = engine.clone();
+    tokio::spawn(async move { engine.dispatch_event(&event).await })
+}
+
+/// Let every spawned task run as far as it can.
+async fn settle() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+fn commands(fake: &Fake) -> Vec<String> {
+    fake.shells.lock().unwrap().iter().map(|s| s["cmd"].as_str().unwrap().to_string()).collect()
+}
+
+fn statuses(engine: &Workflows) -> Vec<String> {
+    let mut runs = engine.runs(None);
+    runs.sort_by_key(|r| r["id"].as_str().unwrap()[3..].parse::<u32>().unwrap());
+    runs.iter().map(|r| r["status"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn events_during_a_run_wait_their_turn_and_run_in_order() {
+    let (engine, fake, dir, _, gate) = held_builds("queue").await;
+    let mut sent = Vec::new();
+    for n in 1..=3 {
+        sent.push(send(&engine, push(n)));
+        settle().await;
+    }
+    assert_eq!(commands(&fake), ["build 1"], "one run at a time");
+    assert_eq!(statuses(&engine), ["running", "queued", "queued"]);
+    gate.add_permits(3);
+    for s in sent {
+        assert_eq!(s.await.unwrap()[0]["status"], "success");
+    }
+    assert_eq!(commands(&fake), ["build 1", "build 2", "build 3"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_caller_that_hangs_up_neither_stops_the_run_nor_blocks_the_next_event() {
+    let (engine, fake, dir, _, gate) = held_builds("hang-up").await;
+    // A webhook sender that times out: its request, and the call it made, are dropped.
+    let first = send(&engine, push(1));
+    settle().await;
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    let second = send(&engine, push(2));
+    settle().await;
+    gate.add_permits(2);
+    assert_eq!(second.await.unwrap().len(), 1);
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    assert_eq!(statuses(&engine), ["success", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_schedule_and_a_manual_run_do_not_join_the_line() {
+    let (engine, fake, dir, id, gate) = held_builds("no-line").await;
+    let first = send(&engine, push(1));
+    settle().await;
+    assert!(engine.due(10_000_000.0).is_empty(), "not due while it runs");
+    assert!(engine.dispatch_scheduled(&id).await.is_none());
+    assert!(engine.run(&id).await.is_none(), "the caller is told it is already running");
+    assert_eq!(statuses(&engine), ["running"]);
+    gate.add_permits(1);
+    first.await.unwrap();
+    assert_eq!(engine.due(10_000_000.0), [id], "the schedule comes round again");
+    assert_eq!(commands(&fake).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_waiting_run_can_be_cancelled_and_stops_for_pause_off_and_delete() {
+    for (name, status, message) in [
+        ("cancel", "cancelled", "Cancelled."),
+        ("off", "cancelled", "Cancelled: turned off while this run was waiting."),
+        ("pause", "cancelled", "Cancelled: automations were paused while this run was waiting."),
+        ("delete", "", ""),
+    ] {
+        let (engine, fake, dir, id, gate) = held_builds(&format!("wait-{name}")).await;
+        let (first, second) = (send(&engine, push(1)), {
+            settle().await;
+            send(&engine, push(2))
+        });
+        settle().await;
+        let waiting = engine.runs(None).into_iter().find(|r| r["status"] == "queued").unwrap();
+        assert_eq!(waiting["triggerLabel"], "GitHub \u{b7} push \u{b7} o/r \u{b7} b2");
+        match name {
+            "cancel" => engine.cancel(waiting["id"].as_str().unwrap()),
+            "off" => drop(engine.update(&id, &json!({ "enabled": false }))),
+            "pause" => fake.settings.lock().unwrap()["automationsPaused"] = json!(true),
+            _ => engine.delete(&id).await,
+        }
+        gate.add_permits(2);
+        first.await.unwrap();
+        let runs = second.await.unwrap();
+        assert_eq!(commands(&fake), ["build 1"], "{name}");
+        if status.is_empty() {
+            assert!(runs.is_empty() && engine.runs(None).is_empty(), "{name}: {runs:?}");
+        } else {
+            assert_eq!((&runs[0]["status"], &runs[0]["message"]), (&json!(status), &json!(message)), "{name}");
+            assert_eq!(engine.list()[0]["lastStatus"], "success", "{name}: the last run that ran");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[tokio::test]
+async fn a_full_line_refuses_the_next_event_in_the_history_and_keeps_the_rest() {
+    let (engine, fake, dir, _, gate) = held_builds("full").await;
+    let mut sent = Vec::new();
+    for n in 1..=52 {
+        sent.push(send(&engine, push(n)));
+        settle().await;
+    }
+    let refused = sent.pop().unwrap().await.unwrap();
+    assert_eq!(refused[0]["status"], "failure");
+    assert_eq!(refused[0]["message"], "Not started: 50 events were already waiting for this one.");
+    gate.add_permits(51);
+    for s in sent {
+        assert_eq!(s.await.unwrap()[0]["status"], "success");
+    }
+    let want: Vec<String> = (1..=51).map(|n| format!("build {n}")).collect();
+    assert_eq!(commands(&fake), want);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_still_waiting_at_a_restart_is_written_off_by_name() {
+    let (engine, _, dir, _, _gate) = held_builds("restart").await;
+    let _first = send(&engine, push(1));
+    settle().await;
+    let _second = send(&engine, push(2));
+    settle().await;
+    engine.reconcile();
+    assert_eq!(statuses(&engine), ["failure", "failure"]);
+    let said: Vec<Value> = engine.runs(None).iter().map(|r| r["message"].clone()).collect();
+    assert!(said.contains(&json!("Interrupted: Nekko Agent stopped before this run could start.")), "{said:?}");
+    assert!(said.contains(&json!("Interrupted: Nekko Agent stopped while this run was in progress.")), "{said:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
