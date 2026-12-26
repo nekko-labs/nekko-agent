@@ -207,7 +207,8 @@ enum LibraryShareFixture {
             }
             if parts[1] == "s" { return blob(s.blobs.count) }
             if parts.count > 3, parts[3] == "versions" {
-                guard parts.count > 4 else { return (200, "{\"current\":{\"revision\":\(s.blobs.count)},\"versions\":[]}") }
+                // As the service does: only an editor lists versions, so a taken-away Can edit shows up as a refusal.
+                guard parts.count > 4 else { return mayEdit ? (200, "{\"current\":{\"revision\":\(s.blobs.count)},\"versions\":[]}") : (404, "{\"error\":\"not-found\"}") }
                 let n = Int(parts[4]) ?? 0
                 return n > 0 && n < s.blobs.count ? blob(n) : (404, "{\"error\":\"not-found\"}")
             }
