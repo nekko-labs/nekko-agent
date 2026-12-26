@@ -7,12 +7,15 @@ const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cj
 const out = outputDir('Missing evidence directory');
 useProfile(app, out);
 const N = Number(process.env.NEKKO_ORG_SIZE || 5000);
+// Baseline (NEKKO_TEST_SOURCE=<base worktree>): the same lists without the find field, drawn in full.
+const before = !!process.env.NEKKO_TEST_SOURCE;
 const checks = [], errors = [], numbers = {};
 
 function stub(n) {
   const f = window.layoutFixture;
   f.settings.guardrails = [];
   f.bridge.telemetryStatus = async () => ({ configured: false });
+  f.bridge.claudeFolderTrust = async () => ({ waiting: [], trusted: [] });
   f.bridge.engineModels = async () => [];
   f.bridge.listRemoteDevices = async () => [];
   f.bridge.getRemoteStatus = async () => ({ enabled: false });
@@ -58,6 +61,14 @@ app.whenReady().then(async () => {
       await run('document.querySelector("#settings-fleet button[aria-expanded=false]")?.click()');
       await check(label + ': the Fleet panel is open', `${box('org-computers')}?.getBoundingClientRect().height > 1000`);
       await sleep(500);
+      if (before) {
+        numbers[label + ' computer rows drawn'] = await run(rows('org-computers', '[data-testid=org-computer]'));
+        await show('org-computers');
+        await shot('computers-' + label);
+        await show('org-members');
+        await shot('members-' + label);
+        continue;
+      }
       await check(label + ': draws the first 50 computers', `!!${box('org-computers')} && ${rows('org-computers', '[data-testid=org-computer]')} === 50`);
       await check(label + ': draws the first 50 members', `${rows('org-members', 'li')} === 50`);
       await check(label + ': this computer is first', `${box('org-computer')}.dataset.you === 'true'`);
