@@ -332,7 +332,7 @@ internal fun UsagePlacesList(
                         Line(stringResource(R.string.usage_reported), money.format(m.reported))
                         Line(stringResource(R.string.usage_estimated), money.format(m.estimated))
                         m.limit?.let { Line(stringResource(R.string.usage_cap), money.format(it)) }
-                        m.alert?.let { Text(stringResource(R.string.usage_threshold, it)) }
+                        m.alert?.let { Text(stringResource(R.string.usage_threshold, it), style = MaterialTheme.typography.bodyMedium, color = p.warning) }
                         if ((m.unpriced ?: 0L) > 0L) Text(stringResource(R.string.usage_unpriced))
                         Sub(stringResource(R.string.usage_savings))
                         Line(stringResource(R.string.usage_cache), money.format(m.cache))
