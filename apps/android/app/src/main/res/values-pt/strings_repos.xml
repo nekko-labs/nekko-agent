@@ -20,4 +20,22 @@
     <string name="folders_add">Adicionar pasta</string>
     <string name="folders_cancelled">Nada foi adicionado. Escolha uma pasta ou outra resposta.</string>
     <string name="folders_add_failed">Não foi possível adicionar a pasta.</string>
+    <string name="folders_heading">Pastas</string>
+    <string name="folders_in_chat">Neste chat</string>
+    <string name="folders_main">principal</string>
+    <string name="folders_main_row">Pasta principal</string>
+    <string name="folders_main_fixed">A pasta principal é definida quando o chat começa.</string>
+    <string name="folders_change">Adicionar ou alterar</string>
+    <string name="folders_more">e mais %1$d</string>
+    <string name="folders_starred">Os marcados com estrela são conectados em cada novo chat.</string>
+    <string name="folders_new">Adicionar uma pasta</string>
+    <string name="folders_new_repo">Adicionar um repositório</string>
+    <string name="folders_remove">Remover %1$s deste chat</string>
+    <string name="folders_join">Adicionar %1$s a este chat</string>
+    <string name="folders_star">Iniciar novos chats com %1$s</string>
+    <string name="folders_unstar">Parar de iniciar novos chats com %1$s</string>
+    <string name="folders_busy">As pastas podem mudar quando a resposta terminar.</string>
+    <string name="folders_unknown">Pasta salva</string>
+    <string name="folders_no">Nenhuma pasta</string>
+    <string name="folders_add_short">Adicionar</string>
 </resources>

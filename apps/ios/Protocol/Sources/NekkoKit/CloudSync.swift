@@ -140,6 +140,13 @@ public final class CloudSync {
     private let key: () throws -> SyncAgreementKey
     private var state: State
     private var supabase: (url: String, anon: String)?
+    /// The files this iPhone shared (#5711), by Library entry id: each share's id and key, so Copy link gives the
+    /// same link every time. In the Keychain, and gone with the account's keys.
+    public internal(set) var shareRecords: [String: ShareRecord] = [:]
+    /// The copies being brought up to date now, so two never send the same change.
+    @ObservationIgnored var shareRefreshes: [String: Task<ShareRecord?, Error>] = [:]
+    /// Changing shared files, and the shared versions of this iPhone's own (#5733).
+    @ObservationIgnored weak var sharedEdits: SharedEdits?
     /// The clock, replaced by tests.
     var now: @Sendable () -> Date = Date.init
     /// The one sync running now: a second call (view task, pull to refresh, Check now) shares it.
@@ -206,6 +213,7 @@ public final class CloudSync {
         waitingForApproval = state.waiting
         joinCode = state.waiting ? secrets.get("cloud.joinCode") : nil
         chats = Self.decodeChats(files?.load("cloud", "chats"))
+        shareRecords = ShareRecord.decode(secrets.get("cloud.shares"))
         if state.account != nil, secrets.get("cloud.token") != nil {
             reachByObject = secrets.get("cloud.reach").flatMap { try? JSONValue.parse(Data($0.utf8)) }.map(Self.decodeReach) ?? [:]
             libraryEnabled = state.library ?? false
@@ -235,6 +243,9 @@ public final class CloudSync {
 
     /// The entry's thumbnail image bytes (PNG or WebP), read from disk when asked.
     public func libraryThumbnail(_ entry: LibraryEntry) -> Data? { entry.hasThumb ? libraryFiles?.thumbnail(entry.id) : nil }
+
+    /// Where the entry's thumbnail is kept, so a card can read and decode it off the main thread.
+    public func libraryThumbnailURL(_ entry: LibraryEntry) -> URL? { entry.hasThumb ? libraryFiles?.thumbnailURL(entry.id) : nil }
 
     /// Keep one opened, verified record: its bytes go to disk now, and the index follows.
     private func applyLibrary(_ record: LibraryRecord, id: String) {
@@ -409,6 +420,12 @@ public final class CloudSync {
     }
 
     public func verifyCode(email: String, code: String) async throws {
+        try await finishSignIn(accessToken: provenEmail(email, code: code))
+    }
+
+    /// Checks an emailed code and answers the short-lived access token that proves the address. It signs nobody in:
+    /// `verifyCode` trades it for a session, and joining a shared file sends it with the share (`joinShare`).
+    func provenEmail(_ email: String, code: String) async throws -> String {
         let s = try await supabaseConfig()
         let body: JSONValue = .object(["type": .string("email"), "email": .string(email), "token": .string(code)])
         let v: JSONValue
@@ -417,7 +434,8 @@ public final class CloudSync {
         } catch let e as CloudError where e.status == 403 || e.status == 400 {
             throw CloudError(status: e.status, message: "That code didn't work. Check it, or send a new one.")
         }
-        try await finishSignIn(accessToken: v.str("access_token") ?? "")
+        guard let token = v.str("access_token"), !token.isEmpty else { throw CloudError(message: "Supabase didn't return a session.") }
+        return token
     }
 
     /// The browser sign-in: open `url` in ASWebAuthenticationSession, then pass the returned `code` with `verifier` to `finishOAuth`.
@@ -1149,6 +1167,9 @@ public final class CloudSync {
         for k in 1...max(1, state.keyId ?? 1) { secrets.set("cloud.keyring.\(k)", nil) }
         secrets.set("cloud.joinCode", nil)
         joinCode = nil
+        shareRecords = [:]
+        secrets.set("cloud.shares", nil)
+        sharedEdits?.copies.removeOwn()
         chats = []
         clearLibrary()
         files?.remove("cloud")
@@ -1170,6 +1191,7 @@ public final class CloudSync {
         resetFleet()
         secrets.set("cloud.machines", nil)
         secrets.set("cloud.machines.account", nil)
+        secrets.set("cloud.visitor", nil)
         forgetKeys()
         secrets.set("cloud.token", nil)
         state = State()
@@ -1382,11 +1404,72 @@ public final class CloudSync {
     /// `GET /v1/s/<id>` for a share link (#4729): as the account when signed in, with no Authorization header when
     /// not. The token goes in `headers`, not `token:`, so a share that refuses this account (403, 401, 410) is only
     /// that share's answer and never resets the fleet session.
+    ///
+    /// An address that was proven without an account (`joinShare`, "Just open the file") left a visitor token. It is
+    /// asked when signed out, or when the account isn't one the share admits. One that has run out is forgotten.
     func shareRequest(_ id: String) async throws -> JSONValue {
-        var headers: [String: String] = [:]
-        if signedIn, let t = secrets.get("cloud.token") { headers["Authorization"] = "Bearer \(t)" }
-        return try await request("GET", path("/v1/s/\(id)"), headers: headers)
+        let url = path("/v1/s/\(id)")
+        let visitor = secrets.get("cloud.visitor")
+        if signedIn, let t = secrets.get("cloud.token") {
+            do { return try await request("GET", url, headers: ["Authorization": "Bearer \(t)"]) }
+            catch let refused as CloudError where visitor != nil && ["no-access", "sign-in"].contains(refused.code) {
+                if let v = try await asVisitor(url, visitor!) { return v }
+                throw refused
+            }
+        }
+        if let visitor {
+            do { return try await request("GET", url, headers: ["Authorization": "Bearer \(visitor)"]) }
+            catch let e as CloudError where e.status == 401 { secrets.set("cloud.visitor", nil) }
+        }
+        return try await request("GET", url)
     }
+
+    /// The share as the visitor, or nil when it doesn't admit them either.
+    private func asVisitor(_ url: URL, _ visitor: String) async throws -> JSONValue? {
+        do { return try await request("GET", url, headers: ["Authorization": "Bearer \(visitor)"]) }
+        catch let e as CloudError where e.status == 401 || e.status == 403 {
+            if e.status == 401 { secrets.set("cloud.visitor", nil) }
+            return nil
+        }
+    }
+
+    /// Trades the share page's single-use ticket for the sealed bytes, so a file already opened in the browser needs
+    /// no second code here.
+    func redeemShare(_ id: String, ticket: String) async throws -> JSONValue {
+        try await request("POST", path("/v1/s/\(id)/redeem"), json: .object(["ticket": .string(ticket)]))
+    }
+
+    /// Opens an invite with a proven address (`POST /v1/s/<id>/open`, decision 0177). An address with an account signs
+    /// this iPhone in to it. One without chooses an account (`as: "account"`, with the Terms shown) or just the file
+    /// (`"guest"`). An iPhone already signed in stays signed in to the account it has: the join then only leaves a
+    /// visitor token, since another account's sign-in would forget this one's keys and chats.
+    public func joinShare(_ id: String, accessToken: String, as choice: String? = nil) async throws -> ShareJoin {
+        var body: [String: JSONValue] = ["accessToken": .string(accessToken), "label": .string(deviceLabel)]
+        if signedIn { body["remember"] = .bool(true) }
+        if let choice { body["as"] = .string(choice) }
+        if choice == "account" { body["terms"] = .string(ShareTerms.shown) }
+        var v = try await request("POST", path("/v1/s/\(id)/open"), json: .object(body))
+        if v["profile"]?.bool == true {
+            // Asked only of a page that remembers its visitor: this app has no use for the name, so it asks without.
+            body["remember"] = nil
+            v = try await request("POST", path("/v1/s/\(id)/open"), json: .object(body))
+        }
+        if v["choose"]?.bool == true { return .choose(email: v.str("email") ?? "") }
+        if let blob = v.str("blob") {
+            return .file(SharedFetch(blob: blob, revision: v.long("revision") ?? 0, role: v.str("role") == SharedEdits.editor ? SharedEdits.editor : SharedEdits.viewer))
+        }
+        guard let token = v.str("token") else { throw CloudError(message: "Nekko Cloud sent no file.") }
+        if token.hasPrefix("visitor_") { secrets.set("cloud.visitor", token) } else { try await finishSession(v) }
+        return .joined
+    }
+
+    /// A call to the account's own shares (#5711). As above the token goes in `headers`: a refused share is only that
+    /// share's answer, never the end of the fleet session.
+    func shareCall(_ method: String, _ p: String, _ json: JSONValue? = nil) async throws -> JSONValue {
+        try await request(method, path(p), json: json, headers: ["Authorization": "Bearer \(token())"])
+    }
+
+    func saveShareRecords() { secrets.set("cloud.shares", ShareRecord.encode(shareRecords)) }
 
     private func supabaseConfig() async throws -> (url: String, anon: String) {
         if let s = supabase { return s }
@@ -1447,7 +1530,9 @@ public final class CloudSync {
                 : busy ? "Nekko Cloud is busy right now. Try again in a moment."
                 : status >= 500 ? "Nekko Cloud ran into a problem. Try again in a moment."
                 : v.str("message") ?? v.str("msg") ?? (status == 402 ? "Sync needs a Pro or Enterprise plan." : status == 401 ? "You're signed out of Nekko Cloud." : "Nekko Cloud answered \(status).")
-            throw CloudError(status: status, code: code, message: message)
+            var refused = CloudError(status: status, code: code, message: message)
+            refused.access = v.str("access")
+            throw refused
         }
         return v
     }
@@ -1609,6 +1694,8 @@ public struct CloudError: Error, Equatable, LocalizedError {
     public var status = 0
     public var code = ""
     public var message: String
+    /// Who a refused share is for (`people`, `org` or `link`), when the answer says.
+    public var access: String?
     public var errorDescription: String? { message }
     public init(status: Int = 0, code: String = "", message: String) { self.status = status; self.code = code; self.message = message }
 }

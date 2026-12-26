@@ -193,8 +193,11 @@ fn delete_branch(kind: &str, repo: &str, name: &str, sha: &str) -> Result<Vec<(S
         return Err("It changed since the check. Check again.".into());
     }
     let config = if kind == "localBranch" { branch_config(repo, name) } else { Vec::new() };
-    let args: Vec<&str> =
-        if kind == "remoteBranch" { vec!["push", "origin", "--delete", name] } else { vec!["branch", "-D", name] };
+    let args: Vec<&str> = if kind == "remoteBranch" {
+        vec!["push", "--delete", "--", "origin", name]
+    } else {
+        vec!["branch", "-D", "--", name]
+    };
     crate::worktrees::git(repo, &args).map(|_| config).map_err(|e| e.message)
 }
 
@@ -202,7 +205,7 @@ fn restore(i: &UndoItem) -> Result<(), String> {
     let git = |args: &[&str]| crate::worktrees::git(&i.repo_path, args).map(|_| ()).map_err(|e| e.message);
     match i.kind.as_str() {
         "localBranch" => {
-            git(&["branch", &i.name, &i.sha])?;
+            git(&["branch", "--", &i.name, &i.sha])?;
             for (k, v) in &i.config {
                 git(&["config", k, v])?;
             }

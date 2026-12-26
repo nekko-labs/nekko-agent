@@ -134,3 +134,45 @@ fn quitting_stops_only_the_devices_agents_used() {
     assert_eq!(stopping, vec!["Nekko-1314-iPad"]);
     assert!(used_by_agents(&devices, &HashMap::new()).is_empty());
 }
+
+#[test]
+fn a_command_that_boots_a_device_is_told_from_one_that_uses_or_mentions_it() {
+    for yes in [
+        "xcrun simctl boot A205885C-E689-4FCE-93EE-E39B21CC52F8",
+        "cd ios && U=$(xcrun simctl create x y z); /usr/bin/xcrun simctl boot $U 2>/dev/null",
+        "if ! timeout 60 xcrun simctl bootstatus $U -b; then exit 1; fi",
+        "xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'",
+        "~/Library/Android/sdk/emulator/emulator -avd Pixel -no-window &",
+        "node scripts/ios-evidence-local.mjs --preset mode",
+    ] {
+        assert!(boots_simulator(yes), "{yes}");
+    }
+    for no in [
+        "xcrun simctl list devices booted",
+        "xcrun simctl bootstatus $U",
+        "xcrun simctl shutdown $U",
+        "grep -rn 'simctl boot' docs",
+        "xcodebuild build-for-testing -destination 'generic/platform=iOS Simulator'",
+        "ls sdk/emulator",
+    ] {
+        assert!(!boots_simulator(no), "{no}");
+    }
+}
+
+#[test]
+fn a_boot_over_the_limit_is_refused_and_says_what_is_booted() {
+    let devices = [ios(IPAD, "Nekko-1314-iPad", 600)];
+    let uses = HashMap::from([(IPAD.to_string(), Use { session_id: "chat-a".into(), at: 1 })]);
+    let ask = |chat: &str, command: &str, booting: usize, limit: usize| {
+        over_limit(command, chat, &devices, &uses, booting, limit)
+    };
+    let other = format!("xcrun simctl boot {PHONE}");
+    assert!(ask("chat-b", &other, 0, 2).is_none(), "room for one more");
+    let why = ask("chat-b", &other, 1, 2).expect("one booted and one booting");
+    assert!(why.contains("allows 2") && why.contains("Nekko-1314-iPad, 1 still starting"), "{why}");
+    // The booted device itself, or the chat's own under a variable, is not one more.
+    assert!(ask("chat-b", &format!("xcrun simctl boot {IPAD}"), 0, 1).is_none());
+    assert!(ask("chat-a", "xcrun simctl boot $U", 0, 1).is_none());
+    assert!(ask("chat-b", "xcrun simctl boot $U", 0, 1).is_some());
+    assert!(ask("chat-a", &other, 0, 1).is_some(), "a second one by name is");
+}

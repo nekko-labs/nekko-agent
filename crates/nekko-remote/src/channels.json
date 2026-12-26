@@ -124,6 +124,7 @@
  "files:read",
  "files:search",
  "files:write",
+ "fleet:openSetup",
  "fleet:runners",
  "git:branches",
  "git:commit",

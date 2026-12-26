@@ -33,6 +33,10 @@ tasks.test {
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/live-card.json")).withPropertyName("liveCardFixture")
     // ClaudePlanTest holds the catalog to the desktop's (#2465): same.
     inputs.file(rootDir.resolve("../../packages/shared/fixtures/claude-plan-models.json")).withPropertyName("claudePlanFixture")
+    // TextMergeTest holds merging to the desktop's (#5727): same.
+    inputs.file(rootDir.resolve("../../scripts/fixtures/text-merge-vectors.json")).withPropertyName("textMergeFixture")
+    // The live text is held to Yjs's own answers (#5722): same.
+    listOf("live-text-vectors.json", "live-text-android.json", "live-share-v1-vector.json").forEach { inputs.file(rootDir.resolve("../../scripts/fixtures/$it")).withPropertyName(it) }
     listOf("NEKKO_ITEST", "NEKKO_E2E_OUT").forEach { key ->
         System.getenv(key)?.let { environment(key, it) }
     }
@@ -48,3 +52,6 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// The live room's stand-in, which the app's device tests use too.
+kotlin.sourceSets["test"].kotlin.srcDir("src/testShared/kotlin")

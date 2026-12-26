@@ -946,6 +946,15 @@ pub fn redact(channel: &str, result: Value) -> Value {
             {
                 o.insert("prompts".into(), crate::phone_views::prompts(&p, &policy().views));
             }
+            // Names and on/off only, for a chat's Configurations (never a server's command or a connector's account).
+            if let Some(o) = view.as_object_mut() {
+                if let Some(m) = result.get("mcpServers") {
+                    o.insert("mcpServers".into(), crate::phone_views::mcp_servers(m, &policy().views));
+                }
+                if let Some(c) = result.get("connectors") {
+                    o.insert("connectors".into(), crate::phone_views::connectors(c, &policy().views));
+                }
+            }
             if result.is_object() {
                 crate::phone_modes::add_to_settings(&mut view, &result);
                 if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {
@@ -994,6 +1003,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             _ => json!([]),
         },
         "fleet:runners" => fleet_runners_view(&result),
+        "fleet:openSetup" => pick(&result, &["shown".into()]),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
         "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
         "session:page" => page_view(result, policy().session_text_chars),
@@ -1327,6 +1337,8 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "system:stats" | "gpu:stats" | "engine:status" => Vec::new(),
         // The computer's own idle threshold: the phone never sets it.
         "activity:state" => Vec::new(),
+        // Opens Fleet setup on the computer's screen (#5794): the request carries nothing.
+        "fleet:openSetup" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
         "context:preview" => vec![first.clone(), json!([])],
         "privacy:preview" => args[..2].to_vec(),
@@ -1871,15 +1883,17 @@ impl Gate {
         Ok(redact(crate::phone_modes::APPLY, result))
     }
 
-    /// Whether this apply needs a signed Change proof: the computer says (it
-    /// knows what the mode would change). A call it cannot place (an unknown
-    /// chat or mode) needs none: the real call refuses it the same way.
-    async fn apply_needs_proof(&self, args: &[Value]) -> bool {
-        let Ok(checked) = screen(crate::phone_modes::APPLY, args) else { return false };
-        let Some(args) = checked.args else { return false };
-        let dry =
-            (self.run)(crate::phone_modes::APPLY.to_string(), Value::Array(crate::phone_modes::dry_run_args(&args)));
-        dry.await.is_ok_and(|v| v.get("needsProof") != Some(&Value::Bool(false)))
+    /// What the computer says of a saved-mode call before it runs: whether it needs a signed Change
+    /// proof, and whether it raises a mode, which also takes a step-up. An edit always needs the proof.
+    /// An apply the computer cannot place (an unknown chat or mode) needs neither: the real call
+    /// refuses it the same way. Anything else left unsaid counts as needed.
+    async fn saved_mode_needs(&self, channel: &str, args: &[Value]) -> (bool, bool) {
+        let edit = channel == crate::phone_modes::EDIT;
+        let Ok(Screened { args: Some(args), .. }) = screen(channel, args) else { return (edit, edit) };
+        let dry = if edit { crate::phone_modes::dry_run_edit(&args) } else { crate::phone_modes::dry_run_args(&args) };
+        let said = (self.run)(channel.to_string(), Value::Array(dry)).await;
+        let yes = |key: &str| said.as_ref().map_or(edit, |v| v.get(key) != Some(&Value::Bool(false)));
+        (edit || yes("needsProof"), yes("raisesMode"))
     }
 
     async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
@@ -1891,9 +1905,13 @@ impl Gate {
         screen(channel, &list)?;
         // Saved modes: an edit always takes a signed Change proof (the starred mode decides what every new
         // chat may do); an apply takes one when the computer says it raises approvals or changes a guarded
-        // option. Not a step-up: the phones' step-up set is the one in phone-access.json (`phoneGuarded`).
+        // option. One that raises a mode takes a step-up too, as `session:setOptions` and `settings:update` do.
         if crate::phone_modes::is_saved_modes(channel) {
-            let needs = channel == crate::phone_modes::EDIT || self.apply_needs_proof(&list).await;
+            let edit = channel == crate::phone_modes::EDIT;
+            if edit && who.proof.is_none() {
+                return Err(denied("proof-required", channel));
+            }
+            let (needs, raises) = self.saved_mode_needs(channel, &list).await;
             if !needs {
                 return Ok(false);
             }
@@ -1901,6 +1919,9 @@ impl Gate {
                 return Err(denied("proof-required", channel));
             }
             self.check_change(who, channel, args)?;
+            if raises {
+                self.check_step_up(who, channel)?;
+            }
             return Ok(true);
         }
         if has(&policy().model_setting_channels, channel) {
@@ -3105,7 +3126,15 @@ mod tests {
                 assert!(set(json!({ "orchestrate": not_a_switch })).unwrap_err().contains("value-invalid"));
             }
             assert!(set(json!({ "unattended": true })).unwrap_err().contains("option-denied"));
+            // The Advanced Configurations rows a phone changes (#5707).
+            assert!(
+                set(json!({ "orchestrationMode": "solo", "approachSkills": ["plan"], "savedPromptIds": ["p1"] }))
+                    .is_ok()
+            );
+            assert!(set(json!({ "orchestrationMode": "everything" })).unwrap_err().contains("value-invalid"));
+            assert!(set(json!({ "readOtherChats": "no" })).unwrap_err().contains("value-invalid"));
             for guarded in [
+                json!({ "readOtherChats": false }),
                 json!({ "executionMode": "worktree" }),
                 json!({ "gitIsolation": false }),
                 json!({ "disabledTools": [] }),
@@ -3138,7 +3167,7 @@ mod tests {
             ] {
                 assert!(set(bad.clone()).unwrap_err().contains("value-invalid"), "{bad}");
             }
-            assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 3);
+            assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 4);
         }
 
         #[test]
@@ -3155,6 +3184,7 @@ mod tests {
                     .unwrap_err()
                     .contains("option-denied")
             );
+            assert!(preset(json!({ "diffusion": { "llm_vision": "/a.gguf" } })).unwrap_err().contains("option-denied"));
             assert!(ask(&phone, "model:load", json!(["lms", "--help"])).unwrap_err().contains("value-invalid"));
             for key in [
                 "port",
@@ -3743,6 +3773,15 @@ mod tests {
 
         /// A rig whose computer answers `savedModes:apply` as the daemon does: `needs` says whether a dry run needs a proof.
         fn modes_rig(k: &SigningKey, needs: bool) -> Rig {
+            modes_rig_with(k, json!({ "needsProof": needs, "raisesMode": needs }), None)
+        }
+
+        /// The same, with what the dry run says and a step-up store.
+        fn modes_rig_with(
+            k: &SigningKey,
+            says: Value,
+            security: Option<Arc<dyn crate::step_up::SecurityStore>>,
+        ) -> Rig {
             let devices = Arc::new(MemDevices::default());
             *devices.now.lock().unwrap() = NOW;
             devices
@@ -3755,7 +3794,8 @@ mod tests {
             let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
                 seen.lock().unwrap().push((channel.clone(), args.clone()));
                 let out = match channel.as_str() {
-                    "savedModes:apply" if args[2]["dryRun"] == true => json!({ "needsProof": needs }),
+                    "savedModes:apply" if args[2]["dryRun"] == true => says.clone(),
+                    "savedModes:edit" if args[1]["dryRun"] == true => says.clone(),
                     "savedModes:apply" => {
                         json!({ "id": "s1", "savedModeId": args[1], "needsComputer": "sandbox", "messages": [] })
                     }
@@ -3768,7 +3808,7 @@ mod tests {
                 Box::pin(std::future::ready(Ok(out)))
             });
             let terminals = crate::phone_terminal::PhoneTerminals::new();
-            let gated = gate_secured(host, devices.clone(), Classes::from_policy(), terminals, None);
+            let gated = gate_secured(host, devices.clone(), Classes::from_policy(), terminals, security);
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
             Rig { devices, calls, gated, rt }
         }
@@ -4049,6 +4089,40 @@ mod tests {
                 let log: Vec<_> = s.r.log().into_iter().map(|(_, why)| why).collect();
                 let want = [Some("step-up-required"), None, Some("step-up-replayed"), None, Some("step-up-required")];
                 assert_eq!(log, want.map(|w| w.map(String::from)));
+            }
+
+            #[test]
+            fn a_saved_mode_that_raises_a_mode_needs_a_step_up_and_one_that_does_not_never_asks() {
+                let (k, fido) = (signer(24), signer(25));
+                let calls = [
+                    ("savedModes:apply", json!(["s1", "loose"])),
+                    ("savedModes:edit", json!([{ "kind": "star", "modeId": "loose" }])),
+                ];
+                // The last: a computer that doesn't say counts as a raise.
+                for (says, asks) in [
+                    (json!({ "needsProof": true, "raisesMode": true }), true),
+                    (json!({ "needsProof": true, "raisesMode": false }), false),
+                    (json!({}), true),
+                ] {
+                    for (channel, args) in &calls {
+                        let store = Arc::new(MemSecurity::default());
+                        *store.state.lock().unwrap() = Some(state(true, &fido));
+                        let r = modes_rig_with(&k, says.clone(), Some(store));
+                        let signed = |ts: f64| Some(proof(&k, "phone-1", channel, args, ts as i64));
+                        let got = r.ask(channel, args.clone(), signed(NOW));
+                        if !asks {
+                            assert!(got.is_ok(), "{channel} {says}: {got:?}");
+                            continue;
+                        }
+                        assert_eq!(got, refused("step-up-required", channel));
+                        let real = |a: &Value| a.as_array().unwrap().iter().all(|x| x["dryRun"] != true);
+                        assert!(!r.calls.lock().unwrap().iter().any(|(c, a)| c == channel && real(a)), "{channel} ran");
+                        let c = r.ask("security:challenge", json!([]), None).unwrap();
+                        let step_up = Some(assert_with(&fido, c["challenge"].as_str().unwrap(), 1));
+                        let who = PhoneCall { device_id: "phone-1".into(), proof: signed(NOW + 1.0), step_up };
+                        assert!(r.rt.block_on((r.gated)(who, channel.to_string(), args.clone())).is_ok());
+                    }
+                }
             }
 
             #[test]
@@ -4630,14 +4704,24 @@ mod tests {
             assert!(has(&policy().read_channels, "activity:state"));
             let results = json!({ "activity:state": {
                 "userActive": true, "present": ["input"], "strain": ["battery"], "idleSeconds": 12.5, "headless": false,
-                "idleAfterSeconds": 300, "chatActive": false, "power": { "onBattery": true, "percent": 40 }, "cpuC": 71, "gpuC": 65,
+                "idleAfterSeconds": 300, "chatActive": false, "form": "vm", "power": { "onBattery": true, "percent": 40 }, "cpuC": 71, "gpuC": 65,
             }});
             let (got, calls) = call_with(results, "activity:state", json!([{ "idleAfterSeconds": 1 }]));
             assert_eq!(
                 got.unwrap(),
-                json!({ "userActive": true, "chatActive": false, "headless": false, "strain": ["battery"] })
+                json!({ "userActive": true, "chatActive": false, "form": "vm", "headless": false, "strain": ["battery"] })
             );
             assert_eq!(calls, vec![json!(["activity:state", []])], "the phone never sets the threshold");
+        }
+
+        #[test]
+        fn asks_for_fleet_setup_with_nothing_and_hears_only_what_was_shown() {
+            assert!(has(&policy().agent_channels, "fleet:openSetup"), "a change: refused with Change off");
+            assert!(!has(&policy().channels, "fleet:setupShown"), "only the desktop app answers");
+            let results = json!({ "fleet:openSetup": { "shown": "notice", "title": "private" } });
+            let (got, calls) = call_with(results, "fleet:openSetup", json!([{ "step": "parts", "url": "x" }]));
+            assert_eq!(got.unwrap(), json!({ "shown": "notice" }));
+            assert_eq!(calls, vec![json!(["fleet:openSetup", []])]);
         }
 
         #[test]

@@ -2,7 +2,7 @@
 
 import type { ProviderConfig } from './models.js';
 import type { GuardrailRule, SandboxMode } from './guardrails.js';
-import type { WorkspaceFolder } from './workspace.js';
+import type { DependencyProject, WorkspaceFolder } from './workspace.js';
 import type { ConnectorChatDefault, ConnectorConfig } from './connectors.js';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -57,6 +57,8 @@ export interface ExperimentalFlags {
   profiles?: boolean;
   /** Voice as a chat mode (spec/chat/chat-modes-and-configurations.md): its Configurations panel, before a voice engine exists. */
   voice?: boolean;
+  /** The new automations screens (spec/automation/automations-made-by-asking.md). Nothing reads it until the first screen lands. */
+  newAutomations?: boolean;
 }
 
 /** A built-in profile icon: one of the bundled cat faces, by id. */
@@ -167,8 +169,8 @@ export type WorkProfile = 'developer' | 'designer' | 'writer' | 'business' | 'st
 export const ONBOARDING_VERSION = 1;
 
 export type WallLayoutMode = 'grid' | 'focus';
-/** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
-export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
+/** `fixedGrid`: Dynamic draws even rows and columns, sized to the open windows, instead of the free-form split tree. */
+export interface WallLayout { mode: WallLayoutMode; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
 /** The dock's monitors. 
 unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
@@ -190,7 +192,7 @@ export interface MonitorsDock {
   /** Independent minimization state for each monitor. */
   minimized: Record<MonitorKey, boolean>;
 }
-export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', cols: 3, rows: 2, fixedGrid: false };
+export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', fixedGrid: false };
 export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   side: 'right', show: true, simpleShow: false,
   // Running leads: what Nekko runs (agents' programs, local models,
@@ -339,8 +341,6 @@ export interface AppSettings {
   claudePlanFeaturesApproved?: boolean;
   /** Default off: continuing a model request after internet restoration can incur charges. */
   autoResumeOnInternetRestore?: boolean;
-  /** Default on: request provider prompt/KV reuse, never store prompts on disk. */
-  promptCaching?: boolean;
   voice?: import('./voice.js').VoiceSettings;
   /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
   installForFiles?: boolean;
@@ -385,7 +385,7 @@ export interface AppSettings {
   /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
   navOrderVersion?: number;
   /**
-   * Rail items the person hid (right-click > Hide, or Settings > Appearance >
+   * Rail items the person hid (right-click > Hide, or Settings > Look and layout >
    * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
    * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
    * hidden unless `true`; they now sit under Extras and show by default.
@@ -408,6 +408,8 @@ export interface AppSettings {
   providers: ProviderConfig[];
   guardrails: GuardrailRule[];
   workspaces: WorkspaceFolder[];
+  /** Only the daemon project service can write these records. */
+  readonly dependencyProjects?: DependencyProject[];
   /** Folders a new agent starts with, in order: the first is its primary. Ids no longer in `workspaces` are ignored. */
   defaultWorkspaceIds?: string[];
   /** Where repositories added to a chat's environment are cloned. Unset: `~/nekko-repos`. */
@@ -434,8 +436,6 @@ export interface AppSettings {
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;
-  /** A two-second tray mascot farewell, enabled by default. */
-  trayFarewellEnabled?: boolean;
   /** When memory runs low (desktop tray): ask (unset), shut down Nekko's local models, or do nothing. */
   lowMemoryAction?: 'ask' | 'release' | 'ignore';
   /** Apps the person chose to always close when memory runs low and they hold the most. */
@@ -526,8 +526,6 @@ export interface AppSettings {
   autoCompleteAfterDays?: number;
   /** Path to the shell new terminals launch by default (undefined = auto-detect). */
   defaultShellPath?: string;
-  /** How terminals draw. Undefined means the default (`xterm`). */
-  terminal?: { renderer?: TerminalRenderer };
   /** Reusable prompts invokable as `/name` in the composer. */
   prompts?: PromptTemplate[];
   /** Favorited models as `${providerId}::${modelId}`; sorted to the top. */
@@ -539,12 +537,6 @@ export interface AppSettings {
   specMethodology?: string;
   /** Sub-agent orchestration strategy + bounds. */
   orchestration?: import('./orchestration.js').OrchestrationSettings;
-  /**
-   * Tokens one response from a local model server may generate before it is cut
-   * off. Cloud providers are not capped.
-   * Undefined or 0 = no limit (the default). See MAX_OUTPUT_TOKENS_RANGE.
-   */
-  maxOutputTokens?: number;
   /**
    * Minutes an `ask_user` question waits for a person before the agent is
    * told to decide for itself (0 or unset: wait indefinitely). For chats left
@@ -588,6 +580,11 @@ export interface AppSettings {
    * A simulator no agent used (one you booted) is never shut down.
    */
   simulatorAutoShutdownMinutes?: number | null;
+  /**
+   * How many simulators and emulators may be booted before an agent's command
+   * that boots another is refused. Unset is 2; 0 is no limit. Never shuts one down.
+   */
+  simulatorLimit?: number | null;
   /**
    * Stop a build daemon agents started (a Gradle or Kotlin daemon, an MSBuild
    * node) once it has been idle this many minutes (#4243). Unset is 15; 0 is
@@ -708,9 +705,9 @@ export const MACHINE_SETTINGS_KEYS = [
   'voice',
   'installForFiles',
   'simulatorAutoShutdownMinutes',
+  'simulatorLimit',
   'buildAutoStopMinutes',
   'defaultShellPath',
-  'terminal',
   'connections',
   'apiServer',
   'apiTokens',
@@ -727,7 +724,6 @@ export const MACHINE_SETTINGS_KEYS = [
   'autoUpdatePrompted',
   'desktopCloseBehavior',
   'trayCloseHintSeen',
-  'trayFarewellEnabled',
   'commandWall',
   'onboarding',
   'userEmail',
@@ -751,30 +747,6 @@ export function isMachineSettingsKey(key: string): boolean {
  */
 export interface SettingsScope {
   profileId?: string;
-}
-
-/**
- * Tokens one model response may generate, 0 meaning no limit (the default).
- * A fixed default cut thinking models off mid-plan: their thinking counts
- * against the cap, so a long plan used it all and the turn ended with no
- * answer. A model that collapses into a loop is still stopped by the
- * repetition guard. When the user sets a cap it is sent to local providers as
- * their native output cap; cloud providers run to their own limits.
- */
-export const MAX_OUTPUT_TOKENS_DEFAULT = 0;
-
-/** Bounds for the per-response output cap (Settings → Agent loop). */
-export const MAX_OUTPUT_TOKENS_RANGE = { min: 256, max: 200_000 } as const;
-
-/** Clamp a user-entered output cap; unset, 0, blank or invalid means no limit (0). */
-export function clampMaxOutputTokens(n: number | undefined): number {
-  if (n == null || !Number.isFinite(n) || n <= 0) return MAX_OUTPUT_TOKENS_DEFAULT;
-  return Math.min(MAX_OUTPUT_TOKENS_RANGE.max, Math.max(MAX_OUTPUT_TOKENS_RANGE.min, Math.round(n)));
-}
-
-/** Older settings omit the switch and keep reuse enabled. */
-export function promptCachingEnabled(settings: Pick<AppSettings, 'promptCaching'>): boolean {
-  return settings.promptCaching !== false;
 }
 
 /**
@@ -922,12 +894,3 @@ export function formatUSD(n: number): string {
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(2)}`;
 }
-
-/**
- * The terminal renderer: `xterm` is xterm.js on WebGL (the default); `ghostty`
- * is Ghostty's terminal core in WebAssembly drawing to a canvas, experimental
- * because under a heavy flood it holds the UI thread for 20-30 ms a frame
- * where xterm stays inside one frame. A ghostty terminal falls back to xterm
- * on its own when the WebAssembly module cannot load.
- */
-export type TerminalRenderer = 'ghostty' | 'xterm';

@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
+import com.nekko.android.chat.FolderSource
 import com.nekko.android.chat.ChatUi
 import com.nekko.android.data.ComputersState
 import com.nekko.android.ui.components.PermissionIcon
@@ -93,7 +94,6 @@ import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.ModeState
 import com.nekko.protocol.PcSettings.ChatMode
 import com.nekko.protocol.RelayException
-import com.nekko.protocol.RunOption
 import com.nekko.protocol.SavedMode
 import com.nekko.protocol.SavedModes
 import com.nekko.protocol.StepUpProof
@@ -117,6 +117,19 @@ internal class ModeSheetActions(
     /** Take back what this chat stopped asking about (decisions 0054, 0063). */
     val revokeTool: suspend (tool: String) -> Unit,
     val forgetRecipient: suspend (recipient: String) -> Unit,
+    /** Advanced's other rows (#5707): a skill or saved prompt the chat always runs, an MCP server or connector on or off. */
+    val setApproachSkill: suspend (name: String, on: Boolean) -> Unit = { _, _ -> },
+    val setSavedPrompt: suspend (id: String, on: Boolean) -> Unit = { _, _ -> },
+    val setMcpServer: suspend (id: String, on: Boolean) -> Unit = { _, _ -> },
+    val setConnector: suspend (kind: String, on: Boolean) -> Unit = { _, _ -> },
+    /** The chat's folders: take one of the others out, or add one through [environment]'s picker, then re-read the chat. */
+    val removeFolder: suspend (id: String) -> Unit = {},
+    /** New chat only: another of the chat's folders becomes its main one. A started chat's is set, so it has none. */
+    val makeMain: ((id: String) -> Unit)? = null,
+    /** Star or unstar a saved folder for every new chat on the computer. */
+    val setDefaultFolder: suspend (id: String, included: Boolean) -> Unit = { _, _ -> },
+    val environment: FolderSource? = null,
+    val reload: suspend () -> Unit = {},
 )
 
 /**
@@ -205,7 +218,7 @@ internal fun ModeSheet(
                     if (YoloWarning.needed(ms.current.mode, m, skipWarning)) askYolo = true
                     else guarded(resources.getString(R.string.mode_sheet_approvals)) { actions.setApprovals(m, it) }
                 }
-                if (simple.expert) Settings(chat, ms, view, computers, actions, busy, onApprovals, onFailure = { error = it })
+                if (simple.expert) AdvancedSettings(chat, ms, view, computers, actions, busy, onApprovals, onFailure = { error = it })
                 else SimpleSettings(chat, ms, view, computers, actions, busy, onApprovals, onFailure = { error = it }) { simple.setExpert(true) }
             }
             if (simple.expert && view.offersUpdate && ms.edited != null) {
@@ -433,8 +446,7 @@ private fun SimpleSettings(
             modifier = Modifier.semantics { contentDescription = incognito },
         )
     }
-    val names = (listOfNotNull(chat.workspaceId) + chat.supportingWorkspaceIds).mapNotNull { id -> computers.workspaces.firstOrNull { it.id == id }?.name }
-    ValueRow(Icons.Outlined.Folder, stringResource(R.string.mode_simple_folders), names.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, "mode.simple.folders")
+    ConnectedFolders(chat, computers, actions, "mode.simple.folders", onFailure)
     if (LocalSimple.current.shown("asks")) {
         Section(stringResource(R.string.mode_sheet_approvals))
         ApprovalRows(ms.current.mode, view.approvalsLocked, !busy, onApprovals)
@@ -447,6 +459,13 @@ private fun SimpleSettings(
     val grants = chat.allowedMcpTools.size
     val also = alsoSet(ms) +
         listOfNotNull(chat.disabledTools.size.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_tools_off, it) }, grants.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_grants, it) })
+    AlsoSetLine(also, onAdvanced)
+}
+
+/** Simple's last line: the settings only Advanced shows that are set, and the way to them. */
+@Composable
+internal fun AlsoSetLine(also: List<String>, onAdvanced: () -> Unit) {
+    val p = Nekko.palette
     if (also.isNotEmpty()) Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdvanced).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp).testTag("mode.simple.also"),
     ) {
@@ -463,71 +482,6 @@ private fun ValueRow(icon: ImageVector, title: String, value: String, tag: Strin
         Icon(icon, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, color = p.ink)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
-    }
-}
-
-/** The chat's own settings under the list. What the phone cannot show reads "Set on the computer". */
-@Composable
-private fun Settings(
-    chat: ChatUi,
-    ms: ModeState,
-    view: ModeSheetState,
-    computers: ComputersState,
-    actions: ModeSheetActions,
-    busy: Boolean,
-    onApprovals: (ChatMode) -> Unit,
-    onFailure: (String) -> Unit,
-) {
-    val simple = LocalSimple.current
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
-    Section(stringResource(R.string.mode_sheet_approvals))
-    ApprovalSegments(ms.current.mode, view.approvalsLocked, !busy, onApprovals)
-
-    Section(stringResource(R.string.mode_sheet_where))
-    if (ms.current.executionMode == "sandbox") {
-        SettingRow(Icons.Outlined.ViewInAr, stringResource(R.string.mode_sheet_sandbox), stringResource(R.string.mode_sheet_on_computer), Modifier.testTag("mode.where.sandbox"))
-    } else {
-        SettingRow(Icons.Outlined.AccountTree, stringResource(R.string.mode_sheet_worktree), stringResource(R.string.mode_sheet_worktree_detail), Modifier.testTag("mode.where.worktree")) {
-            Switch(
-                checked = ms.current.executionMode == "worktree", enabled = !busy,
-                onCheckedChange = { on ->
-                    scope.launch {
-                        try { actions.setRunOption("gitIsolation", JsonPrimitive(on)) } catch (x: CancellationException) { throw x } catch (x: Exception) { onFailure(x.message ?: resources.getString(R.string.chat_change_failed)) }
-                    }
-                },
-                modifier = Modifier.semantics { contentDescription = resources.getString(R.string.mode_sheet_worktree_switch) },
-            )
-        }
-    }
-    // The model and its effort are on the message box; here is what they may be.
-    if (simple.shown("run-settings")) {
-        Section(stringResource(R.string.mode_sheet_models))
-        runOptions(listOf("autoModel", "cloudOnly"), chat, actions, onFailure)
-        Section(stringResource(R.string.mode_sheet_privacy))
-        runOptions(listOf("incognito", "offline", "privacy"), chat, actions, onFailure)
-        Section(stringResource(R.string.mode_sheet_approach))
-        runOptions(listOf("workMode", "orchestrate", "toolApproach", "memory", "guidance"), chat, actions, onFailure)
-        var choosingTools by remember { mutableStateOf(false) }
-        LinkRow(stringResource(R.string.mode_sheet_tools), chat.disabledTools.size.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_tools_off, it) }, "run.disabledTools") { choosingTools = true }
-        if (choosingTools) ToolsSheet(chat.disabledTools, actions.tools, actions.setTool, onDismiss = { choosingTools = false })
-    }
-    // Whatever the controls shown: taking one back is a safety action, not a run setting.
-    if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
-        var choosingGrants by remember { mutableStateOf(false) }
-        LinkRow(stringResource(R.string.grants_title), "${chat.allowedMcpTools.size + chat.knownRecipients.size}", "run.grants") { choosingGrants = true }
-        if (choosingGrants) GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, actions.revokeTool, actions.forgetRecipient, onDismiss = { choosingGrants = false })
-    }
-    SettingRow(null, stringResource(R.string.mode_sheet_more), stringResource(R.string.mode_sheet_on_computer), Modifier.testTag("mode.moreOnComputer"))
-}
-
-/** A row that opens a list of its own, with what is set at its end. */
-@Composable
-private fun LinkRow(title: String, value: String?, tag: String, onClick: () -> Unit) {
-    val p = Nekko.palette
-    SettingRow(null, title, null, Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag)) {
-        value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft) }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
     }
 }
 
@@ -584,22 +538,6 @@ internal fun ApprovalSegments(selection: ChatMode, locked: Boolean, enabled: Boo
         }
     }
     if (locked) Text(stringResource(R.string.mode_sheet_approvals_sandbox), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-}
-
-/** The run settings that are part of a mode, as the model sheet's rows (a switch, or a choice of its values). */
-@Composable
-private fun runOptions(keys: List<String>, chat: ChatUi, actions: ModeSheetActions, onFailure: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
-    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        RunOption.all.filter { it.key in keys }.forEach { option ->
-            RunOptionRow(option, chat.runOptions[option.key]) { value ->
-                scope.launch {
-                    try { actions.setRunOption(option.key, value) } catch (x: CancellationException) { throw x } catch (x: Exception) { onFailure(x.message ?: resources.getString(R.string.chat_change_failed)) }
-                }
-            }
-        }
-    }
 }
 
 /** Save as a new mode: a name (an 18dp field with an accent ring while focused), the star as a switch, and what is saved. */

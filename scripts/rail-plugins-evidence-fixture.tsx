@@ -11,7 +11,7 @@ import { summarizeSession } from '@nekko-agent/shared';
 import { runningSessionIds } from '../apps/desktop/src/renderer/liveRuns';
 import '../apps/desktop/src/renderer/styles.css';
 
-// A Plugins entry in More (#4666): the rail with More open, then the Plugins page.
+// The rail for a signed-in account that has a fleet: Fleet right below Plugins, no Extras.
 // The whole app, no engine: the bridge calls below answer as nekkod would.
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'Fixture provider' };
 const models = [{ id: 'fixture-model', providerId: 'fixture', name: 'Fixture model', contextWindow: 128000 }];
@@ -24,7 +24,10 @@ const installed = [
   { id: 'com.example.dusk', name: 'Dusk theme', version: '2.1.0', level: 'style', enabled: true, verified: false, permissions: [], contentHash: 'h2', fingerprint: 'f2', installedAt: 0 },
 ];
 const settings: any = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'light', experimental: {}, agent: {}, ui: {}, commandWall: { ...DEFAULT_WALL_STATE, root: { id: 'pane_1', kind: 'chat', refId: 'parent' }, zones: true, activeZone: 'pane_1', autoAdd: false, watermark: Date.now(), agentPanel: { show: false, orientation: 'vertical' } } };
+const cloud = { signedIn: true, account: { email: 'alex@example.com', plan: 'pro', canSync: true, features: {} }, sync: { phase: 'idle', enabled: true, keyEpoch: 1, recoveryConfirmed: true, chats: 3, devices: [], skipped: {}, kinds: { chats: true, library: true, reusable: true, prefs: true } } };
 const bridge: any = {
+  cloudStatus: async () => cloud,
+  orgList: async () => ({ orgs: [{ id: 'o1', name: 'Nekko Labs', role: 'owner', hasKey: true, sharing: true }], invites: [] }),
   getSettings: async () => useStore.getState().settings,
   listProviders: async () => [provider],
   pluginSurfaces: async () => ({ items: surfaces, slots: [], problems: [], safeMode: false }),
@@ -45,8 +48,6 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('list')) return () => Promise.resolve([]); if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 localStorage.clear();
-// More open, as after a click on its head.
-localStorage.setItem('nekko.railGroups', JSON.stringify({ code: false, more: true }));
 useStore.setState({ view: 'command', providers: [provider], providersLoaded: true, models, activeProviderId: 'fixture', sessions: records.map(summarizeSession), terminals: [], workspaces: [], activeSessionId: 'parent', activeWorkspaceId: null, settings, settingsLoaded: true, onboardingOpen: false, pluginSurfaces: surfaces, pluginGrants: { 'com.example.gpu': ['hardware:read'] }, activeSkillsBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false, pushToast: (_kind: string, message: string) => { (window as any).toasts = [...((window as any).toasts ?? []), message]; return ''; } } as any);
 records.forEach(putCachedSession);
 

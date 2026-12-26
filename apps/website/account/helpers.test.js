@@ -1,5 +1,6 @@
 import {describe, test, expect} from 'vitest';
 import {
+  invoiceUrl,
   formatMoney,
   formatDate,
   daysUntil,
@@ -181,5 +182,16 @@ describe('wallet methods in the account view', () => {
   });
   test('testMethodLabel knows the wallets', () => {
     expect(testMethodLabel('google-pay-success')).toBe('Google Pay (succeeds)');
+  });
+});
+
+describe('invoiceUrl', () => {
+  const base = 'https://nekko-agent-api.fly.dev';
+  test('opens our own and the payment provider\'s pages', () => {
+    for (const url of [base + '/v1/billing/invoices/1/download?token=x', 'https://api.nekkoagent.com/i', 'https://invoice.stripe.com/i/x']) expect(invoiceUrl(url, base)).toBe(url);
+    expect(invoiceUrl('http://localhost:8787/i', 'http://localhost:8787')).toBe('http://localhost:8787/i');
+  });
+  test('opens nothing else', () => {
+    for (const url of ['javascript:alert(1)', 'http://api.nekkoagent.com/i', 'https://nekkoagent.com.evil.example/i', 'https://evilnekkoagent.com/', '', undefined]) expect(invoiceUrl(url, base)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { placeOf, placesOf, type Placement, type SurfaceEntry } from '@nekko-agent/shared';
+import { msg, tx } from './texts.js';
 
 /*
  * Where the person moved pieces (#4336): the `placements` of their
@@ -58,16 +59,16 @@ export function usePlaceOf(surface: { id: string; slots: readonly string[] } | n
 
 /** The words for each place a piece can be moved to. */
 export const PLACE_WORDS: Record<string, string> = {
-  main: 'Its own page',
-  'dock.monitors': 'Monitors panel',
-  'chat.footer': 'Under the message box',
-  'settings.section': 'Settings › Plugins',
-  'chat.composer': 'Message box',
-  'titlebar.end': 'Title bar',
-  'statusbar.start': 'Status bar, left',
-  'statusbar.end': 'Status bar, right',
+  main: msg('Its own page'),
+  'dock.monitors': msg('Monitors panel'),
+  'chat.footer': msg('Under the message box'),
+  'settings.section': msg('Its plugin’s page'),
+  'chat.composer': msg('Message box'),
+  'titlebar.end': msg('Title bar'),
+  'statusbar.start': msg('Status bar, left'),
+  'statusbar.end': msg('Status bar, right'),
 };
-export const placeWord = (slot: string) => PLACE_WORDS[slot] ?? slot;
+export const placeWord = (slot: string) => (PLACE_WORDS[slot] ? tx(PLACE_WORDS[slot]) : slot);
 
 /** A piece the person can move, where it sits, and whether they moved it. */
 export type Movable = { surface: SurfaceEntry; places: string[]; place: string; moved: boolean };

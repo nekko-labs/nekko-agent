@@ -17,6 +17,19 @@ const view = (p: CatalogPlugin | undefined, installed: InstalledPlugin | undefin
   renderToStaticMarkup(<PluginPageView plugin={p} installed={installed} adds={adds} busy={false} onBack={() => {}} onAdd={() => {}} onRemove={() => {}} />);
 
 describe('a plugin page', () => {
+  it('says a plugin is from the community, by whom, and has you review even a Style one', () => {
+    const html = view(plugin({ id: 'com.example.dawn', community: true, author: 'ada', source: { repo: 'ada/dawn' } }), undefined);
+    expect(html).toContain('ada · 1.0.0 · Community catalog');
+    expect(html).toMatch(/data-catalog-add[^>]*>Review &amp; install</);
+    expect(html).not.toContain('Nekko&#x27;s catalog');
+  });
+
+  it('says how often it was installed, once that is known', () => {
+    expect(view(plugin({ installs: 1234 }), undefined)).toContain('catalog · 1.2K installs');
+    expect(view(plugin({ installs: 1 }), undefined)).toContain('· 1 install<');
+    for (const installs of [0, undefined]) expect(view(plugin({ installs }), undefined)).not.toMatch(/\d install/);
+  });
+
   it('says what it is, offers the one primary action and goes back', () => {
     const html = view(plugin(), undefined);
     expect(html).toContain('data-plugin-back');

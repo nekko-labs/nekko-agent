@@ -74,6 +74,42 @@ final class PagePullTests: XCTestCase {
         XCTAssertFalse(pull.busy)
     }
 
+    /// The app stuttered through the whole drag, so no frame ran between the pull and letting go.
+    func testAPullLetGoBeforeAFrameStillReads() {
+        let pull = make()
+        pull.touched()
+        over = 1
+        pull.dragged(now: now)
+        over = PagePose.arm
+        pull.released(now: now)
+        XCTAssertTrue(pull.busy)
+        pull.stop()
+
+        // Not even the finger's moves got through, only that it let go.
+        let unseen = make()
+        unseen.touched()
+        unseen.released(now: now)
+        XCTAssertTrue(unseen.busy)
+        unseen.stop()
+    }
+
+    func testAShortOrCancelledPullWithNoFrameReadsNothing() {
+        let pull = make()
+        pull.touched()
+        over = PagePose.arm - 1
+        pull.dragged(now: now)
+        pull.released(now: now)
+        XCTAssertFalse(pull.busy)
+        pull.touched()
+        over = PagePose.arm + 20
+        pull.released(cancelled: true, now: now)
+        XCTAssertFalse(pull.busy)
+        // Past the end with no finger on it: a fling's bounce is not a pull.
+        pull.released(now: now)
+        XCTAssertFalse(pull.busy)
+        pull.stop()
+    }
+
     func testTheLandingTapIsOnTheFrameThePageShuts() async {
         let pull = make(gap: 40)
         pullAndRelease(pull, to: 120)

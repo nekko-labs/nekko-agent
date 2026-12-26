@@ -2,6 +2,9 @@ package com.nekko.protocol
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -129,6 +132,23 @@ class RouteSupervisor(
         return true
     }
 
+    /**
+     * The hosted relay behind the route in use: the first eligible internet
+     * address after it. Null on that relay already, or when there is none.
+     */
+    val relayFallback: Int? get() = routes.indices.firstOrNull { it > current && eligible(it) && RelayRoute.of(routes[it]) == RelayRoute.INTERNET }
+
+    /**
+     * The hosted relay said the computer is offline: go to it now, to hear it come
+     * back, without waiting out the dials before it. The routes skipped don't cool
+     * down; once the computer is back, probes move up to them as usual.
+     */
+    fun fallBackToRelay(now: Long): Boolean {
+        val r = relayFallback ?: return false
+        move(r, now)
+        return true
+    }
+
     /** On the best route this network allows: nothing to move back to. */
     val onBest: Boolean get() = routes.indices.none { it < current && eligible(it) }
 
@@ -220,6 +240,55 @@ class HealthProber(private val client: OkHttpClient = OkHttpClient()) : RoutePro
                 else -> return null
             }
             return "$http/healthz"
+        }
+    }
+}
+
+/**
+ * Asks a hosted relay whether a room's computer is connected to it, while the
+ * phone dials the computer's own addresses (`GET /room-presence`). An offline
+ * answer lets the phone say so at once instead of after those dials time out.
+ */
+fun interface RoomPresenceProbe {
+    /** True or false when the relay answered; null when it didn't, or doesn't know the route. */
+    suspend fun online(relayUrl: String, room: String, auth: String, timeoutMs: Long): Boolean?
+}
+
+/**
+ * `GET <relay>/room-presence?room=…` with the room credential ([E2E.relayAuth]
+ * of the pairing secret, never the secret) in a header, so it stays out of
+ * access logs. The relay answers one boolean. Same rule as the socket and
+ * [HealthProber]: never plain HTTP to the open internet.
+ */
+class HttpRoomPresence(private val client: OkHttpClient = OkHttpClient()) : RoomPresenceProbe {
+    override suspend fun online(relayUrl: String, room: String, auth: String, timeoutMs: Long): Boolean? {
+        val url = presenceUrl(relayUrl, room) ?: return null
+        val c = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).retryOnConnectionFailure(false).build()
+        val req = Request.Builder().url(url).header(ROOM_KEY_HEADER, auth).build()
+        return withContext(Dispatchers.IO) {
+            runCatching { c.newCall(req).execute().use { parse(it.code, it.body.string()) } }.getOrNull()
+        }
+    }
+
+    companion object {
+        /** The header the relay reads the room credential from. */
+        const val ROOM_KEY_HEADER = "x-nekko-room-key"
+
+        /** The relay's own address (as for `/healthz`) with the room alone in the query. */
+        fun presenceUrl(relayUrl: String, room: String): String? {
+            val health = HealthProber.healthUrl(relayUrl) ?: return null
+            // By name: the Charset overload only exists from Android 13. A space goes as %20, a plus as %2B.
+            val q = java.net.URLEncoder.encode(room, "UTF-8").replace("+", "%20")
+            return health.removeSuffix("/healthz") + "/room-presence?room=" + q
+        }
+
+        /** The relay's answer: `{"online": true|false}` with a 200; anything else is no answer. */
+        fun parse(status: Int, body: String?): Boolean? {
+            if (status != 200 || body == null) return null
+            val v = runCatching { WireJson.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return null
+            val online = v["online"] as? JsonPrimitive ?: return null
+            if (online.isString) return null
+            return online.booleanOrNull
         }
     }
 }

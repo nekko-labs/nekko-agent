@@ -8,6 +8,14 @@ split-from: SPEC.md (2026-10-22)
 
 Implemented and verified with 1,124 desktop tests, typecheck, and 80 isolated renderer assertions plus matched completion screenshots: an explicit successful terminal record (`turnStats.stop: complete`) takes precedence over unmatched historical tool bookkeeping when inferring a persisted interruption. An explicit interrupted marker still wins, and unresolved tool calls without successful terminal evidence remain recoverable. A transient inferred interruption banner clears when the completed transcript arrives; provider errors and user-requested stops are not silently cleared. No transcript or private app data is rewritten. Acceptance: completed and genuinely interrupted fixture cases, delayed transcript reconciliation, and isolated light/dark wide/narrow evidence. The exact triggering transcript in the reported screenshot was not accessible in the workspace sandbox.
 
+## A promise to act is not a finished reply (#3981) `[implemented; native-loop tests; live model recovery unverified]`
+
+When a user clearly asks the native agent to do tool-backed work, a reply that stops after promising a concrete action without making a tool call can get **one** follow-up, even without a plan. For example, printing a file-edit call in a code block is not the same as calling the tool. A tool attempt in the current user turn counts even if it failed; older turns do not count.
+
+- Existing continuation for an announced open plan step still takes precedence and keeps its own bounds. The new fallback does not kick in after a continuation unless the loop's existing guards allow it.
+- The fallback looks for an explicit action request and a pending promise in the reply. It leaves advice, read-only requests, explicit no-action instructions, questions, completed answers, refusals and permission hand-backs alone. It does not apply to single-shot, no-retry or tool-free runs, or to resumed replies, and does not override Stop or output limits.
+- The follow-up is sent to the configured model, not added as a user message to the saved transcript. It never executes printed code or widens tool permissions. Detection errs on the side of missing ambiguous promises rather than taking unsolicited action.
+
 ## Failed replies keep their recovery after a restart `[implemented; daemon and renderer tests; not tried against a real provider limit or in a packaged app]`
 
 A reply can fail between steps, for example when the account runs out of usage right after a tool finishes. The transcript then looks finished: no `interrupted` marker, no unanswered tool call. The error only ever reached open windows as an event, so closing the app lost the failure notice along with Retry and Delete last message, and the user had no way to tell the reply never finished.
@@ -28,6 +36,15 @@ Stopping a reply is a choice, not a failure, so its notice offers the two things
 - **Edit message** scrolls to the message the reply answered and opens its editor. Save & send replaces the message and everything after it, as Edit on the message does. It is not offered for a watch's wake-up, an imported or archived chat, or a subagent's chat.
 - On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
 - Both phone apps show the notice too, with the same buttons (below).
+
+### A reply a new message interrupts is not a failure `[implemented 2026-12-24; daemon, harness and renderer tests; not tried against a live provider or in a packaged app]`
+
+Sending a message that interrupts the running reply (**Interrupt and send now**, or a message Claude Code or an agent app has to be ended for) is the user's own choice, so the chat shows no "Reply failed", no "Reply paused" and no error toast.
+
+- The chat logs it where the reply was cut off: "Interrupted by a new message.", under the partial reply, or as a line of its own when the reply had written nothing yet. It replaces the "resume to carry on from here" note, since the new message is the way on. It is a transcript message, so both phone apps show it and the model reads it.
+- The turn ends with an `error` event reading `Stopped` with `interruptedByMessage: true`, and the chat saves `turnFailure: null`, as a dismissed notice.
+- A stopped turn always says `Stopped`, whatever it broke on. One stopped while a tool ran used to say `Aborted`, which the desktop showed as "Reply failed".
+- If the running reply does not stop in time, the new message stays queued and the reply ends as a plain Stop, with Continue.
 
 ### On iPhone and Android (#5592, #5593) `[implemented 2026-12-24; package, unit, simulator and emulator tests over an in-memory computer; not tried against a real limit or on a physical phone]`
 

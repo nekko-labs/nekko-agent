@@ -174,6 +174,21 @@ describe('playwright-core runtime dependency', () => {
     expect(Object.keys(pwPkg.scripts ?? {}).filter((s) => /install/.test(s))).toEqual([]);
   });
 
+  // Each Playwright version launches only its own Chromium build. With two
+  // versions installed, scripts that import `playwright` want a browser that
+  // whoever set up `playwright-core` never downloaded, and fail with
+  // "Executable doesn't exist". Bump both together.
+  it('shares one version with @playwright/test', () => {
+    expect(pkg.devDependencies['@playwright/test']).toBe(pkg.dependencies['playwright-core']);
+    const lock = JSON.parse(readFileSync(join(root, '../../package-lock.json'), 'utf8'));
+    const installed = Object.entries<{ version: string }>(lock.packages)
+      .filter(([path]) => /(^|\/)node_modules\/(@playwright\/test|playwright|playwright-core)$/.test(path))
+      .map(([path, entry]) => `${path} ${entry.version}`);
+    // At the root, where scripts/ can import them, and nowhere else.
+    expect(installed.sort()).toEqual(['@playwright/test', 'playwright', 'playwright-core']
+      .map((name) => `node_modules/${name} ${pkg.dependencies['playwright-core']}`));
+  });
+
   it('is absent from the native-default main bundle (explicit baseline helper only)', () => {
     const src = readFileSync(join(root, 'out/main/index.js'), 'utf8');
     expect(src).not.toMatch(/require\(\s*["']playwright-core["']\s*\)/);

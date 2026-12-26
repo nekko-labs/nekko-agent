@@ -34,6 +34,8 @@ A **step-up** is an extra confirmation, with a hardware key or another registere
 
 Everything else (sending a prompt, approving a tool, answering a question, saving a file, pushing a branch) keeps today's rules. The list is a product decision, not a per-channel switch; it is the same list in `packages/shared/src/step-up.ts` and the daemon, held together by a golden fixture.
 
+The API server (Settings, API server) has nobody to ask, so while step-up is on a guarded action through its token is refused and has to be done in the app `[implemented 2026-12-25]`.
+
 ### Registering a method
 
 **Settings → Security** (new section, desktop and phone) lists the registered methods for this computer, each with a name, when it was added and when it was last used:
@@ -89,6 +91,8 @@ All three write an activity entry and a desktop notification. None asks for a pr
 - Step-up cannot be turned on with fewer than two registered methods; turning it off or removing a method needs a step-up with a different method or a recovery code; each recovery code works once.
 - TOTP: RFC 6238, 30 s, ±1 window, SHA-1 default for app compatibility; 5 wrong codes then a minute, doubling, per computer.
 - `device:signOut`, `remote:stop` and `app:quit` are agent class, refused `change-off` **never** (they are exempt from the Change switch by name, with a test that fails if the exemption list grows), refused `read-off` never, and each writes an activity entry; `app:quit` is refused `quit-disabled` unless the desktop switch is on.
+- From a phone, a saved mode that raises the chat's mode, and an edit that raises what a new chat starts with (star, delete the starred mode, save and star) or a mode's own level, needs the same step-up. A saved mode that only changes a guarded option needs the Change proof alone. Tested in `phone.rs` and `saved_modes.rs`; both phone apps already answer `step-up-required` on these calls.
+- A signed-out phone's enrolled HELLO key is deleted with its access.
 - A signed-out phone is denied `revoked` at its next HELLO; a new pairing code admits it again with a fresh record (no Change key, no step-up credentials).
 - After `remote:stop` the relay agent is down within one second, every phone sees 4001, and the desktop shows who stopped it and when; the desktop's switch turns it back on (with step-up when on).
 - The desktop's Remote access card never lets a phone call `security:register*`, `remote:enable` or `remote:setAccess` (they stay out of `PHONE_CHANNELS`; a test pins this).

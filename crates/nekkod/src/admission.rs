@@ -102,6 +102,11 @@ impl Admission {
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn any_admitting(&self) -> bool {
+        !self.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
     fn begin(self: &Arc<Self>, id: &str) -> Result<AdmissionGuard, String> {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if pending.contains_key(id) {
@@ -227,15 +232,6 @@ pub(crate) use nekko_turn::providers::{cloud_provider_allowed, offline_provider_
 /// own copy of the app and has no URL at all.
 pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
     nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
-}
-
-/// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
-/// a number means none), otherwise their value kept within 256–200,000.
-fn clamp_max_output_tokens(n: Option<&Value>) -> Option<f64> {
-    match n.and_then(Value::as_f64) {
-        Some(n) if n.is_finite() && n > 0.0 => Some((n + 0.5).floor().clamp(256.0, 200_000.0)),
-        _ => None,
-    }
 }
 
 fn effort_name(e: &nekko_agent::EffortLevel) -> &str {
@@ -488,10 +484,13 @@ pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, int
             return Err("This chat is already running. The message is still queued.".into());
         }
         // The UI's Stop, then wait for the reply to let go of the chat.
+        ctx.turns.set_interrupted(&session_id, true);
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
         while busy(ctx, adm, session_id.clone()).await {
             if tokio::time::Instant::now() > until {
+                // The new message never started, so this ends as a plain Stop.
+                ctx.turns.set_interrupted(&session_id, false);
                 return Err("The running reply did not stop. Try again when it finishes.".into());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -548,6 +547,19 @@ async fn admit(
     if child_route.is_some_and(|(checked, _)| checked != &provider) {
         return ended(ctx, &session_id, "Delegation provider changed after its route was checked.").await;
     }
+    let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
+    let managed = match crate::dependency_manager::check_route(&session, &settings, s(&provider, "kind"), true) {
+        Ok(managed) => managed,
+        Err(message) => return ended(ctx, &session_id, &message).await,
+    };
+    if managed && ctx.profiles.is_flat() && ctx.profiles.ids().len() > 1 {
+        return ended(
+            ctx,
+            &session_id,
+            "Restart Nekko Agent to finish separating profile settings before running a managed chat.",
+        )
+        .await;
+    }
     // Using an LM Studio model is the one time a closed LM Studio is opened;
     // the Models page only asks (#2961).
     ctx.runtimes.open_for_turn(&provider).await;
@@ -562,7 +574,6 @@ async fn admit(
     if let Err(message) = crate::turns::agent_app::gate_turn(&provider, &opts) {
         return ended(ctx, &session_id, &message).await;
     }
-    let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
     if nekko_js::truthy(session.get("claudeCodeSubagent")) {
         return ended(ctx, &session_id, SUBAGENT_READ_ONLY).await;
     }
@@ -684,7 +695,7 @@ async fn admit(
     );
     facts.insert(
         "mcpServers".into(),
-        if offline || sandbox {
+        if offline || sandbox || managed {
             json!([])
         } else {
             // The person's servers and the connectors plugins that are on bring (#4329).
@@ -694,7 +705,7 @@ async fn admit(
     facts.insert("decide".into(), json!(!decide_with.is_null()));
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
-    if !sandbox {
+    if !sandbox && !managed {
         // The person's hooks and the ones plugins that are on bring (#4330).
         facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
@@ -768,12 +779,6 @@ async fn admit(
     // Execution and reply stats must describe the same resolved choice.
     facts.insert("effort".into(), json!(effort_name(&stats_effort)));
     facts.insert("statsEffort".into(), json!(effort_name(&stats_effort)));
-    if is_local(kind)
-        && let Some(cap) = clamp_max_output_tokens(settings.get("maxOutputTokens"))
-    {
-        facts.insert("maxOutputTokens".into(), nekko_oauth::num(cap));
-    }
-    facts.insert("promptCaching".into(), json!(settings.get("promptCaching") != Some(&json!(false))));
     let mut thinking = true;
     if let Some(p) = &resolved
         && p.get("managedCachePrompt") == Some(&json!(true))
@@ -801,7 +806,7 @@ async fn admit(
     if kind == "anthropic" && s(&provider, "auth") != "subscription" && nekko_js::truthy(provider.get("apiKey")) {
         facts.insert("apiLimitsKey".into(), json!(format!("provider:{}", s(&provider, "id"))));
     }
-    facts.insert("spawn".into(), json!(!sandbox));
+    facts.insert("spawn".into(), json!(!sandbox && !managed));
     let mut account = pick(&provider, &["auth", "kind", "tokenKey"]);
     // Claude Code authenticates inside its own process. Record that billing
     // route now so reconfiguring the login can't rewrite the turn's cost later.
@@ -936,6 +941,8 @@ pub(crate) async fn provision(
     cancel: &Cancel,
 ) -> Result<(), String> {
     let (turns, hub) = runtime;
+    let _foreground = crate::dependency_manager::pilots::reserve_foreground(turns.dependency_setup.clone()).await;
+    let managed_before = crate::dependency_manager::managed(session, settings)?;
     let before = nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null));
     let (mut s2, set) = (session.clone(), settings.clone());
     let (made, created) = tokio::task::spawn_blocking(move || {
@@ -945,6 +952,9 @@ pub(crate) async fn provision(
     .await
     .map_err(|e| e.to_string())?;
     let created = created?;
+    if managed_before {
+        crate::dependency_manager::verify_prepared(session, &made, settings)?;
+    }
     *session = made;
     let id = s(session, "id").to_string();
     let announce = |session: &Value| {
@@ -959,6 +969,9 @@ pub(crate) async fn provision(
     }
     let workspaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
     for (folder_id, checkout) in created {
+        if checkout.get("managedProjectId").is_some() {
+            continue;
+        }
         let command = workspaces
             .iter()
             .find(|w| s(w, "id") == folder_id)
@@ -1018,6 +1031,45 @@ pub(crate) async fn provision(
         hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
     }
     Ok(())
+}
+
+/// Run only the exact reviewed recipe from the person-only prepare route.
+pub(crate) async fn run_managed_setup(
+    turns: &crate::turns::Turns,
+    session: &str,
+    folder: &str,
+    cwd: &str,
+    command: &str,
+    cancel: &nekko_tools::Cancel,
+    launch: &nekko_tools::ManagedLaunch,
+) -> bool {
+    use nekko_tools::{BashLimits, CommandRunner, RunRequest, ShellRunner};
+    let folder = json!(folder);
+    let log = |text: &str| turns.command_output(session, &folder, &terminal_text(text));
+    if cancel.is_cancelled() {
+        return false;
+    }
+    log(&format!("\n$ {command}  (requested dependency setup)\n"));
+    let result = ShellRunner
+        .run(RunRequest {
+            command,
+            cwd,
+            limits: BashLimits { timeout: SETUP_LIMIT, ..Default::default() },
+            cancel,
+            on_output: &log,
+            env: &launch.env,
+            owner: Some(session),
+            confine: Some(&launch.confinement),
+        })
+        .await;
+    if let Some(failure) = result.failure {
+        log(&format!(
+            "\nDependency setup did not finish successfully ({failure:?}). Inspect the output before retrying.\n"
+        ));
+        false
+    } else {
+        true
+    }
 }
 
 /// What the agent terminal is sent of a setup command's output: printable
@@ -1099,13 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn output_caps_and_index_words_follow_the_ts_rules() {
-        assert_eq!(clamp_max_output_tokens(None), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(0))), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(10))), Some(256.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1_000_000))), Some(200_000.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1000.5))), Some(1001.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!("4096"))), None);
+    fn index_words_follow_the_ts_rules() {
         assert!(has_index_words("fix the auth bug"));
         assert!(!has_index_words("hi, ok?"));
         assert_eq!(terminal_text("a\u{1b}[0mb\nc"), "a[0mb\r\nc");

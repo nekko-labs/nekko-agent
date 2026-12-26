@@ -3,6 +3,7 @@ import { monitorReads } from '../monitorReads.js';
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
 import { BILLING_NOTICE_CHANNEL } from '../billingNotifications.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL } from '../notificationVisibility.js';
+import { LANGUAGE_CHANNEL } from '../shellTexts.js';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import { homedir, hostname, userInfo } from 'node:os';
 import { PREVIEW_CHANNEL } from '../previewPolicy.js';
@@ -41,6 +42,7 @@ import {
   type TitleBarOverlayTheme,
   type WindowChromeBridge,
   SYSTEM_LANGUAGES_ARG,
+  FRAME_INPUT_CHANNEL,
 } from '../windowChrome.js';
 import {
   DISPLAY_ARG, DISPLAYS_CHANGED_EVENT, DISPLAYS_CLAIM_CHANNEL, DISPLAYS_LIST_CHANNEL, DISPLAYS_PLACED_EVENT,
@@ -73,6 +75,7 @@ const bus = {
 
 const api: NekkoApi = {
   ...engineCalls(inv),
+  prepareDependencies: (request) => inv(IpcChannels.chatPrepareDependencies, request),
   getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
   updateSettings: (patch, expectedPrompts, scope) =>
     inv(
@@ -451,6 +454,7 @@ const chrome: WindowChromeBridge = {
   serviceControl: (action) => ipcRenderer.invoke(SERVICE_CONTROL_CHANNEL, action),
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
   postBillingNotice: (kind, id) => { if (process.isMainFrame) ipcRenderer.send(BILLING_NOTICE_CHANNEL, kind, id); },
+  reportLanguage: (lang, pack) => { if (process.isMainFrame) ipcRenderer.send(LANGUAGE_CHANNEL, lang, pack); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
   systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],
@@ -458,6 +462,7 @@ const chrome: WindowChromeBridge = {
   setTitleBarOverlay: (theme: TitleBarOverlayTheme) => ipcRenderer.send(TITLEBAR_OVERLAY_CHANNEL, theme),
   setPageZoom: (factor) => { if (Number.isFinite(factor) && factor >= 0.8 && factor <= 1.5) webFrame.setZoomFactor(factor); },
   onPageReloading: (listener) => { ipcRenderer.on(PAGE_RELOADING_EVENT, (_event, fadeMs: number) => listener(fadeMs)); },
+  lastFrameInput: () => ipcRenderer.invoke(FRAME_INPUT_CHANNEL),
   spellingSuggestions: (word) => {
     if (!process.isMainFrame || typeof word !== 'string' || word.length > 128 || !/^\p{L}[\p{L}\p{M}'’]*$/u.test(word)) return [];
     return [...new Set(webFrame.getWordSuggestions(word))].filter(suggestion => suggestion && suggestion !== word).slice(0, 3);

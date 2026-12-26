@@ -2,30 +2,31 @@ import React from 'react';
 import { ProviderMark } from './ProviderMark.js';
 import { isLocalProvider } from '@nekko-agent/shared';
 import { providerSetupDefaults, type ProviderSetupKind } from './providerPresets.js';
+import { tx, msg } from '../../texts.js';
 
 // Claude is one choice: its setup offers the user's subscription (through their
 // own Claude Code) or an API account (Anthropic, Bedrock, Vertex, Foundry).
 const choices: { kind: ProviderSetupKind; description: string; agent?: boolean }[] = [
-  { kind: 'chatgpt', description: 'Sign in with your ChatGPT plan' },
-  { kind: 'anthropic', description: 'Your subscription or an API account' },
-  { kind: 'openrouter', description: 'Many models · pay for what you use' },
-  { kind: 'openai', description: 'Use an API key · billed separately' },
-  { kind: 'gemini', description: 'Your Google AI plan or an AI Studio API key' },
-  { kind: 'vertex', description: 'Claude on your Google Cloud project' },
-  { kind: 'ollama-cloud', description: 'Hosted models · Ollama Cloud API key' },
-  { kind: 'openclaw', description: 'Your OpenClaw agent · gateway token', agent: true },
-  { kind: 'ollama', description: 'Connect Ollama on your computer' },
-  { kind: 'lmstudio', description: 'Connect your LM Studio server' },
-  { kind: 'vllm', description: 'Connect an existing vLLM server' },
-  { kind: 'openai-compat', description: 'Other services · custom connection' },
+  { kind: 'chatgpt', description: msg('Sign in with your ChatGPT plan') },
+  { kind: 'anthropic', description: msg('Your subscription or an API account') },
+  { kind: 'openrouter', description: msg('Many models · pay for what you use') },
+  { kind: 'openai', description: msg('Use an API key · billed separately') },
+  { kind: 'gemini', description: msg('Your Google AI plan or an AI Studio API key') },
+  { kind: 'vertex', description: msg('Claude on your Google Cloud project') },
+  { kind: 'ollama-cloud', description: msg('Hosted models · Ollama Cloud API key') },
+  { kind: 'openclaw', description: msg('Your OpenClaw agent · gateway token'), agent: true },
+  { kind: 'ollama', description: msg('Connect Ollama on your computer') },
+  { kind: 'lmstudio', description: msg('Connect your LM Studio server') },
+  { kind: 'vllm', description: msg('Connect an existing vLLM server') },
+  { kind: 'openai-compat', description: msg('Other services · custom connection') },
 ];
 
 /** `withAgents` adds the agent apps that serve models (OpenClaw's gateway). First-run setup leaves them out: they are for someone who already runs one. */
 export function ProviderChoices({ value, onPick, scope = 'all', withAgents = false }: { value?: ProviderSetupKind; onPick: (kind: ProviderSetupKind) => void; scope?: 'all' | 'cloud' | 'local'; withAgents?: boolean }) {
-  return <div className="provider-choices" role="group" aria-label="Choose a model provider">
+  return <div className="provider-choices" role="group" aria-label={tx('Choose a model provider')}>
     {choices.filter(({ agent }) => withAgents || !agent).filter(({ kind }) => scope === 'all' || isLocalProvider(providerSetupDefaults(kind).kind) === (scope === 'local')).map(({ kind, description }) => <button key={kind} type="button" className="provider-choice" aria-pressed={value === kind} onClick={() => onPick(kind)}>
       <ProviderMark kind={kind} tile />
-      <span><strong>{kind === 'anthropic' ? 'Claude' : providerSetupDefaults(kind).label}</strong><small>{description}</small></span>
+      <span><strong>{kind === 'anthropic' ? 'Claude' : tx(providerSetupDefaults(kind).label)}</strong><small>{tx(description)}</small></span>
     </button>)}
   </div>;
 }

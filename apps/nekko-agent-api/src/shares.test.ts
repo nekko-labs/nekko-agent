@@ -34,14 +34,12 @@ const call = (token: string | null, method: "GET" | "POST" | "PUT" | "DELETE", u
 const setLibrary = (staff: string, state: "off" | "team" | "on") => call(staff, "PUT", "/v1/staff/features/library-cloud", { state });
 
 describe("the library switches", () => {
-  it("start off, list both, and only library-cloud can run on this service", async () => {
+  it("start off, and both can run on this service", async () => {
     const philip = await user("philip@nekkolabs.com");
     const staff = (await call(philip.token, "GET", "/v1/staff/features")).json();
     expect(staff.features).toMatchObject({ "library-cloud": "off", "library-multiplayer": "off" });
     expect(staff.available).toContain("library-cloud");
-    expect(staff.available).not.toContain("library-multiplayer");
-    expect((await call(philip.token, "PUT", "/v1/staff/features/library-multiplayer", { state: "on" })).statusCode).toBe(200);
-    // Switched on, multiplayer still isn't offered: the service has no relay yet.
+    expect(staff.available).toContain("library-multiplayer");
     expect((await call(null, "GET", "/v1/features")).json().features["library-multiplayer"]).toBe(false);
   });
 });
@@ -125,6 +123,39 @@ describe("shared Library files", () => {
     // Only the owner deletes or restores, token or not.
     expect((await call(stranger.token, "DELETE", `/v1/shares/${id}`)).statusCode).toBe(404);
     expect((await call(null, "DELETE", `/v1/shares/${id}`, undefined, { "x-nekko-share-edit": token })).statusCode).toBe(401);
+  });
+
+  it("end an edit link when the share is restricted or stopped, for good", async () => {
+    const philip = await user("philip@nekkolabs.com");
+    await setLibrary(philip.token, "on");
+    const token = b64(32);
+    const edit = { "x-nekko-share-edit": token };
+    const make = async () => (await call(philip.token, "POST", "/v1/shares", { blob: sealedFile(), editHash: createHash("sha256").update(token).digest("base64url") })).json().id as string;
+    const tries = async (id: string) => [
+      (await call(null, "GET", `/v1/shares/${id}/versions`, undefined, edit)).statusCode,
+      (await call(null, "PUT", `/v1/shares/${id}`, { blob: sealedFile(), revision: 1 }, edit)).statusCode,
+    ];
+    const restricted = await make();
+    await call(philip.token, "PUT", `/v1/shares/${restricted}/access`, { access: "people" });
+    expect(await tries(restricted)).toEqual([401, 401]);
+    await call(philip.token, "PUT", `/v1/shares/${restricted}/access`, { access: "link" });
+    expect(await tries(restricted)).toEqual([401, 401]);
+    const stopped = await make();
+    await call(philip.token, "DELETE", `/v1/shares/${stopped}`);
+    expect(await tries(stopped)).toEqual([401, 401]);
+    await call(philip.token, "POST", `/v1/shares/${stopped}/restore`);
+    expect(await tries(stopped)).toEqual([401, 401]);
+  });
+
+  it("answer a malformed revision or org like a missing one", async () => {
+    const philip = await user("philip@nekkolabs.com");
+    await setLibrary(philip.token, "on");
+    const { id } = (await call(philip.token, "POST", "/v1/shares", { blob: sealedFile() })).json();
+    for (const revision of ["99999999999", "1.5", "-1", "abc"]) {
+      expect((await call(philip.token, "GET", `/v1/shares/${id}/versions/${revision}`)).statusCode, revision).toBe(404);
+      expect((await call(philip.token, "POST", `/v1/shares/${id}/versions/${revision}/restore`)).statusCode, revision).toBe(404);
+    }
+    expect((await call(philip.token, "PUT", `/v1/shares/${id}/access`, { access: "org", orgId: "-".repeat(36) })).statusCode).toBe(400);
   });
 
   it("stop at once when deleted, come back on restore, and go for good when asked", async () => {

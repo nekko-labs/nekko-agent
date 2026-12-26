@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SUITE_SHARDS, batchState, reportBatch, validateShard } from './ios-suite-shards.mjs';
+import { FIXTURE_LEGS, FULL_SHARDS, MUST_PASS, PR_SHARDS, SUITE_SHARDS, batchState, failedTests, fixtureSelectors, reportBatch, reportNightly, validateShard } from './ios-suite-shards.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ios-native.yml', import.meta.url), 'utf8');
 const suiteJob = workflow.split('  protocol-and-build:\n')[1].split('  report-batch:\n')[0];
@@ -13,14 +13,12 @@ const shardBody = name => {
   assert.ok(match, `Missing guarded ${name} suite`);
   return match[1];
 };
-// Literal selectors only: the HEAVY loop's `.../$c` is checked on its own below.
+// Literal selectors only: the fixture legs' come from the script, checked on their own below.
 const selectors = body => body.match(/-(?:only|skip)-testing:[\w/]+(?![\w/$])/g) ?? [];
 const live = 'NekkoNativeUITests/LiveRelayTests';
-// The pre-shard workflow's exact selection. Keep the fixture suite open-ended:
-// listing today's fixture classes would silently omit the next added suite.
+// The live legs' exact selection.
 const warmUp = '-only-testing:NekkoNativeUITests/NotificationWarmUpTests';
 const originalSelectors = [
-  `-skip-testing:${live}`,
   // The pairing leg's notification warm-up before its journeys (#3696).
   warmUp,
   ...['testPairStreamAndApproveFromThePhone', 'testSendWithTheRelayDownAndSeeItDelivered',
@@ -29,43 +27,86 @@ const originalSelectors = [
     'testChatsOnTheComputerAndOnThisIPhoneInOneList', 'testPairFromADeepLink'].map(name => `-only-testing:${live}/${name}`),
 ];
 
-const heavy = suiteJob.match(/^          HEAVY=\(([^)]+)\)$/m)[1].split(' ');
-const fixtureRun = suiteJob.match(/^          if \[ "\$SHARD" = fixtures \] \|\| \[ "\$SHARD" = fixtures-heavy \]; then\n([\s\S]*?)^          fi$/m)[1];
+const fixtureRun = suiteJob.match(/^          if \[\[ "\$SHARD" = fixtures\* \|\| "\$SHARD" = must-pass \]\]; then\n            # The first-run([\s\S]*?)^          fi$/m)[1];
 
-test('shard selector union equals the original selection without duplicates or stray invocations', () => {
-  const assigned = SUITE_SHARDS.flatMap(name => selectors(shardBody(name)));
+test('live selectors equal the original selection without duplicates or stray invocations', () => {
+  const assigned = ['pairing', 'journeys'].flatMap(name => selectors(shardBody(name)));
   assert.deepEqual(assigned, originalSelectors);
   assert.deepEqual(selectors(suiteJob), assigned, 'No selector may run outside a shard guard');
   assert.equal(new Set(assigned).size, assigned.length);
-  assert.deepEqual(selectors(shardBody('pairing')), [warmUp, originalSelectors[2]]);
-  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(3));
+  assert.deepEqual(selectors(shardBody('pairing')), originalSelectors.slice(0, 2));
+  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(2));
 });
 
-test('the two fixture legs split every non-live suite between them, and future suites land in fixtures', () => {
-  const fixtureLeg = shardBody('fixtures');
-  const heavyLeg = shardBody('fixtures-heavy');
-  assert.deepEqual(selectors(fixtureLeg), [`-skip-testing:${live}`]);
-  assert.match(fixtureLeg, /for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-skip-testing:NekkoNativeUITests\/\$c"\); done/);
-  assert.match(heavyLeg, /SELECT=\(\)\n\s+for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-only-testing:NekkoNativeUITests\/\$c"\); done/);
-  assert.ok(heavy.length > 0 && new Set(heavy).size === heavy.length);
-  // A renamed or deleted class would silently drop from the heavy leg: each must still exist.
-  for (const name of heavy) {
-    assert.match(readFileSync(new URL(`../apps/ios/UITests/${name}.swift`, import.meta.url), 'utf8'), new RegExp(`class ${name}\\b`));
+test('every UI test class runs in exactly one fixture leg, and future suites land in fixtures', () => {
+  const legs = ['fixtures', ...Object.keys(FIXTURE_LEGS)];
+  // xcodebuild's target/class prefix semantics.
+  const runsIn = name => legs.filter(leg => {
+    const chosen = fixtureSelectors(leg);
+    const named = kind => chosen.some(s => s.startsWith(kind) && `${name}/`.startsWith(`${s.slice(kind.length)}/`));
+    return !named('-skip-testing:') && (chosen.every(s => s.startsWith('-skip')) || named('-only-testing:'));
+  });
+  const dir = new URL('../apps/ios/UITests/', import.meta.url);
+  const classes = readdirSync(dir).filter(f => f.endsWith('.swift'))
+    .flatMap(f => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/class (\w+)\s*:\s*XCTestCase/g)].map(m => m[1]));
+  assert.ok(classes.length > 70, 'the scan finds the UI test classes');
+  for (const name of classes) assert.equal(runsIn(`NekkoNativeUITests/${name}`).length, name === 'LiveRelayTests' ? 0 : 1, name);
+  // A renamed or deleted class would silently drop out of its leg.
+  for (const name of Object.values(FIXTURE_LEGS).flat()) assert.ok(classes.includes(name), `${name} still exists`);
+  for (const name of ['NekkoNativeTests/NewUnitTests', 'NekkoNativeUITests/NewFixtureTests', 'FutureTestTarget/FutureSuite']) {
+    assert.deepEqual(runsIn(name), ['fixtures'], name);
   }
-  // XCTest's target/class prefix semantics: each non-live test runs in exactly one leg, with no CI edit for new suites.
-  const legs = test => [!test.startsWith(`${live}/`) && !heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`)),
-    heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`))];
-  for (const name of ['NekkoNativeTests/NewUnitTests/testFuture', 'NekkoNativeUITests/NewFixtureTests/testFuture', 'FutureTestTarget/FutureSuite/testFuture']) {
-    assert.deepEqual(legs(name), [true, false], name);
+  assert.throws(() => fixtureSelectors('pairing'));
+});
+
+test('full fixtures skip exactly the named capture methods without changing sibling routing', () => {
+  const captureOnly = [
+    'AccountMenuEvidenceUITests/testSignedOutMenuEvidence',
+    'ArtifactCardsEvidenceTests/testArtifactReplyEvidence',
+    'ChatStartEvidenceTests/testTheNewestTextRestsPastTheMiddle',
+    'ComposerChipEvidenceTests/testChipEvidence',
+    'ComposerModeLineEvidenceTests/testModeLineEvidence',
+    'DuskTokensEvidenceTests/testDarkChatStatusEvidence',
+    'GlowAndEffortEvidenceTests/testGlowBesideTheBox',
+    'GlowAndEffortEvidenceTests/testTheGlowMoves',
+    'IconThemeEvidenceTests/testStatusGlyphsEvidence',
+    'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
+    'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
+    'VoiceMicEvidenceTests/testVoiceMicEvidence',
+  ];
+  const legs = Object.entries(FIXTURE_LEGS);
+  const skipMethod = /^-skip-testing:NekkoNativeUITests\/(\w+\/test\w+)$/;
+  const skipped = new Set();
+  for (const leg of ['fixtures', ...Object.keys(FIXTURE_LEGS)]) {
+    const chosen = fixtureSelectors(leg);
+    const original = leg === 'fixtures'
+      ? [`-skip-testing:${live}`, ...Object.values(FIXTURE_LEGS).flat().map(name => `-skip-testing:NekkoNativeUITests/${name}`)]
+      : FIXTURE_LEGS[leg].map(name => `-only-testing:NekkoNativeUITests/${name}`);
+    // Except for these method skips, both the target and class selectors must stay intact.
+    assert.deepEqual(chosen.filter(selector => !skipMethod.test(selector)), original, leg);
+    for (const selector of chosen) {
+      const name = selector.match(skipMethod)?.[1];
+      if (!name) continue;
+      assert.ok(!skipped.has(name), `Duplicate capture-only exclusion: ${name}`);
+      assert.ok(!Object.hasOwn(MUST_PASS, name), `${name} is also must-pass`);
+      const [suite, method] = name.split('/');
+      const swift = readFileSync(new URL(`../apps/ios/UITests/${suite}.swift`, import.meta.url), 'utf8');
+      assert.match(swift, new RegExp(`^ +func ${method}\\(`, 'm'), `${name} still exists`);
+      const owner = legs.find(([, suites]) => suites.includes(suite))?.[0] ?? 'fixtures';
+      assert.equal(leg, owner, name);
+      skipped.add(name);
+    }
   }
-  for (const name of heavy) assert.deepEqual(legs(`NekkoNativeUITests/${name}/testAnything`), [false, true], name);
-  assert.deepEqual(legs(`${live}/testFutureLiveJourney`), [false, false]);
+  assert.deepEqual([...skipped].sort(), captureOnly);
+});
+
+test('the fixture legs run what the script selects, serially or on clones, with one retry', () => {
+  assert.match(suiteJob, /SELECTORS=\$\(node \.\.\/\.\.\/scripts\/ios-suite-shards\.mjs select "\$SHARD"\)\n\s+read -r -a SELECT <<<"\$SELECTORS"/);
   assert.match(fixtureRun, /test-without-building "\$\{SELECT\[@\]\}"/);
-  const fixture = fixtureRun;
-  assert.match(fixture, /TEST_RUNNER_NEKKO_UI_THEMES="\$THEMES"/);
-  assert.match(fixture, /-retry-tests-on-failure -test-iterations 2 \|\| failed=1/);
-  assert.match(fixture, /-parallel-testing-worker-count "\$WORKERS"/);
-  assert.match(fixture, /\[ "\$WORKERS" -gt 4 \] && WORKERS=4/);
+  assert.match(fixtureRun, /TEST_RUNNER_NEKKO_UI_THEMES="\$THEMES"/);
+  assert.match(fixtureRun, /-retry-tests-on-failure -test-iterations 2 \|\| failed=1/);
+  assert.match(fixtureRun, /-parallel-testing-worker-count "\$WORKERS"/);
+  assert.match(fixtureRun, /\[ "\$WORKERS" -gt 4 \] && WORKERS=4/);
 });
 
 test('pairing retains every scoped theme and both fresh-stack attempts; other journeys remain serial', () => {
@@ -81,6 +122,65 @@ test('pairing retains every scoped theme and both fresh-stack attempts; other jo
   assert.match(shardBody('journeys'), /appearance light/);
   assert.match(suiteJob, /exit \$failed/);
   assert.match(suiteJob, /stack_logs\(\).*tail -n 120/);
+});
+
+test('the unit and relay tests run once, and only the live legs build a computer to talk to', () => {
+  const step = text => suiteJob.split(/^      - /m).find(s => s.includes(text));
+  // Once in each suite: `must-pass` on a PR and `journeys` at night; `pairing` is in both.
+  assert.match(step('run: swift test'), /if: contains\(fromJSON\('\["must-pass","journeys"\]'\), matrix\.shard\)\n/);
+  assert.match(step('run: apps/ios/scripts/itest.sh'), /if: matrix\.shard == 'pairing'\n/);
+  for (const text of ['npm run build:core', 'rust-toolchain@', 'rust-cache@', 'cargo build -p nekkod']) {
+    assert.match(step(text), /if: contains\(fromJSON\('\["pairing","journeys"\]'\), matrix\.shard\)\n/, text);
+  }
+  assert.doesNotMatch(fixtureRun, /itest-stack|NEKKO_ITEST/, 'a fixture leg has no stack to start');
+});
+
+test('the must-pass tests exist, are never quarantined, stay small and also run at night', () => {
+  const dir = new URL('../apps/ios/UITests/', import.meta.url);
+  const source = readdirSync(dir).filter(f => f.endsWith('.swift')).map(f => readFileSync(new URL(f, dir), 'utf8'));
+  const quarantine = readFileSync(new URL('quarantine.txt', dir), 'utf8');
+  for (const name of Object.keys(MUST_PASS)) {
+    const [suite, method] = name.split('/');
+    // A renamed test would silently select nothing.
+    const file = source.find(s => new RegExp(`class ${suite}\\s*:\\s*XCTestCase`).test(s));
+    assert.ok(file?.includes(`func ${method}(`), name);
+    assert.ok(!quarantine.includes(name), `${name} is quarantined`);
+  }
+  const minutes = Object.values(MUST_PASS).reduce((a, b) => a + b, 0) / 60;
+  assert.ok(minutes < 12, `${minutes.toFixed(1)} minutes of screen tests: a PR waits for these, so keep them under 12`);
+  assert.deepEqual(fixtureSelectors('must-pass'), ['-only-testing:NekkoNativeTests',
+    ...Object.keys(MUST_PASS).map(name => `-only-testing:NekkoNativeUITests/${name}`)]);
+});
+
+test('a red nightly names the failing tests in one issue, and a green one says nothing', () => {
+  const line = (name, verdict) => `2026-12-24T10:00:00Z Test Case '-[NekkoNativeUITests.${name}]' ${verdict} (3.1 seconds).\n`;
+  const log = line('ATests testOne', 'failed') + line('ATests testOne', 'passed') + line('BTests testTwo', 'failed') + line('BTests testTwo', 'failed') + line('CTests testThree', 'passed');
+  assert.deepEqual(failedTests(log), ['BTests/testTwo'], 'a pass on the retry is not a failure');
+  const run = { result: 'failure', repository: 'owner/repo', sha: 'c'.repeat(40), url: 'https://example.test/run/1', runId: '1' };
+  const night = (open, logs) => {
+    const calls = [];
+    const outcome = reportNightly(run, args => {
+      calls.push(args);
+      const path = args.at(-1);
+      if (path.includes('/runs/1/jobs')) return JSON.stringify({ jobs: [
+        { id: 7, name: 'protocol-and-build (fixtures)', conclusion: 'failure' }, { id: 8, name: 'protocol-and-build (pairing)', conclusion: 'success' }, { id: 9, name: 'pick', conclusion: 'skipped' }] });
+      if (path.endsWith('/jobs/7/logs')) return logs(args);
+      return args[1] === 'list' ? open : '';
+    });
+    return { outcome, writes: calls.filter(a => ['create', 'comment'].includes(a[1])), body: calls.at(-1).at(-1) };
+  };
+  const first = night('', () => log);
+  assert.deepEqual(first.writes.map(a => a.slice(0, 2).join(' ')), ['label create', 'issue create']);
+  assert.match(first.body, /\*\*fixtures\*\* \(failure\): `BTests\/testTwo`/);
+  assert.doesNotMatch(first.body, /pairing\*\*/);
+  const second = night('42', args => { if (args.includes('--allow-escape-sequences')) throw new Error('unknown flag'); return log; });
+  assert.deepEqual(second.writes.map(a => a.slice(0, 3).join(' ')), ['issue comment 42']);
+  assert.match(second.body, /BTests\/testTwo/, 'an older gh still reads the log');
+  assert.match(night('42', () => '').body, /its log could not be read/);
+  assert.deepEqual(reportNightly({ ...run, result: 'success' }, () => assert.fail('No requests for a green night')), { reported: false });
+  const job = workflow.split('  report-nightly:\n')[1].split('  report-main:\n')[0];
+  assert.match(job, /github.event_name == 'schedule' && needs.protocol-and-build.result != 'success'/);
+  assert.match(job, /issues: write/);
 });
 
 test('unknown shard and command inputs are refused, never treated as an empty successful shard', () => {
@@ -165,8 +265,11 @@ test('invalid batch input is rejected in full before any status write', () => {
 });
 
 test('workflow requires the complete non-fail-fast matrix before the sole batch reporter', () => {
-  const matrix = suiteJob.match(/shard: \[([^\]]+)\]/)[1].split(', ');
-  assert.deepEqual(matrix, SUITE_SHARDS);
+  const [, when, full, pr] = suiteJob.match(/shard: \$\{\{ fromJSON\(\((.+)\) && '(\[.+?\])' \|\| '(\[.+?\])'\) \}\}/);
+  // Everything at night and on a branch dispatch; a PR, a batch and a merge to main run the must-pass suite.
+  assert.equal(when, "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')");
+  assert.deepEqual(JSON.parse(full), FULL_SHARDS);
+  assert.deepEqual(JSON.parse(pr), PR_SHARDS);
   assert.match(suiteJob, /fail-fast: false/);
   assert.doesNotMatch(suiteJob, /continue-on-error:|exclude:|include:/);
   assert.match(suiteJob, /timeout-minutes: 85/);
@@ -184,7 +287,7 @@ test('workflow requires the complete non-fail-fast matrix before the sole batch 
 });
 
 test('theme scope, audits, screenshot export and distinct per-shard artifacts remain wired', () => {
-  assert.match(suiteJob, /github.event_name == 'schedule'.*workflow_dispatch.*!inputs.batch.*ci:theme/);
+  assert.match(suiteJob, /FORCE: .*github.event_name == 'schedule'.*workflow_dispatch.*!inputs.batch.*ci:theme/);
   assert.match(suiteJob, /git diff HEAD\^1 HEAD -- apps\/ios \| node scripts\/ios-theme-scope.mjs/);
   for (const audit of ['run: swift test', 'node scripts/vendor-mermaid.mjs --check', 'cargo build -p nekkod --locked',
     'run: apps/ios/scripts/itest.sh', 'plutil -lint', 'build-for-testing', 'Verify bundle']) {

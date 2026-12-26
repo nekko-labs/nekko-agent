@@ -14,6 +14,7 @@ final class MemoryLibraryFiles: LibraryFiles {
     func write(_ id: String, name: String, data: Data) -> Bool { writes += 1; bytes["\(id)/\(name)"] = data; return true }
     func writeThumbnail(_ id: String, data: Data) -> Bool { thumbs[id] = data; return true }
     func url(_ id: String, name: String) -> URL? { bytes["\(id)/\(name)"] == nil ? nil : URL(fileURLWithPath: "/library/\(id)/\(name)") }
+    func data(_ id: String, name: String) -> Data? { bytes["\(id)/\(name)"] }
     func thumbnail(_ id: String) -> Data? { thumbs[id] }
     func remove(_ id: String) {
         bytes = bytes.filter { !$0.key.hasPrefix("\(id)/") }

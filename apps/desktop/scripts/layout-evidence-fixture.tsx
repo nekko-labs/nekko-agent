@@ -14,10 +14,16 @@ const now = Date.now();
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
 const session = (id: string, title: string, workspaceId?: string) => ({ id, title, createdAt: now, updatedAt: now - 3600e3, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: 'multimodal', workspaceId, messages: [], attachments: [], queuedPrompts: [] });
 const records = [session('a', 'Persist quota history'), session('b', 'Diagnose failed build'), session('c', 'Audit sandbox policy'), session('d', 'New chat')];
-const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
+const settings = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', experimental: {}, agent: {}, guardrails: [], ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: JSON.parse(localStorage.getItem('fixture.commandWall') ?? 'null') ?? { zonesIntro: true } };
+const linkListeners = new Set<(url: string) => void>();
+(window as any).openDeepLink = (url: string) => linkListeners.forEach((listener) => listener(url));
 const agentListeners = new Set<(event: any) => void>();
 const emitAgent = (event: any) => { for (const listener of agentListeners) listener(event); };
+const cloudListeners = new Set<(status: any) => void>();
+const emitCloud = (status: any) => { for (const listener of cloudListeners) listener(status); };
 const bridge: any = {
+  onCloudStatus: (listener: (status: any) => void) => { cloudListeners.add(listener); return () => cloudListeners.delete(listener); },
+  onDeepLink: (listener: (url: string) => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener); },
   onAgentEvent: (listener: (event: any) => void) => { agentListeners.add(listener); return () => agentListeners.delete(listener); },
   sendChat: async (opts: any) => { (window as any).layoutFixture.lastSend = opts; },
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
@@ -27,6 +33,9 @@ const bridge: any = {
   listRunners: async (): Promise<import('@nekko-agent/shared').RunnerView[]> => [],
   getSession: async (id: string) => records.find(s => s.id === id), listModels: async () => [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }],
   createSession: async () => { const s = session('n' + records.length, 'New chat'); records.push(s); return s; },
+  // Settings mounts every page at once, so these lists are asked for as soon as it opens.
+  listComputers: async () => [], engineModels: async () => [], listRunnerImages: async () => [], telemetryStatus: async () => ({ configured: false }), importBatches: async () => [], getRemoteStatus: async () => ({ enabled: false, devices: [] }),
+  getStorageUsage: async () => ({ measuring: true, measuredAt: null, disk: null, categories: [] }),
   listTerminals: async () => [], listRunners: async () => [],
   listSkillSources: async () => [], skillTargets: async () => [],
   listConnectors: async () => [], getMessagingStatus: async () => ({}),
@@ -51,7 +60,9 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   document.documentElement.dataset.theme = 'dark';
   const root = createRoot(document.getElementById('root')!);
   root.render(React.createElement(UpdateProvider, null, React.createElement(App)));
-  (window as any).layoutFixture = { store: useStore, records, bridge, settings, putCachedSession, emitAgent, showSubagentPanel: async () => {
+  // The Settings panels, for account-page-sandbox.cjs (absent in an older source).
+  const panels = await import('../src/renderer/components/settingsPanels').then((m) => m.useSettingsPanels, () => undefined);
+  (window as any).layoutFixture = { panels, store: useStore, records, bridge, settings, putCachedSession, emitAgent, emitCloud, showSubagentPanel: async () => {
     const { AgentSidebar } = await import('../src/renderer/views/WorkspacesView');
     root.render(React.createElement('div', { style: { height: '100vh', position: 'relative', display: 'flex' } },
       React.createElement(AgentSidebar, { selectedId: 'a', onOpenChat: id => { (window as any).layoutFixture.openedChild = id; }, onOpenTerminal: () => {}, onCreate: async () => {} })));
@@ -100,6 +111,56 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
     root.render(React.createElement('div', { style: { height: '100vh' } }, React.createElement(ChatPane, { sessionId: 'a' })));
     const { applyEvent } = await import('../src/renderer/liveRuns');
     (window as any).layoutFixture.emit = (event: any) => { applyEvent({ ...event, sessionId: 'a' }); emitAgent({ ...event, sessionId: 'a' }); };
+  }, showChatGptRecovery: async (surface: string, scenario: string, before: boolean) => {
+    const fixture = (window as any).layoutFixture;
+    const { ModelsView } = await import('../src/renderer/views/ModelsView');
+    const { ChatPane } = await import('../src/renderer/components/ChatPane');
+    const chatgpt = { id: 'gpt-plan', label: 'ChatGPT Personal', kind: 'chatgpt', auth: 'subscription', tokenKey: 'chatgpt:fixture', accountId: 'fixture', enabled: scenario !== 'disabled', baseUrl: 'https://chatgpt.com/backend-api' };
+    const alternate = { id: 'api', label: 'OpenAI API', kind: 'openai', enabled: true, baseUrl: 'https://api.openai.com/v1' };
+    const providers: any[] = [chatgpt, alternate];
+    const picked = scenario === 'alternate' ? alternate : chatgpt;
+    const record: any = { ...session('new-' + scenario, 'New chat'), providerId: picked.id, modelId: scenario === 'rejected' ? undefined : 'gpt-fixture' };
+    const prior = records.findIndex(s => s.id === record.id);
+    if (prior >= 0) records[prior] = record; else records.push(record);
+    putCachedSession(record);
+    let healthy = false;
+    const actions = { started: [] as string[], saved: [] as any[], sent: [] as any[], tested: [] as string[] };
+    fixture.chatGptActions = actions;
+    const rejection = 'ChatGPT sign-in expired or was rejected. Sign in again.';
+    const unavailable = "ChatGPT's model catalog is unavailable. Check your connection, then retry.";
+    const connected = () => ({ connected: true, provider: 'chatgpt', tokenKey: chatgpt.tokenKey, state: 'success', expiresAt: now + 86400e3 });
+    const oauthListeners = new Set<(status: any) => void>();
+    const list = (id: string) => id === alternate.id || healthy || scenario === 'on-send' ? [{ id: 'gpt-fixture', providerId: id, name: 'GPT fixture' }] : [];
+    bridge.listProviders = async () => providers;
+    bridge.listModels = async (id: string) => list(id);
+    bridge.listModelsStatus = async (id: string) => ({ models: list(id), error: id !== chatgpt.id || healthy || scenario === 'disabled' || scenario === 'on-send' ? undefined : scenario === 'outage' || before ? unavailable : rejection });
+    bridge.testProvider = async (id: string) => {
+      actions.tested.push(id);
+      if (id !== chatgpt.id || healthy || scenario === 'on-send') return { ok: true, message: 'Connected' };
+      return { ok: false, message: scenario === 'outage' ? 'Network unavailable' : before ? 'chatgpt 401: Unauthorized' : rejection };
+    };
+    bridge.oauthStatus = async () => connected(); // Metadata still says connected after a revocation.
+    bridge.onOAuthStatus = (callback: (status: any) => void) => { oauthListeners.add(callback); return () => oauthListeners.delete(callback); };
+    bridge.oauthBegin = async (kind: string) => { actions.started.push(kind); return { id: 'fake-login', mode: 'loopback', authUrl: 'https://example.invalid' }; };
+    bridge.openPath = async () => {}; // Never open a real browser.
+    bridge.oauthCancel = async () => {};
+    fixture.completeChatGpt = () => { healthy = true; for (const fn of oauthListeners) fn(connected()); };
+    bridge.saveProvider = async (p: any) => { healthy = true; actions.saved.push(p); };
+    bridge.setSessionOptions = async (_id: string, patch: any) => Object.assign(record, patch);
+    bridge.getUsageSummary = async () => ({ bySession: {}, bySessionAvoidedCosts: {} });
+    const { applyEvent } = await import('../src/renderer/liveRuns');
+    bridge.sendChat = async (opts: any) => {
+      actions.sent.push(opts);
+      record.messages = [{ id: 'prompt', role: 'user', content: opts.text, createdAt: now }];
+      if (opts.providerId === chatgpt.id && !healthy) {
+        const error = { type: 'error', sessionId: record.id, providerId: opts.providerId, message: before ? 'chatgpt 401: Unauthorized' : rejection } as const;
+        applyEvent(error); emitAgent(error);
+      }
+    };
+    useStore.setState({ providers, activeProviderId: picked.id, activeModelId: record.modelId ?? null, providersLoaded: true, settings: { ...settings, providers }, activeSessionId: record.id });
+    root.render(React.createElement('main', { style: { padding: 24, height: '100vh', overflow: 'auto', background: 'var(--paper)' } },
+      surface === 'models' ? React.createElement(ModelsView, { key: performance.now() })
+        : React.createElement(ChatPane, { key: performance.now(), cleanStart: true, sessionId: record.id })));
   }, showProviderCleanup: async () => {
     const { ModelsView } = await import('../src/renderer/views/ModelsView');
     const providers: any[] = [

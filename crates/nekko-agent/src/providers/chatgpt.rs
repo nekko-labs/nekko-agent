@@ -23,7 +23,29 @@ const RESPONSES_BETA: &str = "responses=experimental";
 /// What the first-party Codex CLI sends.
 const ORIGINATOR: &str = "codex_cli_rs";
 
-const MISSING_ACCOUNT_ID: &str = "This ChatGPT sign-in is missing an account id. Sign out and sign in again so it can be captured (sessions signed in before this version may lack one).";
+/// Stable host error for an unusable ChatGPT credential, also used for chat failures.
+pub const SIGN_IN_REQUIRED: &str = "ChatGPT sign-in expired or was rejected. Sign in again.";
+const CATALOG_UNAVAILABLE: &str = "ChatGPT's model catalog is unavailable. Check your connection, then retry.";
+
+fn credential_rejected(status: u16, body: &str) -> bool {
+    status == 401
+        || (status == 403
+            && serde_json::from_str::<Value>(body).ok().is_some_and(|body| {
+                matches!(
+                    body.pointer("/error/code").or_else(|| body.get("code")).and_then(Value::as_str),
+                    Some("token_expired" | "token_invalidated" | "invalid_token" | "token_revoked")
+                )
+            }))
+}
+
+fn response_error(status: u16, text: &str) -> ProviderError {
+    let message = if credential_rejected(status, text) {
+        SIGN_IN_REQUIRED.into()
+    } else {
+        format!("chatgpt {status}: {}", js::slice16(text, 200))
+    };
+    ProviderError::http(status, message)
+}
 
 #[derive(Clone)]
 pub struct ChatGptProvider {
@@ -55,8 +77,13 @@ impl ChatGptProvider {
     /// sign-in-again error beats a cryptic upstream rejection.
     fn headers(&self) -> Result<Vec<(String, String)>, ProviderError> {
         let account = self.config.account_id.as_deref().filter(|a| !a.is_empty());
-        let account = account.ok_or_else(|| ProviderError::new(MISSING_ACCOUNT_ID))?;
-        let key = self.config.api_key.as_deref().unwrap_or("");
+        let account = account.ok_or_else(|| ProviderError::new(SIGN_IN_REQUIRED))?;
+        let key = self
+            .config
+            .api_key
+            .as_deref()
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| ProviderError::new(SIGN_IN_REQUIRED))?;
         Ok(vec![
             ("Content-Type".into(), "application/json".into()),
             ("Authorization".into(), format!("Bearer {key}")),
@@ -134,9 +161,8 @@ impl ChatGptProvider {
             hook(&res.headers);
         }
         if !res.ok() {
-            let text = sink.text(&mut res).await?;
-            let message = format!("chatgpt {}: {}", res.status, js::slice16(&text, 200));
-            return Err(ProviderError::http(res.status, message).into());
+            let text = if res.status == 401 { String::new() } else { sink.text(&mut res).await? };
+            return Err(response_error(res.status, &text).into());
         }
 
         // From the first generated delta to the event that reports usage.
@@ -289,20 +315,31 @@ impl ChatGptProvider {
     /// The live subscription catalog. The backend filters it by the
     /// `client_version` we report, the account's plan, and active rollouts, so
     /// the answer is exactly the set this sign-in can run — including models
-    /// that did not exist when this build shipped. None on any failure, or
-    /// after `CATALOG_TIMEOUT`, so the caller reports the unavailable catalog.
-    async fn fetch_catalog(&self) -> Option<Vec<ModelInfo>> {
-        let req = self.catalog_request()?;
+    /// that did not exist when this build shipped. An auth refusal survives the
+    /// catalog lookup; transport, shape and timeout failures are unavailable.
+    async fn fetch_catalog(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+        let unavailable = || ProviderError::new(CATALOG_UNAVAILABLE);
+        let req = self.catalog_request().ok_or_else(|| ProviderError::new(SIGN_IN_REQUIRED))?;
         let fetch = async {
-            let mut res = self.io.transport.send(&req).await.ok()?;
-            if !res.ok() {
-                return None;
+            let mut res = self.io.transport.send(&req).await.map_err(|_| unavailable())?;
+            if res.status == 401 {
+                return Err(ProviderError::http(401, SIGN_IN_REQUIRED));
             }
-            Some(res.text().await)
+            let status = res.status;
+            let ok = res.ok();
+            let text = res.text().await;
+            if !ok {
+                return Err(if credential_rejected(status, &text) {
+                    ProviderError::http(status, SIGN_IN_REQUIRED)
+                } else {
+                    unavailable()
+                });
+            }
+            Ok(text)
         };
-        let text = tokio::time::timeout(CATALOG_TIMEOUT, fetch).await.ok()??;
-        let json: Value = serde_json::from_str(&text).ok()?;
-        let rows = json.get("models").and_then(Value::as_array)?;
+        let text = tokio::time::timeout(CATALOG_TIMEOUT, fetch).await.map_err(|_| unavailable())??;
+        let json: Value = serde_json::from_str(&text).map_err(|_| unavailable())?;
+        let rows = json.get("models").and_then(Value::as_array).ok_or_else(unavailable)?;
         let mut scored: Vec<(i64, usize, ModelInfo)> = rows
             .iter()
             .enumerate()
@@ -338,16 +375,13 @@ impl ChatGptProvider {
             .collect();
         scored.sort_by_key(|(priority, order, _)| (*priority, *order));
         let models: Vec<ModelInfo> = scored.into_iter().map(|(_, _, m)| m).collect();
-        (!models.is_empty()).then_some(models)
+        if models.is_empty() { Err(unavailable()) } else { Ok(models) }
     }
 
     /// `test()`: a real check, the catalog route, which needs the same auth
     /// and account as chat.
     pub async fn test(&self) -> TestResult {
-        if self.config.api_key.as_deref().is_none_or(str::is_empty) {
-            return TestResult::fail("Not signed in. Sign in with ChatGPT in the provider settings.");
-        }
-        let Some(req) = self.catalog_request() else { return TestResult::fail(MISSING_ACCOUNT_ID) };
+        let Some(req) = self.catalog_request() else { return TestResult::fail(SIGN_IN_REQUIRED) };
         let mut res = match self.io.transport.send(&req).await {
             Ok(res) => res,
             Err(e) => {
@@ -356,21 +390,14 @@ impl ChatGptProvider {
             }
         };
         if !res.ok() {
-            let text = res.text().await;
-            return TestResult::fail(format!("chatgpt {}: {}", res.status, js::slice16(&text, 200)));
+            let text = if res.status == 401 { String::new() } else { res.text().await };
+            return TestResult::fail(response_error(res.status, &text).message);
         }
         TestResult::ok("Signed in with a ChatGPT subscription")
     }
 
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
-        if self.catalog_request().is_none() {
-            return Err(ProviderError::new("Sign in with ChatGPT to load your models."));
-        }
-        let mut all = self.fetch_catalog().await.ok_or_else(|| {
-            ProviderError::new(
-                "ChatGPT's model catalog is unavailable. Check your connection or sign in again, then retry.",
-            )
-        })?;
+        let mut all = self.fetch_catalog().await?;
         let custom = self.config.custom_model_id.as_deref().map(js::trim).filter(|c| !c.is_empty());
         if let Some(custom) = custom
             && !all.iter().any(|m| m.id == custom)
@@ -458,7 +485,7 @@ mod tests {
     #[test]
     fn ask_user_opts_out_of_implicit_strict_schema_on_the_wire() {
         let config = serde_json::from_value(json!({
-            "id": "p", "kind": "chatgpt", "baseUrl": "https://example.test", "accountId": "account"
+            "id": "p", "kind": "chatgpt", "baseUrl": "https://example.test", "accountId": "account", "apiKey": "token"
         }))
         .unwrap();
         let provider = super::ChatGptProvider::new(config, super::Io::default());
@@ -484,7 +511,7 @@ mod tests {
     fn resolved_catalog_default_and_future_rung_reach_the_wire_exactly() {
         use crate::types::{ChatRequest, EffortLevel, ModelEffort};
         let config = serde_json::from_value(json!({
-            "id":"p", "kind":"chatgpt", "baseUrl":"https://example.test", "accountId":"account"
+            "id":"p", "kind":"chatgpt", "baseUrl":"https://example.test", "accountId":"account", "apiKey":"token"
         }))
         .unwrap();
         let provider = super::ChatGptProvider::new(config, super::Io::default());

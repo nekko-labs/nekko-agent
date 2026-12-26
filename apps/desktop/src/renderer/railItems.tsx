@@ -5,7 +5,7 @@ import type { RailGroupId } from './nav-order.js';
 import { NekkoAvatar } from './components/Mascot.js';
 import {
   ArtifactsColorIcon, AutomationsColorIcon, CodeColorIcon, DesignColorIcon, FleetColorIcon,
-  GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, PluginsColorIcon, SettingsColorIcon, TrainingColorIcon,
+  GitColorIcon, MemoryColorIcon, ModelsColorIcon, PluginsColorIcon, SettingsColorIcon, TrainingColorIcon,
 } from './navIcons.js';
 
 /** The Agent destination wears Aphelion herself, so the cat is the way in. */
@@ -16,19 +16,18 @@ export type RailKey = View | RailGroupId;
 export interface RailItem { key: RailKey; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }
 
 /**
- * Every rail item in its default order: Agents, Library, Models, Code (Git,
- * Automations), Plugins (which holds Skills and Connectors, #5461), Extras (Fleet
- * and the other experimental pages, only while one is on), Settings.
+ * Every rail item in its default order: Agents, Automations, Library, Models, Code
+ * (Git), Plugins (which holds Skills and Connectors, #5461), Fleet (while the
+ * account has a fleet), the experimental pages that are switched on, Settings.
  */
 export const RAIL_ITEMS: RailItem[] = [
   { key: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
+  { key: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
   { key: 'artifacts', labelKey: 'nav.artifacts', Icon: ArtifactsColorIcon },
   { key: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
   { key: 'code', labelKey: 'nav.code', Icon: CodeColorIcon },
   { key: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
-  { key: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
   { key: 'plugins', labelKey: 'nav.plugins', Icon: PluginsColorIcon },
-  { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
   { key: 'fleet', labelKey: 'nav.fleet', Icon: FleetColorIcon },
   { key: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
   { key: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },

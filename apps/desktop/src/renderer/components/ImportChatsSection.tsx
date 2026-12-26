@@ -6,6 +6,7 @@ import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLine
 import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingsSection } from './SettingsSection.js';
 import './importChats.css';
+import { tx } from '../texts.js';
 
 /** What an export file holds, with a box per chat. Nothing is written until Import is pressed. */
 export function ImportPreviewList({
@@ -257,7 +258,7 @@ export function ImportOffer({ kind, before }: { kind: string; before?: () => Pro
 /** Settings › System › Import chats. */
 export function ImportChatsSection() {
   return (
-    <SettingsSection id="import-chats" title="Import chats" help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history and sync like your other chats.">
+    <SettingsSection id="import-chats" title={tx('Import chats')} help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history and sync like your other chats.">
       <ImportChats />
     </SettingsSection>
   );

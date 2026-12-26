@@ -147,15 +147,15 @@ class LiveRelayTest {
             waitForInTranscript(hasContentDescription("sub-agents: ", substring = true), 10_000)
             shot("4-reply")
 
-            // + sits inside the message box and begins with the desktop's create rows, then a terminal.
+            // + sits inside the message box: photos, skills, saved prompts and a terminal. Agent, Photo and Video
+            // moved to the mode chip beside it (#5418).
             tap(hasContentDescription("Add"))
-            waitFor(hasText("Agent"))
-            waitFor(hasText("Photo"))
-            waitFor(hasText("Video"))
+            waitFor(hasText("Photos and videos"))
+            waitFor(hasText("Skills"))
             waitFor(hasText("Terminal"))
             screenShot("4a-plus-menu")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            waitGone(hasText("New agent"), 5_000)
+            waitGone(hasText("Terminal"), 5_000)
 
             // A Markdown reply: heading, lists, a code block with its Copy button, a link.
             send("show me markdown")

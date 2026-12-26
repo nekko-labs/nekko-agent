@@ -791,7 +791,8 @@ export function chatCodeModeSavings(messages: readonly { turnStats?: TurnStats }
 /** Display-only engine notices. Never included in model history. */
 export interface ConnectivityNotice {
   id: string;
-  kind: 'lost' | 'restored' | 'resuming';
+  /** `folderSettings`: a folder's own Claude Code settings were left out. */
+  kind: 'lost' | 'restored' | 'resuming' | 'folderSettings';
   createdAt: number;
   content: string;
 }
@@ -925,7 +926,7 @@ export interface Session {
   gitIsolation?: boolean;
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
-  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string; managedProjectId?: string; followUpFrom?: unknown }>;
   /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
   chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
@@ -1312,8 +1313,11 @@ export type AgentEvent =
       /** Tool round trips the reply took. */
       steps?: number;
     }
-  /** Provider that handled the failed turn, when known. Older engines omit it. */
-  | { type: 'error'; sessionId: string; message: string; providerId?: string }
+  /**
+   * `providerId`: the provider that handled the failed turn, when known. Older engines omit it.
+   * `interruptedByMessage`: the user's new message stopped the turn, so nothing failed.
+   */
+  | { type: 'error'; sessionId: string; message: string; providerId?: string; interruptedByMessage?: boolean }
   /**
    * A model call failed in a way worth trying again (the provider was
    * overloaded, a stream went quiet, the network dropped) and the loop is about

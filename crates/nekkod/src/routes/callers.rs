@@ -288,7 +288,7 @@ fn own_settings(settings: &mut Map<String, Value>, profile: &str) {
     if settings.contains_key("activeProfileId") {
         settings.insert("activeProfileId".into(), Value::String(profile.to_string()));
     }
-    for key in ["apiServer", "apiTokens"] {
+    for key in ["apiServer", "apiTokens", nekko_settings::DEPENDENCY_PROJECTS] {
         settings.remove(key);
     }
 }

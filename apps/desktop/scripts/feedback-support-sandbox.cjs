@@ -41,7 +41,8 @@ app.whenReady().then(async () => {
     if (process.env.NEKKO_FEEDBACK_BASELINE !== '1') {
       const check = async (name, code) => { if (!(await run(code))) throw Error(name); report.checks.push(name); };
       await check('status reads never star', '!window.starWrites');
-      await check('support group first', "document.querySelector('[data-settings-group]').dataset.settingsGroup === 'support'");
+      await run("window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'support' }))"); await sleep(400);
+      await check('Help out the Nekko team opens on the Account page', "!document.getElementById('settings-support-body').hidden");
       await check('narrow viewport does not overflow', 'document.documentElement.scrollWidth <= innerWidth');
       win.setContentSize(1280, 900); await sleep(250);
       await run("document.querySelector('[data-testid=support-star-action]').click()"); await sleep(80);

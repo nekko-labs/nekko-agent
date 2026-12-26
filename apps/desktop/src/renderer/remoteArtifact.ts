@@ -1,13 +1,23 @@
-import { computerIdOf, type ScopedFile } from '@nekko-agent/shared';
+import { computerIdOf, type FileCopy, type LinkedFile, type ScopedFile } from '@nekko-agent/shared';
+import { copyFor, readCopy, syncedFiles, type ChatPlace, type SyncedFrom } from './syncedCopy.js';
+
+/** A file of a chat on another computer, and where its bytes came from. */
+export interface RemoteFile extends ScopedFile {
+  /** Set for the copy Nekko Cloud keeps, read because that computer couldn't answer. */
+  synced?: SyncedFrom;
+  /** Set for a file read by its link (`artifact:read`): these are all its bytes. */
+  linked?: LinkedFile;
+}
 
 // Relative links need a base even though this computer has no matching workspace.
-export function replyBase(sessionId: string, local?: string) {
-  return computerIdOf(sessionId) ? '.' : local;
+// `away`: a synced copy of another computer's chat, whose id reads like a local one.
+export function replyBase(sessionId: string, local?: string, away = false) {
+  return away || computerIdOf(sessionId) ? '.' : local;
 }
 
 const prefix = 'session-file:';
-export function filePaneRef(path: string, sessionId?: string) {
-  return computerIdOf(sessionId) ? prefix + encodeURIComponent(sessionId!) + '/' + path : path;
+export function filePaneRef(path: string, sessionId?: string, away = false) {
+  return sessionId && (away || computerIdOf(sessionId)) ? prefix + encodeURIComponent(sessionId) + '/' + path : path;
 }
 
 export function remoteRef(ref: string) {
@@ -16,18 +26,72 @@ export function remoteRef(ref: string) {
   if (slash < 0) return null;
   try {
     const sessionId = decodeURIComponent(ref.slice(prefix.length, slash));
-    return computerIdOf(sessionId) ? { sessionId, path: ref.slice(slash + 1) } : null;
+    return sessionId ? { sessionId, path: ref.slice(slash + 1) } : null;
   } catch { return null; }
+}
+
+/** The path a file window names: its own, or the one on the other computer. */
+export const filePanePath = (ref: string) => remoteRef(ref)?.path ?? ref;
+
+const ABSOLUTE = /^(?:[a-z]:|\/)/i;
+const tidy = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '');
+
+/**
+ * A file of a chat that belongs to another computer. That computer is asked while it is
+ * online; when it is not, or can't give the file, the copy Nekko Cloud synced here is read
+ * (sealed there, opened on this computer). An offline computer is asked only as a last
+ * resort, so an asleep laptop never holds up a file that is already here.
+ */
+export async function readRemoteOutput(sessionId: string, path: string, place: ChatPlace = {}): Promise<RemoteFile> {
+  if (tidy(path).split('/').includes('..')) throw new Error('Invalid session path');
+  const live = computerIdOf(sessionId) ? () => readFromComputer(sessionId, path) : null;
+  const copy = async () => {
+    const found = copyFor(await syncedFiles(), tidy(path), { ...place, computerId: computerIdOf(sessionId) ?? undefined });
+    if (!found) throw new Error('No synced copy');
+    return readCopy(found);
+  };
+  const tries = !live ? [copy] : place.online === false ? [copy, live] : [live, copy];
+  let first: unknown;
+  for (const read of tries) {
+    try { return await read(); } catch (error) { first ??= error; }
+  }
+  throw first;
+}
+
+/** The whole file for Download, from wherever `file` was read. */
+export async function copyRemoteOutput(sessionId: string, file: RemoteFile): Promise<FileCopy> {
+  if (file.synced) return window.nekko.readFile(file.path, { copy: true });
+  if (file.linked) {
+    const { base64, content, truncated } = file.linked;
+    if (base64 !== undefined) return { truncated, bytesBase64: base64 };
+    let binary = '';
+    for (const byte of new TextEncoder().encode(content ?? '')) binary += String.fromCharCode(byte);
+    return { truncated: truncated || content === undefined, bytesBase64: btoa(binary) };
+  }
+  return window.nekko.readScopedFile({ sessionId }, file.path, { copy: true });
+}
+
+/** An absolute path the reply linked: the computer checks the link itself, so its folder needn't be searched. */
+async function readLinked(sessionId: string, path: string): Promise<RemoteFile> {
+  const linked = await window.nekko.readLinkedFile(sessionId, path);
+  const image = linked.base64 && /^image\/(?:png|jpeg|gif|webp|avif)$/.test(linked.mime);
+  return {
+    path: linked.path, name: linked.name, size: linked.size, mtime: linked.mtime, hash: null, editable: false,
+    kind: image ? 'image' : linked.kind, content: linked.content, truncated: linked.truncated, linked,
+    ...(image ? { imageDataUrl: `data:${linked.mime};base64,${linked.base64}` } : {}),
+  };
 }
 
 // The host chooses the root and enforces secrets, symlink and size limits. Never
 // try the viewer's disk, even when the two computers have identical paths.
-export async function readRemoteOutput(sessionId: string, path: string): Promise<ScopedFile> {
+async function readFromComputer(sessionId: string, path: string): Promise<RemoteFile> {
   const root = { sessionId };
-  const normalized = path.replaceAll('\\', '/').replace(/^\.\//, '');
+  const normalized = tidy(path);
   const read = (relative: string) => window.nekko.readScopedFile(root, relative, { maxBytes: 1_048_576 });
-  if (!computerIdOf(sessionId) || normalized.split('/').includes('..')) throw new Error('Invalid session path');
-  if (!/^(?:[a-z]:|\/)/i.test(normalized)) {
+  if (ABSOLUTE.test(normalized)) {
+    // An older app there, or a file moved since: the folder is searched, as before.
+    try { return await readLinked(sessionId, normalized); } catch { /* searched below */ }
+  } else {
     try { return await read(normalized); }
     catch (error) { if (!String(error).includes('not-found:')) throw error; }
   }
@@ -36,7 +100,7 @@ export async function readRemoteOutput(sessionId: string, path: string): Promise
   // A chat folder is often the parent of many repos (~/code), each with its own
   // nekko-designs/: try the same path one project down before searching, since a
   // search of a folder that big stops early and cannot prove a match is unique.
-  if (!/^(?:[a-z]:|\/)/i.test(normalized)) {
+  if (!ABSOLUTE.test(normalized)) {
     const nested = await readOneProjectDown(root, normalized, read);
     if (nested) return nested;
   }

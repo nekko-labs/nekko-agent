@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { useLanguage, type Language } from './i18n.js';
+import { isShipped, packOf, type ShippedLanguage } from '../languages.js';
 
-type Localized = Record<Language, string>;
+type Localized = Record<ShippedLanguage, string>;
 const text = (en: string, es: string, fr: string, de: string, pt: string, ja: string, zh: string): Localized => ({ en, es, fr, de, pt, ja, zh });
 
 export const onboardingMessages = {
@@ -96,7 +97,9 @@ export const onboardingMessages = {
 
 export type OnboardingKey = keyof typeof onboardingMessages;
 export function onboardingText(lang: Language, key: OnboardingKey, vars: Record<string, string | number> = {}) {
-  return onboardingMessages[key][lang].replace(/\{(\w+)\}/g, (placeholder, name: string) => String(vars[name] ?? placeholder));
+  const message = onboardingMessages[key];
+  const text = isShipped(lang) ? message[lang] : packOf(lang)?.texts[message.en] ?? message.en;
+  return text.replace(/\{(\w+)\}/g, (placeholder, name: string) => String(vars[name] ?? placeholder));
 }
 
 export function useOnboardingT() {

@@ -54,5 +54,8 @@ describe('files shared with you in Library (#4728)', () => {
     expect(copyNote({ state: 'gone' })).toBe('No longer shared. This is the last version you opened');
     expect(copyNote({ state: 'unchecked', problem: 'sign-in' })).toBe('Sign in as someone it was shared with to get newer versions');
     expect(copyNote({ state: 'unchecked', problem: 'unavailable' })).toBe('Couldn’t check for a newer version');
+    // An edit that did not go out is never reported as a failed look.
+    expect(copyNote({ state: 'unchecked', problem: 'unavailable' }, true)).toMatch(/kept here/);
+    expect(copyNote({ state: 'conflict' })).toMatch(/not sent yet/);
   });
 });

@@ -16,6 +16,7 @@ import { HoverTip } from '../HoverTip.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
 import { measuredFor, measuredText, pickedCombos, type Measured } from './runOptionNumbers.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 export const DRAFTER_DOCS = 'https://nekkoagent.com/docs/drafters';
 const openDocs = (url: string) => { void window.nekko.openPath(url).catch(() => undefined); };
@@ -42,13 +43,15 @@ function tagStyle(tag: RunOptionTag): React.CSSProperties {
   };
 }
 
+const TAG_LABELS = { Recommended: msg('Recommended'), Fastest: msg('Fastest'), 'Most reliable': msg('Most reliable') } as const;
+
 function Tag({ label }: { label: RunOptionTag }) {
   return (
     <span
       className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-2xs font-medium"
       style={tagStyle(label)}
     >
-      {label}
+      {tx(TAG_LABELS[label])}
     </span>
   );
 }
@@ -67,17 +70,18 @@ function extraEngine(opt: RunOption, engines: EngineOption[]): { name: string; i
   return { name: found?.name ?? opt.engine, installed: found?.installed === true, runtime: (found?.runtime ?? opt.engine) as EngineRuntime };
 }
 
-const DRAFTER_TIP = `A drafter is a small, fast model that works alongside the main one to make replies arrive faster. It is optional; the same model gives the same answers with or without one, just more slowly.
-
-The main model checks every token the drafter suggests; when it agrees, the reply arrives several times faster. The answer is always the main model's.`;
+const DRAFTER_TIP = [
+  msg('A drafter is a small, fast model that works alongside the main one to make replies arrive faster. It is optional; the same model gives the same answers with or without one, just more slowly.'),
+  msg("The main model checks every token the drafter suggests; when it agrees, the reply arrives several times faster. The answer is always the main model's."),
+];
 
 function DrafterTip() {
   return (
     <HoverTip
-      label={DRAFTER_TIP}
+      label={DRAFTER_TIP.map((line) => tx(line)).join('\n\n')}
       multiline
       side="top"
-      heading="What is a drafter?"
+      heading={tx('What is a drafter?')}
       content={
         <a
           className="mt-2 inline-flex items-center gap-1 text-xs text-ink-faint hover:text-ink"
@@ -86,11 +90,11 @@ function DrafterTip() {
           rel="noreferrer noopener"
           onClick={(ev) => { ev.preventDefault(); openDocs(DRAFTER_DOCS); }}
         >
-          Drafter docs <ExternalIcon className="h-3 w-3" />
+          {tx('Drafter docs')} <ExternalIcon className="h-3 w-3" />
         </a>
       }
     >
-      <span role="button" tabIndex={0} className="mode-info" aria-label="What is a drafter?">
+      <span role="button" tabIndex={0} className="mode-info" aria-label={tx('What is a drafter?')}>
         <HelpIcon />
       </span>
     </HoverTip>
@@ -126,7 +130,7 @@ function OptionRow({
       {measured && (
         <div className="flex shrink-0 gap-3 tabular-nums text-ink-faint" data-run-option-numbers>
           <span title={measuredText(measured).title} data-run-option-scaled={measured.scale != null ? '' : undefined}>{measuredText(measured).text}</span>
-          {measured.perSiteS != null && <span>{measured.scale != null ? '~' : ''}{Math.round(measured.perSiteS)} s a website</span>}
+          {measured.perSiteS != null && <span>{measured.scale != null ? '~' : ''}{tx('{n} s a website', { n: Math.round(measured.perSiteS) })}</span>}
           {measured.watts != null && <span className="hidden sm:inline">{Math.round(measured.watts)} W</span>}
         </div>
       )}
@@ -135,12 +139,12 @@ function OptionRow({
           className={`btn btn-sm shrink-0 ${isPrimary ? 'btn-primary' : 'btn-ghost'}`}
           disabled={busy}
           onClick={() => onDownload(opt)}
-          aria-label={`Download ${opt.label}`}
+          aria-label={tx('Download {name}', { name: opt.label })}
         >
-          {busy ? 'Queueing...' : bytes > 0 ? `Download · ${formatBytes(bytes)}` : 'Use'}
+          {busy ? tx('Queueing...') : bytes > 0 ? tx('Download · {size}', { size: formatBytes(bytes) }) : tx('Use')}
         </button>
       ) : (
-        <span className="shrink-0 text-ink-faint">Not in this version of Nekko yet</span>
+        <span className="shrink-0 text-ink-faint">{tx('Not in this version of Nekko yet')}</span>
       )}
     </div>
   );
@@ -168,6 +172,7 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
   /** The engine in use: its ways lead, fastest first, and the others fold away under one line. */
   engine?: { id: string; name: string };
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [options, setOptions] = useState<RunOption[]>([]);
   const [feed, setFeed] = useState<BenchFeed | null>(null);
@@ -246,7 +251,7 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
       const res = await window.nekko.engineDownloadRunOption(opt.id);
       pushToast(res.ok ? 'info' : 'error', res.message);
     } catch (e) {
-      pushToast('error', (e as Error).message ?? 'Download failed.');
+      pushToast('error', (e as Error).message ?? tx('Download failed.'));
     } finally {
       setBusy(null);
     }
@@ -265,9 +270,9 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
     const notes: string[] = [];
     if (opt.runnable && need && !need.installed) {
       const size = installSize[opt.engine];
-      notes.push(size ? `Installs ${need.name} first (${formatBytes(size)})` : `Installs ${need.name} first`);
+      notes.push(size ? tx('Installs {name} first ({size})', { name: need.name, size: formatBytes(size) }) : tx('Installs {name} first', { name: need.name }));
     }
-    if (baseOnDisk) notes.push('Base model already downloaded');
+    if (baseOnDisk) notes.push(tx('Base model already downloaded'));
     return (
       <OptionRow
         key={opt.id}
@@ -287,20 +292,20 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
     <section className={engine ? 'mt-(--q-inline)' : 'mt-5'} data-run-options={modelKey}>
       <div className="flex flex-wrap items-baseline gap-x-2">
         {/* Inside an opened library row it is one group among the row's others, not a page section. */}
-        <h2 className={engine ? 'quiet-group-label' : 'text-base font-semibold'}>{engine && options.some((o) => o.engine === engine.id) ? `Ways to run on ${engine.name}` : 'Ways to run'}</h2>
+        <h2 className={engine ? 'quiet-group-label' : 'text-base font-semibold'}>{engine && options.some((o) => o.engine === engine.id) ? tx('Ways to run on {engine}', { engine: engine.name }) : tx('Ways to run')}</h2>
         {hiddenElsewhere && (
           <span className="text-xs text-ink-faint" data-run-options-measured>
-            Measured on {hiddenElsewhere.gpu}, not shown: this model does not fit your GPU
+            {tx('Measured on {gpu}, not shown: this model does not fit your GPU', { gpu: hiddenElsewhere.gpu })}
           </span>
         )}
         {anyMeasured && (
           <span className="text-xs text-ink-faint" data-run-options-measured>
-            {!approximate ? `Measured on ${anyMeasured.gpu}` : anyMeasured.scale != null ? `Measured on ${anyMeasured.gpu}, scaled to your GPU` : `Measured on ${anyMeasured.gpu}, not your GPU`}
+            {!approximate ? tx('Measured on {gpu}', { gpu: anyMeasured.gpu }) : anyMeasured.scale != null ? tx('Measured on {gpu}, scaled to your GPU', { gpu: anyMeasured.gpu }) : tx('Measured on {gpu}, not your GPU', { gpu: anyMeasured.gpu })}
           </span>
         )}
       </div>
       <p className="mt-0.5 text-xs text-ink-faint">
-        Each is a different balance of speed, reliability and what you need installed.{' '}
+        {tx('Each is a different balance of speed, reliability and what you need installed.')}{' '}
         <a
           className="underline hover:text-ink"
           href={DRAFTER_DOCS}
@@ -308,7 +313,7 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
           rel="noreferrer noopener"
           onClick={(ev) => { ev.preventDefault(); openDocs(DRAFTER_DOCS); }}
         >
-          About drafters
+          {tx('About drafters')}
         </a>
       </p>
 
@@ -316,20 +321,22 @@ export function RunOptionsSection({ modelKey, onPrimary, engine }: {
 
       {fasterElsewhere && (
         <p className="mt-2 text-xs text-info-text" data-run-options-faster={fasterElsewhere.id}>
-          On {engineName(fasterElsewhere, engines)} this model runs at {Math.round(speed(fasterElsewhere))} tok/s{fasterElsewhere.drafter !== 'none' ? ` with ${fasterElsewhere.label.split('+').slice(1).join('+').trim()}` : ''}.
+          {fasterElsewhere.drafter !== 'none'
+            ? tx('On {engine} this model runs at {n} tok/s with {drafter}.', { engine: engineName(fasterElsewhere, engines), n: Math.round(speed(fasterElsewhere)), drafter: fasterElsewhere.label.split('+').slice(1).join('+').trim() })
+            : tx('On {engine} this model runs at {n} tok/s.', { engine: engineName(fasterElsewhere, engines), n: Math.round(speed(fasterElsewhere)) })}
         </p>
       )}
 
       {rest.length > 0 && (
         <details className="mt-2 text-xs" data-run-options-other-engines>
-          <summary className="cursor-pointer text-ink-faint hover:text-ink">On other engines ({rest.length})</summary>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">{tx('On other engines ({n})', { n: rest.length })}</summary>
           <div className="mt-1 flex flex-col gap-y-1">{rest.map(renderRow)}</div>
         </details>
       )}
 
       {withRisks.length > 0 && (
         <details className="mt-3 text-xs" data-run-options-risks>
-          <summary className="cursor-pointer text-ink-faint hover:text-ink">Risks of each</summary>
+          <summary className="cursor-pointer text-ink-faint hover:text-ink">{tx('Risks of each')}</summary>
           <div className="mt-2 flex flex-col gap-3">
             {withRisks.map((opt) => (
               <div key={opt.id}>

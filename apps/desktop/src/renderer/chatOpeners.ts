@@ -7,6 +7,8 @@
 
 export const OPEN_MODEL_EVENT = 'nekko:open-model-picker';
 export const OPEN_FOLDER_EVENT = 'nekko:open-folder-picker';
+/** The chat reads itself again, as pulling it up past its end does (NekkoUnderPage.tsx). */
+export const REFRESH_CHAT_EVENT = 'nekko:refresh-chat';
 
 export function openModelPicker(sessionId: string) {
   window.dispatchEvent(new CustomEvent(OPEN_MODEL_EVENT, { detail: { sessionId } }));
@@ -14,4 +16,8 @@ export function openModelPicker(sessionId: string) {
 
 export function openFolderPicker(sessionId: string) {
   window.dispatchEvent(new CustomEvent(OPEN_FOLDER_EVENT, { detail: { sessionId } }));
+}
+
+export function refreshChat(sessionId: string) {
+  window.dispatchEvent(new CustomEvent(REFRESH_CHAT_EVENT, { detail: { sessionId } }));
 }

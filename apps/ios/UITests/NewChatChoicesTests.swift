@@ -42,10 +42,13 @@ final class NewChatChoicesTests: XCTestCase {
         for id in ["newChat.model", "chat.context"] { XCTAssertEqual(app.buttons[id].frame.midY, configurations.frame.midY, accuracy: 1, id) }
         for id in ["newChat.computer", "newChat.folder"] { XCTAssertFalse(app.buttons[id].exists, id) }
         app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
+        let folders = app.buttons["configurations.folders"]
+        XCTAssertTrue(folders.waitForExistence(timeout: 5))
         attach(app, "new-chat-configurations")
-        XCTAssertLessThan(app.buttons["newChat.computer"].frame.minY, app.buttons["newChat.folder"].frame.minY)
-        app.buttons["newChat.folder"].tap()
-        XCTAssertTrue(app.buttons["Manage folders"].waitForExistence(timeout: 3))
+        XCTAssertLessThan(app.buttons["newChat.computer"].frame.minY, folders.frame.minY)
+        folders.tap()
+        XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 3))
     }
 
     /// The chip fills in without the picker, says how much of the limit is spent, and the picker spells it out (#5568, #5571, #5572).
@@ -66,7 +69,8 @@ final class NewChatChoicesTests: XCTestCase {
     }
 
     /// Shots come before the assertions, so the base revision still yields its "before" pictures.
-    func testComposerRestsInTheLowerMiddle() {
+    /// Just above the middle since 2026-12-24 (Philip's screenshot): the prompt line near 45% of the page.
+    func testComposerRestsJustAboveTheMiddle() {
         let app = launch()
         let prompt = app.textViews["newChat.prompt"]
         let add = app.buttons["newChat.add"]
@@ -74,8 +78,9 @@ final class NewChatChoicesTests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         attach(app, "iphone-new-chat-position")
         let page = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(prompt.frame.minY, page.midY)
-        XCTAssertLessThan(model.frame.maxY, page.minY + page.height * 0.85)
+        XCTAssertGreaterThan(prompt.frame.midY, page.minY + page.height * 0.38)
+        XCTAssertLessThan(prompt.frame.midY, page.minY + page.height * 0.53)
+        XCTAssertLessThan(model.frame.maxY, page.minY + page.height * 0.7)
 
         add.tap()
         let photos = app.buttons["newChat.photos"]

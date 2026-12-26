@@ -1,30 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { Modal } from './primitives/Modal.js';
 import './MediaAgentIntro.css';
+import { msg, tx, useTexts } from '../texts.js';
 
 export type MediaAgentKind = 'image' | 'video';
 const keyFor = (kind: MediaAgentKind) => `nekko.media-intro.${kind}.v1`;
 const seen = (kind: MediaAgentKind) => { try { return localStorage.getItem(keyFor(kind)) === 'seen'; } catch { return false; } };
 export const MEDIA_INTROS = {
   image: {
-    name: 'Photo', title: 'Turn your words into pictures.', subtitle: 'Your ideas, built by you.',
+    name: msg('Photo'), title: msg('Turn your words into pictures.'), subtitle: msg('Your ideas, built by you.'),
     benefits: [
-      ['A picture is worth a thousand words', 'Remember, the better you describe something, the better the result will be.'],
-      ['Designed for your destination', 'Choose the design to match exactly where you’ll use it: YouTube thumbnails, website icons, parody images, backgrounds and more.'],
-      ['Local-first made easy', 'You’ll be surprised how easy it is to build it yourself instead of relying on a paid service.'],
+      [msg('A picture is worth a thousand words'), msg('Remember, the better you describe something, the better the result will be.')],
+      [msg('Designed for your destination'), msg('Choose the design to match exactly where you’ll use it: YouTube thumbnails, website icons, parody images, backgrounds and more.')],
+      [msg('Local-first made easy'), msg('You’ll be surprised how easy it is to build it yourself instead of relying on a paid service.')],
     ],
-    cta: 'Create your first image',
-    limit: 'Start from scratch or edit existing photos using local models.',
+    cta: msg('Create your first image'),
+    limit: msg('Start from scratch or edit existing photos using local models.'),
   },
   video: {
-    name: 'Video', title: 'Make room for your story.', subtitle: 'From the first idea to the final frame.',
+    name: msg('Video'), title: msg('Make room for your story.'), subtitle: msg('From the first idea to the final frame.'),
     benefits: [
-      ['Shape the story', 'Develop a concept, script, and shot list together.'],
-      ['Work with your footage', 'Ask the agent to inspect or edit files using available tools.'],
-      ['Refine in conversation', 'Review the result, then tell Nekko what to change.'],
+      [msg('Shape the story'), msg('Develop a concept, script, and shot list together.')],
+      [msg('Work with your footage'), msg('Ask the agent to inspect or edit files using available tools.')],
+      [msg('Refine in conversation'), msg('Review the result, then tell Nekko what to change.')],
     ],
-    cta: 'Try Video',
-    limit: 'Video uses your selected chat model and approved tools. Direct AI video generation is not connected; editing requires suitable tools on your computer.',
+    cta: msg('Try Video'),
+    limit: msg('Video uses your selected chat model and approved tools. Direct AI video generation is not connected; editing requires suitable tools on your computer.'),
   },
 } as const;
 
@@ -41,18 +42,19 @@ export function MediaArtwork({ kind }: { kind: MediaAgentKind }) {
 
 export function MediaAgentIntro({ kind, onClose }: { kind: MediaAgentKind; onClose: () => void }) {
   const copy = MEDIA_INTROS[kind];
-  return <Modal title={`Welcome to ${copy.name}`} onClose={onClose} className="media-intro" overlayClassName="media-intro-overlay">
-    <button className="media-intro-close" aria-label={`Close ${copy.name} introduction`} onClick={onClose}>×</button>
-    <div className="media-intro-visual"><MediaArtwork kind={kind} /><p className="media-eyebrow">NEKKO / {copy.name.toUpperCase()}</p><h2>{copy.title}</h2><p className="media-subtitle">{copy.subtitle}</p></div>
-    <div className="media-intro-content"><ol>{copy.benefits.map(([title, detail], index) => <li key={title}><span className="media-step" aria-hidden="true">0{index + 1}</span><div><h3>{title}</h3><p>{detail}</p></div></li>)}</ol>
-      <p className="media-capability">{copy.limit}</p>
-      <button className="btn btn-primary media-intro-cta" onClick={onClose}>{copy.cta}</button>
+  return <Modal title={tx('Welcome to {name}', { name: tx(copy.name) })} onClose={onClose} className="media-intro" overlayClassName="media-intro-overlay">
+    <button className="media-intro-close" aria-label={tx('Close {name} introduction', { name: tx(copy.name) })} onClick={onClose}>×</button>
+    <div className="media-intro-visual"><MediaArtwork kind={kind} /><p className="media-eyebrow">NEKKO / {tx(copy.name).toUpperCase()}</p><h2>{tx(copy.title)}</h2><p className="media-subtitle">{tx(copy.subtitle)}</p></div>
+    <div className="media-intro-content"><ol>{copy.benefits.map(([title, detail], index) => <li key={title}><span className="media-step" aria-hidden="true">0{index + 1}</span><div><h3>{tx(title)}</h3><p>{tx(detail)}</p></div></li>)}</ol>
+      <p className="media-capability">{tx(copy.limit)}</p>
+      <button className="btn btn-primary media-intro-cta" onClick={onClose}>{tx(copy.cta)}</button>
     </div>
   </Modal>;
 }
 
 /** Per-device, per-mode acknowledgement. Escape and close also count as seen. */
 export function MediaAgentWelcome({ kind }: { kind: MediaAgentKind }) {
+  useTexts();
   const [open, setOpen] = useState(false);
   // Portalled dialogs open only after mounting, not during server/static rendering.
   useEffect(() => { setOpen(!seen(kind)); }, [kind]);
@@ -61,7 +63,7 @@ export function MediaAgentWelcome({ kind }: { kind: MediaAgentKind }) {
     setOpen(false);
   };
   return <>
-    <div className="media-agent-label"><strong>{MEDIA_INTROS[kind].name}</strong><button type="button" onClick={() => setOpen(true)}>About {MEDIA_INTROS[kind].name}</button></div>
+    <div className="media-agent-label"><strong>{tx(MEDIA_INTROS[kind].name)}</strong><button type="button" onClick={() => setOpen(true)}>{tx('About {name}', { name: tx(MEDIA_INTROS[kind].name) })}</button></div>
     {open && <MediaAgentIntro kind={kind} onClose={close} />}
   </>;
 }

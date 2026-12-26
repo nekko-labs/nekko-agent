@@ -66,24 +66,20 @@ app.whenReady().then(async () => {
 
     await open(signedOut);
     await shot('01-settings-top');
-    await check('rail starts Profile, Help out the Nekko Team, Nekko Cloud',
-      "JSON.stringify([...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].slice(0, 3).map((b) => b.textContent.trim())) === JSON.stringify(['Profile', 'Help out the Nekko Team', 'Nekko Cloud'])");
+    await check('rail starts with Account', "document.querySelector('nav[aria-label=\"Settings sections\"] .settings-nav-item')?.textContent.trim() === 'Account'");
     await check('Profile holds name, email, what you do and the About you note',
       "['What Nekko calls you', 'Email for updates', 'What you mostly do', 'More about you'].every((t) => document.getElementById('settings-profile')?.textContent.includes(t))");
     await check('Customize no longer holds About you', "!document.getElementById('settings-customize')?.textContent.includes('More about you')");
-    await scrollTo('#settings-cloud, #sync'); // #sync: where the account lived before (main)
     await shot('02-cloud-signed-out');
-    await check('signed out: Nekko Cloud shows only the account with Sign in',
-      "!!document.querySelector('#settings-cloud [data-testid=sync-sign-in]') && !document.getElementById('sync') && !document.getElementById('organization') && !document.getElementById('cloud-danger')");
+    await check('signed out: one way in, and no account sections',
+      "!!document.querySelector('.account-page [data-testid=account-sign-in]') && !document.getElementById('sync') && !document.getElementById('organization') && !document.getElementById('cloud-danger')");
     await check('Phone pairing no longer holds Sync', "!document.getElementById('settings-phone')?.querySelector('[data-testid=sync-settings]')");
 
     await open(signedIn);
-    await scrollTo('#settings-cloud, #sync'); // #sync: where the account lived before (main)
+    await run("window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'cloud' }))"); await sleep(400);
     await shot('03-cloud-signed-in');
-    await check('signed in: Account, Sync, Fleet management, Danger zone in that order',
-      "(() => { const ids = [...document.querySelectorAll('#settings-cloud section[id]')].map((s) => s.id).filter((id) => ['cloud-account', 'sync', 'organization', 'cloud-danger'].includes(id)); return JSON.stringify(ids) === JSON.stringify(['cloud-account', 'sync', 'organization', 'cloud-danger']); })()");
-    await check('Fleet management heading', "document.getElementById('organization-heading')?.textContent === 'Fleet management'");
-    await scrollTo('#organization');
+    await check('signed in: Sync and Fleet are panels of Account', "!!document.querySelector('#settings-cloud #sync') && !!document.querySelector('#settings-fleet #organization')");
+    await run("window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'fleet' }))"); await sleep(400);
     await shot('04-fleet-management');
 
     if (await scrollTo('[data-all-connections-off]')) await run("document.querySelector('[data-all-connections-off]').closest('.settings-content').scrollTop -= 420");

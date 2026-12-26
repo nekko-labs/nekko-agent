@@ -12,6 +12,8 @@ const out = outputDir('Launch with layout-evidence-integration.cjs');
 useProfile(app, out);
 const baseline = process.env.NEKKO_SECRET_BASELINE === '1';
 const VALUE = 'npm_fixtureTokenValue0123456789';
+// Shaped like a downloaded .p8 key; not a real one.
+const KEY = ['-----BEGIN PRIVATE KEY-----', 'ZmFrZWtleWxpbmVvbmVmb3J0aGVmaXh0dXJlMDE', 'ZmFrZWtleWxpbmV0d29mb3J0aGVmaXh0dXJlMDI', '-----END PRIVATE KEY-----'].join('\n');
 const report = { captures: [], checks: [], errors: [] };
 // JSON for splicing into executeJavaScript, with script-breaking characters escaped.
 const js = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -72,6 +74,30 @@ app.whenReady().then(async () => {
       await check(`the value reached the engine once ${width} ${theme}`, `secretBoxFixture.provided.length === 1 && secretBoxFixture.provided[0] === ${js(VALUE)}`);
       await check(`the box is gone ${width} ${theme}`, `!document.querySelector('[data-secret-box]')`);
       await check(`no trace of the value on screen ${width} ${theme}`, `!document.body.innerHTML.includes(${js(VALUE)})`);
+    }
+    // A key file's text, pasted with the keyboard. The event is built here so the
+    // run never touches the computer's clipboard; a field that does not take it
+    // gets the browser's own insertion, which is what ⌘V ends in.
+    for (const [width, theme] of [[1100, 'dark'], [1100, 'light'], [390, 'dark'], [390, 'light']]) {
+      win.setContentSize(width, 820);
+      await load(theme);
+      await click('[data-secret-box] input');
+      await run(`(() => { const e = document.activeElement; const d = new DataTransfer(); d.setData('text/plain', ${js(KEY)}); if (e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, ${js(KEY)}); })()`);
+      await sleep(200);
+      await shot(`secret-key-pasted-${width}-${theme}`);
+      if (!baseline) {
+        await check(`a pasted key is not on screen ${width} ${theme}`, `!document.body.innerHTML.includes('ZmFrZWtl')`);
+        await check(`it says how many lines it holds ${width} ${theme}`, `document.querySelector('[data-secret-box] input').value.includes('4 lines')`);
+        await click('[data-secret-show]');
+        await check(`Show has every line ${width} ${theme}`, `document.querySelector('[data-secret-box] textarea').value === ${js(KEY)}`);
+        await shot(`secret-key-shown-${width}-${theme}`);
+        await check(`no overflow with a key ${width} ${theme}`, `(() => { const r = document.querySelector('[data-secret-box]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`);
+        await click('[data-secret-show]');
+      }
+      await click('[data-secret-provide]');
+      await sleep(400);
+      report.keyProvided ??= await run('secretBoxFixture.provided.at(-1)');
+      await check(`the key keeps its line breaks ${width} ${theme}`, `secretBoxFixture.provided.at(-1) === ${js(KEY)}`);
     }
     if (!baseline && frames.length) {
       const file = path.join(out, 'secret-box.gif');

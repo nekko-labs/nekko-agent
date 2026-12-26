@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_live.xml. -->
+<resources>
+    <string name="library_live_on">Ao vivo</string>
+    <string name="library_live_with">Ao vivo com %1$s</string>
+    <string name="library_live_connecting">Conectando…</string>
+    <string name="library_live_reconnecting">Reconectando. Suas alterações ficam aqui</string>
+    <string name="library_live_reconnecting_view">Reconectando…</string>
+    <string name="library_live_undo">Desfazer</string>
+    <string name="library_live_redo">Refazer</string>
+    <string name="library_live_follow">Seguir %1$s</string>
+    <string name="library_live_following">Seguindo %1$s</string>
+    <string name="library_live_viewing">%1$s, vendo</string>
+    <string name="library_live_stop">Parar</string>
+    <string name="library_live_conflict">Uma versão salva em outro lugar alterou as mesmas linhas. Este texto foi mantido, e a outra versão fica no Nekko Cloud por 30 dias.</string>
+    <string name="library_tour_here">Quando abrirem, você vê aqui.</string>
+    <string name="library_tour_write">Vocês dois podem escrever ao mesmo tempo.</string>
+    <string name="library_tour_follow">Toque em alguém para acompanhar.</string>
+    <string name="library_tour_follow_more">Sua tela vai para onde a dela for.</string>
+    <string name="library_kyoto_tea">Chá às três, reservado</string>
+    <string name="library_kyoto_umbrella">Guarda-chuva, por via das dúvidas</string>
+</resources>

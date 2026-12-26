@@ -15,6 +15,7 @@ struct LibraryView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
     @State private var storefront: String?
     @State private var trialDays: Int?
 
@@ -26,15 +27,26 @@ struct LibraryView: View {
 
     var body: some View {
         LibraryScreen(page: page, entries: cloud.libraryEntries, shared: app.shared, storefront: storefront,
-                      thumbnail: { cloud.libraryThumbnail($0) }, fileURL: { cloud.libraryURL($0) },
+                      thumbnail: { cloud.libraryThumbnail($0) }, thumbnailURL: { cloud.libraryThumbnailURL($0) },
+                      fileURL: { cloud.libraryURL($0) },
                       refresh: { _ = try? await cloud.sync() }, act: act)
+            .environment(app.sharedEdits)
             .task { storefront = await Storefront.current?.countryCode }
             // The trial line is the API's number, asked only where it may be shown.
             .task(id: "\(page.state)-\(storefront ?? "")") {
                 if page.state == .needsPlan, LibraryGate.isUnitedStates(storefront) { trialDays = await cloud.trialDays() }
             }
             // The list follows each sync the phone already runs; opening it asks once more.
-            .task { await cloud.syncQuietly() }
+            .task {
+                await cloud.syncQuietly()
+                // A file shared from here changes for the people on it when it changes here (#5711).
+                await cloud.refreshShares()
+                // What people with Can edit saved comes in while Library is on screen (#5733).
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: SharedEdits.checkEvery)
+                    if !Task.isCancelled, phase == .active, !cloud.shareRecords.isEmpty { await cloud.refreshShares() }
+                }
+            }
     }
 
     private func act(_ action: LibraryGate.Action) {
@@ -48,7 +60,8 @@ struct LibraryView: View {
     }
 }
 
-/// The page itself, from what the gate decided and what is synced.
+/// The page itself, from what the gate decided and what is synced. Files sit as cards in groups (Library v2,
+/// nekko-designs/phone-library-tour-and-cards-design-v2.html), and the first visit gets a welcome and a short tour.
 struct LibraryScreen: View {
     let page: LibraryGate.Page
     let entries: [LibraryEntry]
@@ -56,7 +69,10 @@ struct LibraryScreen: View {
     var shared: SharedWithYou?
     /// The storefront's country code, for the neutral account link's wording.
     var storefront: String?
+    /// A thumbnail-only file's picture, read when it is opened.
     let thumbnail: (LibraryEntry) -> Data?
+    /// Where each card's picture is kept: `LibraryThumbnails` reads and decodes it off the main thread.
+    let thumbnailURL: (LibraryEntry) -> URL?
     let fileURL: (LibraryEntry) -> URL?
     var refresh: () async -> Void = {}
     var act: (LibraryGate.Action) -> Void = { _ in }
@@ -64,8 +80,15 @@ struct LibraryScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var slow = false
     @State private var query = ""
-    @State private var kind: LibraryKind?
     @State private var opened: LibraryEntry?
+    /// How many cards each group has built (`LibraryShelf`).
+    @State private var built: [String: Int] = [:]
+    /// The welcome and tour, once (`LibraryTour.welcomes`), and again from More.
+    @AppStorage("library.toured") private var toured = false
+    @State private var firstVisit = false
+    @State private var toast: LibraryShareSheet.Done?
+    @State private var toastCount = 0
+    @Environment(SharedEdits.self) private var edits: SharedEdits?
 
     /// How to run the artifact server yourself.
     static let serverReadme = "https://github.com/nekko-labs/nekko-agent/tree/main/apps/artifact-server#readme"
@@ -81,12 +104,8 @@ struct LibraryScreen: View {
             LibraryItemView(entry: entry, url: url(entry), thumbnail: entry.isShared ? nil : thumbnail(entry), shared: shared)
         }
         .overlay {
-            if let opening = shared?.opening {
-                SharedFileCard(opening: opening, close: { shared?.dismiss() }, signIn: {
-                    shared?.dismiss()
-                    act(.signIn)
-                })
-                .transition(.opacity)
+            if let shared, let opening = shared.opening {
+                SharedFileCard(opening: opening, shared: shared, close: { shared.dismiss() }).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: shared?.opening == nil)
@@ -98,6 +117,64 @@ struct LibraryScreen: View {
         }
         // Leaving Library closes a problem's card; one still opening finishes and shows next time.
         .onDisappear { if shared?.opening?.problem != nil { shared?.dismiss() } }
+        .background {
+            // On a view of its own: the file's full-screen cover is on the page.
+            Color.clear
+                .fullScreenCover(isPresented: $firstVisit) {
+                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL) { skipped in
+                        toured = true
+                        present(false)
+                        if skipped { show(LibraryShareSheet.Done(text: String(localized: "The tour is under ••• whenever you want it."))) }
+                    }
+                }
+        }
+        .onChange(of: welcomes, initial: true) { _, on in if on { present(true) } }
+        .overlay(alignment: .bottom) {
+            if let toast { LibraryToast(text: toast.text, undo: undoToast) }
+        }
+        .animation(.easeOut(duration: 0.2), value: toastCount)
+        .animation(.easeOut(duration: 0.2), value: toast == nil)
+        // An edit from someone a file was shared with says so here, unless a file is open: it says so itself.
+        .onChange(of: edits?.arrival) { _, a in
+            if opened == nil, let done = Self.arrived(a, entries: entries, edits: edits) { show(done) }
+        }
+    }
+
+    /// What an arrival in one of this iPhone's own shared files says, with Undo.
+    static func arrived(_ a: SharedEdits.Arrival?, entries: [LibraryEntry], edits: SharedEdits?) -> LibraryShareSheet.Done? {
+        guard let a, a.theirs, let own = a.copy.own, let edits else { return nil }
+        let name = entries.first { $0.id == own }?.displayTitle ?? a.copy.name
+        return LibraryShareSheet.Done(text: String(localized: "“\(name)” has an edit from someone you shared it with."),
+                                      undo: { edits.undo(a); return true }, undone: String(localized: "Edit undone for everyone"))
+    }
+
+    private var welcomes: Bool {
+        LibraryTour.welcomes(seen: toured, listing: page.state == .list, files: all.count, openingLink: shared?.opening != nil)
+            && opened == nil
+    }
+
+    /// The welcome arrives and leaves at once, as in the design: it draws its own way in.
+    private func present(_ on: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { firstVisit = on }
+    }
+
+    /// A toast that rises in and goes after 4 s, or 8 with Undo.
+    private func show(_ done: LibraryShareSheet.Done) {
+        toast = done
+        toastCount += 1
+        let mine = toastCount
+        UIAccessibility.post(notification: .announcement, argument: done.text)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(done.undo != nil ? 8 : 4))
+            if mine == toastCount { toast = nil }
+        }
+    }
+
+    private var undoToast: (() -> Void)? {
+        guard let done = toast, let undo = done.undo else { return nil }
+        return { Task { if await undo() { show(LibraryShareSheet.Done(text: done.undone)) } } }
     }
 
     /// The kept file of a row: a synced one's, or a shared copy's.
@@ -111,17 +188,8 @@ struct LibraryScreen: View {
 
     // MARK: The list
 
-    private var kinds: [LibraryKind] {
-        LibraryKind.allCases.filter { k in all.contains { $0.kind == k.rawValue } }
-    }
-
-    private var shown: [LibraryEntry] {
-        let words = query.lowercased().split(separator: " ").map(String.init)
-        return all.filter { e in
-            if let kind, e.kind != kind.rawValue { return false }
-            let hay = "\(e.displayTitle) \(e.chat) \(e.device) \(e.isShared ? Self.sharedWords : "")".lowercased()
-            return words.allSatisfy { hay.contains($0) }
-        }
+    private var groups: [LibraryShelf.Group] {
+        LibraryShelf.groups(all, query: query, sharedWords: Self.sharedWords, built: built)
     }
 
     @ViewBuilder private var list: some View {
@@ -167,34 +235,30 @@ struct LibraryScreen: View {
     }
 
     private var files: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(shown) { e in row(e) }
-                if shown.isEmpty {
-                    Text("No matches").font(.body).foregroundStyle(palette.inkSoft).padding(.vertical, 20)
-                }
+        let groups = groups
+        return LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, open: { opened = $0 },
+                                refresh: refresh) {
+            if groups.isEmpty {
+                Text("No matches").font(.body).foregroundStyle(palette.inkSoft)
+                    .frame(maxWidth: .infinity).padding(.vertical, 20)
             }
-            .padding(.horizontal, 20)
         }
-        .refreshable { await refresh() }
         .searchable(text: $query, prompt: Text("Search Library"))
         .toolbar {
-            if kinds.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Kind", selection: $kind) {
-                            Text("All").tag(LibraryKind?.none)
-                            ForEach(kinds, id: \.self) { k in Text(k.title).tag(Optional(k)) }
-                        }
-                    } label: {
-                        Label("Filter", systemImage: kind == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }
-                    .accessibilityIdentifier("library.kind")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { present(true) } label: { Label("Watch the tour", systemImage: "arrow.counterclockwise") }
+                        .accessibilityIdentifier("library.tour.again")
+                    Button { act(.openSync) } label: { Label("Nekko Cloud sync", systemImage: "cloud") }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
                 }
+                .accessibilityIdentifier("library.more")
             }
         }
     }
 
+    /// A shared copy's row on the page that says what Library needs.
     private func row(_ e: LibraryEntry) -> some View {
         Button { opened = e } label: {
             HStack(spacing: 20) {
@@ -392,19 +456,44 @@ private struct LibraryThumb: View {
     }
 }
 
-// MARK: One file, read-only
+// MARK: One file
 
-/// A Library file opened full screen: in the viewer its kind uses, with its title, its computer and Share.
+/// A Library file opened full screen: in the viewer its kind uses, with its title, its computer and Share. Read-only,
+/// but for a text file shared with Can edit (#5733).
 struct LibraryItemView: View {
     let entry: LibraryEntry
     let url: URL?
     let thumbnail: Data?
-    /// For a shared copy: View on the web and Remove from Library.
+    /// For a shared copy: Edit, View on the web and Remove from Library.
     var shared: SharedWithYou?
+    @Environment(SharedEdits.self) private var edits: SharedEdits?
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(CloudSync.self) private var cloud: CloudSync?
     @State private var content: Content?
+    @State private var sharing = false
+    @State private var toast: LibraryShareSheet.Done?
+    @State private var toastCount = 0
+    @State private var editing: SharedEditing?
+    @State private var discarding = false
+    /// On the iPhone that shared it: the shared version isn't the computer's file any more.
+    @State private var differs = false
+
+    /// The copy this page draws from: a file shared with you, or the shared version of one shared from here.
+    private var copy: SharedCopy? { shared?.copy(entry) }
+    private var own: SharedCopy? { entry.isShared ? nil : copy }
+    private var shownURL: URL? { copy == nil ? url : shared?.url(entry) }
+    /// What is on disk changes under the same name, so this is part of what the page is drawn from.
+    private var version: String { copy.map { "\($0.id) \($0.keptAt) \($0.size)" } ?? "" }
+    private var check: CopyCheck? { copy.flatMap { edits?.results[$0.id] } }
+    private var held: Bool { entry.isShared && copy.map { edits?.isHeld($0.id) == true } == true }
+    private var mayEdit: Bool {
+        guard entry.isShared, edits != nil, cloud?.signedIn == true, let copy else { return false }
+        return SharedEdits.canEdit(copy)
+    }
 
     private enum Content {
         case image(UIImage)
@@ -422,45 +511,218 @@ struct LibraryItemView: View {
         NavigationStack {
             ZStack {
                 palette.paper.ignoresSafeArea()
-                if let content { view(content) } else { ProgressView().accessibilityLabel("Opening") }
+                VStack(spacing: 0) {
+                    banner
+                    ZStack {
+                        if let editing {
+                            SharedEditor(editing: editing, style: editorStyle).id(ObjectIdentifier(editing))
+                        } else if let content {
+                            view(content)
+                        } else {
+                            ProgressView().accessibilityLabel("Opening")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(entry.displayTitle).font(.headline).foregroundStyle(palette.ink).lineLimit(1)
-                        Text(entry.isShared ? LibraryScreen.sharedWords : entry.device).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                        Text(entry.isShared ? sharedCheckLine(check, held: held, canEdit: mayEdit) ?? LibraryScreen.sharedWords : entry.device)
+                            .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                            .accessibilityIdentifier("library.item.line")
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done")
+                    if editing == nil { Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done") }
+                }
+                // An item of its own: in one item with Share, the bar drew no faces and Share's tap did nothing.
+                if editing == nil, !entry.isShared, url != nil, !entry.thumbOnly, let people = cloud?.shareRecords[entry.id]?.people, !people.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) { ShareFaces(people: people, ring: palette.paper) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if entry.isShared {
-                        // Read-only, as on the desktop (#4728): it changes only where it was shared from, so no Share
-                        // of the copy; the share itself is a tap away.
-                        Menu {
-                            if let web = shared?.web(entry) {
-                                Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
-                                    .accessibilityIdentifier("library.item.web-link")
+                    if editing != nil {
+                        Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
+                    } else if entry.isShared {
+                        // As on the desktop (#4728): no Share of the copy; the share itself is a tap away.
+                        HStack(spacing: 8) {
+                            if mayEdit {
+                                Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
+                                    .labelStyle(.iconOnly).accessibilityIdentifier("library.item.edit")
                             }
-                            Button(role: .destructive) {
-                                shared?.remove(entry)
-                                dismiss()
-                            } label: { Label("Remove from Library", systemImage: "trash") }
-                                .accessibilityIdentifier("library.item.remove")
-                        } label: { Label("More", systemImage: "ellipsis.circle") }
-                            .accessibilityIdentifier("library.item.more")
+                            Menu {
+                                if let web = shared?.web(entry) {
+                                    Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
+                                        .accessibilityIdentifier("library.item.web-link")
+                                }
+                                Button(role: .destructive) {
+                                    if let copy, edits?.isUnsent(copy.id) == true { discarding = true } else { forget() }
+                                } label: { Label("Remove from Library", systemImage: "trash") }
+                                    .accessibilityIdentifier("library.item.remove")
+                            } label: { Label("More", systemImage: "ellipsis.circle") }
+                                .accessibilityIdentifier("library.item.more")
+                        }
                     } else if let url, !entry.thumbOnly {
-                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                            .accessibilityIdentifier("library.item.share")
+                        if cloud != nil {
+                            Button {
+                                toast = nil
+                                sharing = true
+                            } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                                .labelStyle(.iconOnly)
+                                .accessibilityIdentifier("library.item.share")
+                        } else {
+                            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                                .accessibilityIdentifier("library.item.share")
+                        }
                     }
                 }
             }
         }
-        .task { content = await load() }
+        .task(id: version) {
+            content = await load()
+            differs = await differsFromComputers()
+        }
+        .task(id: mayEdit) { await lookForChanges() }
+        // Can edit was taken away: what is typed is kept here, and the page says so.
+        .onChange(of: mayEdit) { _, may in if !may { finish() } }
+        .onChange(of: phase) { _, now in if now == .background { editing?.flush() } }
+        .onDisappear { finish() }
+        .onChange(of: edits?.arrival) { _, a in
+            if a?.copy.own == entry.id, let done = LibraryScreen.arrived(a, entries: [entry], edits: edits) { show(done) }
+        }
+        .alert("Remove changes you haven’t sent?", isPresented: $discarding) {
+            Button("Remove", role: .destructive) { forget() }
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text("Your changes to “\(entry.displayTitle)” are only on this phone.")
+        }
+        .sheet(isPresented: $sharing) {
+            if let cloud {
+                LibraryShareSheet(entry: entry, url: url, cloud: cloud) { show($0) }.environment(\.palette, palette)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                LibraryToast(text: toast.text, undo: undoToast)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toastCount)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast == nil)
+    }
+
+    // MARK: Changing it (#5733)
+
+    @ViewBuilder private var banner: some View {
+        if held {
+            SharedHeldBanner(check: check, url: shownURL) { choose($0) }
+        } else if own != nil, differs || check == .conflict {
+            SharedOwnBanner(computer: entry.device, conflict: check == .conflict, choose: { choose($0) }, useComputers: { useComputers() })
+        }
+    }
+
+    private var editorStyle: SharedEditor.Style {
+        let name = entry.fileName.lowercased()
+        if name.hasSuffix(".md") || name.hasSuffix(".markdown") { return .markdown }
+        return name.hasSuffix(".txt") ? .plain : .code
+    }
+
+    private func startEditing() {
+        guard let edits, let copy else { return }
+        guard copy.size <= SharedEdits.maxEdit else {
+            show(LibraryShareSheet.Done(text: String(localized: "This file is too long to edit on a phone. Edit it on a computer.")))
+            return
+        }
+        toast = nil
+        editing = SharedEditing(id: copy.id, edits: edits)
+    }
+
+    private func finish() {
+        editing?.close()
+        editing = nil
+    }
+
+    private func forget() {
+        shared?.remove(entry)
+        dismiss()
+    }
+
+    /// What others saved, while the page is open: a file shared with you, or one shared from here.
+    private func lookForChanges() async {
+        guard let edits else { return }
+        if entry.isShared, let id = copy?.id { await edits.look(id) }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: SharedEdits.lookEvery)
+            guard !Task.isCancelled else { return }
+            guard phase == .active else { continue }
+            if mayEdit, let id = copy?.id {
+                await edits.look(id, every: SharedEdits.lookEvery)
+            } else if !entry.isShared, let cloud, cloud.shareRecords[entry.id] != nil {
+                await cloud.refreshShares()
+            }
+        }
+    }
+
+    private func choose(_ which: KeepVersion) {
+        guard let edits, let copy else { return }
+        Task {
+            if own != nil {
+                await cloud?.chooseShared(entry, url: url, which)
+                return
+            }
+            let mine = edits.text(copy.id)
+            let result = await edits.sync(copy.id, choose: which)
+            if which == .theirs, result == .current, let mine {
+                show(LibraryShareSheet.Done(text: String(localized: "You have their version now."), undo: { edits.replace(copy.id, mine); return true },
+                                            undone: String(localized: "Your version is back.")))
+            }
+        }
+    }
+
+    private func useComputers() {
+        guard let cloud else { return }
+        Task {
+            let everyone = cloud.shareRecords[entry.id] != nil
+            guard let undo = await cloud.useComputersFile(entry, url: url) else { return }
+            show(LibraryShareSheet.Done(text: everyone ? String(localized: "Everyone has the computer’s file now.") : String(localized: "This is the computer’s file now."),
+                                        undo: { undo(); return true }, undone: String(localized: "Their edits are back.")))
+        }
+    }
+
+    private func differsFromComputers() async -> Bool {
+        guard own != nil, let shared = shownURL, let url else { return false }
+        return await Task.detached {
+            guard let a = try? Data(contentsOf: shared), let b = try? Data(contentsOf: url) else { return false }
+            return a != b && !TextMerge.same(TextMerge.lf(String(decoding: a, as: UTF8.self)), TextMerge.lf(String(decoding: b, as: UTF8.self)))
+        }.value
+    }
+
+    /// What Share did. A line with Undo stays longer: it is the only way back on this page.
+    private func show(_ done: LibraryShareSheet.Done) {
+        toast = done
+        toastCount += 1
+        let mine = toastCount
+        UIAccessibility.post(notification: .announcement, argument: done.text)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(done.undo != nil || done.stays ? 8 : 4))
+            if mine == toastCount { toast = nil }
+        }
+    }
+
+    private var undoToast: (() -> Void)? {
+        guard let done = toast, let undo = done.undo else { return nil }
+        return { Task { await take(back: undo, undone: done.undone) } }
+    }
+
+    private func take(back undo: @escaping @MainActor () async -> Bool, undone: String) async {
+        if await undo() {
+            show(LibraryShareSheet.Done(text: undone))
+        } else {
+            show(LibraryShareSheet.Done(text: String(localized: "Couldn’t reach Nekko Cloud. Check the connection and try again."), undo: undo, undone: undone))
+        }
     }
 
     @ViewBuilder private func view(_ content: Content) -> some View {
@@ -481,7 +743,7 @@ struct LibraryItemView: View {
             }
             .accessibilityIdentifier("library.item.text")
         case .web(let html):
-            LibraryPageView(html: html).ignoresSafeArea(edges: .bottom)
+            LibraryPageView(html: html).id(version).ignoresSafeArea(edges: .bottom)
                 .accessibilityLabel(entry.displayTitle).accessibilityIdentifier("library.item.web")
         case .diagram(let source):
             ScrollView {
@@ -521,13 +783,13 @@ struct LibraryItemView: View {
 
     /// Reads the kept file for the viewer its kind uses. Text is cut for display, as the preview window does.
     private func load() async -> Content {
-        let viewer = LibraryViewer.choose(kind: entry.kind, fileName: entry.fileName, thumbOnly: entry.thumbOnly, kept: url != nil)
+        let viewer = LibraryViewer.choose(kind: entry.kind, fileName: entry.fileName, thumbOnly: entry.thumbOnly, kept: shownURL != nil)
         switch viewer {
         case .thumbnailOnly: return .thumbnailOnly
         case .missing: return .missing
         default: break
         }
-        guard let url else { return .missing }
+        guard let url = shownURL else { return .missing }
         if viewer == .quickLook { return .quickLook(url) }
         let data = await Task.detached { try? Data(contentsOf: url) }.value
         guard let data else { return .failed }

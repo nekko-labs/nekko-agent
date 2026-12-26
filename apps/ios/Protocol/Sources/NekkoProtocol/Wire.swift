@@ -89,6 +89,8 @@ public enum Channels {
     public static let serviceStatus = "service:status"
     /// The organizations' computers that run CI runners (decision 0064), through the paired computer.
     public static let fleetRunners = "fleet:runners"
+    /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
+    public static let fleetOpenSetup = "fleet:openSetup"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -191,7 +193,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners, fleetOpenSetup,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -525,6 +527,10 @@ public struct Session: Equatable, Sendable {
     public var disabledMcpServers: [String]? = nil
     public var disabledConnectors: [String]? = nil
     public var orchestrationMode: String? = nil
+    /// Whether the agent may search and read the person's other chats (`readOtherChats`); nil (unset) is on.
+    public var readOtherChats: Bool? = nil
+    /// The saved prompts this chat's system prompt carries (`savedPromptIds`), in the order added.
+    public var savedPromptIds: [String] = []
     /// The files attached to the chat (the computer's paths). A Voice chat reads only their names, to offer a file again.
     public var attachedPaths: [String] = []
     /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
@@ -580,6 +586,8 @@ public struct Session: Equatable, Sendable {
             disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
             disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
             orchestrationMode: v.str("orchestrationMode"),
+            readOtherChats: v["readOtherChats"]?.bool,
+            savedPromptIds: (v["savedPromptIds"]?.array ?? []).compactMap(\.string),
             attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
             configurationsOpen: v["configurationsOpen"]?.bool,
             turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false,
@@ -854,6 +862,12 @@ public struct PcSettings: Equatable, Sendable {
     public var defaultMediaConfigurations: [MediaConfiguration.Mode: String] = [:]
     /// Whether the computer's answer carried the list at all (an older computer's did not).
     public var mediaConfigurationsKnown = false
+    /// The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; nil from a
+    /// computer that doesn't send them yet (an older one).
+    public var mcpServers: [McpServerInfo]? = nil
+    public var connectors: [String]? = nil
+    /// The computer shows Fleet (`experimental.fleet`); read only here.
+    public var fleet = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -890,6 +904,9 @@ public struct PcSettings: Equatable, Sendable {
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
                           defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
+        if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
+        out.fleet = v["experimental"]?.flag("fleet") == true
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
         if v["mediaConfigurations"] != nil {
@@ -1063,15 +1080,23 @@ public struct WorkspaceFolder: Equatable, Sendable, Identifiable {
     public let name: String
 
     public let path: String?
+    /// The repository this folder is a clone of; nil for a plain folder.
+    public let repo: WorkspaceRepo?
 
-    public init(id: String, name: String, path: String? = nil) {
+    /// What a chat's folder list calls it: `owner/name` for a repository, else the folder's name.
+    public var label: String { repo?.fullName ?? name }
+
+    public init(id: String, name: String, path: String? = nil, repo: WorkspaceRepo? = nil) {
         self.id = id
         self.name = name
         self.path = path
+        self.repo = repo
     }
 
     public static func list(_ v: JSONValue?) -> [WorkspaceFolder] {
-        (v?.array ?? []).compactMap { w in w.str("id").map { WorkspaceFolder(id: $0, name: w.str("name") ?? "Folder", path: w.str("path")) } }
+        (v?.array ?? []).compactMap { w in
+            w.str("id").map { WorkspaceFolder(id: $0, name: w.str("name") ?? "Folder", path: w.str("path"), repo: WorkspaceRepo.from(w["repo"])) }
+        }
     }
 }
 

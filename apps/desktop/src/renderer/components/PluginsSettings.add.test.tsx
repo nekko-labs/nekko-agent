@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { GitInspection, InstalledPlugin, PluginInspection } from '@nekko-agent/shared';
 
 vi.mock('../mods/PluginSlot.js', () => ({ PluginSlot: () => null }));
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ pushToast: () => {}, loadPluginThemes: async () => {}, loadPluginSurfaces: async () => {}, refreshSkills: async () => {} }) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign(() => undefined, { getState: () => ({ pushToast: () => {}, loadPluginThemes: async () => {}, loadPluginSurfaces: async () => {}, refreshSkills: async () => {} }) }) }));
 vi.mock('./StyleExport.js', () => ({ applyExportedTheme: async () => false }));
 vi.mock('./PluginToolAccess.js', () => ({ canRunTools: () => false, PluginToolFolders: () => null }));
 
@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; });
 
-describe('Settings › Plugins › Add plugin (#4828)', () => {
+describe('Plugins › Add plugin (#4828)', () => {
   it('replaces Install from file with one Add plugin button that opens a menu of three ways', async () => {
     bridge();
     await mount();

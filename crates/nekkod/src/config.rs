@@ -59,6 +59,12 @@ pub struct Config {
     /// Where GitHub's raw files are (`https://raw.githubusercontent.com`), for
     /// the plugin catalog and safety list (#4338); tests point it at a loopback server.
     pub plugin_raw_url: Option<String>,
+    /// The community catalog's folder on the raw file server, instead of the built-in one (tests only).
+    #[serde(default)]
+    pub plugin_community_folder: Option<String>,
+    /// Where plugin installs are counted, instead of Nekko Cloud (tests only).
+    #[serde(default)]
+    pub plugin_counts_url: Option<String>,
     /// The app's version for `app:info` (the desktop app's); absent, the
     /// Local Web UI's `NEKKO_VERSION`, else `0.0.0`.
     pub app_version: Option<String>,

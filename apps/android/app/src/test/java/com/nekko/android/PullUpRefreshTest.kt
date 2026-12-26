@@ -54,6 +54,19 @@ class PullUpRefreshTest {
         assertTrue(state.refreshing)
     }
 
+    @Test fun `a pull let go before a frame still refreshes`() {
+        drag(-200f)
+        state.release()
+        assertEquals(1, refreshes)
+        assertTrue(state.refreshing)
+    }
+
+    @Test fun `a short pull with no frame does nothing`() {
+        drag(-198f)
+        state.release()
+        assertEquals(0, refreshes)
+    }
+
     @Test fun `a short pull does nothing and the page goes back`() {
         drag(-180f)
         frames(10)

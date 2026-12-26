@@ -106,7 +106,7 @@ class SharedLinkDeviceTest {
 
     @Test fun eachProblemHasOneWayForward() {
         val ways = mapOf(
-            SharedProblem.SIGN_IN to listOf("library.sharedLoader.signIn", "library.sharedLoader.web"),
+            SharedProblem.SIGN_IN to listOf("library.sharedLoader.web"),
             SharedProblem.DENIED to listOf("library.sharedLoader.web"),
             SharedProblem.GONE to emptyList(),
             SharedProblem.DAMAGED to emptyList(),
@@ -117,7 +117,7 @@ class SharedLinkDeviceTest {
             card("problem-$p", SharedOpening(link, problem = problem, detail = "Nekko Cloud is busy right now. Try again in a moment."), dark = problem != SharedProblem.DAMAGED)
             assertTrue(p, has("library.sharedLoader.problem.$p"))
             assertTrue("$p: Close", has("library.sharedLoader.close"))
-            for (a in listOf("library.sharedLoader.signIn", "library.sharedLoader.web")) assertTrue("$p: $a", has(a) == (a in actions))
+            assertTrue("$p: View on the web", has("library.sharedLoader.web") == ("library.sharedLoader.web" in actions))
         }
         compose.onNodeWithText("Nekko Cloud is busy right now. Try again in a moment.").assertExists()
     }
@@ -126,7 +126,7 @@ class SharedLinkDeviceTest {
     @Test fun aLinkOpensReadOnlyInLibrary() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var asked = 0
-        val opener = SharedLinkOpener(scope, fetch = { id -> asked++; SharedBlob(id, 3, blob, "link", "viewer") }, keep = copies::keep)
+        val opener = SharedLinkOpener(scope, fetch = { l -> asked++; SharedBlob(l.id, 3, blob, "link", "viewer") }, keep = { l, r, f, role -> copies.keep(l, r, f, role = role) })
         compose.setContent {
             NekkoTheme(dark = false) {
                 val opening by opener.opening.collectAsStateWithLifecycle()
@@ -197,7 +197,7 @@ class SharedLinkDeviceTest {
 
     @Test fun aRefusalFromCloudShowsOnTheCard() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val opener = SharedLinkOpener(scope, fetch = { throw CloudError("You're signed out of Nekko Cloud.", 401, "sign-in") }, keep = copies::keep, pace = 0)
+        val opener = SharedLinkOpener(scope, fetch = { throw CloudError("You're signed out of Nekko Cloud.", 401, "sign-in") }, keep = { l, r, f, role -> copies.keep(l, r, f, role = role) }, pace = 0)
         compose.setContent {
             NekkoTheme(dark = true) {
                 val opening by opener.opening.collectAsStateWithLifecycle()

@@ -1,5 +1,6 @@
 import type { AgentEvent, Workflow, WorkflowRun } from '@nekko-agent/shared';
 import { runOutcome, summarizeAsk } from '@nekko-agent/shared';
+import { tx } from './shellTexts.js';
 
 export interface NotificationContext {
   /** Whether notifications are enabled in Settings. */
@@ -16,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -32,26 +33,26 @@ export function decideNotification(event: AgentEvent, ctx: NotificationContext):
   if ((event as { relayOnly?: boolean }).relayOnly) return null;
   // A chat on screen in a focused window needs no toast; its pane shows it.
   if (!ctx.windowHidden && ctx.visibleSessionId === event.sessionId) return null;
-  const chat = ctx.titleOf(event.sessionId)?.trim() || 'A chat';
+  const chat = ctx.titleOf(event.sessionId)?.trim() || tx('A chat');
   switch (event.type) {
     case 'done':
-      return { sessionId: event.sessionId, kind: 'finished', title: 'Reply finished', body: chat };
+      return { sessionId: event.sessionId, kind: 'finished', title: tx('Reply finished'), body: chat };
     case 'error':
       if (STOPS.has(event.message.trim())) return null;
-      return { sessionId: event.sessionId, kind: 'failed', title: 'Reply failed', body: `${chat}: ${event.message.slice(0, 120)}` };
+      return { sessionId: event.sessionId, kind: 'failed', title: tx('Reply failed'), body: `${chat}: ${event.message.slice(0, 120)}` };
     case 'question':
-      return { sessionId: event.sessionId, kind: 'question', title: 'Nekko Agent has a question', body: `${chat}: ${summarizeAsk(event.request).slice(0, 120)}` };
+      return { sessionId: event.sessionId, kind: 'question', title: tx('Nekko Agent has a question'), body: `${chat}: ${summarizeAsk(event.request).slice(0, 120)}` };
     case 'secret_request':
       // The name only: it is what the agent asked for, never a value.
-      return { sessionId: event.sessionId, kind: 'question', title: 'Nekko Agent needs a secret', body: `${chat}: ${event.request.name}` };
+      return { sessionId: event.sessionId, kind: 'question', title: tx('Nekko Agent needs a secret'), body: `${chat}: ${event.request.name}` };
     case 'tool_approval_required':
-      return { sessionId: event.sessionId, kind: 'approval', title: 'Approval needed', body: `${chat}: ${event.reason || event.call.name}` };
+      return { sessionId: event.sessionId, kind: 'approval', title: tx('Approval needed'), body: `${chat}: ${event.reason || event.call.name}` };
     case 'limit_reset':
       return {
         sessionId: event.sessionId,
         kind: 'limit-reset',
-        title: 'Usage limit reset',
-        body: `${chat}: ${event.continuing ? 'continuing where it stopped.' : 'open it and press Retry to carry on.'}`,
+        title: tx('Usage limit reset'),
+        body: event.continuing ? tx('{chat}: continuing where it stopped.', { chat }) : tx('{chat}: open it and press Retry to carry on.', { chat }),
       };
     default:
       return null;
@@ -68,8 +69,16 @@ export const TODOS_LINK = 'nekko-agent://next-up/todos';
  */
 export function decideReminderNotice(reminder: { id?: unknown; title?: unknown; body?: unknown }, enabled: boolean): Notice | null {
   if (!enabled || typeof reminder?.id !== 'string' || typeof reminder.title !== 'string' || !reminder.title.trim()) return null;
-  const body = typeof reminder.body === 'string' && reminder.body.trim() ? reminder.body : 'Reminder from your to-dos';
+  const body = typeof reminder.body === 'string' && reminder.body.trim() ? reminder.body : tx('Reminder from your to-dos');
   return { sessionId: `todo:${reminder.id}`, kind: 'reminder', title: reminder.title.slice(0, 120), body: body.slice(0, 120), link: TODOS_LINK };
+}
+
+/** Opens Fleet's guided setup, saying a phone asked for it. */
+export const FLEET_SETUP_LINK = 'nekko-agent://fleet/setup';
+
+/** A phone asked for Fleet setup while someone is at this computer. */
+export function fleetSetupNotice(): Notice {
+  return { sessionId: 'fleet:setup', kind: 'fleet-setup', title: tx('Set up Fleet on this computer?'), body: tx('Asked from your phone'), link: FLEET_SETUP_LINK };
 }
 
 /** Opens a workflow run in the Workflows view. */
@@ -108,13 +117,13 @@ export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'nam
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);
   if (run.status === 'failure') {
-    const why = firstLine(failed?.text ?? '') || firstLine(run.message ?? '') || 'A step failed.';
-    const body = failed ? `At "${failed.name}": ${why}` : why;
-    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: `${wf.name} failed`, body: body.slice(0, 120), link };
+    const why = firstLine(failed?.text ?? '') || firstLine(run.message ?? '') || tx('A step failed.');
+    const body = failed ? tx('At "{step}": {why}', { step: failed.name, why }) : why;
+    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} failed', { name: wf.name }), body: body.slice(0, 120), link };
   }
   if (run.status === 'success' && notify === 'always') {
-    const body = firstLine(result?.text ?? '') || 'The run passed.';
-    return { sessionId: `run:${run.id}`, kind: 'run-finished', title: `${wf.name} finished`, body: body.slice(0, 120), link };
+    const body = firstLine(result?.text ?? '') || tx('The run passed.');
+    return { sessionId: `run:${run.id}`, kind: 'run-finished', title: tx('{name} finished', { name: wf.name }), body: body.slice(0, 120), link };
   }
   return null;
 }

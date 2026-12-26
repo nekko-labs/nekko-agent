@@ -7,6 +7,8 @@ area: desktop
 
 `[implemented 2026-11-27; design approved by Philip 2026-11-26: nekko-designs/storage-settings-design-v2.html, notice option A; not yet seen in a packaged app or on Windows and Linux]`
 
+**Updated 2026-12-25:** Storage is a panel of [One Account page](account-page.md), beside Sync and Profiles.
+
 ## Intent
 
 Philip's Mac filled to 14 GB free eleven days after a manual cleanup that freed 120 GB. Agent worktrees had grown back to 164 folders (165 GB), each holding its own `node_modules`, `target`, xcresult scratch and screenshots. On the same Mac the CI runner images held 134 GB, 76 GB of it a leftover copy of an old image. Nothing in the app said so. Other people running Nekko Agent will not notice either, until the disk is full and builds, models or the system start failing.

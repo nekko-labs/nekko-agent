@@ -60,6 +60,8 @@ android {
     sourceSets["androidTest"].assets.directories += "../../../crates/nekkod/tests/golden"
     // And the sealed box's vectors: the provider key is sealed by Android's own crypto providers (SealedBoxDeviceTest).
     sourceSets["androidTest"].assets.directories += "../../../crates/nekko-sync/tests/golden"
+    // The live room the protocol tests use, for the page over it (LibraryLiveDeviceTest).
+    sourceSets["androidTest"].kotlin.directories += "../protocol/src/testShared/kotlin"
 }
 
 kotlin {

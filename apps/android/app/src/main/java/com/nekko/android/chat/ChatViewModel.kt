@@ -528,6 +528,30 @@ class ChatViewModel(
         setRunOption("disabledTools", kotlinx.serialization.json.JsonArray(off.map { kotlinx.serialization.json.JsonPrimitive(it) }))
     }
 
+    private fun names(list: List<String>) = kotlinx.serialization.json.JsonArray(list.map { kotlinx.serialization.json.JsonPrimitive(it) })
+
+    /** Advanced Configurations (#5707): one saved skill this chat always runs, added at the end or taken out. */
+    suspend fun setApproachSkill(name: String, on: Boolean, current: List<String>) =
+        setRunOption("approachSkills", names(com.nekko.protocol.ChatConfigurationRules.picked(current, name, on)))
+
+    /** One saved prompt this chat's system prompt carries. */
+    suspend fun setSavedPrompt(id: String, on: Boolean, current: List<String>) =
+        setRunOption("savedPromptIds", names(com.nekko.protocol.ChatConfigurationRules.picked(current, id, on)))
+
+    /** Offer or withhold one MCP server's tools in this chat; it keeps running for other chats. */
+    suspend fun setMcpServer(id: String, on: Boolean, off: List<String>) =
+        setRunOption("disabledMcpServers", names(com.nekko.protocol.ChatConfigurationRules.offList(off, id, on)))
+
+    /** Read or skip one connector's context in this chat. */
+    suspend fun setConnector(kind: String, on: Boolean, off: List<String>) =
+        setRunOption("disabledConnectors", names(com.nekko.protocol.ChatConfigurationRules.offList(off, kind, on)))
+
+    /** Take one of the chat's other folders out; the main folder stays. */
+    suspend fun removeFolder(id: String) {
+        environment.removeFolder(id)
+        controller.reload()
+    }
+
     /**
      * Take back "Always allow this tool" (decision 0054): the tool's next call in this chat asks
      * again. Signed with the screen lock, as saving it was (`PHONE_GUARDED_OPTION_KEYS`).
@@ -788,14 +812,14 @@ class ChatViewModel(
 
     fun restored() { _restore.value = null }
 
-    /** *Waiting to send* → Edit: back into the box. */
-    fun editWaiting(id: String) { repo.outbox.takeBack(id) }
+    /** *Waiting to send* → Edit: back into the box, or to New chat (true) while its settings still wait for the fingerprint. */
+    fun editWaiting(id: String): Boolean = repo.outbox.takeBack(id) == com.nekko.protocol.DraftStore.NEW_CHAT
 
     /** *Waiting to send* → Delete. */
     fun deleteWaiting(id: String) { repo.outbox.remove(id) }
 
     /** *Waiting to send* → Send now: try again at once. */
-    fun sendWaitingNow() = repo.outbox.flushSoon()
+    fun sendWaitingNow() = repo.outbox.flushSoon(asking = true)
 
     /** The refusal note was read: drop it from the draft. */
     fun dismissRefusal() {

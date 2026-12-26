@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { CLAUDE_CODE_PROVIDER_KIND, isLocalModelProvider } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, CLAUDE_CODE_PROVIDER_KIND, isLocalModelProvider, modelCapability } from '@nekko-agent/shared';
 import type { NekkoApi, ProviderConfig, Session, ToolApproach } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 
@@ -32,13 +32,27 @@ export function chatEngine(providers: Pick<ProviderConfig, 'id' | 'kind' | 'comp
   return providersLoaded ? 'other' : 'unknown';
 }
 
-/**
- * How the chat's turns reach their tools: its own choice, else code mode on
- * every model. Claude Code, agent apps and sandboxes are the caller's to rule
- * out (`toolApproachLock`).
- */
-export function effectiveToolApproach(session: Pick<Session, 'toolApproach'>): ToolApproach {
-  return session.toolApproach ?? 'code';
+/** Mirror nekkod's small_local_model using only the selected model ID, not its display name or Fusion tier. */
+function isSmallModel(modelId: string): boolean {
+  // The shared tier patterns can match the active size of a much larger MoE.
+  // nekkod checks hyphenated forms before underscored ones, and uses the total.
+  const lower = modelId.toLowerCase();
+  for (const pattern of [/([\d.]+)b-a([\d.]+)b/g, /([\d.]+)b_a([\d.]+)b/g]) {
+    for (const [, totalText, activeText] of lower.matchAll(pattern)) {
+      const total = Number(totalText), active = Number(activeText);
+      if (active > 0 && active < total) return total < 14;
+    }
+  }
+  const { tier } = modelCapability({ id: modelId, name: '', providerId: '' });
+  if (tier) return tier === 'small';
+  // Only Gemma 4's E2B/E4B variants count, not a bare family name.
+  return /(?:^|[^a-z0-9])gemma(?:[^a-z0-9]+)?4[^a-z0-9]+e[24]b(?:$|[^a-z0-9])/.test(lower);
+}
+
+/** Explicit choices win. An unset approach follows the concrete model; the caller handles locks. */
+export function effectiveToolApproach(session: Pick<Session, 'toolApproach'>, engine: ChatEngine, modelId?: string | null): ToolApproach {
+  if (session.toolApproach) return session.toolApproach;
+  return engine === 'local' && modelId && modelId !== AUTO_MODEL_ID && isSmallModel(modelId) ? 'list' : 'code';
 }
 
 /** The chat's engine, read from the store. */

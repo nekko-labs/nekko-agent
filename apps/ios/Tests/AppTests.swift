@@ -34,6 +34,16 @@ final class CompactChatPathTests: XCTestCase {
         XCTAssertEqual(host.compactPath, [.chat("draft-session"), .settings])
     }
 
+    func testPanesKnowNewChatIsOpenAsContentOrPushed() {
+        let host = PaneHost()
+        XCTAssertFalse(host.composing)
+        host.push(.newChat)
+        XCTAssertTrue(host.composing)
+        let other = PaneHost()
+        other.open(.newChat)
+        XCTAssertTrue(other.composing)
+    }
+
     func testNewStaysNewWithOrWithoutAnotherSession() {
         let host = PaneHost()
         host.open(.newChat)
@@ -150,10 +160,12 @@ final class PaletteTests: XCTestCase {
             return ch(16) | ch(8) | ch(0)
         }
         let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash),
-                     // Nekko's turn at the top of a chat (ChatGlow).
-                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false))]
+                     // Nekko's turn at the top of a chat (ChatGlow), and the green that shows in it.
+                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false)),
+                     wash(0xFBFBFD, 0x226F49, ChatGlow.strongestShare(dark: false))]
         let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash),
-                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true))]
+                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true)),
+                    wash(0x0B0C14, 0x4EC98A, ChatGlow.strongestShare(dark: true))]
         for bg in light {
             for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
@@ -179,10 +191,41 @@ final class PaletteTests: XCTestCase {
     }
 
     func testChatGlowStaysWithinTheWashsContrast() {
-        // The chat's glow and its smoke together never pass the wash they replace, so text keeps its contrast.
+        // The chat's glow at its brightest never passes the wash it replaces, so text keeps its contrast.
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
         XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+    }
+
+    /// Taken from the design's own code; Android's `ChatGlowTest` holds the same values.
+    func testTheCurtainMovesAsTheDesignDoes() {
+        let values: [(seed: Int, t: Double, u: Double, d: Double, share: Double, second: Double)] = [
+            (1, 3, 0.1, 0.1, 1, 0.01901), (1, 15, 0.5, 0.3, 0.83151, 0.01993), (7, 29, 0.8, 0.2, 0.7759, 0.39441),
+            (7, 44.5, 0.25, 0.5, 0.98612, 0.49384), (42, 70, 0.6, 0, 1, 0.22995), (42, 100, 0.9, 0.4, 0.34595, 0.09535)]
+        for v in values {
+            let l = Curtain.light(u: v.u, d: v.d, after: v.t, seed: v.seed, mix: Curtain.mix(after: v.t, seed: v.seed))
+            XCTAssertEqual(l.share, v.share, accuracy: 0.0001, "share at \(v.t) s")
+            XCTAssertEqual(l.second, v.second, accuracy: 0.0001, "second tone at \(v.t) s")
+        }
+        XCTAssertEqual((0..<10).map { "\(Curtain.scene($0, seed: 1))" }.joined(separator: " "), "drift ripple arc rays sweep drift sweep ripple arc rays")
+        for seed in 1...200 {
+            let scenes = (0..<25).map { Curtain.scene($0, seed: seed) }
+            for run in stride(from: 0, to: 25, by: 5) { XCTAssertEqual(Set(scenes[run..<run + 5]).count, 5) }
+            XCTAssertFalse(zip(scenes, scenes.dropFirst()).contains { $0 == $1 }, "no scene follows itself")
+        }
+    }
+
+    func testTheCurtainSlowsToAStopAndGoesOnFromThere() {
+        let clock = CurtainClock(), start = Date.now
+        clock.set(moving: true, at: start)
+        XCTAssertEqual(clock.elapsed(at: start + 45), 45, accuracy: 0.001)
+        clock.set(moving: false, at: start + 45)
+        XCTAssertEqual(clock.elapsed(at: start + 45.1), 45.1, accuracy: 0.01, "it slows from its own speed")
+        XCTAssertEqual(clock.elapsed(at: start + 48), 46.5, accuracy: 0.001)
+        XCTAssertEqual(clock.elapsed(at: start + 500), 46.5, accuracy: 0.001, "and stays")
+        clock.set(moving: true, at: start + 500)
+        XCTAssertEqual(clock.elapsed(at: start + 501), 47.5, accuracy: 0.001, "and goes on without a jump")
+        XCTAssertEqual(CurtainClock(after: clock).elapsed(at: start + 501), 47.5, accuracy: 0.001, "also in a chat that has just loaded")
     }
 
     func testDarkIsDuskWithPetrolInfo() {
@@ -1198,7 +1241,8 @@ final class RunActivitiesTests: XCTestCase {
         let card = try XCTUnwrap(started.first)
         let expired = Date().addingTimeInterval(LiveCardRules.finishedTail + 5)
         let runner = NekkoVoiceRunner()
-        runner.capture = { "status" }
+        // As the app does: Processing follows a microphone that really opened (#4560).
+        runner.capture = { [weak runner] in runner?.captureOpened(); return "status" }
         runner.show = { active, reply in r.talk(listening: active, heard: reply, now: expired) }
         var routed = false
         runner.route = { _ in
@@ -1224,10 +1268,12 @@ final class RunActivitiesTests: XCTestCase {
         var chat = LiveCardViewTests.chats[3]
         chat.finishedAt = Date().addingTimeInterval(-LiveCardRules.finishedTail - 5)
         let cached = LiveCardState(chats: [chat], focusId: chat.id, more: 0,
-                                   listening: true, heard: "Processing…", counts: ["done": 1])
+                                   listening: false, heard: "", counts: ["done": 1])
         let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level), cached)
         r.adopt(card)
         defer { r.endAll() }
+        // Talking starts after the card is adopted: adopting one ends any voice it was left with.
+        r.talk(listening: true, heard: "Processing…")
         r.refresh(urgent: true)
         XCTAssertFalse(card.ended)
         XCTAssertTrue(card.state.chats.isEmpty)

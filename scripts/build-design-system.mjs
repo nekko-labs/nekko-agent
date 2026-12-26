@@ -46,11 +46,14 @@ export function block(css, selector, from = 0) {
   throw new Error(`unclosed "${selector}" block in styles.css`);
 }
 
+/** The light tokens' selector in styles.css: the page, and a light theme's sample inside a dark one. */
+const LIGHT = ":root, [data-theme='light']";
+
 /** The Light Nekko and Dusk theme blocks of the utilities layer. */
 export function themeBlocks(css) {
-  const layer = css.indexOf('@layer utilities {\n  :root {');
-  if (layer < 0) throw new Error('styles.css has no "@layer utilities { :root {" theme block');
-  const light = block(css, ':root', layer);
+  const layer = css.indexOf(`@layer utilities {\n  ${LIGHT} {`);
+  if (layer < 0) throw new Error(`styles.css has no "@layer utilities { ${LIGHT} {" theme block`);
+  const light = block(css, LIGHT, layer);
   const dusk = block(css, "[data-theme='dark']", layer);
   for (const token of ['--paper', '--ink', '--accent', '--info', '--success-text', '--ease-out', '--q-group']) {
     if (!light.includes(`${token}:`)) throw new Error(`the :root theme block lost ${token}`);

@@ -52,6 +52,7 @@ import {
   ACTIVITY_GROUPS, DATE_GROUPS, activityAt, DRAFT_GROUP, IDLE_GROUP, NEEDS_INPUT_GROUP, compareCards, dateGroupOf, groupActivityOf, readAgentPanelView, saveAgentPanelView, statusGroupOf, statusWithSubagents, terminalGroupOf, terminalStatusOf, wakeSourcesOf,
   type AgentPanelView, type SortableCard,
 } from './agentPanelView.js';
+import { tx, useTexts } from '../texts.js';
 
 /** A chat group's thin border, in its colour: the one place the panel draws a border, at the user's request. */
 function groupBorder(color: string): React.CSSProperties {
@@ -221,6 +222,7 @@ type SidebarActions = {
  * view menu picks. Grouped by activity, a terminal doing nothing sits in Idle.
  */
 export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate, onClosePanel, zoneTints }: SidebarActions) {
+  useTexts();
   const listedSessions = useCalmSessions();
   const {
     terminals, workspaces, settings,
@@ -245,11 +247,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // live while that computer is online, the synced copy while it is offline (#5097).
   const listedComputers = useStore((s) => s.computers);
   const sessions = withoutShadowedCopies(listedSessions, listedComputers);
-  const newChat = (projectId?: string) => onCreate('chat', projectId ?? activeProjectId());
-  const activeProjectId = () => useStore.getState().activeProjectId ?? undefined;
+  const newChat = (projectId?: string) => onCreate('chat', projectId);
   const newTerminal = (projectId?: string) => onCreate('terminal', projectId);
-  const newTerminalWorkspace = (projectId?: string, shell?: string) => onCreate('terminal', projectId ?? activeProjectId(), shell);
-  const newImageChat = () => onCreate('image', activeProjectId());
+  const newTerminalWorkspace = (projectId?: string, shell?: string) => onCreate('terminal', projectId, shell);
+  const newImageChat = () => onCreate('image');
   const pendingProjectActions = useRef(new Set<string>());
   // Set while a group header's + or terminal button is pressed, so the row's
   // project drag does not start under it and eat the click.
@@ -276,7 +277,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       else await newTerminal(projectId);
       setMobileNav(false);
     } catch (error) {
-      useStore.getState().pushToast('error', `Could not ${kind === 'chat' ? 'create an agent' : 'open a terminal'} in ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      useStore.getState().pushToast('error', kind === 'chat' ? tx('Could not create an agent in {name}: {error}', { name, error: error instanceof Error ? error.message : String(error) }) : tx('Could not open a terminal in {name}: {error}', { name, error: error instanceof Error ? error.message : String(error) }));
     } finally {
       pendingProjectActions.current.delete(key);
       setPendingProjects([...pendingProjectActions.current]);
@@ -307,11 +308,11 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (!title) return;
     try {
       const saved = await window.nekko.setSessionOptions(id, { title });
-      if (!saved) throw new Error('Chat no longer exists');
+      if (!saved) throw new Error(tx('Chat no longer exists'));
       // An open pane's header shows its own copy of the chat.
       window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id, session: saved } }));
       await refreshSessions();
-    } catch (e) { useStore.getState().pushToast('error', `Could not rename the chat: ${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) { useStore.getState().pushToast('error', tx('Could not rename the chat: {error}', { error: e instanceof Error ? e.message : String(e) })); }
   };
   const selectRow = (e: React.MouseEvent, id: string) => {
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { if (selected.length) setSelected([]); anchor.current = id; return false; }
@@ -329,11 +330,11 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     await Promise.all(ids.map(async (id) => {
       try {
         const saved = await window.nekko.setSessionOptions(id, { pinned });
-        if (!saved) throw new Error('Chat no longer exists');
+        if (!saved) throw new Error(tx('Chat no longer exists'));
         window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id, session: saved } }));
-      } catch (e) { useStore.getState().pushToast('error', `Could not ${pinned ? 'pin' : 'unpin'} the chat: ${e instanceof Error ? e.message : String(e)}`); }
+      } catch (e) { useStore.getState().pushToast('error', pinned ? tx('Could not pin the chat: {error}', { error: e instanceof Error ? e.message : String(e) }) : tx('Could not unpin the chat: {error}', { error: e instanceof Error ? e.message : String(e) })); }
     }));
-    await refreshSessions().catch((e) => useStore.getState().pushToast('error', `Could not refresh chats: ${String(e)}`));
+    await refreshSessions().catch((e) => useStore.getState().pushToast('error', tx('Could not refresh chats: {error}', { error: String(e) })));
   };
   const unpinSelection = menu?.ids.every((id) => sessions.some((s) => s.id === id && s.pinned));
   /** Ctrl/Cmd-click toggles an archived row, Shift-click takes the range of archived rows on show. */
@@ -382,7 +383,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         if (action === 'archive') await archiveWithExit(findArchiveRow(id), async () => { await archiveChat(id); return !useStore.getState().sessions.some((s) => s.id === id && !s.archivedAt); });
         if (action === 'delete') await useStore.getState().deleteChatForever(id, true);
         if (action === 'stop' && statuses.has(id)) await window.nekko.abortChat(id);
-        if (action === 'continue' && !statuses.has(id)) { const s = await window.nekko.getSession(id); if (!s?.providerId || !s.modelId || s.autoModel) throw new Error('Choose a specific model before continuing this chat.'); if (!s.messages.some(m => m.role === 'user')) throw new Error('This chat has no prompt to continue.'); await window.nekko.sendChat({sessionId:id,providerId:s.providerId,modelId:s.modelId,text:'',resume:true}); }
+        if (action === 'continue' && !statuses.has(id)) { const s = await window.nekko.getSession(id); if (!s?.providerId || !s.modelId || s.autoModel) throw new Error(tx('Choose a specific model before continuing this chat.')); if (!s.messages.some(m => m.role === 'user')) throw new Error(tx('This chat has no prompt to continue.')); await window.nekko.sendChat({sessionId:id,providerId:s.providerId,modelId:s.modelId,text:'',resume:true}); }
       } catch(e) { useStore.getState().pushToast('error', id + ': ' + String(e)); }
     }));
     await refreshSessions(); setSelected([]);
@@ -532,7 +533,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         for (const id of pending) next.set(id, 'input');
         return next;
       });
-      pushToast(warnings.length ? 'error' : 'success', warnings.join(' ') || (synced ? 'Sync checked. Agent activity refreshed.' : 'Agent activity refreshed. Cloud sync is not active.'));
+      pushToast(warnings.length ? 'error' : 'success', warnings.join(' ') || (synced ? tx('Sync checked. Agent activity refreshed.') : tx('Agent activity refreshed. Cloud sync is not active.')));
     } finally {
       refreshInFlight.current = false;
       setRefreshing(false);
@@ -1199,12 +1200,12 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             >
               <CreateMenuRows onCreate={(kind) => {
                 closeNewMenu();
-                const action = kind === 'chat' ? newChat() : kind === 'image' ? newImageChat() : kind === 'video' ? onCreate('video', activeProjectId()) : newTerminalWorkspace();
+                const action = kind === 'chat' ? newChat() : kind === 'image' ? newImageChat() : kind === 'video' ? onCreate('video') : newTerminalWorkspace();
                 void Promise.resolve(action).catch((e: Error) => useStore.getState().pushToast('error', e.message));
               }}>
                 {namingGroup
                   ? <div className="px-2 py-2"><NewChatGroupForm onSubmit={(name, color) => { createGroup(name, color); closeNewMenu(); }} onCancel={() => setNamingGroup(false)} /></div>
-                  : <CreateRow label="New group" data-new-group-row="" onClick={() => { openNewMenu(); setNamingGroup(true); }}
+                  : <CreateRow label={tx('New group')} data-new-group-row="" onClick={() => { openNewMenu(); setNamingGroup(true); }}
                       icon={<svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M12 11v4M10 13h4" /></svg>} />}
               </CreateMenuRows>
             </div>,
@@ -1414,7 +1415,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                             if (entry.t) {
                               if (entry.t.running && !await confirmDeletion('Close this terminal and stop its running processes?')) return;
                               try { await window.nekko.closeTerminal(entry.t.id); await refreshTerminals(); }
-                              catch (error) { useStore.getState().pushToast('error', `Could not close terminal: ${String(error)}`); }
+                              catch (error) { useStore.getState().pushToast('error', tx('Could not close terminal: {error}', { error: String(error) })); }
                             } else if (w) await archiveWorkspace(w.id);
                             else if (s) await archiveChat(s.id);
                           }}
@@ -1455,8 +1456,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                         {archivedOpen ? 'Hide archived' : `Show archived (${archived.length})`}
                       </button>}
                       {tipHere && <div role="status" className="mt-1 rounded-md border border-line p-2 text-2xs text-ink-soft">
-                        {archivedGroup ? 'Your archived chat is here. Open Archived to find or restore it.' : 'Your archived chat is here. Open Show archived to find or restore it.'}
-                        <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>Dismiss</button>
+                        {archivedGroup ? tx('Your archived chat is here. Open Archived to find or restore it.') : tx('Your archived chat is here. Open Show archived to find or restore it.')}
+                        <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>{tx('Dismiss')}</button>
                       </div>}
                       {archivedOpen && !isCollapsed && clusterRows(b.key, 'x', archivedShown, (s) => (
                         <div
@@ -1518,7 +1519,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
               onClick={() => doCopyId(menu.ids[0])}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doCopyId(menu.ids[0]); } }}
             >
-              <span><span className="select-none">Chat ID: </span><span className="select-all">{menu.ids[0]}</span></span>
+              <span><span className="select-none">{tx('Chat ID:') + ' '}</span><span className="select-all">{menu.ids[0]}</span></span>
               <span className="relative ml-2 shrink-0 inline-flex items-center">
                 <span
                   className="quiet-row-action"
@@ -1532,33 +1533,33 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   style={{ opacity: copiedChatId ? 1 : 0, transition: 'opacity var(--dur-med) var(--ease-out)' }}
                   aria-live="polite"
                 >
-                  Copied
+                  {tx('Copied')}
                 </span>
               </span>
             </div>
-          : <div className="select-text break-all px-3 py-2 font-mono text-2xs text-ink-faint">{menu.ids.length} sessions selected</div>}
+          : <div className="select-text break-all px-3 py-2 font-mono text-2xs text-ink-faint">{tx('{n} sessions selected', { n: menu.ids.length })}</div>}
         {menu.profile ? profileChoices.map((p) => (
             <ContextAction key={p.id} onClick={() => { const ids = menu.ids; setMenu(null); void moveChatsToProfile(ids, p.id, { undo: true }); }}>
               <span className="flex items-center gap-2"><ProfileMark profile={p} size={18} title="" /><span dir="auto">{p.name}</span></span>
             </ContextAction>
           ))
           : menu.group ? <ChatGroupTagPickerFor ids={menu.ids} onClose={() => setMenu(null)} />
-          : menu.model ? <div className="h-72"><ModelPicker expanded open providers={useStore.getState().providers} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={(pid, mid) => { const ids = menu.ids; setMenu(null); void Promise.allSettled(ids.map(async id => { const s = await window.nekko.setSessionOptions(id,{providerId:pid,modelId:mid,autoModel:mid===AUTO_MODEL_ID}); if (!s) throw new Error('Chat no longer exists'); window.dispatchEvent(new CustomEvent('nekko-session-brain', {detail:{id,session:s}})); })).then(results => { results.forEach((r,i) => { if(r.status==='rejected') useStore.getState().pushToast('error',ids[i]+': '+String(r.reason)); }); void refreshSessions(); }); }} /></div> : <>
-          <ContextAction onClick={() => { menu.ids.forEach(id => onOpenChat(id)); setMenu(null); }}>Open{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
-          <ContextAction disabled={menu.ids.length !== 1} onClick={() => { setRenamingId(menu.ids[0]); setMenu(null); }}>Rename</ContextAction>
+          : menu.model ? <div className="h-72"><ModelPicker expanded open providers={useStore.getState().providers} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={(pid, mid) => { const ids = menu.ids; setMenu(null); void Promise.allSettled(ids.map(async id => { const s = await window.nekko.setSessionOptions(id,{providerId:pid,modelId:mid,autoModel:mid===AUTO_MODEL_ID}); if (!s) throw new Error(tx('Chat no longer exists')); window.dispatchEvent(new CustomEvent('nekko-session-brain', {detail:{id,session:s}})); })).then(results => { results.forEach((r,i) => { if(r.status==='rejected') useStore.getState().pushToast('error',ids[i]+': '+String(r.reason)); }); void refreshSessions(); }); }} /></div> : <>
+          <ContextAction onClick={() => { menu.ids.forEach(id => onOpenChat(id)); setMenu(null); }}>{menu.ids.length > 1 ? tx('Open all') : tx('Open')}</ContextAction>
+          <ContextAction disabled={menu.ids.length !== 1} onClick={() => { setRenamingId(menu.ids[0]); setMenu(null); }}>{tx('Rename')}</ContextAction>
           <ContextAction onClick={() => void setChatsPinned(menu.ids, !unpinSelection)}>
-            <span className="flex items-center gap-2"><PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />{unpinSelection ? 'Unpin' : 'Pin'} {menu.ids.length === 1 ? 'chat' : 'chats'}</span>
+            <span className="flex items-center gap-2"><PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />{unpinSelection ? (menu.ids.length === 1 ? tx('Unpin chat') : tx('Unpin chats')) : menu.ids.length === 1 ? tx('Pin chat') : tx('Pin chats')}</span>
           </ContextAction>
           {/* Chats nothing has been sent in have nothing to archive; Delete below covers them. */}
-          {!menu.ids.every((id) => isDraftChat(sessions, id)) && <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>}
-          <ContextAction onClick={() => setMenu({...menu, model:true})}>Change model</ContextAction>
-          <ContextAction onClick={() => setMenu({...menu, group:true})}>Groups and Tags</ContextAction>
-          {profileChoices.length > 1 && <ContextAction onClick={() => setMenu({...menu, profile:true})}>Move to profile</ContextAction>}
+          {!menu.ids.every((id) => isDraftChat(sessions, id)) && <ContextAction onClick={() => void runAction('archive',menu.ids)}>{tx('Archive')}</ContextAction>}
+          <ContextAction onClick={() => setMenu({...menu, model:true})}>{tx('Change model')}</ContextAction>
+          <ContextAction onClick={() => setMenu({...menu, group:true})}>{tx('Groups and Tags')}</ContextAction>
+          {profileChoices.length > 1 && <ContextAction onClick={() => setMenu({...menu, profile:true})}>{tx('Move to profile')}</ContextAction>}
           {watchingMenuChat && <WatchingActions key={watchingMenuChat.id} sessionId={watchingMenuChat.id}
             canMarkDone={!watchingMenuChat.backgroundWatchCount} onChanged={refreshSessions} />}
-          {!watchingMenuChat && <ContextAction disabled={!menu.ids.some(id => statuses.has(id))} onClick={() => void runAction('stop',menu.ids)}>Stop{menu.ids.length > 1 ? ' all' : ''}</ContextAction>}
-          <ContextAction disabled={menu.ids.every(id => statuses.has(id))} onClick={() => void runAction('continue',menu.ids)}>Continue{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
-          <ContextAction onClick={() => void runAction('delete',menu.ids)}>Delete permanently</ContextAction>
+          {!watchingMenuChat && <ContextAction disabled={!menu.ids.some(id => statuses.has(id))} onClick={() => void runAction('stop',menu.ids)}>{menu.ids.length > 1 ? tx('Stop all') : tx('Stop')}</ContextAction>}
+          <ContextAction disabled={menu.ids.every(id => statuses.has(id))} onClick={() => void runAction('continue',menu.ids)}>{menu.ids.length > 1 ? tx('Continue all') : tx('Continue')}</ContextAction>
+          <ContextAction onClick={() => void runAction('delete',menu.ids)}>{tx('Delete permanently')}</ContextAction>
         </>}
       </ContextMenu>}
       {groupMenu && <ContextMenu x={groupMenu.x} y={groupMenu.y} onClose={() => setGroupMenu(null)}>
@@ -1568,13 +1569,13 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           Delete still asks first, as it does from the reader. */}
       {archivedMenu && <ContextMenu x={archivedMenu.x} y={archivedMenu.y} onClose={() => setArchivedMenu(null)}>
         {archivedMenu.group ? <ChatGroupTagPickerFor ids={archivedMenu.ids} onClose={() => setArchivedMenu(null)} /> : <>
-        {archivedMenu.ids.length > 1 && <div className="select-text px-3 py-2 font-mono text-2xs text-ink-faint">{archivedMenu.ids.length} chats selected</div>}
-        <ContextAction onClick={() => setArchivedMenu({ ...archivedMenu, group: true })}>Groups and Tags</ContextAction>
+        {archivedMenu.ids.length > 1 && <div className="select-text px-3 py-2 font-mono text-2xs text-ink-faint">{tx('{n} chats selected', { n: archivedMenu.ids.length })}</div>}
+        <ContextAction onClick={() => setArchivedMenu({ ...archivedMenu, group: true })}>{tx('Groups and Tags')}</ContextAction>
         <ContextAction onClick={() => void restoreArchived(archivedMenu.ids)}>
-          {archivedMenu.ids.length > 1 ? 'Restore all' : 'Restore chat'}
+          {archivedMenu.ids.length > 1 ? tx('Restore all') : tx('Restore chat')}
         </ContextAction>
         <ContextAction onClick={() => void deleteArchived(archivedMenu.ids)}>
-          <span className="text-(--danger)">{archivedMenu.ids.length > 1 ? 'Delete all forever' : 'Delete forever'}</span>
+          <span className="text-(--danger)">{archivedMenu.ids.length > 1 ? tx('Delete all forever') : tx('Delete forever')}</span>
         </ContextAction>
         </>}
       </ContextMenu>}
@@ -1584,8 +1585,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           style={!mobileNav && showTips && sessions.some((s) => s.id === archiveTipSessionId && s.archivedAt) ? { outline: '2px solid var(--accent)', background: 'var(--surface-2)' } : undefined}
           onClick={() => setMobileNav(true)}>Agents</button>
         {!mobileNav && showTips && sessions.some((s) => s.id === archiveTipSessionId && s.archivedAt) && <div role="status" className="mt-1 max-w-40 rounded-md border border-line p-2 text-2xs text-ink-soft">
-          Your archived chat is in the agent list. Open Agents, then Show archived to find or restore it.
-          <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>Dismiss</button>
+          {tx('Your archived chat is in the agent list. Open Agents, then Show archived to find or restore it.')}
+          <button className="ml-2 text-accent" onClick={() => useStore.setState({ archiveTipSessionId: null })}>{tx('Dismiss')}</button>
         </div>}
       </div><aside className={`${mobileNav ? 'absolute inset-y-0 left-0 z-30 flex p-[var(--pane-gap)]' : 'hidden'} md:relative md:z-auto md:flex md:p-0`}>{Sidebar}</aside>
       {/* The handle sits inside the gap itself (negative margins) so the list
@@ -1647,10 +1648,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 export function ChatGroupManageMenu({ name, color, onSave, onDelete }: { name: string | null; color: ChatGroupColor; onSave: (typed: string | null, color: ChatGroupColor) => void; onDelete: () => void }) {
   const [editing, setEditing] = useState(false);
   return editing
-    ? <div className="px-2 py-2"><NewChatGroupForm initialName={name ?? ''} initialColor={color} submitLabel="Save" onSubmit={onSave} onCancel={() => setEditing(false)} /></div>
+    ? <div className="px-2 py-2"><NewChatGroupForm initialName={name ?? ''} initialColor={color} submitLabel={tx('Save')} onSubmit={onSave} onCancel={() => setEditing(false)} /></div>
     : <>
-        <ContextAction onClick={() => setEditing(true)}>Edit group</ContextAction>
-        <ContextAction onClick={onDelete}>Delete</ContextAction>
+        <ContextAction onClick={() => setEditing(true)}>{tx('Edit group')}</ContextAction>
+        <ContextAction onClick={onDelete}>{tx('Delete')}</ContextAction>
       </>;
 }
 

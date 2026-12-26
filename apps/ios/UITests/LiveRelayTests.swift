@@ -410,18 +410,14 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
-        // The transcript's replies only, the ones above the message box: after a reply the empty box's
-        // placeholder is the suggested next message (#4027), and the fake model suggests the same words.
-        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
-        func transcriptReplies() -> Int {
-            let top = message.frame.minY
-            return replies.allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < top }.count
-        }
+        // The replies only: the fake model's suggested follow-up, under the last one, is the same words.
+        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier != %@",
+                                                           "Hello from your computer.", "chat.suggestionText"))
         let deadline = Date().addingTimeInterval(computerWait)
-        while transcriptReplies() < 2 && Date() < deadline { sleep(1) }
+        while replies.count < 2 && Date() < deadline { sleep(1) }
         sleep(2)
         XCTAssertEqual(sent.count, 1, "delivered exactly once")
-        XCTAssertEqual(transcriptReplies(), 2, "answered once")
+        XCTAssertEqual(replies.count, 2, "answered once")
         attach(app, "offline-2-delivered")
 
         // Read offline and instant paint (OF-5, OF-6, on by default): the relay
@@ -431,7 +427,11 @@ final class LiveRelayTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["chats.savedList"].waitForExistence(timeout: 10), "the saved list, at once")
+        XCTAssertTrue(app.buttons["chats.group.status:done"].firstMatch.waitForExistence(timeout: 10), "the saved list, at once")
+        // How old it is: the sync pill says so once the computer is late, and the list's own note after it gives up.
+        let age = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR (identifier == %@ AND label CONTAINS %@)", "chats.savedList", "chats.sync", "as of")).firstMatch
+        XCTAssertTrue(age.waitForExistence(timeout: 45), "marked as saved")
         expandDoneGroup(in: app)
         let row = app.descendants(matching: .any).matching(identifier: "chats.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -558,7 +558,6 @@ final class LiveRelayTests: XCTestCase {
         let menu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Computers and settings")).firstMatch
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        app.openPanelCode()
         XCTAssertTrue(app.buttons["Automations"].firstMatch.tapUntil { app.navigationBars["Automations"].exists }, "the menu opens Automations")
         let run = app.buttons["Run Say hello nightly now"]
         XCTAssertTrue(run.waitForExistence(timeout: 15), "the task is listed with Run now")
@@ -664,12 +663,11 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertFalse(panel.waitForExistence(timeout: 5), "Advanced has no monitor without a local model")
         XCTAssertTrue(app.buttons["chat.context"].exists, "Advanced shows the context gauge")
 
-        // The model picker's effort slider: its hot end is Max, and the level reads under it.
+        // The model picker. This computer's model publishes no effort levels, so none are offered (#5122);
+        // NewChatChoicesTests sets one with the slider.
         modelEffort.tap()
-        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
-        XCTAssertTrue(slider.waitForExistence(timeout: 10), "the picker holds the effort slider")
-        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == %@", "Max"), evaluatedWith: slider)], timeout: 10)
+        XCTAssertTrue(app.staticTexts["modelPicker.provider.fake"].waitForExistence(timeout: 10), "the picker lists the computer's models")
+        XCTAssertFalse(app.descendants(matching: .any)["modelEffort.slider"].exists, "no effort for a model without levels")
         attach(app, "modes-2-model-effort")
         app.buttons["Done"].tap()
         XCTAssertTrue(modelEffort.waitForExistence(timeout: 5))

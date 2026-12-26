@@ -1,0 +1,80 @@
+/* Fleet's opening and guided setup (#5793). */
+.fleet-guide { container-type: inline-size; max-width: 640px; margin-top: 20px; }
+.fleet-guide h2 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+.fleet-guide-lead { max-width: 460px; margin: 4px 0 20px; font-size: var(--text-sm); color: var(--ink-soft); }
+.fleet-guide-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 28px; }
+.fleet-guide-steps { display: flex; gap: 4px; margin-bottom: 20px; }
+.fleet-guide-steps li { flex: 1; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 9%, transparent); transition: background-color var(--dur-med) var(--ease-out); }
+.fleet-guide-steps li[data-done='true'] { background: var(--accent); }
+
+.fleet-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fleet-who button { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; border-radius: 18px; background: var(--surface); text-align: start; cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease-out); }
+.fleet-who button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) { .fleet-who button:hover { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+.fleet-who b { padding: 12px 16px 0; font-size: var(--text-base); font-weight: 600; }
+.fleet-who button > span { padding: 0 16px; font-size: var(--text-xs); color: var(--ink-soft); }
+.fleet-picture { display: block; width: 100%; aspect-ratio: 300 / 188; }
+
+/* A lit screen: the accent, thinned over the page. */
+:root { --fleet-tint: color-mix(in srgb, var(--accent) 22%, var(--paper)); }
+
+/* Transitions, not keyframes: an inactive window pauses animations, and a paused picture would never reach its end. */
+.fleet-near { transition: transform 900ms var(--ease-out); }
+.fleet-near-large, .fleet-near-small, .fleet-far { transition: opacity 400ms var(--ease-out); }
+.fleet-near-small, .fleet-far, [data-step='2'] .fleet-near-large { opacity: 0; }
+[data-step='2'] .fleet-near-small, [data-step='2'] .fleet-far { opacity: 1; }
+.fleet-task, .fleet-paw { transition: transform 900ms var(--ease-out); }
+.fleet-task { transform: translate(-34px, 8px); }
+.fleet-paw { transform: translateX(-26px); }
+.fleet-progress { transform: scaleX(0.12); transform-box: fill-box; transform-origin: left; transition: transform 1100ms 600ms var(--ease-out); }
+[data-step='2'] .fleet-task, [data-step='2'] .fleet-paw, [data-step='2'] .fleet-progress { transform: none; }
+
+.fleet-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px; font-size: var(--text-xs); color: var(--ink-soft); }
+.fleet-legend li { display: inline-flex; align-items: center; gap: 6px; }
+
+.fleet-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; }
+.fleet-part-name { flex: 1 1 130px; min-width: 0; }
+.fleet-part-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 500; }
+.fleet-part-name span { display: block; font-size: var(--text-xs); color: var(--ink-faint); }
+@container (max-width: 520px) { .fleet-who { grid-template-columns: minmax(0, 1fr); } }
+
+/* When it takes work (#5796). */
+.fleet-when svg { display: block; }
+.fleet-when button { display: inline-flex; align-items: center; gap: 6px; }
+.fleet-hours { margin-top: 12px; }
+.fleet-day { width: 28px; height: 28px; border-radius: 50%; font-size: var(--text-xs); color: var(--ink-soft); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.fleet-day[aria-pressed='true'] { font-weight: 600; color: var(--ink); background: var(--accent-soft); }
+.fleet-day:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* The map and the words beside it (#5856). */
+.fleet-page-map { container-type: inline-size; min-height: 480px; }
+.fleet-map-row { display: flex; flex: 1; gap: 20px; min-height: 0; }
+.fleet-map { position: relative; flex: 1; min-width: 0; overflow: hidden; border-radius: 16px; background: color-mix(in srgb, var(--ink) 3%, var(--paper)); }
+.fleet-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 16px; cursor: grab; touch-action: none; }
+.fleet-map canvas:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.fleet-map-zoom { position: absolute; bottom: 12px; left: 12px; display: flex; padding: 3px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-float); }
+.fleet-map-zoom button { min-width: 28px; height: 26px; padding: 0 8px; border-radius: 13px; font-size: var(--text-xs); color: var(--ink-soft); }
+.fleet-map-zoom button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.fleet-panel { flex: none; width: 272px; overflow-y: auto; padding: 4px 8px 20px; }
+.fleet-panel h2 { font-size: var(--text-base); font-weight: 600; }
+.fleet-panel .fleet-when { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fleet-section { margin-top: 20px; }
+.fleet-section h3 { margin-bottom: 6px; font-size: var(--text-sm); font-weight: 600; }
+.fleet-section h3 em { margin-inline-start: 6px; font-style: normal; font-weight: 400; color: var(--ink-faint); }
+.fleet-note { font-size: var(--text-xs); color: var(--ink-soft); text-wrap: pretty; }
+.fleet-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.fleet-item b, .fleet-item b + span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-item b { font-size: var(--text-xs); font-weight: 500; }
+.fleet-item b + span { font-size: var(--text-xs); white-space: normal; color: var(--ink-faint); }
+.fleet-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 10px -8px 0; }
+.fleet-totals button { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; font-size: var(--text-xs); color: var(--ink-soft); text-align: start; }
+.fleet-totals button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.fleet-totals button[aria-pressed='true'] { background: var(--accent-soft); }
+.fleet-totals button:focus-visible { outline: 2px solid var(--ring); }
+.fleet-totals b { display: block; font-size: var(--text-xl); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--ink); }
+@container (max-width: 700px) {
+  .fleet-map-row { flex-direction: column; }
+  .fleet-map { flex: 1 1 55%; min-height: 220px; }
+  .fleet-panel { flex: 1 1 45%; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .fleet-near, .fleet-near-large, .fleet-near-small, .fleet-far, .fleet-task, .fleet-paw, .fleet-progress, .fleet-guide-steps li, .fleet-who button { transition: none; } }

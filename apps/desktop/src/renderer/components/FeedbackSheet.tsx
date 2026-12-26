@@ -423,7 +423,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
                       {emailDraft === undefined && !saved.email && cloudEmail
                         ? ' Email filled in from Nekko Cloud.'
                         : ((nameDraft === undefined && saved.name) || (emailDraft === undefined && saved.email))
-                          ? ' Filled in from Settings > Profile.' : null}
+                          ? ' Filled in from Settings > Account.' : null}
                     </p>
                     {attempted && contactProblem && <p id="feedback-contact-error" className="mt-1 text-xs text-danger" role="alert">{contactProblem}</p>}
                   </fieldset>

@@ -572,18 +572,17 @@ fun ChatsScreen(
             onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
             big = listOf(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
+                PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
                 // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
                 PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
-                // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
+                // Code opens in place and is remembered, as on the iPhone: Git, Logs and Files.
                 PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
                 }, open = codeOpen, children = listOf(
                     PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
-                    PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
                     PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }),
                     PanelRow(stringResource(R.string.panel_files), R.drawable.panel_nav_files, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
                 )),
-                // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
                 PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
                 }, open = moreOpen, children = buildList {
@@ -664,11 +663,12 @@ fun ChatsScreen(
                                     modifier = Modifier.size(com.nekko.android.ui.chat.PLUS_SIZE), tint = p.accent)
                             }
                         }
+                        // An unsent message waits here after the composer is minimized; photos alone read as a draft too.
+                        val waiting = drafts[DraftStore.NEW_CHAT]?.takeIf { it.hasContent }
+                        val unsent = waiting?.let { it.text.ifBlank { stringResource(R.string.chats_group_draft) } }
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
-                            if (onPhone) onOpenPhone(null) else onNewChat()
+                            if (onPhone && waiting == null) onOpenPhone(null) else onNewChat()
                         }.testTag("agents.compose").padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            // An unsent message waits here after the composer is minimized.
-                            val unsent = drafts[DraftStore.NEW_CHAT]?.text?.takeIf { it.isNotBlank() }
                             Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
                                 style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
@@ -722,7 +722,7 @@ fun ChatsScreen(
                             if (pendingNew.isNotEmpty()) {
                                 item(key = "pending-header") { SectionHeader(stringResource(R.string.chats_waiting_to_send)) }
                                 items(pendingNew, key = { "pending:${it.chatKey}" }) { item ->
-                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) })
+                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) }, onEdit = { if (repo.outbox.takeBack(item.id) != null) onNewChat() })
                                 }
                             }
                             s.savedListAt?.let { at ->
@@ -740,9 +740,7 @@ fun ChatsScreen(
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
                             // On the phone the slim bar holds the unsent message; the row only shows in a search.
                             val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
-                                searching &&
-                                all.shown.any { place -> place.id == s.activeId } &&
-                                    (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
+                                searching && it.hasContent && (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
                             }
                             if (newDraft != null) {
                                 item(key = "new-draft") {
@@ -1660,10 +1658,10 @@ private fun savedNote(template: String, savedAt: Long, computer: String, now: Lo
 
 /** A chat started offline (offline mode): its first message, until the computer creates it. */
 @Composable
-private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit) {
+private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit, /** Back to New chat, with its settings. */ onEdit: () -> Unit) {
     val p = Nekko.palette
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
+        Modifier.fillMaxWidth().clickable(enabled = !sending, role = androidx.compose.ui.semantics.Role.Button, onClick = onEdit).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

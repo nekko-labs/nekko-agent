@@ -25,6 +25,8 @@ final class AppModel {
     let cloud: CloudSync
     /// Files opened from a Nekko Cloud share link, kept one per share and listed in Library (#4729).
     let shared: SharedWithYou
+    /// Changing shared files, and others' edits to this iPhone's own (#5733).
+    let sharedEdits: SharedEdits
     /// This iPhone as a place chats run, on its own cloud providers (decision 0050).
     let phone: PhoneChats
     /// GitHub, Linear, Jira and the rest, connected on this iPhone itself (decision 0058).
@@ -90,6 +92,8 @@ final class AppModel {
     enum ComposerEntry { case text, photos }
     /// One-shot intent on the existing new-chat route; never a second draft.
     var composerEntry: ComposerEntry?
+    /// Files attached in New chat. Kept here, not in its screen, so turning the phone or minimizing keeps them.
+    var newChatFiles = FileTray()
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?
@@ -147,7 +151,7 @@ final class AppModel {
         self.offlineFiles = offlineFiles
         let computers = ComputersStore(
             store: keychain,
-            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber()) },
+            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber(), presence: HTTPRoomPresence()) },
             deviceName: { deviceName },
             app: Bundle.main.bundleIdentifier,
             offlineFiles: offlineFiles,
@@ -192,6 +196,7 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { sharedFiles.removeAll() }
         #endif
         shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
+        sharedEdits = SharedEdits(cloud: cloud, copies: shared)
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -231,7 +236,18 @@ final class AppModel {
         let phoneBeta = PhoneProviders.betaOn(stored: prefs.phoneCloudBeta, hasAnything: phone.hasAnything)
         if prefs.phoneCloudBeta == nil && phoneBeta { prefs.phoneCloudBeta = true }
         phone.available = phoneBeta
+        // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+        previews.synced = { [weak self] path in
+            guard let self, let computer = self.store.active,
+                  let entry = LibraryMatch.ownCopy(for: path, in: self.cloud.libraryEntries, computerId: computer.id, computerName: computer.name),
+                  let url = self.cloud.libraryURL(entry) else { return nil }
+            return try? Data(contentsOf: url)
+        }
         if NativeFixtureRoute.isolated { return }
+        store.outbox.canConfirm = { [weak self] in
+            guard let self else { return false }
+            return self.foreground && UIApplication.shared.applicationState != .background && !(self.prefs.appLock && self.lock.locked)
+        }
         // Here, not in `start()`: a tap on the card can launch the app in the
         // background, locked, and the card needs no connection to answer it.
         activities.level = { [weak self] in self?.prefs.liveActivityLevel ?? .none }
@@ -275,6 +291,7 @@ final class AppModel {
         guard !NativeFixtureRoute.isolated else { return }
         guard !started, force || !(prefs.appLock && lock.locked) else { return }
         started = true
+        Task { await sharedEdits.sendUnsent() }
         notifier.install()
         notifier.onApprove = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         notifier.onOpen = { [weak self] sid in self?.openChat = sid }
@@ -371,7 +388,11 @@ final class AppModel {
         OutboxRefresh.cancel()
         if started {
             store.nudge()
+            // A chat waiting for Face ID could not ask for it in the background.
+            if !store.outbox.unconfirmed.isEmpty { store.flushOutbox() }
             Task { await cloud.syncQuietly() }
+            // Edits to shared files that an earlier run could not send: made offline, or cut short.
+            Task { await sharedEdits.sendUnsent() }
             publishVoiceReadiness()
             Task { await refreshNotificationPermission() }
         }
@@ -427,7 +448,8 @@ final class AppModel {
         if store.conn != .online { store.reconnect() }
         let online = await waitOnline(seconds: 20)
         if online { await store.outbox.flush() }
-        let done = store.outbox.items.isEmpty
+        // One that waits for Face ID can only go once the app is open.
+        let done = store.outbox.items.allSatisfy { store.outbox.unconfirmed.contains($0.id) }
         Log.background.info("Background delivery: \(waiting, privacy: .public) waiting, online \(online, privacy: .public), \(self.store.outbox.items.count, privacy: .public) left")
         if !done { OutboxRefresh.schedule() }
         return done
@@ -784,7 +806,7 @@ final class AppModel {
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
     /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
-    /// `nekko-agent://library/shared?id=<id>&k=<key>`.
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (with the share page's `&ticket=` when it had one).
     func handle(url: URL) {
         backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
@@ -804,7 +826,13 @@ final class AppModel {
         if url.scheme == "nekko-agent", url.host == "library" {
             guard let link = SharedLink.parse(url) else { return }
             openLibrary = true
-            Task { await shared.open(link, fetch: cloud.fetchShare) }
+            Task {
+                await shared.open(link, here: sharedEdits.here(link)) { id in
+                    let file = try await cloud.fetchShare(id, ticket: link.ticket)
+                    sharedEdits.fetched(id)
+                    return file
+                }
+            }
             return
         }
         // The card's count line ("3 Working · 5 Done"): opening the app is the point.

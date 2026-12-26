@@ -78,6 +78,11 @@ import com.nekko.protocol.SkillSummary
 import com.nekko.protocol.WorkspaceFolder
 import com.nekko.android.data.NewChatSpec
 import com.nekko.protocol.DraftStore
+import com.nekko.protocol.NewChatStart
+import com.nekko.protocol.RelayException
+import com.nekko.protocol.StepUpProof
+import com.nekko.android.ui.security.PendingStepUp
+import com.nekko.android.ui.security.StepUpSheet
 import com.nekko.android.data.ModelChoice
 import com.nekko.android.data.ModelPick
 import com.nekko.android.data.modelGroups
@@ -88,6 +93,7 @@ import com.nekko.android.ui.components.computerIconRes
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Channels
+import com.nekko.protocol.ChatFolders
 import com.nekko.protocol.PcSettings
 import com.nekko.protocol.Effort
 import com.nekko.protocol.catalogEffort
@@ -104,13 +110,9 @@ import com.nekko.android.ui.chat.ConnectNote
 import com.nekko.android.ui.chat.ConnectUndoLine
 import com.nekko.protocol.PublicProvider
 import com.nekko.protocol.RelayState
-import com.nekko.protocol.Session
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.nekko.android.ui.settings.stateName
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Start a chat on the active computer: pick a model (and optionally a folder).
@@ -177,19 +179,47 @@ fun NewChatScreen(
 
     var pick by rememberSaveable(stateSaver = ModelPickSaver) { mutableStateOf<ModelPick?>(null) }
     var touched by rememberSaveable { mutableStateOf(false) }
-    // A chat about a pull request (#2109) opens on the folder that holds its repository.
-    var workspaceId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId) }
     var busy by remember { mutableStateOf(false) }
     // Where the message box is in the window: read once at Send, so moving it redraws nothing.
     val composerBox = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     var modelsOpen by remember { mutableStateOf(false) }
     var modeOpen by remember { mutableStateOf(false) }
     /** Asks-first picked here (#2459); null follows the configuration, else the computer's default. */
-    var mode by rememberSaveable(c.activeId) { mutableStateOf<PcSettings.ChatMode?>(null) }
+    var mode by rememberSaveable(c.activeId) { mutableStateOf(PcSettings.ChatMode.of(repo.drafts.draft(DraftStore.NEW_CHAT).mode)) }
     /** The configuration picked for this chat; null follows the computer's starred one. */
-    var configurationId by rememberSaveable(c.activeId) { mutableStateOf<String?>(null) }
+    var configurationId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).savedModeId) }
+    /** The configuration and the Approvals set over it stay with the draft (#5670). */
+    fun choose(savedModeId: String?, over: PcSettings.ChatMode?) {
+        configurationId = savedModeId
+        mode = over
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(savedModeId = savedModeId, mode = over?.wire))
+    }
+    /** Advanced's settings changed for this chat, and its other folders (#5724): the draft holds them, so they wait and come back with it. */
+    val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
+    val advanced = drafts[DraftStore.NEW_CHAT]?.options.orEmpty()
+    // The chat's folders, main one first: picked for it (a pull request's repository, #2109), else the computer's starred ones (#5852).
+    val folders = ChatFolders.forNewChat(drafts[DraftStore.NEW_CHAT] ?: com.nekko.protocol.Draft(), c.pcSettings.defaultWorkspaceIds, c.workspaces)
+    val workspaceId = folders.firstOrNull()
+    fun changeAdvanced(change: (Map<String, kotlinx.serialization.json.JsonElement>) -> Map<String, kotlinx.serialization.json.JsonElement>) {
+        if (!ownsDraft()) return
+        val draft = repo.drafts.draft(DraftStore.NEW_CHAT)
+        repo.drafts.set(DraftStore.NEW_CHAT, draft.copy(options = change(draft.options)))
+    }
+    fun setFolders(main: String?, others: List<String>) {
+        if (!ownsDraft()) return
+        repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(workspaceId = main, supportingWorkspaceIds = others, foldersChosen = true))
+    }
+    /** The chat moved to another computer: what was chosen for it goes along, but for what names something on the one it left. */
+    fun carryAdvanced(chosen: Map<String, kotlinx.serialization.json.JsonElement>, to: String) {
+        val keep = NewChatStart.afterMoving(chosen)
+        if (keep.isEmpty() || repo.drafts.computerId != to) return
+        val draft = repo.drafts.draft(DraftStore.NEW_CHAT)
+        repo.drafts.set(DraftStore.NEW_CHAT, draft.copy(options = draft.options + keep))
+    }
     val configurations = c.pcSettings.savedModes.orEmpty()
     val configuration = configurations.firstOrNull { it.id == configurationId } ?: configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }
+    // Picked, but no longer in the computer's list: it was deleted there. Before the list is read nothing is known to be missing.
+    val configurationGone = configurationId != null && c.pcSettings.savedModes != null && configurations.none { it.id == configurationId }
     val approvals = mode ?: configuration?.options?.mode ?: c.pcSettings.effectiveMode
     var error by remember { mutableStateOf<String?>(null) }
     /** Automatic (2026-11-05): a local-model chat starts on a free computer. Off once a computer is picked by hand. */
@@ -213,6 +243,38 @@ fun NewChatScreen(
     val modelEffort = c.models.catalogEffort(pick?.providerId, modelId)
     // Picked here for this model; a configuration picked after it brings its own.
     var pickedEffort by remember(computerId, modelId) { mutableStateOf<Effort?>(null) }
+    /** The chat these choices start: what Advanced shows and the computer is asked for. Read fresh, so quick taps build on each other. */
+    fun chatStart(): NewChatStart {
+        val draft = if (ownsDraft()) repo.drafts.draft(DraftStore.NEW_CHAT) else com.nekko.protocol.Draft()
+        val provider = c.providers.firstOrNull { it.id == pick?.providerId }
+        val now = repo.state.value
+        val inChat = ChatFolders.forNewChat(draft, now.pcSettings.defaultWorkspaceIds, now.workspaces)
+        return NewChatStart(
+            starred = configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }, pick = configurations.firstOrNull { it.id == configurationId },
+            cloudModel = provider != null && !LocalProviders.isLocal(provider.kind), options = draft.options, mode = mode?.wire, effort = pickedEffort?.wire,
+            workspaceId = inChat.firstOrNull(), supportingWorkspaceIds = inChat.drop(1),
+        )
+    }
+    // The computer wanted a security key or code for what this chat may do: its sheet, and what waits for the answer.
+    var stepUp by remember { mutableStateOf<PendingStepUp?>(null) }
+    val stepUpAnswer = remember { arrayOfNulls<kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>>(1) }
+    val confirmed: suspend (suspend (StepUpProof?) -> kotlinx.serialization.json.JsonElement) -> kotlinx.serialization.json.JsonElement = { call ->
+        try {
+            call(null)
+        } catch (e: RelayException) {
+            if (e.refusal?.asksForStepUp != true) throw e
+            val answer = kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>()
+            stepUpAnswer[0] = answer
+            stepUp = PendingStepUp(res.getString(R.string.mode_sheet_title)) { proof -> answer.complete(call(proof)) }
+            try { answer.await() } finally { stepUp = null }
+        }
+    }
+    stepUp?.let { pending ->
+        StepUpSheet(repo, pending, onDone = { stepUp = null }, onDismiss = {
+            stepUp = null
+            stepUpAnswer[0]?.completeExceptionally(RelayException(res.getString(R.string.adv_not_confirmed)))
+        })
+    }
     val wantedEffort = pickedEffort ?: configuration?.options?.effort ?: savedEffort ?: c.pcSettings.effort
     val effort = modelEffort.supportedOverride(wantedEffort)
     // The chosen model's name, effort and plan limits, kept current while this screen shows.
@@ -276,7 +338,6 @@ fun NewChatScreen(
     val pickedKind = c.providers.firstOrNull { it.id == pick?.providerId }?.kind
     val isLocal = LocalProviders.isLocal(pickedKind) || (autoChoseModel && pickedKind == null)
     // Automatic can choose: a local model, other computers connected, and no folder (a folder decides the computer).
-    val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
     val canUseReusable = online && !formKind && !videoChat && host != null
     fun canPickReusable(): Boolean = ownsDraft() && repo.state.value.conn == RelayState.ONLINE &&
         kindWire == com.nekko.protocol.NewChatKind.AGENT.wire
@@ -317,7 +378,9 @@ fun NewChatScreen(
             }
             if (!autoOn || !ownsDraft() || pick != chosen || busy) return@LaunchedEffect
             // Moved by Automatic: the folder stays unset, and the model is that computer's.
+            val chosenSettings = repo.drafts.draft(DraftStore.NEW_CHAT).options
             repo.connect(target)
+            carryAdvanced(chosenSettings, target)
             pick = ModelPick(next.first, next.second)
             touched = true
             autoChoseModel = true
@@ -339,11 +402,12 @@ fun NewChatScreen(
             // The model, folder and effort are the old computer's; the new one's defaults are picked when its models arrive.
             pick = null
             touched = false
-            workspaceId = null
             error = null
             scope.launch {
                 try {
+                    val chosenSettings = if (ownsDraft()) repo.drafts.draft(DraftStore.NEW_CHAT).options else emptyMap()
                     repo.connect(id)
+                    carryAdvanced(chosenSettings, id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -366,42 +430,35 @@ fun NewChatScreen(
         try {
             val r = repo.remote()
             fun checkRoute() = check(ownsDraft() && repo.remote() === r) { res.getString(R.string.chats_route_changed) }
-            val created = r.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let { JsonPrimitive(it) }).toTypedArray())
-            val session = Session.from(created) ?: throw IllegalStateException(res.getString(R.string.chats_not_created))
-            checkRoute()
-            // The computer starts a chat in its starred configuration; one picked here goes on first, so what is set below still wins.
-            configurationId?.takeIf { it != session.savedModeId && configuration?.id == it }?.let { repo.applySavedMode(session.id, it) }
-            checkRoute()
-            r.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), buildJsonObject {
-                put("providerId", chosen.providerId)
-                put("modelId", chosen.modelId)
-                val state = repo.state.value
-                state.models.catalogEffort(chosen.providerId, chosen.modelId)
-                    .supportedOverride(wantedEffort)?.let { put("effort", it.wire) }
+            val settings = chatStart()
+            // Every choice goes on before the first message; a refusal keeps the draft and says why, rather than start without one.
+            val sessionId = repo.createChat(
+                NewChatSpec(
+                    chosen.providerId, chosen.modelId, settings.workspaceId,
+                    mode = mode?.takeIf { it != (configuration?.options?.mode ?: repo.state.value.pcSettings.effectiveMode) }?.wire,
+                    effort = repo.state.value.models.catalogEffort(chosen.providerId, chosen.modelId).supportedOverride(wantedEffort)?.wire,
+                    savedModeId = configurationId?.takeIf { configuration?.id == it },
+                    supportingWorkspaceIds = settings.supportingWorkspaceIds, options = settings.toSend,
+                ),
                 // A video chat is made on the computer like a picture chat (#4030).
-                kind.chatType?.takeIf { videoChat }?.let { put("chatType", it) }
-            })
-            checkRoute()
-            // A mode the computer wants confirmed (step-up) stays at its default; the chat's own control changes it.
-            mode?.takeIf { it != (configuration?.options?.mode ?: repo.state.value.pcSettings.effectiveMode) }?.let { m ->
-                try { repo.setNewChatMode(r, session.id, m) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-            }
+                chatType = kind.chatType?.takeIf { videoChat }, notCreated = res.getString(R.string.chats_not_created), stillHere = ::checkRoute, ask = confirmed,
+            )
             checkRoute()
             if (talk) {
                 // A double tap on the mic: the chat is made and opened, and its own bar starts Talk. What is typed stays the draft.
-                com.nekko.android.voice.PendingTalk.request(session.id)
+                com.nekko.android.voice.PendingTalk.request(sessionId)
             } else {
                 if (text.isNotBlank() || skill != null || images.isNotEmpty()) {
-                    repo.outbox.add(session.id, text, skill, images)
+                    repo.outbox.add(sessionId, text, skill, images)
                     repo.outbox.flushSoon()
                     // The chat opens with the message on its way from here to the top.
                     if (text.isNotBlank() && skill == null && !videoChat) {
-                        com.nekko.android.ui.chat.ChatStarts.begin(com.nekko.android.ui.chat.ChatStart(session.id, text.trim(), images, composerBox[0]))
+                        com.nekko.android.ui.chat.ChatStarts.begin(com.nekko.android.ui.chat.ChatStart(sessionId, text.trim(), images, composerBox[0]))
                     }
                 }
                 repo.drafts.clear(DraftStore.NEW_CHAT)
             }
-            onCreated(session.id)
+            onCreated(sessionId)
         } finally {
             busy = false
         }
@@ -434,16 +491,18 @@ fun NewChatScreen(
     }
     if (modeOpen && active != null) {
         com.nekko.android.ui.chat.NewChatConfigurationsSheet(
-            configurations, configuration, c.pcSettings.defaultSavedModeId, approvals,
+            configurations, chatStart(), pick?.providerId, c, runnable,
+            com.nekko.android.ui.chat.newChatActions(repo, res, ::chatStart, set = { key, value -> changeAdvanced { it + (key to value) } }, setFolders = ::setFolders),
+            approvals,
             onPick = {
-                configurationId = it.id
-                // Its own Approvals and effort, not what was picked before it.
-                mode = null
+                // Its own Approvals, effort and settings, not what was picked before it.
+                choose(it.id, null)
                 pickedEffort = null
+                changeAdvanced(NewChatStart::afterPicking)
             },
-            onApprovals = { mode = it },
+            onApprovals = { choose(configurationId, it) },
             onDismiss = { modeOpen = false },
-        ) {
+            runOn = {
             com.nekko.android.ui.chat.PlaceRow(
                 {
                     if (!autoShown && computerIconRes(active.icon) != null) ComputerIcon(active.icon, tint = p.inkSoft)
@@ -467,18 +526,8 @@ fun NewChatScreen(
                     DeviceItem(stringResource(R.string.chats_this_phone), null, false, Modifier.testTag("newChat.runOn.phone"), detail = stringResource(R.string.newchat_this_phone_detail), vector = Icons.Outlined.PhoneAndroid) { close(); modeOpen = false; phone() }
                 }
             }
-            com.nekko.android.ui.chat.PlaceRow(
-                { Icon(androidx.compose.ui.res.painterResource(R.drawable.composer_folder), contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp)) },
-                stringResource(R.string.chats_folder), c.workspaces.firstOrNull { it.id == workspaceId }?.name ?: stringResource(R.string.configurations_no_folder), "newChat.folder",
-            ) { close ->
-                DeviceItem(stringResource(R.string.configurations_no_folder), null, workspaceId == null, Modifier.testTag("newChat.folder.none")) { close(); workspaceId = null }
-                c.workspaces.forEach { w ->
-                    DeviceItem(w.name, null, w.id == workspaceId, Modifier.testTag("newChat.folder.${w.id}")) { close(); workspaceId = w.id }
-                }
-                androidx.compose.material3.HorizontalDivider(color = p.line)
-                DeviceItem(stringResource(R.string.configurations_manage_folders), null, false, Modifier.testTag("newChat.folder.manage")) { close(); modeOpen = false; onFolders() }
-            }
-        }
+            },
+        )
     }
 
     // The system Back gesture drops the share too, like the top-bar arrow.
@@ -509,6 +558,21 @@ fun NewChatScreen(
                     style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
                     modifier = Modifier.padding(bottom = 6.dp).testTag("newChat.offlineNote"))
             }
+    }
+    val configurationChip: @Composable () -> Unit = {
+        val edited = chatStart().changed.isNotEmpty()
+        com.nekko.android.ui.chat.ConfigurationChip(
+            configuration?.icon?.let { com.nekko.android.ui.chat.savedModeGlyph(it) }, approvals,
+            when {
+                edited -> stringResource(R.string.mode_line_edited, configuration?.name.orEmpty())
+                configuration != null -> configuration.name
+                advanced.isNotEmpty() -> stringResource(R.string.mode_line_custom)
+                // An older computer has no configurations: its Approvals level is the one there is.
+                c.pcSettings.savedModes == null -> com.nekko.android.ui.chat.approvalsName(approvals)
+                else -> stringResource(R.string.mode_line_custom)
+            },
+            emptyList(), { modeOpen = true }, Modifier.testTag("newChat.configurations"), open = modeOpen,
+        )
     }
     val morph = com.nekko.android.ui.chat.LocalComposerMorph.current.takeIf { minimize }
     // What fills the bottom: the message box, or the form that stands in for it.
@@ -573,9 +637,15 @@ fun NewChatScreen(
                 videoChat && !online -> NCard {
                     Text(stringResource(R.string.chat_video_offline), color = p.warning)
                 }
-                !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft) { model ->
-                    defaults?.effort(active.id, model)
-                } }
+                !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(
+                    repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft,
+                    workspaceId = workspaceId, onWorkspace = { setFolders(it, emptyList()) },
+                    // Known while this phone has read the computer's list; the sheet then has the folder too.
+                    configurationChip = configurationChip.takeIf { c.pcSettings.savedModes != null },
+                    // With no configuration known, the pick still travels by its id and the computer reads its settings.
+                    settings = ::chatStart,
+                    savedModeId = configurationId.takeUnless { configurationGone }, mode = mode ?: configuration?.options?.mode?.takeIf { configurationId != null },
+                ) { model -> configuration?.options?.effort ?: defaults?.effort(active.id, model) } }
                 else -> NewChatComposer(
                     onBox = { composerBox[0] = it },
                     kind = kind,
@@ -589,18 +659,7 @@ fun NewChatScreen(
                     workspaceId = workspaceId,
                     modeChip = { com.nekko.android.ui.chat.ComposerModeChip(kind, "newChat", choose = ::chooseKind) },
                     chips = {
-                        val edited = configuration != null && mode != null && mode != configuration.options.mode
-                        com.nekko.android.ui.chat.ConfigurationChip(
-                            configuration?.icon?.let { com.nekko.android.ui.chat.savedModeGlyph(it) }, approvals,
-                            when {
-                                edited -> stringResource(R.string.mode_line_edited, configuration?.name.orEmpty())
-                                configuration != null -> configuration.name
-                                // An older computer has no configurations: its Approvals level is the one there is.
-                                c.pcSettings.savedModes == null -> com.nekko.android.ui.chat.approvalsName(approvals)
-                                else -> stringResource(R.string.mode_line_custom)
-                            },
-                            emptyList(), { modeOpen = true }, Modifier.testTag("newChat.configurations"), open = modeOpen,
-                        )
+                        configurationChip()
                         com.nekko.android.ui.chat.ModelChip(
                             pick?.let { pk -> groups.firstOrNull { it.provider.id == pk.providerId }?.models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId },
                             modelEffort?.levels.orEmpty(), effort, LimitLine.tightest(pick?.let { c.limits[it.providerId] }, pick?.modelId),
@@ -625,6 +684,10 @@ fun NewChatScreen(
                     morph = morph,
                 )
             }
+            if (configurationGone && !formKind) Text(
+                stringResource(R.string.configurations_gone), style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("newChat.configurationGone"),
+            )
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.danger, modifier = Modifier.padding(top = 8.dp)) }
             if (autoShown) {
                 val name = active?.name.orEmpty()
@@ -848,18 +911,25 @@ private fun OfflineNewChat(
     shared: String?,
     onQueued: () -> Unit,
     ownsDraft: () -> Boolean,
+    workspaceId: String?,
+    onWorkspace: (String?) -> Unit,
+    /** Opens the Configurations sheet, which has the folder; null before the computer's list was ever read. */
+    configurationChip: (@Composable () -> Unit)?,
+    /** The settings and folders chosen, read when the chat is put in the outbox. */
+    settings: () -> NewChatStart,
+    savedModeId: String?,
+    mode: PcSettings.ChatMode?,
     rememberedEffort: (String) -> Effort?,
 ) {
     val p = Nekko.palette
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
-    var text by rememberSaveable { mutableStateOf(saved.text.ifEmpty { shared.orEmpty() }) }
-    var workspaceId by rememberSaveable { mutableStateOf(saved.workspaceId) }
+    var text by rememberSaveable { mutableStateOf(shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text) }
     // The model can't be listed offline: the one this chat came back with, else the phone's default for this computer.
     val pick = saved.providerId?.let { pid -> saved.modelId?.let { ModelPick(pid, it) } } ?: phonePick
     var skill by remember { mutableStateOf(saved.skill) }
-    LaunchedEffect(text, skill, workspaceId) {
-        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, skill = skill, workspaceId = workspaceId))
+    LaunchedEffect(text, skill) {
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, skill = skill))
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -874,11 +944,12 @@ private fun OfflineNewChat(
         } else {
             Label(Icons.Outlined.Memory, stringResource(R.string.chats_model_named, pick.modelId))
         }
-        if (workspaces.isNotEmpty()) {
+        if (configurationChip != null) configurationChip()
+        else if (workspaces.isNotEmpty()) {
             Label(Icons.Outlined.Folder, stringResource(R.string.chats_folder))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { workspaceId = null }
-                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { workspaceId = w.id } }
+                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { onWorkspace(null) }
+                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { onWorkspace(w.id) } }
             }
         }
         skill?.let { com.nekko.android.ui.chat.SkillChip("/${it.name}", Icons.Filled.Extension, stringResource(R.string.chat_remove_skill, it.name)) { skill = null } }
@@ -894,8 +965,10 @@ private fun OfflineNewChat(
                 val chosen = pick ?: return@Button
                 if (!ownsDraft()) return@Button
                 val level = Effort.parse(saved.effort) ?: rememberedEffort(chosen.modelId)
-                repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId,
-                    effort = level?.wire))
+                val start = settings()
+                repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, start.workspaceId,
+                    mode = mode?.wire, effort = level?.wire, savedModeId = savedModeId,
+                    supportingWorkspaceIds = start.supportingWorkspaceIds, options = start.toSend))
                 repo.drafts.clear(DraftStore.NEW_CHAT)
                 hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 onQueued()
@@ -1017,12 +1090,13 @@ private fun NewChatComposer(
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.
-    var draft by remember { mutableStateOf(shared ?: saved.text) }
+    val opening = remember { shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text }
+    var draft by remember { mutableStateOf(opening) }
     var draftSkill by remember { mutableStateOf(saved.skill.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }) }
     val owner = remember { repo.drafts.computerId }
-    LaunchedEffect(draft, draftSkill, photoState.photos, workspaceId) {
+    LaunchedEffect(draft, draftSkill, photoState.photos) {
         if (repo.drafts.computerId == owner) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(
-            text = draft, skill = draftSkill, images = photoState.photos.map { it.dataUrl }, workspaceId = workspaceId,
+            text = draft, skill = draftSkill, images = photoState.photos.map { it.dataUrl },
         ))
     }
     var base by remember { mutableStateOf<com.nekko.protocol.ContextUsage?>(null) }
@@ -1063,7 +1137,7 @@ private fun NewChatComposer(
             queued = emptyList(),
             onSend = onStart,
             onStop = {},
-            initialText = shared ?: saved.text,
+            initialText = opening,
             attach = attach,
             mic = mic,
             onVoiceConversation = mic?.onTalk?.let { gateTalk ->

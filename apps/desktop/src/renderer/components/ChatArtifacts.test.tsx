@@ -24,7 +24,7 @@ vi.mock('react', async importOriginal => {
   };
   return { ...original, ...mocked, default: { ...original, ...mocked } };
 });
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }), setState: hooks.setStore } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({ sessions: [], computers: [] }), { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }), setState: hooks.setStore }) }));
 afterEach(() => { hooks.states = []; hooks.index = 0; hooks.effects = []; hooks.sandbox = false; hooks.el = { clientWidth: 640 }; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 const page = { path: 'C:/demo/pricing/index.html', title: 'Pricing page', filename: 'index.html' };

@@ -8,7 +8,7 @@ Open **Settings → Agents → Workflow**. A workflow controls how the desktop p
 
 - Include agent instructions, conversation history and permitted tools.
 - Fit older tool results to the available context and recover from transient failures by default.
-- Respect the existing **Prompt caching** setting in Agent loop. Provider support varies. Disabling it does not control provider-side caching.
+- Ask the provider to cache the prompt. Provider support varies.
 - Optionally limit history to four turns. This experiment is off by default: it can discard earlier decisions. It never expands a tighter limit.
 
 ~~~mermaid
@@ -76,4 +76,4 @@ Retrieval deserves an independent choice: selecting where to search is different
 
 ## Keeping devices together
 
-On each computer sign into the same account, join encrypted sync and enable **Saved prompts, modes and skills** under Sync. Enable **Chats** for the host's current chat settings as well. The workflow and its retry, fitting and history options travel with reusable settings. Prompt caching is still a separate provider setting. A conflicting saved configuration appears with “(conflict)” in its name; compare the two before removing either. In Configurations, hover or focus a saved name to delete it. Folder access and plugin installation are separate decisions on each computer.
+On each computer sign into the same account, join encrypted sync and keep **Saved prompts, modes and skills** on under Sync (it is by default). Keep **Chats** on for the host's current chat settings as well. The workflow and its retry, fitting and history options travel with reusable settings. A conflicting saved configuration appears with “(conflict)” in its name; compare the two before removing either. In Configurations, hover or focus a saved name to delete it. Folder access and plugin installation are separate decisions on each computer.

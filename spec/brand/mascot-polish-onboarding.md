@@ -36,6 +36,8 @@ Each agent window's own pixel Nekko peeks over the **left end of its composer**,
 
 Click or keyboard-activate Nekko above an existing chat’s composer to see his happy face briefly, even while the agent is working. The reaction is local to that chat and changes neither the draft nor the agent’s status. While Nekko is ducked for an approval he cannot be activated. Implemented in the desktop and shared Local Web UI renderer.
 
+He stays on the message box while the chat's page is pulled up behind him to refresh it: the spinner pops up beside him and startles him, he watches it, then pulls the page shut behind him and smiles (#5752, [Desktop: pull a chat up to refresh it](../chat/scroll-to-latest.md)).
+
 Acceptance: the cat's chin meets the composer edge; paws hidden while the composer is unfocused and shown while it has focus; he never overlaps the plan sheet; his pupils move right as the caret walks right and back on Home.
 
 ### He ducks while an approval waits

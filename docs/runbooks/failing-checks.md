@@ -5,7 +5,8 @@ What to do when a required check is red, on your PR or on `main`, and how long t
 ## When a check fails on `main` too
 
 The repo's required check is `gate`, which passes when every job its run needed
-passed. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
+passed. A run replaced by a newer push or label ends its `gate` as cancelled, not failed:
+nothing to diagnose there, and it still blocks the merge. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
 (decision 0056), so `gate` on the PR also waits for the speed contract and the
 itests (decision 0059):
 
@@ -15,7 +16,7 @@ itests (decision 0059):
 | Full | nightly at 03:17 JST (skipped if `main` has not moved), or `gh workflow run ci.yml --ref <branch>` | every job on every OS, macOS included, plus `perf` and the itests |
 
 Every other platform build is nightly too, or on a PR with its label:
-`deploy:ios` (Native iOS; CodeQL's Swift scan is nightly only), `deploy:android` (Native Android),
+`deploy:ios` (Native iOS's must-pass suite; CodeQL's Swift scan is nightly only), `deploy:android` (Native Android),
 `deploy:macos` (dev identity, nekkod darwin, decision-model CoreML, the macOS
 installer), `deploy:windows` (the Windows installer). Add the label to a PR that
 changes that platform's code (`cfg(target_os = ...)`, ConPTY, the dev bundle,
@@ -148,6 +149,10 @@ issue. PRs, batches and main runs skip them; the nightly run still runs them, so
 issues keep getting evidence. List a test only when the same code both passes and
 fails it; a test that fails every time is a regression to fix, never to list. Take its
 line out in the PR that fixes it.
+
+The nightly run is the only one with every test. When it is red it opens the `ios-nightly`
+issue, or comments on the open one, naming each group and test that failed on both tries. Fix
+forward from there, and close the issue once a nightly run is green.
 
 An admin merge skips `gate`, so the Native iOS run that follows it on `main` is the check
 it skipped. When that run is red, it comments on the merged PR: fix forward from there

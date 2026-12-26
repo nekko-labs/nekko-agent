@@ -4,16 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!--
-      'wasm-unsafe-eval' and data: in connect-src are for the terminal: ghostty-web
-      compiles Ghostty's terminal core from an inlined data: URL. Neither allows
-      running script text; wasm-unsafe-eval covers WebAssembly compilation only.
+      data: in connect-src is for saving pictures, which are read from data: URLs.
       frame-src is for the Browser pane in the Local Web UI, which has no
       <webview> and shows the page in a sandboxed iframe instead. nekko-mod: is
       a plugin's panel, in a sandboxed frame with an opaque origin (#4333).
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws: wss: data:; frame-src 'self' blob: http: https: nekko-mod:; manifest-src 'self'; worker-src 'self'"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; script-src 'self'; connect-src 'self' ws: wss: data:; frame-src 'self' blob: http: https: nekko-mod:; manifest-src 'self'; worker-src 'self'"
     />
     <!-- Until the theme is applied (store.applyTheme then follows the app's own paper). -->
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbfd" />

@@ -52,7 +52,7 @@ If only the synced copy is available, you can read it, but changing the model ca
 
 ## Reconnecting and reading replies on iPhone and iPad
 
-When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.
+When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. A chat with extra folders or other choices that need confirming waits too; when the computer is back, open the phone app and it asks for Face ID or your screen lock before starting the chat. Image chats keep their own reconnect instructions.
 
 On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. On iPhone and Android, scroll into history to stop following, then tap **↓ Scroll to latest** above the message box to resume. It also works in finished chats and chats that run on the phone. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
 
@@ -86,7 +86,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Nekko Cloud > Fleet management, choose **Create a fleet**, and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -185,7 +185,7 @@ Each chat row on the iPhone and on Android reads like the desktop's agent card. 
 
 On the iPhone a row is two lines at most, with no preview of the conversation and no divider lines: the title and when it last moved, then those facts. Under a chat, each sub-agent it spawned gets its own line, hanging from the chat on a thin tree line as on the desktop, with its status, its title and, at the end, the model it runs on (*Haiku 5.5*). Tap one to open the sub-agent's chat; **View → Card details → Sub-agents** hides them. Android still shows the preview and no sub-agent lines.
 
-From New chat's folder picker, choose **Manage folders** to add a computer path or remove a saved folder. Removing never deletes files. Stars select default folders for future chats: the first is primary, and the others are supporting folders. An explicit folder choice overrides those defaults for the current chat. Changing supporting folders may ask for device authentication; multi-folder starts wait for an online computer rather than queue a start that could lose folder context.
+**Configurations** lists the folders and repositories in the chat, the main one first. Tap × to take one out, or **Folders** to open the list: what is in the chat is on top, and a tap adds one of the others. **Add a folder** takes a path on the computer, and in a started chat **Add a repository** clones one from your connected GitHub or GitLab account. Starred ones are connected in every new chat, the first as the main folder; what you pick for a chat replaces them. To remove a saved folder from the computer's list, open **Files**. Removing never deletes files. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
 
 ## The phone app
 
@@ -321,12 +321,26 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > swiping right past **Menu** to **Pin** it instead; you feel each step. Android works the same way. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
+> **Library** (iPhone and Android): what your agents make on computers with Nekko Cloud sync on, as cards grouped
+> by kind, Designs first. The chips under the search jump between groups and follow as you scroll;
+> each group shows 12 cards, and **Show more** adds up to 100 and says how many. Pictures load as a
+> card comes near the screen. The first time Library has files, Nekko welcomes you and offers a short
+> tour he runs one tap at a time, on an example file (nothing real is opened, shared or sent): tap
+> anywhere or **Next** to go on, **Back** to go back, **Skip** to leave. **Watch the tour** in the
+> **•••** menu plays it again. With Reduce Motion (Android: Remove animations) the welcome starts finished and the
+> tour cuts between steps; VoiceOver or TalkBack reads each step and stops only on Back, Next and Skip.
+>
+> **Sharing a file** (iPhone and Android): open it in Library and tap **Share**. Add people by name or email and
+> **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the phone and
+> the key is only in the link. **Stop sharing** ends it at once, with **Undo**. Sharing needs a Nekko
+> Cloud plan that includes it; **Send a copy** hands over the file itself and needs nothing.
+>
 > **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
 > **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
-> then the file opens read-only in the viewer its kind uses. It is unlocked on the phone with the key
+> then the file opens in the viewer its kind uses. It is unlocked on the phone with the key
 > from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
-> one for certain people asks you to sign in to Nekko Cloud as someone it was shared with, or to view
-> it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
+> one for certain people asks for the address the invite went to and emails it a code, then opens the
+> file with a free account or without one. You can also view it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
 >
 > **Connectors** (iPhone): **Settings → Connectors** (or **Extras → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
@@ -346,9 +360,15 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **A shared link** (Android): **Open in Nekko Agent** on a Nekko Cloud share link's page opens the
 > file in **Library**. A card shows it downloading from Nekko Cloud and unlocking on the phone, then
-> the file opens read-only, with **View on the web** and **Remove from Library**. A link anyone may
-> open needs no sign-in; a link for certain people asks you to sign in as someone it was shared with.
+> the file opens, with **View on the web** and **Remove from Library**. A link anyone may
+> open needs no sign-in; one for certain people asks for the address the invite went to and emails it a
+> code, then opens the file with a free account or without one.
 > The copy stays in Library under **Shared with you** until you remove it.
+>
+> **Editing a shared file** (iPhone and Android): with **Can edit**, a text file shared with you has **Edit**. What you type is kept on
+> the phone and sent when you pause, tap **Done** or leave. If someone else changed the same lines, choose **Keep mine** or
+> **Use theirs**. To let someone edit your file, tap their role under **Share**, or pick **Edit** under **Who can open it**.
+> Their edits show on your phone; the file on your computer doesn't change.
 >
 > **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
@@ -376,6 +396,15 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;
 > how much of the memory for models they take; and this chat's context. The monitor is read every
 > few seconds only while Advanced mode is on and a chat is open.
+> **Advanced Configurations** (iPhone and Android): in a chat, the Configurations sheet's Advanced view has every row of the
+> desktop's Advanced panel, in its groups. *Environment*: where it runs, **Use worktrees**, **Folders** (add one, or remove one
+> other than the main folder) and **Memory**. *Run with every chat*: **Skills** and **Saved prompt**. *Privacy*: **Incognito**,
+> **Read other chats**, **Internet access**, **Approvals**, **Tools**, **MCP servers** and **Connectors**. *Approach*:
+> **Orchestration mode** (No subagents, Swarm only, Optimized) and **Code mode**. A row that can't change with the chat's
+> settings stays and says why, as on the desktop: for example Use worktrees once the chat has started, or Code mode for
+> Claude Code. Where a chat runs is set when it starts; start a new chat to run it elsewhere. New chat's Advanced view has the same
+> rows, and there you can still choose the computer, the main folder and worktrees. Your choices stay with the draft and
+> apply before the first message.
 > **The agent's plan** (iPhone): as on the desktop, the agent's plan sits behind the top of the
 > message box. Folded, it shows the step being worked (its kind, such as Build or Verify, and
 > *2 of 4*) and chips for it: sub-agents, its check, the PR it opened with its CI, and the task it
@@ -560,7 +589,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >   and Remove, and the agent reads it at its next step. A message with photos or a skill, or one
 >   for a Claude Code chat, runs when the reply ends. An edit only lands if that prompt hasn't
 >   started yet; otherwise nothing changes.
-> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once.
+> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once. The chat notes where the reply was interrupted.
 > - **Fork:** touch and hold a message. On your prompt, **Edit in a new chat** starts a new chat with
 >   the conversation before it and the prompt in the message box; on a reply, **Fork from here**.
 > - **Photos:** selected photos appear as thumbnails in the iPhone's message box and **New chat**, before you send. Tap one to inspect it full screen, or use its **Remove photo** button to remove just that photo. Sent photos stay visible in the message bubble; tap one to open the same viewer. It sharpens as the computer sends the photo at full size (a spinner shows while it loads). **⋯** saves it to Photos, copies it or shares it, and swiping up or down closes the viewer. **+ → Paste image** adds photos from the clipboard. Chats carry small previews; the viewer asks for one full-size photo at a time (`session:photo`). Older or unavailable photos may show a placeholder. Offline saved transcripts keep only photo counts.
@@ -785,9 +814,10 @@ changes how the computer itself is set up:
   the computer's hardware readings, the Model Server's loaded models and a chat's context size,
   and unload a model; load a model, unload them all, and choose how many stay loaded, when an idle
   one unloads and whether a chat may load one, while the Model Server lets connected devices choose
-  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield
-  and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
-  or the screen lock;
+  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield,
+  the skills and saved prompts it always runs, its orchestration mode, which MCP servers and connectors it uses,
+  whether it may read your other chats, and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
+  or the screen lock (a phone sees only an MCP server's name and whether it is on, never its command or address);
   git in a chat's folder and its terminals and SSH (below); a chat's or saved folder's files and the computer's logs (below);
   and a few settings (below).
 - **Never allowed from a phone:** wiping data or resetting settings, remote access itself (pairing,
@@ -995,6 +1025,12 @@ on. Without Tailscale on this computer the row links to Tailscale and can't be t
   only to Tailscale names); it moves between the other routes the same way.
   Switch **Also on this Wi-Fi** off to keep the relay on the tailnet only; pair the phone again
   after changing it. Phones paired before this keep the one route until they scan a new code.
+- **An asleep computer shows as offline at once** (iPhone and Android): when the pairing code
+  carries Nekko Cloud Relay too, the phone asks that relay whether the computer is connected
+  while it tries the computer's own addresses. If the relay says no, the phone shows the computer
+  as offline straight away, opens chats from their saved copy without waiting, and waits on the
+  relay, which tells it the moment the computer is back. A LAN or Tailscale connection that
+  already opened is kept, since the computer can be on your Wi-Fi while its internet is down.
 
 **After pairing over Tailscale** (iPhone and Android), the phone shows **Set up Tailscale**: is
 Tailscale on on this phone (with **Open Tailscale**), does the computer answer, and how to keep it

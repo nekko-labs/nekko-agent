@@ -21,6 +21,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -141,6 +143,180 @@ class OutboxJourneyTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chats.pendingNew")).fetchSemanticsNodes().isEmpty() }
     }
 
+    /**
+     * #5670: the picked configuration and its Approvals stay with the draft, and with the chat that waits for the computer.
+     * With `-e nekkoRevision before`, over an older build of the app, it only takes its two pictures.
+     */
+    @Test fun aPickedConfigurationStaysWithTheDraftAndTheWaitingChat() {
+        computer.savedModes = SAVED
+        val repo = repo()
+        var screen by mutableStateOf("new")
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                when (screen) {
+                    "new" -> NewChatScreen(repo, onBack = {}, phonePick = ModelPick("anthropic", "claude-opus-4-7"), onPair = {}, onCreated = {}, onQueued = { screen = "sent" })
+                    else -> androidx.compose.material3.Text("Away")
+                }
+            }
+        }
+        fun chipSays(name: String) = compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("newChat.configurations") and androidx.compose.ui.test.hasAnyDescendant(hasText(name)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        chipSays("Everyday")
+        compose.onNodeWithTag("newChat.configurations").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.configuration.reviews").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("newChat.configuration.reviews").performClick()
+        settle()
+        androidx.test.espresso.Espresso.pressBack()
+        chipSays("Reviews")
+
+        // Away and back: still Reviews, not the starred one.
+        screen = "away"
+        settle()
+        val before = InstrumentationRegistry.getArguments().getString("nekkoRevision") == "before"
+        val revision = if (before) "before" else "after"
+        screen = "new"
+        chipSays(if (before) "Everyday" else "Reviews")
+        settle()
+        shot("draft-configuration-back-$revision")
+
+        // The computer goes away: the same choice, and the chat waits with it.
+        computer.online = false
+        computer.goOffline()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.firstMessage").fetchSemanticsNodes().isNotEmpty() }
+        if (!before) chipSays("Reviews")
+        compose.onNodeWithTag("newChat.firstMessage").performTextInput("Review the release notes")
+        settle()
+        shot("draft-configuration-offline-$revision")
+        if (before) return
+        compose.onNodeWithTag("newChat.startWhenOnline").performClick()
+        compose.waitUntil(5_000) { screen == "sent" }
+        val waiting = repo.outbox.state.value.pendingNewChats.single().newChat!!
+        assertEquals("reviews" to "ask", waiting.savedModeId to waiting.mode)
+
+        computer.online = true
+        computer.goOnline()
+        compose.waitUntil(15_000) { repo.outbox.state.value.items.isEmpty() }
+        assertEquals(listOf(listOf("s1", "reviews")), computer.applied.toList())
+        assertEquals("ask", computer.modes.last())
+        assertEquals(1, computer.sends)
+
+        // Sent: the next new chat starts in the starred one again.
+        screen = "new"
+        chipSays("Everyday")
+    }
+
+    /**
+     * #5724: New chat's Advanced has the rows an open chat has. What is changed there stays with the draft, waits with the
+     * chat for the computer, and is what the computer is asked for. With `-e nekkoRevision before` it only takes its picture.
+     */
+    @Test fun advancedSettingsStayWithTheDraftAndReachTheStartedChat() {
+        computer.savedModes = SAVED + LISTS
+        computer.workspaces = """[{"id":"app","name":"nekko-agent","path":"/code/nekko-agent"},{"id":"site","name":"website","path":"/code/website"}]"""
+        val before = InstrumentationRegistry.getArguments().getString("nekkoRevision") == "before"
+        val prefs = ApplicationProvider.getApplicationContext<NekkoApp>().phonePrefs
+        prefs.set(com.nekko.android.monitors.EXPERT_MODE, true)
+        val repo = repo()
+        var screen by mutableStateOf("new")
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                androidx.compose.runtime.CompositionLocalProvider(com.nekko.android.ui.simple.LocalSimple provides com.nekko.android.ui.simple.rememberSimpleView(prefs)) {
+                    if (screen == "new") NewChatScreen(repo, onBack = {}, phonePick = ModelPick("anthropic", "claude-opus-4-7"), onPair = {}, onCreated = {}, onQueued = { screen = "sent" })
+                    else androidx.compose.material3.Text("Away")
+                }
+            }
+        }
+        fun shown(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        fun gone(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        fun switch(row: String) = compose.onNode(androidx.compose.ui.test.isToggleable() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
+        fun back() { androidx.test.espresso.Espresso.pressBack(); settle() }
+        compose.waitUntil(10_000) { repo.state.value.pcSettings.savedModes != null && repo.state.value.workspaces.size == 2 }
+        shown("newChat.configurations")
+        compose.onNodeWithTag("newChat.configurations").performClick()
+        shown("newChat.device")
+        settle()
+        shot("new-chat-advanced-1-${if (before) "before" else "after"}")
+        if (before) return
+
+        for (row in listOf("newChat.device", "mode.adv.worktree", "mode.adv.folders", "mode.adv.memory", "mode.adv.skills", "mode.adv.prompts", "mode.adv.incognito", "mode.adv.readOtherChats",
+            "mode.adv.internet", "run.disabledTools", "mode.adv.mcp", "mode.adv.connectors", "mode.adv.orchestration", "mode.adv.codeMode")) compose.onNodeWithTag(row).assertExists(row)
+        switch("mode.adv.worktree").performScrollTo().performClick()
+        compose.onNodeWithTag("mode.adv.folders").performScrollTo().performClick()
+        shown("mode.adv.foldersSheet")
+        compose.onNodeWithTag("folders.other.app").performClick()
+        shown("folders.app")
+        compose.onNodeWithTag("folders.other.site").performClick()
+        shown("folders.site")
+        settle()
+        shot("new-chat-advanced-2-folders")
+        back()
+        // #5867: the keyboard New chat had up can take the first Back.
+        if (compose.onAllNodesWithTag("mode.adv.foldersSheet").fetchSemanticsNodes().isNotEmpty()) back()
+        gone("mode.adv.foldersSheet")
+        switch("mode.adv.readOtherChats").performScrollTo().performClick()
+        settle()
+        shot("new-chat-advanced-3-privacy")
+        compose.onNodeWithTag("mode.adv.mcp").performScrollTo().performClick()
+        shown("mode.adv.switches")
+        switch("switch.browser").performClick()
+        settle()
+        shot("new-chat-advanced-4-mcp")
+        back()
+        compose.onNodeWithTag("mode.adv.codeMode").performScrollTo()
+        settle()
+        shot("new-chat-advanced-5-approach")
+        prefs.set(com.nekko.android.monitors.EXPERT_MODE, false)
+        shown("mode.simple.also")
+        settle()
+        shot("new-chat-advanced-6-simple")
+        prefs.set(com.nekko.android.monitors.EXPERT_MODE, true)
+        back()
+
+        // Away and back: the same choices, and the chip says the configuration was changed.
+        screen = "away"
+        settle()
+        screen = "new"
+        val chosen = repo.drafts.draft(com.nekko.protocol.DraftStore.NEW_CHAT)
+        assertEquals(setOf("gitIsolation", "readOtherChats", "disabledMcpServers"), chosen.options.keys)
+        assertEquals("app" to listOf("site"), chosen.workspaceId to chosen.supportingWorkspaceIds)
+        shown("newChat.configurations")
+        settle()
+        shot("new-chat-advanced-7-chip")
+
+        // The computer goes away: they wait with the chat, and all of them reach it.
+        computer.online = false
+        computer.goOffline()
+        shown("newChat.firstMessage")
+        compose.onNodeWithTag("newChat.firstMessage").performTextInput("Review the release notes")
+        settle()
+        compose.onNodeWithTag("newChat.startWhenOnline").performClick()
+        compose.waitUntil(5_000) { screen == "sent" }
+        val waiting = repo.outbox.state.value.pendingNewChats.single().newChat!!
+        assertEquals(chosen.options, waiting.options)
+        repo.outbox.sign = { channel, args -> computer.answer(channel, args) }
+        repo.outbox.canAsk = { true }
+        computer.online = true
+        computer.goOnline()
+        compose.waitUntil(15_000) { repo.outbox.state.value.items.isEmpty() }
+        val sent = computer.patches.last()
+        assertEquals(chosen.options, sent.filterKeys { it in chosen.options })
+        assertEquals(listOf("site"), computer.folders)
+        assertEquals(1, computer.sends)
+    }
+
+    /** #5670: a configuration deleted on the computer while its draft waited: the starred one, and New chat says so. */
+    @Test fun aDeletedConfigurationFallsBackAndSaysSo() {
+        computer.savedModes = SAVED
+        val repo = repo()
+        compose.waitUntil(10_000) { repo.state.value.pcSettings.savedModes != null }
+        compose.runOnUiThread { repo.drafts.set(com.nekko.protocol.DraftStore.NEW_CHAT, com.nekko.protocol.Draft("Later", savedModeId = "gone")) }
+        compose.setContent { NekkoTheme(dark = false) { NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = {}) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.configurationGone").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasTestTag("newChat.configurations") and androidx.compose.ui.test.hasAnyDescendant(hasText("Everyday")), useUnmergedTree = true).assertExists()
+        settle()
+        shot("draft-configuration-gone-after")
+    }
+
     @Test fun readOfflineFromTheSavedCopy() {
         val repo = repo()
         var open by mutableStateOf(1)
@@ -206,6 +382,18 @@ class OutboxJourneyTest {
         File(dir, "$name-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private companion object {
+        const val LISTS = """,
+            "mcpServers":[{"id":"files","name":"Files","enabled":true},{"id":"browser","name":"Browser","enabled":true}],
+            "connectors":[{"kind":"github","connected":true},{"kind":"linear","connected":true}],
+            "prompts":[{"id":"tests","name":"Run the tests","body":"Run the full test suite before you finish."}]"""
+        const val SAVED = """,
+            "savedModes":[
+              {"id":"everyday","name":"Everyday","icon":"bolt","options":{"executionMode":"worktree","mode":"guardrails","offline":false,"incognito":false,"disabledTools":[]}},
+              {"id":"reviews","name":"Reviews","icon":"shield","options":{"executionMode":"worktree","mode":"ask","offline":false,"incognito":false,"disabledTools":[]}}
+            ],"defaultSavedModeId":"everyday""""
+    }
+
     private class MemoryStore : SecureStore {
         private val map = HashMap<String, String>()
         override suspend fun get(key: String) = map[key]
@@ -221,6 +409,14 @@ class OutboxJourneyTest {
         @Volatile var online = true
         @Volatile var sends = 0
         @Volatile var creates = 0
+        /** The computer's saved configurations, as they follow in `settings:get`; empty for an older computer. */
+        @Volatile var savedModes = ""
+        /** Every `session:setOptions` patch, and the other folders the chat was given (#5724). */
+        val patches = java.util.concurrent.CopyOnWriteArrayList<Map<String, JsonElement>>()
+        @Volatile var folders: List<String> = emptyList()
+        @Volatile var workspaces = "[]"
+        val applied = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+        val modes = java.util.concurrent.CopyOnWriteArrayList<String>()
         val ids = java.util.concurrent.CopyOnWriteArrayList<String>()
         private var live: MutableStateFlow<RelayStatus>? = null
         fun goOnline() { live?.value = RelayStatus(RelayState.ONLINE) }
@@ -251,14 +447,19 @@ class OutboxJourneyTest {
         fun answer(channel: String, args: List<JsonElement>): JsonElement {
             calls += channel
             return when (channel) {
-                Channels.SETTINGS_GET -> json("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","defaultChatMode":"guardrails","chatPaneAction":"complete"}""")
+                Channels.SETTINGS_GET -> json("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","defaultChatMode":"guardrails","chatPaneAction":"complete"$savedModes}""")
+                Channels.SAVED_MODES_APPLY -> {
+                    applied += args.map { it.jsonPrimitive.content }
+                    session()
+                }
                 Channels.SESSIONS_SUMMARIES -> buildJsonArray { add(meta()) }
                 Channels.SESSION_GET -> session()
                 Channels.SESSION_SET_OPTIONS -> {
                     val patch = args[1].jsonObject
+                    patches += patch
                     patch["title"]?.let { title = it.jsonPrimitive.content }
                     patch["pinned"]?.let { pinned = it.jsonPrimitive.content == "true" }
-                    patch["mode"]?.let { mode = it.jsonPrimitive.content }
+                    patch["mode"]?.let { mode = it.jsonPrimitive.content; modes += it.jsonPrimitive.content }
                     session()
                 }
                 Channels.SESSION_CREATE -> {
@@ -270,7 +471,8 @@ class OutboxJourneyTest {
                     args[0].jsonObject["clientMessageId"]?.jsonPrimitive?.content?.let { ids += it }
                     JsonNull
                 }
-                Channels.WORKSPACE_LIST -> JsonArray(emptyList())
+                Channels.SESSION_SET_SUPPORTING_WORKSPACES -> { folders = (args[1] as JsonArray).map { it.jsonPrimitive.content }; session() }
+                Channels.WORKSPACE_LIST -> json(workspaces)
                 else -> JsonNull
             }
         }

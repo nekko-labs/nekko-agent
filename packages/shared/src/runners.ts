@@ -50,7 +50,8 @@ export type Reason =
   | 'diskFloor' | 'securityUpdate' | 'memoryHeadroom' | 'hostStateUnknown' | 'userActive' | 'userBusy';
 export type SlotLimit = 'appleCap' | 'otherApps' | 'memory';
 export type RunnerState = 'off' | 'waiting' | 'ready' | 'running' | 'draining' | 'cleaning' | 'error';
-export type SlotState = 'starting' | 'ready' | 'running' | 'draining' | 'cleaning';
+/** `saving`: a VM with no job is being warmed up and saved to disk, for later jobs to start from. */
+export type SlotState = 'starting' | 'ready' | 'running' | 'draining' | 'cleaning' | 'saving';
 
 export interface PrRef { number: number; url: string }
 export interface JobRef {
@@ -90,6 +91,15 @@ export interface SlotView {
   /** Unix seconds the slot entered `state`. */
   since: number;
   drainEndsAt: number | null;
+  /** Why a VM being saved is held still. Absent while it is not, and from older daemons. */
+  pausedWhy?: Reason[];
+}
+/** Why the last try left no saved VM, and when the next one may start. */
+export interface SavedVmWait {
+  /** `Reason` names, or the daemon's own (`job`, `imageBuild`, `slept`, `screenLocked`, `failed`). */
+  why: string[];
+  /** Unix seconds; null when it is not tried again until Nekko Agent restarts. */
+  retryAt: number | null;
 }
 export interface Today { jobs: number; seconds: number }
 /** The Mac's facts; all zeros with no VM support or before the first sample. */
@@ -173,6 +183,8 @@ export interface RunnerView {
   suggestedSize: SizeSuggestion | null;
   /** Why Nekko Cloud refused this runner's picker presence, while `cloudPicker` is on. Absent from older daemons. */
   cloudPickerError?: string | null;
+  /** Absent from older daemons; null while there is a saved VM, one is being made, or none was tried. */
+  savedVm?: SavedVmWait | null;
 }
 export type ConnectRequest = GithubConnectRequest | GitlabConnectRequest;
 export interface GithubConnectRequest {
@@ -265,12 +277,12 @@ export const MAX_JOB_CHOICES = [30, 60, 120, 360];
 export const PRIORITIES: Priority[] = ['balanced', 'doNotDisturb', 'runnerFirst'];
 /** The ready VM counts offered. Apple allows 2 macOS VMs per Mac, so never more. */
 export const READY_VM_CHOICES = [0, 1, 2];
-export const DEFAULT_READY_VMS = 1;
+export const DEFAULT_READY_VMS = 0;
 
 /** VMs kept booted while idle, as nekkod's `warm_slots` reads the settings (before the slot limit). */
 export function readyVms(s: Pick<RunnerSettings, 'priority' | 'readyVms'>): number {
   if (s.readyVms !== null && s.readyVms !== undefined) return Math.min(s.readyVms, MAX_MACOS_SLOTS);
-  return s.priority === 'doNotDisturb' ? 0 : s.priority === 'balanced' ? 1 : MAX_MACOS_SLOTS;
+  return s.priority === 'runnerFirst' ? MAX_MACOS_SLOTS : 0;
 }
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
@@ -415,6 +427,8 @@ function slotLine(v: RunnerView, title: string, s: SlotView | undefined, nowSecs
     case 'draining':
       return line(s.drainEndsAt === null ? 'Finishing' : `Finishing, stops in ${Math.max(1, Math.ceil((s.drainEndsAt - nowSecs) / 60))} min`);
     case 'cleaning': return line('Deleting the VM', false);
+    case 'saving':
+      return s.pausedWhy?.length ? line(`Preparing a saved VM, paused: ${reasonText(s.pausedWhy[0]).short}`, false) : line('Preparing a saved VM');
     default: return line(STATE_LABELS[s.state as RunnerState] ?? 'Working');
   }
 }
@@ -449,6 +463,9 @@ const AUDIT_REASONS: Record<string, string> = {
   bootTimeout: 'the VM never started',
   idle: 'idle too long',
   signal: 'the daemon stopped it',
+  job: 'a job came first',
+  imageBuild: 'an image build came first',
+  screenLocked: 'the screen was locked',
 };
 /** Known names read as phrases; anything else is the supervisor's own error text, shown as written. */
 const auditWhy = (reasons: string[]) => reasons.map((r) => {
@@ -456,6 +473,17 @@ const auditWhy = (reasons: string[]) => reasons.map((r) => {
   if (Object.prototype.hasOwnProperty.call(AUDIT_REASONS, r)) return AUDIT_REASONS[r];
   return r.length > 80 ? `${r.slice(0, 79)}…` : r;
 }).join(', ');
+
+/** Why an idle runner has no saved VM and when it tries again; null when there is nothing to say. */
+export function savedVmText(v: RunnerView, nowSecs: number): string | null {
+  const w = v.savedVm;
+  if (!w || v.slots.length) return null;
+  if (w.retryAt === null) return 'A saved VM could not be made. Jobs boot normally; restart Nekko Agent to try again.';
+  const next = w.retryAt > nowSecs
+    ? `Next try after ${new Date(w.retryAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+    : 'Next try when this Mac is free.';
+  return `${w.why.includes('failed') ? 'Making a saved VM failed' : `Stopped making a saved VM (${auditWhy(w.why)})`}. ${next}`;
+}
 
 /** One recent-jobs row. `rerun` is the runner's current `rerunLostJobs`; the line does not say whether that job was re-run. */
 export function auditText(l: AuditLine, rerun = true): string {
@@ -480,6 +508,7 @@ const EVENT_LABELS: Record<SlotState, string> = {
   running: 'Running the job',
   draining: 'Finishing: a condition stopped being met',
   cleaning: 'Stopping the VM',
+  saving: 'Preparing a saved VM',
 };
 
 /** A recent job's VM, step by step, ending when the VM was deleted. Empty for lines with no VM. */

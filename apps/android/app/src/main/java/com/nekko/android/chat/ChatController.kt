@@ -181,6 +181,15 @@ data class ChatUi(
     val workspaceId: String? = null,
     /** The chat's other folders, beside [workspaceId]. */
     val supportingWorkspaceIds: List<String> = emptyList(),
+    /** Advanced Configurations' other rows (#5707): the chat's skills, saved prompts, MCP servers and connectors off, delegation, reading other chats. */
+    val approachSkills: List<String> = emptyList(),
+    val savedPromptIds: List<String> = emptyList(),
+    val disabledMcpServers: List<String> = emptyList(),
+    val disabledConnectors: List<String> = emptyList(),
+    val orchestrationMode: String? = null,
+    val readOtherChats: Boolean? = null,
+    /** The chat has messages: where it runs is fixed. */
+    val started: Boolean = false,
     /** Each finished reply's measurements, by the id of the block they follow (#2112, the iPhone's #1911). */
     val footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
     val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
@@ -1200,6 +1209,13 @@ class ChatController(
                 interpret = state.session?.interpret,
                 workspaceId = state.session?.workspaceId,
                 supportingWorkspaceIds = state.session?.supportingWorkspaceIds.orEmpty(),
+                approachSkills = state.session?.approachSkills.orEmpty(),
+                savedPromptIds = state.session?.savedPromptIds.orEmpty(),
+                disabledMcpServers = state.session?.disabledMcpServers.orEmpty(),
+                disabledConnectors = state.session?.disabledConnectors.orEmpty(),
+                orchestrationMode = state.session?.orchestrationMode,
+                readOtherChats = state.session?.readOtherChats,
+                started = state.session?.messages?.isNotEmpty() == true,
                 imageParams = state.session?.imageParams,
                 voiceParams = state.session?.voiceParams,
                 attachedPaths = state.session?.attachedPaths ?: emptyList(),

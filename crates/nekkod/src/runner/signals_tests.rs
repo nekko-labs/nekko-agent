@@ -9,7 +9,12 @@ fn mac() -> MacState {
         idle_seconds: Some(600.0),
         user_cpu_pct: 5.0,
         power: Some(Power { on_battery: true, percent: Some(90.0), low: false }),
-        host: Some(HostState { thermal: Thermal::Fair, low_power_mode: true, memory: Pressure::Warning }),
+        host: Some(HostState {
+            thermal: Thermal::Fair,
+            low_power_mode: true,
+            memory: Pressure::Warning,
+            screen_locked: false,
+        }),
         egress: Some(Egress {
             physical: Some(("en0".into(), 4)),
             vpn_carries_default: false,
@@ -76,11 +81,21 @@ fn untrusted_or_constrained_networks() {
 #[test]
 fn host_state_line_parses() {
     assert_eq!(
-        parse_host_state(r#"{"thermal":"serious","lowPowerMode":false,"memoryPressure":"critical"}"#),
-        Some(HostState { thermal: Thermal::Serious, low_power_mode: false, memory: Pressure::Critical })
+        parse_host_state(
+            r#"{"thermal":"serious","lowPowerMode":false,"memoryPressure":"critical","screenLocked":true}"#
+        ),
+        Some(HostState {
+            thermal: Thermal::Serious,
+            low_power_mode: false,
+            memory: Pressure::Critical,
+            screen_locked: true
+        })
     );
     assert_eq!(parse_host_state(r#"{"thermal":"hot"}"#), None);
-    assert_eq!(parse_host_state(r#"{"thermal":"hot","lowPowerMode":false,"memoryPressure":"normal"}"#), None);
+    assert_eq!(
+        parse_host_state(r#"{"thermal":"hot","lowPowerMode":false,"memoryPressure":"normal","screenLocked":false}"#),
+        None
+    );
     assert_eq!(parse_host_state("not json"), None);
 }
 

@@ -57,6 +57,9 @@ export interface PluginBlocked {
 /** One plugin in Nekko's catalog, as `plugins:catalog` lists it (#4338, #4339). */
 export interface CatalogPlugin {
   id: string;
+  /** From the community catalog (#4704), listed by the GitHub account `author`. Nekko Labs didn't make it. */
+  community?: boolean;
+  author?: string;
   source: { repo: string; path?: string };
   description?: string;
   categories: string[];
@@ -75,6 +78,8 @@ export interface CatalogPlugin {
   available?: { version: string; level: PluginLevel; commit: string };
   /** The version installed here, if any. */
   installed?: string;
+  /** How often it was installed from the catalog, as Nekko Cloud counts it (#4931); absent when that isn't known. */
+  installs?: number;
   blocked?: PluginBlocked;
 }
 
@@ -96,7 +101,7 @@ export interface PluginCatalog {
 }
 
 /** `plugins:catalogInspect`: as `plugins:inspect`, with the catalog release it would install. */
-export type CatalogInspection = PluginInspection & { release: { version: string; commit: string } };
+export type CatalogInspection = PluginInspection & { release: { version: string; commit: string; community?: { author: string; repo: string } } };
 
 /** The consent sheet's words, made by the engine so every client says the same. */
 export interface PluginConsent {
@@ -150,7 +155,7 @@ export interface PluginValidation {
 }
 
 /** The starting folders `plugins:template` writes. */
-export const PLUGIN_TEMPLATES = ['theme', 'prompt', 'skills', 'mcp', 'remote', 'panel', 'layout'] as const;
+export const PLUGIN_TEMPLATES = ['theme', 'prompt', 'skills', 'mcp', 'remote', 'panel', 'status', 'layout'] as const;
 export type PluginTemplate = (typeof PLUGIN_TEMPLATES)[number];
 
 /** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */
@@ -287,6 +292,9 @@ export interface PluginMcpConnector {
 export function connectorServerId(qualified: string): string {
   return qualified.replace(/[^A-Za-z0-9-]/g, '-');
 }
+
+/** One language a plugin brings (`plugins:languages`): `texts` maps the app's English texts to it. */
+export interface PluginLanguagePack { plugin: string; name: string; id: string; label: string; texts: Record<string, string> }
 
 /** The connectors in `plugins:contributions`, for the MCP lists. Never copied into settings. */
 export function pluginConnectorsFrom(items: PluginContribution[]): PluginMcpConnector[] {

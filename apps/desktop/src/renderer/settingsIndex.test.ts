@@ -30,7 +30,7 @@ describe('command palette settings search', () => {
   });
 
   it('keeps the look under Customize, how the app behaves under General and the default chat mode under Safety', () => {
-    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'tray-farewell', 'text-size'];
+    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'text-size'];
     for (const id of look) expect(SETTINGS_INDEX.find((entry) => entry.id === id)?.group).toBe('customize');
     expect(SETTINGS_INDEX.filter((entry) => entry.group === 'general').map((entry) => entry.id).sort()).toEqual(
       ['auto-archive', 'chat-pane-action', 'close-behavior', 'confirm-deletions', 'desktop-notifications', 'language', 'low-memory', 'tips'],
@@ -49,6 +49,10 @@ describe('command palette settings search', () => {
     const design = SETTINGS_INDEX.find((e) => e.id === 'experimental-design')!.control;
     if (design.kind !== 'toggle') throw new Error('toggle expected');
     expect(design.set(true, s)).toEqual({ experimental: { memory: true, design: true } });
+    const automations = SETTINGS_INDEX.find((e) => e.id === 'experimental-newAutomations')!.control;
+    if (automations.kind !== 'toggle') throw new Error('toggle expected');
+    expect(automations.get(s)).toBe(false);
+    expect(automations.set(true, s)).toEqual({ experimental: { memory: true, newAutomations: true } });
     const confirm = SETTINGS_INDEX.find((e) => e.id === 'confirm-deletions')!.control;
     if (confirm.kind !== 'toggle') throw new Error('toggle expected');
     expect(confirm.get(s)).toBe(false);

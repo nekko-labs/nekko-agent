@@ -241,6 +241,46 @@
     }
   },
   {
+    "name": "chatgpt-catalog-unauthorized",
+    "provider": "chatgpt",
+    "responses": {
+      "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3": {
+        "status": 401,
+        "body": "{}"
+      }
+    }
+  },
+  {
+    "name": "chatgpt-catalog-revoked",
+    "provider": "chatgpt",
+    "responses": {
+      "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3": {
+        "status": 403,
+        "body": "{\"error\":{\"code\":\"token_invalidated\"}}"
+      }
+    }
+  },
+  {
+    "name": "chatgpt-catalog-forbidden",
+    "provider": "chatgpt",
+    "responses": {
+      "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3": {
+        "status": 403,
+        "body": "{\"error\":{\"code\":\"access_denied\",\"message\":\"Not allowed on this plan\"}}"
+      }
+    }
+  },
+  {
+    "name": "chatgpt-catalog-rate-limited",
+    "provider": "chatgpt",
+    "responses": {
+      "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3": {
+        "status": 429,
+        "body": "{\"error\":{\"code\":\"token_expired\"}}"
+      }
+    }
+  },
+  {
     "name": "chatgpt-catalog-404-falls-back",
     "provider": "chatgpt",
     "responses": {

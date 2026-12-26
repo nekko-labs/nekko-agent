@@ -20,6 +20,7 @@ struct ComputersView: View {
 
     var body: some View {
         List {
+            FleetSetupSection()
             Section {
                 ForEach(localComputers) { c in
                     // A tap opens the computer's page (2026-10-24); the actions stay on swipe and touch-and-hold.

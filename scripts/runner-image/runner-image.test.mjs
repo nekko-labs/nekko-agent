@@ -44,7 +44,7 @@ EOF`,
   mkdirSync(join(root, 'dev'));
   // Exec only commands inside the temp root, so a real /usr/local/bin/gitlab-runner never runs.
   // `env PATH=...` in front of the job runs it as env would.
-  stub('sudo', `shift 4; [ "$1" = /usr/bin/env ] && shift 2; case "$1" in '${root}'/*) exec "$@";; esac`);
+  stub('sudo', `shift 4; [ "$1" = /usr/bin/env ] && shift 2; case "$1" in '${root}'/*) exec "$@";; xcrun) shift; exec '${root}/bin/xcrun' "$@";; esac`);
   // The fake job records whether the seed copy still exists while it runs, and with FAKE_HOSTILE
   // swaps ~/.nekko for a symlink to a victim directory the root-owned cleanup must not touch.
   const victim = join(root, 'victim');
@@ -103,7 +103,7 @@ function run({ seed: files, env = {}, prepare, late } = {}) {
       NEKKO_SEED_DIR: seedDir,
       NEKKO_RUNNER_HOME: home,
       NEKKO_SEED_WAIT: '1',
-      NEKKO_LOGIN_WAIT: '1',
+      NEKKO_LOGIN_POLLS: '10',
       NEKKO_POLL: '0.1',
       NEKKO_DEV_DIR: join(root, 'dev'),
       NEKKO_STATS_EVERY: '0',
@@ -345,6 +345,65 @@ test('no_login_shuts_down_without_running', posixFixture, () => {
   assert.match(out, /runner user never logged in/);
   assert.equal(calls.at(-1), 'shutdown -h now');
   assert.ok(!existsSync(join(home, '.nekko/jit-config')), 'the credential does not outlive a run that never started');
+});
+
+// The guest side of a saved VM: the wait disk says so, the warm-up runs, and the job's seed then
+// appears in the same disk (here the fake runner tool swaps it in, as nekkod does across a restore).
+function runSaved(seedLine, contents = 'QUJD', env = {}) {
+  const blocks = Buffer.alloc(18 * 4096);
+  blocks.write(`${seedLine}\n`);
+  blocks.write('fresh random bytes', 4096);
+  blocks.write(contents, 8192);
+  return run({
+    env: Object.assign(env, { NEKKO_SETTLE_SAMPLES: '20' }),
+    prepare: () => {
+      env.NEKKO_RANDOM = join(root, 'random');
+      const wait = Buffer.alloc(18 * 4096);
+      wait.write('NEKKOWAIT1\n');
+      writeFileSync(join(root, 'dev/disk7'), wait);
+      writeFileSync(join(root, 'dev/rdisk7'), wait);
+      writeFileSync(join(root, 'job-seed'), blocks);
+      const bin = join(home, 'actions-runner/bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'Runner.Listener'), `#!/bin/bash\necho "Runner.Listener $*" >> '${root}/calls.log'\ncp '${root}/job-seed' '${root}/dev/rdisk7'\n`, { mode: 0o755 });
+      writeFileSync(join(root, 'bin/date'), `#!/bin/bash\ncase "$*" in '-u '[0-9]*) echo "date $*" >> '${root}/calls.log';; *) exec /bin/date "$@";; esac\n`, { mode: 0o755 });
+      writeFileSync(join(root, 'bin/xcode-select'), '#!/bin/bash\n', { mode: 0o755 });
+      const phone = (name, n) => `    ${name} (0000000${n}-0000-0000-0000-000000000000) (Shutdown) `;
+      const phones = [phone('iPhone Duo', 1), phone('iPhone 17 Pro', 2), phone('iPhone 18 Pro', 3), phone('iPhone 18 Pro Max', 4)].join('\n');
+      writeFileSync(join(root, 'bin/xcrun'), `#!/bin/bash\necho "xcrun $*" >> '${root}/calls.log'\n[ "$2" != list ] || echo '${phones}'\n`, { mode: 0o755 });
+      writeFileSync(join(root, 'bin/top'), '#!/bin/bash\necho "CPU usage: 1.0% user, 1.0% sys, 98.00% idle"\n', { mode: 0o755 });
+    },
+  });
+}
+
+test('a_saved_vm_warms_up_then_runs_the_job_it_is_restored_with', posixFixture, () => {
+  const env = {};
+  const { calls, out } = runSaved(`NEKKOSEED1 jit-config 4 ${Math.floor(Date.now() / 1000) + 3600}`, 'QUJD', env);
+  const at = (what) => calls.findIndex((c) => c.startsWith(what));
+  assert.ok(at('Runner.Listener --version') >= 0 && at('Runner.Listener --version') < at('run.sh --jitconfig QUJD'), calls.join('\n'));
+  assert.deepEqual(calls.filter((c) => /^xcrun simctl (?!list)/.test(c)), [
+    'xcrun simctl bootstatus 00000003-0000-0000-0000-000000000000 -b', 'xcrun simctl shutdown 00000003-0000-0000-0000-000000000000',
+  ], 'the newest iPhone Pro is warmed up');
+  assert.match(out, /warming up[\s\S]*ready to be saved[\s\S]*starting the GitHub Actions runner/);
+  assert.ok(!out.includes('QUJD'), 'the JIT config is never logged');
+  assert.ok(readFileSync(join(root, 'random'), 'utf8').startsWith('fresh random bytes'), 'random bytes are mixed in');
+  if (process.platform === 'darwin') assert.ok(at('date -u ') >= 0 && at('date -u ') < at('run.sh'), 'the clock is set before the runner starts');
+  assert.equal(calls.at(-1), 'shutdown -h now');
+});
+
+test('a_restored_vm_with_a_clock_that_is_right_leaves_it_alone', posixFixture, () => {
+  const { calls } = runSaved(`NEKKOSEED1 jit-config 4 ${Math.floor(Date.now() / 1000) - 5}`);
+  assert.ok(!calls.some((c) => c.startsWith('date -u')));
+  assert.ok(calls.includes('run.sh --jitconfig QUJD'));
+});
+
+test('a_restored_vm_refuses_a_seed_it_does_not_know', posixFixture, () => {
+  for (const line of ['NEKKOSEED1 ../evil 4 1700000000', 'NEKKOSEED1 jit-config 0 1700000000', 'NEKKOSEED1 jit-config 65537 1700000000', 'NEKKOSEED1 jit-config x 1700000000', 'NEKKOSEED1']) {
+    const { calls, out } = runSaved(line);
+    assert.match(out, /unexpected seed contents/, line);
+    assert.ok(!calls.some((c) => c.startsWith('run.sh')), line);
+    assert.equal(calls.at(-1), 'shutdown -h now');
+  }
 });
 
 test('scripts_pass_shellcheck', (t) => {

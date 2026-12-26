@@ -41,7 +41,7 @@ async function device(token: string) {
 interface Account { user: string; email: string; token: string; id: string }
 /** A signed-in, unlocked account: a device holding epoch 1 and proof of it. */
 async function account(plan = "pro", email = `${b64(8)}@example.com`): Promise<Account> {
-  const { rows } = await db.query<{ id: string }>("insert into users (email, plan) values ($1, $2) returning id", [email, plan]);
+  const { rows } = await db.query<{ id: string }>("insert into users (email, plan, email_verified) values ($1, $2, true) returning id", [email, plan]);
   const token = await issueToken(db, rows[0].id);
   // A free account cannot register a sync device, so it stays signed in only.
   if (plan === "free") return { user: rows[0].id, email, token, id: "" };
@@ -699,5 +699,42 @@ describe("organizations: limits", () => {
       expect((await limited.inject({ method: "GET", url: "/v1/orgs" })).statusCode).toBe(401);
       expect((await limited.inject({ method: "GET", url: "/v1/orgs" })).statusCode).toBe(429);
     } finally { await limited.close(); }
+  });
+});
+
+describe("invites and who made or gets them", () => {
+  it("show and accept only for an account whose address is proven", async () => {
+    const owner = await account();
+    const orgId = await createOrg(owner);
+    const boss = await account("free");
+    await db.query("update users set email_verified = false where id = $1", [boss.user]);
+    const id = await invite(owner, orgId, boss, "admin");
+    expect((await call(boss.token, "GET", "/v1/orgs")).json().invites).toEqual([]);
+    expect((await call(boss.token, "POST", `/v1/orgs/invites/${id}/accept`)).statusCode).toBe(404);
+    await db.query("update users set email_verified = true where id = $1", [boss.user]);
+    expect((await call(boss.token, "POST", `/v1/orgs/invites/${id}/accept`)).json().role).toBe("admin");
+  });
+
+  it("end with the membership of whoever made them", async () => {
+    const [owner, admin, friend, other] = [await account(), await account("free"), await account("free"), await account("free")];
+    const orgId = await createOrg(owner);
+    expect((await call(admin.token, "POST", `/v1/orgs/invites/${await invite(owner, orgId, admin, "admin")}/accept`)).statusCode).toBe(200);
+    const theirs = await invite(admin, orgId, friend, "admin");
+    const kept = await invite(owner, orgId, other);
+    expect((await call(owner.token, "DELETE", `/v1/orgs/${orgId}/members/${admin.user}`)).statusCode).toBe(200);
+    expect((await call(friend.token, "POST", `/v1/orgs/invites/${theirs}/accept`)).statusCode).toBe(404);
+    expect((await call(other.token, "POST", `/v1/orgs/invites/${kept}/accept`)).statusCode).toBe(200);
+  });
+
+  it("take the same lock however the org id is written", async () => {
+    const owner = await account();
+    const orgId = await createOrg(owner);
+    const locks: unknown[] = [];
+    const watched: Db = { ...db, transaction: (fn) => db.transaction((tx) => fn({ ...tx, query: (text, params) => { if (text.includes("advisory")) locks.push(params?.[0]); return tx.query(text, params); } })) };
+    const spy = buildServer({ db: watched, allowedOrigins: [], orgsEnabled: true });
+    const res = await spy.inject({ method: "PATCH", url: `/v1/orgs/${orgId.toUpperCase()}`, headers: { authorization: `Bearer ${owner.token}` }, payload: { name: "Renamed" } });
+    await spy.close();
+    expect(res.json().name).toBe("Renamed");
+    expect(locks).toContain(`org:${orgId}`);
   });
 });

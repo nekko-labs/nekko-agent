@@ -2,6 +2,10 @@
 
 Nekko Agent can run chat turns on your existing ChatGPT (Plus/Pro/Business) subscription instead of a metered API key, and can mint an OpenRouter API key for you through OpenRouter's own sign-in. Both are optional: API keys remain available for Anthropic, OpenAI and OpenRouter, and local model servers (Ollama, LM Studio, vLLM) still cost $0.
 
+## Reconnect ChatGPT on desktop
+
+If ChatGPT rejects your sign-in, open **Models → OpenAI**, expand the affected account, and choose **Reconnect ChatGPT**. A new chat using that account also offers **Reconnect ChatGPT** above the message box when its models cannot load. If the first send is what fails, choose **Sign in again** in the failed reply notice, then **Retry**. Reconnecting keeps the chat's provider and model and doesn't send your message for you. A network outage, usage limit, or account you turned off isn't a reason to reconnect.
+
 ## Claude
 
 Nekko Agent does not sign in to Claude plans (Free, Pro or Max). Anthropic's terms do not let third-party apps offer Claude.ai login, send requests on Claude plan credentials, or collect Claude credentials, so Nekko Agent does none of these. Earlier builds did; on its first start after the update, Nekko Agent deletes any saved Claude sign-in from this computer, turns off the providers that used one, and shows a one-time notice. Your chats are kept.
@@ -14,6 +18,8 @@ To use Claude in Nekko Agent, choose **Add provider → Claude**. One table comp
 Below the table, **How Nekko works with Claude** draws the option you picked: with API, everything runs inside Nekko on your computer and only the API call goes out; with Subscription, Nekko hands each turn to Claude Code, which runs beside it and calls Claude on your plan. Claude subscription models appear as the Opus, Sonnet and Haiku family aliases. Claude Code chooses the exact version; after a turn, the selected model's picker row shows the version Claude Code reported.
 
 Nekko adds a short note after Claude Code's own system prompt, using Claude Code's documented `--append-system-prompt` option; it never replaces Claude Code's prompt or changes Claude Code itself. The note tells Claude Code that its replies are shown as Claude Code's (so it speaks as Claude Code, never as Nekko), how the chat shows designs, diagrams and choices, and that only the chat's folders are open. Your project's own instructions win on designs, diagrams and folders. The note is added on API keys, cloud accounts and Claude plans, but not while Nekko hasn't read how Claude Code is signed in.
+
+A project can bring its own Claude Code settings: hooks, MCP servers, permissions and skills. In a terminal, Claude Code asks whether you trust the folder before it uses them. Nekko follows that answer: until you have given it, the chat runs without the project's settings when they could run commands, and says so. To use them, run `claude` in the folder once and accept its question. The project's `CLAUDE.md` always applies.
 
 In a chat that runs on Claude Code, each finished reply starts with a left-aligned **Claude Code** header and a circular **CC** avatar: the text below it is what your own Claude Code wrote, shown as it wrote it. A reply from any other provider in the same chat (after you switch models, or one a local model answered) has no header. When turn statistics are visible, they still show the model and provider that ran each turn. The desktop app and the Local Web UI show the header; the iPhone and Android apps do not yet. Commits and pull requests Claude Code makes for you carry no AI attribution.
 

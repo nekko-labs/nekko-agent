@@ -135,6 +135,25 @@ async fn a_chat_secret_is_in_the_environment_and_out_of_the_output() {
     assert!(!shown.contains("sk-test"), "{shown}");
 }
 
+/// A key file's text reaches the command with its line breaks, and a tool that
+/// indents it line by line still shows none of it.
+#[cfg(not(windows))]
+#[tokio::test]
+async fn a_key_file_reaches_the_command_with_its_line_breaks() {
+    // Shaped like a downloaded .p8 key; not a real one.
+    let key = "-----BEGIN PRIVATE KEY-----\nZmFrZWtleWxpbmVvbmVmb3J0ZXN0cw\nZmFrZWtleWxpbmV0d29mb3J0ZXN0cw\n-----END PRIVATE KEY-----";
+    let secrets = Arc::new(nekko_tools::Secrets::new());
+    secrets.set("NEKKO_TEST_KEY", key).unwrap();
+    let mut ctx = context(BashLimits::default());
+    ctx.secrets = Some(secrets);
+    let cmd = r#"printf '%s\n' "$NEKKO_TEST_KEY" | grep -c .; printf '%s\n' "$NEKKO_TEST_KEY" | sed 's/^/  > /'"#;
+    let res = bash(&ctx, cmd).await;
+    assert!(!res.is_error, "{}", res.output);
+    assert!(res.output.starts_with("4\n"), "{}", res.output);
+    assert!(res.output.contains("  > [secret NEKKO_TEST_KEY]"), "{}", res.output);
+    assert!(!res.output.contains("ZmFrZWtl"), "{}", res.output);
+}
+
 #[tokio::test]
 async fn cancelling_stops_the_command() {
     let mut ctx = context(BashLimits::default());
