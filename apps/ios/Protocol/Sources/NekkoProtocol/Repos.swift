@@ -34,6 +34,26 @@ public enum RepoProvider: String, Equatable, Sendable {
     public var name: String { self == .github ? "GitHub" : "GitLab" }
 }
 
+/// The repository a saved folder was cloned from (`WorkspaceRepo` in shared/workspace.ts).
+public struct WorkspaceRepo: Equatable, Sendable {
+    public let provider: RepoProvider
+    /// `owner/name` (GitLab: `group/sub/name`).
+    public let fullName: String
+
+    public init(provider: RepoProvider, fullName: String) {
+        self.provider = provider
+        self.fullName = fullName
+    }
+
+    /// Nil for a plain folder, and for a provider this app doesn't know yet.
+    static func from(_ v: JSONValue?) -> WorkspaceRepo? {
+        guard let provider = v?.str("provider").flatMap(RepoProvider.init(rawValue:)), let name = v?.str("fullName"), !name.isEmpty else { return nil }
+        return WorkspaceRepo(provider: provider, fullName: name)
+    }
+
+    public var json: JSONValue { ["provider": .string(provider.rawValue), "fullName": .string(fullName)] }
+}
+
 /// A repository the connected account can reach (`RemoteRepo` in shared/workspace.ts).
 public struct RemoteRepo: Equatable, Sendable, Identifiable, Hashable {
     public let provider: RepoProvider
@@ -194,6 +214,13 @@ public enum ChatEnvironment {
     public static func pickable(_ saved: [WorkspaceFolder], primary: String?, supporting: [String]) -> [WorkspaceFolder] {
         saved.filter { f in f.id != primary && !supporting.contains(f.id) && f.path.map(isManagedCheckout) != true }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// The folders and repositories in a chat, its main one first. One the computer no longer lists stays, named `unknown`.
+    public static func connected(_ saved: [WorkspaceFolder], primary: String?, supporting: [String], unknown: String) -> [WorkspaceFolder] {
+        ((primary.map { [$0] } ?? []) + supporting.filter { $0 != primary }).map { id in
+            saved.first { $0.id == id } ?? WorkspaceFolder(id: id, name: unknown)
+        }
     }
 
     /// The option of `q` picked whose action has not run yet (`pendingAction`).

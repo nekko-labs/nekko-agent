@@ -739,7 +739,25 @@ impl Computers {
         let chat = matches!(channel, "session:get" | "session:delete")
             .then(|| args.first().and_then(Value::as_str).map(|raw| federation::qualify(id, raw)))
             .flatten();
-        let online = self.client(id).is_ok_and(|c| c.status().state == State::Online);
+        let status = self.client(id).map(|c| c.status()).ok();
+        let online = status.as_ref().is_some_and(|s| s.state == State::Online);
+        // A chat opened a page at a time. An older version there is read as before (its newest 300 messages), and
+        // while it is away the saved copy is shown; neither has earlier pages to ask for.
+        if channel == "session:page" && args.get(1).is_none_or(Value::is_null) {
+            let pages = status.as_ref().is_some_and(|s| s.features.iter().any(|f| f == channel));
+            let chat = json!([args.first().cloned().unwrap_or_default()]);
+            let get = || Box::pin(self.forward(id, "session:get", chat.as_array().cloned().unwrap_or_default()));
+            if !online || !pages {
+                return get().await;
+            }
+            let client = self.client(id)?;
+            let Ok(mut page) = client.call(channel, Value::Array(args)).await else { return get().await };
+            federation::qualify_chats(id, &mut page);
+            if let Some(o) = page.as_object_mut() {
+                o.insert("earlierPages".into(), json!(true));
+            }
+            return Ok(page);
+        }
         let saved_copy = || async {
             let (saved, chat) = (self.saved(id), chat.clone().filter(|_| channel == "session:get")?);
             tokio::task::spawn_blocking(move || saved.and_then(|s| s.load(&chat))).await.ok().flatten()

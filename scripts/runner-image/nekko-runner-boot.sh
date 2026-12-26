@@ -8,11 +8,12 @@ NEKKO_SEED_DIR="${NEKKO_SEED_DIR:-/Volumes/NEKKOSEED}"
 NEKKO_RUNNER_USER="${NEKKO_RUNNER_USER:-runner}"
 NEKKO_RUNNER_HOME="${NEKKO_RUNNER_HOME:-/Users/runner}"
 NEKKO_SEED_WAIT="${NEKKO_SEED_WAIT:-120}"
-NEKKO_LOGIN_WAIT="${NEKKO_LOGIN_WAIT:-300}"
+# Counts, not seconds: nekkod pauses a VM it is about to save while the Mac is busy, and the clock may jump.
+NEKKO_LOGIN_POLLS="${NEKKO_LOGIN_POLLS:-150}"
 NEKKO_POLL="${NEKKO_POLL:-2}"
 NEKKO_DEV_DIR="${NEKKO_DEV_DIR:-/dev}"
 NEKKO_STATS_EVERY="${NEKKO_STATS_EVERY:-5}"
-NEKKO_SETTLE_WAIT="${NEKKO_SETTLE_WAIT:-900}"
+NEKKO_SETTLE_SAMPLES="${NEKKO_SETTLE_SAMPLES:-180}"
 NEKKO_RANDOM="${NEKKO_RANDOM:-/dev/random}"
 MAX_SEED_BYTES=65536
 # sudo swaps the caller's PATH for its secure_path, which leaves out Homebrew. Jobs expect `brew`
@@ -101,9 +102,9 @@ as_runner() {
 }
 
 wait_for_login() {
-  local deadline=$((SECONDS + NEKKO_LOGIN_WAIT))
+  local polls=0
   until [ "$(stat -f %Su /dev/console 2>/dev/null)" = "$NEKKO_RUNNER_USER" ]; do
-    if [ "$SECONDS" -ge "$deadline" ]; then
+    if [ "$((polls += 1))" -gt "$NEKKO_LOGIN_POLLS" ]; then
       log "runner user never logged in"
       exit 1
     fi
@@ -115,7 +116,7 @@ wait_for_login() {
 # simulator boot. The simulator is shut down again, so a job finds none running, as on a cold VM.
 # Then waits until the guest is quiet: one saved while busy is slow in every job it is restored for.
 warm_up() {
-  local sim quiet=0 deadline
+  local sim quiet=0 samples=0
   log "warming up"
   as_runner "$NEKKO_RUNNER_HOME/actions-runner/bin/Runner.Listener" --version >/dev/null 2>&1
   if xcode-select -p >/dev/null 2>&1; then
@@ -126,8 +127,8 @@ warm_up() {
       as_runner xcrun simctl shutdown "$sim" >/dev/null 2>&1
     fi
   fi
-  deadline=$((SECONDS + NEKKO_SETTLE_WAIT))
-  while [ "$quiet" -lt 6 ] && [ "$SECONDS" -lt "$deadline" ]; do
+  while [ "$quiet" -lt 6 ] && [ "$samples" -lt "$NEKKO_SETTLE_SAMPLES" ]; do
+    samples=$((samples + 1))
     if sample | awk '{ok = ($2 >= 90)} END {exit !ok}'; then quiet=$((quiet + 1)); else quiet=0; fi
   done
   sync

@@ -87,6 +87,46 @@ final class FleetTests: XCTestCase {
         XCTAssertEqual(sent.str("modelId"), "m")
     }
 
+    /// The phone last read A mid-run; A finished, synced, and went offline. B's copy is newer, so the
+    /// combined list shows the run ended instead of A's stale Building, while the row still opens on A.
+    func testNewerCopyReplacesAnOfflineOriginalsStaleState() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let original = try XCTUnwrap(connections.last)
+        original.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "run", "title": "Fix it", "updatedAt": 5, "activeRun": ["startedAt": 4]],
+            ["id": "kept", "title": "Older copy", "updatedAt": 5, "activeRun": ["startedAt": 4]],
+            ["id": "kid", "title": "Sub", "updatedAt": 5, "parentSessionId": "run", "activeRun": ["startedAt": 4]],
+        ] }
+        original.online()
+        await settle()
+        _ = try await s.pair(link("bbbb"))
+        let copy = try XCTUnwrap(connections.last)
+        copy.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "run", "title": "Fixed it", "updatedAt": 9, "home": ["deviceId": "cloud-a"]],
+            ["id": "kept", "title": "Stale copy", "updatedAt": 3, "home": ["deviceId": "cloud-a"]],
+        ] }
+        copy.online()
+        await settle()
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "run" }?.title, "Fix it", "a live original always wins")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "run" }?.running, true)
+
+        original.status(RelayStatus(.offline))
+        await settle()
+        let row = try XCTUnwrap(s.chats(on: nil).first { $0.id == "run" })
+        XCTAssertEqual(row.title, "Fixed it")
+        XCTAssertFalse(row.running)
+        XCTAssertFalse(row.isSyncedCopy, "still the original's row")
+        XCTAssertNil(s.activity(on: nil)["run"])
+        XCTAssertNil(s.activity(on: nil)["kid"], "its sub-agents' saved state goes too")
+        XCTAssertEqual(s.computerId(ofChat: "run"), owner, "it opens and answers on its own computer")
+        XCTAssertEqual(s.chats(on: nil).filter { $0.id == "run" }.count, 1)
+        XCTAssertEqual(s.chats(on: owner).first { $0.id == "run" }?.title, "Fix it", "that computer's own list stays as saved")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "kept" }?.title, "Older copy", "an older copy changes nothing")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "kept" }?.running, true)
+    }
+
     func testManualDisconnectSurvivesNavigationRefreshAndRelaunch() async throws {
         let s = makeStore()
         s.load()

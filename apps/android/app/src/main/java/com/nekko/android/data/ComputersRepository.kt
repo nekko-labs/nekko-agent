@@ -394,6 +394,7 @@ class ComputersRepository(
     }
 
     private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
+        override val sessionPages get() = connection().sessionPages
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
             val c = connection()
             return c.call(channel, *args).also { if (client === c) answered(channel, args) }
@@ -1068,6 +1069,14 @@ class ComputersRepository(
         val reply = if (stepUp == null) callRaising(Channels.SETTINGS_UPDATE, listOf(patch)) else callChange(Channels.SETTINGS_UPDATE, listOf(patch), stepUp)
         // The reduced reply may carry no saved modes: keep the list this phone already read.
         _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> (if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId)).let { m -> if (m.mediaConfigurations.isNotEmpty() || m.defaultMediaConfigurations.isNotEmpty()) m else m.copy(mediaConfigurations = st.pcSettings.mediaConfigurations, defaultMediaConfigurations = st.pcSettings.defaultMediaConfigurations) } }) }
+    }
+
+    /** Star or unstar a saved folder: every new chat on this computer starts with the starred ones. Open chats keep theirs. */
+    suspend fun setDefaultWorkspace(id: String, included: Boolean) {
+        val st = _state.value
+        if (st.conn != RelayState.ONLINE || st.workspaces.none { it.id == id }) throw RelayException("Connect to the computer and choose a saved folder.")
+        val kept = st.pcSettings.defaultWorkspaceIds.filter { d -> d != id && st.workspaces.any { it.id == d } }
+        updatePcSettings(PcSettings.patch(defaultFolders = if (included) kept + id else kept))
     }
 
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */

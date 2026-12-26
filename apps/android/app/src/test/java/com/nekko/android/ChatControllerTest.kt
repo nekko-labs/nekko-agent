@@ -72,6 +72,27 @@ class ChatControllerTest {
     private fun TestScope.controller(caller: FakeCaller, env: ChatEnv = online) =
         ChatController(sid, caller, backgroundScope, { env }, now = { 42L }, newId = { "m1" })
 
+    @Test
+    fun `pages keep the prefix on refresh and reject a changed boundary`() = runTest {
+        var newest = "b"
+        val caller = object : FakeCaller({ c ->
+            if (c.channel != Channels.SESSION_PAGE) JsonNull else {
+                val older = c.args.size > 1
+                val id = if (older) "a" else newest
+                JsonObject(session(listOf(msg(id, "user", id))) + ("omittedMessages" to JsonPrimitive(if (older) 0 else 1)))
+            }
+        }) { override val sessionPages = true }
+        val chat = controller(caller)
+        chat.reload()
+        chat.loadEarlier()
+        chat.reload()
+        assertEquals(listOf("a", "b"), chat.state.value.session!!.messages.map { it.id })
+        newest = "replacement"
+        chat.reload()
+        assertEquals(listOf("replacement"), chat.state.value.session!!.messages.map { it.id })
+        assertTrue(caller.calls.none { it.channel == Channels.SESSION_GET })
+    }
+
     private val approval = Approval(ToolCall("call-1", "bash", buildJsonObject { put("command", "rm -rf build") }), "deletes files", Severity.HIGH)
     private val question = AskRequest(
         "ask-1",

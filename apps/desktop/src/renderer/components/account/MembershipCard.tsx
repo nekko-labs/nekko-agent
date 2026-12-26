@@ -2,7 +2,7 @@ import React from 'react';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { tx, useTexts } from '../../texts.js';
 import { howLong } from './cloudGlance.js';
-import type { FleetGlance } from './accountPanels.js';
+import type { FleetGlance } from './fleetGlance.js';
 import './account.css';
 
 export interface MembershipFacts {

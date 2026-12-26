@@ -12,7 +12,7 @@ split-from: SPEC.md (2026-10-22)
 - **Open** (hover, keyboard focus inside the rail, or a `data-open` attribute on `.rail`) every point of the outline moves to x = 198px, so the whole rail becomes one even column from top to bottom with 20px rounded ends. Rest and open outlines share one command list, so the SVG path `d` morphs between them: 440ms to open, 320ms to close, on a curve with a quick start and a long settle and no overshoot. Opening waits 50ms and closing 120ms, so sweeping the pointer past never opens it and a brief slip out never snaps it shut. Pointing at any painted part of the outline keeps it open.
 - **Fill:** a pale accent tint of the paper at rest; open, a tint of the surface plus a soft accent shadow on the content. The colorful icons are unchanged.
 - **Labels** fade in from a 2px blur and 6px to the left as the edge passes them, top row first, 18ms apart.
-- **Active destination:** one shared tile (a neutral ink wash since the 2026-11 design pass; it was a 12% accent tint with a brand-gradient notch) slides between rows when the view changes, instead of each row painting its own highlight. Where no title bar carries the brand mark (web and phone builds) the tile starts below the brand row.
+- **Active destination:** one shared tile (a neutral ink wash since the 2026-11 design pass; it was a 12% accent tint with a brand-gradient notch) slides between rows when the view changes, instead of each row painting its own highlight. Where no title bar carries the brand mark (web and phone builds) the tile starts below the brand row. The tile is sized on the same spacing step as the rows, so it stays on the active row in a compact theme too (the IDE plugin's 35px rows; it was a fixed 40px and slipped below them).
 - Reduced motion removes every transition. No host calls, settings, permissions or network use change.
 
 
@@ -34,7 +34,7 @@ must all open the rail; mobile keeps its existing navigation. Renderer-only,
 with no new permissions, network requests, settings, or data access. This section
 supersedes the historical morph, fill, and label-motion details above.
 
-**Updated 2026-12-25:** Settings and Send feedback left the shape. Your account and the gear sit at the foot of the rail, under it, and feedback is in the account's menu ([One Account page](account-page.md)). The rail's bottom edge leaves at least 104px for them.
+**Updated 2026-12-25:** Settings and Send feedback are no longer rows. Your account is the last row of the shape, under a divider, with the gear for Settings at its right end and feedback in its menu ([Your account on the rail](account-page.md#your-account-on-the-rail)). **Plugins** wears Gentleface's **puzzle**, solid-round, in the same blue, instead of our own squarer piece.
 
 ## Tapered ends and Send feedback under the destinations (2026-11-02)
 

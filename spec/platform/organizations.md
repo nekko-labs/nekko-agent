@@ -15,8 +15,8 @@ A team in Nekko Cloud. Philip creates the organization "Nekko Labs", this Window
 ## Acceptance criteria
 
 - Signed out: nothing new. Signed in but locked: the Organization section says to unlock the account on this computer first.
-- A Pro or Enterprise account can create an organization and becomes its owner. Any account can be invited by email, accept, and read the org and its roster.
-- Owners and admins invite, revoke invites, rename and advance the key; only owners delete the org. Any member can leave; the last owner cannot.
+- A Pro or Enterprise account can create an organization and becomes its owner. Any account whose email is proven can be invited by it, accept, and read the org and its roster.
+- Owners and admins invite, revoke invites, rename and advance the key; only owners delete the org. Any member can leave; the last owner cannot. When someone leaves or is removed, the open invites they made end too.
 - Sharing a computer with an org is a per-org switch, **off by default**, separate from chat sync consent. It lists the computer and its local models for that org's members, uploads no chats and lets no one run anything.
 - A member sees only computers sealed under the org's current key, published by current members from live, unrevoked devices. Removing a member or revoking a device makes their computers disappear. A non-member cannot tell whether an org exists.
 - The server never holds key material or readable descriptors.
@@ -25,6 +25,8 @@ A team in Nekko Cloud. Philip creates the organization "Nekko Labs", this Window
 ## Fleet creation in Settings (#3216)
 
 On desktop and in the Local Web UI, an unlocked account can choose **Create a fleet** in Settings > Account > Fleet (**New fleet**, at the top right beside **Open Fleet**, once there is one), whether the list is empty or already has fleets. A failed lookup of one fleet does not hide the list, invitations, or the create action. If the list itself cannot load, the panel explains that and offers **Try again**, rather than treating it as an empty list. The form keeps the name if creation fails and selects the new fleet on success. A fleet is still an organization; creation does not share this computer or any chats. The hosted feature flag, plan and allowlist are unchanged. Production fleet creation is not verified.
+
+The Fleet page has the same fleet on its **Team** tab, and **My team or company** in its setup makes one without opening Settings (#5928, [connected computers](../desktop/connected-computers.md)).
 
 ## Implemented: Cloud API slice (#2586)
 

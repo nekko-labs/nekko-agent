@@ -7,7 +7,7 @@ import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
-import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
+import type { CreateDependencyProject, DependencyProject, DependencyProjectSetup, WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
 import type {
   DirEntry,
   FileContent,
@@ -59,6 +59,41 @@ export interface ComposerDraft {
   images: string[];
   videos: string[];
 }
+
+export interface DependencySetupStatus {
+  status: 'pending' | 'running' | 'ready' | 'canceled' | 'failed';
+  recipeId: string;
+  reuse: 'private';
+  projectReusePending: boolean;
+  steps: { workspaceId: string; cwd: string; command: string }[];
+}
+
+export interface DependencyCacheStorage {
+  logicalBytes: number;
+  maxBytes: number;
+}
+
+export type DependencyPilotOption = 'restore' | 'seed' | 'warmRust';
+
+export interface DependencyPilotStatus {
+  recipeId: string;
+  options: DependencyPilotOption[];
+}
+
+type DependencyPreparationScope = { sessionId: string; workspaceId: string };
+export type DependencyPreparationRequest = DependencyPreparationScope & (
+  | { action: 'status' | 'storage' | 'pilotStatus' }
+  | { action: 'run'; recipeId: string; confirm: true }
+  | { action: 'cancel'; recipeId: string }
+  | { action: 'clearIdle'; confirm: true }
+  | { action: 'setBudget'; maxBytes: number; confirm: true }
+  | { action: 'pilot'; option: DependencyPilotOption; recipeId: string; confirm: true }
+);
+
+type DependencyPreparationResult<A> = A extends 'status' | 'run' | 'cancel' ? DependencySetupStatus
+  : A extends 'storage' | 'clearIdle' | 'setBudget' ? DependencyCacheStorage
+  : A extends 'pilotStatus' ? DependencyPilotStatus
+  : unknown;
 
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
@@ -218,6 +253,7 @@ export const IpcChannels = {
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
+  chatPrepareDependencies: 'chat:prepareDependencies',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -236,6 +272,8 @@ export const IpcChannels = {
   sessionImages: 'session:images',
   /** A chat of another computer read a page at a time, newest first (`session:page`, #3439; served by the daemon). */
   sessionPage: 'session:page',
+  /** The rest of a tool's output that arrived cut (`session:toolOutput`, of a chat on another computer). */
+  sessionToolOutput: 'session:toolOutput',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
@@ -261,6 +299,11 @@ export const IpcChannels = {
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
+  /** A reply's secure run card (secure_run.rs): read its block, poll it, run it, end it. */
+  chatSecureRunCard: 'chat:secureRunCard',
+  chatSecureRunState: 'chat:secureRunState',
+  chatSecureRun: 'chat:secureRun',
+  chatSecureRunEnd: 'chat:secureRunEnd',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
   chatSubscriptionLoad: 'chat:subscriptionLoad',
@@ -320,6 +363,8 @@ export const IpcChannels = {
   memorySave: 'memory:save',
   memoryDelete: 'memory:delete',
 
+  dependencyProjectSetup: 'dependencyProjects:setup',
+  dependencyProjectCreate: 'dependencyProjects:create',
   workspaceList: 'workspace:list',
   workspaceAdd: 'workspace:add',
   workspaceAddByPath: 'workspace:addByPath',
@@ -596,6 +641,9 @@ export const IpcChannels = {
 
   guardrailsClassify: 'guardrails:classify',
 
+  billingConnect: 'billing:connect',
+  billingRead: 'billing:read',
+  billingDisconnect: 'billing:disconnect',
   usageSummary: 'usage:summary',
   limitsGet: 'limits:get',
   limitsProblem: 'limits:problem',
@@ -680,6 +728,9 @@ export const IpcChannels = {
   acpApps: 'acp:apps',
   acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
+  /** Folders whose own Claude Code settings wait for the user's trust (crates/nekkod/src/folder_trust.rs). Never a phone's or an agent's to answer. */
+  claudeFolderTrust: 'claude:folderTrust',
+  claudeTrustFolder: 'claude:trustFolder',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
   mcpHypergateConnect: 'mcp:hypergate:connect',
@@ -915,6 +966,8 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'permission'; tool: string; executedBy?: string; decision: string; by: AuditBy | null; detail?: Record<string, unknown> }
   | { type: 'taint'; callId?: string; by: string }
   | { type: 'redactions'; counts: Record<string, number> }
+  /** The person ran an agent's command from a secure run card. `command` shows its blanks, never a value. */
+  | { type: 'secure_run'; title: string; command: string; fields: string[]; exitCode: number | null; stopped: boolean }
 );
 
 export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
@@ -1183,7 +1236,8 @@ export interface NekkoApi {
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
   /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
-  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
+  /** `sort` is what a search asks Hugging Face for; absent means `best`. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat, sort?: import('./engine.js').CatalogSort): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */
@@ -1335,6 +1389,13 @@ export interface NekkoApi {
    * A chat on another computer (`@computer:id`) is always inline.
    */
   getSession(id: string, opts?: { pictures?: 'refs' | 'inline' }): Promise<Session | null>;
+  /**
+   * A chat of another computer a page at a time: its newest messages with the chat's own fields, or
+   * with `before` (a message id) only `{ id, messages }` older than it. `omittedMessages` counts those older still.
+   */
+  getSessionPage(id: string, before?: string | null, limit?: number): Promise<Session | null>;
+  /** Part of a tool's output that arrived `truncated`, from `offset`; `next` is where the following part starts. */
+  readToolOutput(id: string, messageId: string, offset: number): Promise<{ text: string; next: number; total: number } | null>;
   /** The data URL of a picture a `pictures: 'refs'` chat names, or null when this computer does not have it. */
   sessionPicture(reference: string): Promise<string | null>;
   /**
@@ -1446,6 +1507,16 @@ export interface NekkoApi {
    */
   provideSecret(sessionId: string, callId: string, value: string | null): Promise<boolean>;
   /**
+   * A reply's `secure-run` block as the engine reads it from the saved message,
+   * or why it can't run. `body` is the block's text, which names the card.
+   */
+  secureRunCard(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunView>;
+  secureRunState(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunState>;
+  /** Run the card's command with these values. A field left out keeps what a failed run left. Resolves once it has started. */
+  secureRun(sessionId: string, messageId: string, body: string, values: Record<string, import('./chat.js').SecureRunValue>): Promise<import('./chat.js').SecureRunState>;
+  /** Stop the run, skip the card, or claim its outcome to send. True for the one caller that did it. */
+  secureRunEnd(sessionId: string, messageId: string, body: string, how: 'stop' | 'skip' | 'tell'): Promise<boolean>;
+  /**
    * Every session currently waiting on a person, keyed by session id. The board
    * reads this on mount so a question asked while it was closed is still there.
    */
@@ -1550,6 +1621,8 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
+  /** One base64 piece of a file for a chat on another computer, which attaches it once `total` bytes arrived. */
+  uploadAttachment(sessionId: string, uploadId: string, name: string, offset: number, total: number, chunk: string): Promise<{ received: number; done: boolean }>;
   /** What reading an attached PDF gives, for its chip; null for any other file. Never its contents. */
   inspectAttachment(path: string): Promise<import('./attachments.js').AttachmentInspection | null>;
   ocrStatus(): Promise<import('./attachments.js').OcrStatus>;
@@ -1568,6 +1641,10 @@ export interface NekkoApi {
   saveMemory(entry: MemoryEntry): Promise<MemoryEntry[]>;
   deleteMemory(id: string): Promise<void>;
 
+  /** Explicit desktop controls only; not available through the browser bridge or as an agent tool. */
+  prepareDependencies?<R extends DependencyPreparationRequest>(input: R): Promise<DependencyPreparationResult<R['action']>>;
+  dependencyProjectSetup(): Promise<DependencyProjectSetup>;
+  createDependencyProject(input: CreateDependencyProject): Promise<DependencyProject>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;
   /** Ask the user for a folder; null when cancelled. Registers nothing. */
   pickFolder(): Promise<string | null>;
@@ -2013,6 +2090,9 @@ export interface NekkoApi {
   classifyCommand(command: string): Promise<import('./guardrails.js').GuardrailDecision>;
   saveGuardrail(rule: GuardrailRule): Promise<GuardrailRule[]>;
 
+  billingConnect(provider: 'openai' | 'anthropic', key: string): Promise<{ month: string; organizationUsd: number; endExclusiveMs: number }>;
+  billingRead(provider: 'openai' | 'anthropic'): Promise<{ month: string; organizationUsd: number; endExclusiveMs: number } | null>;
+  billingDisconnect(provider: 'openai' | 'anthropic'): Promise<void>;
   getUsageSummary(): Promise<UsageSummary>;
   getLimits(tokenKey: string, refresh?: boolean): Promise<SubscriptionLimits | undefined>;
   /** Why the last quota read for this key failed, when it did. */
@@ -2146,6 +2226,10 @@ export interface NekkoApi {
   getAppInfo(): Promise<AppInfo>;
   /** The Claude policy nekkod enforces (shipped table, signed override, dev preview). */
   getClaudePolicy(): Promise<import('./claude-policy.js').ClaudePolicyStatus>;
+  /** The chat's folders whose Claude Code settings were left out, and every folder trusted in this profile. */
+  claudeFolderTrust(sessionId?: string): Promise<import('./chat.js').ClaudeFolderTrust>;
+  /** Trust a folder the chat is waiting on, or stop trusting one. Applies from the next message. */
+  claudeTrustFolder(sessionId: string | null, folder: string, on: boolean): Promise<import('./chat.js').ClaudeFolderTrust>;
   /** One provider's row for a Claude capability, with the reason line when it is off. */
   getClaudeCapability(providerId: string, capability: import('./claude-policy.js').ClaudeCapability): Promise<import('./claude-policy.js').ClaudeCapabilityStatus>;
   /** Plan usage for a Claude provider: none today; example data in the dev-only preview. */

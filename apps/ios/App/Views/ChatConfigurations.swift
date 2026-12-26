@@ -406,7 +406,7 @@ struct ChatConfigurationsSheet: View {
             .tint(palette.accent)
             .frame(minHeight: 44)
             .accessibilityIdentifier("run.incognito")
-            simpleValue("folder", "Folders", value: folders, id: "configurations.folders")
+            ConnectedFolderRows(chat: chat, run: change) { advancedOpen = .folders }
         }
         if prefs.shows("asks") {
             Section("Approvals") { ApprovalRows(selection: mode, sandboxed: sandboxed, pick: pickMode) }
@@ -439,14 +439,6 @@ struct ChatConfigurationsSheet: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
-    }
-
-    /// The chat's folders by name, its main one first.
-    private var folders: String {
-        guard let session = chat.session else { return "" }
-        let ids = (session.workspaceId.map { [$0] } ?? []) + session.supportingWorkspaceIds
-        if ids.isEmpty { return String(localized: "No folder") }
-        return ids.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }.joined(separator: ", ")
     }
 
     /// The settings only Advanced shows that are set for this chat, so none of them is a surprise.
@@ -682,7 +674,7 @@ struct SaveConfigurationSheet: View {
     }
 }
 
-/// A row of New chat's Configurations sheet whose value is a menu: the computer, the folder.
+/// A row of New chat's Configurations sheet whose value is a menu: the computer.
 struct ConfigurationMenuRow<Icon: View>: View {
     let title: LocalizedStringKey
     let value: String
@@ -723,9 +715,9 @@ struct AlsoSetLine: View {
 
 /// New chat's Configurations sheet. Simple is where the chat runs and its Approvals. Advanced is the computer's
 /// saved configurations as pills, then the same rows an open chat has (`AdvancedChatSettings`, #5724), with the
-/// computer and the main folder still to pick. The chat does not exist yet, so nothing here changes the computer:
+/// computer still to pick. The chat does not exist yet, so nothing here changes the computer:
 /// each choice stays with the draft.
-struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
+struct NewChatConfigurationsSheet<Computer: View>: View {
     let configurations: [SavedMode]
     /// What the chat starts with: the configuration and what was changed from it.
     let start: NewChatStart
@@ -734,9 +726,8 @@ struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
     /// The chat runs on this iPhone: only where it runs can be set.
     let onPhone: Bool
     var pick: (SavedMode) -> Void
-    /// The computer and folder rows, which New chat owns.
+    /// The computer row, which New chat owns.
     @ViewBuilder var computer: Computer
-    @ViewBuilder var folder: Folder
     @Environment(ComputersStore.self) private var store
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
@@ -763,7 +754,7 @@ struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
                 } else {
                     Section("Where it runs") {
                         computer
-                        if !onPhone { folder }
+                        if !onPhone { ConnectedFolderRows(chat: chat, run: run) { advancedOpen = .folders } }
                     }
                     if !onPhone { simple }
                 }
@@ -776,7 +767,7 @@ struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .yoloWarning($yoloAsk)
-        .sheet(item: $advancedOpen) { which in AdvancedChatSheet(chat: chat, which: which, mainFolder: AnyView(folder)) }
+        .sheet(item: $advancedOpen) { which in AdvancedChatSheet(chat: chat, which: which) }
     }
 
     private func pills(_ current: SavedMode?) -> some View {

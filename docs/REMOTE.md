@@ -86,7 +86,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -185,7 +185,7 @@ Each chat row on the iPhone and on Android reads like the desktop's agent card. 
 
 On the iPhone a row is two lines at most, with no preview of the conversation and no divider lines: the title and when it last moved, then those facts. Under a chat, each sub-agent it spawned gets its own line, hanging from the chat on a thin tree line as on the desktop, with its status, its title and, at the end, the model it runs on (*Haiku 5.5*). Tap one to open the sub-agent's chat; **View → Card details → Sub-agents** hides them. Android still shows the preview and no sub-agent lines.
 
-From New chat's folder picker, choose **Manage folders** to add a computer path or remove a saved folder. Removing never deletes files. Stars select default folders for future chats: the first is primary, and the others are supporting folders. An explicit folder choice overrides those defaults for the current chat. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
+**Configurations** lists the folders and repositories in the chat, the main one first. Tap × to take one out, or **Folders** to open the list: what is in the chat is on top, and a tap adds one of the others. **Add a folder** takes a path on the computer, and in a started chat **Add a repository** clones one from your connected GitHub or GitLab account. Starred ones are connected in every new chat, the first as the main folder; what you pick for a chat replaces them. To remove a saved folder from the computer's list, open **Files**. Removing never deletes files. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
 
 ## The phone app
 
@@ -278,8 +278,8 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > works straight away. A slim row under the title shows every paired computer with a dot and its
 > name (green online, a ring while connecting, amber offline, red refused). A problem adds one word,
 > such as *offline* or *refused*; tap it to read one line and the fix (**Retry**, **Pair again**,
-> **Open Tailscale**). A computer that only Tailscale reaches says *Tailscale off* itself when
-> Tailscale is off on the iPhone; nothing about Tailscale leads the row. On a computer's page,
+> **Open Tailscale**). A computer that only Tailscale reaches also says *offline* while
+> Tailscale is off on the iPhone, and offers **Open Tailscale** when you tap it. On a computer's page,
 > **Connect through** lets you pick Tailscale, Nekko Cloud Relay or both for that computer (at
 > least one stays on, and a kind the pairing code did not carry says to pair again to add it).
 > Computers and the computer's page offer **Reconnect** too.
@@ -1106,9 +1106,9 @@ services:
 `ghcr.io/nekko-labs/nekko-agent-relay:latest`, expose port 4400, attach a domain, and let Coolify's
 proxy terminate TLS. Point Nekko Agent at `wss://relay.your-domain.com`.
 
-**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Keep it at **one machine**
-(`fly scale count 1`): rooms live in a machine's memory, so agent and phone must land on the same
-instance.
+**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Run **one machine**
+(`fly scale count 1`), or several that share a secret: see
+[Several machines](../apps/relay-server/README.md#several-machines).
 
 Put any self-hosted relay behind TLS (`wss://`) for internet use; the E2E layer protects content
 regardless, but TLS also protects the transport-auth query string. Then paste the URL into

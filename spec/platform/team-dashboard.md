@@ -108,6 +108,7 @@ Acceptance criteria:
 - An unconfirmed signup cannot be invited (button disabled or error).
 - Exporting CSV writes an audit log entry.
 - The CSV never includes rows with `status = 'pending'` and `marketing_opt_in = false`.
+- A cell that starts like a formula (`=`, `+`, `-`, `@`, tab) gets a leading `'`, so a spreadsheet shows it as text.
 - Invite is idempotent: re-inviting an already-invited address is a no-op (skipped).
 
 ### Users

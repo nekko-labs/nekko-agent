@@ -81,7 +81,7 @@ describe('compact board and navigation spacing', () => {
   });
 
   it('paints static wings with the darker fill and only widens their viewport', () => {
-    expect(cssRule(styles, '.rail')).toMatchObject({ top: cssValue('max(0px, calc(5% - 42px))'), bottom: cssValue('max(104px, calc(5% + 42px))'), 'pointer-events': 'none' });
+    expect(cssRule(styles, '.rail')).toMatchObject({ top: cssValue('max(0px, calc(5% - 42px))'), bottom: cssValue('calc(5% + 42px)'), 'pointer-events': 'none' });
     expect(cssRule(styles, '.rail').background).toBeUndefined();
     expect(cssRule(styles, '.rail-backdrop')).toMatchObject({ width: 'var(--rail-w-rest)', 'pointer-events': 'none' });
     expect(cssRule(styles, '.rail-backdrop path').fill).toBe(cssValue('var(--rail-fill, color-mix(in srgb, color-mix(in srgb, var(--paper) 92%, black) 97%, transparent))'));
@@ -100,6 +100,12 @@ describe('compact board and navigation spacing', () => {
     }
   });
 
+  it('sizes the active tile on the same spacing step as the rows, so a compact theme keeps them aligned', () => {
+    expect(cssRule(styles, '.rail')['--rail-row']).toBe(cssValue('calc(var(--spacing) * 10)'));
+    expect(cssRule(styles, '.rail-indicator').height).toBe('var(--rail-row)');
+    expect(styles.toString()).toMatch(/@utility nav-item \{\s*@apply [^;]*\bh-10\b/);
+  });
+
   it('draws the backdrop behind the destinations and slides one indicator, in a 52px column', async () => {
     const html = await renderApp({});
     const nav = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
@@ -112,9 +118,12 @@ describe('compact board and navigation spacing', () => {
     expect(nav).toMatch(/class="rail-indicator"[^>]*style="--i:0;/);
     expect(nav).toContain('style="--n:0"');
     expect(nav).toContain('style="--n:1"');
-    // Your account and Settings are the foot, outside the shape; feedback is in the account's menu (#5762).
-    expect(group.slice(0, group.indexOf('class="rail-space-after"'))).not.toContain('data-rail-item="settings"');
-    const foot = html.slice(html.indexOf('class="rail-foot"'));
+    // Your account ends the shape, under a divider, with Settings as its gear; feedback is in the account's menu (#5762).
+    const afterRows = group.slice(group.lastIndexOf('style="--n:'), group.indexOf('class="rail-space-after"'));
+    const foot = afterRows.slice(afterRows.indexOf('class="rail-foot"'));
+    expect(foot.indexOf('class="rail-divider"')).toBeGreaterThan(0);
+    expect(foot.indexOf('data-testid="rail-account"')).toBeGreaterThan(foot.indexOf('class="rail-divider"'));
+    expect(html.match(/data-rail-item="settings"/g)).toHaveLength(1);
     expect(foot.indexOf('data-testid="rail-account"')).toBeGreaterThan(0);
     expect(foot.indexOf('data-rail-item="settings"')).toBeGreaterThan(foot.indexOf('data-testid="rail-account"'));
     expect(html).not.toContain('data-testid="rail-feedback"');

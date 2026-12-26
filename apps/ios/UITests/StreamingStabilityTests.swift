@@ -19,6 +19,27 @@ final class StreamingStabilityTests: XCTestCase {
         add(shot)
     }
 
+    func testEarlierPageOnScroll() {
+        let app = launch(["-refreshPages", "-refreshOnline"])
+        let transcript = app.scrollViews["chat.transcript"]
+        let latest = app.staticTexts["Project update 40: reviewing the next steps."]
+        XCTAssertTrue(latest.waitForExistence(timeout: 15))
+        let first = app.staticTexts["Project update 1: reviewing the next steps."]
+        for _ in 0..<12 {
+            if first.exists && first.isHittable { break }
+            transcript.swipeDown()
+        }
+        XCTAssertTrue(first.exists && first.isHittable)
+        transcript.swipeDown()
+        attach(app, "paging-top")
+        guard !baseline else { return }
+        let earlier = app.staticTexts["Earlier stop"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 8))
+        transcript.swipeDown()
+        XCTAssertTrue(earlier.isHittable)
+        attach(app, "paging-earlier")
+    }
+
     func testScrollToLatestInAnIdleChat() {
         let app = launch(["-refreshLongChat"])
         let latest = app.staticTexts["You are at the latest message."]

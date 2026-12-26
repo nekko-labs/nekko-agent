@@ -1345,14 +1345,14 @@
       "command": "Remove-Item x\r-Recurse",
       "decision": {
         "action": "ask",
-        "severity": "low",
+        "severity": "medium",
         "matches": [
           {
-            "ruleId": "not-read-only",
-            "label": "Not a read-only command",
-            "severity": "low",
+            "ruleId": "shell-syntax",
+            "label": "Control character in the command",
+            "severity": "medium",
             "action": "ask",
-            "evidence": "Remove-Item x"
+            "evidence": "'\\r'"
           }
         ]
       }
@@ -1361,8 +1361,8 @@
       "rules": "custom",
       "command": "Remove-Item x\r-Recurse",
       "decision": {
-        "action": "allow",
-        "severity": "low",
+        "action": "ask",
+        "severity": "medium",
         "matches": [
           {
             "ruleId": "empty",
@@ -1370,6 +1370,13 @@
             "severity": "low",
             "action": "allow",
             "evidence": ""
+          },
+          {
+            "ruleId": "shell-syntax",
+            "label": "Control character in the command",
+            "severity": "medium",
+            "action": "ask",
+            "evidence": "'\\r'"
           }
         ]
       }

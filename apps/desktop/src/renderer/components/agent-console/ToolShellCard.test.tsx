@@ -14,6 +14,7 @@ vi.mock('../../suggestedCommands.js', () => ({
 }));
 
 import { ToolShellCard, isShellTool, liveTerminalRows } from './ToolShellCard.js';
+import { WholeOutputContext } from './RestOfOutput.js';
 import { ChatCodeRun } from '../ChatCodeRun.js';
 
 const call = (id = 'c1', name = 'Bash', command = 'npm test') => ({
@@ -23,6 +24,17 @@ const call = (id = 'c1', name = 'Bash', command = 'npm test') => ({
 });
 
 const result = (output: string, isError = false) => ({ toolCallId: 'c1', output, isError });
+
+it('offers the remaining shell output only for a completed, cut result', () => {
+  const render = (live: boolean, truncated: boolean) => renderToStaticMarkup(
+    <WholeOutputContext.Provider value={async () => {}}>
+      <ToolShellCard call={call()} live={live} result={{ ...result('partial'), truncated }} />
+    </WholeOutputContext.Provider>,
+  );
+  expect(render(false, true)).toContain('Show all');
+  expect(render(false, false)).not.toContain('Show all');
+  expect(render(true, true)).not.toContain('Show all');
+});
 
 describe('isShellTool', () => {
   it.each(['bash', 'Bash', 'BASH', 'powershell', 'start_process', 'functions.bash'])(

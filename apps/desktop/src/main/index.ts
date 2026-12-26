@@ -22,7 +22,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
-import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme, watchFrameInput, focusedFrameIndex } from './modProtocol.js';
+import { guardModFrames, guardPermissions, handleModProtocol, registerModScheme, watchFrameInput, focusedFrameIndex } from './modProtocol.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -31,7 +31,7 @@ import { createForegroundGuard, holdNotices, type ForegroundGuard } from './fore
 import { startAgentBrowser } from './agentBrowser.js';
 import { guardSession } from './connectionsGuard.js';
 import { registerArtifactPreview } from './artifactPreview.js';
-import { registerHtmlPreview } from './htmlPreview.js';
+import { guardPreviewFrames, registerHtmlPreview, type HtmlPreviewPages } from './htmlPreview.js';
 import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { registerSharedFiles } from './sharedFiles.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
@@ -101,6 +101,7 @@ let engine: EngineProcess | null = null;
 /** Settings > Connections, for the pages Chromium loads itself (connectionsGuard.ts). */
 const readConnections = async () => (await engine?.call<AppSettings>(IpcChannels.settingsGet))?.connections;
 const webviewGuests = new Set<number>();
+let previewPages: HtmlPreviewPages | null = null;
 // Opt-in crash reports (telemetry.rs drops them while reports are off). A
 // monitor only: Node still crashes the way it did.
 process.on('uncaughtExceptionMonitor', (err) => {
@@ -332,6 +333,20 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
   return win;
 }
 
+/** Whether an address is the app's own page. */
+function isRendererUrl(url: string): boolean {
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  try {
+    if (rendererUrl) return new URL(url).origin === new URL(rendererUrl).origin;
+    if (!url.startsWith('file://')) return false;
+    const target = resolve(fileURLToPath(url));
+    const rendererDir = resolve(join(__dirname, '../renderer'));
+    return target === rendererDir || target.startsWith(`${rendererDir}${sep}`);
+  } catch {
+    return false;
+  }
+}
+
 /** Everything an app window's page needs, main window or screen window alike. */
 function wireAppWindow(win: BrowserWindow): void {
   // Reload and devtools used to hang off the View menu. The menu is gone, the
@@ -367,9 +382,11 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('render-process-gone', forgetVisibility);
   // Plugin frames stay on their own plugin's files (#4337).
   guardModFrames(win.webContents);
+  // An offline HTML preview stays on its folder's pages: an address it left for could carry what it read.
+  guardPreviewFrames(win.webContents, (url) => previewPages?.pageOf(url) ?? null);
   frameInputs.set(windowId, watchFrameInput(win.webContents, { contentOrigin: () => win.getContentBounds(), zoom: () => win.webContents.getZoomFactor() }));
-  // The app makes no WebRTC calls; without UDP outside a proxy a plugin frame
-  // can't send data around its content policy that way (#4337).
+  // The app makes no WebRTC calls, so no frame sends UDP outside a proxy (#4337).
+  // That leaves TCP: a plugin's page has no peer connections at all (modProtocol.ts).
   win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   win.webContents.setWindowOpenHandler(({ url }) => {
     // The click comes from this foreground desktop window, not the background daemon.
@@ -378,26 +395,7 @@ function wireAppWindow(win: BrowserWindow): void {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
-    const sameApp = rendererUrl
-      ? (() => {
-          try {
-            return new URL(url).origin === new URL(rendererUrl).origin;
-          } catch {
-            return false;
-          }
-        })()
-      : (() => {
-          if (!url.startsWith('file://')) return false;
-          try {
-            const target = resolve(fileURLToPath(url));
-            const rendererDir = resolve(join(__dirname, '../renderer'));
-            return target === rendererDir || target.startsWith(`${rendererDir}${sep}`);
-          } catch {
-            return false;
-          }
-        })();
-    if (sameApp) return;
+    if (isRendererUrl(url)) return;
     event.preventDefault();
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
   });
@@ -405,6 +403,11 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('did-attach-webview', (_event, guest) => {
     webviewGuests.add(guest.id);
     guest.once('destroyed', () => webviewGuests.delete(guest.id));
+    // A window of its own would be outside the pane's Connections switch, so a link that asks for one opens in the pane.
+    guest.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void guest.loadURL(url).catch(() => undefined);
+      return { action: 'deny' };
+    });
     if (!webviewGuarded) {
       webviewGuarded = true;
       guardSession(guest.session, 'browser-pane', readConnections, (id: number | undefined) => id != null && webviewGuests.has(id));
@@ -416,7 +419,11 @@ function wireAppWindow(win: BrowserWindow): void {
       return;
     }
     delete webPreferences.preload;
+    // The pane is guarded in the default session only.
+    delete webPreferences.partition;
     webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.webSecurity = true;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
   });
@@ -779,8 +786,8 @@ app.whenReady().then(async () => {
   if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
-  const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
-  registerLibraryThumbnails((sender) => applicationWindows.has(sender.id), isPreviewServedUrl);
+  const previews = previewPages = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
+  registerLibraryThumbnails((sender) => applicationWindows.has(sender.id), previews.served);
   registerSharedFiles((sender) => applicationWindows.has(sender.id));
   // Main's console, teed to `<dataDir>/logs/app.log` (appLog.ts); nekkod serves it as `logs:read('app')`.
   startAppLog(dataDir);
@@ -823,7 +830,7 @@ app.whenReady().then(async () => {
   // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
   const engineForMods = engine;
   handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
-  guardModPermissions(session.defaultSession);
+  guardPermissions(session.defaultSession, (contents, url) => applicationWindows.has(contents.id) && isRendererUrl(url));
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
   // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.

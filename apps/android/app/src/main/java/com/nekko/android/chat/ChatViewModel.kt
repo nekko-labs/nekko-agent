@@ -494,6 +494,8 @@ class ChatViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.summaries.firstOrNull { it.id == sessionId }?.pinned == true)
 
+    fun loadEarlier() { viewModelScope.launch { controller.loadEarlier() } }
+
     /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer; false when it could not be. */
     suspend fun refresh(): Boolean {
         controller.reload()

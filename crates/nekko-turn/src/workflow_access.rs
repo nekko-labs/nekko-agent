@@ -171,6 +171,134 @@ pub fn tokenize_command(command: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// `gluesOptions(command)`: an unquoted wildcard or `{a,b}` the shell could
+/// turn into an option that is not in the command as written.
+fn glues_options(command: &str) -> bool {
+    let (mut quote, mut word, mut brace) = (None::<char>, String::new(), false);
+    let mut chars = command.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None
+            } else {
+                word.push(ch)
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            ' ' | '\t' => (word, brace) = (String::new(), false),
+            '*' | '?' | '[' if word.is_empty() || word.starts_with('-') => return true,
+            ',' if brace => return true,
+            '.' if brace && chars.peek() == Some(&'.') => return true,
+            _ => {
+                brace |= ch == '{';
+                word.push(ch);
+            }
+        }
+    }
+    false
+}
+
+/// `plainPieces(command)`: the command split at every blank, quotes dropped.
+/// `cmd.exe` does not group words with `'`, so an option may hide in one.
+fn plain_pieces(command: &str) -> Vec<String> {
+    command.replace(['"', '\''], "").split([' ', '\t']).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// `gitOptionViolation(words)`: an option that writes a file or runs a
+/// program, shortened or not (git accepts any clear beginning of a name).
+fn git_option_violation(words: &[String]) -> bool {
+    const REFUSED: &[&str] = &["--output", "--upload-pack", "--exec", "--receive-pack", "--ext-diff", "--textconv"];
+    words.iter().any(|w| {
+        let name = w.split('=').next().unwrap_or_default();
+        // `--text` is an option of its own.
+        name.len() > 2 && name != "--text" && REFUSED.iter().any(|r| name.starts_with(r) || r.starts_with(name))
+    })
+}
+
+/// `readsEnvironment(filter)`: a jq filter that names the environment.
+fn reads_environment(filter: &str) -> bool {
+    filter
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
+        .any(|w| w == "env" || w == "ENV" || w.starts_with("env.") || w.starts_with("ENV."))
+}
+
+/// `otherHost(repo)`: `HOST/OWNER/REPO` or an address, for a host that is not github.com.
+fn other_host(repo: &str) -> bool {
+    let named = match repo.split_once("://") {
+        Some((_, rest)) => rest,
+        None if repo.contains('@') || repo.split('/').count() > 2 => repo,
+        None => return false,
+    };
+    !named.starts_with("github.com/")
+}
+
+/// `ghOptionViolation(words)`: for `gh pr view|diff|checks`, `gh repo view`
+/// and `gh api`: another host, an environment read or, for `api`, an option
+/// not known to only read.
+fn gh_option_violation(words: &[String]) -> Option<&'static str> {
+    const HOST: &str = "gh may only read from github.com";
+    const OPTION: &str = "gh option not allowed";
+    let api = words.get(1).is_some_and(|w| w == "api");
+    let repo_view = words.get(1).is_some_and(|w| w == "repo");
+    let mut i = if api { 2 } else { 3 };
+    while i < words.len() {
+        let w = words[i].as_str();
+        i += 1;
+        let (name, attached) = if let Some(long) = w.strip_prefix("--") {
+            match long.split_once('=') {
+                Some((n, v)) => (n.to_string(), Some(v.to_string())),
+                None => (long.to_string(), None),
+            }
+        } else if w.len() > 1 && w.starts_with('-') {
+            // A cluster: letters without a value, then maybe one with it.
+            let cluster = w[1..].trim_start_matches(if api { &['i'][..] } else { &['c', 'w'][..] });
+            let Some(c) = cluster.chars().next() else { continue };
+            let rest = &cluster[c.len_utf8()..];
+            let rest = rest.strip_prefix('=').unwrap_or(rest);
+            (c.to_string(), (!rest.is_empty()).then(|| rest.to_string()))
+        } else {
+            let elsewhere = if api { w.contains("://") } else { (repo_view || w.contains("://")) && other_host(w) };
+            if elsewhere {
+                return Some(HOST);
+            }
+            continue;
+        };
+        if api && matches!(name.as_str(), "include" | "paginate" | "slurp" | "silent") && attached.is_none() {
+            continue;
+        }
+        let value = attached.clone().or_else(|| words.get(i).cloned()).unwrap_or_default();
+        match name.as_str() {
+            "q" | "jq" if reads_environment(&value) => return Some(OPTION),
+            "R" | "repo" if !api && other_host(&value) => return Some(HOST),
+            _ if !api => continue,
+            "q" | "jq" | "t" | "template" | "cache" | "p" | "preview" => {}
+            // Any other method was refused before.
+            "X" | "method" if value.eq_ignore_ascii_case("get") => {}
+            "H" | "header" if value.to_ascii_lowercase().starts_with("accept:") => {}
+            _ => return Some(OPTION),
+        }
+        if attached.is_none() {
+            i += 1;
+        }
+    }
+    None
+}
+
+/// `fetchesFromRemote(word)`: a remote's name or a refspec, not an address:
+/// no scheme, no `host:path`, no path on this computer.
+fn fetches_from_remote(word: &str) -> bool {
+    !word.contains("::")
+        && !word.contains("://")
+        && !word.contains('@')
+        && !word.starts_with(['.', '/', '~'])
+        && word.split_once(':').is_none_or(|(from, _)| {
+            let from = from.trim_start_matches('+');
+            from.starts_with("refs/") || from.starts_with("pull/") || from.is_empty()
+        })
+}
+
 const GIT_READ: &[&str] = &["diff", "log", "show", "status", "rev-parse", "fetch"];
 
 /// `readOnlyViolation(words)`.
@@ -179,11 +307,8 @@ pub fn read_only_violation(words: &[String]) -> Option<&'static str> {
     let at = |i: usize| words.get(i).map(String::as_str).unwrap_or("");
     if bin == "gh" {
         let (group, sub) = (at(1), at(2));
-        if group == "pr" && matches!(sub, "view" | "diff" | "checks") {
-            return None;
-        }
-        if group == "repo" && sub == "view" {
-            return None;
+        if (group == "pr" && matches!(sub, "view" | "diff" | "checks")) || (group == "repo" && sub == "view") {
+            return gh_option_violation(words);
         }
         if group == "api" {
             for i in 2..words.len() {
@@ -209,7 +334,7 @@ pub fn read_only_violation(words: &[String]) -> Option<&'static str> {
                     return Some("gh api may not send fields or input");
                 }
             }
-            return None;
+            return gh_option_violation(words);
         }
         return Some("gh is limited to pr view|diff|checks, repo view and api GETs");
     }
@@ -218,11 +343,12 @@ pub fn read_only_violation(words: &[String]) -> Option<&'static str> {
         if sub.is_empty() || !GIT_READ.contains(&sub) {
             return Some("git is limited to diff, log, show, status, rev-parse and fetch");
         }
-        if words
-            .iter()
-            .any(|w| ["--output", "--upload-pack", "--exec", "--receive-pack"].iter().any(|p| w.starts_with(p)))
-        {
+        if git_option_violation(words) {
             return Some("git option not allowed");
+        }
+        // Git also takes an address where it expects a remote's name.
+        if sub == "fetch" && !words[2..].iter().filter(|w| !w.starts_with('-')).all(|w| fetches_from_remote(w)) {
+            return Some("git may only fetch from a named remote");
         }
         return None;
     }
@@ -259,6 +385,15 @@ pub fn command_allowed(command: &str, allowed: &[String]) -> Result<(), String> 
     };
     if let Some(v) = read_only_violation(&words) {
         return Err(v.into());
+    }
+    let bin = words[0].rsplit('/').next().unwrap_or_default();
+    if matches!(bin, "gh" | "git") {
+        if glues_options(command) {
+            return Err("gh and git may not use wildcards or braces that could add an option".into());
+        }
+        if bin == "git" && git_option_violation(&plain_pieces(command)) {
+            return Err("git option not allowed".into());
+        }
     }
     for entry in allowed {
         let Some((tool, pattern)) = parse_allowed(entry) else { continue };
@@ -332,5 +467,8 @@ mod tests {
         assert!(command_allowed("gh pr diff 12", &left).is_ok());
         assert!(command_allowed("pnpm audit", &left).is_err());
         assert!(command_allowed("git push", &left).is_err());
+        assert!(command_allowed("git fetch origin main", &left).is_ok());
+        assert!(command_allowed("git fetch --upload-pac=x origin", &left).is_err());
+        assert!(command_allowed("git log -1 {--output=out,HEAD}", &left).is_err());
     }
 }

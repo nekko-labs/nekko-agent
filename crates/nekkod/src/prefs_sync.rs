@@ -43,6 +43,41 @@ fn defaults() -> Value {
     Value::Object(nekko_settings::defaults())
 }
 
+// Only approved budget settings may cross the profile boundary. No provider
+// configuration, API keys, charge records or hardware rates are synchronized.
+fn spending_policy(v: &Value) -> Option<Value> {
+    let cap = |n: &Value| n.as_f64().is_some_and(|x| (0.0..=1e9).contains(&x));
+    let mut policy = Map::new();
+    if cap(&v["monthlyBudgetUsd"]) {
+        policy.insert("monthlyBudgetUsd".into(), v["monthlyBudgetUsd"].clone());
+    }
+    if matches!(v["budgetAction"].as_str(), Some("notify" | "stopPaid" | "pauseBackground")) {
+        policy.insert("budgetAction".into(), v["budgetAction"].clone());
+    }
+    if let Some(caps) = v["providerBudgetsUsd"].as_object() {
+        let mut kept = Map::new();
+        for kind in [
+            "openai",
+            "openrouter",
+            "anthropic",
+            "openai-compat",
+            "claude-code",
+            "bedrock",
+            "vertex",
+            "foundry",
+            "other",
+        ] {
+            if let Some(n) = caps.get(kind).filter(|n| cap(n)) {
+                kept.insert(kind.into(), n.clone());
+            }
+        }
+        if !kept.is_empty() {
+            policy.insert("providerBudgetsUsd".into(), Value::Object(kept));
+        }
+    }
+    (!policy.is_empty()).then_some(Value::Object(policy))
+}
+
 impl Local {
     fn values(&self) -> Snapshot {
         let local = style::load(&self.dir);
@@ -63,7 +98,13 @@ impl Local {
         if nav != nav_of(&fresh) {
             values.insert("nav".into(), nav);
         }
-        Snapshot { values, device_only: local.device_only }
+        let mut device_only = local.device_only;
+        if settings["syncSpendingLimits"] != true {
+            device_only.push("spendingLimits".into());
+        } else if let Some(policy) = spending_policy(&settings) {
+            values.insert("spendingLimits".into(), policy);
+        }
+        Snapshot { values, device_only }
     }
 
     fn announce(&self, theme: bool) {
@@ -77,6 +118,36 @@ impl Local {
 }
 
 impl Store for Local {
+    fn shares_spending(&self) -> bool {
+        self.settings.shared()["shareMonthlySpend"] == true
+    }
+    fn contribution(&self) -> Option<nekko_cloud::prefs::Contribution> {
+        let settings = self.settings.shared();
+        if settings["shareMonthlySpend"] != true {
+            return None;
+        }
+        let files = nekko_usage::UsageFiles {
+            settings: Some(settings.to_string()),
+            usage: Some(std::fs::read_to_string(self.dir.join("usage.jsonl")).ok()?),
+            replies: None,
+        };
+        let (local, accounts) = nekko_usage::summary::spending_with_accounts(&files, nekko_js::now_ms_f64()).ok()?;
+        let m = &local["spending"];
+        let mut providers = std::collections::BTreeMap::new();
+        for row in m["providers"].as_array()? {
+            let kind = row["provider"].as_str()?;
+            let usd = row["spentUsd"].as_f64()?;
+            if nekko_cloud::prefs::metered_kind(kind) && usd > 0.0 {
+                providers.insert(kind.to_owned(), usd);
+            }
+        }
+        Some(nekko_cloud::prefs::Contribution {
+            keys: accounts.keys,
+            month: m["month"].as_str()?.to_owned(),
+            providers,
+        })
+    }
+
     fn snapshot(&self) -> Result<Snapshot, String> {
         Ok(self.values())
     }
@@ -87,6 +158,19 @@ impl Store for Local {
             return Ok(false);
         }
         match field {
+            "spendingLimits" => {
+                if self.settings.shared()["syncSpendingLimits"] != true {
+                    return Ok(false);
+                }
+                let policy = next.and_then(spending_policy);
+                if policy.as_ref() != next {
+                    return Ok(false);
+                }
+                let v = policy.unwrap_or(Value::Null);
+                self.settings.update(&json!({"monthlyBudgetUsd":v["monthlyBudgetUsd"],
+                    "providerBudgetsUsd":v.get("providerBudgetsUsd").cloned().unwrap_or(json!({})),
+                    "budgetAction":v["budgetAction"]}))?;
+            }
             "pieces" | "placements" => {
                 let v = next.cloned().unwrap_or_else(|| json!({}));
                 if !v.is_object() {
@@ -113,6 +197,10 @@ impl Store for Local {
 
     fn pin(&self, field: &str) -> Result<(), String> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if field == "spendingLimits" {
+            self.settings.update(&json!({"syncSpendingLimits":false}))?;
+            return Ok(());
+        }
         let mut fields = style::load(&self.dir).device_only;
         if !fields.iter().any(|f| f == field) {
             fields.push(field.to_string());
@@ -155,6 +243,32 @@ mod tests {
         let (l, _d) = local();
         l.pin("theme").unwrap();
         l.pin("theme").unwrap();
-        assert_eq!(l.snapshot().unwrap().device_only, vec!["theme"]);
+        assert_eq!(l.snapshot().unwrap().device_only, vec!["theme", "spendingLimits"]);
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    #[test]
+    fn only_enrolled_profiles_exchange_caps_and_actions() {
+        let d = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::new(d.path().to_owned()));
+        let store = store(settings.clone(), d.path().to_owned(), crate::hub::Hub::new());
+        let policy = json!({"monthlyBudgetUsd":50,"providerBudgetsUsd":{"openrouter":15},"budgetAction":"stopPaid"});
+        assert!(!store.compare_set("spendingLimits", None, Some(&policy)).unwrap());
+        settings.update(&json!({"syncSpendingLimits":true,"electricityUsdPerKwh":0.3})).unwrap();
+        assert!(store.compare_set("spendingLimits", None, Some(&policy)).unwrap());
+        assert_eq!(store.snapshot().unwrap().values["spendingLimits"], policy);
+        assert!(
+            !store
+                .compare_set("spendingLimits", Some(&policy), Some(&json!({"monthlyBudgetUsd":-1,"apiKey":"ignored"})))
+                .unwrap()
+        );
+        assert!(store.compare_set("spendingLimits", Some(&policy), None).unwrap());
+        assert!(settings.shared()["monthlyBudgetUsd"].is_null());
+        assert_eq!(settings.shared()["electricityUsdPerKwh"], 0.3);
+        store.pin("spendingLimits").unwrap();
+        assert_eq!(settings.shared()["syncSpendingLimits"], false);
     }
 }

@@ -124,6 +124,10 @@ internal class ModeSheetActions(
     val setConnector: suspend (kind: String, on: Boolean) -> Unit = { _, _ -> },
     /** The chat's folders: take one of the others out, or add one through [environment]'s picker, then re-read the chat. */
     val removeFolder: suspend (id: String) -> Unit = {},
+    /** New chat only: another of the chat's folders becomes its main one. A started chat's is set, so it has none. */
+    val makeMain: ((id: String) -> Unit)? = null,
+    /** Star or unstar a saved folder for every new chat on the computer. */
+    val setDefaultFolder: suspend (id: String, included: Boolean) -> Unit = { _, _ -> },
     val environment: FolderSource? = null,
     val reload: suspend () -> Unit = {},
 )
@@ -442,8 +446,7 @@ private fun SimpleSettings(
             modifier = Modifier.semantics { contentDescription = incognito },
         )
     }
-    val names = (listOfNotNull(chat.workspaceId) + chat.supportingWorkspaceIds).mapNotNull { id -> computers.workspaces.firstOrNull { it.id == id }?.name }
-    ValueRow(Icons.Outlined.Folder, stringResource(R.string.mode_simple_folders), names.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, "mode.simple.folders")
+    ConnectedFolders(chat, computers, actions, "mode.simple.folders", onFailure)
     if (LocalSimple.current.shown("asks")) {
         Section(stringResource(R.string.mode_sheet_approvals))
         ApprovalRows(ms.current.mode, view.approvalsLocked, !busy, onApprovals)

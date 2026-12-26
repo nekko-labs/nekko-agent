@@ -36,6 +36,7 @@ mod plugins;
 mod profiles;
 mod profiles_canary;
 mod project_icon_publish;
+mod projects;
 mod remote;
 mod runner;
 mod sandbox;

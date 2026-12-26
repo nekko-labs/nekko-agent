@@ -117,7 +117,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     engineImportModel: (path) => call(IpcChannels.engineImportModel, path),
     engineDeleteModel: (id, confirmedPath) => call(IpcChannels.engineDeleteModel, id, confirmedPath),
     engineSaveModelPreset: (id, preset) => call(IpcChannels.engineSaveModelPreset, id, preset),
-    engineCatalog: (query, format) => call(IpcChannels.engineCatalog, query, format),
+    engineCatalog: (query, format, sort) => call(IpcChannels.engineCatalog, query, format, sort),
     engineCatalogModel: (id) => call(IpcChannels.engineCatalogModel, id),
     engineCatalogDetail: (id) => call(IpcChannels.engineCatalogDetail, id),
     engineCatalogChecks: (id, file) => call(IpcChannels.engineCatalogChecks, id, file),
@@ -171,6 +171,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, review ?? null, true),
     createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
 
+    getSessionPage: (id, before, limit) => call(IpcChannels.sessionPage, id, before ?? null, ...(limit ? [limit] : [])),
+    readToolOutput: (id, messageId, offset) => call(IpcChannels.sessionToolOutput, id, messageId, offset),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
     getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
@@ -217,6 +219,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
     answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
+    secureRunCard: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunCard, sessionId, messageId, body),
+    secureRunState: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunState, sessionId, messageId, body),
+    secureRun: (sessionId, messageId, body, values) => call(IpcChannels.chatSecureRun, sessionId, messageId, body, values),
+    secureRunEnd: (sessionId, messageId, body, how) => call(IpcChannels.chatSecureRunEnd, sessionId, messageId, body, how),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
     subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
@@ -257,6 +263,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listTools: () => call(IpcChannels.toolsList),
 
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
+    uploadAttachment: (...piece) => call(IpcChannels.attachmentUpload, ...piece),
     inspectAttachment: (path) => call(IpcChannels.attachmentInspect, path),
     ocrStatus: () => call(IpcChannels.ocrStatus),
     ocrInstall: (opts) => call(IpcChannels.ocrInstall, ...(opts ? [opts] : [])),
@@ -266,6 +273,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     deleteMemory: (id) => call(IpcChannels.memoryDelete, id),
 
+    dependencyProjectSetup: () => call(IpcChannels.dependencyProjectSetup),
+    createDependencyProject: (input) => call(IpcChannels.dependencyProjectCreate, input),
     listWorkspaces: () => call(IpcChannels.workspaceList),
 
     addWorkspaceByPath: (path) => call(IpcChannels.workspaceAddByPath, path),
@@ -469,6 +478,9 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     classifyCommand: (command) => call(IpcChannels.guardrailsClassify, command),
 
+    billingConnect: (provider, key) => call(IpcChannels.billingConnect, provider, key),
+    billingRead: provider => call(IpcChannels.billingRead, provider),
+    billingDisconnect: provider => call(IpcChannels.billingDisconnect, provider),
     getUsageSummary: () => call(IpcChannels.usageSummary),
 
     oauthBegin: (provider) => call(IpcChannels.oauthBegin, provider),

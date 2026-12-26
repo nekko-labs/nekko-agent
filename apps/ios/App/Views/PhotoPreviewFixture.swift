@@ -23,6 +23,7 @@ struct PhotoPreviewFixture: View {
         }
         .environment(store)
         .task {
+            store.changeSigner = SoftwareChangeSigner()
             store.load()
             try? await store.pair(PairingLink(relayUrl: "wss://fixture.invalid", room: "a1b2c3d4e5f60718",
                                             key: "00112233445566778899aabbccddeeff",
@@ -59,7 +60,7 @@ private final class PhotoFixtureSecrets: SecureStore, @unchecked Sendable {
     func set(_ key: String, _ value: String?) { lock.withLock { values[key] = value } }
 }
 
-private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendable {
+private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unchecked Sendable {
     private let lock = NSLock()
     private var status: (@Sendable (RelayStatus) -> Void)?
     private var event: (@Sendable (String, JSONValue) -> Void)?
@@ -141,12 +142,26 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
         return [:]
     }()
 
+    /// `-uiTestFolders`: a computer with folders and repositories saved, two of them starred, and a chat with three.
+    private static let manyFolders = ProcessInfo.processInfo.arguments.contains("-uiTestFolders")
+    private static let folders: JSONValue = [
+        ["id": "app", "name": "nekko-agent", "path": "/Users/alex/code/nekko-agent", "repo": ["provider": "github", "fullName": "nekko-labs/nekko-agent"]],
+        ["id": "design", "name": "design-notes", "path": "/Users/alex/Documents/design-notes"],
+        ["id": "billing", "name": "billing", "path": "/Users/alex/code/billing", "repo": ["provider": "gitlab", "fullName": "acme/payments/billing"]],
+        ["id": "docs", "name": "docs", "path": "/Users/alex/code/docs"],
+        ["id": "infra", "name": "infra", "path": "/Users/alex/work/infra"],
+        ["id": "site", "name": "site", "path": "/Users/alex/code/site", "repo": ["provider": "github", "fullName": "nekko-labs/site"]],
+        ["id": "tree", "name": "calm-teal", "path": "/Users/alex/code/nekko-agent/.git/nekko-worktrees/calm-teal"],
+    ]
+    private var supporting: JSONValue = manyFolders ? ["design", "billing"] : []
+    private var starred: JSONValue = manyFolders ? ["app", "design"] : []
+
     static let suggestion = "Run the snapshot tests on iPad too, and update the reference images if the banner changed them, then tell me which ones moved and why"
 
     private func chat() -> JSONValue {
         lock.withLock {
             var o: [String: JSONValue] = ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
-                                          "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids)]
+                                          "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids), "supportingWorkspaceIds": supporting]
             if savedModes { o.merge(chatMode) { $1 } }
             if messages.isEmpty, !cut { o.merge(Self.opening) { $1 } }
             return .object(o)
@@ -164,13 +179,25 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
     func registerPush(token: String) async throws {}
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
 
+    /// A signed change (the chat's folders): the fixture takes any key and proof.
+    func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        channel == ChangeProof.keyChannel ? ["registered": true] : try await call(channel, args, timeout: timeout)
+    }
+
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
         case Channels.settingsGet:
             guard savedModes else { return ["defaultProviderId": "fixture", "defaultModelId": "fixture"] }
             var settings: [String: JSONValue] = ["defaultProviderId": "fixture", "defaultModelId": "fixture", "savedModes": .array(Self.modes), "defaultSavedModeId": "phils"]
             settings.merge(Self.lists) { $1 }
+            settings["defaultWorkspaceIds"] = lock.withLock { starred }
             return .object(settings)
+        case Channels.settingsUpdate:
+            if let ids = args.first?["defaultWorkspaceIds"] { lock.withLock { starred = ids } }
+            return try await call(Channels.settingsGet, [], timeout: timeout)
+        case Channels.sessionSetSupportingWorkspaces:
+            if args.count > 1 { lock.withLock { supporting = args[1] } }
+            return chat()
         // A change from Configurations lands on the chat, as the computer saves it.
         case Channels.sessionSetOptions:
             guard savedModes, let patch = args.dropFirst().first?.object else { return chat() }
@@ -193,7 +220,7 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
             if o.str("executionMode") == "sandbox" { return ["session": chat(), "needsComputer": "sandbox"] }
             return chat()
         // The chat's folder, shown after + in the composer (#2448).
-        case Channels.workspaceList: return [["id": "app", "name": "nekko-agent", "path": "/code/nekko-agent"]]
+        case Channels.workspaceList: return Self.manyFolders ? Self.folders : [["id": "app", "name": "nekko-agent", "path": "/code/nekko-agent"]]
         // A model whose window the catalog reports, and the context the ring counts (phone-shaped
         // `context:preview` totals): the chat's, or what a new chat starts with.
         case Channels.providersList: return [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]]

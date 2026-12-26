@@ -15,7 +15,9 @@
 //! that are still pending when the script returns are dropped. `setInterval`
 //! is not available.
 
-use rquickjs::{CatchResultExt, Context, Function, Runtime, Value as JsValue};
+use rquickjs::{
+    CatchResultExt, CaughtError, Context, Ctx, Error, FromJs, Function, Promise, Runtime, Value as JsValue, qjs,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -76,6 +78,45 @@ struct TimerEntry {
     cancelled: bool,
 }
 
+// The built-ins that must not reach the host with missing or coerced strings.
+// Keep these examples in step with the definitions in nekko-tools/src/spec.rs.
+fn common_input(name: &str) -> Option<(&'static [&'static str], &'static str)> {
+    Some(match name {
+        "read_file" => (&["path"], "await tools.read_file({ path: 'notes.txt' })"),
+        "write_file" => (&["path", "content"], "await tools.write_file({ path: 'notes.txt', content: 'hello' })"),
+        "bash" => (&["command"], "await tools.bash({ command: 'echo ok' })"),
+        _ => return None,
+    })
+}
+
+pub(super) fn input_example(name: &str) -> Option<&'static str> {
+    common_input(name).map(|(_, example)| example)
+}
+
+fn tool_input(name: &str, argc: u32, input: Option<&str>) -> Result<Value, String> {
+    let invalid = |reason: &str| {
+        let next = match input_example(name) {
+            Some(example) => format!(" Use `{example}`."),
+            None => " Use `search_tools` to look up its named fields.".into(),
+        };
+        format!("Invalid input for {}: {reason}{next}", crate::decl::accessor(name))
+    };
+    if argc > 1 {
+        return Err(invalid("pass one object with named fields, not positional arguments."));
+    }
+    let Some(parsed @ Value::Object(_)) = input.and_then(|input| serde_json::from_str(input).ok()) else {
+        return Err(invalid("pass a JSON-serializable object with named fields, not a string, array, or null."));
+    };
+    if let Some((required, _)) = common_input(name) {
+        for field in required {
+            if !parsed[*field].is_string() {
+                return Err(invalid(&format!("`{field}` is required and must be a string.")));
+            }
+        }
+    }
+    Ok(parsed)
+}
+
 const PRELUDE: &str = r#"
 (() => {
   const call = globalThis.__nekko_call;
@@ -84,7 +125,9 @@ const PRELUDE: &str = r#"
   delete globalThis.__nekko_register_timer;
   const cancel = globalThis.__nekko_cancel_timer;
   delete globalThis.__nekko_cancel_timer;
-  const names = JSON.parse(globalThis.__nekko_names);
+  const { parse, stringify } = JSON;
+  const isArray = Array.isArray;
+  const names = parse(globalThis.__nekko_names);
   delete globalThis.__nekko_names;
   const show = (v) => typeof v === 'string' ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })();
   const logs = [];
@@ -93,8 +136,17 @@ const PRELUDE: &str = r#"
   globalThis.console = { log: log(''), info: log(''), debug: log(''), warn: log('warn: '), error: log('error: ') };
   const tools = {};
   for (const name of names) {
-    tools[name] = async (input) => {
-      const r = JSON.parse(call(name, JSON.stringify(input === undefined ? {} : input)));
+    tools[name] = async (...args) => {
+      const input = args.length === 0 ? undefined : args[0];
+      let encoded;
+      if (args.length <= 1) {
+        if (input === undefined) {
+          encoded = '{}';
+        } else if (input !== null && typeof input === 'object' && !isArray(input)) {
+          try { encoded = stringify(input); } catch { /* Report invalid input at the bridge. */ }
+        }
+      }
+      const r = parse(call(name, args.length, encoded));
       if (r.isError) {
         const e = new Error(r.output);
         e.name = 'ToolError';
@@ -162,6 +214,128 @@ fn cap(s: &str, max: usize) -> String {
 
 type Run = Result<(String, Vec<String>), (String, Vec<String>)>;
 
+const BODY_HINT: &str = "Use only a plain JavaScript async function body in `code`: no Markdown fences, TypeScript types, or imports. Use `await` and `return` directly.";
+
+const REPAIR_REQUEST: &str = "No code or tools ran. On your next step, send a new `run_code({ code })` call with the corrected script; do not resend the unchanged code.";
+
+fn syntax_diagnostic(error: &CaughtError<'_>) -> Option<String> {
+    let CaughtError::Exception(exception) = error else { return None };
+    // Only called for compile-only errors, before the script can spoof an exception.
+    if exception.as_object().get::<_, String>("name").ok().as_deref() != Some("SyntaxError") {
+        return None;
+    }
+    let message = exception.message().unwrap_or_else(|| "Invalid JavaScript".into());
+    let hint = match message.to_ascii_lowercase().as_str() {
+        "unexpected token ')'" | "unexpected token in expression: ')'" => {
+            " Check for an extra `)` or a missing expression before it."
+        }
+        "unexpected token ':'" | "unexpected token in expression: ':'" => {
+            " Remove TypeScript type annotations; named tool arguments go inside one object, as in `await tools.some_tool({ field: value })`."
+        }
+        _ => "",
+    };
+    // QuickJS reports a synthetic filename and location. Subtract the wrapper's
+    // opening line; never echo a source line or the full exception stack.
+    let location = exception.stack().and_then(|stack| {
+        let frame = stack.lines().next()?.trim().strip_prefix("at eval_script:")?;
+        let (line, _) = frame.split_once(':')?;
+        let line = line.parse::<usize>().ok()?.checked_sub(1)?;
+        (line > 0).then(|| format!("\nCheck near line {line} of `code`."))
+    });
+    // A parser diagnostic can itself quote a fragment of the model's source.
+    let mut chars = message.chars();
+    let mut detail: String = chars
+        .by_ref()
+        .take(160)
+        .map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c })
+        .collect();
+    if chars.next().is_some() {
+        detail.push('…');
+    }
+    Some(format!(
+        "Error: JavaScript syntax error: {}{hint}{}\n\n{REPAIR_REQUEST} {BODY_HINT}",
+        detail.trim_end(),
+        location.as_deref().unwrap_or_default(),
+    ))
+}
+
+// A compile failure is distinct from an exception thrown while starting or
+// awaiting the script. Only the former is safe to report as unexecuted.
+enum BodyError {
+    Syntax(String),
+    Other(String),
+}
+
+fn eval_body<'js>(ctx: &Ctx<'js>, mut source: String) -> Result<Promise<'js>, BodyError> {
+    // rquickjs's safe eval API combines these steps. Keep its strict, global
+    // eval semantics, but use QuickJS's compile-only flag to separate them.
+    let len = source.len();
+    source.push('\0');
+    let raw = ctx.as_raw().as_ptr();
+    // SAFETY: Context::with holds the runtime lock. The source is NUL-terminated,
+    // with len excluding that terminator, and the filename is a static C string.
+    let compiled = unsafe {
+        qjs::JS_Eval(
+            raw,
+            source.as_ptr().cast(),
+            len as _,
+            c"eval_script".as_ptr(),
+            (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_STRICT | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as _,
+        )
+    };
+    if unsafe { qjs::JS_IsException(compiled) } {
+        let error = CaughtError::from_error(ctx, Error::Exception);
+        return Err(match syntax_diagnostic(&error) {
+            Some(diagnostic) => BodyError::Syntax(diagnostic),
+            None => BodyError::Other(error.to_string()),
+        });
+    }
+    // SAFETY: This is owned bytecode from the same live context. JS_EvalFunction
+    // consumes it, including when execution throws.
+    let value = unsafe { qjs::JS_EvalFunction(raw, compiled) };
+    if unsafe { qjs::JS_IsException(value) } {
+        return Err(BodyError::Other(script_error(CaughtError::from_error(ctx, Error::Exception))));
+    }
+    // SAFETY: The non-exception result is owned and belongs to this context.
+    let value = unsafe { JsValue::from_raw(ctx.clone(), value) };
+    Promise::from_js(ctx, value).catch(ctx).map_err(|error| BodyError::Other(script_error(error)))
+}
+
+fn script_error(error: CaughtError<'_>) -> String {
+    let hint = if let CaughtError::Exception(e) = &error {
+        match e.as_object().get::<_, String>("name").as_deref() {
+            Ok("ReferenceError")
+                if e.message().is_some_and(|m| {
+                    m.strip_suffix(" is not defined").is_some_and(|name| {
+                        matches!(
+                            name,
+                            "require"
+                                | "process"
+                                | "module"
+                                | "exports"
+                                | "__dirname"
+                                | "__filename"
+                                | "Buffer"
+                                | "fetch"
+                        )
+                    })
+                }) =>
+            {
+                Some(
+                    "This is a QuickJS sandbox, not Node.js or a browser. There are no modules (including `require('fs')`), filesystem, or network APIs. Use `search_tools` and `await tools.<name>({ ... })` for enabled tools.",
+                )
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    match hint {
+        Some(hint) => format!("{}\n\n{hint}", error.to_string().trim_end()),
+        None => error.to_string(),
+    }
+}
+
 fn execute(
     code: &str,
     names: &[String],
@@ -171,6 +345,14 @@ fn execute(
     records: Rc<RefCell<Vec<CallRecord>>>,
 ) -> Run {
     let fail = |m: String| Err((m, Vec::new()));
+    if cancelled() {
+        return fail("Stopped.".into());
+    }
+    // QuickJS can parse backtick fences as tagged templates, not a syntax
+    // error. Reject this wrapper explicitly; do not strip it and run the body.
+    if code.trim_start().starts_with("```") {
+        return fail(format!("Error: `code` starts with a Markdown fence.\n\n{REPAIR_REQUEST} {BODY_HINT}"));
+    }
     let rt = Runtime::new().map_err(|e| (format!("Could not start the sandbox: {e}"), Vec::new()))?;
     rt.set_memory_limit(limits.memory_bytes);
     rt.set_max_stack_size(limits.stack_bytes);
@@ -187,14 +369,17 @@ fn execute(
     let setup = ctx.with(|ctx| -> rquickjs::Result<()> {
         let globals = ctx.globals();
         let (records, call) = (records.clone(), call.clone());
-        let host = Function::new(ctx.clone(), move |name: String, input: String| -> String {
+        let host = Function::new(ctx.clone(), move |name: String, argc: u32, input: Option<String>| -> String {
             if records.borrow().len() >= max_calls {
                 return json!({ "output": format!("This run already made {max_calls} tool calls, the most one run may make. Return what you have."), "isError": true }).to_string();
             }
-            let parsed: Value = serde_json::from_str(&input).unwrap_or(json!({}));
+            let parsed = match tool_input(&name, argc, input.as_deref()) {
+                Ok(parsed) => parsed,
+                Err(output) => return json!({ "output": output, "isError": true }).to_string(),
+            };
             let (output, is_error) = (call.borrow_mut())(&name, parsed);
             records.borrow_mut().push(CallRecord {
-                input_tokens: crate::tokens(&name) + crate::tokens(&input),
+                input_tokens: crate::tokens(&name) + crate::tokens(input.as_deref().unwrap_or_default()),
                 output_tokens: crate::tokens(&output),
                 name,
                 is_error,
@@ -237,16 +422,39 @@ fn execute(
     let cancelled = Rc::new(cancelled);
     let cancelled_ih = cancelled.clone();
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline || cancelled_ih.as_ref()())));
-    let out = ctx.with(|ctx| -> Run {
+    let time_limit = || format!("Stopped: the code ran past its {}s limit.", limits.timeout.as_secs());
+    let finish_error = |message: String| {
+        if Instant::now() >= deadline {
+            time_limit()
+        } else if message.contains("interrupted") {
+            "Stopped.".to_string()
+        } else if message.contains("out of memory") {
+            format!("Stopped: the code used more than {} MB.", limits.memory_bytes >> 20)
+        } else if message.starts_with("Error") || message.contains("Error:") {
+            message.trim_end().to_string()
+        } else {
+            format!("Error: {}", message.trim_end())
+        }
+    };
+    ctx.with(|ctx| -> Run {
         // The model's code is an async function body: `return` is its result.
         let wrapped = format!(
             "(async () => {{\n{code}\n}})().then((v) => v === undefined ? '(no return value)' : typeof v === 'string' ? v : JSON.stringify(v, null, 2))"
         );
-        let p = match ctx.eval::<rquickjs::Promise, _>(wrapped.as_bytes()).catch(&ctx) {
+        let p = match eval_body(&ctx, wrapped) {
             Ok(p) => p,
-            Err(e) => {
+            Err(BodyError::Syntax(diagnostic)) => {
+                return fail(if cancelled() {
+                    "Stopped.".into()
+                } else if Instant::now() >= deadline {
+                    time_limit()
+                } else {
+                    diagnostic
+                });
+            }
+            Err(BodyError::Other(message)) => {
                 let logged = ctx.globals().get::<_, Vec<String>>("__nekko_logs").unwrap_or_default();
-                return Err((e.to_string(), logged));
+                return Err((finish_error(message), logged));
             }
         };
         // Execution loop: drain pending JS jobs, then fire the next due timer
@@ -255,10 +463,11 @@ fn execute(
         let settled: Result<String, String> = 'outer: loop {
             // Drain all pending microtasks (tool-call continuations, promise
             // resolutions, timer callbacks).
-            while ctx.execute_pending_job() {}
+            // Each error is one job that threw: drop it and run the rest.
+            while ctx.drain_jobs().is_err() {}
             // Check if the main promise settled.
             if let Some(result) = p.result::<JsValue>() {
-                break 'outer result.catch(&ctx).map_err(|e| e.to_string()).map(|v| {
+                break 'outer result.catch(&ctx).map_err(script_error).map(|v| {
                     v.as_string().and_then(|s| s.to_string().ok()).unwrap_or_else(|| "(no return value)".into())
                 });
             }
@@ -321,26 +530,9 @@ fn execute(
         let logged = ctx.globals().get::<_, Vec<String>>("__nekko_logs").unwrap_or_default();
         match settled {
             Ok(v) => Ok((v, logged)),
-            Err(e) => Err((e, logged)),
+            Err(e) => Err((finish_error(e), logged)),
         }
-    });
-    match out {
-        Err((message, logs)) => {
-            let message = if Instant::now() >= deadline {
-                format!("Stopped: the code ran past its {}s limit.", limits.timeout.as_secs())
-            } else if message.contains("interrupted") {
-                "Stopped.".to_string()
-            } else if message.contains("out of memory") {
-                format!("Stopped: the code used more than {} MB.", limits.memory_bytes >> 20)
-            } else if message.starts_with("Error") || message.contains("Error:") {
-                message.trim_end().to_string()
-            } else {
-                format!("Error: {}", message.trim_end())
-            };
-            Err((message, logs))
-        }
-        ok => ok,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -394,6 +586,88 @@ mod tests {
         let (out, _) = go("await tools.boom();", Limits::default());
         assert!(out.is_error);
         assert!(out.output.contains("no such thing"), "{}", out.output);
+    }
+
+    #[test]
+    fn malformed_builtin_calls_are_rejected_before_dispatch() {
+        for (code, tool, field) in [
+            ("await tools.read_file('test.txt')", "read_file", "object with named fields"),
+            ("await tools.read_file({ file_path: 'test.txt' })", "read_file", "`path`"),
+            ("await tools.write_file('test.txt', 'hello')", "write_file", "not positional arguments"),
+            ("await tools.write_file({ path: 'test.txt' }, 'hello')", "write_file", "not positional arguments"),
+            ("await tools.write_file({ path: 'test.txt' })", "write_file", "`content`"),
+            ("await tools.write_file({ path: 'test.txt', content: 42 })", "write_file", "`content`"),
+            ("await tools.bash('node test.js')", "bash", "object with named fields"),
+            ("await tools.bash({ args: ['node', 'test.js'] })", "bash", "`command`"),
+            ("await tools.bash({ command: ['node', 'test.js'] })", "bash", "`command`"),
+            ("await tools.bash({ command: 'echo ok' }, {})", "bash", "not positional arguments"),
+            ("await tools.bash()", "bash", "`command`"),
+        ] {
+            let out = run(
+                code,
+                &names(&[tool]),
+                &Limits::default(),
+                Box::new(|| false),
+                Box::new(|_, _| panic!("malformed input reached the host")),
+            );
+            assert!(out.is_error, "{code}: {}", out.output);
+            assert!(out.output.contains(field), "{code}: {}", out.output);
+            assert!(out.output.contains(input_example(tool).unwrap()), "{code}: {}", out.output);
+            assert!(out.calls.is_empty());
+        }
+    }
+
+    #[test]
+    fn invalid_object_input_is_catchable_and_does_not_spend_a_host_call() {
+        let (out, calls) = go(
+            "const cyclic = {}; cyclic.self = cyclic;
+             for (const input of [[], null, 3, 'text', cyclic, { toJSON: () => undefined }, { toJSON: () => [] }]) {
+               try { await tools.read(input); } catch (e) {
+                 if (e.name === 'ToolError' && e.tool === 'read' && e.output.includes('search_tools')) continue;
+                 throw e;
+               }
+               throw new Error('expected invalid input to fail');
+             }
+             return await tools.read({ path: 'test.txt' });",
+            Limits { max_calls: 1, ..Limits::default() },
+        );
+        assert!(!out.is_error, "{}", out.output);
+        assert_eq!(out.output, "contents of test.txt");
+        assert_eq!(calls, [("read".into(), json!({ "path": "test.txt" }))]);
+        assert_eq!(out.calls.len(), 1);
+    }
+
+    #[test]
+    fn named_arguments_reach_the_host_unchanged() {
+        let log: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let host_log = log.clone();
+        let out = run(
+            "await tools.read_file({ path: 'test.txt', start_line: 2 });
+             await tools.write_file({ path: 'test.txt', content: '' });
+             await tools.bash({ command: 'echo ok', cwd: 'src' });
+             await tools['mcp__example__lookup-item']({ key: [1, 2], options: { exact: true } });
+             return await tools.list();",
+            &names(&["read_file", "write_file", "bash", "mcp__example__lookup-item", "list"]),
+            &Limits::default(),
+            Box::new(|| false),
+            Box::new(move |name, input| {
+                host_log.borrow_mut().push((name.into(), input));
+                ("ok".into(), false)
+            }),
+        );
+        assert!(!out.is_error, "{}", out.output);
+        assert_eq!(out.output, "ok");
+        assert_eq!(
+            log.take(),
+            [
+                ("read_file".into(), json!({ "path": "test.txt", "start_line": 2 })),
+                ("write_file".into(), json!({ "path": "test.txt", "content": "" })),
+                ("bash".into(), json!({ "command": "echo ok", "cwd": "src" })),
+                ("mcp__example__lookup-item".into(), json!({ "key": [1, 2], "options": { "exact": true } })),
+                ("list".into(), json!({})),
+            ]
+        );
+        assert_eq!(out.calls.len(), 5);
     }
 
     #[test]
@@ -601,10 +875,128 @@ mod tests {
     }
 
     #[test]
-    fn a_syntax_error_says_so() {
-        let (out, _) = go("const x: number = 1; return x;", Limits::default());
+    fn a_syntax_error_keeps_its_diagnostic_and_explains_the_script_format() {
+        for code in [
+            "const x: number = 1; return x;",
+            "  ```js\nawait tools.list();\n```",
+            "import fs from 'fs'; return fs;",
+            "node test.js",
+        ] {
+            let (out, calls) = go(code, Limits::default());
+            assert!(out.is_error);
+            assert!(out.output.starts_with("Error:"), "{}", out.output);
+            assert!(out.output.contains("plain JavaScript async function body"), "{}", out.output);
+            assert!(calls.is_empty());
+        }
+    }
+
+    #[test]
+    fn unexpected_paren_and_colon_request_a_new_call_without_dispatching_tools() {
+        for (broken, token, hint, corrected, result) in [
+            ("return [1);", "')'", "extra `)` or a missing expression", "return [1];", "[\n  1\n]"),
+            ("return (1 + );", "')'", "extra `)` or a missing expression", "return (1 + 2);", "3"),
+            (
+                "return await tools.read(path: 'example.txt');",
+                "':'",
+                "named tool arguments go inside one object",
+                "return await tools.read({ path: 'example.txt' });",
+                "contents of example.txt",
+            ),
+        ] {
+            let log: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+            let run_body = |body: &str| {
+                run(
+                    &format!("await tools.list();\n{body}"),
+                    &names(&["list", "read"]),
+                    &Limits::default(),
+                    Box::new(|| false),
+                    host(log.clone()),
+                )
+            };
+            let out = run_body(broken);
+            assert!(out.is_error);
+            assert!(out.output.starts_with("Error: JavaScript syntax error: "), "{}", out.output);
+            assert!(out.output.contains("\nCheck near line 2 of `code`."), "{}", out.output);
+            assert!(out.output.to_ascii_lowercase().contains("unexpected token"), "{}", out.output);
+            assert!(out.output.contains(token), "{}", out.output);
+            assert!(out.output.contains(hint), "{}", out.output);
+            assert!(out.output.contains(REPAIR_REQUEST), "{}", out.output);
+            assert!(out.calls.is_empty());
+            assert!(log.borrow().is_empty());
+
+            // A separate model-issued call is required; only it executes tools.
+            let fixed = run_body(corrected);
+            assert!(!fixed.is_error, "{}", fixed.output);
+            assert_eq!(fixed.output, result);
+            let mut expected = vec![("list".to_string(), json!({}))];
+            if token == "':'" {
+                expected.push(("read".to_string(), json!({ "path": "example.txt" })));
+            }
+            assert_eq!(*log.borrow(), expected);
+        }
+    }
+
+    #[test]
+    fn syntax_diagnostic_does_not_echo_source_lines_and_bounds_quoted_tokens() {
+        let code = format!("const label = 'do-not-echo-this-line';\nreturn [1 {}];", "token".repeat(1000));
+        let (out, calls) = go(&code, Limits::default());
         assert!(out.is_error);
-        assert!(out.output.starts_with("Error:"), "{}", out.output);
+        assert!(out.output.contains("Unexpected identifier 'token"), "{}", out.output);
+        assert!(out.output.chars().count() < 600, "{}", out.output);
+        assert!(!out.output.contains("do-not-echo-this-line"));
+        assert!(!out.output.contains("return [1"));
+        assert!(out.output.contains(REPAIR_REQUEST), "{}", out.output);
+        assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn runtime_syntax_errors_do_not_request_replay() {
+        for code in [
+            "await tools.list(); return JSON.parse('not JSON');",
+            "await tools.list(); throw new SyntaxError(\"Unexpected token ')'\");",
+            // The wrapper reads `.then` synchronously after starting the async
+            // body, so even the initial eval can throw after calling a tool.
+            "void tools.list(); Object.defineProperty(Promise.prototype, 'then', {\n\
+               get() { throw new SyntaxError(\"Unexpected token ':'\"); }\n\
+             });",
+        ] {
+            let (out, calls) = go(code, Limits::default());
+            assert!(out.is_error, "{code}: {}", out.output);
+            assert!(!out.output.contains("async function body"), "{}", out.output);
+            assert!(!out.output.contains(REPAIR_REQUEST), "{}", out.output);
+            assert_eq!(calls, [("list".into(), json!({}))]);
+            assert_eq!(out.calls.len(), 1);
+        }
+    }
+
+    #[test]
+    fn stopping_a_malformed_script_does_not_request_repair() {
+        let out = run(
+            "return (1 + );",
+            &[],
+            &Limits::default(),
+            Box::new(|| true),
+            Box::new(|_, _| panic!("stopped script reached the host")),
+        );
+        assert!(out.is_error);
+        assert_eq!(out.output, "Stopped.");
+        assert!(out.calls.is_empty());
+    }
+
+    #[test]
+    fn unavailable_node_globals_get_a_hint_but_ordinary_reference_errors_do_not() {
+        for (code, missing) in [("const fs = require('fs');", "require"), ("return process.cwd();", "process")] {
+            let (out, calls) = go(code, Limits::default());
+            assert!(out.is_error);
+            assert!(out.output.contains(&format!("{missing} is not defined")), "{}", out.output);
+            assert!(out.output.contains("QuickJS sandbox"), "{}", out.output);
+            assert!(out.output.contains("search_tools"), "{}", out.output);
+            assert!(calls.is_empty());
+        }
+        let (out, _) = go("return typo;", Limits::default());
+        assert!(out.is_error);
+        assert!(out.output.contains("typo"), "{}", out.output);
+        assert!(!out.output.contains("QuickJS sandbox"), "{}", out.output);
     }
 
     #[test]

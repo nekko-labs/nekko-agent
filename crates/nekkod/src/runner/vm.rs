@@ -115,6 +115,9 @@ pub enum Halt {
     Kill,
     /// SIGUSR1: write the memory to [`Memory::SaveTo`]'s file and exit.
     Save,
+    /// SIGUSR2 and SIGCONT, for a [`Memory::SaveTo`] VM: hold it still, using no CPU, and let it go on.
+    Pause,
+    Resume,
 }
 
 /// A running VM. `done` resolves only after the helper is reaped and its NAT
@@ -141,6 +144,10 @@ impl RunHandle {
 
     pub fn save(&self) {
         let _ = self.stop.send(Halt::Save);
+    }
+
+    pub fn pause(&self, on: bool) {
+        let _ = self.stop.send(if on { Halt::Pause } else { Halt::Resume });
     }
 }
 
@@ -636,9 +643,14 @@ async fn supervise(
                     deadline = Some(tokio::time::Instant::now() + grace);
                 }
                 Some(Halt::Term) => {}
-                Some(Halt::Save) => if let Some(pid) = pid {
+                Some(h @ (Halt::Save | Halt::Pause | Halt::Resume)) => if let Some(pid) = pid {
+                    let signal = match h {
+                        Halt::Pause => libc::SIGUSR2,
+                        Halt::Resume => libc::SIGCONT,
+                        _ => libc::SIGUSR1,
+                    };
                     // SAFETY: signalling our own child, which is not reaped yet.
-                    unsafe { libc::kill(pid, libc::SIGUSR1) };
+                    unsafe { libc::kill(pid, signal) };
                 },
                 // A dropped handle can never stop the VM, so it is killed now.
                 Some(Halt::Kill) | None => { killed = true; let _ = child.start_kill(); }

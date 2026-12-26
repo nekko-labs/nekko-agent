@@ -23,7 +23,9 @@ mod context;
 pub mod delete_guard;
 mod deny;
 mod edit_batch;
+mod edit_miss;
 mod exec;
+pub mod git_safe;
 pub mod gitguard;
 mod guardrails;
 pub mod hooks;
@@ -38,6 +40,7 @@ pub mod process;
 mod sandbox;
 mod search;
 pub mod secrets;
+pub mod secure_run;
 mod shell_cwd;
 mod shell_outcome;
 mod spec;
@@ -49,8 +52,8 @@ pub use bash::{
 };
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
-    Approver, BoxFuture, Cancel, ChatMode, CommandLog, OtherProfile, SandboxMode, ToolCall, ToolContext, ToolResult,
-    Workspace, agent_terminal_id, approver_fn, plain_env_command,
+    Approver, BoxFuture, Cancel, ChatMode, CommandLog, LaunchPolicy, ManagedLaunch, OtherProfile, SandboxMode,
+    ToolCall, ToolContext, ToolResult, Workspace, agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
 pub use deny::{DenyHit, DenySet, filesystem_file_id};
@@ -62,7 +65,8 @@ pub use guardrails::{
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
 pub use sandbox::os::{
-    Confinement, Support as ConfinementSupport, bwrap_args, seatbelt_profile, support as confinement_support,
+    Confinement, ManagedShell, Support as ConfinementSupport, bwrap_args, seatbelt_profile,
+    support as confinement_support,
 };
 pub use sandbox::{
     Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,

@@ -88,7 +88,7 @@ export const LOCKED_RAIL: readonly string[] = ['command', 'settings'];
 
 /**
  * Whether the person keeps `key` (a destination or a group) on the rail. Every
- * item shows until it is hidden (right-click > Hide, or Settings > Appearance >
+ * item shows until it is hidden (right-click > Hide, or Settings > Look and layout >
  * Sidebar). Hiding never disables the destination itself: the palette still goes there.
  */
 export function railItemVisible(key: string, preferences?: Readonly<Record<string, boolean | undefined>>): boolean {

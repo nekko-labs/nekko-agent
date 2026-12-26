@@ -12,7 +12,5 @@
     <string name="model_clear_search">清除搜索</string>
     <string name="model_limit_resets">%1$s 重置</string>
     <string name="configurations_where">运行位置</string>
-    <string name="configurations_manage_folders">管理文件夹</string>
-    <string name="configurations_no_folder">无文件夹</string>
     <string name="configurations_gone">你选择的配置已在电脑上删除。此聊天将以当前显示的配置开始。</string>
 </resources>

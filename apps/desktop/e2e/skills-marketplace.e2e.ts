@@ -76,10 +76,12 @@ test('the Marketplace previews and installs from a link and keeps installed skil
 
     await page.getByRole('button', { name: '‹ Marketplace', exact: true }).click();
     await link.clear();
-    await search.getByRole('radio', { name: 'Skills', exact: true }).click();
+    await search.getByRole('radio', { name: 'GitHub', exact: true }).click();
     const linkedCard = page.getByRole('article', { name: 'release-notes', exact: true });
     await expect(linkedCard.getByText('✓ installed', { exact: true })).toBeVisible();
     await expect(linkedCard.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
+
+    await search.getByRole('radio', { name: 'Nekko Labs', exact: true }).click();
     await expect(installedCard.getByText('✓ installed', { exact: true })).toBeVisible();
   });
   expect(await scenario.tookFocus(), 'the e2e window must never take focus').toBe(false);

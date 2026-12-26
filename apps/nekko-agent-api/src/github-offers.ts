@@ -28,7 +28,7 @@
  * known limitation per the brief.
  */
 
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
@@ -64,9 +64,9 @@ export function verifyResumeToken(secret: string, token: string): ResumePayload 
   const dot = token.lastIndexOf(".");
   if (dot < 0) return null;
   const data = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
-  const expected = createHmac("sha256", secret).update(data).digest("base64url");
-  if (sig !== expected) return null;
+  const sig = Buffer.from(token.slice(dot + 1));
+  const expected = Buffer.from(createHmac("sha256", secret).update(data).digest("base64url"));
+  if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return null;
   try {
     const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as ResumePayload;
     if (payload.v !== RESUME_TOKEN_VERSION) return null;
@@ -89,13 +89,17 @@ interface Waiter {
   since: number; // Date.now() when registered; for LRU
   lastOffered: number; // Date.now() when last given an offer (0 = never)
   resolve: (offerId: number | null) => void;
+  /** Ends this wait because the same device started a newer one. */
+  replaced: () => void;
 }
 
 const waiters = new Map<string, Waiter>(); // key: deviceId
 
 function addWaiter(w: Waiter): void {
-  // Replace any prior waiter for the same device.
+  // Replace any prior waiter for the same device, and answer it so its connection ends.
+  const prior = waiters.get(w.deviceId);
   waiters.set(w.deviceId, w);
+  prior?.replaced();
 }
 
 function removeWaiter(deviceId: string): void {
@@ -234,7 +238,7 @@ export async function linkGithubIdentity(db: Db, userId: string, github: { id: n
 async function claimWithEyes(appConfig: GitHubAppConfig, row: PendingRequestRow, fetcher: FetchFn): Promise<void> {
   try {
     const payload = row.payload as Record<string, unknown>;
-    const token = await makeInstallationToken(appConfig, row.installation_id, { issues: "write" }, fetcher);
+    const token = await makeInstallationToken(appConfig, row.installation_id, row.repo, { issues: "write" }, fetcher);
     if (token) await postEyesReaction(token, row.repo, String(payload.commentId ?? row.comment_id), fetcher);
   } catch (e) {
     console.error("github-offers: eyes reaction failed", e instanceof Error ? e.message : e);
@@ -244,7 +248,7 @@ async function claimWithEyes(appConfig: GitHubAppConfig, row: PendingRequestRow,
 /** A request someone already picked up: an eyes reaction on its comment, by anyone. */
 async function alreadyClaimed(appConfig: GitHubAppConfig, row: PendingRequestRow, fetcher: FetchFn): Promise<boolean> {
   try {
-    const token = await makeInstallationToken(appConfig, row.installation_id, { issues: "read" }, fetcher);
+    const token = await makeInstallationToken(appConfig, row.installation_id, row.repo, { issues: "read" }, fetcher);
     if (!token) return false;
     const payload = row.payload as Record<string, unknown>;
     return await hasEyesReaction(token, row.repo, String(payload.commentId ?? row.comment_id), fetcher);
@@ -326,6 +330,7 @@ export async function sweepDailyReplies(
       const token = await makeInstallationToken(
         webhookConfig.appConfig,
         row.installation_id,
+        row.repo,
         { issues: "write", pull_requests: "write" },
         fetcher,
       );
@@ -368,6 +373,12 @@ export async function sweepDailyReplies(
 // -------------------------------------------------------------------------
 // Route registration
 // -------------------------------------------------------------------------
+
+/** The offer id in the path, or null when it could not be one. */
+function offerIdOf(params: unknown): number | null {
+  const { id } = params as { id: string };
+  return /^[1-9]\d{0,14}$/.test(id) ? Number(id) : null;
+}
 
 export function registerGithubOffers(
   app: FastifyInstance,
@@ -463,6 +474,11 @@ export function registerGithubOffers(
           }
           resolve();
         },
+        // An error, not a 204: two clients on one device would otherwise replace each other without pause.
+        replaced: () => {
+          reply.code(409).send({ error: "replaced" });
+          resolve();
+        },
       };
       addWaiter(waiter);
 
@@ -486,7 +502,7 @@ export function registerGithubOffers(
     const { features: feats } = await featuresFor(db, features, caller.userId);
     if (!feats["nekko-app"]) return reply.code(404).send({ error: "not-found" });
 
-    const id = Number((req.params as { id: string }).id);
+    const id = offerIdOf(req.params);
     if (!id) return reply.code(400).send({ error: "bad-id" });
 
     const leaseUntil = new Date(Date.now() + LEASE_MS);
@@ -511,7 +527,8 @@ export function registerGithubOffers(
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!caller.deviceId) return reply.code(400).send({ error: "no-device" });
 
-    const id = Number((req.params as { id: string }).id);
+    const id = offerIdOf(req.params);
+    if (!id) return reply.code(400).send({ error: "bad-id" });
     const leaseUntil = new Date(Date.now() + LEASE_MS);
     const { rows } = await db.query<{ id: number }>(
       `update pending_github_requests
@@ -531,7 +548,8 @@ export function registerGithubOffers(
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     if (!caller.deviceId) return reply.code(400).send({ error: "no-device" });
 
-    const id = Number((req.params as { id: string }).id);
+    const id = offerIdOf(req.params);
+    if (!id) return reply.code(400).send({ error: "bad-id" });
     const body = (req.body ?? {}) as { status?: unknown; error?: unknown };
     const status = String(body.status ?? "answered");
     const finalState = status === "failed" ? "failed" : "done";

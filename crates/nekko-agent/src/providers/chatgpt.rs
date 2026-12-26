@@ -259,6 +259,7 @@ impl ChatGptProvider {
                             let (input_tokens, cache_read_tokens, cache_write_tokens) =
                                 super::prompt_caching::usage(usage, "input_tokens");
                             sink.emit(ProviderChunk::Usage {
+                                cost_usd: None,
                                 input_tokens,
                                 cache_read_tokens,
                                 cache_write_tokens,

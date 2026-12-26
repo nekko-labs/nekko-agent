@@ -64,7 +64,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -81,7 +81,7 @@ jobs:
           npm run build -w @nekko-agent/local-web-ui
           npm run build -w @nekko-agent/relay-server
       # Relay-agent mode runs on nekkod (found in target/ beside the checkout).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: phone-itest
@@ -132,7 +132,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -154,7 +154,7 @@ jobs:
           npm run build -w @nekko-agent/local-web-ui
           npm run build -w @nekko-agent/relay-server
       # Relay-agent mode runs on nekkod (found in target/ beside the checkout).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: phone-itest
@@ -163,7 +163,7 @@ jobs:
         working-directory: apps/android
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
       - name: Pair, stream, deny and answer on an emulator (light, dark)
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -194,7 +194,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -210,7 +210,7 @@ jobs:
       # Live Updates arrived in Android 16 QPR1 (API 36.1); on the API 36 image
       # no notification counts as promotable.
       - name: Live Update check on an API 36.1 emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: '36.1'
           ram-size: 4096M

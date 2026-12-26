@@ -107,7 +107,7 @@ pub(crate) fn check_name_list(key: &str, v: &Value) -> Result<(), String> {
 pub const STARTER_MODES: &str = r#"[
   { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "cloud" } },
   { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "fusion" } },
-  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local", "toolApproach": "code" } },
+  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local" } },
   { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [] } }
 ]"#;
 
@@ -386,16 +386,20 @@ fn base64url(bytes: &[u8]) -> String {
     out
 }
 
+const OWNER_ONLY: nekko_js::fs::AtomicWrite =
+    nekko_js::fs::AtomicWrite { mode: nekko_js::fs::Mode::Private, fsync: false, create_dir: false };
+
 /// Write whole or not at all, as `writeAtomic` in sessions.ts does. Not
 /// flushed to disk: this is every save of a chat, and a crash costs at most
-/// the last one.
+/// the last one. Only the user may read it, like their settings: a chat
+/// holds whatever was said and read in it.
 fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
-    nekko_js::fs::atomic_write(file, text.as_bytes(), Default::default())
+    nekko_js::fs::atomic_write(file, text.as_bytes(), OWNER_ONLY)
 }
 
 /// [`write_atomic`] for a blob's bytes.
 pub(crate) fn write_atomic_bytes(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    nekko_js::fs::atomic_write(file, bytes, Default::default())
+    nekko_js::fs::atomic_write(file, bytes, OWNER_ONLY)
 }
 
 /// A chat as its file holds it: compact JSON with its pictures moved beside it.
@@ -2576,6 +2580,19 @@ mod tests {
         assert!(!store.connectivity_notice(&id, json!({"id":"private"})).unwrap());
         store.assign(&id, &[("incognito", json!(false)), ("archivedAt", json!(1))]).unwrap();
         assert!(!store.connectivity_notice(&id, json!({"id":"stale"})).unwrap());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chat_files_are_for_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nekko-chat-mode-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let file = dir.join("sessions").join(format!("{id}.json"));
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_dir_all(dir).ok();
     }
 

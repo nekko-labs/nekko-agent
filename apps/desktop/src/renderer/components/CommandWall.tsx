@@ -48,6 +48,7 @@ import {
   profileViewTree,
   type CommandWallState,
   type ZoneSpot,
+  autoShape,
 } from '../commandWall.js';
 import { ProfileMark, profileColor } from './profiles/ProfileMark.js';
 import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
@@ -290,22 +291,26 @@ export function commandWallGeometry(state: CommandWallState, width: number, heig
   if (state.layout.mode === 'focus') {
     if (hero) panes.set(hero, { x: 0, y: 0, width, height: stageHeight });
   } else if (wallArrangement(state.layout) === 'fixed' || width < NARROW_WIDTH) {
-    const cols = width < NARROW_WIDTH ? 1 : state.layout.cols;
-    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (state.layout.rows - 1)) / state.layout.rows);
-    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
-    // Fixed overflow adds rows rather than hiding live windows beyond capacity.
     const slots = active.length + (preview ? 1 : 0);
+    // Chats read better in tall columns, so a landscape wall squeezed by its side
+    // panels still counts as a wide one; only a portrait wall stacks two.
+    const aspect = width / Math.max(1, stageHeight);
+    const shape = autoShape(slots, aspect < 1 ? aspect : Math.max(aspect, DEFAULT_ASPECT));
+    const cols = width < NARROW_WIDTH ? 1 : shape.cols;
+    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (shape.rows - 1)) / shape.rows);
+    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
+    // Rows too short to use scroll rather than hiding live windows.
     contentHeight = Math.max(stageHeight, Math.ceil(slots / cols) * (rowHeight + gap) - gap);
     active.forEach((p, i) => panes.set(p.id, { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight }));
     const i = active.length;
     const add = { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight };
     if (!preview) Object.assign(add, { x: width, y: contentHeight, width: 0, height: rail });
     deckPanes.forEach((p, i) => panes.set(p.id, { x: i * 248, y: contentHeight + gap, width: 240, height: 160 }));
-    // Every cell of the chosen grid (and the rest of an overflow row) that no
-    // window or Add slot takes. A one-column phone stack has no empty squares.
+    // The cells of the last row that no window or Add slot takes. A one-column
+    // phone stack has no empty squares.
     const empty: WallGeometry['empty'] = [];
     if (width >= NARROW_WIDTH) {
-      const cells = Math.max(cols * state.layout.rows, Math.ceil(slots / cols) * cols);
+      const cells = Math.ceil(slots / cols) * cols;
       for (let c = slots; c < cells; c++) empty.push({ x: (c % cols) * (cellWidth + gap), y: Math.floor(c / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight });
     }
     return { panes, deck, hero, height: contentHeight + (deck.size ? 168 + gap : 0), add, addGrid: grid, grid, stageHeight, empty };

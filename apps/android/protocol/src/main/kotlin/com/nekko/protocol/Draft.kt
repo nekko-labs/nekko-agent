@@ -29,6 +29,8 @@ data class Draft(
     val savedModeId: String? = null,
     /** New chat only: its other folders, beside [workspaceId]. */
     val supportingWorkspaceIds: List<String> = emptyList(),
+    /** New chat only: its folders were picked by hand, so the starred ones don't join. "No folder" is a pick too. */
+    val foldersChosen: Boolean = false,
     /** New chat only: the Advanced settings changed by hand, by their `session:setOptions` key ([NewChatStart]). */
     val options: Map<String, JsonElement> = emptyMap(),
     /**
@@ -41,7 +43,7 @@ data class Draft(
     val isEmpty: Boolean
         get() = text.isBlank() && skill == null && images.isEmpty() &&
             providerId == null && modelId == null && workspaceId == null && mode == null && effort == null && refusal == null &&
-            savedModeId == null && supportingWorkspaceIds.isEmpty() && options.isEmpty() && parkedSkill == null
+            savedModeId == null && supportingWorkspaceIds.isEmpty() && !foldersChosen && options.isEmpty() && parkedSkill == null
 
     /** Something to send: words, a skill or a photo. */
     val hasContent: Boolean get() = text.isNotBlank() || skill != null || images.isNotEmpty()
@@ -53,12 +55,13 @@ data class Draft(
         images = (back.images + images).take(MAX_IMAGES),
         providerId = providerId ?: back.providerId,
         modelId = modelId ?: back.modelId,
-        workspaceId = workspaceId ?: back.workspaceId,
+        workspaceId = if (foldersChosen) workspaceId else workspaceId ?: back.workspaceId,
         mode = mode ?: back.mode,
         effort = effort ?: back.effort,
         refusal = back.refusal ?: refusal,
         savedModeId = savedModeId ?: back.savedModeId,
-        supportingWorkspaceIds = supportingWorkspaceIds.ifEmpty { back.supportingWorkspaceIds },
+        supportingWorkspaceIds = if (foldersChosen) supportingWorkspaceIds else supportingWorkspaceIds.ifEmpty { back.supportingWorkspaceIds },
+        foldersChosen = foldersChosen || back.foldersChosen,
         options = back.options + options,
     )
 
@@ -97,6 +100,7 @@ data class Draft(
         refusal?.let { put("refusal", it) }
         savedModeId?.let { put("savedModeId", it) }
         if (supportingWorkspaceIds.isNotEmpty()) put("supportingWorkspaceIds", JsonArray(supportingWorkspaceIds.map(::JsonPrimitive)))
+        if (foldersChosen) put("foldersChosen", true)
         if (options.isNotEmpty()) put("options", JsonObject(options))
     }
 
@@ -128,6 +132,7 @@ data class Draft(
                 refusal = o.str("refusal"),
                 savedModeId = o.str("savedModeId"),
                 supportingWorkspaceIds = SavedModeOptions.strings(o["supportingWorkspaceIds"]).orEmpty(),
+                foldersChosen = o.bool("foldersChosen"),
                 options = NewChatStart.known(o["options"].obj().orEmpty()),
                 parkedSkill = SkillSummary.from(o["parkedSkill"]),
             )

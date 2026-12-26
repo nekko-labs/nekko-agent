@@ -68,6 +68,7 @@ public struct SavedChatList: Equatable, Sendable {
             "folders": .array(folders.map { folder in
                 var o: [String: JSONValue] = ["id": .string(folder.id), "name": .string(folder.name)]
                 if let path = folder.path { o["path"] = .string(path) }
+                if let repo = folder.repo { o["repo"] = repo.json }
                 return .object(o)
             }),
         ])

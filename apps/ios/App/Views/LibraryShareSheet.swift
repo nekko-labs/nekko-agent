@@ -584,7 +584,7 @@ struct ShareFace: View {
     @Environment(\.palette) private var palette
 
     /// Fixed colours, all light enough for the same dark letter.
-    private static let colors = [0xE0A44A, 0x7CC4A0, 0x8FB4F0, 0xD49CC8, 0xEF9A8A, 0x9FC9D9]
+    static let colors = [0xE0A44A, 0x7CC4A0, 0x8FB4F0, 0xD49CC8, 0xEF9A8A, 0x9FC9D9]
 
     private var color: Color {
         Color(hex: Self.colors[person.email.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % Self.colors.count }])

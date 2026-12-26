@@ -1208,6 +1208,30 @@ pub fn message_page(session: Value, before: Option<&str>, limit: Option<f64>) ->
     Ok(Value::Object(chat))
 }
 
+/// `session:toolOutput(sessionId, messageId, offset)`: the output of one tool
+/// result from `offset` (UTF-16 units, as the window counts), at most
+/// [`OUTPUT_PART`] of it, and how long it is whole. For a message that arrived
+/// `truncated` because it was too big for a page. `Null` when the chat has no
+/// such result.
+pub fn tool_output(session: &Value, message: &str, offset: usize) -> Value {
+    let all = session.get("messages").and_then(Value::as_array).into_iter().flatten();
+    let found = all.filter(|m| m.get("id").and_then(Value::as_str) == Some(message));
+    let Some(output) = found.filter_map(|m| m.pointer("/toolResult/output")?.as_str()).next() else {
+        return Value::Null;
+    };
+    let units: Vec<u16> = output.encode_utf16().collect();
+    let mut end = units.len().min(offset.saturating_add(OUTPUT_PART));
+    // Never half a surrogate pair: the next part starts with it.
+    if end < units.len() && (0xDC00..0xE000).contains(&units[end]) && end > offset {
+        end -= 1;
+    }
+    let text = units.get(offset..end).map(String::from_utf16_lossy).unwrap_or_default();
+    json!({ "text": text, "next": end.max(offset), "total": units.len() })
+}
+
+/// The most of a tool's output one `session:toolOutput` reply carries.
+const OUTPUT_PART: usize = 500_000;
+
 /// How the error of a page asked for before a message the chat no longer has starts.
 pub const MESSAGE_GONE: &str = "message-gone";
 
@@ -1562,7 +1586,18 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
+    /// [`Self::answer`], with a chat in the reply to a computer's change (a
+    /// setting, a queued message) cut as `session:get` cuts it: the change is
+    /// what was asked for, not the whole transcript.
     async fn call(&self, who: PhoneCall, channel: String, args: Value) -> Result<Value, String> {
+        let computer = self.devices.device(&who.device_id).is_some_and(|d| d.computer);
+        let read = matches!(channel.as_str(), "session:get" | "session:page");
+        let reply = self.answer(who, channel, args).await?;
+        let chat = reply.get("id").is_some() && reply.get("messages").is_some_and(Value::is_array);
+        Ok(if computer && chat && !read { computer_session_view(reply) } else { reply })
+    }
+
+    async fn answer(&self, who: PhoneCall, channel: String, args: Value) -> Result<Value, String> {
         if channel == policy().key_channel {
             return self.register_key(&who, &channel, &args);
         }
@@ -1848,15 +1883,17 @@ impl Gate {
         Ok(redact(crate::phone_modes::APPLY, result))
     }
 
-    /// Whether this apply needs a signed Change proof: the computer says (it
-    /// knows what the mode would change). A call it cannot place (an unknown
-    /// chat or mode) needs none: the real call refuses it the same way.
-    async fn apply_needs_proof(&self, args: &[Value]) -> bool {
-        let Ok(checked) = screen(crate::phone_modes::APPLY, args) else { return false };
-        let Some(args) = checked.args else { return false };
-        let dry =
-            (self.run)(crate::phone_modes::APPLY.to_string(), Value::Array(crate::phone_modes::dry_run_args(&args)));
-        dry.await.is_ok_and(|v| v.get("needsProof") != Some(&Value::Bool(false)))
+    /// What the computer says of a saved-mode call before it runs: whether it needs a signed Change
+    /// proof, and whether it raises a mode, which also takes a step-up. An edit always needs the proof.
+    /// An apply the computer cannot place (an unknown chat or mode) needs neither: the real call
+    /// refuses it the same way. Anything else left unsaid counts as needed.
+    async fn saved_mode_needs(&self, channel: &str, args: &[Value]) -> (bool, bool) {
+        let edit = channel == crate::phone_modes::EDIT;
+        let Ok(Screened { args: Some(args), .. }) = screen(channel, args) else { return (edit, edit) };
+        let dry = if edit { crate::phone_modes::dry_run_edit(&args) } else { crate::phone_modes::dry_run_args(&args) };
+        let said = (self.run)(channel.to_string(), Value::Array(dry)).await;
+        let yes = |key: &str| said.as_ref().map_or(edit, |v| v.get(key) != Some(&Value::Bool(false)));
+        (edit || yes("needsProof"), yes("raisesMode"))
     }
 
     async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
@@ -1868,9 +1905,13 @@ impl Gate {
         screen(channel, &list)?;
         // Saved modes: an edit always takes a signed Change proof (the starred mode decides what every new
         // chat may do); an apply takes one when the computer says it raises approvals or changes a guarded
-        // option. Not a step-up: the phones' step-up set is the one in phone-access.json (`phoneGuarded`).
+        // option. One that raises a mode takes a step-up too, as `session:setOptions` and `settings:update` do.
         if crate::phone_modes::is_saved_modes(channel) {
-            let needs = channel == crate::phone_modes::EDIT || self.apply_needs_proof(&list).await;
+            let edit = channel == crate::phone_modes::EDIT;
+            if edit && who.proof.is_none() {
+                return Err(denied("proof-required", channel));
+            }
+            let (needs, raises) = self.saved_mode_needs(channel, &list).await;
             if !needs {
                 return Ok(false);
             }
@@ -1878,6 +1919,9 @@ impl Gate {
                 return Err(denied("proof-required", channel));
             }
             self.check_change(who, channel, args)?;
+            if raises {
+                self.check_step_up(who, channel)?;
+            }
             return Ok(true);
         }
         if has(&policy().model_setting_channels, channel) {
@@ -3140,6 +3184,7 @@ mod tests {
                     .unwrap_err()
                     .contains("option-denied")
             );
+            assert!(preset(json!({ "diffusion": { "llm_vision": "/a.gguf" } })).unwrap_err().contains("option-denied"));
             assert!(ask(&phone, "model:load", json!(["lms", "--help"])).unwrap_err().contains("value-invalid"));
             for key in [
                 "port",
@@ -3547,6 +3592,47 @@ mod tests {
         }
 
         #[test]
+        fn a_long_tool_output_is_read_in_parts() {
+            let output = format!("{}\u{1F600}{}", "a".repeat(OUTPUT_PART - 1), "b".repeat(700_000));
+            let chat = json!({ "messages": [{ "id": "u" }, { "id": "t", "toolResult": { "output": output } }] });
+            let (mut read, mut offset) = (String::new(), 0);
+            loop {
+                let part = tool_output(&chat, "t", offset);
+                read += part["text"].as_str().unwrap();
+                offset = part["next"].as_u64().unwrap() as usize;
+                if offset as u64 == part["total"] {
+                    break;
+                }
+            }
+            assert!(read == output, "the parts join to the whole, an emoji on the boundary included");
+            assert_eq!(tool_output(&chat, "t", usize::MAX)["text"], "");
+            assert_eq!(tool_output(&chat, "u", 0), Value::Null);
+            assert_eq!(tool_output(&Value::Null, "t", 0), Value::Null);
+            let (_, _, phone) = with_device(PHONE);
+            assert!(ask(&phone, "session:toolOutput", json!(["s1", "t", 0])).unwrap_err().contains("channel-denied"));
+            let (_, _, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "session:toolOutput", json!(["s1", "t", 0])).is_ok());
+        }
+
+        #[test]
+        fn a_change_answers_a_computer_with_the_chat_cut_as_a_read_is() {
+            let messages: Vec<Value> = (0..400).map(|i| json!({ "id": format!("m{i}"), "turnContext": "x" })).collect();
+            let chat = json!({ "id": "s1", "messages": messages });
+            let devices = Arc::new(MemDevices::default());
+            devices.devices.lock().unwrap().insert("d1".into(), COMPUTER);
+            let host: Dispatcher = Arc::new(move |_, _| Box::pin(std::future::ready(Ok(chat.clone()))));
+            let gated = gate(host, devices);
+            for (channel, args) in [("session:truncate", json!(["s1", "m1"])), ("chat:dequeue", json!(["s1", 0]))] {
+                let reply = ask(&gated, channel, args).unwrap();
+                assert_eq!(
+                    (reply["messages"].as_array().unwrap().len(), &reply["omittedMessages"]),
+                    (300, &json!(100))
+                );
+                assert!(reply["messages"][0].get("turnContext").is_none());
+            }
+        }
+
+        #[test]
         fn a_phone_and_a_computer_page_a_chat_under_the_read_switch() {
             let channel = "session:page";
             let long = "x".repeat(9_000);
@@ -3687,6 +3773,15 @@ mod tests {
 
         /// A rig whose computer answers `savedModes:apply` as the daemon does: `needs` says whether a dry run needs a proof.
         fn modes_rig(k: &SigningKey, needs: bool) -> Rig {
+            modes_rig_with(k, json!({ "needsProof": needs, "raisesMode": needs }), None)
+        }
+
+        /// The same, with what the dry run says and a step-up store.
+        fn modes_rig_with(
+            k: &SigningKey,
+            says: Value,
+            security: Option<Arc<dyn crate::step_up::SecurityStore>>,
+        ) -> Rig {
             let devices = Arc::new(MemDevices::default());
             *devices.now.lock().unwrap() = NOW;
             devices
@@ -3699,7 +3794,8 @@ mod tests {
             let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
                 seen.lock().unwrap().push((channel.clone(), args.clone()));
                 let out = match channel.as_str() {
-                    "savedModes:apply" if args[2]["dryRun"] == true => json!({ "needsProof": needs }),
+                    "savedModes:apply" if args[2]["dryRun"] == true => says.clone(),
+                    "savedModes:edit" if args[1]["dryRun"] == true => says.clone(),
                     "savedModes:apply" => {
                         json!({ "id": "s1", "savedModeId": args[1], "needsComputer": "sandbox", "messages": [] })
                     }
@@ -3712,7 +3808,7 @@ mod tests {
                 Box::pin(std::future::ready(Ok(out)))
             });
             let terminals = crate::phone_terminal::PhoneTerminals::new();
-            let gated = gate_secured(host, devices.clone(), Classes::from_policy(), terminals, None);
+            let gated = gate_secured(host, devices.clone(), Classes::from_policy(), terminals, security);
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
             Rig { devices, calls, gated, rt }
         }
@@ -3993,6 +4089,40 @@ mod tests {
                 let log: Vec<_> = s.r.log().into_iter().map(|(_, why)| why).collect();
                 let want = [Some("step-up-required"), None, Some("step-up-replayed"), None, Some("step-up-required")];
                 assert_eq!(log, want.map(|w| w.map(String::from)));
+            }
+
+            #[test]
+            fn a_saved_mode_that_raises_a_mode_needs_a_step_up_and_one_that_does_not_never_asks() {
+                let (k, fido) = (signer(24), signer(25));
+                let calls = [
+                    ("savedModes:apply", json!(["s1", "loose"])),
+                    ("savedModes:edit", json!([{ "kind": "star", "modeId": "loose" }])),
+                ];
+                // The last: a computer that doesn't say counts as a raise.
+                for (says, asks) in [
+                    (json!({ "needsProof": true, "raisesMode": true }), true),
+                    (json!({ "needsProof": true, "raisesMode": false }), false),
+                    (json!({}), true),
+                ] {
+                    for (channel, args) in &calls {
+                        let store = Arc::new(MemSecurity::default());
+                        *store.state.lock().unwrap() = Some(state(true, &fido));
+                        let r = modes_rig_with(&k, says.clone(), Some(store));
+                        let signed = |ts: f64| Some(proof(&k, "phone-1", channel, args, ts as i64));
+                        let got = r.ask(channel, args.clone(), signed(NOW));
+                        if !asks {
+                            assert!(got.is_ok(), "{channel} {says}: {got:?}");
+                            continue;
+                        }
+                        assert_eq!(got, refused("step-up-required", channel));
+                        let real = |a: &Value| a.as_array().unwrap().iter().all(|x| x["dryRun"] != true);
+                        assert!(!r.calls.lock().unwrap().iter().any(|(c, a)| c == channel && real(a)), "{channel} ran");
+                        let c = r.ask("security:challenge", json!([]), None).unwrap();
+                        let step_up = Some(assert_with(&fido, c["challenge"].as_str().unwrap(), 1));
+                        let who = PhoneCall { device_id: "phone-1".into(), proof: signed(NOW + 1.0), step_up };
+                        assert!(r.rt.block_on((r.gated)(who, channel.to_string(), args.clone())).is_ok());
+                    }
+                }
             }
 
             #[test]

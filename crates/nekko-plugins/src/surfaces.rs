@@ -154,7 +154,6 @@ pub const OFFICIAL: &[Official] = &[
     s("control.cardmeta", "control", "Model and tokens on window cards", "", &["board"], D),
     s("control.ci", "control", "CI runners", "", &["main"], D),
     s("control.engine", "control", "Model server details", "", &["main"], D),
-    s("control.set-tools", "control", "Advanced settings", "", &["settings.section"], D),
     s("control.ph-monitors", "control", "Monitors row", "", &["main"], P),
     s("control.statusbar", "control", "Status bar", "", &["main"], D),
     // Status bar items: what the bar along the bottom of the window shows for the current chat.

@@ -8,6 +8,7 @@ import { useStore } from '../../store.js';
 import { readTheme } from '../TerminalPane.js';
 import { StatusIcon } from '../WorkspaceCard.js';
 import { terminalText, sharedOutputMessage } from '../../suggestedCommands.js';
+import { RestOfOutput } from './RestOfOutput.js';
 import { LeadDots } from './ActivityGroup.js';
 
 /** Shell tool names that get the live terminal card treatment. */
@@ -287,6 +288,7 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
           {staticOutput}
         </pre>
       )}
+      {!live && <RestOfOutput result={result} />}
     </div>
   );
 });

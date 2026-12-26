@@ -30,7 +30,7 @@ describe('command palette settings search', () => {
   });
 
   it('keeps the look under Customize, how the app behaves under General and the default chat mode under Safety', () => {
-    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'tray-farewell', 'text-size'];
+    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'text-size'];
     for (const id of look) expect(SETTINGS_INDEX.find((entry) => entry.id === id)?.group).toBe('customize');
     expect(SETTINGS_INDEX.filter((entry) => entry.group === 'general').map((entry) => entry.id).sort()).toEqual(
       ['auto-archive', 'chat-pane-action', 'close-behavior', 'confirm-deletions', 'desktop-notifications', 'language', 'low-memory', 'tips'],

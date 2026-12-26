@@ -35,6 +35,7 @@ object Channels {
     /** What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time. */
     const val SESSIONS_FINDER_TEXT = "sessions:finderText"
     const val SESSION_CREATE = "session:create"
+    const val SESSION_PAGE = "session:page"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
     /** Put a chat in a saved mode: `[chatId, modeId]` (#5135). */
@@ -197,7 +198,7 @@ object Channels {
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
-        ENGINE_MODELS, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, VOICE_PHONE_OPTIONS, VOICE_RESULT_FETCH, MEDIA_CONFIGURATIONS_APPLY, MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
+        ENGINE_MODELS, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, VOICE_PHONE_OPTIONS, VOICE_RESULT_FETCH, MEDIA_CONFIGURATIONS_APPLY, MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET, SESSION_PAGE,
         SESSION_SET_OPTIONS, SAVED_MODES_APPLY, SAVED_MODES_EDIT, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, FLEET_OPEN_SETUP, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
@@ -720,6 +721,8 @@ data class PcSettings(
     /** The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; null from a computer that doesn't send them yet. */
     val mcpServers: List<McpServerInfo>? = null,
     val connectors: List<String>? = null,
+    /** The starred folders and repositories every new chat starts with, the first as its main folder (`defaultWorkspaceIds`). */
+    val defaultWorkspaceIds: List<String> = emptyList(),
     /** The computer shows Fleet (`experimental.fleet`). Read only here. */
     val fleet: Boolean = false,
 ) {
@@ -758,6 +761,7 @@ data class PcSettings(
                 voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
                 fleet = o["experimental"].obj()?.bool("fleet") == true,
+                defaultWorkspaceIds = o["defaultWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
@@ -771,11 +775,12 @@ data class PcSettings(
         }
 
         /** The `settings:update` patch for one change: never more than the phone-settable keys. */
-        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null) = buildJsonObject {
+        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null, defaultFolders: List<String>? = null) = buildJsonObject {
             mode?.let { put("defaultChatMode", it.wire) }
             action?.let { put("chatPaneAction", it.wire) }
             skipConfirm?.let { put("skipDeleteConfirmation", it) }
             icon?.let { put("machineIcon", it) }
+            defaultFolders?.let { ids -> put("defaultWorkspaceIds", JsonArray(ids.map(::JsonPrimitive))) }
         }
     }
 }
@@ -931,11 +936,16 @@ data class WorkspaceFolder(
     val name: String,
     /** Where it is on the computer, shown under Files; never sent back by the phone. */
     val path: String? = null,
+    /** The repository this folder is a clone of; null for a plain folder. */
+    val repo: WorkspaceRepo? = null,
 ) {
+    /** What a chat's folder list calls it: `owner/name` for a repository, else the folder's name. */
+    val label: String get() = repo?.fullName ?: name
+
     companion object {
         fun list(e: JsonElement?): List<WorkspaceFolder> = e.arr()?.mapNotNull { w ->
             val o = w.obj() ?: return@mapNotNull null
-            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"))
+            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"), WorkspaceRepo.from(o["repo"]))
         } ?: emptyList()
     }
 }

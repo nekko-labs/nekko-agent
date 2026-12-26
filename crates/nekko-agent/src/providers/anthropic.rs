@@ -601,6 +601,7 @@ impl EventParser {
                 if let Some(output) = ev.pointer("/usage/output_tokens").filter(|v| !v.is_null()) {
                     self.decode.stop();
                     out.push(ProviderChunk::Usage {
+                        cost_usd: None,
                         input_tokens: self.input_tokens,
                         cache_read_tokens: self.cache_read_tokens,
                         cache_write_tokens: self.cache_write_tokens,

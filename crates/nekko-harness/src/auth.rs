@@ -1,6 +1,6 @@
 //! Whether Claude Code is signed in, from `claude auth status` alone.
 //!
-//! Nekko never reads Claude Code's config directory or credentials: the CLI's
+//! Nekko never reads Claude Code's credentials or sign-in from disk: the CLI's
 //! own status command is the supported check: whether the user is signed in,
 //! with what kind of credential, and for a plan login, which account.
 

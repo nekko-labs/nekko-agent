@@ -197,6 +197,7 @@ final class AppModel {
         #endif
         shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
         sharedEdits = SharedEdits(cloud: cloud, copies: shared)
+        sharedEdits.live = URLSessionTransport()
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG

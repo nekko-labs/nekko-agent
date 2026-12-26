@@ -18,7 +18,7 @@ export function UsageReportsSection({ settings, update }: { settings: AppSetting
     <SettingsSection
       id="usage-reports"
       title="Help improve Nekko Agent"
-      help={<>Send usage and crash reports. Never your chats or files. Every send shows in Settings &gt; Connections.</>}
+      help={<>Send usage and crash reports. Never your chats or files. Every send shows in Settings &gt; Safety &gt; Connections.</>}
       actions={<Toggle label="Send usage and crash reports" value={on} onChange={(v) => update({ telemetry: telemetryChoice(v) })} />}
     >
       {outdated && (

@@ -112,6 +112,12 @@
           "description": "Switch off every network connection at once or one by one, and see how often each one is used."
         },
         {
+          "slug": "projects-and-dependencies",
+          "title": "Projects and dependencies",
+          "source": "docs/hub/projects-and-dependencies.md",
+          "description": "Group repositories, understand what stays private, and see how managed worktrees prepare, reuse and clean up dependencies."
+        },
+        {
           "slug": "git-panel",
           "title": "Git panel",
           "source": "docs/git-panel.md",

@@ -448,6 +448,17 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(toast(app, "Shared again"))
     }
 
+    /// The faces beside Share open Share too (#5744).
+    func testTappingThePeopleFacesOpensShare() {
+        let app = launch("-uiTestShareInvited")
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15))
+        row(app, "Launch notes").tap()
+        let faces = any(app, "library.item.faces")
+        XCTAssertTrue(faces.waitForExistence(timeout: 10), "the people it is shared with")
+        faces.tap()
+        XCTAssertTrue(app.staticTexts["library.share.title"].waitForExistence(timeout: 10), "the Share sheet")
+    }
+
     func testAnInviteThatDidNotGoKeepsThePersonAndTriesAgain() {
         let app = launch("-uiTestShareOffline")
         share(app)
@@ -653,6 +664,108 @@ final class LibraryTests: XCTestCase {
         app.buttons["library.share.access.done"].tap()
         XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 5))
         attach(app, "edit-roles")
+    }
+
+    // MARK: Writing together (#5721)
+
+    /// Opens `title` and waits for the others.
+    private func live(_ app: XCUIApplication, _ title: String) {
+        XCTAssertTrue(row(app, title).waitForExistence(timeout: 15))
+        row(app, title).tap()
+        XCTAssertTrue(line(app, "Live with Mika, Ren"))
+        XCTAssertTrue(app.buttons["library.live.face"].waitForExistence(timeout: 5), "Mika can be followed")
+        XCTAssertTrue(any(app, "library.live.viewer").exists, "Ren only views")
+    }
+
+    private func write(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.buttons["library.item.edit"].tap()
+        let field = app.textViews["library.edit.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if !focused(field) { field.tap() }
+        field.typeText(text)
+        return field
+    }
+
+    private func holds(_ field: XCUIElement, _ text: String) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)], timeout: 10) == .completed
+    }
+
+    func testTwoPeopleWriteInOneFileAtOnce() {
+        let app = launch("-uiTestLive")
+        live(app, "osaka-weekend.md")
+        attach(app, "live-reading")
+        auditAccessibility(app, "live-reading")
+        let field = write(app, "Hotel is booked.\n")
+        XCTAssertTrue(holds(field, "Okonomiyaki on Friday, then the castle"), "Mika's words arrive while the keyboard is up")
+        XCTAssertTrue(holds(field, "Hotel is booked."), "and mine stay")
+        attach(app, "live-writing")
+        app.buttons["library.live.undo"].tap()
+        XCTAssertTrue(holds(field, "Okonomiyaki on Friday, then the castle"), "Undo leaves Mika's words")
+        XCTAssertTrue(app.buttons["library.live.redo"].isEnabled)
+        app.buttons["library.live.redo"].tap()
+        XCTAssertTrue(holds(field, "Hotel is booked."))
+        app.buttons["library.edit.done"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(line(app, "then the castle"), "the page has it too")
+    }
+
+    func testFollowingSomeoneAndStopping() {
+        let app = launch("-uiTestLive")
+        live(app, "osaka-weekend.md")
+        app.buttons["library.live.face"].tap()
+        XCTAssertTrue(app.staticTexts["library.live.following"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["library.live.following"].label, "Following Mika")
+        sleep(1)
+        attach(app, "live-following")
+        app.buttons["library.live.stop"].tap()
+        XCTAssertTrue(app.staticTexts["library.live.following"].waitForNonExistence(timeout: 5))
+    }
+
+    func testALostConnectionKeepsWhatIsTyped() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark", "-uiTestLiveOffline")
+        live(app, "osaka-weekend.md")
+        let field = write(app, "Hotel is booked.\n")
+        XCTAssertTrue(line(app, "Reconnecting. Your changes are kept here"))
+        field.typeText("Near the station.\n")
+        XCTAssertTrue(holds(field, "Near the station."))
+        attach(app, "live-offline-dark")
+    }
+
+    func testCanEditTakenAwayWhileLiveKeepsTheText() {
+        let app = launch("-uiTestLiveRefused")
+        live(app, "osaka-weekend.md")
+        _ = write(app, "Hotel is booked.\n")
+        XCTAssertTrue(app.buttons["library.item.edit"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["library.edit.field"].waitForNonExistence(timeout: 10), "back to reading")
+        XCTAssertTrue(line(app, "Hotel is booked."), "still here")
+        attach(app, "live-refused")
+    }
+
+    func testTheOwnerWatchesTheFileChange() {
+        let app = launch("-uiTestLiveOwner")
+        live(app, "Launch notes")
+        XCTAssertFalse(app.buttons["library.item.edit"].exists, "the file is the computer's")
+        XCTAssertTrue(line(app, "Tell the team, and Ren"))
+        attach(app, "live-owner")
+    }
+
+    /// Steps 7 to 9 are in the tour only while writing together is on.
+    func testTheTourShowsWritingTogether() {
+        let app = launch("-uiTestLibraryWelcome", "-uiTestLibraryMany", "-uiTestLiveTour")
+        XCTAssertTrue(app.buttons["library.welcome.start"].waitForExistence(timeout: 15))
+        app.buttons["library.welcome.start"].tap()
+        let next = app.buttons["library.tour.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertEqual(next.value as? String, "1 of 10")
+        for _ in 0..<6 { next.tap() }
+        XCTAssertEqual(next.value as? String, "7 of 10")
+        for name in ["7-here", "8-write", "9-follow", "10-again"] {
+            sleep(7)
+            attach(app, "live-tour-\(name)")
+            if name != "10-again" { next.tap() }
+        }
+        XCTAssertEqual(app.buttons["library.tour.skip"].label, "Done")
     }
 
     func testAPlanThatDoesNotSyncShowsNoOfferOutsideTheUnitedStates() {

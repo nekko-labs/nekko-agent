@@ -42,6 +42,17 @@ Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1
 
 Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
 
+### #5789 follow-up. Speed contract: press the app rail's buttons without the pointer (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Linux x64, headless Chromium, `--quick --only memory`, the browser's GPU process paused for 700 ms as Settings is pressed.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that timed out waiting for the Fixed grid setting | 2 of 19 | 0 of 10 |
+
+Why: the rail opens under the pointer and moves Settings 44 px down, away from it, so the rail closes again. A button measured while the rail is closed looks still, and the press can still land on the page. Waiting for the pointer to be over the button did not fix it either (1 failure in 26 runs). The harness now calls the button's own click. These presses are setup, never timed.
+
 ### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
 Area: perf harness
 Result: measurement fix (no app performance change)
@@ -92,6 +103,92 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #5906 Cold chat paint with dependency controls (2026-12-26)
+Area: renderer, cold chat switch
+Result: the original run missed the 48 ms gate. Both matched head samples passed and fell within the base range.
+Conditions: Linux, AMD EPYC 7763 (4 threads), Chrome/159.0.8154.58. The original p95 attempts at `3711edd20` were 48.7, 51.3 and 54.1 ms. The same runner then alternated unprofiled attempts in the order below.
+
+| Cold frame paint (ms) | Base 1 | Head 1 | Head 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| p50 | 35.7 | 35.7 | 36.7 | 36.7 |
+| p95 | 49.7 | 47.5 | 46.8 | 46.2 |
+
+The unchanged base also missed once. The two pairs do not establish a consistent regression or a speedup. Keep the gate unchanged and track the variation in [#712](https://github.com/nekko-labs/nekko-agent/issues/712). [CI report and matched comparison](https://github.com/nekko-labs/nekko-agent/actions/runs/51830084349/job/160237026717).
+
+### #5906 Confirmed dependency pilots through the local daemon (2026-12-26)
+Area: worktree dependency preparation
+Result: npm seed/restore correctness repaired; no performance benefit established
+Conditions: Apple M1 Max, macOS 27.2.1, local APFS, debug daemon, installed
+Homebrew Node 26.8.1/npm 11.19.0 and an empty scoped cache. Node fixture: one
+local workspace and no public tarballs. Rust fixture: two local crates,
+Rust/Cargo 1.96.0, Xcode 27.3, and previously tested sccache 0.23.0. Times are
+request samples after checkout creation (two npm samples and one per Rust
+condition), not a matched benchmark.
+
+| Confirmed request | Outcome / wall time |
+|---|---|
+| npm seed at `2e92035cf` | HTTP 400 at sandboxed Node startup; no successful sample |
+| npm seed after fix | `seeded`, 1.769937833 s / 1.767785875 s |
+| npm restore after seed | `restored`, 979.952417 ms / 935.399334 ms |
+| Rust warm, cold | `compiled`, 5.463312000 s |
+| Rust warm, repeat | `compiled`, 5.434021500 s |
+
+The npm fix lets the loader open the system root directory itself and uses
+an empty OpenSSL config rather than a host config. A second reproduced failure
+came from npm renaming a temp entry while the daemon counted the stage; the
+live check now tolerates that race and rechecks strictly after the process exits.
+Restore resolved the local workspace without running lifecycle scripts or
+advancing saved setup readiness.
+The Rust repeat retained a second compiler cache artifact and the route did not
+report a hit count. These are smoke timings, not a comparison with scoped warm
+npm or Rust without a wrapper. No public tarball or native npm package, actual
+project workload, cross-checkout reuse, or time-to-first-passing-test benefit
+was verified. Both pilots remain off by default.
+
+### Verified Node snapshot adapter versus scoped warm npm (2026-12-26)
+Area: worktree dependency preparation
+Result: regression on the measured fixture; leave the experimental adapter off
+Conditions: Apple M1 Max, macOS 27.2.1, same local APFS volume, Rust release
+optimization, Node 26.8.1 (ABI 147), npm 11.19.0. One synthetic fixture with 128
+locally generated cached tarballs, one literal workspace and one incompatible
+optional package. Nine fresh destinations per method, sequentially alternating
+which method went first. No host cache or network. The warm comparison was
+`npm ci --offline --ignore-scripts` with the same npm flags and scoped cache.
+Restore time includes eligibility, both integrity walks, clone and activation;
+first probe adds a fresh Node process resolving the installed package and the
+local workspace. The lifecycle and native build canaries did not run.
+
+| Metric, ms | Scoped warm npm | Verified APFS restore |
+|---|---:|---:|
+| Dependency files, median | 1,113.64 | 2,778.15 |
+| Dependency files, slowest (nearest-rank p95, n=9) | 1,292.98 | 2,899.43 |
+| First passing probe, median | 1,163.35 | 2,824.19 |
+| First passing probe, slowest (nearest-rank p95, n=9) | 1,339.47 | 2,946.93 |
+| Failures | 0 of 9 | 0 of 9 |
+
+Dependency-file samples (ms): warm npm `1159.62, 1125.37, 1109.87, 1113.64,
+1078.22, 1121.53, 1292.98, 1108.85, 1094.38`; verified restore `2795.75, 2899.43,
+2737.20, 2784.07, 2778.15, 2733.29, 2831.64, 2751.15, 2725.15`. Seed publication
+cost 4,720.51 ms once and recorded 76,473,968 logical bytes with metadata
+allowance; it is not included in hit timing or a measurement of disk allocation.
+The whole restore copies less by using APFS clones, but verifies every file
+before and after cloning. This fixture shows no latency benefit from that trade.
+Checkout creation, contention, physical storage, and actual project builds were
+not measured. Reproduce with the `verified_restore_vs_warm_npm` test described
+in the [integration contract](build-storage.md#verified-node-snapshot-adapter).
+### Local Rust compiler warming fixture (2026-12-26)
+Area: daemon build setup
+Result: cache hit, but slower on the fixture; leave disabled
+Conditions: arm64 macOS 27.2.1, APFS, Rust/Cargo 1.96.0, Xcode 27.3, sccache 0.23.0. One matched two-crate fixture with non-incremental compilation for the dependency only. One sequential sample per condition via the exact new module in a focused test harness, while a separate local daemon test binary was compiling. Includes approval, metadata, temporary target setup and teardown, and optional server startup and stats. Compiles tests without running them.
+
+| Condition | Wall time | Rust cache hits |
+|---|---:|---:|
+| No wrapper | 980.965542 ms | n/a |
+| Cold prewarm | 1.554995167 s | 0 |
+| Foreground compile after prewarm | 1.499688167 s | 1 |
+
+An otherwise identical compile under another trust scope missed. Cache startup and the continuing need to compile/link the main test mean this small run did not demonstrate a speedup, even before charging for the warm job. This is not a first-passing-test, repeat-edit, or four-chat load benchmark; cross-checkout hits, toolchain/target/feature variations, aggregate disk pressure and crash recovery are unverified. Reproduce with the `optional_sccache_reuses_only_eligible_artifacts_and_not_another_scope` daemon test and a trusted `NEKKO_RUST_WARM_SCCACHE` path.
 
 ### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
 Area: CI runner
@@ -2874,6 +2971,10 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
+
+- Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 
 - Phones and an offline computer (#5746): perceived-latency change, nothing timed on a device. The case: Philip opened a chat on his iPhone with his MacBook offline and it took about 15 s to sync. The wait was the handshake timeout (`handshakeTimeout`, 15 s), which calls sat out even after the relay had said `agent-offline`, plus up to 4 s per LAN or tailnet dial that hangs while the computer sleeps. Now the relay's offline word ends the wait, and the phone asks the hosted relay (`/room-presence`) while dialing direct addresses and moves to it when the computer is away. Unit tests (iPhone NekkoProtocol, Android protocol) check that a call fails within 1 s instead of the 10 s wait they configure, and that an offline answer moves to the relay without dialing the tailnet. Not measured: time from tapping a chat to its saved copy and *offline* on a real iPhone and Android phone against the deployed relay, before and after.
 

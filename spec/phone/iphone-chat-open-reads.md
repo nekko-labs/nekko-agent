@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: fewer reads when a chat is open and re-read (#3388)
 
-`[partly implemented 2026-11-26: the skills re-read is gone and unit-tested in NekkoKit (ReloadFanOutTests); the paged open is planned; the engine side is implemented (#3439, 2026-12-24)]` From the phone apps performance audit, item 10.
+`[implemented; device scrolling unverified]` From the phone apps performance audit, item 10.
 
 ## User intent
 
@@ -15,15 +15,11 @@ Opening a chat, and the chat catching up after a turn, should not make the compu
 
 - A chat re-read reads the runnable skills only when it is the first read of that screen, the connection came back, or no earlier read succeeded. The turn ending, a card answered and a setting change re-read the chat, its pending cards and its context (and its watches or sub-agents when it delegates), but not the skills, which none of those can change.
 
-## Planned
+## Paged open
 
-`[engine implemented 2026-12-24]` The contract is in [connected computers](../desktop/connected-computers.md#what-a-computer-may-do). What follows is why it was needed, and what the app does with it.
+The [computer contract](../desktop/connected-computers.md#what-a-computer-may-do) is negotiated per connection. Only a welcome listing `session:page` enables it. Otherwise the chat still calls `session:get`, without probing an unsupported channel.
 
-Until 2026-12-24 a phone could not call `session:page`: it was in the paired-computer class only, its reply was the raw stored messages (no redaction, no thumbnails) and it carried none of the chat's own fields. See [#3439](https://github.com/nekko-labs/nekko-agent/issues/3439) for the verified details and the proposed contract, which both phones use:
-
-- Open with `session:page [id]` and a `limit` of about 40: the phone's `session:get` view of the chat (title, model, mode, queue, `clientMessageIds`, `activeRun`, thumbnails) holding only the newest page, with `omittedMessages` counting the rest.
-- When the person scrolls to the top, `session:page [id, firstLoadedMessageId, 40]` returns the older page, redacted like `session:get`; the transcript grows upward without jumping.
-- A re-read after a turn reads the loaded window, not 300.
-- A computer whose welcome does not list `session:page` in `features` keeps the `session:get` path, so nothing costs a refused round trip.
-
-Android does the same against the same contract ([#3415](https://github.com/nekko-labs/nekko-agent/issues/3415)); neither app ships the paged open before the engine does.
+- Opening reads `session:page [id]` (about 40 messages, subject to the byte limit). Saved copies remain read-only until a live response arrives.
+- Scrolling to the top or choosing **Load earlier messages** asks for `[id, firstMessageId, 40]`. A failed read offers a retry. The earlier page has to end at the current boundary.
+- A turn refresh reads the newest page. Longer turns can request additional pages while fewer than 300 messages have arrived. Previously shown messages are kept only when the same id meets the new page at the same position. The offline copy saves the recent read rather than the entire scrollback.
+- Verify on device that the visible row stays in place as older messages arrive, including while streaming and on reconnect.
