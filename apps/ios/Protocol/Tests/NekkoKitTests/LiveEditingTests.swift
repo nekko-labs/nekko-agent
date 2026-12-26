@@ -53,7 +53,8 @@ final class LiveEditingTests: LiveCloudCase {
         // A word being composed is left alone; what came meanwhile goes in after it.
         write(a, "zero\none\ntwo!\nthree\nか", at: 21, composing: true)
         write(b, "ZERO\none\ntwo!\nthree\n", at: 4)
-        try await Task.sleep(for: .milliseconds(60))
+        // Until it has reached this iPhone, not a fixed time: a busy machine took longer than 60 ms.
+        try await until("their word is here") { a.file?.text.hasPrefix("ZERO") == true }
         XCTAssertTrue(a.text.hasPrefix("zero"))
         write(a, "zero\none\ntwo!\nthree\n火", at: 21)
         XCTAssertEqual(a.text, "ZERO\none\ntwo!\nthree\n火")
