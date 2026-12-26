@@ -72,6 +72,14 @@ From then on the agent's shell commands in that chat get it as an environment va
 
 Limits: secrets are kept in memory for that chat, so restarting the app forgets them and the agent asks again. Redaction catches the value as written, URL-encoded or inside JSON, and the long lines of a key file; a command that transforms it (base64, a slice) could still show it. The phone apps, Claude Agent chats and sandbox chats do not have the secret box yet.
 
+### A key file and one command
+
+When a setup step is one command that needs a key, a key file or a few IDs, the reply can carry a card instead. It works in Claude Agent chats too. Drop the file on the card or type the values, read the command, and press **Run**. The card shows the whole command and which value goes where, and for `curl` which site it sends them to.
+
+Nekko starts that one program on this computer with what you entered. The agent hears only "Ran: … It worked", or that it failed. If it fails, your values stay for 15 minutes so you can fix one and press **Try again**. **Share output** puts the output in your message, with the values hidden, for you to read before you send it.
+
+Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The card isn't available in sandbox chats, and the phone apps show it as plain text.
+
 ## Does Nekko Agent protect against prompt injection?
 
 Nekko treats outside text as untrusted input. In the native guarded tool path, reading successful web, browser or MCP results marks the chat as having consumed external content. It then asks before fetching a new, unseen URL (including a changed query string), calling MCP tools, delegating to a child or saving a memory. The mark follows the text: a child's answer, another chat the agent reads, or a chat continued from a summary carries it along. This outbound-data gate reduces opportunities for injected text to send data elsewhere or persist instructions.

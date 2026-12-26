@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SecretBox, secretLines } from './SecretBox.js';
+import { SecretBox } from './SecretBox.js';
+import { secretLines } from '../SecretInput.js';
 
 const request = { callId: 'c1', name: 'OPENAI_API_KEY', reason: 'To call the OpenAI API.', requestedAt: 1 };
 

@@ -735,6 +735,7 @@ impl Table {
         t.add(crate::context::CHANNELS, handler!(|ctx, channel, args| crate::context::route(ctx, channel, args).await));
         register_routes!(t, cloud_media);
         register_routes!(t, side);
+        register_routes!(t, secure_run);
         register_routes!(t, privacy);
         t.add(
             &[crate::dependency_manager::CHANNEL],
@@ -1064,6 +1065,7 @@ impl Table {
                     close_children(ctx, &deleting).await;
                     for id in &deleting {
                         ctx.turns.secrets.forget(id);
+                        ctx.turns.secure_runs.forget(id);
                     }
                     stop_chats(ctx, &deleting).await?;
                     return Ok(Value::Null);
@@ -1078,6 +1080,7 @@ impl Table {
                 close_children(ctx, &deleting).await;
                 for id in &deleting {
                     ctx.turns.secrets.forget(id);
+                    ctx.turns.secure_runs.forget(id);
                 }
                 let closing = channel == "session:delete"
                     || (channel == "session:setOptions"

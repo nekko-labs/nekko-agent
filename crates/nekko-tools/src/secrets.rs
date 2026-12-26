@@ -66,6 +66,16 @@ impl Secrets {
         Ok(())
     }
 
+    /// Hunt for `value` in output without making it a command's variable: a
+    /// secure run card's field, which has its own size limit.
+    pub(crate) fn watch(&self, name: &str, value: &str) {
+        let value = value.trim();
+        if !value.is_empty() {
+            let mut list = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            list.push((name.to_string(), value.to_string()));
+        }
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(n, _)| n.clone()).collect()
     }
