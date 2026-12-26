@@ -6236,6 +6236,31 @@ fn shared_caps_preserve_local_subscription_and_uncapped_routes() {
     assert!(spend_blocked(&month, "anthropic"));
 }
 
+#[test]
+fn spend_limit_blocks_at_100_percent_only_and_only_where_the_action_says() {
+    let paid = json!({"kind":"openai","auth":"apikey"});
+    let user = json!({"origin":"user"});
+    let bg = json!({"origin":"background"});
+    let cap = |action: &str| json!({"budgetAction":action,"monthlyBudgetUsd":10});
+    // 80% warns but never stops a reply; 100% stops it; nothing reported means nothing to stop.
+    assert!(!spend_blocked(&json!({"alertPercent":80,"providers":[]}), "openai"));
+    assert!(!spend_blocked(&json!({"alertPercent":null,"providers":[]}), "openai"));
+    assert!(!spend_blocked(&json!({"alertPercent":80,"providers":[{"provider":"openai","alertPercent":80}]}), "openai"));
+    assert!(spend_blocked(&json!({"alertPercent":100,"providers":[]}), "openai"));
+    // Which turns are checked: notify never; pauseBackground only turns nobody sent; stopPaid every paid turn.
+    assert!(!needs_spend_check(&cap("notify"), &paid, &bg));
+    assert!(!needs_spend_check(&cap("pauseBackground"), &paid, &user));
+    assert!(needs_spend_check(&cap("pauseBackground"), &paid, &bg));
+    assert!(needs_spend_check(&cap("stopPaid"), &paid, &user));
+    // The default action pauses background turns only. No cap anywhere: no check, so no extra lookup.
+    assert!(needs_spend_check(&json!({"monthlyBudgetUsd":10}), &paid, &bg));
+    assert!(!needs_spend_check(&json!({"budgetAction":"stopPaid"}), &paid, &user));
+    // A per-provider cap alone checks that provider and not another.
+    let one = json!({"budgetAction":"stopPaid","providerBudgetsUsd":{"openai":5}});
+    assert!(needs_spend_check(&one, &paid, &user));
+    assert!(!needs_spend_check(&one, &json!({"kind":"anthropic","auth":"apikey"}), &user));
+}
+
 /// The turn's options as its usage lines record them (#2494): plus `origin`
 /// (`background` for a turn nobody sent: a watch's wake-up, an automation,
 /// an automatic continue after compaction; else `user`) and, for a

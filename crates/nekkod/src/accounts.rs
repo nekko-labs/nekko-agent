@@ -959,3 +959,31 @@ fn peer_spend_triggers_monthly_and_provider_thresholds() {
     assert_eq!(m["providers"][0]["alertPercent"], 100);
     assert_eq!(m["alertPercent"], 80);
 }
+
+#[test]
+fn last_synced_peer_totals_decide_the_limit_while_offline_or_stale() {
+    let peers = |usd: f64| std::collections::BTreeMap::from([("openai".to_string(), usd)]);
+    let month = || json!({"limitUsd":10,"estimatedUsd":1,"reportedUsd":1,"providers":[{"provider":"openai","spentUsd":2}]});
+    // Never synced (offline from the start): only this computer's own spend counts, nothing is invented.
+    let mut m = month();
+    add_peers(&mut m, &json!({}), peers(0.0));
+    assert!(m["peerUsd"].is_null());
+    assert!(m["alertPercent"].is_null());
+    // The last totals that arrived keep counting offline: 2 own + 6 peer = exactly 80% of 10 warns, not stops.
+    let mut m = json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(6.0));
+    assert_eq!(m["alertPercent"], 80);
+    // A peer total that crosses the cap stops replies, and an older snapshot recomputes from the stored one, not on top.
+    let mut m = json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(8.0));
+    assert_eq!(m["alertPercent"], 100);
+    assert_eq!(m["peerUsd"], 8.0);
+    let mut m = json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(7.99));
+    assert_eq!(m["alertPercent"], 80);
+    // Provider caps apply to the combined provider total, and a provider with no cap never blocks.
+    let mut m = json!({"limitUsd":null,"estimatedUsd":0,"reportedUsd":1,"providers":[{"provider":"openai","spentUsd":1,"limitUsd":4}]});
+    add_peers(&mut m, &json!({}), peers(3.0));
+    assert_eq!(m["providers"][0]["alertPercent"], 100);
+    assert!(m["alertPercent"].is_null());
+}
