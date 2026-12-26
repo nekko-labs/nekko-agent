@@ -937,6 +937,7 @@
   "Could not preview this PDF. Try opening the original file.": "无法预览此 PDF。请尝试打开原始文件。",
   "Could not read image": "无法读取图片",
   "Could not read that file: {error}": "无法读取该文件：{error}",
+  "Could not read the file": "无法读取文件",
   "Could not read the original": "无法读取原图",
   "Could not read the page": "无法读取页面",
   "Could not refresh chats: {error}": "无法刷新聊天：{error}",

@@ -937,6 +937,7 @@
   "Could not preview this PDF. Try opening the original file.": "この PDF はプレビューできませんでした。元のファイルを開いてみてください。",
   "Could not read image": "画像を読み込めませんでした",
   "Could not read that file: {error}": "そのファイルを読み込めませんでした: {error}",
+  "Could not read the file": "ファイルを読み込めませんでした",
   "Could not read the original": "元の画像を読み込めませんでした",
   "Could not read the page": "ページを読み込めませんでした",
   "Could not refresh chats: {error}": "チャットを更新できませんでした: {error}",

@@ -937,6 +937,7 @@
   "Could not preview this PDF. Try opening the original file.": "No se pudo previsualizar este PDF. Prueba a abrir el archivo original.",
   "Could not read image": "No se pudo leer la imagen",
   "Could not read that file: {error}": "No se pudo leer ese archivo: {error}",
+  "Could not read the file": "No se pudo leer el archivo",
   "Could not read the original": "No se pudo leer el original",
   "Could not read the page": "No se pudo leer la página",
   "Could not refresh chats: {error}": "No se pudieron actualizar los chats: {error}",
