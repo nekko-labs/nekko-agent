@@ -37,6 +37,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "import-staging",
     "linked-files",
     "scratch",
+    "dependency-cache",
     // Saved notes and what the user made.
     "memory",
     "skills.json",
@@ -57,6 +58,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "benchmarks.json",
     // Model accounts, their usage and limits.
     "tokens.json",
+    // The folders whose own Claude Code settings may run (folder_trust.rs).
+    nekko_harness::TrustedFolders::FILE,
     "usage.jsonl",
     "replies.jsonl",
     "quota-history.jsonl",

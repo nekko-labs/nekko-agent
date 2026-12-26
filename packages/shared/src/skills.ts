@@ -58,7 +58,7 @@ export interface SkillOrigin {
   dir: string;
   /** A plugin skill: its plugin (a Nekko plugin's id), marketplace, version, and skill or command. */
   plugin?: string;
-  /** A Nekko plugin's name, as its Settings › Plugins row shows it. */
+  /** A Nekko plugin's name, as its row on the Plugins page shows it. */
   pluginName?: string;
   marketplace?: string;
   version?: string;

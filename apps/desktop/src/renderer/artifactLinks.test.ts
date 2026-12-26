@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactLink, parseArtifactLink } from './artifactLinks.js';
+import { artifactLink, parseArtifactLink, pathServer } from './artifactLinks.js';
 
 describe('artifactLink', () => {
   it('names the path in a Library open link', () => {
@@ -38,5 +38,16 @@ describe('parseArtifactLink', () => {
 
   it('refuses an absurdly long path', () => {
     expect(parseArtifactLink(`nekko-agent://library/open?path=${encodeURIComponent('/' + 'a'.repeat(5000))}`)).toBeNull();
+  });
+
+  it('refuses a Windows device path and a server named with a port or login', () => {
+    for (const path of ['\\\\?\\C:\\a.html', '\\\\.\\pipe\\a', '\\\\host@8080\\share\\a.html', '\\\\host@SSL\\share\\a.html', '/\\host\\share\\a.html']) {
+      expect(parseArtifactLink(artifactLink(path)), path).toBeNull();
+    }
+  });
+
+  it('names the computer a network path is on', () => {
+    expect(pathServer('\\\\nas\\share\\a.html')).toBe('nas');
+    for (const path of ['C:\\Users\\me\\a.html', '/home/me/a.html']) expect(pathServer(path)).toBeNull();
   });
 });

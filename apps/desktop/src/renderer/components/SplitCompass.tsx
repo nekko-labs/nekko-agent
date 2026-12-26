@@ -2,7 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Direction, PaneKind } from '../layout.js';
 import { MAX_ACROSS } from '../layout.js';
-import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { AutomationsIcon } from '../automationsIcon.js';
 
 /**
  * Where a new window goes, asked as a picture.
@@ -21,7 +22,7 @@ const ADDABLE: Array<{ kind: PaneKind; label: string; hint: string; Icon: (p: { 
   { kind: 'terminal', label: 'Terminal', hint: 'A shell in this project', Icon: TerminalIcon },
   { kind: 'files', label: 'Files', hint: 'Browse and open files', Icon: FolderIcon },
   { kind: 'browser', label: 'Browser', hint: 'A page, docs, or your running app', Icon: ExternalIcon },
-  { kind: 'automations', label: 'Automations', hint: 'Scheduled, recurring and background work', Icon: BoltIcon },
+  { kind: 'automations', label: 'Automations', hint: 'Scheduled, recurring and background work', Icon: AutomationsIcon },
 ];
 
 /** What the Agent tab's windows offer: the kinds a workspace can hold. */
@@ -44,7 +45,7 @@ const CENTRE_ICON: Record<PaneKind, (p: { className?: string }) => React.JSX.Ele
   pr: FileIcon,
   browser: ExternalIcon,
   hypergate: ExternalIcon,
-  automations: BoltIcon,
+  automations: AutomationsIcon,
   insights: LayoutIcon,
   subscriptions: LayoutIcon,
   resources: LayoutIcon,

@@ -30,7 +30,7 @@ describe('Notifications settings', () => {
     toggle.props.onChange(true);
     expect(update).toHaveBeenLastCalledWith({ desktopNotifications: true });
   });
-  it('mounts Notifications as an independent settings card, not inside Agent loop', async () => {
+  it('mounts Notifications as an independent settings card', async () => {
     vi.resetModules();
     vi.doUnmock('../store.js');
     await import('../tests/browserGlobals.js');
@@ -50,8 +50,5 @@ describe('Notifications settings', () => {
     const notifications = cards.filter((c) => c.includes('>Desktop notifications<'));
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toMatch(/^<section id="notifications"/);
-    const agentLoop = cards.find((c) => c.includes('>Agent loop</h2>'));
-    expect(agentLoop).toBeDefined();
-    expect(agentLoop).not.toContain('Desktop notifications');
   });
 });

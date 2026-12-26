@@ -5,7 +5,9 @@
 //! `&&`, `||`, `;`, `&` and newlines, and each is read as words after quote
 //! removal. Anything the split cannot read with certainty (command
 //! substitution, variables, redirection to a file, subshells, heredocs, escape
-//! tricks, an unterminated quote) is refused here, and the caller asks.
+//! tricks, comments, an unterminated quote) is refused here, and the caller asks.
+//! The commands that have options which write or run something are read
+//! against a list of their harmless options: an unknown one asks.
 //!
 //! This is deliberately a small, strict lexer, not a shell: when it is unsure
 //! it says so, and the answer is to ask the user.
@@ -44,6 +46,7 @@ pub(crate) const GROUPING: &str = "Subshell or command group";
 pub(crate) const UNTERMINATED: &str = "Unterminated quote";
 pub(crate) const ESCAPE: &str = "Shell escape character";
 pub(crate) const CONTROL: &str = "Control character in the command";
+pub(crate) const COMMENT: &str = "Comment in the command";
 pub(crate) const CALL_OPERATOR: &str = "PowerShell call operator";
 
 fn unreadable(label: &'static str, evidence: impl Into<String>) -> Unreadable {
@@ -59,6 +62,21 @@ pub(crate) struct Segment {
     /// Where each word ends in the command, in chars (just past its last
     /// char or closing quote), so a word can be followed by an insertion.
     pub ends: Vec<usize>,
+    /// What each word may become after the lexer read it.
+    pub marks: Vec<Marks>,
+}
+
+/// How a word can reach the command as something other than what was read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    /// It has an unquoted `*`, `?` or `[`, so it can become several words.
+    pub glob: bool,
+    /// The glob comes first or follows a `-`, so a file name can become an option.
+    pub option_glob: bool,
+    /// It has an unquoted `{a,b}` or `{a..b}`, which the shell writes out as words.
+    pub braces: bool,
+    /// Windows: the shell and the program may disagree on where it ends.
+    pub odd_quotes: bool,
 }
 
 impl Segment {
@@ -96,6 +114,10 @@ struct Lexer {
     in_word: bool,
     /// Part of the current word was quoted or escaped.
     quoted: bool,
+    marks: Vec<Marks>,
+    /// The current word's marks, and whether it has an unquoted `{` so far.
+    mark: Marks,
+    open_brace: bool,
 }
 
 impl Lexer {
@@ -105,18 +127,34 @@ impl Lexer {
 
     fn end_word(&mut self) {
         if self.in_word {
+            // Windows PowerShell hands a program its arguments as one line, without escaping these.
+            if self.d == Dialect::PowerShell && (self.word.contains('"') || (self.quoted && self.word.ends_with('\\')))
+            {
+                self.mark.odd_quotes = true;
+            }
+            // Some Windows builds of Unix tools drop `'` and read `@file` for more arguments.
+            if self.d != Dialect::Posix
+                && (self.word.starts_with('@')
+                    || (self.word.contains('\'') && self.word.trim_start_matches('\'').starts_with('-')))
+            {
+                self.mark.odd_quotes = true;
+            }
             self.words.push(std::mem::take(&mut self.word));
             self.ends.push(self.i);
+            self.marks.push(self.mark);
         }
         self.in_word = false;
         self.quoted = false;
+        self.mark = Marks::default();
+        self.open_brace = false;
     }
 
     fn end_segment(&mut self, sep: &'static str) {
         self.end_word();
         if !self.words.is_empty() {
             let ends = std::mem::take(&mut self.ends);
-            self.segments.push(Segment { words: std::mem::take(&mut self.words), sep, ends });
+            let marks = std::mem::take(&mut self.marks);
+            self.segments.push(Segment { words: std::mem::take(&mut self.words), sep, ends, marks });
         } else if let Some(last) = self.segments.last_mut() {
             // `a ;; b`, `a |\n b`: keep the first operator.
             if last.sep.is_empty() {
@@ -130,8 +168,38 @@ impl Lexer {
         self.in_word = true;
     }
 
+    /// Note what an unquoted `c` can turn the current word into.
+    fn mark_unquoted(&mut self, c: char) {
+        match c {
+            '*' | '?' | '[' => {
+                self.mark.glob = true;
+                self.mark.option_glob |= self.word.is_empty() || self.word.starts_with('-');
+            }
+            '{' if self.d == Dialect::Posix => self.open_brace = true,
+            ',' if self.open_brace => self.mark.braces = true,
+            '.' if self.open_brace && self.peek(1) == Some('.') => self.mark.braces = true,
+            // An array: each part reaches a program as an argument of its own.
+            ',' if self.d == Dialect::PowerShell => self.mark.odd_quotes = true,
+            _ => {}
+        }
+    }
+
+    /// Programs on Windows read `\"` (and `""` in a quoted part) as a quote
+    /// character, where `cmd` sees the end of the quoted part.
+    fn mark_cmd_quote(&mut self, at: usize, closing: bool) {
+        if self.d == Dialect::Cmd
+            && ((at > 0 && self.chars[at - 1] == '\\') || (closing && self.chars.get(at + 1) == Some(&'"')))
+        {
+            self.mark.odd_quotes = true;
+        }
+    }
+
     /// A `$`, backtick or `%` that would expand to something the lexer cannot see.
     fn check_expansion(&self, c: char) -> Result<(), Unreadable> {
+        // PowerShell also takes typographic quotes as quotes.
+        if self.d == Dialect::PowerShell && matches!(c, '\u{2018}'..='\u{201E}') {
+            return Err(unreadable(ESCAPE, c.to_string()));
+        }
         let expands = match self.d {
             Dialect::Posix | Dialect::PowerShell => c == '$' || c == '`',
             Dialect::Cmd => c == '%' || c == '!',
@@ -158,12 +226,16 @@ impl Lexer {
                 }
                 return Ok(());
             }
+            if self.d == Dialect::PowerShell && matches!(c, '\u{2018}'..='\u{201E}') {
+                return Err(unreadable(ESCAPE, c.to_string()));
+            }
             self.word.push(c);
         }
     }
 
     fn double_quoted(&mut self) -> Result<(), Unreadable> {
         let start = self.i;
+        self.mark_cmd_quote(start, false);
         self.i += 1;
         self.in_word = true;
         self.quoted = true;
@@ -173,6 +245,7 @@ impl Lexer {
             };
             self.i += 1;
             if c == '"' {
+                self.mark_cmd_quote(self.i - 1, true);
                 if self.d == Dialect::PowerShell && self.peek(0) == Some('"') {
                     self.i += 1;
                     self.word.push('"');
@@ -266,6 +339,8 @@ impl Lexer {
                     self.end_word();
                     self.i += 1;
                 }
+                // A POSIX shell reads a carriage return as part of a word.
+                '\r' if self.d == Dialect::Posix => return Err(unreadable(CONTROL, format!("{c:?}"))),
                 '\n' | '\r' => {
                     self.end_segment("\n");
                     self.i += 1;
@@ -295,6 +370,13 @@ impl Lexer {
                         self.end_word();
                         self.i += 1;
                         self.redirect(true)?;
+                        // A plain sh ends the command at the `&`: a word after the file starts another.
+                        while matches!(self.peek(0), Some(' ' | '\t')) {
+                            self.i += 1;
+                        }
+                        if !matches!(self.peek(0), None | Some('\n' | ';' | '|' | '&')) {
+                            return Err(unreadable(OUTPUT_REDIRECT, "&>"));
+                        }
                     } else if self.d == Dialect::PowerShell {
                         return Err(unreadable(CALL_OPERATOR, "&"));
                     } else {
@@ -307,6 +389,8 @@ impl Lexer {
                 '<' => return Err(unreadable(INPUT_REDIRECT, "<")),
                 '(' | ')' => return Err(unreadable(GROUPING, c.to_string())),
                 '{' | '}' | '@' if self.d == Dialect::PowerShell => return Err(unreadable(GROUPING, c.to_string())),
+                // A quote in a comment is not a quote, so what follows would be misread.
+                '#' if self.d != Dialect::Cmd && !self.in_word => return Err(unreadable(COMMENT, "#")),
                 '^' if self.d == Dialect::Cmd => return Err(unreadable(ESCAPE, "^")),
                 '\'' if self.d != Dialect::Cmd => self.single_quoted()?,
                 '"' => self.double_quoted()?,
@@ -325,6 +409,7 @@ impl Lexer {
                 c if c.is_control() => return Err(unreadable(CONTROL, format!("{c:?}"))),
                 c => {
                     self.check_expansion(c)?;
+                    self.mark_unquoted(c);
                     self.i += 1;
                     self.push(c);
                 }
@@ -347,6 +432,9 @@ pub(crate) fn split(command: &str, d: Dialect) -> Result<Vec<Segment>, Unreadabl
         word: String::new(),
         in_word: false,
         quoted: false,
+        marks: Vec::new(),
+        mark: Marks::default(),
+        open_brace: false,
     }
     .run()
 }
@@ -381,17 +469,181 @@ pub(crate) fn git_subcommand(args: &[String]) -> Option<usize> {
     args.get(i).map(|_| i)
 }
 
+/// A long option's name: `--name=value` without the dashes and the value.
+fn long_name(a: &str) -> &str {
+    a.trim_start_matches("--").split('=').next().unwrap_or_default()
+}
+
+/// Whether every option in `args` is a known harmless one: `flags` and
+/// `valued` are short options (a valued one takes the rest of its cluster),
+/// `long` the long ones, by full name. Every word starting with `-` counts as an
+/// option, even after `--`: the command may have read that `--` as a value.
+fn only_options(args: &[String], flags: &str, valued: &str, long: &[&str]) -> bool {
+    args.iter().filter(|a| a.len() > 1 && a.starts_with('-')).all(|a| {
+        if a.starts_with("--") {
+            return a == "--" || long.contains(&long_name(a));
+        }
+        a[1..].chars().take_while(|c| !valued.contains(*c)).all(|c| flags.contains(c))
+    })
+}
+
+/// The long options of the read-only git subcommands that run unasked.
+#[rustfmt::skip]
+const GIT_READ_OPTIONS: &[&str] = &[
+    "abbrev", "abbrev-commit", "abbrev-ref", "absolute-git-dir", "after", "ahead-behind", "all", "all-match",
+    "always", "anchored", "ancestry-path", "author", "author-date-order", "before", "binary", "boundary", "branch",
+    "branches", "cached", "candidates", "cc", "check", "cherry", "cherry-mark", "cherry-pick", "children", "color",
+    "color-moved", "color-moved-ws", "color-words", "column", "combined-all-paths", "committer", "compact-summary",
+    "contains", "count", "date", "date-order", "decorate", "decorate-refs", "decorate-refs-exclude", "deleted",
+    "diff-algorithm", "diff-filter", "diff-merges", "directory", "dirstat", "dirty", "dst-prefix", "eol",
+    "error-unmatch", "exact-match", "exclude", "exclude-standard", "exit-code", "extended-regexp", "find-copies",
+    "find-copies-harder", "find-renames", "first-parent", "fixed-strings", "follow", "format", "full-history",
+    "full-index", "full-name", "function-context", "git-common-dir", "git-dir", "glob", "graph", "grep", "histogram",
+    "ignore-all-space", "ignore-blank-lines", "ignore-cr-at-eol", "ignore-space-at-eol", "ignore-space-change",
+    "ignore-submodules", "ignored", "incremental", "indent-heuristic", "inter-hunk-context", "invert-grep",
+    "is-bare-repository", "is-inside-git-dir", "is-inside-work-tree", "is-shallow-repository", "left-only",
+    "left-right", "line-porcelain", "long", "match", "max-count", "max-parents", "merge-base", "merges", "min-parents",
+    "minimal", "modified", "name-only", "name-status", "no-abbrev", "no-abbrev-commit", "no-ahead-behind", "no-color",
+    "no-color-moved", "no-column", "no-decorate", "no-ext-diff", "no-index", "no-merges", "no-notes", "no-patch",
+    "no-prefix", "no-relative", "no-renames", "no-textconv", "no-walk", "not", "notes", "null", "numstat", "oneline",
+    "others", "parents", "patch", "patch-with-stat", "path-format", "patience", "perl-regexp", "pickaxe-all",
+    "pickaxe-regex", "porcelain", "pretty", "quiet", "raw", "regexp-ignore-case", "relative", "relative-date",
+    "remotes", "renames", "reverse", "right-only", "root", "short", "shortstat", "show-cdup", "show-current",
+    "show-email", "show-name", "show-number", "show-prefix", "show-stash", "show-superproject-working-tree",
+    "show-toplevel", "simplify-by-decoration", "simplify-merges", "since", "skip", "source", "src-prefix", "stage",
+    "staged", "stat", "stat-count", "stat-name-width", "stat-width", "submodule", "summary", "symbolic",
+    "symbolic-full-name", "tags", "text", "topo-order", "unified", "unmerged", "until", "untracked-files", "verbose",
+    "verify", "walk-reflogs", "word-diff", "word-diff-regex", "ws-error-highlight",
+];
+
+#[rustfmt::skip]
+const RG_OPTIONS: &[&str] = &[
+    "after-context", "before-context", "binary", "block-buffered", "byte-offset", "case-sensitive", "color", "colors",
+    "column", "context", "context-separator", "count", "count-matches", "crlf", "encoding", "engine",
+    "field-context-separator", "field-match-separator", "file", "files", "files-with-matches", "files-without-match",
+    "fixed-strings", "follow", "glob", "glob-case-insensitive", "heading", "help", "hidden", "iglob", "ignore-case",
+    "ignore-file", "include-zero", "invert-match", "json", "line-buffered", "line-number", "line-regexp",
+    "max-columns", "max-columns-preview", "max-count", "max-depth", "max-filesize", "multiline", "multiline-dotall",
+    "no-column", "no-config", "no-filename", "no-heading", "no-hidden", "no-ignore", "no-ignore-dot",
+    "no-ignore-exclude", "no-ignore-files", "no-ignore-global", "no-ignore-parent", "no-ignore-vcs",
+    "no-line-number", "no-messages", "no-mmap", "no-require-git", "null", "null-data", "one-file-system",
+    "only-matching", "passthru", "path-separator", "pcre2", "pretty", "quiet", "regexp", "replace", "smart-case",
+    "sort", "sortr", "stats", "stop-on-nonmatch", "text", "threads", "trim", "type", "type-list", "type-not",
+    "unrestricted", "version", "vimgrep", "with-filename", "word-regexp",
+];
+
+#[rustfmt::skip]
+const SORT_OPTIONS: &[&str] = &[
+    "batch-size", "buffer-size", "check", "debug", "dictionary-order", "field-separator", "general-numeric-sort",
+    "help", "human-numeric-sort", "ignore-case", "ignore-leading-blanks", "ignore-nonprinting", "key", "merge",
+    "month-sort", "numeric-sort", "parallel", "random-sort", "reverse", "sort", "stable", "unique", "version",
+    "version-sort", "zero-terminated",
+];
+
+#[rustfmt::skip]
+const UNIQ_OPTIONS: &[&str] = &[
+    "all-repeated", "check-chars", "count", "group", "help", "ignore-case", "repeated", "skip-chars", "skip-fields",
+    "unique", "version", "zero-terminated",
+];
+
+#[rustfmt::skip]
+const TREE_OPTIONS: &[&str] = &[
+    "charset", "device", "dirsfirst", "du", "filelimit", "filesfirst", "gitignore", "help", "ignore-case", "inodes",
+    "matchdirs", "metafirst", "noreport", "prune", "si", "sort", "timefmt", "version",
+];
+
+/// `find`'s tests and actions that only look (no `-exec`, `-delete` or `-fprint`).
+#[rustfmt::skip]
+const FIND_WORDS: &[&str] = &[
+    "-E", "-H", "-L", "-P", "-X", "-a", "-amin", "-and", "-anewer", "-atime", "-cmin", "-cnewer", "-ctime",
+    "-daystart", "-depth", "-empty", "-executable", "-false", "-follow", "-fstype", "-gid", "-group", "-iname",
+    "-inum", "-ipath", "-iregex", "-iwholename", "-links", "-ls", "-maxdepth", "-mindepth", "-mmin", "-mount",
+    "-mtime", "-name", "-newer", "-newerat", "-newerct", "-newermt", "-nogroup", "-not", "-nouser", "-o", "-or",
+    "-path", "-perm", "-print", "-print0", "-printf", "-prune", "-quit", "-readable", "-regex", "-regextype",
+    "-samefile", "-size", "-true", "-type", "-uid", "-user", "-wholename", "-writable", "-xdev", "-xtype",
+];
+
+fn find_read_only(args: &[String]) -> bool {
+    args.iter().enumerate().all(|(i, a)| {
+        !a.starts_with('-')
+            || FIND_WORDS.contains(&a.as_str())
+            || a[1..].starts_with(|c: char| c.is_ascii_digit())
+            || (i > 0 && args[i - 1] == "-perm" && a.chars().all(|c| "-+=,ugoarwxst".contains(c)))
+    })
+}
+
+/// `gh api` as a plain GET to the user's own GitHub host: no method, field or
+/// body, no other host (a full address can name any), and no filter that reads
+/// the environment.
+fn gh_read_only(args: &[String]) -> bool {
+    let Some(("api", rest)) = args.split_first().map(|(a, r)| (a.as_str(), r)) else { return false };
+    let env = |v: &str| {
+        v.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '$')))
+            .any(|w| w == "env" || w.starts_with("env.") || w.starts_with("$ENV") || w.starts_with("$__"))
+    };
+    let safe = |option: &str, value: &str| match option {
+        "q" | "jq" => !env(value),
+        "H" | "header" => value.to_ascii_lowercase().starts_with("accept:"),
+        "t" | "template" | "cache" | "p" | "preview" => true,
+        _ => false,
+    };
+    let mut words = rest.iter().map(String::as_str);
+    let mut endpoints = 0;
+    while let Some(a) = words.next() {
+        if let Some(long) = a.strip_prefix("--") {
+            if matches!(long, "include" | "paginate" | "slurp" | "silent") {
+                continue;
+            }
+            let (name, value) = match long.split_once('=') {
+                Some((n, v)) => (n, Some(v)),
+                None => (long, words.next()),
+            };
+            if !value.is_some_and(|v| safe(name, v)) {
+                return false;
+            }
+        } else if let Some(cluster) = a.strip_prefix('-') {
+            let cluster = cluster.trim_start_matches('i');
+            let Some(c) = cluster.chars().next() else { continue };
+            let attached = &cluster[c.len_utf8()..];
+            let value = if attached.is_empty() { words.next() } else { Some(attached.trim_start_matches('=')) };
+            if !value.is_some_and(|v| safe(&c.to_string(), v)) {
+                return false;
+            }
+        } else {
+            endpoints += 1;
+            if a.contains("://") {
+                return false;
+            }
+        }
+    }
+    endpoints == 1
+}
+
+/// `uniq` with at most an input file: a second file is written. The file comes
+/// last, since not every `uniq` reads options after it.
+fn uniq_read_only(args: &[String]) -> bool {
+    let mut i = 0;
+    while let Some(a) = args.get(i).filter(|a| a.len() > 1 && a.starts_with('-')) {
+        if a == "--" {
+            return false;
+        }
+        // `-f 1`, `-s 1`, `-w 1`: the value is the next word.
+        i += if !a.starts_with("--") && a.find(['f', 's', 'w']).is_some_and(|at| at + 1 == a.len()) { 2 } else { 1 };
+    }
+    args.len() <= i + 1 && only_options(args, "cdDuiz", "fsw", UNIQ_OPTIONS)
+}
+
 /// `git` with a read-only subcommand and no option that writes or runs anything.
 fn git_read_only(args: &[String]) -> bool {
     let Some(i) = git_subcommand(args) else { return false };
     let sub = &args[i];
     let rest = &args[i + 1..];
-    // `--output` writes the patch to a file; `--ext-diff` and `--textconv`
-    // run configured programs (an auto-run diff gets `--no-ext-diff
-    // --no-textconv`, and a later `--textconv` would win over it).
-    let writes = has_long(rest, "--output", 5) || has_long(rest, "--ext-diff", 5) || has_long(rest, "--textconv", 7);
     match sub.as_str() {
-        "status" | "diff" | "log" | "show" | "rev-parse" | "ls-files" | "blame" | "describe" => !writes,
+        "status" | "diff" | "log" | "show" | "rev-parse" | "ls-files" | "blame" | "describe" => {
+            // The long options here are the ones known to only read: others write
+            // the patch to a file or run configured programs. No short one does.
+            rest.iter().all(|a| !a.starts_with("--") || a == "--" || GIT_READ_OPTIONS.contains(&long_name(a)))
+        }
         "branch" => {
             const LIST: &[&str] = &[
                 "-a",
@@ -511,11 +763,176 @@ pub(crate) struct SedScript {
     pub runs_command: bool,
 }
 
-impl SedScript {
-    /// Whether the script only reads its input: no file, no command.
-    pub fn read_only(&self) -> bool {
-        !self.reads && !self.writes && !self.runs_command
+/// `sed` that only prints: known options, before the script and files, and
+/// scripts [`sed_prints`] can read to the end.
+fn sed_read_only(args: &[String], marks: &[Marks]) -> bool {
+    const LONG: &[&str] =
+        &["--quiet", "--silent", "--regexp-extended", "--separate", "--unbuffered", "--null-data", "--posix"];
+    let mut scripts: Vec<usize> = Vec::new();
+    let mut inline = true;
+    let mut i = 0;
+    while let Some(a) = args.get(i).filter(|a| a.len() > 1 && a.starts_with('-')) {
+        i += 1;
+        if LONG.contains(&a.as_str()) {
+            continue;
+        }
+        let flags = a.strip_suffix('e').unwrap_or(a);
+        if a != "--expression" && (a.starts_with("--") || !flags[1..].chars().all(|c| "nErsuz".contains(c))) {
+            return false;
+        }
+        // `-e SCRIPT`, `-ne SCRIPT`.
+        if a.ends_with('e') || a == "--expression" {
+            scripts.push(i);
+            i += 1;
+            inline = false;
+        }
     }
+    if inline {
+        scripts.push(i);
+        i += 1;
+    }
+    let files = args.get(i..).unwrap_or_default();
+    // Not every `sed` reads options after the script, so none may follow.
+    files.iter().all(|f| f == "-" || !f.starts_with('-'))
+        && scripts.iter().all(|&at| args.get(at).is_some_and(|s| !marks[at].glob && sed_prints(s)))
+}
+
+/// Whether a sed script is only addresses, grouping, `s` with plain flags and
+/// the commands that print, delete, hold or quit. Anything else (`w`, `e`, `r`,
+/// labels, text) is not read here.
+fn sed_prints(script: &str) -> bool {
+    let c: Vec<char> = script.chars().collect();
+    let mut i = 0;
+    let blanks = |i: &mut usize| {
+        while matches!(c.get(*i), Some(' ' | '\t')) {
+            *i += 1;
+        }
+    };
+    let digits = |i: &mut usize| {
+        let from = *i;
+        while c.get(*i).is_some_and(char::is_ascii_digit) {
+            *i += 1;
+        }
+        *i > from
+    };
+    loop {
+        while matches!(c.get(i), Some(' ' | '\t' | '\n' | ';' | '}')) {
+            i += 1;
+        }
+        if i >= c.len() {
+            return true;
+        }
+        // One or two addresses: `5`, `$`, `/re/`, `2~3`, `/a/,+4`.
+        for second in [false, true] {
+            if second {
+                blanks(&mut i);
+                if c.get(i) != Some(&',') {
+                    break;
+                }
+                i += 1;
+                blanks(&mut i);
+                if matches!(c.get(i), Some('+' | '~')) {
+                    i += 1;
+                }
+            }
+            match c.get(i) {
+                Some('$') => i += 1,
+                Some('/') => {
+                    i += 1;
+                    if !sed_part(&c, &mut i, '/', true) {
+                        return false;
+                    }
+                    if c.get(i) == Some(&'I') {
+                        i += 1;
+                    }
+                }
+                Some(d) if d.is_ascii_digit() => {
+                    digits(&mut i);
+                    if c.get(i) == Some(&'~') {
+                        i += 1;
+                        digits(&mut i);
+                    }
+                }
+                _ if second => return false,
+                _ => break,
+            }
+        }
+        blanks(&mut i);
+        if c.get(i) == Some(&'!') {
+            i += 1;
+            blanks(&mut i);
+        }
+        let Some(&f) = c.get(i) else { return false };
+        i += 1;
+        match f {
+            '{' => continue,
+            'p' | 'P' | 'd' | 'D' | '=' | 'n' | 'N' | 'g' | 'G' | 'h' | 'H' | 'x' => {}
+            'q' | 'Q' | 'l' => {
+                blanks(&mut i);
+                digits(&mut i);
+            }
+            's' => {
+                let Some(&d) = c.get(i).filter(|d| "/|#,:@!%_~+".contains(**d)) else { return false };
+                i += 1;
+                if !sed_part(&c, &mut i, d, true) || !sed_part(&c, &mut i, d, false) {
+                    return false;
+                }
+                while c.get(i).is_some_and(|f| matches!(f, 'g' | 'p' | 'i' | 'I') || f.is_ascii_digit()) {
+                    i += 1;
+                }
+            }
+            _ => return false,
+        }
+        blanks(&mut i);
+        if !matches!(c.get(i), None | Some('\n' | ';' | '}')) {
+            return false;
+        }
+    }
+}
+
+/// Moves past the next `d` of a sed address or `s` part. `false` when there is
+/// none, or when it is inside `[...]`, where GNU and BSD sed disagree.
+fn sed_part(c: &[char], i: &mut usize, d: char, regex: bool) -> bool {
+    while let Some(&ch) = c.get(*i) {
+        *i += 1;
+        match ch {
+            '\n' => return false,
+            '\\' => *i += 1,
+            _ if ch == d => return true,
+            '[' if regex => {
+                if c.get(*i) == Some(&'^') {
+                    *i += 1;
+                }
+                if c.get(*i) == Some(&']') {
+                    *i += 1;
+                }
+                loop {
+                    let Some(&b) = c.get(*i) else { return false };
+                    *i += 1;
+                    match b {
+                        ']' => break,
+                        _ if b == d || b == '\n' => return false,
+                        '\\' => *i += 1,
+                        // `[:alpha:]` inside the brackets.
+                        '[' if matches!(c.get(*i), Some(':' | '.' | '=')) => {
+                            let kind = c[*i];
+                            *i += 1;
+                            while c.get(*i).is_some_and(|x| x.is_ascii_alphanumeric()) {
+                                *i += 1;
+                            }
+                            if c.get(*i) != Some(&kind) || c.get(*i + 1) != Some(&']') {
+                                return false;
+                            }
+                            *i += 2;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Reads a sed script's commands. Addresses (`/re/`, `\%re%`), the delimited
@@ -611,54 +1028,76 @@ fn line_rest(c: &[char], i: &mut usize) -> String {
     text.trim().to_string()
 }
 
-/// The commands guardrails mode runs without asking, and the arguments that
-/// would make each of them write or execute something.
-pub(crate) fn read_only(words: &[String], d: Dialect) -> bool {
-    let Some((name, args)) = words.split_first() else { return true };
+/// Whether guardrails mode runs this command without asking: a known
+/// read-only command, with no argument that would make it write or run something.
+pub(crate) fn read_only(s: &Segment, d: Dialect) -> bool {
+    let Some((name, args)) = s.words.split_first() else { return true };
+    let marks = &s.marks[1..];
+    if s.marks.iter().any(|m| m.braces) || (d == Dialect::PowerShell && args.iter().any(|a| a == "--%")) {
+        return false;
+    }
     // cmd and PowerShell match command names case-insensitively.
     let name = if d == Dialect::Posix { name.clone() } else { name.to_ascii_lowercase() };
+    // Commands the shell runs itself get the words as it read them.
+    let built_in = match d {
+        Dialect::Posix => true,
+        Dialect::Cmd => matches!(name.as_str(), "dir" | "type" | "cd" | "echo"),
+        Dialect::PowerShell => matches!(
+            name.as_str(),
+            "ls" | "cat"
+                | "dir"
+                | "type"
+                | "cd"
+                | "pwd"
+                | "echo"
+                | "get-childitem"
+                | "gci"
+                | "get-content"
+                | "gc"
+                | "select-string"
+                | "sls"
+                | "get-location"
+        ),
+    };
+    if !built_in && s.marks.iter().any(|m| m.odd_quotes) {
+        return false;
+    }
+    // For a command with an option that writes or runs, a file name must not become one.
+    let options_known = !marks.iter().any(|m| m.option_glob);
     match name.as_str() {
-        "ls" | "pwd" | "cd" | "cat" | "head" | "tail" | "wc" | "stat" | "du" | "df" | "which" | "echo" | "printf"
-        | "grep" | "cut" | "diff" | "tr" => true,
-        // `sed` writes a file with `-i` or a `w` command, runs a command with `e`,
-        // and reads a file with `r` or `R` (or a script from `-f`, which is not read here).
-        "sed" => {
-            !args
-                .iter()
-                .any(|a| (a.starts_with('-') && !a.starts_with("--") && a.contains('i')) || a.starts_with("--in-place"))
-                && {
-                    let parsed = sed_args(args);
-                    parsed.script_files.is_empty() && parsed.scripts.iter().all(|s| sed_script(s).read_only())
-                }
+        "ls" | "pwd" | "cd" | "cat" | "head" | "tail" | "wc" | "stat" | "du" | "df" | "which" | "echo" | "cut"
+        | "diff" | "tr" => true,
+        // `ugrep`, installed as `grep` by some, has options that run a program or write its settings.
+        "grep" => !["--filter", "--pager", "--save-config"].iter().any(|o| has_long(args, o, 4)),
+        // `printf -v` sets a shell variable.
+        "printf" => options_known && !args.first().is_some_and(|a| a.starts_with("-v")),
+        "sed" => options_known && sed_read_only(args, marks),
+        "gh" => options_known && gh_read_only(args),
+        "file" => {
+            options_known
+                && only_options(
+                    args,
+                    "bhikLnNrsE0",
+                    "F",
+                    &["brief", "mime", "mime-type", "mime-encoding", "dereference", "no-dereference"],
+                )
         }
-        // `gh api` makes a GET unless it names a method, fields or a body.
-        "gh" => {
-            args.first().is_some_and(|a| a == "api")
-                && !args.iter().any(|a| {
-                    ["-X", "-f", "-F", "--method", "--field", "--raw-field", "--input"].iter().any(|f| a.starts_with(f))
-                })
-        }
-        // `file -C` compiles a magic file into the current directory.
-        "file" => !has_short(args, 'C') && !has_long(args, "--compile", 5),
-        // `sort -o` writes a file; `--compress-program` runs one. Windows'
-        // sort.exe writes with `/o`.
+        // Windows' sort.exe writes with `/o`.
         "sort" => {
-            !has_short(args, 'o')
-                && !has_long(args, "--output", 5)
-                && !has_long(args, "--compress-program", 4)
+            options_known
+                && only_options(args, "bcCdfghiMmnRrsuVz", "kStT", SORT_OPTIONS)
                 && (d == Dialect::Posix || !args.iter().any(|a| a.to_ascii_lowercase().starts_with("/o")))
         }
-        // `uniq in out` writes `out`.
-        "uniq" => args.iter().filter(|a| !a.starts_with('-') || a.as_str() == "-").count() <= 1,
-        // `tree -o` writes its listing to a file, `-R` writes one per directory.
-        "tree" => !has_short(args, 'o') && !has_short(args, 'R') && !has_long(args, "--output", 5),
-        // `rg --pre` runs a program on every file it searches.
-        "rg" => !args.iter().any(|a| a.starts_with("--pre")),
-        "find" => !args.iter().any(|a| {
-            matches!(a.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir" | "-delete" | "-fls")
-                || a.starts_with("-fprint")
-        }),
-        "git" => git_read_only(args),
+        "uniq" => !marks.iter().any(|m| m.glob) && uniq_read_only(args),
+        // `-L`, `-P` and `-I` take the next word; the rest of their cluster is still options.
+        "tree" => options_known && only_options(args, "aACcdDfFghiIJlLnNpPqQrsStuUvxX0123456789", "", TREE_OPTIONS),
+        "rg" => options_known && only_options(args, ".0abcFHhIiLlNnoPpqSsUuVvwx", "ABCdEefgjMmrTt", RG_OPTIONS),
+        "find" => options_known && find_read_only(args),
+        "git" => {
+            // Before the subcommand, any glob could add a word that takes its place.
+            let sub = git_subcommand(args).unwrap_or(0);
+            options_known && !marks[..(sub + 1).min(marks.len())].iter().any(|m| m.glob) && git_read_only(args)
+        }
         // cmd built-ins and Windows tools.
         "dir" | "type" | "where" | "findstr" => true,
         // PowerShell cmdlets and their aliases.
@@ -721,8 +1160,7 @@ mod sed_tests {
     use super::*;
 
     fn sed_is_read_only(command: &str) -> bool {
-        let words: Vec<String> = split(command, Dialect::Posix).unwrap().remove(0).words;
-        read_only(&words, Dialect::Posix)
+        read_only(&split(command, Dialect::Posix).unwrap()[0], Dialect::Posix)
     }
 
     #[test]

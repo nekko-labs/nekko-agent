@@ -1,4 +1,5 @@
 import type { FileContent } from '@nekko-agent/shared';
+import { documentLines } from '../../documentLines.js';
 import { localImageData, LOCAL_IMAGE_EXT } from '../../localImages.js';
 
 export const THUMBNAIL_EDGE = 640;
@@ -9,28 +10,22 @@ export function thumbnailKind(path: string): 'document' | 'image' | null {
 
 /** Source is always text inside an inert image, never HTML in the app's DOM. */
 const xml = (text: string) => text.replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
-const inlineText = (text: string) => text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[`*_~]/g, '');
 
 /** A bounded first page, not a full Markdown viewer: no media, links, scripts or fonts. */
 export function documentThumbnail(path: string, file: FileContent): string | null {
   if (file.binary || !file.content.slice(0, 24_000).trim()) return null;
-  const markdown = !/\.txt$/i.test(path);
-  const lines = file.content.slice(0, 24_000).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').split(/\r?\n/).slice(0, 160);
   const output: string[] = [];
-  let y = 42, code = false, frontmatter = markdown && lines[0]?.trim() === '---';
-  for (let i = 0; i < lines.length && y < 770; i++) {
-    let line = lines[i];
-    if (frontmatter) { if (i > 0 && /^(---|\.\.\.)\s*$/.test(line)) frontmatter = false; continue; }
-    if (markdown && /^\s*(```|~~~)/.test(line)) { code = !code; y += 8; continue; }
-    if (!line.trim()) { y += 10; continue; }
-    if (markdown && !code && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line)) continue;
-    const heading = markdown && !code ? /^(#{1,6})\s+(.+)$/.exec(line) : null;
-    const size = heading ? (heading[1].length === 1 ? 25 : 18) : 13;
-    if (heading) { line = heading[2]; y += 10; }
-    if (markdown && !code) line = inlineText(line).replace(/^\s*[-+]\s+/, '• ').replace(/^\s*>\s?/, '');
+  let y = 42;
+  for (const line of documentLines(path, file.content)) {
+    if (y >= 770) break;
+    if (line.kind === 'fence') { y += 8; continue; }
+    if (line.kind === 'blank') { y += 10; continue; }
+    const heading = line.kind === 'heading', code = line.kind === 'code';
+    const size = heading ? (line.level === 1 ? 25 : 18) : 13;
+    if (heading) y += 10;
     // Wrapping also splits long unbroken tokens; a malicious line cannot grow the SVG.
     const columns = heading ? 38 : 74;
-    const words = Array.from(line.trim().replace(/\s+/g, ' '));
+    const words = Array.from(line.text.trim().replace(/\s+/g, ' '));
     while (words.length && y < 770) {
       let end = Math.min(columns, words.length);
       if (end < words.length) { const space = words.slice(0, end).lastIndexOf(' '); if (space > columns / 2) end = space; }

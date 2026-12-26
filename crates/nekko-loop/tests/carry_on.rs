@@ -1,7 +1,8 @@
-//! A reply that stops on an announced next step while the plan has one is
-//! asked to carry on, at most twice per reply and never twice in a row (#3864).
+//! Planned continuation (#3864) and one-time recovery for a tool-free promise (#3981).
 
-use nekko_loop::{Cancel, ChatRequest, Chunk, ChunkStream, ModelClient, RunOptions, ToolRunner, run_agent};
+use nekko_loop::run::run_workflow;
+use nekko_loop::workflow::Workflow;
+use nekko_loop::{Cancel, ChatRequest, Chunk, ChunkStream, ModelClient, RunOptions, ToolRunner};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -15,6 +16,8 @@ impl ChunkStream for Script {
 }
 
 const ANNOUNCE: &str = "I renamed it in lib/api.js. Next, I will update index.js.";
+const PROMISE: &str = "I will rename `fetchUserData` in the workspace.\n\nI will read the file first.\n\n```javascript\nawait tools.read_file({ path: 'lib/api.js' });\n```";
+const RENAME: &str = "Rename fetchUserData.";
 
 /// Replies with each scripted response in turn ("call" makes a tool call),
 /// keeping the last user message of every request.
@@ -30,12 +33,17 @@ impl ModelClient for Model {
         let last_user = req.messages.iter().rev().find(|m| m["role"] == "user");
         asked.push(last_user.and_then(|m| m["content"].as_str()).unwrap_or_default().to_string());
         let reply = self.replies.get(asked.len() - 1).copied().unwrap_or("All done.");
-        let chunk = if reply == "call" {
-            Chunk::ToolCall(json!({ "id": format!("c{}", asked.len()), "name": "edit_file", "input": {} }))
-        } else {
-            Chunk::Text(reply.into())
+        if reply == "overflow" {
+            return Err("context_length_exceeded".into());
+        }
+        let chunks = match reply {
+            "call" | "failed call" => vec![Chunk::ToolCall(json!({
+                "id": format!("c{}", asked.len()), "name": "edit_file", "input": { "fail": reply == "failed call" }
+            }))],
+            "limit" => vec![Chunk::Text(PROMISE.into()), Chunk::OutputLimit],
+            _ => vec![Chunk::Text(reply.into())],
         };
-        Ok(Script(VecDeque::from([chunk, Chunk::Done])))
+        Ok(Script(chunks.into_iter().chain([Chunk::Done]).collect()))
     }
 }
 
@@ -43,6 +51,9 @@ struct Tools(Option<&'static str>);
 
 impl ToolRunner for Tools {
     async fn run(&self, call: &Value) -> Result<Value, String> {
+        if call["input"]["fail"] == true {
+            return Err("denied".into());
+        }
         Ok(json!({ "toolCallId": call["id"], "output": "ok" }))
     }
     fn open_plan_step(&self) -> Option<String> {
@@ -51,31 +62,66 @@ impl ToolRunner for Tools {
 }
 
 async fn run(replies: Vec<&'static str>, plan: Option<&'static str>) -> (Vec<String>, Vec<Value>, Vec<Value>) {
+    run_case(replies, plan, RENAME, Case::default()).await
+}
+
+#[derive(Default)]
+struct Case {
+    earlier: Vec<Value>,
+    workflow: Workflow,
+    tools: Option<Vec<Value>>,
+    overflow: bool,
+    stop_on_step: bool,
+    steer: Option<&'static str>,
+}
+
+async fn run_case(
+    replies: Vec<&'static str>,
+    plan: Option<&'static str>,
+    prompt: &str,
+    case: Case,
+) -> (Vec<String>, Vec<Value>, Vec<Value>) {
     let model = Model { replies, asked: Mutex::new(Vec::new()) };
-    let mut history = vec![json!({ "id": "u1", "role": "user", "content": "Rename fetchUserData." })];
+    let mut history = case.earlier;
+    history.push(json!({ "id": "u1", "role": "user", "content": prompt }));
     let mut events = Vec::new();
-    run_agent(
+    let cancel = Cancel::default();
+    let steering: nekko_loop::Steering = Default::default();
+    run_workflow(
         RunOptions {
             session_id: "s1".into(),
             model: "m".into(),
-            system: String::new(),
+            system: if case.overflow { "system ".repeat(100) } else { String::new() },
             history: &mut history,
-            tools: vec![json!({ "name": "edit_file", "description": "", "parameters": {} })],
+            tools: case
+                .tools
+                .unwrap_or_else(|| vec![json!({ "name": "edit_file", "description": "", "parameters": {} })]),
             temperature: None,
             effort: None,
             think: None,
             prompt_caching: None,
             max_history_turns: None,
-            context_window: None,
+            context_window: case.overflow.then_some(100.0),
             max_output_tokens: None,
             image_input: None,
             resume: false,
-            cancel: Cancel::default(),
-            steering: Default::default(),
+            cancel: cancel.clone(),
+            steering: steering.clone(),
         },
         &model,
         &Tools(plan),
-        &mut |e, _| events.push(e),
+        &mut |e, _| {
+            if e["type"] == "step" {
+                if case.stop_on_step {
+                    cancel.cancel();
+                }
+                if let Some(text) = case.steer {
+                    steering.lock().unwrap().push(json!({ "id": "u2", "role": "user", "content": text }));
+                }
+            }
+            events.push(e);
+        },
+        case.workflow,
     )
     .await;
     (model.asked.into_inner().unwrap(), history, events)
@@ -104,9 +150,85 @@ async fn an_announced_step_with_an_open_plan_carries_on() {
 }
 
 #[tokio::test]
-async fn no_open_plan_step_ends_the_reply() {
-    let (asked, _, _) = run(vec![ANNOUNCE], None).await;
-    assert_eq!(asked.len(), 1);
+async fn a_promise_with_a_printed_tool_call_recovers_without_a_plan() {
+    let (asked, history, events) = run(vec![PROMISE, "call", "Renamed the function."], None).await;
+    assert_eq!(asked.len(), 3);
+    assert!(asked[1].starts_with("Continue the user's requested work now."));
+    assert_eq!(history.iter().filter(|m| m["role"] == "user").count(), 1);
+    assert_eq!(history.last().unwrap()["content"], "Renamed the function.");
+    assert_eq!(events.iter().filter(|e| e["type"] == "tool_call").count(), 1);
+    let done: Vec<_> = events.iter().filter(|e| e["type"] == "done").collect();
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0]["stop"], "complete");
+    assert_eq!(done[0]["steps"], 1);
+}
+
+#[tokio::test]
+async fn a_second_promise_does_not_recover_again() {
+    let (asked, _, events) = run(vec![PROMISE, PROMISE, "call"], None).await;
+    assert_eq!(asked.len(), 2);
+    assert!(!events.iter().any(|e| e["type"] == "tool_call"));
+}
+
+#[tokio::test]
+async fn a_tool_attempt_even_if_denied_disqualifies_the_current_turn() {
+    for call in ["call", "failed call"] {
+        let (asked, _, _) = run(vec![call, PROMISE], None).await;
+        assert_eq!(asked, [RENAME, RENAME]);
+    }
+}
+
+#[tokio::test]
+async fn a_tool_call_in_an_earlier_turn_does_not_count() {
+    let earlier = vec![
+        json!({ "role": "user", "content": "Run the tests." }),
+        json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "old", "name": "bash", "input": {} }] }),
+        json!({ "role": "tool", "content": "", "toolResult": { "toolCallId": "old", "output": "passed" } }),
+        json!({ "role": "assistant", "content": "Tests passed." }),
+    ];
+    let (asked, _, _) = run_case(vec![PROMISE, "All done."], None, RENAME, Case { earlier, ..Case::default() }).await;
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].starts_with("Continue the user's requested work now."));
+}
+
+#[tokio::test]
+async fn fallback_does_not_override_tool_and_workflow_guards() {
+    for case in [
+        Case { tools: Some(vec![]), ..Case::default() },
+        Case { tools: Some(vec![json!({ "name": "read_file" }), json!({ "name": "grep" })]), ..Case::default() },
+        Case { workflow: Workflow { single: Some(RENAME.into()), ..Workflow::default() }, ..Case::default() },
+        Case { workflow: Workflow { no_retry: true, ..Workflow::default() }, ..Case::default() },
+    ] {
+        let (asked, _, _) = run_case(vec![PROMISE], None, RENAME, case).await;
+        assert_eq!(asked, [RENAME]);
+    }
+    let (asked, _, _) =
+        run_case(vec!["overflow", PROMISE], None, RENAME, Case { overflow: true, ..Case::default() }).await;
+    assert_eq!(asked, [RENAME, RENAME]);
+    let (asked, _, _) = run(vec!["limit"], None).await;
+    assert_eq!(asked, [RENAME]);
+}
+
+#[tokio::test]
+async fn stopping_before_the_nudge_does_not_send_another_request() {
+    let (asked, _, events) =
+        run_case(vec![PROMISE], None, RENAME, Case { stop_on_step: true, ..Case::default() }).await;
+    assert_eq!(asked, [RENAME]);
+    assert!(events.iter().any(|e| e["type"] == "error"));
+    assert!(!events.iter().any(|e| e["type"] == "done"));
+}
+
+#[tokio::test]
+async fn steering_replaces_an_unsent_promise_nudge() {
+    let steer = "Stop editing; just explain.";
+    let (asked, _, _) = run_case(
+        vec![PROMISE, "Here is the explanation."],
+        None,
+        RENAME,
+        Case { steer: Some(steer), ..Case::default() },
+    )
+    .await;
+    assert_eq!(asked, [RENAME, steer]);
 }
 
 #[tokio::test]

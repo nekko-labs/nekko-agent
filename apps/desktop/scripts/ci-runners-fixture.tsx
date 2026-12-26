@@ -102,6 +102,10 @@ const scenes: Record<string, () => Promise<RunnerView[]>> = {
   'recent-job-open': async () => scenes.running(),
   'jobs-live-log': async () => scenes.running(),
   'jobs-cancel-confirm': async () => scenes.running(),
+  // Idle on the defaults: no VM waits in memory, one is being saved to disk (#5757).
+  'saving-vm-paused': async () => [view({ state: 'waiting', reasons: ['userBusy'], awake: false, slots: [{ state: 'saving', vm: 'nekko-macbookpro-77cce2cf-2-2', job: null, since: NOW - 4 * 60, drainEndsAt: null, pausedWhy: ['userBusy'] }] }, { priority: 'balanced' })],
+  'saving-vm-stopped': async () => [view({ awake: false, slots: [], savedVm: { why: ['memoryWarning'], retryAt: NOW + 9 * 60 } }, { priority: 'balanced' })],
+  'saving-vm': async () => [view({ awake: false, slots: [{ state: 'saving', vm: 'nekko-macbookpro-77cce2cf-2-2', job: null, since: NOW - 4 * 60, drainEndsAt: null }] }, { priority: 'balanced' })],
   waiting: async () => [view({
     state: 'waiting', reasons: ['onBattery', 'network', 'userActive'], available: 1, limit: 'memory',
     host: { ...host, onBattery: true, batteryPct: 62, networkId: 'gw:10:0c:6e:5b:01:aa', networkTrusted: false },

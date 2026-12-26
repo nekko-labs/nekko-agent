@@ -12,7 +12,5 @@
     <string name="model_clear_search">Suche löschen</string>
     <string name="model_limit_resets">Wird %1$s zurückgesetzt</string>
     <string name="configurations_where">Wo es läuft</string>
-    <string name="configurations_manage_folders">Ordner verwalten</string>
-    <string name="configurations_no_folder">Kein Ordner</string>
     <string name="configurations_gone">Die gewählte Konfiguration wurde auf deinem Computer gelöscht. Dieser Chat startet mit der angezeigten.</string>
 </resources>

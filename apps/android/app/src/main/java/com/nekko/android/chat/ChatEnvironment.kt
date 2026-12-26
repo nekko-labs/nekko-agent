@@ -14,6 +14,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** Where the folder picker's folders come from and go: a chat ([ChatEnvironment]), or New chat's draft. */
+interface FolderSource {
+    /** The computer's saved folders not chosen yet. */
+    suspend fun foldersToPick(): List<WorkspaceFolder>
+    suspend fun addSavedFolder(folder: WorkspaceFolder): String
+    suspend fun addTypedFolder(path: String): String
+}
+
 /** What adding a repository to a chat came to. */
 sealed interface RepoOutcome {
     /** On the computer at [path] (cloned or already there) and in the chat's folders. */
@@ -44,7 +52,7 @@ class ChatEnvironment(
     private val folders: () -> List<WorkspaceFolder>,
     /** The saved folders after a change, so Files and the chat list show them. */
     private val onFolders: (List<WorkspaceFolder>) -> Unit,
-) {
+) : FolderSource {
     /** The repositories matching [query] (searched on the computer; GitLab searches its own side). */
     suspend fun listRepos(query: String = ""): RemoteRepoList {
         val q = query.trim()
@@ -89,7 +97,7 @@ class ChatEnvironment(
      * read fresh. A phone cannot browse the computer's disk (`dir:list` is never allowed), so a
      * folder not saved there is typed as a path ([addTypedFolder]).
      */
-    suspend fun foldersToPick(): List<WorkspaceFolder> {
+    override suspend fun foldersToPick(): List<WorkspaceFolder> {
         val saved = WorkspaceFolder.list(read(Channels.WORKSPACE_LIST, emptyList()))
         if (saved.isNotEmpty()) onFolders(saved)
         val session = Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))
@@ -97,7 +105,7 @@ class ChatEnvironment(
     }
 
     /** Add a saved folder to this chat by its id (its path is not sent back). Returns the line the agent reads. */
-    suspend fun addSavedFolder(folder: WorkspaceFolder): String {
+    override suspend fun addSavedFolder(folder: WorkspaceFolder): String {
         include(folder.id)
         return ActionNotes.folder(folder.name, folder.path ?: folder.name)
     }
@@ -106,7 +114,7 @@ class ChatEnvironment(
      * A path typed on the phone: saved on the computer and added to this chat, as [addFolder]. One the
      * chat already has is still named for the agent, since the user picked it.
      */
-    suspend fun addTypedFolder(path: String): String {
+    override suspend fun addTypedFolder(path: String): String {
         val p = path.trim()
         require(p.isNotEmpty()) { "Type the folder's path on the computer." }
         return addFolder(p).ifEmpty {

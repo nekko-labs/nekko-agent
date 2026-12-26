@@ -1,7 +1,7 @@
 import { calmly } from '../typingNow.js';
 import { useCalmSessions } from '../useCalmSessions.js';
 import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
-import { AgentWindowDropdown, defaultFolderIds, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
+import { AgentWindowDropdown, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
 import { AgentSidebar } from './WorkspacesView.js';
 import { ChatPane } from '../components/ChatPane.js';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import type { AgentEvent, AutomationTask, PendingInput, SessionSummary, UsageSum
 import { AUTO_MODEL_ID, defaultStartPatch } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { addCreatedSession, useStore } from '../store.js';
+import { createChatIn, newChatFolders, terminalFolder } from '../newChatFolders.js';
 import { putCachedSession } from '../sessionCache.js';
 import { newAgentSetup } from '../newAgentSetup.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
@@ -98,12 +99,11 @@ function keepSame<T>(prev: T, next: T): T {
 export function CommandCenterView() {
   useTexts();
   const sessions = useCalmSessions();
-  const { terminals, providers, settings, activeProjectId, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
+  const { terminals, providers, settings, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       terminals: s.terminals,
       providers: s.providers,
       settings: s.settings,
-      activeProjectId: s.activeProjectId,
       setView: s.setView,
       openChatPane: s.openChatPane,
       openTerminalPane: s.openTerminalPane,
@@ -370,20 +370,19 @@ export function CommandCenterView() {
   // Retain an unconfigured session when host cleanup fails, so retrying does
   // not create a second orphan. Clear it only after configuration or deletion.
   const unfinishedChat = useRef<Awaited<ReturnType<typeof window.nekko.createSession>> | null>(null);
-  const newChat = async (selection?: AgentWindowSelection, projectId = activeProjectId ?? undefined): Promise<string> => {
-    // A chat started with no picker (the toolbar, a window's split) gets the
-    // saved default folders, when there are any.
-    if (!selection) {
-      const saved = useStore.getState().settings;
-      const defaults = defaultFolderIds(saved?.defaultWorkspaceIds, saved?.workspaces ?? []);
-      if (defaults.length) selection = { kind: 'chat', chatType: 'multimodal', workspaceIds: defaults };
+  const newChat = async (selection?: AgentWindowSelection, projectId?: string): Promise<string> => {
+    // A chat started with no folder choice (the toolbar, the agent list, a
+    // window's split, an image chat) gets the starred folders and repositories.
+    if (!selection?.workspaceIds && !selection?.computerId) {
+      const workspaceIds = newChatFolders(useStore.getState(), projectId);
+      if (workspaceIds.length) selection = { kind: 'chat', chatType: 'multimodal', ...selection, workspaceIds };
     }
     // Folders picked in Add window override the project default: the first is
     // the chat's working folder, any others are supporting folders.
     const [primaryFolder, ...supportingFolders] = selection?.workspaceIds ?? [];
     let s = unfinishedChat.current ?? (selection?.computerId
       ? await window.nekko.createSessionOn(selection.computerId, primaryFolder)
-      : await window.nekko.createSession(selection?.workspaceIds ? primaryFolder : projectId));
+      : await createChatIn(useStore.getState(), primaryFolder ? [primaryFolder] : []));
     if (unfinishedChat.current && !selection) selection = { kind: 'chat', chatType: 'multimodal' };
     if (selection) {
       try {
@@ -424,8 +423,8 @@ export function CommandCenterView() {
     addCreatedSession(s);
     return s.id;
   };
-  const newTerminal = async (workspaceId = activeProjectId ?? undefined, shell?: string): Promise<string> => {
-    const t = await window.nekko.createTerminal({ workspaceId, shell });
+  const newTerminal = async (projectId?: string, shell?: string): Promise<string> => {
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(useStore.getState(), projectId), shell });
     useStore.setState((state) => ({ terminals: [t, ...state.terminals.filter((existing) => existing.id !== t.id)] }));
     return t.id;
   };

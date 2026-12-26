@@ -788,9 +788,18 @@ export function chatCodeModeSavings(messages: readonly { turnStats?: TurnStats }
 /** Display-only engine notices. Never included in model history. */
 export interface ConnectivityNotice {
   id: string;
-  kind: 'lost' | 'restored' | 'resuming';
+  /** `folderSettings`: a folder's own Claude Code settings were left out. */
+  kind: 'lost' | 'restored' | 'resuming' | 'folderSettings';
   createdAt: number;
   content: string;
+}
+
+/** What `claude:folderTrust` answers: whose own Claude Code settings may run. */
+export interface ClaudeFolderTrust {
+  /** Folders with settings that were left out, and the files that could run programs. Null when the chat's folders can't be read here. */
+  waiting: { folder: string; files: string[] }[] | null;
+  /** Every folder the profile trusts. */
+  trusted: string[];
 }
 
 /** The origin of an imported chat. Identifiers and times only, never credentials. */
@@ -922,7 +931,7 @@ export interface Session {
   gitIsolation?: boolean;
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
-  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string; managedProjectId?: string; followUpFrom?: unknown }>;
   /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
   chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */

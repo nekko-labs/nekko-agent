@@ -10,6 +10,7 @@ import { DESIGN_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../compo
 import { HairlineSkeleton } from '../components/HairlineSkeleton.js';
 import { useDevLink } from '../servedPreviewHooks.js';
 import { livePreview } from '../chatArtifacts.js';
+import { tx } from '../texts.js';
 
 /**
  * Design board: create designs two ways, both first-class.
@@ -162,8 +163,8 @@ export function DesignBoardView() {
           </label>
           <button className="btn btn-ghost px-2 py-1 text-xs" title="Reload all previews" onClick={() => setReloadNonce((x) => x + 1)}>↻</button>
           <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('live')}><PlusIcon className="h-3.5 w-3.5" /> Live page</button>
-          <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('sketch')}>✏️ Sketch</button>
-          <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => setMode('prompt')}>✨ Generate</button>
+          <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('sketch')}>✏️ {tx('Sketch')}</button>
+          <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => setMode('prompt')}>✨ {tx('Generate')}</button>
         </div>
       </header>
 

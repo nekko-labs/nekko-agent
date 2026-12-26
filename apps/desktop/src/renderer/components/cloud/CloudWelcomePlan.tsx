@@ -5,6 +5,7 @@ import {
 } from '@nekko-agent/shared';
 import { price } from './PlanAndBilling.js';
 import { reducedMotionQuery } from '../../motion.js';
+import { tx } from '../../texts.js';
 
 export type PlanChoice = CatalogPlanId;
 
@@ -46,7 +47,7 @@ export function PlanStep({ live, onFree, onPro, onError }: {
   const plans = PLAN_CATALOG.plans;
   const priceFor = (kind: string): [string, string] =>
     kind === 'free' ? [new Intl.NumberFormat(undefined, { style: 'currency', currency: (pro?.currency ?? 'usd').toUpperCase(), maximumFractionDigits: 0 }).format(0), '']
-      : kind === 'contact' ? ['Talk to us', ''] : pro ? priceParts(pro) : ['…', ''];
+      : kind === 'contact' ? [tx('Talk to us'), ''] : pro ? priceParts(pro) : ['…', ''];
 
   const go = () => {
     if (choice === 'free') onFree();
@@ -60,9 +61,9 @@ export function PlanStep({ live, onFree, onPro, onError }: {
 
   return (
     <>
-      <h1 id="cw-title">Choose a plan</h1>
+      <h1 id="cw-title">{tx('Choose a plan')}</h1>
       <p className="cloud-lede">Everything on this computer stays free. Pro brings your way to every device.</p>
-      <div className="cw-plans cw-stagger" role="radiogroup" aria-label="Plan" data-testid="cw-plans">
+      <div className="cw-plans cw-stagger" role="radiogroup" aria-label={tx('Plan')} data-testid="cw-plans">
         {plans.map((p) => {
           const [amount, per] = priceFor(p.price);
           return (
@@ -90,14 +91,14 @@ export function PlanStep({ live, onFree, onPro, onError }: {
         })}
       </div>
       <button type="button" className="cw-more" aria-expanded={full} aria-controls="cw-full-list" onClick={() => setFull((f) => !f)} data-testid="cw-full-toggle">
-        <span>{full ? 'Hide the full list' : 'Show the full list'}</span>
+        <span>{full ? tx('Hide the full list') : tx('Show the full list')}</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       <div className={`cw-fold${full ? ' is-open' : ''}`} id="cw-full-list" aria-hidden={!full} data-testid="cw-full-list">
         <div>{full && <PlanTable chosen={choice} />}</div>
       </div>
       <button className="btn btn-primary mt-(--q-group) w-full" disabled={choice === 'pro' && !pro} onClick={go} data-testid="cw-plan-continue">
-        {choice === 'free' ? 'Continue with Free' : choice === 'pro' ? 'Continue with Pro' : 'Email us'}
+        {choice === 'free' ? tx('Continue with Free') : choice === 'pro' ? tx('Continue with Pro') : tx('Email us')}
       </button>
     </>
   );
@@ -108,12 +109,12 @@ export function PlanTable({ chosen }: { chosen: PlanChoice }) {
   const ids: PlanChoice[] = ['free', 'pro', 'team'];
   const cell = (v: CatalogValue, id: PlanChoice) => {
     const cls = `${id === chosen ? 'is-chosen ' : ''}${v === false ? 'is-no' : typeof v === 'string' ? 'is-value' : ''}`;
-    return <span key={id} className={cls}>{v === true ? <CheckGlyph label="Included" /> : v === false ? <span aria-label="Not included">–</span> : v}</span>;
+    return <span key={id} className={cls}>{v === true ? <CheckGlyph label={tx('Included')} /> : v === false ? <span aria-label={tx('Not included')}>–</span> : v}</span>;
   };
   let i = 0;
   const delay = () => ({ animationDelay: `${Math.min(i++, 24) * 20}ms` });
   return (
-    <div className="cw-table" role="table" aria-label="Every plan, feature by feature" data-testid="cw-table">
+    <div className="cw-table" role="table" aria-label={tx('Every plan, feature by feature')} data-testid="cw-table">
       <div className="cw-th" role="row" style={delay()}>
         <span role="columnheader" />
         {PLAN_CATALOG.plans.map((p) => <span key={p.id} role="columnheader" className={p.id === chosen ? 'is-chosen' : ''}>{p.name}</span>)}
@@ -126,7 +127,7 @@ export function PlanTable({ chosen }: { chosen: PlanChoice }) {
           </div>
           {g.rows.map((r) => (
             <div key={r.feature} className="cw-tr" role="row" style={delay()}>
-              <span role="rowheader">{r.feature}{r.soon && <span className="cw-soon">Soon</span>}</span>
+              <span role="rowheader">{r.feature}{r.soon && <span className="cw-soon">{tx('Soon')}</span>}</span>
               {ids.map((id) => cell(r[id], id))}
             </div>
           ))}
@@ -190,29 +191,29 @@ export function TestCheckout({ plan, email, onPaid, onState, initialCountry, ini
         <div className="cw-paid" aria-hidden="true">
           <svg width="30" height="30" viewBox="0 0 30 30"><path d="M15 13.5v7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /><circle cx="15" cy="9" r="1.6" fill="currentColor" /></svg>
         </div>
-        <h1 id="cw-title" className="mt-(--q-group)">Test checkout done</h1>
+        <h1 id="cw-title" className="mt-(--q-group)">{tx('Test checkout done')}</h1>
         <p className="cloud-lede" data-testid="cw-test-note">Nothing was charged. Your plan is still Free.</p>
-        <button className="btn btn-primary mt-(--q-group) w-full" onClick={onPaid} data-testid="cw-paid-continue">Continue</button>
+        <button className="btn btn-primary mt-(--q-group) w-full" onClick={onPaid} data-testid="cw-paid-continue">{tx('Continue')}</button>
       </div>
     );
   }
 
   return (
     <div data-testid="cw-checkout" data-state={state} data-country={country}>
-      <h1 id="cw-title" className="sr-only">Pay for Nekko Cloud Pro</h1>
+      <h1 id="cw-title" className="sr-only">{tx('Pay for Nekko Cloud Pro')}</h1>
       <div className="cw-pay-sum"><b>Nekko Cloud Pro</b><span>{price(plan)}</span></div>
       <div className="cw-where">
-        <span>Paying from</span>
-        <select aria-label="Country" value={country} disabled={state === 'paying'} onChange={(e) => { setCountry(e.target.value); setAll(false); }} data-testid="cw-country">
+        <span>{tx('Paying from')}</span>
+        <select aria-label={tx('Country')} value={country} disabled={state === 'paying'} onChange={(e) => { setCountry(e.target.value); setAll(false); }} data-testid="cw-country">
           {PAYMENT_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
         </select>
-        <span>on</span>
-        <select aria-label="Device" value={device} disabled={state === 'paying'} onChange={(e) => setDevice(e.target.value as PayerDevice)} data-testid="cw-device">
-          <option value="apple">a Mac, iPhone or iPad</option>
-          <option value="other">Windows, Linux or Android</option>
+        <span>{tx('on|device you pay from')}</span>
+        <select aria-label={tx('Device')} value={device} disabled={state === 'paying'} onChange={(e) => setDevice(e.target.value as PayerDevice)} data-testid="cw-device">
+          <option value="apple">{tx('a Mac, iPhone or iPad')}</option>
+          <option value="other">{tx('Windows, Linux or Android')}</option>
         </select>
       </div>
-      <div className={`cw-tiles${all ? ' is-all' : ''}`} role="group" aria-label="Payment method" data-testid="cw-methods">
+      <div className={`cw-tiles${all ? ' is-all' : ''}`} role="group" aria-label={tx('Payment method')} data-testid="cw-methods">
         {shown.map((m) => (
           <button key={m.id} type="button" className="cw-tile" aria-checked={m === chosen} role="radio" disabled={state === 'paying'}
             onClick={() => setChosenId(m.id)} data-testid={`cw-method-${m.id}`}>
@@ -221,7 +222,7 @@ export function TestCheckout({ plan, email, onPaid, onState, initialCountry, ini
         ))}
         {hidden > 0 && (
           <button type="button" className="cw-tile is-more" onClick={() => setAll(true)} data-testid="cw-methods-more">
-            <MoreGlyph /><span>{hidden} more</span>
+            <MoreGlyph /><span>{tx('{n} more', { n: hidden })}</span>
           </button>
         )}
       </div>
@@ -230,7 +231,7 @@ export function TestCheckout({ plan, email, onPaid, onState, initialCountry, ini
       </div>
       {PAYMENT_COUNTRY_NOTES[country] && <p className="cw-pay-note">{PAYMENT_COUNTRY_NOTES[country]}</p>}
       <button className="btn btn-primary mt-(--q-group) w-full" disabled={state === 'paying'} onClick={() => setState('paying')} data-testid="cw-pay">
-        {state === 'paying' ? <><span className="cw-spin" aria-hidden="true" />Paying…</> : direct ? 'Pay now' : `Continue to ${chosen.name}`}
+        {state === 'paying' ? <><span className="cw-spin" aria-hidden="true" />{tx('Paying…')}</> : direct ? tx('Pay now') : tx('Continue to {name}', { name: chosen.name })}
       </button>
       <p className="cw-test-chip mt-(--q-inline)">Test mode: nothing is charged</p>
     </div>
@@ -243,8 +244,8 @@ function MethodPreview({ method, plan, email, country, paying }: { method: Payme
     const jcb = country === 'JP' && method.id === 'card';
     return (
       <div className="cw-card-wrap">
-        <div className={`cw-card${paying ? ' is-paying' : ''}`} role="img" aria-label={`Test card ending in ${jcb ? '0505' : '4242'}`}>
-          <div className="cw-card-top"><span>Test card</span><span>{method.id === 'kr_card' ? 'Korean card' : jcb ? 'JCB' : 'Visa'}</span></div>
+        <div className={`cw-card${paying ? ' is-paying' : ''}`} role="img" aria-label={tx('Test card ending in {digits}', { digits: jcb ? '0505' : '4242' })}>
+          <div className="cw-card-top"><span>{tx('Test card')}</span><span>{method.id === 'kr_card' ? tx('Korean card') : jcb ? 'JCB' : 'Visa'}</span></div>
           <div className="cw-card-chip" />
           <TypedNumber text={jcb ? '3566 0020 2036 0505' : '4242 4242 4242 4242'} />
           <div className="cw-card-bottom"><span className="truncate">{email}</span><span>12/34</span></div>
@@ -257,13 +258,13 @@ function MethodPreview({ method, plan, email, country, paying }: { method: Payme
       <div className="cw-sheet" aria-hidden="true">
         <div><span>{method.name}</span><span>{price(plan)}</span></div>
         <div><span>Nekko Cloud Pro</span><span>every month</span></div>
-        <div><span>Card</span><span>•••• 4242</span></div>
-        <span className="cw-sheet-confirm">{method.id === 'apple_pay' ? 'Confirm with Touch ID' : 'Continue'}</span>
+        <div><span>{tx('Card')}</span><span>•••• 4242</span></div>
+        <span className="cw-sheet-confirm">{method.id === 'apple_pay' ? tx('Confirm with Touch ID') : tx('Continue')}</span>
       </div>
     );
   }
   if (method.kind === 'link') {
-    return <div className="cw-mandate"><div className="cw-mandate-acct"><MethodGlyph kind="link" />{email}</div>Your card and details saved with Link fill in for you. Visa •••• 4242.</div>;
+    return <div className="cw-mandate"><div className="cw-mandate-acct"><MethodGlyph kind="link" />{email}</div>{tx('Your card and details saved with Link fill in for you. Visa •••• 4242.')}</div>;
   }
   if (method.kind === 'bank') {
     return (
@@ -277,7 +278,7 @@ function MethodPreview({ method, plan, email, country, paying }: { method: Payme
     <div className="cw-hand">
       <span className="cw-hand-box"><MethodGlyph kind={method.kind} /></span>
       <svg className="cw-hand-arrow" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 9h11M10 5l4 4-4 4" /></svg>
-      <span>You'll finish in {method.handoff ?? method.name}.</span>
+      <span>{tx("You'll finish in {app}.", { app: method.handoff ?? method.name })}</span>
     </div>
   );
 }

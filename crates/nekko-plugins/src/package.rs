@@ -118,6 +118,9 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
             need(format!("contributes.layouts \"{}\"", l.id), entry);
         }
     }
+    for l in &c.languages {
+        need(format!("contributes.languages \"{}\"", l.id), &l.file);
+    }
     if let Some(page) = &c.settings {
         need("contributes.settings".into(), page);
     }
@@ -229,6 +232,13 @@ fn package_from(
         Reserved::Skill => crate::manifest::parse_skill_manifest(text)?,
     };
     let errors = check_contents(&manifest, files.keys().map(String::as_str));
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let errors: Vec<String> = (manifest.contributes.languages.iter())
+        .filter_map(|l| files.get(&l.file).and_then(|b| crate::language::read_texts(b).err()).map(|e| (l, e)))
+        .flat_map(|(l, e)| e.into_iter().map(|e| format!("{}: {e}", l.file)).collect::<Vec<_>>())
+        .collect();
     if !errors.is_empty() {
         return Err(errors);
     }

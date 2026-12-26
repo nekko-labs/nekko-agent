@@ -66,7 +66,7 @@ export function WorktreeOutputs({ onClose, onBusy, onChanged }: { onClose: () =>
       {picked && !ended && <div role="alertdialog" aria-label="Confirm build output cleanup" className="grid gap-(--q-inline) rounded-xl bg-(--danger-soft) p-4">
         <p className="text-sm">Clean about {formatBytes(picked.bytes)} of build output from <strong>{picked.root.split('/').pop()}</strong>?</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-ghost text-xs text-danger-text" disabled={busy} onClick={() => void clean()}>{busy ? 'Cleaning…' : 'Clean build output'}</button>
+          <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void clean()}>{busy ? 'Cleaning…' : 'Clean build output'}</button>
         </div>
       </div>}
       <button type="button" className="btn btn-ghost w-fit text-xs" disabled={busy} onClick={onClose}>{ended ? 'Done' : 'Cancel'}</button>

@@ -142,6 +142,20 @@ class LiveFileTest {
         assertEquals("and ordinary sending is not held up", CopyCheck.Saved, b.edits.sync(ID, Keep.MINE))
     }
 
+    @Test fun `words typed while the room is ending are kept and sent`() = together {
+        val a = phone("ana")
+        a.open(times = LiveFile.Times(keep = 60_000, store = 60_000, storeMax = 60_000, lost = 40, retry = 5))
+        until("in") { a.live!!.status == LiveStatus.LIVE }
+        a.type(BASE + "typed\n")
+        a.copies.during = { a.type(BASE + "typed\nlast\n") }
+        room.up = false
+        room.cut()
+        until("over") { LiveFile.Change.LOST in a.changes }
+        assertEquals("the copy holds what the page shows", a.live!!.text, a.copy.text)
+        assertEquals(BASE + "typed\nlast\n", a.copy.text)
+        until("sent") { latest() == a.copy.text }
+    }
+
     @Test fun `a version saved outside the room comes in`() = together {
         val a = phone("ana")
         a.open()

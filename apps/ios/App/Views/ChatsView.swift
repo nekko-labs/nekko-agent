@@ -46,7 +46,10 @@ struct ChatsView: View {
     @State private var pull = PawPull()
     @State private var syncPill = SyncPillState()
     /// The slim bar's open composer: it grows from the bar in place, and Agents fades behind it.
-    @State private var morph = ComposerMorph()
+    /// RootView's, so it outlives this list when a large iPhone turns and the list is rebuilt in a pane.
+    @Environment(ComposerMorph.self) private var hosted: ComposerMorph?
+    @State private var ownMorph = ComposerMorph()
+    private var morph: ComposerMorph { hosted ?? ownMorph }
     private var phoneBar: Bool { UIDevice.current.userInterfaceIdiom == .phone && selection == nil }
 
     var body: some View {
@@ -128,7 +131,7 @@ struct ChatsView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if phoneBar && !searching && !morph.mounted {
                 // The slim bar: the closed composer. An unsent message waits in it.
-                let draft = store.drafts.draft(DraftStore.newChat).text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let draft = waitingText
                 HStack(spacing: 4) {
                     Button { beginComposer(.photos) } label: {
                         ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent).frame(width: 44, height: 44)
@@ -195,8 +198,15 @@ struct ChatsView: View {
         return draft
     }
 
+    /// What the slim bar says is waiting: the words, or "Draft" for photos, a skill or files alone; empty for none.
+    private var waitingText: String {
+        let draft = store.drafts.draft(DraftStore.newChat)
+        let words = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { return words }
+        return draft.hasContent || !app.newChatFiles.files.isEmpty ? String(localized: "Draft") : ""
+    }
+
     private var visibleNewDraft: Draft? {
-        guard filter == nil || filter == store.activeId else { return nil }
         // On iPhone the slim bar holds the unsent message.
         if phoneBar && !searching { return nil }
         return Self.newDraft(in: store.drafts, query: query)
@@ -1303,7 +1313,7 @@ struct PendingChatRow: View {
     }
 
     private func sendNow() {
-        if store.conn == .online { store.flushOutbox() } else { store.reconnect() }
+        if store.conn == .online { store.flushOutbox(asking: true) } else { store.reconnect() }
     }
 }
 

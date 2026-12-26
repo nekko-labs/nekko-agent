@@ -8,22 +8,20 @@ vi.mock('./store.js', (original) => liveStore(original as never));
 const keys = (html: string) => [...html.matchAll(/data-rail-item="([^"]+)"/g)].map((m) => m[1]);
 const rail = (html: string) => keys(html.slice(html.indexOf('<nav'), html.indexOf('</nav>')));
 
-describe('rail groups (Code and Extras)', () => {
-  it('nests each group directly after its heading, closed and out of the tab order', async () => {
+const { useStore } = await import('./store.js');
+
+describe('rail groups (Code) and Fleet', () => {
+  it('nests the group directly after its heading, closed and out of the tab order', async () => {
     const html = await renderApp({});
-    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'plugins', 'settings']);
-    // Extras holds only experimental pages now, so it shows with one of them on (#5461).
-    const fleet = await renderApp({ experimental: { fleet: true } });
-    for (const [id, html] of [['code', fleet], ['more', fleet]]) {
-      expect(html).toContain(`aria-expanded="false" aria-controls="rail-${id}" data-rail-item="${id}"`);
-      expect(html).toContain(`id="rail-${id}" class="rail-children" inert="" role="group"`);
-    }
+    expect(rail(html)).toEqual(['command', 'workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'settings']);
+    expect(html).toContain('aria-expanded="false" aria-controls="rail-code" data-rail-item="code"');
+    expect(html).toContain('id="rail-code" class="rail-children" inert="" role="group"');
     expect(html).not.toContain('rail-sub-panel');
   });
 
   it('places one tile on the heading of the current page while collapsed', async () => {
     const html = await renderApp({}, 'git');
-    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:3;/);
+    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:4;/);
     expect(html).toMatch(/class="nav-item active rail-group-head"[^>]*data-rail-item="code"/);
     expect(html).not.toMatch(/aria-current="page" data-rail-item="git"/);
   });
@@ -33,8 +31,23 @@ describe('rail groups (Code and Extras)', () => {
     expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'settings']);
   });
 
-  it('shows Fleet under Extras only with its experimental switch on', async () => {
-    expect(rail(await renderApp({ experimental: { fleet: true } }))).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'plugins', 'more', 'fleet', 'settings']);
+  it('gives Automations its own row, for a default sidebar, an arranged one and one with Code hidden', async () => {
+    const html = await renderApp({}, 'workflows');
+    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:1;/);
+    expect(html).toMatch(/aria-current="page" data-rail-item="workflows"/);
+    const arranged = { navOrder: ['models', 'command', 'code', 'workflows', 'git', 'artifacts', 'plugins', 'settings'], navOrderVersion: 8 };
+    expect(rail(await renderApp(arranged))).toEqual(['models', 'command', 'code', 'git', 'workflows', 'artifacts', 'plugins', 'settings']);
+    expect(rail(await renderApp({ sidebarViews: { code: false } }))).toEqual(['command', 'workflows', 'artifacts', 'models', 'plugins', 'settings']);
+  });
+
+  it('shows Fleet right below Plugins once the account has a fleet, or with its experimental switch on', async () => {
+    const withFleet = ['command', 'workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'fleet', 'settings'];
+    expect(rail(await renderApp({ experimental: { fleet: true } }))).toEqual(withFleet);
+    useStore.setState({ hasFleet: true });
+    try {
+      expect(rail(await renderApp({}))).toEqual(withFleet);
+      expect(rail(await renderApp({ sidebarViews: { fleet: false } }))).not.toContain('fleet');
+    } finally { useStore.setState({ hasFleet: false }); }
   });
 });
 

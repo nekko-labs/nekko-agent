@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fleet_setup_title">Flotte</string>
+    <string name="fleet_setup_heading">Lass jeden Computer mitarbeiten</string>
+    <string name="fleet_setup_intro">Flotte schickt jeden Chat an einen freien Computer.</string>
+    <string name="fleet_setup_now">Jetzt auf meinem Computer einrichten</string>
+    <string name="fleet_setup_pick_title">Auf welchem Computer einrichten?</string>
+    <string name="fleet_setup_pick_text">Die Einrichtung öffnet sich auf seinem Bildschirm.</string>
+    <string name="fleet_setup_row_free">Niemand benutzt ihn</string>
+    <string name="fleet_setup_row_in_use">Wird benutzt. Er bekommt eine Mitteilung</string>
+    <string name="fleet_setup_row_away">Nicht verbunden. Zum Benutzen aufwecken</string>
+    <string name="fleet_setup_row_old">Dort zuerst Nekko Agent aktualisieren</string>
+    <string name="fleet_setup_other">Einen Computer benutzen, der hier fehlt</string>
+    <string name="fleet_setup_open_title">Auf %1$s geöffnet</string>
+    <string name="fleet_setup_open_text">Geh hin und mach dort weiter.</string>
+    <string name="fleet_setup_notice_title">%1$s hat eine Mitteilung bekommen</string>
+    <string name="fleet_setup_notice_text">Vielleicht benutzt ihn gerade jemand, darum fragt er zuerst. Klicke dort auf die Mitteilung, um die Einrichtung zu öffnen.</string>
+    <string name="fleet_setup_done">Fertig</string>
+    <string name="fleet_setup_again">Noch einmal öffnen</string>
+    <string name="fleet_setup_another">Anderen Computer wählen</string>
+    <string name="fleet_setup_none_title">Zuerst ein Computer</string>
+    <string name="fleet_setup_none_text">Flotte läuft auf deinen Computern. Dein Handy schickt ihnen Arbeit.</string>
+    <string name="fleet_setup_step_1">Installiere Nekko Agent auf einem Mac, Windows-PC oder Linux-PC.</string>
+    <string name="fleet_setup_step_2">Melde dich dort mit demselben Konto an oder kopple ihn mit diesem Handy.</string>
+    <string name="fleet_setup_step_3">Öffne dort Flotte und wähle Einrichten.</string>
+    <string name="fleet_setup_looking">Suche nach einem Computer</string>
+    <string name="fleet_setup_share">Download-Link teilen</string>
+</resources>

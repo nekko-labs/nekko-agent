@@ -69,6 +69,7 @@ struct PhoneComposerFixture: View {
 }
 /// The real Talk bar over a phone chat, with a scripted, silent conversation. No microphone, voice or model is used.
 /// `-uiTestTalkTranslate YES` turns English and Japanese on; `-uiTestTalkInterrupt YES` talks over the first reply.
+/// `-uiTestTalkSlow YES` halves the pace, for a test that checks every turn.
 struct VoiceConversationFixture: View {
     @Environment(PhoneChats.self) private var phone
     @State private var talk = Talk()
@@ -85,7 +86,7 @@ struct VoiceConversationFixture: View {
                     ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
                     : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt,
                     // Slower, so a busy Mac's test sees each turn before it ends.
-                    pace: interrupt == nil ? 4 : 8)
+                    pace: interrupt == nil && !UserDefaults.standard.bool(forKey: "uiTestTalkSlow") ? 4 : 8)
             }
     }
 }

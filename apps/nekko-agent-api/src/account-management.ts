@@ -10,8 +10,9 @@
  *   POST /v1/account/closure/cancel – reopen during the grace period
  */
 
-import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { type AccountDeletion, AccountNotDue, deleteAccount, retryAuthDeletions } from "./account.js";
+import type { Alert } from "./alerts.js";
 import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
@@ -138,11 +139,9 @@ export function registerAccountManagement(
         "select id, kind, state, created_at from privacy_cases where user_id = $1 order by created_at",
         [caller.userId],
       ),
-      db.query<{ referral_code: string | null; referred_by_email: string | null; referred_at: Date | null }>(
-        `select u.referral_code,
-                (select r.email from users r where r.id = u.referred_by) as referred_by_email,
-                u.referred_at
-           from users u where u.id = $1`,
+      db.query<{ referral_code: string | null; referred_at: Date | null }>(
+        // Not who referred them: that address is the other person's.
+        "select referral_code, referred_at from users where id = $1",
         [caller.userId],
       ),
       db.query<{ kind: string; value: boolean; policy_version: string | null; recorded_at: Date }>(
@@ -261,7 +260,6 @@ export function registerAccountManagement(
       referral: referralRow.rows[0]
         ? {
             code: referralRow.rows[0].referral_code,
-            referredByEmail: referralRow.rows[0].referred_by_email,
             referredAt: referralRow.rows[0].referred_at,
           }
         : null,
@@ -319,7 +317,8 @@ export function registerAccountManagement(
       product_updates_consent: boolean;
       delete_at: Date | null;
       setup_answers: Record<string, unknown> | null;
-    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers from users where id = $1", [caller.userId]);
+      created_at: Date;
+    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers, created_at from users where id = $1", [caller.userId]);
     const u = rows[0];
     if (!u) return reply.code(404).send({ error: "not-found" });
     return {
@@ -327,6 +326,7 @@ export function registerAccountManagement(
       marketing: u.marketing_consent,
       productUpdates: u.product_updates_consent,
       setup: u.setup_answers,
+      createdAt: u.created_at.toISOString(),
       closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
     };
   });
@@ -549,74 +549,40 @@ export function registerAccountManagement(
   });
 }
 
-/** Hard-delete accounts whose grace period has expired. Call from an hourly job. */
+/**
+ * Deletes accounts whose grace period has expired, the same way `DELETE
+ * /v1/account` does. Call from an hourly job. When a cloud machine or the
+ * billing can't be stopped the account stays for the next run and `alert` says
+ * so: deleting the row would lose the only record of what is still running.
+ */
 export async function sweepClosedAccounts(
   db: Db,
-  del: { driver?: MachineDriver; deleteAuthUser?: (subject: string) => Promise<void> },
+  del: AccountDeletion,
   sink: LifecycleSink = noLifecycleSink,
   log: (msg: string) => void = console.log,
+  alert: Alert = () => {},
 ): Promise<number> {
-  // Find accounts past their delete_at.
-  const { rows } = await db.query<{ id: string; email: string; auth_subject: string | null }>(
-    "select id, email, auth_subject from users where delete_at is not null and delete_at <= now() order by delete_at limit 50",
+  const { rows } = await db.query<{ id: string }>(
+    "select id from users where delete_at is not null and delete_at <= now() order by delete_at limit 50",
     [],
   );
   let deleted = 0;
-  for (const user of rows) {
+  let failed = 0;
+  for (const { id } of rows) {
     try {
-      // Capture email before deletion.
-      const email = user.email;
-      const userId = user.id;
-
-      // Raise event before the row goes.
-      await sink({ kind: "account_deleted", userId, email, key: userId }).catch(() => {});
-
-      // Destroy cloud machines.
-      if (del.driver) {
-        const { rows: machines } = await db.query<{ provider_ref: string }>(
-          "select provider_ref from cloud_machines where user_id = $1 and provider_ref is not null and deleted_at is null",
-          [userId],
-        );
-        for (const m of machines) {
-          await del.driver.destroy(m.provider_ref).catch(() => {});
-        }
-      }
-
-      // Delete the user row (cascades to tokens, sync data, machine rows, etc.)
-      // Invoices (from migration 0025) use ON DELETE SET NULL so they survive.
-      await db.transaction(async (tx) => {
-        const { rows: check } = await tx.query<{ email: string }>(
-          "select email from users where id = $1 and delete_at is not null and delete_at <= now() for update",
-          [userId],
-        );
-        if (!check[0]) return; // already deleted or not yet past deadline
-        const emailHash = createHash("sha256").update(check[0].email.trim().toLowerCase(), "utf8").digest("hex");
-        await tx.query("insert into email_suppressions (email_hash) values ($1) on conflict do nothing", [emailHash]);
-        await tx.query("delete from signups where user_id = $1 or lower(email) = lower($2)", [userId, check[0].email]);
-        if (user.auth_subject) {
-          await tx.query("insert into pending_auth_deletions (auth_subject) values ($1) on conflict do nothing", [user.auth_subject]);
-        }
-        // Queue a prefix-delete for all of this account's sealed files before the cascade
-        // removes the sync_blobs rows. The purge job calls deletePrefix(userId) to clean
-        // the object store; the prefix key has no slash so the purge distinguishes it from
-        // per-blob keys.
-        await tx.query(
-          "insert into sync_blob_deletes (key) values ($1) on conflict (key) do nothing",
-          [userId],
-        );
-        await tx.query("delete from users where id = $1", [userId]);
+      const subject = await deleteAccount(db, id, del, {
+        onlyIfDue: true,
+        beforeDelete: (email) => sink({ kind: "account_deleted", userId: id, email, key: id }).catch(() => {}),
       });
-
-      // Retry Supabase auth deletion.
-      if (user.auth_subject && del.deleteAuthUser) {
-        await del.deleteAuthUser(user.auth_subject).catch(() => {});
-      }
-
-      log(`account hard-deleted after grace period: ${userId}`);
+      if (subject) await retryAuthDeletions(db, del.deleteAuthUser, subject);
+      log(`account hard-deleted after grace period: ${id}`);
       deleted++;
     } catch (e) {
-      log(`account sweep failed for ${user.id}: ${String(e).slice(0, 200)}`);
+      if (e instanceof AccountNotDue) continue;
+      failed++;
+      log(`account sweep failed for ${id}: ${String(e).slice(0, 200)}`);
     }
   }
+  if (failed) alert(`${failed} closed account(s) could not be deleted; the next hourly run tries again`);
   return deleted;
 }

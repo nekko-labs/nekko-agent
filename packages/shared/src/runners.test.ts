@@ -23,6 +23,7 @@ import {
   reasonText,
   networkText,
   recommendationText,
+  savedVmText,
   sizeNotice,
   suggestedSizeRow,
   runnerActivity,
@@ -93,7 +94,7 @@ describe('runner helpers', () => {
 
   it("reads ready VMs like the daemon: the owner's count, else the mode's", () => {
     expect(readyVms({ priority: 'doNotDisturb', readyVms: null })).toBe(0);
-    expect(readyVms({ priority: 'balanced' })).toBe(1);
+    expect(readyVms({ priority: 'balanced' })).toBe(0);
     expect(readyVms({ priority: 'runnerFirst', readyVms: null })).toBe(2);
     expect(readyVms({ priority: 'doNotDisturb', readyVms: 1 })).toBe(1);
     expect(readyVms({ priority: 'balanced', readyVms: 5 })).toBe(2);
@@ -104,6 +105,17 @@ describe('runner helpers', () => {
     expect(runnerTitle(v)).toBe('This Mac · GitHub · nekko-labs/nekko-agent');
     expect(runnerSubtitle(v)).toBe("repo scope · label nekko-cloud-mac · Balanced: in the background · While a runner is active");
     expect(runnerTitle(view({ config: { ...v.config, scope: { kind: 'org', org: 'acme' } } }))).toBe('This Mac · GitHub · acme');
+  });
+
+  it('says why an idle runner has no saved VM and when it tries again', () => {
+    const at = new Date((now + 600) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const text = (savedVm: RunnerView['savedVm'], over: Partial<RunnerView> = {}) => savedVmText(view({ savedVm, ...over }), now);
+    expect(text({ why: ['memoryWarning', 'userBusy'], retryAt: now + 600 })).toBe(`Stopped making a saved VM (memory is tight, your apps are busy). Next try after ${at}.`);
+    expect(text({ why: ['job'], retryAt: now - 5 })).toBe('Stopped making a saved VM (a job came first). Next try when this Mac is free.');
+    expect(text({ why: ['failed'], retryAt: now + 600 })).toBe(`Making a saved VM failed. Next try after ${at}.`);
+    expect(text({ why: ['failed'], retryAt: null })).toBe('A saved VM could not be made. Jobs boot normally; restart Nekko Agent to try again.');
+    expect(text({ why: ['job'], retryAt: now }, { slots: [slot('running')] })).toBeNull();
+    expect([text(null), text(undefined)]).toEqual([null, null]);
   });
 
   it('slot_lines_grey_out_slots_past_available', () => {
@@ -119,6 +131,9 @@ describe('runner helpers', () => {
 
     const states = view({ available: 4, slots: [slot('starting'), slot('ready'), slot('draining', { drainEndsAt: now + 90 }), slot('cleaning')] }, { macosSlots: 4 });
     expect(slotLines(states, now).map((l) => l.text)).toEqual(['Starting a VM', 'Ready for a job', 'Finishing, stops in 2 min', 'Deleting the VM']);
+
+    expect(slotLines(view({ slots: [slot('saving')] }), now)[0]).toMatchObject({ text: 'Preparing a saved VM', active: true });
+    expect(slotLines(view({ slots: [slot('saving', { pausedWhy: ['userBusy'] })] }), now)[0]).toMatchObject({ text: 'Preparing a saved VM, paused: your apps are busy', active: false });
 
     expect(slotLines(view(), now).map((l) => l.text)).toEqual(['Starts a VM when a job is queued']);
     expect(slotLines(view({ state: 'error', error: 'No VM image yet.' }), now).map((l) => l.text)).toEqual(['Stopped until the error above is fixed']);

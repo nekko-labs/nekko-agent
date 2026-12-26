@@ -53,7 +53,7 @@ export function DeleteEverythingDialog({ busy, onCancel, onConfirm }: { busy: bo
         {WIPE_ITEMS.map((item) => <li key={item}>{item}</li>)}
       </ul>
       <p className="mt-3 text-xs text-ink-faint">
-        Stays: your Nekko Cloud account and anything synced to it (delete those in Settings &gt; Sync), CI runners (remove them in Automations), models in folders you chose yourself, your projects' own files, and changes Nekko made in other apps' settings.
+        Stays: your Nekko Cloud account and anything synced to it (delete those in Settings &gt; Account), CI runners (remove them in Automations), models in folders you chose yourself, your projects' own files, and changes Nekko made in other apps' settings.
       </p>
       <label className="mt-4 flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5" data-wipe-models checked={models} disabled={busy} onChange={(e) => setModels(e.target.checked)} />

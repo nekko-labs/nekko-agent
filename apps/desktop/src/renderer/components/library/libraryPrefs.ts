@@ -1,14 +1,15 @@
 import type { WorkProfile } from '@nekko-agent/shared';
 import type { ArtifactKind } from '../../artifactsIndex.js';
+import { msg } from '../../texts.js';
 
 /** How Library draws its files: a list across the page, or previews beside the list. */
 export type LibraryLayout = 'list' | 'small' | 'large' | 'cards';
 
 export const LIBRARY_LAYOUTS: ReadonlyArray<{ id: LibraryLayout; label: string }> = [
-  { id: 'list', label: 'List' },
-  { id: 'small', label: 'Small icons' },
-  { id: 'large', label: 'Large icons' },
-  { id: 'cards', label: 'Full cards' },
+  { id: 'list', label: msg('List') },
+  { id: 'small', label: msg('Small icons') },
+  { id: 'large', label: msg('Large icons') },
+  { id: 'cards', label: msg('Full cards') },
 ];
 
 export const LIBRARY_LAYOUT_KEY = 'nekko.libraryLayout';

@@ -64,7 +64,7 @@ struct RepositoryPicker: View {
     private func row(_ repo: RemoteRepo) -> some View {
         Button { pick(repo) } label: {
             HStack(alignment: .top, spacing: 12) {
-                mark(repo.provider)
+                RepoMark(provider: repo.provider)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(repo.fullName).font(.body.weight(.medium)).foregroundStyle(palette.ink)
@@ -88,14 +88,6 @@ struct RepositoryPicker: View {
         .disabled(adding != nil)
         .accessibilityHint("Add repository")
         .accessibilityIdentifier("repos.row")
-    }
-
-    /// GitHub's mark is monochrome (the ink); GitLab keeps its colours, as the connector cards do.
-    private func mark(_ provider: RepoProvider) -> some View {
-        Image("connector-\(provider.rawValue)")
-            .renderingMode(provider == .github ? .template : .original)
-            .resizable().scaledToFit().foregroundStyle(palette.ink)
-            .frame(width: 22, height: 22).accessibilityLabel(provider.name)
     }
 
     private func load() async {
@@ -234,5 +226,19 @@ struct FolderPicker: View {
             defer { adding = nil }
             do { done(try await work()) } catch { problem = error.localizedDescription }
         }
+    }
+}
+
+/// The mark of a repository's provider. GitHub's is monochrome (the ink); GitLab keeps its colours, as the connector cards do.
+struct RepoMark: View {
+    let provider: RepoProvider
+    var size: CGFloat = 22
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Image("connector-\(provider.rawValue)")
+            .renderingMode(provider == .github ? .template : .original)
+            .resizable().scaledToFit().foregroundStyle(palette.ink)
+            .frame(width: size, height: size).accessibilityLabel(provider.name)
     }
 }

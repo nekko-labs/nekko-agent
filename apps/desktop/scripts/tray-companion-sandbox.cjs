@@ -31,8 +31,6 @@ app.whenReady().then(async () => {
   const started = Date.now();
   await sleep(2300);
   report.farewellDestroyed = farewell.isDestroyed(); report.elapsed = Date.now() - started;
-  settings.trayFarewellEnabled = false;
-  await companion.closeWindow(hide); report.disabledPopupCount = BrowserWindow.getAllWindows().length;
   settings.desktopCloseBehavior = 'shutdown'; await companion.closeWindow(hide);
   fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report)); companion.dispose(); tray.destroy(); app.exit(report.errors.length ? 1 : 0);

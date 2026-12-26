@@ -114,8 +114,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             .await
         }
         "profiles:setActive" => {
-            let id = listed(ctx, arg(0))?;
             let _held = OPS.lock().await;
+            let id = listed(ctx, arg(0))?;
+            let _revoked = (id != ctx.profiles.active()).then(|| ctx.turns.dependency_setup.change(None));
             write_list(ctx, json!({ "activeProfileId": id })).await?;
             Ok(state(ctx))
         }
@@ -287,6 +288,8 @@ async fn create(ctx: &Ctx, draft: &Value, opts: &Value) -> Result<Value, String>
     let mut list = listed_profiles(ctx);
     list.push(profile.clone());
     // The active profile is written out too: once there are two, new chats name theirs.
+    // A new profile can also change the setup filesystem deny scope.
+    let _revoked = ctx.turns.dependency_setup.change(None);
     write_list(ctx, json!({ "profiles": list, "activeProfileId": from })).await?;
     // Layout 2: its folder and stores, started like every other profile's.
     let stores = ctx.profiles.stores(&id);
@@ -383,6 +386,8 @@ async fn delete(ctx: &Ctx, id: &Value) -> Result<Value, String> {
     let mut removed = json!({ "chats": 0, "keys": 0 });
 
     if ctx.profiles.is_flat() {
+        let revoked = ctx.turns.dependency_setup.change(None);
+        revoked.drain().await;
         // No folders yet: its chats are kept, in the first other profile.
         let stores = ctx.profiles.stores(&id);
         let ids = ctx.profiles.ids();
@@ -407,6 +412,8 @@ async fn delete(ctx: &Ctx, id: &Value) -> Result<Value, String> {
     if legacy.as_deref() == Some(id.as_str()) {
         return Err(LEGACY_KEPT.into());
     }
+    let revoked = ctx.turns.dependency_setup.change(None);
+    revoked.drain().await;
     let stores = ctx.profiles.stores(&id);
     // Stop what runs for it: its chats' turns, then its MCP servers.
     let chats: Vec<String> = stores
@@ -488,6 +495,15 @@ async fn move_chats(ctx: &Ctx, ids: &Value, target: &Value, opts: &Value) -> Res
     if all.iter().any(|(id, _, _)| running.contains(id)) {
         return Err("Stop the chat before moving it to another profile.".into());
     }
+
+    let moving: Vec<String> = all.iter().filter(|(_, from, _)| *from != target).map(|(id, _, _)| id.clone()).collect();
+    if moving.is_empty() {
+        return Ok(json!({ "moved": [], "profileId": target }));
+    }
+    let _moving = ctx.turns.dependency_setup.move_scope(moving)?;
+    // Also wait for cleanup from a disconnected pilot request, whose route
+    // guard can drop before the blocking worker has finished unwinding.
+    let _pilot = crate::dependency_manager::pilots::reserve_foreground(ctx.turns.dependency_setup.clone()).await;
 
     // An Undo puts back only the target profile's own folders.
     let folders: BTreeSet<String> = crate::settings::current_for(ctx, &target).await["workspaces"]

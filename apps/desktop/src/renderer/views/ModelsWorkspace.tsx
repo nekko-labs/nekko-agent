@@ -10,6 +10,7 @@ import { Engines } from '../components/engine/Engines.js';
 import { FirstLocalModel } from '../components/engine/FirstLocalModel.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { reducedMotionQuery } from '../motion.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * The page's sections in reading order, as the side menu lists them. Each
@@ -17,12 +18,12 @@ import { reducedMotionQuery } from '../motion.js';
  * heading only exist on the full local page, not the first-model screen.
  */
 export const MODELS_SECTIONS = [
-  { id: 'cloud', label: 'Cloud providers', Icon: CloudIcon },
-  { id: 'local', label: 'Local model server', Icon: ComputerIcon },
-  { id: 'engines', label: 'Engines', parent: 'local' },
-  { id: 'system', label: 'System models', parent: 'local' },
-  { id: 'library', label: 'Models', parent: 'local' },
-  { id: 'connections', label: 'Connected servers', parent: 'local' },
+  { id: 'cloud', label: msg('Cloud providers'), Icon: CloudIcon },
+  { id: 'local', label: msg('Local model server'), Icon: ComputerIcon },
+  { id: 'engines', label: msg('Engines'), parent: 'local' },
+  { id: 'system', label: msg('System models'), parent: 'local' },
+  { id: 'library', label: msg('Models'), parent: 'local' },
+  { id: 'connections', label: msg('Connected servers'), parent: 'local' },
 ] as const;
 export type ModelsSectionId = (typeof MODELS_SECTIONS)[number]['id'];
 
@@ -44,6 +45,7 @@ export function activeModelsSection(scroller: HTMLElement): ModelsSectionId {
  * machine has no model yet, so the cloud list stays visible.
  */
 export function ModelsWorkspace() {
+  useTexts();
   const view = useStore((s) => s.view);
   const firstRun = useFirstLocalModel();
   const showAll = useCallback(() => firstRun.set(false), [firstRun.set]);
@@ -98,8 +100,8 @@ export function ModelsWorkspace() {
   const [engineEpoch, engineChanged] = useReducer((n: number) => n + 1, 0);
   return <div className="models-layout" onWheel={(e) => { releaseJump(); forwardWheelToContent(e, scrollRef.current); }}>
     <aside className="models-rail">
-      {!hasAppChrome && <h1 className="view-title">Models</h1>}
-      <nav aria-label="Models sections" className="models-navigation">
+      {!hasAppChrome && <h1 className="view-title">{tx('Models')}</h1>}
+      <nav aria-label={tx('Models sections')} className="models-navigation">
         {MODELS_SECTIONS.filter((s) => !('parent' in s) || s.id === 'engines' || s.id === 'system' || fullLocal).map((s) => (
           <button
             key={s.id}
@@ -108,7 +110,7 @@ export function ModelsWorkspace() {
             aria-current={active === s.id ? 'true' : undefined}
             onClick={() => goTo(s.id)}
           >
-            {'Icon' in s && <s.Icon className="h-4 w-4 shrink-0" />}{s.label}
+            {'Icon' in s && <s.Icon className="h-4 w-4 shrink-0" />}{tx(s.label)}
           </button>
         ))}
       </nav>
@@ -120,17 +122,17 @@ export function ModelsWorkspace() {
       }}
     >
       <section data-models-section="cloud" className="models-section models-section-cloud" aria-labelledby="models-cloud-title">
-        <h2 id="models-cloud-title" className="models-section-heading"><CloudIcon className="h-6 w-6 shrink-0" /> Cloud providers</h2>
+        <h2 id="models-cloud-title" className="models-section-heading"><CloudIcon className="h-6 w-6 shrink-0" /> {tx('Cloud providers')}</h2>
         <ModelsView />
       </section>
       <section data-models-section="local" className="models-section models-section-local" aria-labelledby="models-local-title">
-        <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> Local model server</h2>
+        <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> {tx('Local model server')}</h2>
         {/* Engines, System models and the Model server below read as one stack of panels. */}
         <div className={`${firstRun.value === false ? 'mb-(--q-group)' : 'mb-(--q-section)'} space-y-(--q-group)`}><Engines onChanged={engineChanged} /><SystemModels /></div>
         {firstRun.value === null ? null : firstRun.value ? <FirstLocalModel onShowAll={showAll} /> : <>
           <ModelServerView embedded engineEpoch={engineEpoch} />
           <div data-models-section="connections" className="models-local-connections">
-            <h3 className="models-section-title">Connected servers</h3>
+            <h3 className="models-section-title">{tx('Connected servers')}</h3>
             <ModelsView localOnly />
           </div>
         </>}

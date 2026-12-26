@@ -366,7 +366,8 @@ impl ChatHost {
     }
 
     /// `fs/read_text_file` and `fs/write_text_file`: a path outside the chat's
-    /// folders is asked about first (see `folder_gate`). A write may not change git configuration.
+    /// folders is asked about first (see `folder_gate`), and so is a write to a
+    /// file programs run commands from. A write may not change git configuration.
     async fn fs(&self, params: &Value, write: bool) -> Result<Value, acp::RpcError> {
         let path = str_at(params, "path").unwrap_or_default().to_string();
         let tool = if write { "write_file" } else { "read_file" };
@@ -380,6 +381,20 @@ impl ChatHost {
             }
             Ok(())
         };
+        if write
+            && !nekko_tools::gitguard::touches_git_config(&path)
+            && let Some(why) = nekko_tools::gitguard::runs_later(&path)
+            && self.0.turns.live_mode(&self.0.shared).await != "yolo"
+        {
+            let call = json!({
+                "id": format!("write_{}", crate::harness::new_token()), "name": tool, "input": { "path": path },
+                "executedBy": self.0.app.id,
+            });
+            let reason = format!("{} wants to change {path}: {why}.", self.0.app.name);
+            if !self.ask(&call, &reason, "high", &[]).await {
+                return Err(rpc_denied("The user did not allow this change."));
+            }
+        }
         if write { acp::write_text_file(params, &check) } else { acp::read_text_file(params, &check) }
     }
 

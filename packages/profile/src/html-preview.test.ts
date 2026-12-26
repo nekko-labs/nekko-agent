@@ -439,3 +439,36 @@ describe('probeLoopbackLink', () => {
     expect(await probeLoopbackLink(42)).toBe(false);
   });
 });
+
+describe('contained pages', () => {
+  const start = async (internet: boolean) => {
+    const root = mkdtempSync(join(tmpdir(), 'nekko-contain-'));
+    dirs.push(root);
+    writeFileSync(join(root, 'a b.html'), '<!doctype html><p>mine</p>');
+    writeFileSync(join(root, 'two.html'), '<!doctype html><p>two</p>');
+    const s = createHtmlPreviewServer({ home: join(tmpdir(), 'nekko-not-home'), contain: true });
+    servers.push(s);
+    const { port, path } = await s.serve(join(root, 'a b.html'), { internet });
+    return { get: (p: string) => fetch(`http://127.0.0.1:${port}${p}`), path };
+  };
+
+  it('frames an offline page in one that shows nothing but this server', async () => {
+    const { get, path } = await start(false);
+    const holder = await get(path);
+    const policy = holder.headers.get('content-security-policy')!;
+    expect(policy).toContain("default-src 'none'; frame-src 'self';");
+    expect(policy).not.toMatch(/script-src[^;]*unsafe|https?:/);
+    const html = await holder.text();
+    expect(html).not.toContain('mine');
+    const src = /<iframe sandbox="allow-scripts allow-forms allow-modals" src="([^"]+)"/.exec(html)![1];
+    const page = await get(`${path.slice(0, path.lastIndexOf('/') + 1)}${src}`);
+    expect(await page.text()).toContain('mine');
+    expect(page.headers.get('content-security-policy')).toBe(previewPolicy(false));
+    expect(await (await get(path.replace(/[^/]+$/, 'two.html'))).text()).toContain('two');
+  });
+
+  it('serves a page that may use the internet as it is', async () => {
+    const { get, path } = await start(true);
+    expect(await (await get(path)).text()).toContain('mine');
+  });
+});

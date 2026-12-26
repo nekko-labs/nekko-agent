@@ -1,5 +1,6 @@
 import React from 'react';
 import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
@@ -15,6 +16,9 @@ import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, typ
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
+import { DocumentSheet } from './DocumentSheet.js';
+import { thumbnailKind } from './library/thumbnailCache.js';
+import { tx } from '../texts.js';
 
 const HTML_EXT = /\.html?$/i;
 /** The page is laid out at a desktop size, then scaled down to the card. */
@@ -147,7 +151,7 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   basePath?: string;
 }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const remote = !!computerIdOf(sessionId);
+  const remote = useAwayChat(sessionId);
   const local = useFollowMoved(remote ? [] : named, sandbox);
   const artifacts = remote ? named : local;
   if (!artifacts.length) return null;
@@ -161,17 +165,55 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)
       ? <HtmlRenderingCard key={artifact.path} artifact={artifact} sessionId={sessionId} />
+      : thumbnailKind(artifact.path) === 'document'
+      ? <DocumentCard key={artifact.path} artifact={artifact} sessionId={sessionId} />
       : <FileCard key={artifact.path} artifact={artifact} sessionId={sessionId} sandbox={sandbox} />)}
   </div>;
 }
 
+/** True once the box is within 200 px of the viewport, and from then on: a card reads or serves nothing before that. */
+function useNearViewport(box: React.RefObject<HTMLDivElement | null>, off: boolean): boolean {
+  const [near, setNear] = React.useState(false);
+  React.useEffect(() => {
+    if (off || near) return;
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [box, off, near]);
+  return near;
+}
+
+/** A Markdown or text file: the same card as a page, with the top of the document on a sheet of paper. */
+export function DocumentCard({ artifact, sessionId }: { artifact: ChatArtifact; sessionId: string }) {
+  const sandbox = React.useContext(MarkdownSandbox);
+  const box = React.useRef<HTMLDivElement>(null);
+  const near = useNearViewport(box, sandbox);
+  const [read, setRead] = React.useState<{ path: string; content?: string; note?: string } | null>(null);
+  const { path } = artifact;
+  React.useEffect(() => {
+    if (sandbox || !near) return;
+    let active = true;
+    void window.nekko.readFile(path).then(
+      (file) => { if (active) setRead({ path, ...(file.binary ? {} : { content: file.content.slice(0, 24_000) }) }); },
+      () => { if (active) setRead({ path, note: tx('Could not read the file') }); });
+    return () => { active = false; };
+  }, [path, sandbox, near]);
+  const current = !sandbox && read?.path === path ? read : null;
+  const note = sandbox ? tx('Host file previews are unavailable in Sandbox') : current ? current.note ?? tx('Preview unavailable') : near ? tx('Loading…') : '';
+  return <FileCard artifact={artifact} sessionId={sessionId} sandbox={sandbox}
+    preview={<div ref={box}><DocumentSheet path={path} content={current?.content} note={note} /></div>} />;
+}
+
 /** Any other file a reply links to: opens beside the chat; Copy link and a right-click menu carry its link. */
-function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean }) {
+function FileCard({ artifact, sessionId, sandbox, preview }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean; preview?: React.ReactNode }) {
   const { path, title, filename } = artifact;
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : path);
   const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
-  return <div className="artifact-card w-full min-w-0" onContextMenu={onContextMenu}
+  return <div className={`artifact-card w-full min-w-0${preview ? ' overflow-hidden' : ''}`} onContextMenu={onContextMenu}
     onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
+    {preview}
     <ChatArtifactFooter title={title} filename={filename} copySource={sandbox ? undefined : { path }} chip={filename.split('.').at(-1)} actions={<>
       {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
       <span className="flex items-center gap-2">
@@ -196,28 +238,19 @@ function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; se
  */
 export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtifact; sessionId: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const [near, setNear] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  const near = useNearViewport(box, sandbox);
   const [thumb, setThumb] = React.useState<{ path: string; source?: string; note?: string } | null>(null);
   const [served, setServed] = React.useState<{ path: string; url: string; id: string } | null>(null);
   // The path that could not be served: the card falls back to the still picture for it.
   const [failed, setFailed] = React.useState<string | null>(null);
   // Bumped when the preview server lets the page go: the card serves it again (#4740).
   const [epoch, setEpoch] = React.useState(0);
-  const box = React.useRef<HTMLDivElement>(null);
   const frame = React.useRef<HTMLIFrameElement>(null);
   const path = artifact.path;
   const design = artifactKind(path) === 'design';
   const servable = isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
   const still = !servable || failed === path;
-
-  React.useEffect(() => {
-    if (sandbox || near) return;
-    const el = box.current;
-    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
-    const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [sandbox, near]);
 
   // The page runs: served offline with its folder, released when the card goes.
   React.useEffect(() => {
@@ -241,7 +274,7 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
     let active = true;
     void window.nekko.readFile(path).then(file => {
       if (active) setThumb({ path, ...htmlThumbnail(file) });
-    }).catch(() => { if (active) setThumb({ path, note: 'Could not read the page' }); });
+    }).catch(() => { if (active) setThumb({ path, note: tx('Could not read the page') }); });
     return () => { active = false; };
   }, [path, sandbox, near, still]);
 
@@ -350,7 +383,7 @@ export function LivePreviewCard({ artifact, sessionId, knownPaths, working, base
     <span className="artifact-card-open shrink-0 text-xs">Open in browser ↗</span>
   </a>
   {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)}>
-    <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', 'Link copied.'); }}>Copy link</ContextAction>
+    <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', tx('Link copied.')); }}>{tx('Copy link')}</ContextAction>
   </ContextMenu>}</>;
 }
 
@@ -365,7 +398,7 @@ export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck, o
   const live = artifact.live!;
   const starting = phase === 'starting';
   const progress = startProgress(phase, working);
-  return <div className="artifact-card flex w-full min-w-0 flex-col gap-2 px-3 py-2" role="group" aria-label={`${artifact.title}, preview server stopped`}
+  return <div className="artifact-card flex w-full min-w-0 flex-col gap-2 px-3 py-2" role="group" aria-label={tx('{title}, preview server stopped', { title: artifact.title })}
     data-live-preview data-live-phase={phase} data-live-stopped>
     <div className="flex min-w-0 items-center gap-3">
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden>
@@ -374,19 +407,19 @@ export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck, o
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-ink">{artifact.title}</span>
         <span className="block truncate text-2xs text-ink-soft">
-          {starting ? 'Starting the preview server…' : phase === 'gave-up' ? 'The server did not come back' : 'The preview server stopped'}
+          {starting ? tx('Starting the preview server…') : phase === 'gave-up' ? tx('The server did not come back') : tx('The preview server stopped')}
           {' · '}<span className="font-mono">{live.host}</span>{live.route}
         </span>
       </span>
     </div>
       {!starting && <div className="flex flex-wrap items-center gap-2 pl-12">
-        {onOpenSaved && <button type="button" className="btn btn-ghost text-xs" onClick={onOpenSaved} data-live-open-saved>Open the saved page</button>}
-        <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>Check again</button>
-        <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>Ask Nekko to start it again</button>
+        {onOpenSaved && <button type="button" className="btn btn-ghost text-xs" onClick={onOpenSaved} data-live-open-saved>{tx('Open the saved page')}</button>}
+        <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>{tx('Check again')}</button>
+        <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>{tx('Ask Nekko to start it again')}</button>
       </div>}
-    {saved && <p className="pl-12 text-2xs text-ink-faint" role="status" data-live-saved-missing>No saved copy of that page. {saved}</p>}
+    {saved && <p className="pl-12 text-2xs text-ink-faint" role="status" data-live-saved-missing>{tx('No saved copy of that page.')} {saved}</p>}
     {starting && <div className="flex flex-col gap-1" role="status" data-live-progress>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting the preview server" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={tx('Starting the preview server')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
         <div className="h-full rounded-full bg-accent" style={{ width: `${progress.percent}%`, transition: 'width var(--dur-slow) var(--ease-out)' }} />
       </div>
       <ol className="flex flex-wrap gap-x-3 text-2xs text-ink-faint">

@@ -7,7 +7,7 @@ import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
-import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
+import type { CreateDependencyProject, DependencyProject, DependencyProjectSetup, WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
 import type {
   DirEntry,
   FileContent,
@@ -59,6 +59,41 @@ export interface ComposerDraft {
   images: string[];
   videos: string[];
 }
+
+export interface DependencySetupStatus {
+  status: 'pending' | 'running' | 'ready' | 'canceled' | 'failed';
+  recipeId: string;
+  reuse: 'private';
+  projectReusePending: boolean;
+  steps: { workspaceId: string; cwd: string; command: string }[];
+}
+
+export interface DependencyCacheStorage {
+  logicalBytes: number;
+  maxBytes: number;
+}
+
+export type DependencyPilotOption = 'restore' | 'seed' | 'warmRust';
+
+export interface DependencyPilotStatus {
+  recipeId: string;
+  options: DependencyPilotOption[];
+}
+
+type DependencyPreparationScope = { sessionId: string; workspaceId: string };
+export type DependencyPreparationRequest = DependencyPreparationScope & (
+  | { action: 'status' | 'storage' | 'pilotStatus' }
+  | { action: 'run'; recipeId: string; confirm: true }
+  | { action: 'cancel'; recipeId: string }
+  | { action: 'clearIdle'; confirm: true }
+  | { action: 'setBudget'; maxBytes: number; confirm: true }
+  | { action: 'pilot'; option: DependencyPilotOption; recipeId: string; confirm: true }
+);
+
+type DependencyPreparationResult<A> = A extends 'status' | 'run' | 'cancel' ? DependencySetupStatus
+  : A extends 'storage' | 'clearIdle' | 'setBudget' ? DependencyCacheStorage
+  : A extends 'pilotStatus' ? DependencyPilotStatus
+  : unknown;
 
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
@@ -218,6 +253,7 @@ export const IpcChannels = {
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
+  chatPrepareDependencies: 'chat:prepareDependencies',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -320,6 +356,8 @@ export const IpcChannels = {
   memorySave: 'memory:save',
   memoryDelete: 'memory:delete',
 
+  dependencyProjectSetup: 'dependencyProjects:setup',
+  dependencyProjectCreate: 'dependencyProjects:create',
   workspaceList: 'workspace:list',
   workspaceAdd: 'workspace:add',
   workspaceAddByPath: 'workspace:addByPath',
@@ -464,6 +502,7 @@ export const IpcChannels = {
   pluginsSetEnabled: 'plugins:setEnabled',
   pluginsRemove: 'plugins:remove',
   pluginsContributions: 'plugins:contributions',
+  pluginsLanguages: 'plugins:languages',
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
@@ -679,6 +718,9 @@ export const IpcChannels = {
   acpApps: 'acp:apps',
   acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
+  /** Folders whose own Claude Code settings wait for the user's trust (crates/nekkod/src/folder_trust.rs). Never a phone's or an agent's to answer. */
+  claudeFolderTrust: 'claude:folderTrust',
+  claudeTrustFolder: 'claude:trustFolder',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
   mcpHypergateConnect: 'mcp:hypergate:connect',
@@ -750,6 +792,10 @@ export const IpcChannels = {
   fleetList: 'fleet:list',
   fleetStatus: 'fleet:status',
   fleetRunners: 'fleet:runners',
+  /** A phone asks this computer to show Fleet setup (#5794); answered with what was shown. */
+  fleetOpenSetup: 'fleet:openSetup',
+  /** Main tells the engine what it showed for a `fleet:setupAsked`: `(id, 'window' | 'notice' | 'muted')`. */
+  fleetSetupShown: 'fleet:setupShown',
   // Settings > Connections (crates/nekkod/src/connections.rs).
   connectionsStatus: 'connections:status',
   connectionsEvents: 'connections:events',
@@ -834,6 +880,8 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
+  fleetSetupAsked: 'fleet:setupAsked',
   /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
   todosUpdated: 'todos:updated',
   /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */
@@ -1176,7 +1224,8 @@ export interface NekkoApi {
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
   /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
-  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
+  /** `sort` is what a search asks Hugging Face for; absent means `best`. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat, sort?: import('./engine.js').CatalogSort): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */
@@ -1561,6 +1610,10 @@ export interface NekkoApi {
   saveMemory(entry: MemoryEntry): Promise<MemoryEntry[]>;
   deleteMemory(id: string): Promise<void>;
 
+  /** Explicit desktop controls only; not available through the browser bridge or as an agent tool. */
+  prepareDependencies?<R extends DependencyPreparationRequest>(input: R): Promise<DependencyPreparationResult<R['action']>>;
+  dependencyProjectSetup(): Promise<DependencyProjectSetup>;
+  createDependencyProject(input: CreateDependencyProject): Promise<DependencyProject>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;
   /** Ask the user for a folder; null when cancelled. Registers nothing. */
   pickFolder(): Promise<string | null>;
@@ -1693,6 +1746,8 @@ export interface NekkoApi {
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
   readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
+  /** A file the agent linked in this chat, by its absolute path on the chat's computer. Nothing else can be read this way. */
+  readLinkedFile(sessionId: string, path: string): Promise<import('./files.js').LinkedFile>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.
@@ -1795,13 +1850,15 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
-  /** Plugins: the engine reads, checks and installs them; Settings › Plugins only shows what it answers. */
+  /** Plugins: the engine reads, checks and installs them; the Plugins page only shows what it answers. */
   listPlugins(): Promise<import('./plugins.js').InstalledPlugin[]>;
   inspectPlugin(pkg: import('./plugins.js').PluginPackageRef): Promise<import('./plugins.js').PluginInspection>;
   /** `approve` is the fingerprint the person was shown; without it a new plugin comes back as `needsApproval`. */
   installPlugin(pkg: import('./plugins.js').PluginPackageRef, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   setPluginEnabled(id: string, enabled: boolean): Promise<import('./plugins.js').InstalledPlugin>;
   removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
+  /** The languages the plugins that are on bring, with their texts (#5467). An older engine has none. */
+  pluginLanguages?(): Promise<import('./plugins.js').PluginLanguagePack[]>;
   pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */
@@ -2038,7 +2095,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
@@ -2135,6 +2192,10 @@ export interface NekkoApi {
   getAppInfo(): Promise<AppInfo>;
   /** The Claude policy nekkod enforces (shipped table, signed override, dev preview). */
   getClaudePolicy(): Promise<import('./claude-policy.js').ClaudePolicyStatus>;
+  /** The chat's folders whose Claude Code settings were left out, and every folder trusted in this profile. */
+  claudeFolderTrust(sessionId?: string): Promise<import('./chat.js').ClaudeFolderTrust>;
+  /** Trust a folder the chat is waiting on, or stop trusting one. Applies from the next message. */
+  claudeTrustFolder(sessionId: string | null, folder: string, on: boolean): Promise<import('./chat.js').ClaudeFolderTrust>;
   /** One provider's row for a Claude capability, with the reason line when it is off. */
   getClaudeCapability(providerId: string, capability: import('./claude-policy.js').ClaudeCapability): Promise<import('./claude-policy.js').ClaudeCapabilityStatus>;
   /** Plan usage for a Claude provider: none today; example data in the dev-only preview. */

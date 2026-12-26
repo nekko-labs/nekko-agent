@@ -163,12 +163,7 @@ object PreviewWeb {
                         if (upstream != null) source.loader.fetch(source.sessionId, upstream) else null
                     }
                 } ?: return refused(403)
-                val headers = mapOf(
-                    "Content-Security-Policy" to PreviewUrls.CONTENT_SECURITY_POLICY,
-                    "Cache-Control" to "no-store",
-                    "X-Content-Type-Options" to "nosniff",
-                )
-                WebResourceResponse(body.mime, body.charset, statusOf(body.status), reasonOf(body.status), headers, ByteArrayInputStream(body.data))
+                WebResourceResponse(body.mime, body.charset, statusOf(body.status), reasonOf(body.status), PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(body.data))
             } catch (e: CancellationException) {
                 failed(request, "Your computer didn’t answer in time.")
             } catch (e: Exception) {
@@ -178,11 +173,11 @@ object PreviewWeb {
 
         private fun failed(request: WebResourceRequest, message: String): WebResourceResponse {
             if (request.isForMainFrame) post(PreviewWebState.Failed(message))
-            return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
+            return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(ByteArray(0)))
         }
 
         private fun refused(status: Int) =
-            WebResourceResponse("text/plain", "utf-8", status, if (status == 405) "Method Not Allowed" else "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            WebResourceResponse("text/plain", "utf-8", status, if (status == 405) "Method Not Allowed" else "Forbidden", PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(ByteArray(0)))
 
         // WebResourceResponse refuses 3xx (the loader already turns them into errors) and odd codes.
         private fun statusOf(s: Int) = if (s in 100..299 || s in 400..599) s else 200

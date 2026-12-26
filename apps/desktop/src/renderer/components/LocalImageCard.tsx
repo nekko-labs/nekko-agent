@@ -7,6 +7,7 @@ import { ChatImages } from '../remoteImages.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 import { DownloadStatus } from './artifactDownload.js';
+import { tx, msg } from '../texts.js';
 
 export function LocalImageCard({ src, title, basePath, sessionId: origin }: { src: string; title: string; basePath?: string; sessionId?: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
@@ -29,9 +30,9 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
     if (read) void read.then(file => {
       const data = localImageData(target, file);
       const missing = !file.binary && !file.truncated && !file.imageDataUrl && !file.content;
-      if (active) setPreview({ target, data: data ?? '', error: data ? '' : missing ? 'File not found' : 'Preview unavailable' });
-    }).catch(() => { if (active) setPreview({ target, data: '', error: 'Could not read image' }); });
-    else setPreview({ target, data: '', error: 'Preview unavailable' });
+      if (active) setPreview({ target, data: data ?? '', error: data ? '' : missing ? msg('File not found') : msg('Preview unavailable') });
+    }).catch(() => { if (active) setPreview({ target, data: '', error: msg('Could not read image') }); });
+    else setPreview({ target, data: '', error: msg('Preview unavailable') });
     return () => { active = false; pendingOpen.current?.abort(); pendingOpen.current = null; };
   }, [target, sandbox, vector, sessionId]);
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : target);
@@ -50,25 +51,25 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
       const original = localImageData(target, await window.nekko.readFile(target));
       if (!request.signal.aborted) {
         if (original) chat.open([{ src: original, alt: title }], 0);
-        else setOpenError('Original unavailable in the photo viewer');
+        else setOpenError(tx('Original unavailable in the photo viewer'));
       }
     } catch {
-      if (!request.signal.aborted) setOpenError('Could not read the original');
+      if (!request.signal.aborted) setOpenError(tx('Could not read the original'));
     } finally {
       if (!request.signal.aborted) { pendingOpen.current = null; setOpening(false); }
     }
   };
   const image = current?.data ? <img src={current.data} alt={title} referrerPolicy="no-referrer" draggable={false}
-    className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: 'Preview unavailable' })} /> : null;
+    className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: msg('Preview unavailable') })} /> : null;
   return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden align-middle" aria-label={title} onContextMenu={onContextMenu}>
     {image && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
       title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`} aria-busy={opening || undefined}
       onClick={() => void open()}>
       {image}
-    </button> : image ?? <span className="p-4 text-xs text-ink-soft">{sandbox ? 'Host image previews are unavailable in Sandbox' : !target ? 'Preview unavailable' : current?.error || 'Loading image…'}
+    </button> : image ?? <span className="p-4 text-xs text-ink-soft">{sandbox ? tx('Host image previews are unavailable in Sandbox') : !target ? tx('Preview unavailable') : current?.error ? tx(current.error) : tx('Loading image…')}
       {current?.error && current.error !== 'File not found' && !vector && chat && <button type="button" className="ml-2 underline" aria-busy={opening || undefined} onClick={() => void open()}>Open original</button>}
     </span>}
-    {(opening || openError) && <span role="status" className="px-3 pt-2 text-xs text-ink-soft">{opening ? 'Loading original…' : openError}</span>}
+    {(opening || openError) && <span role="status" className="px-3 pt-2 text-xs text-ink-soft">{opening ? tx('Loading original…') : openError}</span>}
     {origin && target ? <ChatArtifactFooter title={title} filename={filename} copySource={sandbox ? undefined : { path: target }} actions={<>
       {!sandbox && <CopyLinkButton path={target} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
       {inDesignPlace(target) && <button type="button" disabled={sandbox} className="artifact-card-action min-h-7 whitespace-nowrap px-2 text-xs disabled:opacity-50" data-open-in-library

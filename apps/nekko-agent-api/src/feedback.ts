@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
 import { cleanScreenshot, MAX_SCREENSHOT_BASE64, MAX_SCREENSHOTS, parseScreenshotList } from "./screenshots.js";
 
@@ -142,7 +143,7 @@ export function registerFeedback(
 
   // logLevel silent: Fastify's request log would otherwise record the sender's IP.
   app.post("/v1/feedback", { bodyLimit: 32 * 1024, logLevel: "silent" }, async (req, reply) => {
-    if (over(hits, req.ip, rateLimit.max, rateLimit.windowMs)) return reply.code(429).send({ error: "rate-limited" });
+    if (over(hits, clientIp(req), rateLimit.max, rateLimit.windowMs)) return reply.code(429).send({ error: "rate-limited" });
     const parsed = parseFeedback(req.body);
     // Screenshots sent here would be dropped while the note is stored; refuse instead.
     if (!parsed.ok || (req.body as Record<string, unknown> | null)?.screenshots !== undefined) {
@@ -161,7 +162,7 @@ export function registerFeedback(
       bodyLimit: MAX_SCREENSHOTS * MAX_SCREENSHOT_BASE64 + 64 * 1024,
       logLevel: "silent",
       onRequest: async (req, reply) => {
-        if (over(hits, req.ip, rateLimit.max, rateLimit.windowMs) || over(screenshotHits, req.ip, screenshotLimit.max, screenshotLimit.windowMs)) {
+        if (over(hits, clientIp(req), rateLimit.max, rateLimit.windowMs) || over(screenshotHits, clientIp(req), screenshotLimit.max, screenshotLimit.windowMs)) {
           return reply.code(429).send({ error: "rate-limited" });
         }
         if (uploading >= screenshotLimit.inFlight) return reply.code(503).send({ error: "busy" });

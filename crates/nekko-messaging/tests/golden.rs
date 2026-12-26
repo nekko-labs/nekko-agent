@@ -66,7 +66,9 @@ impl Harness {
         while let Some(e) = queue.pop_front() {
             let more = match e {
                 Effect::Tg(call) => {
-                    self.telegram.push(json!({ "url": call.url, "body": call.body }));
+                    // Buttons are recorded without the part that is random each run.
+                    let recorded = call.body.replace(&format!("m:{}:", self.bridge.run()), "m:");
+                    self.telegram.push(json!({ "url": call.url, "body": recorded }));
                     let reply = self.answer(&call.method, &call.body);
                     let result = telegram::reply(&call.method, 200, reply.to_string().as_bytes());
                     self.bridge.tg_done(call.id, result)
@@ -235,6 +237,14 @@ fn the_bridge_runs_the_golden_script() {
             if let Some(f) = op.get("failChat") {
                 h.fail_chat = f.as_str().map(str::to_string);
             }
+            let mut updates = updates.clone();
+            for u in updates.as_array_mut().into_iter().flatten() {
+                if let Some(Value::String(data)) = u.pointer_mut("/callback_query/data")
+                    && let Some(n) = data.strip_prefix("m:")
+                {
+                    *data = format!("m:{}:{n}", h.bridge.run());
+                }
+            }
             let reply = json!({ "ok": true, "result": updates });
             h.resolve_poll(telegram::reply("getUpdates", 200, reply.to_string().as_bytes()));
         } else if let Some(e) = op.get("pollError") {
@@ -269,4 +279,42 @@ fn the_bridge_runs_the_golden_script() {
         same(&json!(h.state_text), &step["state"], &what("state"));
         same(&h.bridge.status(), &step["status"], &what("status"));
     }
+}
+
+#[test]
+fn a_button_from_before_a_restart_approves_nothing() {
+    let host = FakeHost {
+        settings: json!({ "messaging": { "telegram": { "enabled": true, "botToken": "1:T", "allowedChatIds": ["42"] } } }),
+        sessions: HashMap::new(),
+    };
+    let start = || {
+        let mut b = Bridge::new(state::load(Some(br#"{"bindings":{"42":"s1"}}"#)), API);
+        b.update(host.settings.get("messaging"));
+        b
+    };
+    let ask = |b: &mut Bridge, call: &str| {
+        let event = json!({ "type": "tool_approval_required", "sessionId": "s1", "reason": "r", "severity": "high",
+            "call": { "id": call, "name": "bash", "input": { "command": format!("echo {call} {}", "x".repeat(700)) } } });
+        let fx = b.event(&event);
+        let sent = fx.iter().find_map(|e| match e {
+            Effect::Tg(c) if c.method == "sendMessage" => Some(serde_json::from_str::<Value>(&c.body).unwrap()),
+            _ => None,
+        });
+        sent.expect("an approval message")
+    };
+    let press = |b: &mut Bridge, data: &Value| {
+        let update = json!({ "update_id": 1, "callback_query": { "id": "q", "data": data, "message": { "message_id": 5, "chat": { "id": 42 }, "text": "t" } } });
+        let reply = json!({ "ok": true, "result": [update] });
+        b.poll_done(telegram::reply("getUpdates", 200, reply.to_string().as_bytes()), &host)
+    };
+    let (mut before, mut after) = (start(), start());
+    let old = ask(&mut before, "old");
+    let new = ask(&mut after, "new");
+    let text = new["text"].as_str().unwrap();
+    assert!(text.contains("\necho new x") && text.contains("Shortened"), "{text}");
+    let button = |m: &Value| m["reply_markup"]["inline_keyboard"][0][0]["callback_data"].clone();
+    assert!(button(&old).as_str().unwrap().len() <= 64, "Telegram's limit");
+    let approved = |fx: &[Effect]| fx.iter().any(|e| matches!(e, Effect::Approve { .. }));
+    assert!(!approved(&press(&mut after, &button(&old))));
+    assert!(approved(&press(&mut after, &button(&new))));
 }

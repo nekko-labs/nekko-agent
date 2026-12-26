@@ -2,12 +2,12 @@ import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// Advanced's own settings for a chat: every row of the desktop's Advanced Configurations panel, in its
+/// Advanced's own settings for a chat, open or not yet started (New chat, #5724): every row of the desktop's Advanced Configurations panel, in its
 /// order and groups (Environment, Privacy, Approach), each changeable from the phone (#5707). A row that
 /// can't change from here, or not with these settings, stays and says why, as the desktop's does.
 /// The groups are `configurations-panel-simple-detailed-design.html`'s narrow layout, as an inset list.
 struct AdvancedChatSettings: View {
-    let chat: ChatModel
+    let chat: any AdvancedChat
     let mode: PcSettings.ChatMode
     var pickMode: (PcSettings.ChatMode) -> Void
     /// Runs a change and shows what went wrong over the list.
@@ -17,6 +17,8 @@ struct AdvancedChatSettings: View {
     @Environment(\.palette) private var palette
     /// The list a row opens; the sheet shows it (`AdvancedChatSheet`), presented by the Configurations sheet.
     @Binding var open: Open?
+    /// New chat's Run on menu, in place of the row that says where a started chat runs.
+    var runOn: AnyView? = nil
 
     enum Open: String, Identifiable {
         case skills, prompts, tools, mcp, connectors, folders, grants
@@ -25,7 +27,7 @@ struct AdvancedChatSettings: View {
 
     private var facts: ChatConfigurationRules.Facts { Self.facts(chat, store: store) }
 
-    @MainActor static func facts(_ chat: ChatModel, store: ComputersStore) -> ChatConfigurationRules.Facts {
+    @MainActor static func facts(_ chat: any AdvancedChat, store: ComputersStore) -> ChatConfigurationRules.Facts {
         let s = chat.session
         let ro = chat.runOptions
         let provider = store.providers.first { $0.id == chat.providerId }
@@ -43,20 +45,23 @@ struct AdvancedChatSettings: View {
         let f = facts
         let s = chat.session
         Section("Environment") {
-            ConfigRow(symbol: f.sandbox ? "shippingbox" : "desktopcomputer", title: "Run on",
-                      detail: f.sandbox ? String(localized: "A container on the computer. Set up and left on the computer.")
-                          : String(localized: "Set when the chat starts. Start a new chat to run on another computer."),
-                      value: f.sandbox ? String(localized: "Sandbox") : store.active?.name ?? "", id: "configurations.runOn")
+            if let runOn {
+                runOn
+                if f.sandbox {
+                    ConfigRow(symbol: "shippingbox", title: "Sandbox", detail: String(localized: "This computer starts new chats in a container. Pick another configuration to leave it."), id: "configurations.sandbox")
+                }
+            } else {
+                ConfigRow(symbol: f.sandbox ? "shippingbox" : "desktopcomputer", title: "Run on",
+                          detail: f.sandbox ? String(localized: "A container on the computer. Set up and left on the computer.")
+                              : String(localized: "Set when the chat starts. Start a new chat to run on another computer."),
+                          value: f.sandbox ? String(localized: "Sandbox") : store.active?.name ?? "", id: "configurations.runOn")
+            }
             ConfigSwitch(symbol: "arrow.triangle.branch", title: "Use worktrees",
                          detail: ChatConfigurationRules.worktreeLock(f) ?? String(localized: "Edits land in a separate Git checkout, so your branch stays clean."),
                          isOn: s?.executionMode == "worktree", locked: ChatConfigurationRules.worktreeLock(f) != nil, id: "run.gitIsolation") { on in
                 run { try await chat.setRunOption("gitIsolation", .bool(on)) }
             }
-            Button { open = .folders } label: {
-                ConfigRow(symbol: "folder", title: "Folders", detail: nil, value: folderNames, opens: true, id: nil)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("configurations.folders")
+            ConnectedFolderRows(chat: chat, run: run) { open = .folders }
             ConfigChoice(symbol: "brain", title: "Memory", detail: ChatConfigurationRules.memoryLock(f) ?? memoryDetail,
                          options: [("all", String(localized: "Everything")), ("project", String(localized: "Project")), ("off", String(localized: "Off"))],
                          selection: chat.runOptions["memory"]?.string ?? "all", locked: ChatConfigurationRules.memoryLock(f) != nil, id: "run.memory") { v in
@@ -178,13 +183,6 @@ struct AdvancedChatSettings: View {
         }
     }
 
-    private var folderNames: String {
-        guard let s = chat.session else { return "" }
-        let ids = (s.workspaceId.map { [$0] } ?? []) + s.supportingWorkspaceIds
-        if ids.isEmpty { return String(localized: "No folder") }
-        return ids.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }.joined(separator: ", ")
-    }
-
     private func mcpValue(_ f: ChatConfigurationRules.Facts) -> String {
         if let lock = ChatConfigurationRules.outsideLock(f) { return lock }
         guard let servers = store.pcSettings.mcpServers else { return String(localized: "Set on the computer") }
@@ -203,23 +201,25 @@ struct AdvancedChatSettings: View {
 
 /// The list an Advanced row opens: Skills, Saved prompt, Tools, MCP servers, Connectors, Folders or what runs without asking.
 struct AdvancedChatSheet: View {
-    let chat: ChatModel
+    let chat: any AdvancedChat
     let which: AdvancedChatSettings.Open
     @Environment(ComputersStore.self) private var store
 
     var body: some View {
         let f = AdvancedChatSettings.facts(chat, store: store)
+        // New chat opens offline too: a list the phone could not read is not an empty one.
+        let away: LocalizedStringKey? = store.conn == .online ? nil : "Reconnect to the computer to see this list."
         switch which {
         case .skills:
             PickList(title: "Skills", note: "Saved skills go into this chat’s system prompt, so every message has them.",
-                     empty: "No saved skills yet. Install or save one on the computer’s Skills page.",
+                     empty: away ?? "No saved skills yet. Install or save one on the computer’s Skills page.",
                      items: chat.skills.map { .init(id: $0.name, name: "/\($0.name)", detail: $0.description) },
                      picked: { chat.session?.approachSkills ?? [] }, set: { try await chat.setApproachSkill($0, on: $1) })
                 .task { await chat.loadSkills() }
         case .prompts:
             PickList(title: "Saved prompt", note: ChatConfigurationRules.savedPromptsLock(f).map { _ in LocalizedStringKey("Sandbox chats skip saved prompts.") }
                         ?? "Saved prompts add their text to this chat’s system prompt, in the order you add them.",
-                     empty: "No saved prompts yet. Save one from the composer on the computer.",
+                     empty: away ?? "No saved prompts yet. Save one from the composer on the computer.",
                      items: store.pcSettings.prompts.map { .init(id: $0.id, name: $0.name, detail: $0.body.replacingOccurrences(of: "\n", with: " ")) },
                      picked: { chat.session?.savedPromptIds ?? [] }, set: { try await chat.setSavedPrompt($0, on: $1) })
         case .tools:
@@ -228,7 +228,7 @@ struct AdvancedChatSheet: View {
             SwitchList(title: "MCP servers",
                        note: f.sandbox ? "MCP is unavailable in Sandbox." : f.offline ? "Internet is blocked for this chat, so MCP servers are off."
                            : "Which servers’ tools this chat sees. A server switched off here keeps running for other chats.",
-                       empty: store.pcSettings.mcpServers == nil ? "Update Nekko Agent on the computer to choose MCP servers from the phone." : "No MCP servers yet.",
+                       empty: away ?? (store.pcSettings.mcpServers == nil ? "Update Nekko Agent on the computer to choose MCP servers from the phone." : "No MCP servers yet."),
                        items: (store.pcSettings.mcpServers ?? []).map {
                            .init(id: $0.id, name: $0.name, detail: $0.enabled ? nil : String(localized: "Off on the computer for every chat"), locked: !$0.enabled || f.sandbox || f.offline)
                        },
@@ -237,7 +237,7 @@ struct AdvancedChatSheet: View {
             SwitchList(title: "Connectors",
                        note: f.sandbox ? "Connectors are off in Sandbox." : f.offline ? "Internet is blocked for this chat, so connectors are off."
                            : "Connected services add a few recent items to this chat’s context. Switch off the ones this chat should not read.",
-                       empty: store.pcSettings.connectors == nil ? "Update Nekko Agent on the computer to choose connectors from the phone." : "No connectors connected yet. Connect them on the computer.",
+                       empty: away ?? (store.pcSettings.connectors == nil ? "Update Nekko Agent on the computer to choose connectors from the phone." : "No connectors connected yet. Connect them on the computer."),
                        items: (store.pcSettings.connectors ?? []).map { .init(id: $0, name: ChatConfigurationRules.connectorName($0), detail: nil, locked: f.sandbox || f.offline) },
                        on: { kind in !(chat.session?.disabledConnectors ?? []).contains(kind) }, set: { try await chat.setConnector($0, on: $1) })
         case .folders:
@@ -470,59 +470,3 @@ struct SwitchList: View {
     }
 }
 
-/// The chat's folders: its main one first (set when the chat starts), then the others, which can be
-/// taken out; Add a folder picks one of the computer's saved folders or types a path.
-struct ChatFoldersSheet: View {
-    let chat: ChatModel
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    @State private var adding = false
-    @State private var error: String?
-
-    private func name(_ id: String) -> String { store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }
-
-    var body: some View {
-        let s = chat.session
-        NavigationStack {
-            List {
-                if let error { Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.danger) }
-                Section {
-                    if let main = s?.workspaceId {
-                        ConfigRow(symbol: "folder", text: Text(verbatim: name(main)), detail: String(localized: "Main folder, set when the chat starts"), id: "folders.main")
-                    } else if s?.supportingWorkspaceIds.isEmpty ?? true {
-                        Text("No folder").foregroundStyle(palette.inkSoft)
-                    }
-                    ForEach(s?.supportingWorkspaceIds ?? [], id: \.self) { id in
-                        ConfigRow(symbol: "folder", text: Text(verbatim: name(id)), detail: nil, id: "folders.\(id)")
-                            .swipeActions {
-                                Button(role: .destructive) { remove(id) } label: { Label("Remove", systemImage: "minus.circle") }
-                            }
-                            .contextMenu { Button(role: .destructive) { remove(id) } label: { Label("Remove from this chat", systemImage: "minus.circle") } }
-                    }
-                    Button { adding = true } label: { Label("Add a folder", systemImage: "plus") }
-                        .foregroundStyle(palette.accent)
-                        .disabled(chat.running)
-                        .accessibilityIdentifier("folders.add")
-                } footer: {
-                    Text(chat.running ? "Folders can change once the reply finishes." : "Swipe a folder to take it out of this chat.")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(palette.paper)
-            .navigationTitle("Folders")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .presentationBackground(palette.paper)
-        .sheet(isPresented: $adding) {
-            FolderPicker(load: { try await chat.foldersToPick() }, addSaved: { try await chat.addSavedFolder($0) },
-                         addTyped: { try await chat.addTypedFolder($0) }) { _ in }
-        }
-    }
-
-    private func remove(_ id: String) {
-        error = nil
-        Task { do { try await chat.removeFolder(id) } catch { self.error = error.localizedDescription } }
-    }
-}

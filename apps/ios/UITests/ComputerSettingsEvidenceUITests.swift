@@ -4,8 +4,18 @@ import XCTest
 final class ComputerSettingsEvidenceUITests: XCTestCase {
     private var baseline: Bool { ProcessInfo.processInfo.environment["NEKKO_COMPUTER_BASELINE"] == "1" }
 
-    func testComputersListEvidence() {
+    // One pass down the default computer page. Leave the destructive prompt until last.
+    // A disconnected computer, enabled service or configured runners need separate fixtures.
+    func testDefaultComputerSettings() {
         let app = launch()
+        XCTContext.runActivity(named: "Computers list") { _ in checkList(app) }
+        openComputer(app)
+        XCTContext.runActivity(named: "Model filters") { _ in checkModels(app) }
+        XCTContext.runActivity(named: "No runners and service off") { _ in checkDefaults(app) }
+        XCTContext.runActivity(named: "Sign-out confirmation") { _ in checkSignOut(app) }
+    }
+
+    private func checkList(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["computers.row"].firstMatch.waitForExistence(timeout: 10))
         if !baseline {
             XCTAssertTrue(app.switches.matching(NSPredicate(format: "identifier BEGINSWITH %@", "computer.connection.")).firstMatch.exists)
@@ -30,9 +40,7 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "general-computer-menu")
     }
 
-    func testModelsEvidenceAndFilters() {
-        let app = launch()
-        openComputer(app)
+    private func checkModels(_ app: XCUIApplication) {
         let list = app.collectionViews.firstMatch
         let models = app.descendants(matching: .any)["computer.models"]
         if baseline {
@@ -82,9 +90,7 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "computer-disconnected")
     }
 
-    func testComputerSignOutStaysOnItsPageAndConfirms() {
-        let app = launch()
-        openComputer(app)
+    private func checkSignOut(_ app: XCUIApplication) {
         let signOut = app.buttons["safety.signOut"]
         scrollTo(signOut, in: app.collectionViews.firstMatch)
         XCTAssertTrue(signOut.waitForExistence(timeout: 10), "the computer page keeps its sign-out action")
@@ -107,17 +113,20 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "cloud-profile-sign-out-confirmation")
     }
 
-    func testServiceOptInAndRestartConfirmation() throws {
-        if baseline { throw XCTSkip("Service controls are new") }
-        let app = launch()
-        openComputer(app)
-        let list = app.collectionViews.firstMatch
+    private func checkDefaults(_ app: XCUIApplication) {
         let instructions = app.staticTexts["service.optInInstructions"]
-        scrollTo(instructions, in: list)
+        scrollTo(instructions, in: app.collectionViews.firstMatch)
         XCTAssertTrue(instructions.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["service.restart"].exists)
-        attach(app, "computer-service-opt-in-off")
-        app.terminate()
+        XCTAssertFalse(app.staticTexts["CI runners"].exists)
+        attach(app, "computer-fleet-runners-none")
+        if !baseline {
+            XCTAssertFalse(app.buttons["service.restart"].exists)
+            attach(app, "computer-service-opt-in-off")
+        }
+    }
+
+    func testEnabledServiceRestartConfirmation() throws {
+        if baseline { throw XCTSkip("Service controls are new") }
         let enabled = launch(["-uiTestServiceEnabled"])
         openComputer(enabled)
         let restart = enabled.buttons["service.restart"]
@@ -132,16 +141,6 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
     }
 
     func testFleetRunners() {
-        // Without runners in the organizations (the default fixture), the section is absent.
-        let plain = launch()
-        openComputer(plain)
-        let list = plain.collectionViews.firstMatch
-        let service = plain.staticTexts["service.optInInstructions"]
-        scrollTo(service, in: list)
-        XCTAssertTrue(service.waitForExistence(timeout: 10))
-        XCTAssertFalse(plain.staticTexts["CI runners"].exists)
-        attach(plain, "computer-fleet-runners-none")
-        plain.terminate()
         let app = launch(["-uiTestFleetRunners"])
         openComputer(app)
         let row = app.descendants(matching: .any)["fleetRunners.computer"].firstMatch
@@ -150,6 +149,27 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "running a job (1 of 2 VMs)")).firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Travel laptop, Offline")).firstMatch.exists)
         attach(app, "computer-fleet-runners")
+    }
+
+    /// Set up now on my computer (#5794): Computers, the picker, the computer's answer, and no computer to use.
+    func testFleetSetup() {
+        if baseline { return }
+        let app = launch(["-uiTestFleetSetup"])
+        let now = app.buttons["fleetSetup.now"].firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-1-computers")
+        now.tap()
+        XCTAssertTrue(app.staticTexts["Nobody is using it"].waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-2-pick")
+        app.buttons["fleetSetup.computer"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["It’s open on Studio Mac"].waitForExistence(timeout: 10))
+        attach(app, "fleet-setup-3-opened")
+        app.buttons["Pick another computer"].tap()
+        let other = app.buttons["fleetSetup.other"]
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        other.tap()
+        XCTAssertTrue(app.staticTexts["First, a computer"].waitForExistence(timeout: 5))
+        attach(app, "fleet-setup-4-no-computers")
     }
 
     private func launch(_ extra: [String] = []) -> XCUIApplication {

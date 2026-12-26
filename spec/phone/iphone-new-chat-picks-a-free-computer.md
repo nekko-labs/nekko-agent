@@ -30,7 +30,7 @@ Settled with Davide (2026-11-05):
 
 ## How it works
 
-- `activity:state` (nekkod, the B1 idle signals) is a phone **Read** channel (`PHONE_ACTIVITY_READ_CHANNELS`). The computer projects it to `PHONE_ACTIVITY_VIEW`: `userActive`, `chatActive`, `headless` and `strain` (on battery, low, hot). Never `idleSeconds`, `power`, `cpuC` or `gpuC`. The phone's arguments are dropped, so the computer's own idle threshold (`automationIdleMinutes`) applies. Read off refuses it like every read.
+- `activity:state` (nekkod, the B1 idle signals) is a phone **Read** channel (`PHONE_ACTIVITY_READ_CHANNELS`). The computer projects it to `PHONE_ACTIVITY_VIEW`: `userActive`, `chatActive`, `headless`, `strain` (on battery, low, hot) and `form` (laptop, desktop, server or VM, for its drawing in Fleet). Never `idleSeconds`, `power`, `cpuC` or `gpuC`. The phone's arguments are dropped, so the computer's own idle threshold (`automationIdleMinutes`) applies. Read off refuses it like every read.
 - `ComputersStore.pickMachine(lastUsed:)` (NekkoKit `MachinePick.swift`) asks every online computer `activity:state` and `providers:list` in parallel (4 s each), over the active connection or the computer's fleet link, and counts the chats replying there from the fleet's event streams.
 - `MachinePicker.pick` ranks the online computers with an enabled model server (Ollama, LM Studio, llama.cpp, vLLM): nobody using it, then didn't say (an older computer, or the read failed), then someone at it, then a chat replying. Ties go to the computer used last, then to one not on battery or hot, then to pairing order. If the best is busy, the one used last.
 - `ComputersStore.localModel(on:prefer:)` reads the target's providers and models over its link before it becomes active. Provider IDs belong to each computer: the selected model is matched across the target's enabled local providers before falling back to its last or loaded model. Then New chat makes it active (the link is handed over, no new connection).
@@ -47,7 +47,7 @@ Settled with Davide (2026-11-05):
 - Both busy: the chat stays on the one used last, and the line says so.
 - B offline: B isn't asked or picked.
 - A folder chosen, a cloud model, or New chat from A's own list: no Auto, no line.
-- The phone's view of `activity:state` holds only the four fields, and the phone can't change the threshold (`nekko-remote` `says_whether_the_computer_is_in_use_and_nothing_more`).
+- The phone's view of `activity:state` holds only those five fields, and the phone can't change the threshold (`nekko-remote` `says_whether_the_computer_is_in_use_and_nothing_more`).
 
 ## Not verified yet
 

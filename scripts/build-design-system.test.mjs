@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GLYPHS, ICONS, SPEC, block, build, declarations, gentlefaceIcons, renderPage, resolveValue, rules, shown, statusGlyphs, themes, tokensCss } from './build-design-system.mjs';
 
-const THEME_CSS = "@layer utilities {\n  :root {\n    --paper: #fff; --ink: #000; --accent: #5a2352; --info: #1f6680; --success-text: #226f49; --ease-out: ease; --q-group: 20px;\n    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);\n    --dur-med: 0.2s;\n  }\n  [data-theme='dark'] {\n    --paper: #0b0c14; /* Dusk */\n  }\n  [data-theme='dark'][data-preset='nord'] {\n    --paper: #1e222a;\n  }\n}";
+const THEME_CSS = "@layer utilities {\n  :root, [data-theme='light'] {\n    --paper: #fff; --ink: #000; --accent: #5a2352; --info: #1f6680; --success-text: #226f49; --ease-out: ease; --q-group: 20px;\n    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);\n    --dur-med: 0.2s;\n  }\n  [data-theme='dark'] {\n    --paper: #0b0c14; /* Dusk */\n  }\n  [data-theme='dark'][data-preset='nord'] {\n    --paper: #1e222a;\n  }\n}";
 
 test('block matches nested braces', () => {
   assert.equal(block('a { b { c: 1; } d: 2; } e { }', 'a').trim(), 'b { c: 1; } d: 2;');
@@ -30,7 +30,7 @@ test('tokensCss scopes both colourways, with an invert for the footer', () => {
   assert.match(out, /:root, \.ds-light \{\n[^}]*--paper: #fff;/);
   assert.match(out, /:root\[data-ds-theme='dusk'\], \.ds-dusk, :root:not\(\[data-ds-theme='dusk'\]\) \.ds-invert \{/);
   assert.match(out, /:root\[data-ds-theme='dusk'\] \.ds-invert \{\n[^}]*--paper: #fff;/);
-  assert.throws(() => tokensCss("@layer utilities {\n  :root {\n    --paper: #fff;\n  }\n  [data-theme='dark'] { }\n}"), /lost --ink/);
+  assert.throws(() => tokensCss("@layer utilities {\n  :root, [data-theme='light'] {\n    --paper: #fff;\n  }\n  [data-theme='dark'] { }\n}"), /lost --ink/);
 });
 
 test('rules come from docs/design-system.md: six principles and the checklist', () => {

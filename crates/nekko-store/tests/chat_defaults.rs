@@ -100,6 +100,37 @@ fn saved_mode_is_the_baseline_and_manual_choices_override_only_their_fields() {
 }
 
 #[test]
+fn local_only_starter_leaves_tool_approach_unset_without_rewriting_saved_choices() {
+    let dir = std::env::temp_dir().join(format!("nekko-chat-local-only-{}", std::process::id()));
+    let store = SessionStore::new(&dir);
+    let starter_settings = json!({ "defaultSavedModeId": "local" });
+    let local = store.create_with_mode_defaults(None, None, None, &starter_settings, true).unwrap();
+    assert_eq!(local["savedModeId"], "local");
+    assert_eq!(local["offline"], true);
+    assert_eq!(local["cloudOnly"], false);
+    assert!(local.get("toolApproach").is_none());
+
+    let mut saved_settings = starter_settings.clone();
+    saved_settings["savedModes"] = json!([{ "id": "local", "name": "Local only", "icon": "laptop", "options": {
+        "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false,
+        "disabledTools": [], "models": "local", "toolApproach": "code"
+    } }]);
+    let explicit = store.create_with_mode_defaults(None, None, None, &saved_settings, true).unwrap();
+    assert_eq!(explicit["toolApproach"], "code");
+
+    for approach in ["list", "code"] {
+        let mut settings = starter_settings.clone();
+        settings["defaultSessionOptions"] = json!({ "toolApproach": approach });
+        let chat = store.create_with_mode_defaults(None, None, None, &settings, true).unwrap();
+        assert_eq!(chat["toolApproach"], approach);
+    }
+    let reopened = SessionStore::new(&dir);
+    assert_eq!(reopened.get(local["id"].as_str().unwrap()).unwrap(), local);
+    assert_eq!(reopened.get(explicit["id"].as_str().unwrap()).unwrap(), explicit);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn new_chats_start_on_fusion_unless_the_defaults_say_otherwise() {
     let dir = std::env::temp_dir().join(format!("nekko-chat-fusion-{}", std::process::id()));
     let store = SessionStore::new(&dir);

@@ -126,7 +126,7 @@ jobs:
             apps/*/dist/
             apps/desktop/out/
           if-no-files-found: error
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # Pinned to the v2 tag's commit (v2.9.2): the required job must not pick up
       # a moved tag unreviewed.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -157,7 +157,7 @@ jobs:
       # dtolnay/rust-toolchain@stable overrode the pin with the newest stable, whose
       # rustfmt rejects code the pinned one accepts.
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Each check runs whatever the one before found. A line of formatting used to
       # stop the job here, and the tests on Linux and Windows then didn't run for days.
       - if: runner.os == 'Linux'
@@ -197,7 +197,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache pinned native browser dependencies and build
         uses: actions/cache@v5
         with:
@@ -269,8 +269,8 @@ jobs:
       # The Local Web UI runs behind the engine daemon, as the desktop does; the
       # server finds this release build in target/ (so the terminal keypress
       # budget measures nekkod's pty and its /api/term socket).
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build -p nekkod --release --locked
       # The web build comes from the `build` job (uploaded right after its
       # build:web, long before this release cargo build finishes). It is fetched
@@ -370,8 +370,8 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm run build:web
       - run: npm run build -w @nekko-agent/relay-server
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # nekkod, and the stand-in sd-server the image turn runs on.
       - run: cargo build -p nekkod --examples --bins --locked
       - name: Hypergate (for the MCP HTTP transport)
@@ -415,7 +415,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: node scripts/third-party.mjs check
 
   gate:

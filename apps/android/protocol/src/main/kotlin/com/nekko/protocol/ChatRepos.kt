@@ -112,8 +112,34 @@ sealed interface RepoCloneResult {
     }
 }
 
+/** The repository a saved folder was cloned from (`WorkspaceRepo` in shared/workspace.ts): its provider (`github`, `gitlab`) and `owner/name`. */
+data class WorkspaceRepo(val provider: String, val fullName: String) {
+    companion object {
+        /** Null for a plain folder, and for a provider this app doesn't know yet. */
+        fun from(e: JsonElement?): WorkspaceRepo? {
+            val o = e.obj() ?: return null
+            val provider = o.str("provider")?.takeIf { it == "github" || it == "gitlab" } ?: return null
+            return WorkspaceRepo(provider, o.str("fullName")?.takeIf { it.isNotEmpty() } ?: return null)
+        }
+    }
+}
+
 /** Which folders a chat has, and the rules for adding one from a phone. */
 object ChatFolders {
+    /**
+     * The folders New chat starts with, main one first (#5852): the ones chosen for it, "no folder" included; otherwise
+     * the computer's starred ([defaults]). One the computer no longer has is left out, once its list is known.
+     */
+    fun forNewChat(draft: Draft, defaults: List<String>, saved: List<WorkspaceFolder>): List<String> {
+        val known = saved.mapTo(mutableSetOf()) { it.id }
+        if (!draft.foldersChosen && draft.workspaceId == null) return defaults.distinct().filter { it in known }
+        return (listOfNotNull(draft.workspaceId) + draft.supportingWorkspaceIds).distinct().filter { known.isEmpty() || it in known }
+    }
+
+    /** The folders and repositories in a chat, its main one first. One the computer no longer lists stays, named [unknown]. */
+    fun connected(saved: List<WorkspaceFolder>, primary: String?, supporting: List<String>, unknown: String): List<WorkspaceFolder> =
+        (listOfNotNull(primary) + supporting).distinct().map { id -> saved.firstOrNull { it.id == id } ?: WorkspaceFolder(id, unknown) }
+
     /**
      * The supporting folders after adding [id], or null when the chat already has it. The primary
      * stays: a phone cannot call `session:setWorkspace`, so a chat with no primary just gets one more

@@ -38,6 +38,42 @@ final class PreviewLoaderTests: XCTestCase {
         XCTAssertNotNil(loader.cached(artifact: "s2", "/p/index.html"))
     }
 
+    func testReadsTheSyncedCopyWhileTheComputerIsAwayAndTheLiveFileOnceItIsBack() async throws {
+        final class Link: @unchecked Sendable { var up = false }
+        let link = Link()
+        let loader = PreviewLoader(read: { _ in
+            guard link.up else { throw RelayError("Your computer is offline.") }
+            return try JSONValue.parse(#"{"path":"/p/a.html","mime":"text/html","size":4,"kind":"text","content":"live","truncated":false}"#)
+        })
+        loader.synced = { $0 == "/p/a.html" ? Data("copy".utf8) : nil }
+        let copy = try await loader.artifact("s1", "/p/a.html")
+        XCTAssertEqual(String(data: copy.data, encoding: .utf8), "copy")
+        XCTAssertEqual(copy.mime, "text/html")
+        XCTAssertEqual(copy.charset, "utf-8")
+        do {
+            _ = try await loader.artifact("s1", "/p/other.html")
+            XCTFail("a file with no copy still says why")
+        } catch { XCTAssertEqual((error as? RelayError)?.message, "Your computer is offline.") }
+        link.up = true
+        let live = try await loader.artifact("s1", "/p/a.html")
+        XCTAssertEqual(String(data: live.data, encoding: .utf8), "live", "the copy is not kept over the computer's file")
+    }
+
+    func testOnlyTheChatsOwnComputerLendsACopy() {
+        func entry(_ device: String, _ name: String, thumbOnly: Bool = false) -> LibraryEntry {
+            LibraryEntry(id: device, deviceId: device, device: name, path: "/p/a.html", title: "", kind: "design", chat: "",
+                         modifiedAt: 1, size: 1, thumbOnly: thumbOnly, hasThumb: false, fileName: "a.html")
+        }
+        let entries = [entry("d1", "Laptop"), entry("d2", "Studio")]
+        func own(_ id: String, _ name: String, _ list: [LibraryEntry]) -> String? {
+            LibraryMatch.ownCopy(for: "/p/a.html", in: list, computerId: id, computerName: name)?.id
+        }
+        XCTAssertEqual(own(Computer.accountPrefix + "d2", "Renamed", entries), "d2")
+        XCTAssertEqual(own("paired", "laptop", entries), "d1")
+        XCTAssertNil(own("paired", "Desk", entries))
+        XCTAssertNil(own("d1", "Laptop", [entry("d1", "Laptop", thumbOnly: true)]))
+    }
+
     func testFetchesLoopbackPagesAndRefusesRedirectsAway() async throws {
         let loader = PreviewLoader(read: { r in
             let url = r.args[1].string ?? ""

@@ -1,4 +1,5 @@
 import { Toggle } from '../primitives/index.js';
+import { tx } from '../../texts.js';
 
 /**
  * A server's on/off switch and its state, as one control.
@@ -29,8 +30,8 @@ export function ServerPowerSwitch({
   /** What it powers, for the accessible label: "model server", "agent server". */
   labelWhat: string;
 }) {
-  const action = running ? `Stop ${labelWhat}` : `Start ${labelWhat}`;
-  const label = unavailable ?? (busy ? 'Working…' : running ? 'Serving' : 'Stopped');
+  const action = labelWhat === 'model server' ? (running ? tx('Stop model server') : tx('Start model server')) : running ? `Stop ${labelWhat}` : `Start ${labelWhat}`;
+  const label = unavailable ?? (busy ? tx('Working…') : running ? tx('Serving') : tx('Stopped'));
   return (
     <label className="flex shrink-0 items-center gap-2 text-xs font-medium" title={unavailable ?? action}>
       {/* Wide enough for every state, so the switch does not move when it flips. */}

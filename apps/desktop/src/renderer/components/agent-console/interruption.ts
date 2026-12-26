@@ -2,6 +2,7 @@ import { CHATGPT_SIGN_IN_REQUIRED } from '../providers/chatGptSignIn.js';
 import { isContextOverflowError, isUsageLimitFailure, lastReplyInterrupted, type AgentEvent, type ChatMessage, type ProviderConfig, type ProviderKind, type Session } from '@nekko-agent/shared';
 import { accountIdentity, familyOf, identityLine } from '../../providerAccounts.js';
 import type { ToastContext } from '../../store.js';
+import { tx, msg } from '../../texts.js';
 
 /** Only attribute a usage-limit error to the turn that reported it, never the current picker. */
 export function usageLimitToastContext(
@@ -22,7 +23,7 @@ export function usageLimitToastContext(
  * app was closed or the host restarted while it ran, so no `error` event ever
  * reached the pane (see `lastReplyInterrupted`).
  */
-export const PERSISTED_INTERRUPTION = 'This reply was interrupted before it finished.';
+export const PERSISTED_INTERRUPTION = msg('This reply was interrupted before it finished.');
 
 /**
  * `signInName` names who refused the sign-in ("Claude Code", "ChatGPT"), so a
@@ -33,12 +34,14 @@ export function describeInterruption(message: string, canContinue: boolean, sign
   const interrupted = message === PERSISTED_INTERRUPTION;
   const overflow = !paused && !interrupted && isContextOverflowError(message);
   const detail = paused
-    ? 'You stopped this reply.'
-    : overflow
-      ? 'The conversation outgrew the model\'s context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.'
-      : /^terminated\.?$/i.test(message.trim())
-        ? 'The response stream ended unexpectedly. The provider did not report a specific cause.'
-        : message;
+    ? tx('You stopped this reply.')
+    : interrupted
+      ? tx(PERSISTED_INTERRUPTION)
+      : overflow
+        ? tx("The conversation outgrew the model's context window. Nekko Agent compacts it and carries on by itself; this stays only if that could not happen.")
+        : /^terminated\.?$/i.test(message.trim())
+          ? tx('The response stream ended unexpectedly. The provider did not report a specific cause.')
+          : message;
   // Nothing went wrong, so the way on is Continue rather than Retry.
   const continues = paused || interrupted;
   const authError = message === CHATGPT_SIGN_IN_REQUIRED || (providerKind === 'chatgpt'
@@ -53,11 +56,12 @@ export function describeInterruption(message: string, canContinue: boolean, sign
     paused: continues || overflow,
     continues,
     signInExpired,
+    needsFolder: isFolderNeeded(message),
     reason,
-    title: paused ? 'Reply paused' : interrupted ? 'Reply interrupted' : overflow ? 'Out of context' : signInExpired ? 'Sign-in expired' : 'Reply failed',
+    title: paused ? tx('Reply paused') : interrupted ? tx('Reply interrupted') : overflow ? tx('Out of context') : signInExpired ? tx('Sign-in expired') : tx('Reply failed'),
     detail: `${reason} ${continues
-      ? canContinue ? 'The work so far is saved; Continue picks up from here.' : 'Nothing was written yet; Continue sends your message again.'
-      : canContinue ? 'The work so far is saved; Retry picks up from here.' : 'No resumable progress was saved. Retry uses the saved conversation.'}`,
+      ? canContinue ? tx('The work so far is saved; Continue picks up from here.') : tx('Nothing was written yet; Continue sends your message again.')
+      : canContinue ? tx('The work so far is saved; Retry picks up from here.') : tx('No resumable progress was saved. Retry uses the saved conversation.')}`,
   };
 }
 
@@ -82,9 +86,14 @@ export function isAuthError(message: string): boolean {
   return /\b401\b|unauthori[sz]ed|token_expired|invalid_api_key|authentication_(error|failed)|sign(ing)? in again|\bnot (signed|logged) in\b|please run \/login/i.test(message);
 }
 
+/** Whether a reply never started because its chat has no folder: agent apps, Claude's own included, run in one. */
+export function isFolderNeeded(message: string): boolean {
+  return /needs a workspace folder to run in/i.test(message);
+}
+
 /** What a signed-out notice says, in place of the provider's raw error. */
 export function signInExpiredReason(name?: string): string {
-  return `${name?.trim() || 'This provider'} is signed out, or its sign-in expired. Sign in again, then retry.`;
+  return tx('{name} is signed out, or its sign-in expired. Sign in again, then retry.', { name: name?.trim() || tx('This provider') });
 }
 
 /** Only retire an inferred transcript warning; real errors remain until dismissed. */

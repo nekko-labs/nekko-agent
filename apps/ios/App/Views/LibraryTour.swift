@@ -149,6 +149,7 @@ struct LibraryTourView: View {
             }
         }
         .onDisappear { run?.cancel() }
+        // A container, or its identifier replaces the ones on its buttons.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.tour")
     }

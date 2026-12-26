@@ -6,11 +6,13 @@ import { useStore } from '../store.js';
 import { LevelWord } from './PluginWords.js';
 import { Group, Row } from './primitives/index.js';
 import { Toggle } from './primitives/Toggle.js';
-import { WorkflowExplainer } from './SkillWorkflow.js';
+import { MiniWorkflow, SKILL_GRID, WorkflowExplainer } from './SkillWorkflow.js';
+import { tx } from '../texts.js';
 
 /*
  * Plugins › Skills › Installed (#5461): the skills agents can use now, by where
- * they came from. A row opens the skill's page in place of the list.
+ * they came from, in cards like the Marketplace's. A card opens the skill's page
+ * in place of the grid.
  */
 
 const ORIGIN_TOOL_LABEL: Record<SkillOrigin['tool'], string> = {
@@ -22,8 +24,8 @@ const ORIGIN_TOOL_LABEL: Record<SkillOrigin['tool'], string> = {
   'nekko-plugin': 'Nekko plugins',
 };
 
-/** Built-in skills shown before "Show all". */
-const BUILT_IN_SHOWN = 5;
+/** Built-in skills shown before "Show all": whole rows at two and three across. */
+const BUILT_IN_SHOWN = 6;
 
 /** Where a skill came from, in words, or nothing for a built-in or added one. */
 function originWords(origin?: SkillOrigin): string | undefined {
@@ -67,13 +69,14 @@ export function InstalledSkills() {
   if (open) return <InstalledSkillPage key={open.id} skill={open} copy={copies.get(open.id)} onBack={() => setOpenId(null)} />;
 
   const lost = lostSkills(records).filter((l) => !q || l.name.toLowerCase().includes(q));
-  const row = (s: SkillDef, meta?: React.ReactNode, trailing?: React.ReactNode) => (
-    <Row key={s.id} stacked data-skill-row={s.id} title={`/${s.name}`} titleClassName="font-mono" detail={s.description} meta={meta} trailing={trailing} onClick={() => setOpenId(s.id)} />
+  const cards = (list: React.ReactNode[]) => <div className="grid gap-3" style={{ gridTemplateColumns: SKILL_GRID }}>{list}</div>;
+  const card = (s: SkillDef, meta?: React.ReactNode, control?: React.ReactNode) => (
+    <InstalledCard key={s.id} skill={s} meta={meta} control={control} onOpen={() => setOpenId(s.id)} />
   );
-  const addedRow = (s: SkillDef) => {
+  const addedCard = (s: SkillDef) => {
     const copy = copies.get(s.id);
     const words = copy?.blocked ? <span className="text-danger-text">Stopped by Nekko</span> : copy?.level && <LevelWord level={copy.level} />;
-    return row(s, words, copy?.plugin && <span className="pr-3"><SkillSwitch name={s.name} copy={copy} /></span>);
+    return card(s, words, copy?.plugin && <SkillSwitch name={s.name} copy={copy} />);
   };
   return (
     <div data-installed-skills>
@@ -89,25 +92,25 @@ export function InstalledSkills() {
         {lost.length > 0 && <LostSkills lost={lost} />}
         {added.length > 0 && (
           <Group title="Added by you" meta={added.length} data-skill-group="added">
-            <div className="-mx-3">{added.map(addedRow)}</div>
+            {cards(added.map(addedCard))}
           </Group>
         )}
         {plugins.length > 0 && (
           <Group title="From your plugins" meta={plugins.length} data-skill-group="plugins">
-            <div className="-mx-3">{plugins.map((s) => row(s, originWords(s.origin)))}</div>
+            {cards(plugins.map((s) => card(s, originWords(s.origin))))}
           </Group>
         )}
         {builtIn.length > 0 && (
           <Group title="Built in" meta={builtIn.length} data-skill-group="built-in">
-            <div className="-mx-3">{builtInShown.map((s) => row(s))}</div>
+            {cards(builtInShown.map((s) => card(s, 'Built in')))}
             {builtInShown.length < builtIn.length && (
-              <button type="button" className="btn btn-ghost mt-1 -ml-3 text-xs" onClick={() => setAllBuiltIn(true)}>Show all {builtIn.length}</button>
+              <button type="button" className="btn btn-ghost mt-3 text-xs" onClick={() => setAllBuiltIn(true)}>Show all {builtIn.length}</button>
             )}
           </Group>
         )}
         {apps.length > 0 && (
           <Group title="From other apps" meta="Read from their folders. Nekko never edits them." data-skill-group="apps">
-            <div className="-mx-3">{apps.map((s) => row(s, originWords(s.origin)))}</div>
+            {cards(apps.map((s) => card(s, originWords(s.origin))))}
           </Group>
         )}
         {q && lost.length + added.length + plugins.length + builtIn.length + apps.length === 0 && (
@@ -115,6 +118,22 @@ export function InstalledSkills() {
         )}
       </div>
     </div>
+  );
+}
+
+/** One installed skill. The whole card opens its page; the switch stays a switch. */
+function InstalledCard({ skill: s, meta, control, onOpen }: { skill: SkillDef; meta?: React.ReactNode; control?: React.ReactNode; onOpen: () => void }) {
+  return (
+    // The title button has no handler of its own: its click (or Enter on it) bubbles up here, as on a Marketplace card.
+    <article className="card flex h-60 min-w-0 cursor-pointer flex-col gap-2 overflow-hidden p-4" aria-label={s.name} onClick={onOpen} data-skill-row={s.id}>
+      <div className="flex min-h-6 shrink-0 items-center justify-between gap-2">
+        <button type="button" className="min-w-0 text-left"><span className="block truncate font-mono text-sm font-semibold hover:underline">/{s.name}</span></button>
+        {control && <span className="flex shrink-0" onClick={(e) => e.stopPropagation()}>{control}</span>}
+      </div>
+      <p className="line-clamp-2 shrink-0 text-xs text-ink-soft">{s.description}</p>
+      <div className="flex min-h-0 flex-1 items-center overflow-hidden"><MiniWorkflow workflow={s.workflow} /></div>
+      <div className="shrink-0 truncate text-2xs text-ink-faint">{meta}</div>
+    </article>
   );
 }
 
@@ -241,7 +260,7 @@ function InstalledSkillPage({ skill, copy: own, onBack }: { skill: SkillDef; cop
         <div className="flex shrink-0 items-center gap-2">
           {copy?.plugin && <SkillSwitch name={skill.name} copy={copy} />}
           {copy && <button type="button" className="btn btn-ghost text-danger-text" disabled={removing} onClick={() => void remove()}>Remove</button>}
-          <button type="button" className="btn btn-primary gap-2" disabled={!usable} title={usable ? undefined : 'Turn it on to use it'} onClick={() => attachSkillToChat(skill)}><SendIcon className="h-4 w-4" />Use in chat</button>
+          <button type="button" className="btn btn-primary gap-2" disabled={!usable} title={usable ? undefined : 'Turn it on to use it'} onClick={() => attachSkillToChat(skill)}><SendIcon className="h-4 w-4" />{tx('Use in chat')}</button>
         </div>
       </div>
       <div className="mt-5 flex h-[440px] flex-col overflow-hidden rounded-xl bg-surface shadow-(--shadow-md)" data-skill-workflow>

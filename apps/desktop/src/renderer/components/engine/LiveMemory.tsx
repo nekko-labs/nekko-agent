@@ -5,6 +5,7 @@ import { StatusDot } from '../primitives/index.js';
 import { MemoryBar, OTHER_COLOR, Swatch, seriesColor, shadeOf, type BarSegment } from './MemoryBar.js';
 import { breakdown, livePools, type AspectPart, type LivePool, type LiveModelSegment } from './memoryBreakdown.js';
 import { contextPerSession, sessionsOf, toPlacementRequest } from './loadSettings.js';
+import { lowerLabel, tx, useTexts, msg } from '../../texts.js';
 
 /**
  * Loaded models' live memory bar.
@@ -21,12 +22,12 @@ import { contextPerSession, sessionsOf, toPlacementRequest } from './loadSetting
 export const LIVE_MS = 2000;
 
 const ASPECT_LABEL: Record<AspectPart['aspect'], string> = {
-  weights: 'Weights',
-  experts: 'Expert cache',
-  context: 'Context',
-  working: 'Working space',
-  pinned: 'Pinned copy',
-  model: 'In memory',
+  weights: msg('Weights'),
+  experts: msg('Expert cache'),
+  context: msg('Context'),
+  working: msg('Working space'),
+  pinned: msg('Pinned copy'),
+  model: msg('In memory'),
 };
 
 export function LiveMemory({
@@ -45,6 +46,7 @@ export function LiveMemory({
   memory?: EngineMemory;
   reserveBytes: number | null;
 }) {
+  useTexts();
   const [gpu, setGpu] = useState<GpuStats | null>(null);
   const [system, setSystem] = useState<SystemStats | null>(null);
   const [read, setRead] = useState(false);
@@ -126,11 +128,11 @@ export function LiveMemory({
     if (!read) return <span className="mt-(--q-heading) block h-4 rounded bg-surface-2" aria-hidden />;
     return total > 0 && memory?.budgetBytes ? (
       <div className="mt-(--q-heading)">
-        <span className="block h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label="Model memory in use" aria-valuemin={0} aria-valuemax={memory.budgetBytes} aria-valuenow={total}>
+        <span className="block h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={tx('Model memory in use')} aria-valuemin={0} aria-valuemax={memory.budgetBytes} aria-valuenow={total}>
           <span className="block h-full rounded-full bg-accent transition-[width] duration-(--dur-slow) ease-(--ease-out)" style={{ width: `${Math.min(100, (total / memory.budgetBytes) * 100)}%` }} />
         </span>
         <p className="mt-(--q-tight) text-2xs text-ink-faint">
-          {formatBytes(total)} of {formatBytes(memory.budgetBytes)}
+          {tx('{used} of {total}', { used: formatBytes(total), total: formatBytes(memory.budgetBytes) })}
         </p>
       </div>
     ) : null;
@@ -171,7 +173,7 @@ export function LiveMemory({
               {/* Wraps under the name on a narrow window rather than cutting off. */}
               <span className="min-w-[14rem] flex-1 pl-4 text-ink-faint sm:pl-0">
                 {seg.loading
-                  ? `loading · ${formatBytes(seg.bytes)} of about ${formatBytes(seg.loading.needBytes)} in`
+                  ? tx('loading · {loaded} of about {total} in', { loaded: formatBytes(seg.bytes), total: formatBytes(seg.loading.needBytes) })
                   : partsText(byPool, r)}
               </span>
             </li>
@@ -192,7 +194,7 @@ function partsText(byPool: Array<{ pool: LivePool; seg: LiveModelSegment }>, r: 
         const ctx = p.aspect === 'context' && r?.params
           ? `, ${sessions > 1 ? `${sessions} × ` : ''}${formatTokens(contextPerSession(r.params))}`
           : '';
-        return `${ASPECT_LABEL[p.aspect]} ${formatBytes(p.bytes)}${ctx}`;
+        return `${tx(ASPECT_LABEL[p.aspect])} ${formatBytes(p.bytes)}${ctx}`;
       });
       return two ? `${pool.key === 'vram' ? 'VRAM' : 'RAM'}: ${parts.join(', ')}` : parts.join(' · ');
     })
@@ -217,7 +219,7 @@ function PoolBar({
       key: 'other',
       bytes: pool.otherBytes,
       color: OTHER_COLOR,
-      title: `Other apps ${formatBytes(pool.otherBytes)}`,
+      title: tx('Other apps {size}', { size: formatBytes(pool.otherBytes) }),
       dim: hover !== null,
     },
     ...pool.models.flatMap((m) => {
@@ -227,7 +229,7 @@ function PoolBar({
         key: `${m.id}:${p.aspect}`,
         bytes: p.bytes,
         color: shadeOf(m.series, p.aspect),
-        title: `${m.name}: ${ASPECT_LABEL[p.aspect].toLowerCase()} ${formatBytes(p.bytes)}${p.slices ? `, ${p.slices} parallel sessions` : ''}`,
+        title: `${m.name}: ${lowerLabel(tx(ASPECT_LABEL[p.aspect]))} ${formatBytes(p.bytes)}${p.slices ? `, ${tx('{n} parallel sessions', { n: p.slices })}` : ''}`,
         slices: p.slices,
         hatched: !!m.loading,
         dim,
@@ -238,7 +240,7 @@ function PoolBar({
           key: `${m.id}:pending`,
           bytes: m.loading.needBytes - m.bytes,
           color: shadeOf(m.series, 'pinned'),
-          title: `${m.name}: about ${formatBytes(m.loading.needBytes - m.bytes)} still to load`,
+          title: tx('{name}: about {size} still to load', { name: m.name, size: formatBytes(m.loading.needBytes - m.bytes) }),
           hatched: true,
           dim,
           onHover: hoverMe,
@@ -253,21 +255,21 @@ function PoolBar({
         <span className="inline-flex items-center gap-2 font-medium">
           {pool.title}
           {live && (
-            <span className="inline-flex items-center gap-1 text-2xs font-normal text-ink-faint" title="Read from this machine every 2 seconds">
+            <span className="inline-flex items-center gap-1 text-2xs font-normal text-ink-faint" title={tx('Read from this machine every 2 seconds')}>
               <StatusDot tone="success" pulse size={6} />
-              Live
+              {tx('Live')}
             </span>
           )}
         </span>
         <span className="font-mono text-2xs text-ink-faint">
-          {formatBytes(used)} of {formatBytes(pool.totalBytes)}
+          {tx('{used} of {total}', { used: formatBytes(used), total: formatBytes(pool.totalBytes) })}
         </span>
       </div>
       <div className="mt-(--q-tight)">
         <MemoryBar
           segments={segments}
           scaleBytes={pool.scaleBytes}
-          label={`${pool.title} in use`}
+          label={tx('{pool} in use', { pool: pool.title })}
           over={used > pool.totalBytes}
           marker={pool.reserveAtBytes ? { atBytes: pool.reserveAtBytes, title: `Overload protection keeps the last ${formatBytes(pool.totalBytes - pool.reserveAtBytes)} free` } : undefined}
         />
@@ -275,10 +277,10 @@ function PoolBar({
       <div className="mt-(--q-tight) flex flex-wrap items-center gap-x-3 gap-y-0.5 text-2xs text-ink-faint">
         <span className="inline-flex items-center gap-1">
           <Swatch color={OTHER_COLOR} />
-          Other apps {formatBytes(pool.otherBytes)}
+          {tx('Other apps {size}', { size: formatBytes(pool.otherBytes) })}
         </span>
-        <span>Models {formatBytes(ours)}</span>
-        <span className="ml-auto">Free {formatBytes(pool.freeBytes)}</span>
+        <span>{tx('Models {size}', { size: formatBytes(ours) })}</span>
+        <span className="ml-auto">{tx('Free {size}', { size: formatBytes(pool.freeBytes) })}</span>
       </div>
     </div>
   );

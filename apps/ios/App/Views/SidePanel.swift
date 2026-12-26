@@ -156,19 +156,19 @@ struct SidePanelView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // The agents (the chat list) wear the pixel Nekko, as the desktop's Agents rail item does.
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
-                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.library) }
+                    big("Automations", mark: Image("nav-automations").resizable().scaledToFit(), 1, id: "panel.automations") { go(.automations) }
+                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 2, id: "panel.library") { go(.library) }
                     // The computer's own to-dos and notes (#5368), the desktop Next up panel's compass.
                     if UIDevice.current.userInterfaceIdiom != .phone {
-                        big("Next up", mark: Image(systemName: "safari").resizable().scaledToFit().foregroundStyle(palette.accent), 2,
+                        big("Next up", mark: Image(systemName: "safari").resizable().scaledToFit().foregroundStyle(palette.accent), 3,
                             id: "panel.nextUp") { go(.nextUp) }
                     }
-                    big("Code", mark: Image("nav-code").resizable().scaledToFit(), 3, id: "panel.code") {
+                    big("Code", mark: Image("nav-code").resizable().scaledToFit(), 4, id: "panel.code") {
                         codeOpen.toggle()
                     }
                     .accessibilityValue(codeOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                     group(open: codeOpen) { code }
-                    // Kitts (the bots that replace Automations) get a big row here when they ship (design v3).
-                    big("Extras", mark: Image("nav-more").resizable().scaledToFit(), 4, id: "panel.more") {
+                    big("Extras", mark: Image("nav-more").resizable().scaledToFit(), 5, id: "panel.more") {
                         moreOpen.toggle()
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
@@ -279,11 +279,9 @@ struct SidePanelView: View {
         .accessibilityIdentifier(id)
     }
 
-    /// Code: the git provider's pull requests, the automations, the logs, the files.
+    /// Code: the git provider's pull requests, the logs, the files.
     @ViewBuilder private var code: some View {
         row("Git", "nav-git", detail: connectors.gitProvider?.label, id: "chats.menu.pullRequests") { go(.pullRequests) }
-        // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v3.html).
-        row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
         row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
         row("Files", "nav-files", id: "computer.files") { go(.files) }
     }

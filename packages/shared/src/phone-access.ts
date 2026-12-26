@@ -25,6 +25,7 @@ import {
   phoneVoiceRequestProblem,
   PHONE_VOICE_REDO_CHANNELS,
 } from './phone-access-voice.js';
+import type { ImageCompanionRole } from './engine.js';
 import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
@@ -190,6 +191,7 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:openSetup',
   'fleet:runners',
   'git:branches',
   'git:commit',
@@ -489,7 +491,7 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  * been idle, its battery or its temperatures.
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
-export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userActive'] as const;
+export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
 /**
  * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
  * marks in the draft. The phone sends its draft, up to `draftChars`, and reads
@@ -566,6 +568,8 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'tool:approve',
   'voice:transcribe',
   'workflow:run',
+  // Shows Fleet setup on the computer (#5794). It carries nothing and changes nothing; the person sets it up there.
+  'fleet:openSetup',
 ];
 /** Any paired phone, whatever its switches: which Nekko Agent version it talks to. */
 export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
@@ -746,6 +750,8 @@ export const PHONE_SETTINGS_VIEW = [
   'defaultProviderId',
   'machineIcon',
   'favoriteModels',
+  // Read-only: whether this computer shows Fleet, so the phone offers its setup.
+  'experimental.fleet',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).
   'orchestration.strategy',
   // Read-only: show the computer's effort before the phone has a saved choice.
@@ -944,7 +950,11 @@ export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettin
 /** Refused with `server-locked` while the Model Server sets its own. */
 export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
-export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
+export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
+// A new companion role fails to compile here until a phone is refused its path too.
+type UnlistedRole = Exclude<ImageCompanionRole, (typeof PHONE_PRESET_PATH_KEYS)[number]>;
+const _everyRoleListed: [UnlistedRole] extends [never] ? true : UnlistedRole = true;
+void _everyRoleListed;
 
 /** Chat options that are on or off. */
 export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate', 'readOtherChats'] as const;
@@ -1710,6 +1720,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, ['id', 'title']) : null;
     case 'engine:settings':
       return pick(result, PHONE_MODEL_SERVER_VIEW);
+    case 'fleet:openSetup':
+      return pick(result, ['shown']);
     case 'activity:state':
       return pick(result, PHONE_ACTIVITY_VIEW);
     case 'tasks:list':

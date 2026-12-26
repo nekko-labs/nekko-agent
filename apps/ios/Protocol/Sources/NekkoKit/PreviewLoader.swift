@@ -30,6 +30,11 @@ public final class PreviewLoader {
     }
 
     private let read: Call
+    /// The copy of a file Nekko Cloud synced to this phone, by the path it has on its computer.
+    public typealias Synced = @MainActor @Sendable (_ path: String) -> Data?
+    /// Read when the computer can't give the whole file: asleep, not connected, too large to send, or the file is
+    /// gone there. Never kept in memory, so the computer's own file shows again as soon as it answers.
+    public var synced: Synced?
     private var cache: [String: Body] = [:]
     private var order: [String] = []
     private var bytes = 0
@@ -52,8 +57,26 @@ public final class PreviewLoader {
         })
     }
 
-    /// The file at `path`, as `artifact:read` sent it.
+    /// The file at `path`: the computer's, else the copy Nekko Cloud synced here.
     public func artifact(_ sessionId: String, _ path: String, reload: Bool = false) async throws -> Body {
+        do {
+            let live = try await fromComputer(sessionId, path, reload: reload)
+            return live.truncated ? syncedBody(path) ?? live : live
+        } catch {
+            guard let copy = syncedBody(path) else { throw error }
+            return copy
+        }
+    }
+
+    private func syncedBody(_ path: String) -> Body? {
+        guard let data = synced?(path) else { return nil }
+        let mime = PreviewSchemes.mime(forPath: path)
+        let isText = mime.hasPrefix("text/") || mime == "application/json" || mime == "image/svg+xml"
+        return Body(data: data, mime: mime, charset: isText ? "utf-8" : nil)
+    }
+
+    /// The file at `path`, as `artifact:read` sent it.
+    private func fromComputer(_ sessionId: String, _ path: String, reload: Bool) async throws -> Body {
         try await load("a|\(sessionId)|\(path)", reload: reload) { [read] in
             let v = try await read(.artifact(sessionId, path))
             guard let f = ArtifactFile.from(v) else { throw RelayError("Your computer sent nothing to show.") }

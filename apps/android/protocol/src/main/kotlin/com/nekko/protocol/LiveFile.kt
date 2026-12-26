@@ -144,7 +144,14 @@ class LiveFile private constructor(
                 if (done) edits.copies.read(id)?.let { edits.stored(id, baseRevision, it.bytes) }
             }
             room.leave()
+            // Typing goes on meanwhile: the copy holds all of it before whoever listens goes on from there.
+            var last = text
             letGo(resume = true)
+            while (room.text != last) {
+                last = room.text
+                keep(last)
+                letGo(resume = true)
+            }
             on(why)
         }
     }

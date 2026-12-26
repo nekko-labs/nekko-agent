@@ -21,6 +21,43 @@ fn package() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_language_pack_gives_its_texts_while_it_is_on() {
+    let root = std::env::temp_dir().join(format!("nekkod-language-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+    let pack = |texts: &str| {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let manifest = json!({ "format": 2, "kind": "plugin", "id": "com.example.italian", "name": "Italian", "version": "1.0.0",
+            "contributes": { "languages": [{ "id": "it", "label": "Italiano", "file": "it.json" }] } });
+        for (name, body) in [("nekko.json", manifest.to_string()), ("it.json", texts.to_string())] {
+            w.start_file(name, SimpleFileOptions::default()).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) })
+    };
+    let (code, out) = post(d.port, "plugins:inspect", json!([pack(r#"{"{n} left":"finito"}"#)]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    assert!(out.to_string().contains("it.json: \\\"{n} left\\\" must keep the same {blanks}"), "{out}");
+
+    let good = pack(r#"{"Installed":"Installati"}"#);
+    let (_, i) = post(d.port, "plugins:inspect", json!([good]), Some(TOKEN)).await;
+    assert_eq!(
+        (&i["manifest"]["level"], &i["consent"]["adds"]),
+        (&json!("style"), &json!(["A language for the app: Italiano"])),
+        "{i}"
+    );
+    let (_, out) = post(d.port, "plugins:install", json!([good, i["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+    let (_, l) = post(d.port, "plugins:languages", json!([]), Some(TOKEN)).await;
+    assert_eq!((&l[0]["id"], &l[0]["texts"]["Installed"]), (&json!("it"), &json!("Installati")), "{l}");
+    post(d.port, "plugins:setEnabled", json!(["com.example.italian", false]), Some(TOKEN)).await;
+    assert_eq!(post(d.port, "plugins:languages", json!([]), Some(TOKEN)).await.1, json!([]));
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_plugin_installs_only_with_its_fingerprint_and_comes_out_cleanly() {
     let root = std::env::temp_dir().join(format!("nekkod-plugins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -760,4 +797,133 @@ async fn a_plugin_installs_from_nekkos_catalog_and_the_safety_list_stops_it() {
     assert_eq!(list[0]["blocked"]["reason"], "Broken colours");
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Nekko Cloud's part of install counts (#4931): a count to show, and what apps send.
+async fn counts_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = sent.clone();
+    let app = axum::Router::new()
+        .route("/v1/plugins/counts", axum::routing::get(|| async { axum::Json(json!({ "nekko.calm": 1234 })) }))
+        .route(
+            "/v1/plugins/installs",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| async move {
+                s.lock().unwrap().push(body);
+                axum::http::StatusCode::ACCEPTED
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, sent)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_catalog_install_is_counted_only_while_reports_are_on() {
+    let manifest = json!({ "format": 2, "kind": "plugin", "id": "nekko.calm", "name": "Calm", "version": "1.0.0",
+        "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } });
+    for reports in [false, true] {
+        let root = std::env::temp_dir().join(format!("nekkod-plugin-counts-{reports}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (raw, _) = raw_server([("nekko.json".to_string(), manifest.to_string().into_bytes())].into()).await;
+        let (counts, sent) = counts_server().await;
+        let conf = json!({ "pluginRawUrl": raw, "pluginCountsUrl": counts, "appVersion": "0.10.1004" });
+        let d = start_with_config(&root, conf);
+        let telemetry = json!({ "telemetry": { "enabled": reports, "installId": "secret-install-id" } });
+        post(d.port, "settings:update", json!([telemetry]), Some(TOKEN)).await;
+
+        let (_, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+        assert_eq!(out["catalog"]["plugins"][0]["installs"], 1234, "{out}");
+        let (_, inspection) = post(d.port, "plugins:catalogInspect", json!(["nekko.calm"]), Some(TOKEN)).await;
+        let args = json!(["nekko.calm", inspection["fingerprint"]]);
+        let (_, out) = post(d.port, "plugins:catalogInstall", args.clone(), Some(TOKEN)).await;
+        assert_eq!(out["status"], "installed", "{out}");
+        // The same version again is not another install.
+        post(d.port, "plugins:catalogInstall", args, Some(TOKEN)).await;
+        for _ in 0..40 {
+            if reports && !sent.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), usize::from(reports), "{sent:?}");
+        for body in &sent {
+            let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
+            assert_eq!(keys, ["id", "receipt"], "nothing about the person or the computer");
+            assert_eq!(body["id"], "nekko.calm");
+            assert_eq!(body["receipt"].as_str().unwrap().len(), 36);
+        }
+        drop(d);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A raw file server with Nekko's catalog (empty) and a community one that lists one theme (#4704).
+async fn community_server(listed_by: &'static str) -> String {
+    let manifest = json!({ "format": 2, "kind": "plugin", "id": "com.example.dawn", "name": "Dawn", "version": "1.0.0",
+        "contributes": { "themes": [{ "id": "dawn", "label": "Dawn", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } })
+    .to_string()
+    .into_bytes();
+    let commit = "d".repeat(40);
+    let files = std::collections::BTreeMap::from([("nekko.json".to_string(), manifest.clone())]);
+    let release = nekko_plugins::catalog::release_of(files, &commit).unwrap();
+    let index = |plugins: Value| {
+        json!({ "catalogVersion": 1, "name": "Plugins", "owner": "nekko-labs", "plugins": plugins }).to_string()
+    };
+    let own = index(json!([]));
+    let community = index(json!([{ "id": "com.example.dawn", "author": listed_by, "source": { "repo": "ada/dawn" },
+        "categories": ["themes"], "releases": [release] }]));
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let body = match uri.path() {
+            "/nekko-labs/nekko-agent/main/plugins/index.json" => Some(own.clone().into_bytes()),
+            "/community/main/index.json" => Some(community.clone().into_bytes()),
+            p if p == format!("/ada/dawn/{commit}/nekko.json") => Some(manifest.clone()),
+            _ => None,
+        };
+        async move { body.map_or((axum::http::StatusCode::NOT_FOUND, Vec::new()), |b| (axum::http::StatusCode::OK, b)) }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    url
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_community_plugin_says_who_made_it_and_only_its_owner_can_list_it() {
+    for (listed_by, folder) in [("ada", Some("community/main")), ("mallory", Some("community/main")), ("ada", None)] {
+        let root = std::env::temp_dir().join(format!(
+            "nekkod-community-{listed_by}-{}-{}",
+            folder.is_some(),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = community_server(listed_by).await;
+        let d = start_with_config(
+            &root,
+            json!({ "pluginRawUrl": raw, "pluginCommunityFolder": folder, "appVersion": "0.12.0" }),
+        );
+        let (_, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+        let plugins = out["catalog"]["plugins"].as_array().unwrap().clone();
+        let (code, inspection) = post(d.port, "plugins:catalogInspect", json!(["com.example.dawn"]), Some(TOKEN)).await;
+        if listed_by == "ada" && folder.is_some() {
+            assert_eq!((plugins[0]["community"].clone(), plugins[0]["author"].clone()), (json!(true), json!("ada")));
+            assert_eq!(
+                inspection["release"]["community"],
+                json!({ "author": "ada", "repo": "ada/dawn" }),
+                "{inspection}"
+            );
+            let args = json!(["com.example.dawn", inspection["fingerprint"]]);
+            let (_, out) = post(d.port, "plugins:catalogInstall", args, Some(TOKEN)).await;
+            assert_eq!(out["status"], "installed", "{out}");
+        } else {
+            // Someone else's repository, or no community catalog yet: it isn't there at all.
+            assert!(plugins.is_empty(), "{plugins:?}");
+            assert_ne!(code, 200);
+        }
+        drop(d);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
