@@ -86,6 +86,7 @@ struct LibraryScreen: View {
     /// The welcome and tour, once (`LibraryTour.welcomes`), and again from More.
     @AppStorage("library.toured") private var toured = false
     @State private var firstVisit = false
+    @Environment(CloudSync.self) private var cloud: CloudSync?
     @State private var toast: LibraryShareSheet.Done?
     @State private var toastCount = 0
     @Environment(SharedEdits.self) private var edits: SharedEdits?
@@ -121,7 +122,7 @@ struct LibraryScreen: View {
             // On a view of its own: the file's full-screen cover is on the page.
             Color.clear
                 .fullScreenCover(isPresented: $firstVisit) {
-                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL) { skipped in
+                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL, writingTogether: cloud?.writingTogether == true) { skipped in
                         toured = true
                         present(false)
                         if skipped { show(LibraryShareSheet.Done(text: String(localized: "The tour is under ••• whenever you want it."))) }
@@ -479,6 +480,12 @@ struct LibraryItemView: View {
     @State private var toastCount = 0
     @State private var editing: SharedEditing?
     @State private var discarding = false
+    /// This page's seat in the file's live room (#5721), and the live text a reading page draws, a few times a second.
+    @State private var live: LiveEditing?
+    @State private var drawn: String?
+    /// The text as it is written is open while live, to type in (`focuses`) or to follow someone in.
+    @State private var written = false
+    @State private var focuses = true
     /// On the iPhone that shared it: the shared version isn't the computer's file any more.
     @State private var differs = false
 
@@ -494,6 +501,19 @@ struct LibraryItemView: View {
         guard entry.isShared, edits != nil, cloud?.signedIn == true, let copy else { return false }
         return SharedEdits.canEdit(copy)
     }
+
+    /// Editing together: someone who can edit writes there, and whoever views or shared it from here watches. The file on
+    /// the computer is the owner's, so this iPhone doesn't write to it.
+    private var target: LiveTarget? {
+        guard edits?.live != nil, cloud?.signedIn == true, shownURL != nil, !held, Int(copy?.size ?? entry.size) <= SharedEdits.maxEdit else { return nil }
+        if entry.isShared {
+            return copy.flatMap { SharedEdits.editable($0.name, kind: $0.kind) ? LiveTarget(id: $0.id, key: $0.key, writes: mayEdit) : nil }
+        }
+        guard let record = cloud?.shareRecords[entry.id], SharedEdits.editable(entry.fileName, kind: entry.kind) else { return nil }
+        return LiveTarget(id: record.id, key: record.key, writes: false)
+    }
+    private var together: LiveEditing? { live?.on == true ? live : nil }
+    private var typing: (any SharedTyping)? { editing ?? (written ? together : nil) }
 
     private enum Content {
         case image(UIImage)
@@ -512,12 +532,14 @@ struct LibraryItemView: View {
             ZStack {
                 palette.paper.ignoresSafeArea()
                 VStack(spacing: 0) {
+                    if let together { LiveFaces(live: together) { follow($0) } }
                     banner
                     ZStack {
-                        if let editing {
-                            SharedEditor(editing: editing, style: editorStyle).id(ObjectIdentifier(editing))
+                        if let typing {
+                            SharedEditor(typing: typing, live: together, focuses: editing != nil || focuses, style: editorStyle)
+                            if let together { LiveFollowBar(live: together) }
                         } else if let content {
-                            view(content)
+                            view(now(content))
                         } else {
                             ProgressView().accessibilityLabel("Opening")
                         }
@@ -530,7 +552,7 @@ struct LibraryItemView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(entry.displayTitle).font(.headline).foregroundStyle(palette.ink).lineLimit(1)
-                        Text(entry.isShared ? sharedCheckLine(check, held: held, canEdit: mayEdit) ?? LibraryScreen.sharedWords : entry.device)
+                        Text(line)
                             .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
                             .accessibilityIdentifier("library.item.line")
                     }
@@ -538,56 +560,9 @@ struct LibraryItemView: View {
                     .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if editing == nil { Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done") }
+                    if typing == nil { Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done") }
                 }
-                // An item of its own: in one item with Share, the bar drew no faces and Share's tap did nothing.
-                if editing == nil, !entry.isShared, url != nil, !entry.thumbOnly, let people = cloud?.shareRecords[entry.id]?.people, !people.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // Tapping the faces opens Share too, as the button does.
-                        ShareFaces(people: people, ring: palette.paper)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                toast = nil
-                                sharing = true
-                            }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if editing != nil {
-                        Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
-                    } else if entry.isShared {
-                        // As on the desktop (#4728): no Share of the copy; the share itself is a tap away.
-                        HStack(spacing: 8) {
-                            if mayEdit {
-                                Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
-                                    .labelStyle(.iconOnly).accessibilityIdentifier("library.item.edit")
-                            }
-                            Menu {
-                                if let web = shared?.web(entry) {
-                                    Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
-                                        .accessibilityIdentifier("library.item.web-link")
-                                }
-                                Button(role: .destructive) {
-                                    if let copy, edits?.isUnsent(copy.id) == true { discarding = true } else { forget() }
-                                } label: { Label("Remove from Library", systemImage: "trash") }
-                                    .accessibilityIdentifier("library.item.remove")
-                            } label: { Label("More", systemImage: "ellipsis.circle") }
-                                .accessibilityIdentifier("library.item.more")
-                        }
-                    } else if let url, !entry.thumbOnly {
-                        if cloud != nil {
-                            Button {
-                                toast = nil
-                                sharing = true
-                            } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                                .labelStyle(.iconOnly)
-                                .accessibilityIdentifier("library.item.share")
-                        } else {
-                            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                                .accessibilityIdentifier("library.item.share")
-                        }
-                    }
-                }
+                actions
             }
         }
         .task(id: version) {
@@ -597,10 +572,23 @@ struct LibraryItemView: View {
         .task(id: mayEdit) { await lookForChanges() }
         // Can edit was taken away: what is typed is kept here, and the page says so.
         .onChange(of: mayEdit) { _, may in if !may { finish() } }
-        .onChange(of: phase) { _, now in if now == .background { editing?.flush() } }
-        .onDisappear { finish() }
+        .onChange(of: phase) { _, now in
+            if now == .background {
+                editing?.flush()
+                live?.away()
+            } else if now == .active { live?.back() }
+        }
+        .onChange(of: target, initial: true) { _, now in join(now) }
+        .task(id: together != nil) { await draw() }
+        // Said once as people come and go, never for each letter.
+        .onChange(of: together.map { liveLine($0) }) { _, now in if let now { UIAccessibility.post(notification: .announcement, argument: now) } }
+        .onDisappear {
+            finish()
+            join(nil)
+        }
         .onChange(of: edits?.arrival) { _, a in
-            if a?.copy.own == entry.id, let done = LibraryScreen.arrived(a, entries: [entry], edits: edits) { show(done) }
+            // Watched live, it is on screen as it happens.
+            if together == nil, a?.copy.own == entry.id, let done = LibraryScreen.arrived(a, entries: [entry], edits: edits) { show(done) }
         }
         .alert("Remove changes you haven’t sent?", isPresented: $discarding) {
             Button("Remove", role: .destructive) { forget() }
@@ -622,6 +610,71 @@ struct LibraryItemView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast == nil)
     }
 
+    /// Each is an item of its own: inside one item's stack, a button beside the faces took no taps.
+    @ToolbarContentBuilder private var actions: some ToolbarContent {
+        if typing != nil {
+            if let together, together.target.writes {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { together.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                        .labelStyle(.iconOnly).disabled(!together.canUndo).accessibilityIdentifier("library.live.undo")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { together.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                        .labelStyle(.iconOnly).disabled(!together.canRedo).accessibilityIdentifier("library.live.redo")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
+            }
+        } else if entry.isShared {
+            // As on the desktop (#4728): no Share of the copy; the share itself is a tap away.
+            if mayEdit {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
+                        .labelStyle(.iconOnly).accessibilityIdentifier("library.item.edit")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let web = shared?.web(entry) {
+                        Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
+                            .accessibilityIdentifier("library.item.web-link")
+                    }
+                    Button(role: .destructive) {
+                        if let copy, together == nil, edits?.isUnsent(copy.id) == true { discarding = true } else { forget() }
+                    } label: { Label("Remove from Library", systemImage: "trash") }
+                        .accessibilityIdentifier("library.item.remove")
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+                    .accessibilityIdentifier("library.item.more")
+            }
+        } else if let url, !entry.thumbOnly {
+            if let cloud, let people = cloud.shareRecords[entry.id]?.people, !people.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareFaces(people: people, ring: palette.paper).contentShape(Rectangle()).onTapGesture { openShare() }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Shared with \(people.map(\.displayName).formatted(.list(type: .and)))")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("library.item.faces")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if cloud != nil {
+                    Button { openShare() } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("library.item.share")
+                } else {
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                        .accessibilityIdentifier("library.item.share")
+                }
+            }
+        }
+    }
+
+    private func openShare() {
+        toast = nil
+        sharing = true
+    }
+
     // MARK: Changing it (#5733)
 
     @ViewBuilder private var banner: some View {
@@ -638,6 +691,80 @@ struct LibraryItemView: View {
         return name.hasSuffix(".txt") ? .plain : .code
     }
 
+    /// The line under the file's name.
+    private var line: String {
+        if let together, entry.isShared || !together.people.isEmpty { return liveLine(together) }
+        return entry.isShared ? sharedCheckLine(check, held: held, canEdit: mayEdit) ?? LibraryScreen.sharedWords : entry.device
+    }
+
+    // MARK: Writing together (#5721)
+
+    /// Takes a seat in the file's room, or gives this one up.
+    private func join(_ target: LiveTarget?) {
+        live?.leave()
+        live = nil
+        guard let target, let edits else { return }
+        let seat = LiveEditing(target: target, edits: edits) {
+            guard let url = shownURL else { return nil }
+            return await Task.detached { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }.value
+        }
+        seat.event = { [weak seat] e in if let seat { heard(e, seat) } }
+        live = seat
+        seat.join()
+    }
+
+    private func heard(_ e: LiveEditing.Event, _ seat: LiveEditing) {
+        switch e {
+        case .joined:
+            // Can edit was just taken away: that editor closes by itself.
+            guard seat.target.writes, let editor = editing else { return }
+            seat.takeOver(editor)
+            focuses = true
+            written = true
+            editing = nil
+        case .over(let lost):
+            // Typing goes on in the ordinary editor, from the copy the room left.
+            if written, seat.target.writes, let edits {
+                editing = SharedEditing(id: seat.target.id, edits: edits, selection: seat.selection)
+                editing?.typed(seat.text, selection: seat.selection, composing: false)
+            }
+            written = false
+            // The role may be what changed.
+            if !lost, entry.isShared { Task { await edits?.sync(seat.target.id) } }
+        case .conflict:
+            show(LibraryShareSheet.Done(text: String(localized: "A version saved elsewhere changed the same lines. This text was kept, and the other version is kept in Nekko Cloud for 30 days."), stays: true))
+        }
+    }
+
+    /// Carets are in the text as it is written, so following someone opens that.
+    private func follow(_ who: String?) {
+        if who != nil, !written {
+            focuses = false
+            written = true
+        }
+        live?.follow(who)
+    }
+
+    /// A long file is slow to draw for every letter.
+    private func draw() async {
+        drawn = together?.text
+        while !Task.isCancelled, let together {
+            if !TextMerge.same(together.text, drawn ?? "") { drawn = together.text }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        drawn = nil
+    }
+
+    private func now(_ content: Content) -> Content {
+        guard together != nil, let drawn else { return content }
+        switch content {
+        case .markdown: return .markdown(PreviewWindow.shown(drawn))
+        case .text: return .text(PreviewWindow.shown(drawn))
+        case .diagram: return .diagram(PreviewWindow.shown(drawn))
+        default: return content
+        }
+    }
+
     private func startEditing() {
         guard let edits, let copy else { return }
         guard copy.size <= SharedEdits.maxEdit else {
@@ -645,12 +772,19 @@ struct LibraryItemView: View {
             return
         }
         toast = nil
-        editing = SharedEditing(id: copy.id, edits: edits)
+        if together != nil {
+            focuses = true
+            written = true
+        } else { editing = SharedEditing(id: copy.id, edits: edits) }
     }
 
     private func finish() {
         editing?.close()
         editing = nil
+        guard written else { return }
+        written = false
+        live?.follow(nil)
+        live?.save()
     }
 
     private func forget() {
@@ -751,7 +885,8 @@ struct LibraryItemView: View {
             }
             .accessibilityIdentifier("library.item.text")
         case .web(let html):
-            LibraryPageView(html: html).id(version).ignoresSafeArea(edges: .bottom)
+            // While others type, a page is loaded again for each stored version, not each pause.
+            LibraryPageView(html: html).id(together == nil ? version : copy.map { "\($0.id) \($0.revision)" } ?? version).ignoresSafeArea(edges: .bottom)
                 .accessibilityLabel(entry.displayTitle).accessibilityIdentifier("library.item.web")
         case .diagram(let source):
             ScrollView {

@@ -6,30 +6,45 @@ import UIKit
 /// Changing a file someone shared, with Can edit (#5733). `SharedEdits` and `SharedEditing` (NekkoKit) hold the rules;
 /// this draws the text being typed, the line that says how sending went, and what to do when it could not go.
 
-/// The file's own text, as it is written: what the viewer draws from.
+/// The file's own text, as it is written: what the viewer draws from. While it is `live` the others' carets are in it,
+/// and whoever only views can read along. One text view throughout, so going live never takes the keyboard away.
 struct SharedEditor: View {
     enum Style { case markdown, plain, code }
 
-    let editing: SharedEditing
+    let typing: any SharedTyping
+    var live: LiveEditing?
+    /// Opened to type in, so the keyboard comes with it.
+    var focuses = true
     let style: Style
 
-    var body: some View { SharedTextView(editing: editing, text: editing.text, selection: editing.selection, style: style) }
+    var body: some View {
+        SharedTextView(typing: typing, live: live, text: typing.text, selection: typing.selection, carets: live?.carets ?? [], following: live?.following,
+                       writes: typing !== live || live?.target.writes == true, focuses: focuses, style: style)
+    }
 }
 
 private struct SharedTextView: UIViewRepresentable {
     typealias Style = SharedEditor.Style
 
-    let editing: SharedEditing
+    let typing: any SharedTyping
+    let live: LiveEditing?
     /// What the model holds: someone's edit changes it, and the caret with it.
     let text: String
     let selection: NSRange
+    let carets: [LiveEditing.Caret]
+    let following: String?
+    let writes: Bool
+    let focuses: Bool
     let style: Style
     @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
 
-    func makeCoordinator() -> Coordinator { Coordinator(editing) }
+    func makeCoordinator() -> Coordinator { Coordinator(typing) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let tv = FocusedTextView()
+    func makeUIView(context: Context) -> LiveTextView {
+        let tv = LiveTextView()
+        tv.focuses = focuses && writes
+        tv.isEditable = writes
         tv.delegate = context.coordinator
         tv.backgroundColor = .clear
         tv.adjustsFontForContentSizeCategory = true
@@ -52,8 +67,13 @@ private struct SharedTextView: UIViewRepresentable {
         return tv
     }
 
-    func updateUIView(_ tv: UITextView, context: Context) {
+    func updateUIView(_ tv: LiveTextView, context: Context) {
         var changed = false
+        context.coordinator.typing = typing
+        context.coordinator.live = live
+        tv.together = live != nil
+        tv.still = reduceMotion
+        if tv.isEditable != writes { tv.isEditable = writes }
         if !TextMerge.same(tv.text, text), tv.markedTextRange == nil {
             context.coordinator.applying = true
             let offset = tv.contentOffset
@@ -64,19 +84,13 @@ private struct SharedTextView: UIViewRepresentable {
             changed = true
         }
         context.coordinator.restyle(tv, style, palette, force: changed)
-    }
-
-    /// Takes the keyboard once it is on screen.
-    private final class FocusedTextView: UITextView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if window != nil { _ = becomeFirstResponder() }
-        }
+        tv.show(carets, following: following)
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
-        let editing: SharedEditing
+        var typing: any SharedTyping
+        var live: LiveEditing?
         /// While the model's text goes in, the text view's own delegate calls are not typing.
         var applying = false
         private var style = Style.plain
@@ -84,7 +98,10 @@ private struct SharedTextView: UIViewRepresentable {
         private var palette: Palette?
         private var pending: Task<Void, Never>?
 
-        init(_ editing: SharedEditing) { self.editing = editing }
+        init(_ typing: any SharedTyping) { self.typing = typing }
+
+        /// Scrolling by hand is looking for yourself.
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { live?.follow(nil) }
 
         func textViewDidChange(_ tv: UITextView) {
             guard !applying else { return }
@@ -100,12 +117,12 @@ private struct SharedTextView: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ tv: UITextView) {
             // Text and selection change in two calls: a selection alone is only reported once the text is the same.
-            guard !applying, TextMerge.same(tv.text, editing.text) else { return }
+            guard !applying, TextMerge.same(tv.text, typing.text) else { return }
             report(tv)
         }
 
         private func report(_ tv: UITextView) {
-            editing.typed(tv.text, selection: tv.selectedRange, composing: tv.markedTextRange != nil)
+            typing.typed(tv.text, selection: tv.selectedRange, composing: tv.markedTextRange != nil)
         }
 
         func restyle(_ tv: UITextView, _ style: Style, _ palette: Palette, force: Bool = false) {
@@ -134,6 +151,7 @@ private struct SharedTextView: UIViewRepresentable {
             storage.endEditing()
             if tv.selectedRange != selected { tv.selectedRange = selected }
             tv.typingAttributes = [.font: font, .foregroundColor: ink]
+            (tv as? LiveTextView)?.place()
         }
     }
 }

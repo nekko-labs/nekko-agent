@@ -14,19 +14,37 @@ import NekkoProtocol
 /// send is `-uiTestCanEditMerged` (someone saved another line meanwhile), `Conflict` (the same line), `Refused` (Can edit
 /// was taken away) or `Offline`. `-uiTestCanEditOwner` is the other side: someone changed Launch notes, which this iPhone
 /// shared, and `OwnerConflict` changed the line the computer did.
+///
+/// Writing together (#5721): any `-uiTestLive` flag switches it on for this account. `-uiTestLive` has Mika writing and Ren
+/// viewing in osaka-weekend.md; once this iPhone types, Mika does too. `Offline` then cuts the connection, and `Refused`
+/// takes Can edit away. `-uiTestLiveOwner` is the iPhone that shared Launch notes, watching Mika. `-uiTestLiveTour` is only
+/// the tour's own steps.
 @MainActor
 enum LibraryShareFixture {
+    private static var made: CloudSync?
+
+    /// One stand-in service per launch. SwiftUI builds the fixture view again and again, and a second service would
+    /// leave `server`, and what a test does to it, pointing at one the page never talks to.
     static func cloud(_ args: [String]) -> CloudSync {
+        if let made { return made }
+        let cloud = build(args)
+        made = cloud
+        return cloud
+    }
+
+    private static func build(_ args: [String]) -> CloudSync {
         let secrets = Secrets()
         let plan = args.contains("-uiTestSharePlan") ? "free" : "pro"
         let link = args.contains("-uiTestSharedLinkSignIn")
         if !args.contains("-uiTestShareSignedOut"), !link {
             secrets.set("cloud.token", "fixture-token")
             secrets.set("cloud.state", """
-            {"account":\(Server.account(plan)),"keysAccount":"fixture-account","deviceId":null,"keyId":null,"recoveryPublic":null,"accountRecord":null,"cursor":0,"revisions":{},"waiting":false,"zReady":null,"zCatchup":null,"machines":false,"library":\(plan == "pro"),"libraryBackfilled":true}
+            {"account":\(Server.account(plan)),"keysAccount":"fixture-account","deviceId":null,"keyId":null,"recoveryPublic":null,"accountRecord":null,"cursor":0,"revisions":{},"waiting":false,"zReady":null,"zCatchup":null,"machines":false,"library":\(plan == "pro"),"libraryBackfilled":true,"together":\(together(args))}
             """)
         }
         let server = Server(plan: plan, offline: args.contains("-uiTestShareOffline"))
+        server.together = together(args)
+        self.server = server
         if args.contains("-uiTestShareInvited") {
             let id = "FixtureShare0000000002"
             let people = "[{\"email\":\"mika@acme.example\",\"name\":\"Mika Tanaka\",\"role\":\"viewer\",\"opened\":true},{\"email\":\"ren@acme.example\",\"name\":\"Ren Sato\",\"role\":\"viewer\",\"opened\":false}]"
@@ -42,8 +60,69 @@ enum LibraryShareFixture {
             server.seed(sharedId, texts: [weekend])
             server.onSend = String(on.dropFirst("-uiTestCanEdit".count))
         }
+        if args.contains("-uiTestLiveOwner") {
+            let id = "FixtureShare0000000002"
+            secrets.set("cloud.shares", "{\"fx-notes\":{\"id\":\"\(id)\",\"key\":\"\(LibraryFixture.vectorKey)\",\"revision\":1,\"digest\":\"\",\"people\":[]}}")
+            server.seed(id, texts: [notes])
+            server.room = room(id, notes, args)
+        } else if args.contains(where: { $0.hasPrefix("-uiTestLive") }), !args.contains("-uiTestLiveTour") {
+            server.seed(sharedId, texts: [weekend])
+            server.room = room(sharedId, weekend, args)
+        }
         return CloudSync(api: URL(string: "https://fixture.invalid")!, http: server, secrets: secrets, files: nil, deviceLabel: "Test iPhone",
                          key: { fatalError("The share fixture does not use sync keys") })
+    }
+
+    private static func together(_ args: [String]) -> Bool { args.contains { $0.hasPrefix("-uiTestLive") } }
+
+    // MARK: Writing together
+
+    private static var liveRoom: StandInRoom?
+    private static var guests: [StandInGuest] = []
+
+    /// The file's room with Mika writing and Ren viewing in it. What the others do waits for this iPhone.
+    private static func room(_ id: String, _ text: String, _ args: [String]) -> StandInRoom {
+        // SwiftUI builds the fixture view again and again, and each build comes here: one room, or the tickets this
+        // iPhone is given belong to a room it does not talk to.
+        if let liveRoom { return liveRoom }
+        let room = StandInRoom()
+        liveRoom = room
+        guests = [("Mika", "editor"), ("Ren", "viewer")].compactMap {
+            try? StandInGuest(room, $0.0, role: $0.1, share: id, key: LibraryFixture.vectorKey, text: text)
+        }
+        let owner = args.contains("-uiTestLiveOwner")
+        var acted = false
+        room.said = { who, what in
+            guard who == me, what == "update", !acted else { return }
+            acted = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                if args.contains("-uiTestLiveOffline") {
+                    room.up = false
+                    room.cut(me)
+                } else if args.contains("-uiTestLiveRefused") {
+                    server?.refuse()
+                    room.role(me, "viewer")
+                } else { guests.first?.write(", then the castle", after: "Okonomiyaki on Friday") }
+            }
+        }
+        Task { @MainActor in
+            // Once this iPhone has opened the file.
+            while !seated { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            if owner { guests.first?.write(", and Ren", after: "Tell the team") } else { guests.first?.point("Okonomiyaki", select: true) }
+        }
+        return room
+    }
+
+    nonisolated static let me = "Alex"
+    private static var seated = false
+    private static weak var server: Server?
+
+    fileprivate static func admit(_ role: String, _ body: JSONValue) -> JSONValue? {
+        guard let liveRoom else { return nil }
+        seated = true
+        return liveRoom.admit(me, me, role: role, body)
     }
 
     nonisolated static let sharedId = "FixtureShare0000000003"
@@ -56,6 +135,7 @@ enum LibraryShareFixture {
         files.removeAll()
         let copies = SharedWithYou(files: files, index: nil, pace: {})
         let edits = SharedEdits(cloud: cloud, copies: copies)
+        edits.live = liveRoom
         if let link = SharedLink(id: sharedId, key: LibraryFixture.vectorKey) {
             await copies.open(link) { try await cloud.fetchShare($0) }
             // Only listed: the test opens it.
@@ -97,14 +177,20 @@ enum LibraryShareFixture {
         /// What the first send of an edit runs into.
         var onSend = ""
         private var mayEdit = true
+        /// The account has writing together.
+        var together = false
+        /// The room `POST /v1/s/:id/live` lets this iPhone into.
+        var room: StandInRoom?
 
         init(plan: String, offline: Bool) {
             self.plan = plan
             self.offline = offline
         }
 
-        static func account(_ plan: String) -> String {
-            "{\"id\":\"fixture-account\",\"email\":\"alex@example.com\",\"plan\":\"\(plan)\",\"canSync\":false,\"features\":{\"library-cloud\":\(plan == "pro")}}"
+        func refuse() { lock.withLock { mayEdit = false } }
+
+        static func account(_ plan: String, together: Bool = false) -> String {
+            "{\"id\":\"fixture-account\",\"email\":\"alex@example.com\",\"plan\":\"\(plan)\",\"canSync\":false,\"features\":{\"library-cloud\":\(plan == "pro"),\"library-multiplayer\":\(together)}}"
         }
 
         func seed(_ id: String) {
@@ -132,7 +218,8 @@ enum LibraryShareFixture {
             }
             if parts[1] == "s" { return blob(s.blobs.count) }
             if parts.count > 3, parts[3] == "versions" {
-                guard parts.count > 4 else { return (200, "{\"current\":{\"revision\":\(s.blobs.count)},\"versions\":[]}") }
+                // As the service does: only an editor lists versions, so a taken-away Can edit shows up as a refusal.
+                guard parts.count > 4 else { return mayEdit ? (200, "{\"current\":{\"revision\":\(s.blobs.count)},\"versions\":[]}") : (404, "{\"error\":\"not-found\"}") }
                 let n = Int(parts[4]) ?? 0
                 return n > 0 && n < s.blobs.count ? blob(n) : (404, "{\"error\":\"not-found\"}")
             }
@@ -157,6 +244,11 @@ enum LibraryShareFixture {
 
         func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
             let sent = body.flatMap { try? JSONValue.parse($0) } ?? .null
+            if url.path.hasPrefix("/v1/s/"), url.path.hasSuffix("/live") {
+                let role = lock.withLock { mayEdit } ? "editor" : "viewer"
+                guard room != nil, let ticket = await LibraryShareFixture.admit(role, sent) else { return (404, Data("{\"error\":\"not-found\"}".utf8)) }
+                return (200, Data(ticket.serialized().utf8))
+            }
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
             let (status, answer) = try lock.withLock { try self.answer(method, url.path, sent, q, headers["Authorization"] ?? "") }
             return (status, Data(answer.utf8))
@@ -177,8 +269,8 @@ enum LibraryShareFixture {
             case "/auth/v1/verify":
                 guard body.str("token") == "123456" else { return (403, "{\"error\":\"bad\"}") }
                 return (200, "{\"access_token\":\"\(body.str("email") ?? "")\"}")
-            case "/v1/auth/session": return (201, "{\"token\":\"fixture-token\",\"account\":\(Self.account(plan))}")
-            case "/v1/auth/me": return (200, "{\"account\":\(Self.account(plan))}")
+            case "/v1/auth/session": return (201, "{\"token\":\"fixture-token\",\"account\":\(Self.account(plan, together: together))}")
+            case "/v1/auth/me": return (200, "{\"account\":\(Self.account(plan, together: together))}")
             case "/v1/auth/passkey/options": throw URLError(.notConnectedToInternet)
             default: break
             }
@@ -199,7 +291,7 @@ enum LibraryShareFixture {
             case "gone@acme.example": return (410, "{\"error\":\"no-longer-shared\"}")
             case "mika@acme.example":
                 switch body.str("as") {
-                case "account": return (200, "{\"token\":\"joined\",\"account\":\(Self.account(plan))}")
+                case "account": return (200, "{\"token\":\"joined\",\"account\":\(Self.account(plan, together: together))}")
                 case "guest": return (200, "{\"token\":\"visitor_\(String(repeating: "v", count: 43))\"}")
                 default: return (200, "{\"choose\":true,\"email\":\"mika@acme.example\"}")
                 }

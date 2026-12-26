@@ -111,7 +111,7 @@ struct LibraryFixture: View {
         .environment(cloud)
         .environment(edits)
         .task {
-            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uiTestCanEdit") }), edits == nil {
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uiTestCanEdit") || $0.hasPrefix("-uiTestLive") }), edits == nil {
                 let made = await LibraryShareFixture.edits(cloud)
                 edits = made
                 shared = made.copies

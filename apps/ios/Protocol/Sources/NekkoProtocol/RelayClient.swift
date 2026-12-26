@@ -103,6 +103,12 @@ public struct WsHandlers: Sendable {
 /// A minimal WebSocket the client drives: `URLSessionTransport` in the app, fakes in tests.
 public protocol WsTransport: Sendable {
     func open(url: URL, handlers: WsHandlers) throws -> WsConnection
+    /// The same, offering subprotocols: how a live room takes its ticket, which must not be in the URL.
+    func open(url: URL, protocols: [String], handlers: WsHandlers) throws -> WsConnection
+}
+
+public extension WsTransport {
+    func open(url: URL, protocols: [String], handlers: WsHandlers) throws -> WsConnection { try open(url: url, handlers: handlers) }
 }
 
 public struct RelayConfig: Sendable {
