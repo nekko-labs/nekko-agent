@@ -6245,7 +6245,10 @@ fn spend_limit_blocks_at_100_percent_only_and_only_where_the_action_says() {
     // 80% warns but never stops a reply; 100% stops it; nothing reported means nothing to stop.
     assert!(!spend_blocked(&json!({"alertPercent":80,"providers":[]}), "openai"));
     assert!(!spend_blocked(&json!({"alertPercent":null,"providers":[]}), "openai"));
-    assert!(!spend_blocked(&json!({"alertPercent":80,"providers":[{"provider":"openai","alertPercent":80}]}), "openai"));
+    assert!(!spend_blocked(
+        &json!({"alertPercent":80,"providers":[{"provider":"openai","alertPercent":80}]}),
+        "openai"
+    ));
     assert!(spend_blocked(&json!({"alertPercent":100,"providers":[]}), "openai"));
     // Which turns are checked: notify never; pauseBackground only turns nobody sent; stopPaid every paid turn.
     assert!(!needs_spend_check(&cap("notify"), &paid, &bg));
