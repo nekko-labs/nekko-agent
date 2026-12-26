@@ -69,7 +69,7 @@ You don't choose the level. Nekko works it out from what `contributes` and `perm
 
 ## Pages and the bridge
 
-A panel, monitor, status bar item or layout is a web page in a sandboxed frame. It has no cookies, no access to files, and no network except the `network.hosts` you list. Load scripts with a plain `<script src>`: module scripts don't load.
+A panel, monitor, status bar item or layout is a web page in a sandboxed frame. It has no cookies, no access to files, no WebRTC, and no network except the `network.hosts` you list. Load scripts with a plain `<script src>`: module scripts don't load.
 
 The page talks to Nekko through `nekko-bridge.js`, which the templates include:
 

@@ -7,7 +7,7 @@ import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
-import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
+import type { CreateDependencyProject, DependencyProject, DependencyProjectSetup, WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './workspace.js';
 import type {
   DirEntry,
   FileContent,
@@ -59,6 +59,41 @@ export interface ComposerDraft {
   images: string[];
   videos: string[];
 }
+
+export interface DependencySetupStatus {
+  status: 'pending' | 'running' | 'ready' | 'canceled' | 'failed';
+  recipeId: string;
+  reuse: 'private';
+  projectReusePending: boolean;
+  steps: { workspaceId: string; cwd: string; command: string }[];
+}
+
+export interface DependencyCacheStorage {
+  logicalBytes: number;
+  maxBytes: number;
+}
+
+export type DependencyPilotOption = 'restore' | 'seed' | 'warmRust';
+
+export interface DependencyPilotStatus {
+  recipeId: string;
+  options: DependencyPilotOption[];
+}
+
+type DependencyPreparationScope = { sessionId: string; workspaceId: string };
+export type DependencyPreparationRequest = DependencyPreparationScope & (
+  | { action: 'status' | 'storage' | 'pilotStatus' }
+  | { action: 'run'; recipeId: string; confirm: true }
+  | { action: 'cancel'; recipeId: string }
+  | { action: 'clearIdle'; confirm: true }
+  | { action: 'setBudget'; maxBytes: number; confirm: true }
+  | { action: 'pilot'; option: DependencyPilotOption; recipeId: string; confirm: true }
+);
+
+type DependencyPreparationResult<A> = A extends 'status' | 'run' | 'cancel' ? DependencySetupStatus
+  : A extends 'storage' | 'clearIdle' | 'setBudget' ? DependencyCacheStorage
+  : A extends 'pilotStatus' ? DependencyPilotStatus
+  : unknown;
 
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
@@ -218,6 +253,7 @@ export const IpcChannels = {
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
+  chatPrepareDependencies: 'chat:prepareDependencies',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -320,6 +356,8 @@ export const IpcChannels = {
   memorySave: 'memory:save',
   memoryDelete: 'memory:delete',
 
+  dependencyProjectSetup: 'dependencyProjects:setup',
+  dependencyProjectCreate: 'dependencyProjects:create',
   workspaceList: 'workspace:list',
   workspaceAdd: 'workspace:add',
   workspaceAddByPath: 'workspace:addByPath',
@@ -1571,6 +1609,10 @@ export interface NekkoApi {
   saveMemory(entry: MemoryEntry): Promise<MemoryEntry[]>;
   deleteMemory(id: string): Promise<void>;
 
+  /** Explicit desktop controls only; not available through the browser bridge or as an agent tool. */
+  prepareDependencies?<R extends DependencyPreparationRequest>(input: R): Promise<DependencyPreparationResult<R['action']>>;
+  dependencyProjectSetup(): Promise<DependencyProjectSetup>;
+  createDependencyProject(input: CreateDependencyProject): Promise<DependencyProject>;
   listWorkspaces(): Promise<WorkspaceFolder[]>;
   /** Ask the user for a folder; null when cancelled. Registers nothing. */
   pickFolder(): Promise<string | null>;
@@ -2055,7 +2097,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */

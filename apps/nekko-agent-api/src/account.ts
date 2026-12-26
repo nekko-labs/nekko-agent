@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { authenticate, isBetaAllowed, issueToken, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
+import { authenticate, issueToken, signInAllowed, type Plan, SYNC_PLANS, TOKEN_PURPOSES, type TokenPurpose } from "./auth.js";
 import type { Stripe } from "./billing.js";
 import type { BillingProvider } from "./billing-provider.js";
 import type { ProviderLookup } from "./auth-providers.js";
@@ -121,6 +121,9 @@ export interface AccountDeletion {
 
 export class MachineTeardownFailed extends Error {}
 export class BillingTeardownFailed extends Error {}
+/** The account was reopened before its closure ran out. */
+export class AccountNotDue extends Error {}
+const DUE = "delete_at is not null and delete_at <= now()";
 
 /**
  * Deletes an account for good (decision 0043). First its Stripe customer is
@@ -133,8 +136,13 @@ export class BillingTeardownFailed extends Error {}
  * Supabase user is queued for deletion, and the users row is deleted, which
  * cascades to tokens, sync data, machine rows and machine hours.
  * Returns the Supabase subject still to delete, if any.
+ *
+ * The closure sweep passes `onlyIfDue`, checked again under the row lock so
+ * reopening wins (AccountNotDue), and `beforeDelete`, which runs once the
+ * teardown has worked and before the address is suppressed.
  */
-export async function deleteAccount(db: Db, userId: string, del: AccountDeletion): Promise<string | null> {
+export async function deleteAccount(db: Db, userId: string, del: AccountDeletion, opts: { onlyIfDue?: boolean; beforeDelete?: (email: string) => Promise<void> } = {}): Promise<string | null> {
+  if (opts.onlyIfDue && !(await db.query(`select 1 from users where id = $1 and ${DUE}`, [userId])).rows.length) throw new AccountNotDue("not due");
   const { rows: machines } = await db.query<{ provider_ref: string; deleted_at: Date | null }>(
     "select provider_ref, deleted_at from cloud_machines where user_id = $1 and provider_ref is not null",
     [userId],
@@ -172,11 +180,16 @@ export async function deleteAccount(db: Db, userId: string, del: AccountDeletion
       }
     }
   }
+  if (opts.beforeDelete) {
+    const { rows } = await db.query<{ email: string }>("select email from users where id = $1", [userId]);
+    if (rows[0]) await opts.beforeDelete(rows[0].email);
+  }
   // shortcut: a machine created by another request between the teardown and this transaction is orphaned on Fly; lock creation per user if that ever happens.
   return db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ email: string; auth_subject: string | null }>("select email, auth_subject from users where id = $1 for update", [userId]);
+    const { rows } = await tx.query<{ email: string; auth_subject: string | null; due: boolean }>(`select email, auth_subject, coalesce(${DUE}, false) as due from users where id = $1 for update`, [userId]);
     const user = rows[0];
     if (!user) return null;
+    if (opts.onlyIfDue && !user.due) throw new AccountNotDue("not due");
     // Orgs this account alone owns go with it; everywhere else its membership and
     // computers cascade. Same lock order as the org routes: user, then each org.
     await tx.query("select pg_advisory_xact_lock(hashtext($1))", [`sync:${userId}`]);
@@ -191,6 +204,10 @@ export async function deleteAccount(db: Db, userId: string, del: AccountDeletion
     await tx.query("delete from org_invites where email = lower($1)", [user.email]);
     await tx.query("insert into email_suppressions (email_hash) values ($1) on conflict do nothing", [emailHash(user.email)]);
     await tx.query("delete from signups where user_id = $1 or lower(email) = lower($2)", [userId, user.email]);
+    // The name and address kept from opening shared files; its visitor tokens cascade.
+    await tx.query("delete from library_guests where email = lower($1)", [user.email]);
+    // Every sealed file of the account, by prefix (no slash): the purge job empties the store after the cascade removes the rows.
+    await tx.query("insert into sync_blob_deletes (key) values ($1) on conflict (key) do nothing", [userId]);
     if (user.auth_subject) await tx.query("insert into pending_auth_deletions (auth_subject) values ($1) on conflict do nothing", [user.auth_subject]);
     await tx.query("delete from users where id = $1", [userId]);
     return user.auth_subject;
@@ -258,16 +275,8 @@ export function registerAccount(
       if (e instanceof InvalidSession) return reply.code(401).send({ error: "invalid-session", message: e.message });
       throw e;
     }
-    // Single gate (#2932 + Floop #4628 + migration 0030): in waitlist mode,
-    // isBetaAllowed checks env allow-list, existing account, and DB invite in
-    // one place. It is the single extension point for all three allow paths.
-    if (req.server.waitlistMode) {
-      const allowed = identity.emailVerified
-        ? await isBetaAllowed(db, identity.subject, identity.email, req.server.accountGate).catch(() => false)
-        : false;
-      if (!allowed) {
-        return reply.code(403).send({ error: "account-not-available", message: "Nekko Cloud is invite-only for now. This account isn't on the list yet." });
-      }
+    if (!(await signInAllowed(req.server, db, identity))) {
+      return reply.code(403).send({ error: "account-not-available", message: "Nekko Cloud is invite-only for now. This account isn't on the list yet." });
     }
     try {
       const user = await userForIdentity(db, identity);

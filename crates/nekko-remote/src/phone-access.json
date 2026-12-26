@@ -391,8 +391,7 @@
      "offline": true,
      "incognito": false,
      "disabledTools": [],
-     "models": "local",
-     "toolApproach": "code"
+     "models": "local"
     }
    },
    {
@@ -1123,6 +1122,7 @@
  ],
  "activityView": [
   "chatActive",
+  "form",
   "headless",
   "strain",
   "userActive"
@@ -1145,6 +1145,7 @@
   "clip_g",
   "clip_l",
   "llm",
+  "llm_vision",
   "t5xxl",
   "taesd",
   "vae"
@@ -1227,7 +1228,8 @@
   "runAt",
   "runCount",
   "status",
-  "title"
+  "title",
+  "waitingSince"
  ],
  "workflowView": [
   "category",

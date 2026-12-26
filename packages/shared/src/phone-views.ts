@@ -51,6 +51,7 @@ export const PHONE_TASK_VIEW = [
   'runCount',
   'status',
   'title',
+  'waitingSince',
 ] as const;
 
 /** A workflow (`workflows:list`): its name and state, never its steps, triggers' settings or folder. */

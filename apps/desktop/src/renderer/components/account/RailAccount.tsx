@@ -18,18 +18,19 @@ import { accountLine, planWord, syncGlance } from './cloudGlance.js';
 import './railAccount.css';
 
 /**
- * The foot of the rail (#5762): you, and Settings. Your button opens a menu
- * that grows out of it: switch profile, plan, sync, customization, usage and
- * feedback. A dot on your picture says sync is well, or that it needs you.
+ * The rail's last row, under a divider (#5762): you, with Settings as a gear at
+ * its right end once the rail is open. Your button opens a menu beside the
+ * rail: switch profile, plan, sync, customization, usage and feedback. A dot
+ * on your picture says sync is well, or that it needs you. The rail owns
+ * `open`, because it stays wide while the menu is up.
  */
-export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
+export function RailAccount({ profilesOn, open, setOpen }: { profilesOn: boolean; open: boolean; setOpen: (open: boolean) => void }) {
   useTexts();
   const t = useT();
   const settings = useStore((s) => s.settings);
   const view = useStore((s) => s.view);
   const setView = useStore((s) => s.setView);
   const [status] = useCloudStatus();
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const profile = activeProfile(settings);
@@ -44,7 +45,7 @@ export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
     const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  }, [open]);
+  }, [open, setOpen]);
 
   const pick = (run: () => void) => () => { setOpen(false); run(); };
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -63,7 +64,8 @@ export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
   };
 
   return (
-    <div ref={root} className="rail-foot" data-open={open || undefined} onKeyDown={onKeyDown}>
+    <div ref={root} className="rail-foot" onKeyDown={onKeyDown}>
+      <div className="rail-divider" aria-hidden="true" />
       {open && (
         <div className="rail-menu" role="menu" aria-label={tx('Account')} id="rail-account-menu">
           {profilesOn && <ProfileRows onPick={(id) => pick(() => void switchProfile(id))()} />}
@@ -75,17 +77,17 @@ export function RailAccount({ profilesOn }: { profilesOn: boolean }) {
           <MenuItem Icon={FeedbackIcon} label={t('nav.feedback')} testId="rail-feedback" onClick={pick(() => openFeedback('rail'))} />
         </div>
       )}
-      <div className="rail-foot-row">
+      <div className="rail-foot-row" data-current={view === 'settings' || undefined}>
         <button ref={anchor} type="button" className="rail-account" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? 'rail-account-menu' : undefined}
           aria-label={`${tx('Account')}: ${name}. ${line}`} title={`${name}. ${line}`} onClick={() => setOpen(!open)} data-testid="rail-account">
           <span className="rail-account-mark">
             <ProfileMark profile={profile} size={28} title="" />
             {signedIn && sync.tone !== 'quiet' && <span className="rail-account-dot" data-tone={sync.tone} aria-hidden="true" />}
           </span>
-          <span className="rail-foot-label"><span className="truncate" dir="auto">{name}</span><small className={sync.tone === 'attention' ? 'text-warning-text' : ''}>{line}</small></span>
+          <span className="rail-label rail-foot-label"><span className="truncate" dir="auto">{name}</span><small className={sync.tone === 'attention' ? 'text-warning-text' : ''}>{line}</small></span>
         </button>
         <button type="button" className="rail-gear" aria-label={t('nav.settings')} title={t('nav.settings')} aria-current={view === 'settings' ? 'page' : undefined}
-          onClick={() => { setOpen(false); setView('settings'); }} data-rail-item="settings"><SettingsColorIcon /></button>
+          onClick={() => { setOpen(false); setView('settings'); }} data-rail-item="settings"><span className="rail-label"><SettingsColorIcon /></span></button>
       </div>
     </div>
   );

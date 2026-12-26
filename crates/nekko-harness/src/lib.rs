@@ -13,7 +13,8 @@
 //!
 //! - read, copy or store Claude Code's credentials (the config directory's
 //!   credential file, the keychain). Sign-in status comes from
-//!   `claude auth status` only;
+//!   `claude auth status` only. Which folders the user trusts is the one
+//!   thing read from `.claude.json` ([`leave_out_folder_settings`]);
 //! - set `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_AUTH_TOKEN`: the child
 //!   inherits the user's environment, plus `CLAUDE_CONFIG_DIR` only when the
 //!   provider names a second Claude Code account ([`account_config_dir`]);
@@ -36,6 +37,7 @@
 mod account;
 mod apps;
 mod auth;
+mod folder_settings;
 mod host_env;
 mod locate;
 mod map;
@@ -47,6 +49,7 @@ mod turn;
 pub use account::{MAX_ACCOUNT_LEN, account_config_dir, is_account_name};
 pub use apps::{Detected, SearchEnv, detect_app, find_in, valid_bin_name};
 pub use auth::{AuthStatus, auth_status, parse_auth_status};
+pub use folder_settings::{LEFT_OUT as FOLDER_SETTINGS_LEFT_OUT, leave_out as leave_out_folder_settings};
 pub use host_env::host_session_vars;
 pub use locate::{ClaudeBin, MIN_VERSION, locate, parse_version, pick_windows_candidate};
 pub use map::{

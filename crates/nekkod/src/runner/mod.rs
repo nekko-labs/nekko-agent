@@ -565,6 +565,7 @@ impl<S: Sense, V: Vm, P: Provider> Runners<S, V, P> {
                     accept_why: Vec::new(),
                     suggested_size: None,
                     cloud_picker_error: None,
+                    saved_vm: None,
                 });
                 let (was, now) = (&v.config.settings, &r.config.settings);
                 // A new size has no jobs behind it yet; the next tick says so.

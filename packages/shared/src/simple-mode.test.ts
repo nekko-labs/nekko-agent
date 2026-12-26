@@ -82,7 +82,7 @@ describe('what shows', () => {
 describe('carrying Simple and Detailed over', () => {
   /** What Simple or Detailed put on screen before, with the old rules. */
   const before = (expert: boolean, old: Record<string, string>, id: string, ctx: Record<string, boolean>) => {
-    const detailedOnly = ['worktree', 'logs', 'agent-monitor', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'cardmeta', 'ci', 'engine', 'set-tools'];
+    const detailedOnly = ['worktree', 'logs', 'agent-monitor', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'cardmeta', 'ci', 'engine'];
     const it = item(id);
     const v = old[id] ?? (detailedOnly.includes(id) ? 'expert' : it.id === 'hardware' ? 'auto' : 'show');
     if (v === 'hide' || (it.needs && !ctx[it.needs])) return false;

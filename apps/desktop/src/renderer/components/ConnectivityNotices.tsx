@@ -14,6 +14,15 @@ export function mergeConnectivityNotices(...groups: (readonly ConnectivityNotice
 }
 
 export function ConnectivityNotices({ notices }: { notices: readonly ConnectivityNotice[] }) {
+  const internet = notices.filter((n) => n.kind !== 'folderSettings');
+  const folder = notices.filter((n) => n.kind === 'folderSettings');
+  return <>
+    {folder.map((n) => <p key={n.id} role="note" className="text-xs text-ink-soft">{n.content}</p>)}
+    <InternetNotices notices={internet} />
+  </>;
+}
+
+function InternetNotices({ notices }: { notices: readonly ConnectivityNotice[] }) {
   if (!notices.length) return null;
   return <details className="rounded-lg border border-line px-3 py-2 text-xs text-ink-soft" open>
     <summary className="cursor-pointer font-medium">{tx('Internet connectivity')}</summary>

@@ -23,6 +23,7 @@ import {
   reasonText,
   networkText,
   recommendationText,
+  savedVmText,
   sizeNotice,
   suggestedSizeRow,
   runnerActivity,
@@ -106,6 +107,17 @@ describe('runner helpers', () => {
     expect(runnerTitle(view({ config: { ...v.config, scope: { kind: 'org', org: 'acme' } } }))).toBe('This Mac · GitHub · acme');
   });
 
+  it('says why an idle runner has no saved VM and when it tries again', () => {
+    const at = new Date((now + 600) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const text = (savedVm: RunnerView['savedVm'], over: Partial<RunnerView> = {}) => savedVmText(view({ savedVm, ...over }), now);
+    expect(text({ why: ['memoryWarning', 'userBusy'], retryAt: now + 600 })).toBe(`Stopped making a saved VM (memory is tight, your apps are busy). Next try after ${at}.`);
+    expect(text({ why: ['job'], retryAt: now - 5 })).toBe('Stopped making a saved VM (a job came first). Next try when this Mac is free.');
+    expect(text({ why: ['failed'], retryAt: now + 600 })).toBe(`Making a saved VM failed. Next try after ${at}.`);
+    expect(text({ why: ['failed'], retryAt: null })).toBe('A saved VM could not be made. Jobs boot normally; restart Nekko Agent to try again.');
+    expect(text({ why: ['job'], retryAt: now }, { slots: [slot('running')] })).toBeNull();
+    expect([text(null), text(undefined)]).toEqual([null, null]);
+  });
+
   it('slot_lines_grey_out_slots_past_available', () => {
     const job = { repo: 'nekko-labs/nekko-agent', runId: 1, jobId: 2, workflow: 'ios-native', job: 'PR #904' };
     const v = view({ available: 1, limit: 'otherApps', state: 'running', slots: [slot('running', { job, since: now - 360 })] }, { macosSlots: 2, maxJobMinutes: 120 });
@@ -121,6 +133,7 @@ describe('runner helpers', () => {
     expect(slotLines(states, now).map((l) => l.text)).toEqual(['Starting a VM', 'Ready for a job', 'Finishing, stops in 2 min', 'Deleting the VM']);
 
     expect(slotLines(view({ slots: [slot('saving')] }), now)[0]).toMatchObject({ text: 'Preparing a saved VM', active: true });
+    expect(slotLines(view({ slots: [slot('saving', { pausedWhy: ['userBusy'] })] }), now)[0]).toMatchObject({ text: 'Preparing a saved VM, paused: your apps are busy', active: false });
 
     expect(slotLines(view(), now).map((l) => l.text)).toEqual(['Starts a VM when a job is queued']);
     expect(slotLines(view({ state: 'error', error: 'No VM image yet.' }), now).map((l) => l.text)).toEqual(['Stopped until the error above is fixed']);

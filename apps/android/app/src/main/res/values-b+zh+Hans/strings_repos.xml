@@ -20,4 +20,22 @@
     <string name="folders_add">添加文件夹</string>
     <string name="folders_cancelled">未添加任何内容。请选择一个文件夹，或选择其他回答。</string>
     <string name="folders_add_failed">无法添加该文件夹。</string>
+    <string name="folders_heading">文件夹</string>
+    <string name="folders_in_chat">此聊天中</string>
+    <string name="folders_main">主要</string>
+    <string name="folders_main_row">主文件夹</string>
+    <string name="folders_main_fixed">主文件夹在聊天开始时确定。</string>
+    <string name="folders_change">添加或更改</string>
+    <string name="folders_more">以及另外 %1$d 个</string>
+    <string name="folders_starred">加星标的会在每个新聊天中自动连接。</string>
+    <string name="folders_new">添加文件夹</string>
+    <string name="folders_new_repo">添加仓库</string>
+    <string name="folders_remove">从此聊天移除 %1$s</string>
+    <string name="folders_join">将 %1$s 添加到此聊天</string>
+    <string name="folders_star">新聊天默认连接 %1$s</string>
+    <string name="folders_unstar">新聊天不再默认连接 %1$s</string>
+    <string name="folders_busy">回复完成后才能更改文件夹。</string>
+    <string name="folders_unknown">已保存的文件夹</string>
+    <string name="folders_no">无文件夹</string>
+    <string name="folders_add_short">添加</string>
 </resources>

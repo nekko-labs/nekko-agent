@@ -247,11 +247,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // live while that computer is online, the synced copy while it is offline (#5097).
   const listedComputers = useStore((s) => s.computers);
   const sessions = withoutShadowedCopies(listedSessions, listedComputers);
-  const newChat = (projectId?: string) => onCreate('chat', projectId ?? activeProjectId());
-  const activeProjectId = () => useStore.getState().activeProjectId ?? undefined;
+  const newChat = (projectId?: string) => onCreate('chat', projectId);
   const newTerminal = (projectId?: string) => onCreate('terminal', projectId);
-  const newTerminalWorkspace = (projectId?: string, shell?: string) => onCreate('terminal', projectId ?? activeProjectId(), shell);
-  const newImageChat = () => onCreate('image', activeProjectId());
+  const newTerminalWorkspace = (projectId?: string, shell?: string) => onCreate('terminal', projectId, shell);
+  const newImageChat = () => onCreate('image');
   const pendingProjectActions = useRef(new Set<string>());
   // Set while a group header's + or terminal button is pressed, so the row's
   // project drag does not start under it and eat the click.
@@ -1201,7 +1200,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             >
               <CreateMenuRows onCreate={(kind) => {
                 closeNewMenu();
-                const action = kind === 'chat' ? newChat() : kind === 'image' ? newImageChat() : kind === 'video' ? onCreate('video', activeProjectId()) : newTerminalWorkspace();
+                const action = kind === 'chat' ? newChat() : kind === 'image' ? newImageChat() : kind === 'video' ? onCreate('video') : newTerminalWorkspace();
                 void Promise.resolve(action).catch((e: Error) => useStore.getState().pushToast('error', e.message));
               }}>
                 {namingGroup

@@ -50,19 +50,22 @@ export type Attribution = "attributed" | "already" | "self" | "unknown" | "disab
 /**
  * Attributes an account to the friend whose code it arrived with. The first
  * attribution wins and stays; an account is never its own referrer; an
- * account that already paid is not a new customer.
+ * account that already paid (`paidBefore`, asked of Stripe) is not a new
+ * customer; two accounts cannot have invited each other.
  */
-export async function attribute(db: Db, userId: string, rawCode: string, s: BillingSettings = DEFAULT_SETTINGS): Promise<Attribution> {
+export async function attribute(db: Db, userId: string, rawCode: string, s: BillingSettings = DEFAULT_SETTINGS, paidBefore: (userId: string) => Promise<boolean> = async () => false): Promise<Attribution> {
   const code = rawCode.trim().toLowerCase();
   if (!s.referral.enabled) return "disabled";
   if (!isReferralCode(code, s)) return "unknown";
-  const ref = await db.query<{ id: string }>("select id from users where referral_code = $1", [code]);
+  const ref = await db.query<{ id: string; referred_by: string | null }>("select id, referred_by from users where referral_code = $1", [code]);
   const referrer = ref.rows[0]?.id;
   if (!referrer) return "unknown";
   if (referrer === userId) return "self";
   const me = await db.query<{ referred_by: string | null; plan: string }>("select referred_by, plan from users where id = $1", [userId]);
   if (me.rows[0]?.referred_by) return "already";
   if (me.rows[0]?.plan !== "free") return "already";
+  if (ref.rows[0].referred_by === userId) return "already";
+  if (await paidBefore(userId)) return "already";
   const done = await db.query("update users set referred_by = $2, referred_at = now() where id = $1 and referred_by is null and id <> $2 returning id", [userId, referrer]);
   return done.rows.length ? "attributed" : "already";
 }

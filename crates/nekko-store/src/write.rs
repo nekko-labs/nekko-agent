@@ -107,7 +107,7 @@ pub(crate) fn check_name_list(key: &str, v: &Value) -> Result<(), String> {
 pub const STARTER_MODES: &str = r#"[
   { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "cloud" } },
   { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "fusion" } },
-  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local", "toolApproach": "code" } },
+  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local" } },
   { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [] } }
 ]"#;
 
@@ -386,16 +386,20 @@ fn base64url(bytes: &[u8]) -> String {
     out
 }
 
+const OWNER_ONLY: nekko_js::fs::AtomicWrite =
+    nekko_js::fs::AtomicWrite { mode: nekko_js::fs::Mode::Private, fsync: false, create_dir: false };
+
 /// Write whole or not at all, as `writeAtomic` in sessions.ts does. Not
 /// flushed to disk: this is every save of a chat, and a crash costs at most
-/// the last one.
+/// the last one. Only the user may read it, like their settings: a chat
+/// holds whatever was said and read in it.
 fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
-    nekko_js::fs::atomic_write(file, text.as_bytes(), Default::default())
+    nekko_js::fs::atomic_write(file, text.as_bytes(), OWNER_ONLY)
 }
 
 /// [`write_atomic`] for a blob's bytes.
 pub(crate) fn write_atomic_bytes(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    nekko_js::fs::atomic_write(file, bytes, Default::default())
+    nekko_js::fs::atomic_write(file, bytes, OWNER_ONLY)
 }
 
 /// A chat as its file holds it: compact JSON with its pictures moved beside it.
@@ -663,6 +667,21 @@ impl SessionStore {
         settings: &Value,
         snapshot: bool,
     ) -> Result<Value, String> {
+        let mut s = self.new_chat(workspace_id, parent_id, supporting, settings, snapshot)?;
+        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.with_chat(&id, || self.save(&mut s))?;
+        Ok(Value::Object(s))
+    }
+
+    /// The chat [`Self::create_with_mode_defaults`] saves, not yet written.
+    fn new_chat(
+        &self,
+        workspace_id: Option<&str>,
+        parent_id: Option<&str>,
+        supporting: Option<&Value>,
+        settings: &Value,
+        snapshot: bool,
+    ) -> Result<Map<String, Value>, String> {
         let now = nekko_js::now_ms();
         let mut rand = [0u8; 6];
         getrandom::fill(&mut rand).map_err(|e| e.to_string())?;
@@ -775,10 +794,7 @@ impl SessionStore {
                 s.set("gitIsolation", Some(json!(false)));
             }
         }
-        let mut s = s.into_map();
-        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        self.with_chat(&id, || self.save(&mut s))?;
-        Ok(Value::Object(s))
+        Ok(s.into_map())
     }
 
     /// `Object.assign(session, fields); saveSession(session)`, for a service
@@ -1314,7 +1330,55 @@ impl SessionStore {
         self.with_chat(id, || self.fork_held(id, before_message_id))
     }
 
+    /// [`Self::fork`] of a chat that did not start on this computer (a copy synced from another one, or
+    /// an import): the transcript and what protects it, in a chat that otherwise starts as a new one here
+    /// does. The source's folders, provider, model, configuration, tools and servers name things on its own
+    /// computer, so none of them come along. `folders` are this computer's, the main one first.
+    pub fn fork_here(
+        &self,
+        id: &str,
+        before_message_id: &Value,
+        folders: &[String],
+        settings: &Value,
+    ) -> Result<Option<Value>, String> {
+        let Some(copy) = self.with_chat(id, || self.fork_fields(id, before_message_id))? else { return Ok(None) };
+        let supporting = folders.get(1..).map(|rest| json!(rest));
+        let mut s = self.new_chat(folders.first().map(String::as_str), None, supporting.as_ref(), settings, true)?;
+        for key in ["title", "titleAuto", "messages", "chatType", "privacy"] {
+            if let Some(v) = copy.get(key) {
+                s.insert(key.into(), v.clone());
+            }
+        }
+        // What protects the transcript stays with it; this computer's own stricter choice does too.
+        for key in ["offline", "cloudOnly", "incognito", "syncOff"] {
+            if js::truthy(copy.get(key)) {
+                s.insert(key.into(), json!(true));
+            }
+        }
+        if copy.get("readOtherChats") == Some(&json!(false)) {
+            s.insert("readOtherChats".into(), json!(false));
+        }
+        // An offline chat stays on its model: Fusion could move it to a cloud one.
+        if js::truthy(s.get("offline")) {
+            s.insert("cloudOnly".into(), json!(false));
+        }
+        if js::truthy(copy.get("offline")) {
+            s.insert("autoModel".into(), json!(false));
+            s.insert("autoProviderSwitch".into(), json!(false));
+        }
+        let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.with_chat(&id, || self.save(&mut s))?;
+        Ok(Some(Value::Object(s)))
+    }
+
     fn fork_held(&self, id: &str, before_message_id: &Value) -> Result<Option<Value>, String> {
+        let Some(mut s) = self.fork_fields(id, before_message_id)? else { return Ok(None) };
+        self.save(&mut s)?;
+        Ok(Some(Value::Object(s)))
+    }
+
+    /// The chat [`Self::fork`] saves, not yet written.
+    fn fork_fields(&self, id: &str, before_message_id: &Value) -> Result<Option<Map<String, Value>>, String> {
         let Some(src) = self.get_raw(id) else { return Ok(None) };
         let Some(src) = src.as_object() else { return Ok(None) };
         let messages = src.get("messages");
@@ -1420,8 +1484,7 @@ impl SessionStore {
         if sandbox {
             s.insert("mode".into(), json!("ask"));
         }
-        self.save(&mut s)?;
-        Ok(Some(Value::Object(s)))
+        Ok(Some(s))
     }
 
     /// `setSessionOptions`.
@@ -2517,6 +2580,19 @@ mod tests {
         assert!(!store.connectivity_notice(&id, json!({"id":"private"})).unwrap());
         store.assign(&id, &[("incognito", json!(false)), ("archivedAt", json!(1))]).unwrap();
         assert!(!store.connectivity_notice(&id, json!({"id":"stale"})).unwrap());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chat_files_are_for_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nekko-chat-mode-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let file = dir.join("sessions").join(format!("{id}.json"));
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_dir_all(dir).ok();
     }
 

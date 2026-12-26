@@ -11,9 +11,10 @@ area: chat
 
 **What the grid shows**
 
+- The Marketplace has three sides (2026-12-25, #5876): **Nekko Labs**, our own skills and nothing else, a card for each; **GitHub**, everyone else's; and **Link**. It opens on Nekko Labs.
 - One card per skill (the built-in Nekko Labs catalog, skills from a shelf that holds only one, skills installed from a link). The card shows the name, a short description, the author, a trust label (`Nekko Labs`, `Third-party`, or `Link only` when the licence reserves all rights), the stars and the stars gained in the chosen period, and a small workflow graph.
-- One card per GitHub repository with more than one skill (a collection), and for a shelf the person added that is not loaded yet. A collection card names its first skills and the count. An empty loaded shelf is left out; one that could not be read still shows, with a line saying so.
-- **Trending on GitHub** is a group under the cards, with one period switch (Week, Month, Year) that also sets the gained stars on the cards, and Hide, which stops the ranking download. It is not shown while searching.
+- Under GitHub, **Trending on GitHub** comes first, so there is something to try before searching. Below it, **Yours from GitHub** has the repositories the person added and the skills installed from GitHub: one card per repository with more than one skill (a collection), and for a shelf the person added that is not loaded yet. A collection card names its first skills and the count. An empty loaded shelf is left out; one that could not be read still shows, with a line saying so.
+- **Trending on GitHub** has one period switch (Week, Month, Year) that also sets the gained stars on the cards, and Hide, which stops the ranking download. It is not shown while searching.
 - The Marketplace is a page of Plugins › Skills (#5461). A skill or a collection opens in place of the grid and its search. A link with one skill opens that skill; a link with several lists them to pick from.
 - The search box filters cards by name, description, author, and a collection's skill names.
 - Empty, offline and error states: with nothing to show the grid says so; a shelf that cannot be refreshed keeps its saved copy and says so.

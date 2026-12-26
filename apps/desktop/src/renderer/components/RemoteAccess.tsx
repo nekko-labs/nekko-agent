@@ -6,7 +6,7 @@ import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
 import { RouterIcon, LogOutIcon } from '../gentleface-icons.js';
 import { CheckIcon, ComputerIcon, GlobeIcon, PhoneIcon } from '../icons.js';
-import { SECURITY_SECTION_ID } from './security/SecuritySettings.js';
+import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { tx, useTexts, msg } from '../texts.js';
 
@@ -1326,7 +1326,7 @@ export function ProtectComputerPrompt() {
     setHidden(true);
   };
   const setUp = () => {
-    document.getElementById(SECURITY_SECTION_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openSettingsGroup('security-card');
     dismiss();
   };
   return <ProtectComputerPromptView onSetUp={setUp} onDismiss={dismiss} />;

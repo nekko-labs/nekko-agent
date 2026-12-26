@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ACCOUNT_PANELS, settingsPageOf } from '../components/account/accountPanels.js';
+import { ACCOUNT_PANELS, settingsPageOf } from '../components/settingsPanels.js';
 import { activeGroup, groupSection, SETTINGS_GROUPS } from './SettingsView.js';
 
 vi.mock('../chrome.js', () => ({ hasAppChrome: false }));
@@ -28,15 +28,20 @@ describe('Settings section nav', () => {
 
   it('files the rest under Nekko Agent, then Privacy and devices', () => {
     const under = (label: string) => SETTINGS_GROUPS.filter((g) => groupSection(g) === label).map((g) => g.label);
-    expect(under('Nekko Agent')).toEqual(['General', 'Look and layout', 'Agents', 'Git', 'Tools']);
-    expect(under('Privacy and devices')).toEqual(['Safety', 'Connectors', 'Connections', 'Phone and computers', 'System', 'Developer']);
+    expect(under('Nekko Agent')).toEqual(['General', 'Look and layout', 'Agents', 'Git', 'Connectors and tools']);
+    expect(under('Privacy and devices')).toEqual(['Safety', 'Phone and computers', 'System', 'Developer']);
     // Each label's groups sit together, so the rail draws each label once.
     const sections = SETTINGS_GROUPS.map(groupSection).filter(Boolean);
     expect(sections.filter((s, i) => s !== sections[i - 1])).toEqual(['Nekko Agent', 'Privacy and devices']);
   });
 
-  it('has no separate Computers group: it lives on Phone and computers', () => {
-    expect(SETTINGS_GROUPS.map((g) => g.id)).not.toContain('computers');
+  it('still answers to the pages that are panels now', () => {
+    const pages = SETTINGS_GROUPS.map((g) => g.id);
+    for (const [old, page] of [['server', 'connectors'], ['tools', 'connectors'], ['connections', 'safety'], ['computers', 'phone']]) {
+      expect(pages).not.toContain(old);
+      expect(settingsPageOf(old)).toBe(page);
+      expect(pages).toContain(page);
+    }
   });
 
   it('while searching, picks the last group whose top has scrolled past the top', () => {

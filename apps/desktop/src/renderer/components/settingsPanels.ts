@@ -1,0 +1,64 @@
+import { flushSync } from 'react-dom';
+import { create } from 'zustand';
+import { reducedMotion } from '../motion.js';
+import { zoomOf } from '../textScale.js';
+
+/** The one open panel of each Settings page, or null when you closed it. A page you haven't touched shows its own default. */
+export const useSettingsPanels = create<Record<string, string | null>>(() => ({}));
+
+/** Open a panel, which closes the one its page had open. */
+export const openSettingsPanel = (id: string, page = settingsPageOf(id)): void => useSettingsPanels.setState({ [page]: id });
+
+/** From inside Settings: open a panel and bring it into view, with the focus the closed one may have held. */
+export function goToSettingsPanel(id: string): void {
+  openSettingsPanel(id);
+  requestAnimationFrame(() => {
+    const panel = document.getElementById(`settings-${id}`);
+    panel?.querySelector('button')?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+}
+
+/**
+ * Make a change that opens or closes panels, keeping the row you pressed where
+ * it is on screen. Only at the top of a page can it not stay (there is nothing
+ * left to scroll): the panels then slide to their places instead of jumping.
+ */
+export function keepInPlace(row: HTMLElement, change: () => void): void {
+  const scroller = row.closest<HTMLElement>('.settings-content');
+  const page = scroller?.querySelector<HTMLElement>('.settings-page');
+  if (!scroller || !page) { change(); return; }
+  const panels = [...page.querySelectorAll<HTMLElement>('[data-settings-panel]')].filter((p) => p.getClientRects().length);
+  const top = (el: HTMLElement) => el.getBoundingClientRect().top;
+  const rowWas = top(row);
+  const were = panels.map(top);
+  const zoom = zoomOf(scroller);
+  // The browser's own anchoring would correct the scroll a second time.
+  scroller.style.overflowAnchor = 'none';
+  flushSync(change);
+  page.style.minHeight = '';
+  const want = scroller.scrollTop + (top(row) - rowWas) / zoom;
+  // A page that got shorter keeps enough height below to hold the row; changing page drops it.
+  if (want + scroller.clientHeight > scroller.scrollHeight) page.style.minHeight = `${want + scroller.clientHeight}px`;
+  scroller.scrollTop = want;
+  if (Math.abs(top(row) - rowWas) > 1 && !reducedMotion()) {
+    panels.forEach((p, i) => {
+      const by = (were[i] - top(p)) / zoom;
+      if (by) p.animate?.([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    });
+  }
+  requestAnimationFrame(() => { scroller.style.overflowAnchor = ''; });
+}
+
+/** Settings > Account's panels, in page order. */
+export const ACCOUNT_PANELS = ['plan', 'cloud', 'fleet', 'hosting', 'profile', 'storage', 'data', 'support'] as const;
+export type AccountPanel = (typeof ACCOUNT_PANELS)[number];
+
+/** Pages of their own once, panels now: older links and saved places still name them. */
+const PANEL_PAGES: Record<string, string> = {
+  ...Object.fromEntries(ACCOUNT_PANELS.map((id) => [id, 'account'])),
+  server: 'connectors', connections: 'safety', computers: 'phone',
+};
+export const isPanelPage = (id: string): boolean => Object.hasOwn(PANEL_PAGES, id);
+/** The page that answers to `id`. Tools was split; its MCP servers and terminal are on Connectors and tools. */
+export const settingsPageOf = (id: string): string => (isPanelPage(id) ? PANEL_PAGES[id] : id === 'tools' ? 'connectors' : id);

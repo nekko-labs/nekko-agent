@@ -6,8 +6,6 @@
     <string name="mode_sheet_title" translatable="false">Configurations</string>
     <string name="mode_simple_incognito" translatable="false">Incognito</string>
     <string name="mode_simple_incognito_detail" translatable="false">Not saved to your history</string>
-    <string name="mode_simple_folders" translatable="false">Folders</string>
-    <string name="mode_simple_no_folder" translatable="false">No folder</string>
     <string name="mode_simple_runs_on" translatable="false">Runs on</string>
     <string name="mode_simple_tools_off" translatable="false">%1$d tools off</string>
     <string name="mode_simple_grants" translatable="false">%1$d allowed without asking</string>

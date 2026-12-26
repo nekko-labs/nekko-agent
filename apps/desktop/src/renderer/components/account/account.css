@@ -1,6 +1,5 @@
 /* Settings > Account (#5763, #5765): the membership card, milestones, the
-   fold-out panels, the Nekko Cloud invites and the profile cards. The card's
-   own colours are tokens in styles.css (--member-*). */
+   Nekko Cloud invites and the profile cards. The card's own colours are tokens in styles.css (--member-*). */
 .account-page { container-type: inline-size; max-width: 720px; margin-top: var(--q-group); display: flex; flex-direction: column; gap: 20px; }
 
 .member-card { position: relative; display: flex; flex-direction: column; min-height: 200px; padding: 20px 24px; overflow: hidden; border-radius: 20px; background: var(--member-bg); color: var(--member-ink); }
@@ -30,15 +29,6 @@
 .milestone-grid [data-earned='false'] { color: var(--ink-faint); }
 .milestone-grid [data-earned='false'] .milestone-icon { filter: grayscale(1); opacity: 0.35; }
 
-/* Positioned, so the hidden headings inside stay in the page's scroller and can't make the window itself scroll. */
-.account-fold { position: relative; border-radius: 16px; background: var(--surface); scroll-margin-top: 16px; }
-.account-fold > h3 > button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; border-radius: 16px; font-size: var(--text-sm); text-align: start; cursor: pointer; }
-.account-fold > h3 > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-@media (hover: hover) { .account-fold > h3 > button:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); } }
-.account-fold-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
-[aria-expanded='true'] > .account-fold-chevron { transform: rotate(90deg); }
-.account-fold-body { padding: 4px 20px 20px; }
-
 .cloud-invite { padding: 4px 0 8px; text-align: center; }
 .invite-art { width: 100%; max-width: 330px; margin-inline: auto; }
 .invite-cat { fill: var(--invite-cat); stroke: var(--invite-cat-edge); stroke-width: 2; }
@@ -66,4 +56,3 @@
   .milestone-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cloud-invite ul { grid-template-columns: 1fr; }
 }
-@media (prefers-reduced-motion: reduce) { .account-fold-chevron { transition: none; } }

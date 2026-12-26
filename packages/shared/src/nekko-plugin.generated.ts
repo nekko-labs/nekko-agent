@@ -106,10 +106,10 @@ export interface SurfaceEntry {
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'view.command', kind: 'view', label: 'Agents', hint: 'Chats, terminals and the Agents wall', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
+  { id: 'view.workflows', kind: 'view', label: 'Automations', hint: 'Workflows, schedules and CI runners', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
   { id: 'view.artifacts', kind: 'view', label: 'Library', hint: 'Files, pictures and other artifacts your chats made', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.models', kind: 'view', label: 'Models', hint: 'Local and cloud models, providers and downloads', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.git', kind: 'view', label: 'Git', hint: 'Repositories, branches and pull requests', slots: ['rail', 'main'], platforms: ['desktop'] },
-  { id: 'view.workflows', kind: 'view', label: 'Automations', hint: 'Workflows, schedules and CI runners', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
   { id: 'view.skills', kind: 'view', label: 'Skills', hint: 'Installed skills and the skill catalog', slots: ['main'], platforms: ['desktop'] },
   { id: 'view.connectors', kind: 'view', label: 'Connectors', hint: 'MCP servers and app integrations', slots: ['main'], platforms: ['desktop'] },
   { id: 'view.plugins', kind: 'view', label: 'Plugins', hint: 'Skills, connectors, themes and everything else you can add', slots: ['rail', 'main'], platforms: ['desktop'] },
@@ -155,7 +155,6 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'control.cardmeta', kind: 'control', label: 'Model and tokens on window cards', slots: ['board'], platforms: ['desktop'] },
   { id: 'control.ci', kind: 'control', label: 'CI runners', slots: ['main'], platforms: ['desktop'] },
   { id: 'control.engine', kind: 'control', label: 'Model server details', slots: ['main'], platforms: ['desktop'] },
-  { id: 'control.set-tools', kind: 'control', label: 'Advanced settings', slots: ['settings.section'], platforms: ['desktop'] },
   { id: 'control.ph-monitors', kind: 'control', label: 'Monitors row', slots: ['main'], platforms: ['phone'] },
   { id: 'control.statusbar', kind: 'control', label: 'Status bar', slots: ['main'], platforms: ['desktop'] },
   { id: 'statusitem.branch', kind: 'statusitem', label: 'Branch', hint: 'The Git branch the chat works on', slots: ['statusbar.start', 'statusbar.end'], platforms: ['desktop'] },

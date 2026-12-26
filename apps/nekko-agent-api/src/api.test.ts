@@ -33,7 +33,7 @@ describe("migrations", () => {
       [],
     );
     expect(rows.map((r) => r.table_name)).toEqual([
-      "api_tokens", "cloud_machines", "consent_history", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_replies", "feedback_screenshots", "feedback_triage", "fleet_computers", "github_app_token_mints", "github_daily_reply_log", "github_webhook_deliveries", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "invite_allow_list", "invoice_counters", "invoice_download_tokens", "library_guests", "library_review_marks", "library_share_people", "library_share_versions", "library_shares", "lifecycle_email_log", "machine_usage", "newsletter_send_items", "newsletter_sends", "newsletter_unsubscribe_tokens", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "outreach_contacts", "passkey_challenges", "passkeys", "pending_auth_deletions", "pending_github_requests", "plugin_install_counts", "plugin_install_receipts", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "share_visitors", "signups", "sim_billing_details", "sim_invoice_lines", "sim_invoices", "sim_payment_methods", "sim_subscriptions", "staff_audit_log", "staff_members", "staff_notification_defaults", "staff_notification_prefs", "staff_push_subscriptions", "sync_blob_deletes", "sync_blob_refs", "sync_blobs", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "trial_email_hashes", "used_unsubscribe_tokens", "users",
+      "api_tokens", "cloud_machines", "consent_history", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_replies", "feedback_screenshots", "feedback_triage", "fleet_computers", "github_app_token_mints", "github_daily_reply_log", "github_webhook_deliveries", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "invite_allow_list", "invoice_counters", "invoice_download_tokens", "library_guests", "library_review_marks", "library_share_people", "library_share_versions", "library_shares", "lifecycle_email_log", "machine_usage", "newsletter_send_items", "newsletter_sends", "newsletter_unsubscribe_tokens", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "outreach_contacts", "passkey_challenges", "passkeys", "pending_auth_deletions", "pending_github_requests", "plugin_install_counts", "plugin_install_receipts", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "share_invite_emails", "share_visitors", "signups", "sim_billing_details", "sim_invoice_lines", "sim_invoices", "sim_payment_methods", "sim_subscriptions", "staff_audit_log", "staff_members", "staff_notification_defaults", "staff_notification_prefs", "staff_push_subscriptions", "sync_blob_deletes", "sync_blob_refs", "sync_blobs", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "trial_email_hashes", "used_unsubscribe_tokens", "users",
     ]);
   });
 
@@ -221,5 +221,22 @@ describe("GET /v1/cloud/availability", () => {
     const res = await app.inject({ method: "GET", url: "/v1/cloud/availability", headers: { origin: "https://app.example.com" } });
     expect(res.statusCode).toBe(200);
     expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+  });
+});
+
+describe("response headers", () => {
+  it("keep pages out of frames and without scripts, and stop type guessing everywhere", async () => {
+    const app = buildServer({ db, allowedOrigins: [] });
+    for (const url of ["/v1/signups/confirm?token=x", "/v1/signups/unsubscribe?token=x", "/v1/newsletters/unsubscribe?token=x"]) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.headers["content-type"], url).toContain("text/html");
+      expect(res.headers["content-security-policy"], url).toMatch(/default-src 'none'.*form-action 'self'.*frame-ancestors 'none'/);
+      expect(res.headers["x-content-type-options"], url).toBe("nosniff");
+      expect(res.body).not.toMatch(/<script|<link|@import/);
+    }
+    const json = await app.inject({ method: "GET", url: "/healthz" });
+    expect(json.headers["x-content-type-options"]).toBe("nosniff");
+    expect(json.headers["content-security-policy"]).toBeUndefined();
+    await app.close();
   });
 });

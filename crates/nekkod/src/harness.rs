@@ -215,6 +215,9 @@ pub struct Wanted {
     pub subagent_model: Option<String>,
     /// An incognito chat: Claude Code saves nothing of it.
     pub private: bool,
+    /// The folder's own Claude Code settings are left out, since the user has
+    /// not told Claude Code to trust it. Only a launch can set it.
+    pub own_settings_only: bool,
     /// The chat's own variables on top of the launch environment: its temp
     /// folder under the profile's `scratch` (#5400). Not part of [`Wanted::matches`]:
     /// it is the same for every turn of a chat.
@@ -250,6 +253,7 @@ impl Wanted {
     fn keeps(&self, spec: &LaunchSpec) -> bool {
         spec.private
             || (!self.private
+                && spec.own_settings_only == self.own_settings_only
                 && subagent_env(spec) == self.subagent_model.as_deref()
                 && spec.append_system_prompt == self.system_note)
     }
@@ -305,6 +309,7 @@ impl Wanted {
                 env
             },
             private: self.private,
+            own_settings_only: self.own_settings_only,
             append_system_prompt: self.system_note.clone(),
         }
     }
@@ -961,21 +966,23 @@ pub fn decide_in(
             .find_map(|k| input.get(*k).and_then(serde_json::Value::as_str))
             .unwrap_or_default();
         let ours = open || (!path.is_empty() && inside(path, roots));
-        // Git config can name programs a later auto-allowed `git status` runs (decision 0010).
-        let git = !path.is_empty() && {
+        // Git config can name programs a later auto-allowed `git status` runs (decision 0010),
+        // and hooks, tasks and shell profiles run on their own.
+        let later = if path.is_empty() {
+            None
+        } else {
             let path = nekko_tools::drive_path(path);
             let p = std::path::Path::new(&path);
             let full = if p.is_absolute() || roots.is_empty() { p.to_path_buf() } else { roots[0].join(p) };
-            nekko_tools::gitguard::touches_git_config(&full.to_string_lossy())
+            nekko_tools::gitguard::runs_later(&full.to_string_lossy())
         };
         return match mode {
             // YOLO has no folder boundary: outside paths run too, as on HEAD.
             "yolo" => Decision::Allow,
-            "guardrails" if ours && git => ask(
-                format!("{subject} wants to change git configuration, which can name programs git runs: {path}"),
-                "high",
-            ),
-            "guardrails" if ours => Decision::Allow,
+            "guardrails" if ours => match later {
+                Some(why) => ask(format!("{subject} wants to change {path}: {why}."), "high"),
+                None => Decision::Allow,
+            },
             _ if !ours => Decision::Ask {
                 reason: format!("{subject} wants to change a file outside this chat's folders: {path}"),
                 severity: "high",
@@ -1058,9 +1065,21 @@ mod tests {
             config_dir: None,
             subagent_model: None,
             private: false,
+            own_settings_only: false,
             chat_env: vec![],
             system_note: None,
         }
+    }
+
+    #[test]
+    fn a_folder_whose_settings_changed_relaunches() {
+        let mut w = wanted();
+        let spec = w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        assert!(!spec.own_settings_only);
+        w.own_settings_only = true;
+        assert!(!w.matches(&spec));
+        assert!(w.live_switch(&spec).is_none(), "only a launch can change it");
+        assert!(w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None).own_settings_only);
     }
 
     #[test]
@@ -1325,7 +1344,13 @@ mod tests {
         assert_eq!(d("guardrails", "Write", serde_json::json!({ "file_path": abs("src/a.rs") })), Decision::Allow);
         assert_eq!(d("guardrails", "Edit", serde_json::json!({ "file_path": "src/a.rs" })), Decision::Allow);
         // Git configuration asks, even inside the chat's folders; YOLO still runs it.
-        for f in [abs(".git/config"), ".git/hooks/pre-commit".to_string(), abs("sub/.git")] {
+        for f in [
+            abs(".git/config"),
+            ".git/hooks/pre-commit".to_string(),
+            abs("sub/.git"),
+            abs(".claude/settings.json"),
+            ".envrc".to_string(),
+        ] {
             let x = d("guardrails", "Write", serde_json::json!({ "file_path": f }));
             assert!(matches!(x, Decision::Ask { severity: "high", .. }), "{f}: {x:?}");
         }

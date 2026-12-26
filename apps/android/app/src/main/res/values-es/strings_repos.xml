@@ -20,4 +20,22 @@
     <string name="folders_add">Añadir carpeta</string>
     <string name="folders_cancelled">No se añadió nada. Elige una carpeta u otra respuesta.</string>
     <string name="folders_add_failed">No se pudo añadir la carpeta.</string>
+    <string name="folders_heading">Carpetas</string>
+    <string name="folders_in_chat">En este chat</string>
+    <string name="folders_main">principal</string>
+    <string name="folders_main_row">Carpeta principal</string>
+    <string name="folders_main_fixed">La carpeta principal se elige al empezar el chat.</string>
+    <string name="folders_change">Añadir o cambiar</string>
+    <string name="folders_more">y %1$d más</string>
+    <string name="folders_starred">Los marcados con estrella se conectan en cada chat nuevo.</string>
+    <string name="folders_new">Añadir una carpeta</string>
+    <string name="folders_new_repo">Añadir un repositorio</string>
+    <string name="folders_remove">Quitar %1$s de este chat</string>
+    <string name="folders_join">Añadir %1$s a este chat</string>
+    <string name="folders_star">Empezar chats nuevos con %1$s</string>
+    <string name="folders_unstar">Dejar de empezar chats nuevos con %1$s</string>
+    <string name="folders_busy">Las carpetas se pueden cambiar cuando termine la respuesta.</string>
+    <string name="folders_unknown">Carpeta guardada</string>
+    <string name="folders_no">Sin carpeta</string>
+    <string name="folders_add_short">Añadir</string>
 </resources>

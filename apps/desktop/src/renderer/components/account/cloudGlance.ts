@@ -23,7 +23,7 @@ export const planWord = (plan?: string): string => (plan === 'team' ? tx('Enterp
 
 /** The line under your name in the sidebar. */
 export function accountLine(s: CloudStatus | null): string {
-  if (!s?.signedIn) return tx('Sync, Fleet and more');
+  if (!s?.signedIn) return tx('Sync and Fleet');
   const sync = syncGlance(s);
   return sync.tone === 'attention' ? sync.text : `${planWord(s.account?.plan)} · ${sync.tone === 'ok' ? sync.text : s.sync.phase === 'paused' ? tx('Sync paused') : tx('Sync off')}`;
 }

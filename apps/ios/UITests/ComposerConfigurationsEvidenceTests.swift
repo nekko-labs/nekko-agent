@@ -190,7 +190,7 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             attach(app, "new-chat-advanced-\(theme)-changed")
             reveal(app.buttons["configurations.folders"], in: sheet)
             app.buttons["configurations.folders"].tap()
-            XCTAssertTrue(app.buttons["newChat.folder"].waitForExistence(timeout: 5), "the main folder is picked with the others")
+            XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 5), "the folders are picked in their list")
             attach(app, "new-chat-advanced-\(theme)-folders")
             app.navigationBars["Folders"].buttons["Done"].tap()
             let simple = app.buttons["configurations.detail.simple"]

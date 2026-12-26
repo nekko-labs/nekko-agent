@@ -94,10 +94,10 @@ const STATUS_END: &[&str] = &["statusbar.end", "statusbar.start"];
 pub const OFFICIAL: &[Official] = &[
     // Views: the pages on the rail.
     s("view.command", "view", "Agents", "Chats, terminals and the Agents wall", RAIL, DP),
+    s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
     s("view.artifacts", "view", "Library", "Files, pictures and other artifacts your chats made", RAIL, D),
     s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.git", "view", "Git", "Repositories, branches and pull requests", RAIL, D),
-    s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
     // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
     s("view.skills", "view", "Skills", "Installed skills and the skill catalog", &["main"], D),
     s("view.connectors", "view", "Connectors", "MCP servers and app integrations", &["main"], D),
@@ -154,7 +154,6 @@ pub const OFFICIAL: &[Official] = &[
     s("control.cardmeta", "control", "Model and tokens on window cards", "", &["board"], D),
     s("control.ci", "control", "CI runners", "", &["main"], D),
     s("control.engine", "control", "Model server details", "", &["main"], D),
-    s("control.set-tools", "control", "Advanced settings", "", &["settings.section"], D),
     s("control.ph-monitors", "control", "Monitors row", "", &["main"], P),
     s("control.statusbar", "control", "Status bar", "", &["main"], D),
     // Status bar items: what the bar along the bottom of the window shows for the current chat.

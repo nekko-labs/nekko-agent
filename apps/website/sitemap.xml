@@ -132,6 +132,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/projects-and-dependencies</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/git-panel</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>

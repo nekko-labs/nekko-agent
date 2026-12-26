@@ -134,6 +134,16 @@ app.whenReady().then(async () => {
     await sleep(300);
     await check('Fix in Models opens Models', "integration.view() === 'models'");
 
+    await run('integration.noFolder()');
+    await sleep(800);
+    await capture('no-folder');
+    await check('a chat with no folder leads with Add folder, Retry follows', `${button('Add folder…')}?.classList.contains('btn-primary') && ${button('Retry')}?.classList.contains('btn-outline')`);
+    await run(`${button('Add folder…')}?.click()`);
+    await sleep(600);
+    await check("Add folder opens the chat's folder list", "!!document.querySelector('[role=menu][aria-label=Environment]')");
+    await check('the folder list opens on screen and above its panel', "(() => { const m = document.querySelector('[role=menu][aria-label=Environment]'); const r = m?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight && m.contains(document.elementFromPoint(r.x + 20, r.y + 20)); })()");
+    await capture('no-folder-list');
+
     await run('integration.running()');
     await sleep(800);
     await check('a run still going is not called interrupted', `!${notice}`);

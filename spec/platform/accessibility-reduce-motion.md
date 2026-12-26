@@ -18,7 +18,7 @@ There is deliberately no "Never". An app setting must not undo an OS request for
 
 ## Where it lives
 
-- **Desktop:** Settings > Look and layout > **Accessibility**, just above Fonts and text. The Customize page's "Text size and accessibility" link lands on it (before this the link pointed at an anchor that did not exist). Settings search finds it by "reduce motion", "accessibility", "animation" and similar words.
+- **Desktop:** Settings > Look and layout > **Motion and fun**, its first row (its own Accessibility section until 2026-12-25). The Customize page's "Text size and accessibility" link lands on it (before this the link pointed at an anchor that did not exist). Settings search finds it by "reduce motion", "accessibility", "animation" and similar words.
 - **iPhone:** Settings > Appearance > **Accessibility** (the row shows the current choice), a page with Match iPhone and Always and a footer saying what it affects.
 
 ## What it covers

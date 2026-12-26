@@ -143,7 +143,9 @@ describe('Plugins › Skills › Installed', () => {
 
   it('opens a skill in place of the list, and Escape goes back', async () => {
     await show(() => useStore.getState().setView('skills'));
-    await click(host.querySelector('[data-skill-row="imp"] button, [data-skill-row="imp"]'));
+    // Cards, as in the Marketplace.
+    expect([...host.querySelectorAll('[data-skill-row]')].every((e) => e.tagName === 'ARTICLE')).toBe(true);
+    await click(host.querySelector('[data-skill-row="imp"] button'));
     expect(host.querySelector('[data-skill-page="imp"]')?.textContent).toContain('Use in chat');
     expect(host.querySelector('[data-skill-group]')).toBeNull();
     // Another app's skill is not Nekko's to remove.
@@ -167,6 +169,8 @@ describe('Plugins › Skills › Installed', () => {
     await click(toggle());
     expect(calls).toEqual([['skill.nekko-labs.vaizer.nyaa', false]]);
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    // The switch is only a switch: the card did not open.
+    expect(host.querySelector('[data-skill-page]')).toBeNull();
     await click(host.querySelector('[data-skill-row="gh-n"]'));
     expect(host.querySelector('[data-skill-page="gh-n"]')?.textContent).toContain('From nekko-labs/vaizer');
     expect(host.querySelector<HTMLButtonElement>('button[title="Turn it on to use it"]')?.disabled).toBe(true);

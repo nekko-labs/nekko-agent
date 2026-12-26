@@ -83,7 +83,7 @@ function Row({ c, st, on, disabled, onChange, now }: {
 }
 
 /**
- * Settings > Connections (#1034): a switch per connection with its recent
+ * Settings > Safety > Connections (#1034): a switch per connection with its recent
  * activity, then All connections off at the bottom. The engine enforces both
  * switches (crates/nekko-net); this only saves `settings.connections`.
  */
@@ -106,7 +106,7 @@ export function ConnectionsSettings({ settings, update }: {
       <details className="mt-(--q-tight) text-xs text-ink-faint">
         <summary className="w-fit cursor-pointer transition-colors duration-(--dur-fast) hover:text-ink">{tx('What is logged')}</summary>
         <p className="mt-(--q-tight)">
-          Nekko Agent sends no usage or crash reports unless you turn them on under System. The log keeps when each connection was used and where it went, never what was sent.
+          Nekko Agent sends no usage or crash reports unless you turn them on in Account. The log keeps when each connection was used and where it went, never what was sent.
         </p>
       </details>
       {CONNECTION_GROUPS.map((g) => (

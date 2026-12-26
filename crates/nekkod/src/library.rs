@@ -381,3 +381,15 @@ impl Library {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// A preset's companion files are paths on this computer, so a phone names none of them.
+    #[test]
+    fn a_phone_is_refused_every_companion_path_a_preset_can_hold() {
+        let refused = &nekko_remote::phone::policy().preset_path_keys;
+        for role in nekko_engine::launch::ROLES {
+            assert!(refused.iter().any(|k| k == role), "{role} is missing from PHONE_PRESET_PATH_KEYS");
+        }
+    }
+}

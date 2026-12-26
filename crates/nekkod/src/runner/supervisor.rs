@@ -8,7 +8,7 @@
 
 use super::audit::{self, AuditLine, AuditResult, SlotEvent, Today};
 use super::provider::{JobRef, Minted, Provider, ProviderError, QueuedJob, RunnerStatus};
-use super::saved::{self, SavedVms, ready_to_save};
+use super::saved::{self, SavedVms, SavedWait, ready_to_save};
 use super::signals::{MacState, Sense, signals_for};
 use super::store::{RunnerRecord, overlaps};
 use super::updates::write_atomic;
@@ -163,6 +163,9 @@ pub struct SlotView {
     pub lookup_error: Option<String>,
     pub since: u64,
     pub drain_ends_at: Option<u64>,
+    /// Why a VM being saved is held still; empty while it is not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paused_why: Vec<Reason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -196,6 +199,8 @@ pub struct RunnerView {
     pub suggested_size: Option<SizeSuggestion>,
     /// Why Nekko Cloud refused this runner's picker presence, while `cloudPicker` is on.
     pub cloud_picker_error: Option<String>,
+    /// Why there is no saved VM yet, when making one was given up, and when it is tried again.
+    pub saved_vm: Option<SavedWait>,
 }
 
 /// The Mac's facts as one runner sees them, for the settings sheet.
@@ -305,17 +310,54 @@ struct Making {
     since: f64,
     saving: bool,
     killed: bool,
-    /// Killed for something else, so its end is not a failure.
-    stopped: bool,
+    /// What it was killed for, when that was something else: its end is then not a failure.
+    stopped: Option<Vec<String>>,
+    /// Held still since then, and for how long before that.
+    paused_at: Option<f64>,
+    paused_secs: f64,
+    paused_why: Vec<Reason>,
 }
 
 impl Making {
-    fn kill(&mut self, stopped: bool) {
+    fn kill(&mut self, stopped: Option<Vec<String>>) {
         if !self.killed {
             (self.killed, self.stopped) = (true, stopped);
             self.handle.kill();
         }
     }
+
+    /// Holds it still while there is a `why`, and lets it go on when there is none.
+    fn pause(&mut self, why: &[Reason], now: f64) {
+        self.paused_why = why.to_vec();
+        match (self.paused_at, why.is_empty()) {
+            (None, false) => self.paused_at = Some(now),
+            (Some(at), true) => {
+                self.paused_secs += now - at;
+                self.paused_at = None;
+            }
+            _ => return,
+        }
+        self.handle.pause(self.paused_at.is_some());
+    }
+
+    /// Saves it, paused or not. The limit counts again, so a save that hangs ends too.
+    fn save(&mut self, now: f64) {
+        self.saving = true;
+        self.paused_why.clear();
+        self.paused_secs += self.paused_at.take().map_or(0.0, |at| now - at);
+        self.handle.save();
+    }
+
+    /// Seconds it has run, pauses left out.
+    fn ran(&self, now: f64) -> f64 {
+        self.paused_at.unwrap_or(now) - self.since - self.paused_secs
+    }
+}
+
+/// What a paused VM no longer adds to: the CPU and its heat. Anything else (its memory, the battery,
+/// the network) stops it.
+fn pause_is_enough(why: &[Reason]) -> bool {
+    why.iter().all(|r| matches!(r, Reason::UserBusy | Reason::ThermalSerious))
 }
 
 impl Slot {
@@ -392,6 +434,8 @@ struct Runner {
     dropped: bool,
     slots: Vec<Slot>,
     making: Option<Making>,
+    /// The name under `saved/` of the saved VM this runner's jobs start from, there or not.
+    saved_name: Option<String>,
     /// Sticky until the record changes: auth refused, or too many failed starts.
     error: Option<String>,
     /// Re-checked every tick.
@@ -433,6 +477,7 @@ impl Runner {
             dropped: false,
             slots: Vec::new(),
             making: None,
+            saved_name: None,
             error: None,
             blocked: None,
             start_failures: 0,
@@ -1040,6 +1085,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                         lookup_error: s.job.is_none().then(|| s.lookup_error.clone()).flatten(),
                         since: s.since as u64,
                         drain_ends_at: s.drain_ends_at.map(|t| t as u64),
+                        paused_why: Vec::new(),
                     })
                     .chain(r.making.iter().map(|m| SlotView {
                         guest: Guest::Macos,
@@ -1051,6 +1097,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                         lookup_error: None,
                         since: m.since as u64,
                         drain_ends_at: None,
+                        paused_why: m.paused_why.clone(),
                     }))
                     .collect(),
                 reasons: r.reasons.clone(),
@@ -1077,6 +1124,11 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     .collect(),
                 accept_why: r.boost_why.clone(),
                 cloud_picker_error: None,
+                saved_vm: r
+                    .saved_name
+                    .as_deref()
+                    .filter(|_| r.record.config.settings.enabled && r.making.is_none())
+                    .and_then(|name| self.saved.wait(name)),
                 suggested_size: self.mac.as_ref().map(|m| {
                     let host = HostFacts {
                         ram_mb: m.ram_mb,
@@ -1187,7 +1239,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             }
         }
         for m in self.runners.iter_mut().flat_map(|r| &mut r.making) {
-            m.kill(true);
+            m.kill(Some(vec!["slept".into()]));
         }
         let deadline = tokio::time::Instant::now() + KILL_WAIT;
         for ri in 0..self.runners.len() {
@@ -1243,18 +1295,27 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 && !making.saving
             {
                 // A job, an image build and the Mac's owner all come before a saved VM.
-                let wanted = r.record.config.settings.enabled && !r.dropped && r.error.is_none() && r.keep_idle;
-                if !wanted || r.queued > 0 || yield_to_build {
-                    making.kill(true);
+                let stop = if !r.record.config.settings.enabled || r.dropped || r.error.is_some() {
+                    Some(reason_names(&[Reason::Off]))
+                } else if r.queued > 0 {
+                    Some(vec!["job".into()])
+                } else if yield_to_build {
+                    Some(vec!["imageBuild".into()])
+                } else {
+                    (!r.keep_idle && !pause_is_enough(&r.idle_why)).then(|| reason_names(&r.idle_why))
+                };
+                if stop.is_some() {
+                    making.kill(stop);
                 } else if ready_to_save(&vms.join(&making.vm).join(CONSOLE_LOG)) {
-                    making.saving = true;
-                    making.handle.save();
+                    making.save(now);
+                } else {
+                    making.pause(&r.idle_why, now);
                 }
             }
             if let Some(making) = &mut r.making
-                && now - making.since >= saved::MAKE_LIMIT.as_secs_f64()
+                && making.ran(now) >= saved::MAKE_LIMIT.as_secs_f64()
             {
-                making.kill(false);
+                making.kill(None);
             }
             let s = &r.record.config.settings;
             let sig = signals_for(m, s);
@@ -1338,6 +1399,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 .filter(|_| s.macos_slots > 0)
                 .and_then(|key| SavedVms::name(&image, size.0, size.1, key));
             saved_wanted.extend(saved.clone());
+            r.saved_name.clone_from(&saved);
             if r.error.is_some() || !s.enabled {
                 continue;
             }
@@ -1675,7 +1737,10 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     since: now,
                     saving: false,
                     killed: false,
-                    stopped: false,
+                    stopped: None,
+                    paused_at: None,
+                    paused_secs: 0.0,
+                    paused_why: Vec::new(),
                 };
                 self.runners[ri].making = Some(making);
             }
@@ -1700,7 +1765,9 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     self.saved.failed(&m.name, now, &format!("cannot keep it: {e}"));
                 }
             }
-            _ if m.stopped || self.screen_locked() => self.saved.stopped(&m.name, now),
+            _ if m.stopped.is_some() || self.screen_locked() => {
+                self.saved.stopped(&m.name, now, m.stopped.unwrap_or_else(|| vec!["screenLocked".into()]));
+            }
             other => {
                 let console = std::fs::read(dir.join(CONSOLE_LOG)).unwrap_or_default();
                 let last = String::from_utf8_lossy(&console).trim_end().lines().last().unwrap_or_default().to_owned();

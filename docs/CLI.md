@@ -91,6 +91,12 @@ nekko-agent computer revoke <device>   # remove one
 
 Connecting a computer is equivalent to being at this machine: see [REMOTE.md](REMOTE.md#from-another-computer).
 
+## Chat history
+
+A **new** `nekko-agent chat` using a local model server (the built-in engine, Ollama, LM Studio or vLLM) or a connected computer’s Model Server is temporary. This applies with `--new` and when there is no chat to resume. The CLI enables Incognito before sending, so the transcript stays in memory and the usual Incognito restrictions apply, including no saved memory or sub-agents. You can follow the turn while it runs. The CLI removes the chat when it finishes, including on errors and timeouts. A disconnected or killed CLI can leave an empty chat record on the server.
+
+The result still includes a `sessionId` for correlating events, not for resuming a temporary chat. `--session ID` or resuming the latest chat without `--new` keeps the existing chat’s settings and history. New hosted-provider chats, app chats and MCP calls are unchanged. This does not hide output from the calling program or undo file changes.
+
 ## Safety and approval
 
 Chat defaults to `--approve guardrails` (or `NEKKO_APPROVE=guardrails`).

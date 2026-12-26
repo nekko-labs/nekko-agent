@@ -58,7 +58,7 @@ describe('agent question in the window', () => {
     // The frame's banner sat under the absolutely positioned window content.
     const { loadWall, summary } = await import('../tests/renderWall.js');
     const wall = (await loadWall()).render(
-      { root: { id: 'a', kind: 'chat', refId: 'a' } as never, layout: { mode: 'grid', cols: 1, rows: 1 } },
+      { root: { id: 'a', kind: 'chat', refId: 'a' } as never, layout: { mode: 'grid' } },
       { sessions: [summary('a')], pending: { a: { sessionId: 'a', question: request } } },
     );
     expect(wall).toContain('data-wall-needs-you="true"');
