@@ -20,7 +20,7 @@ final class StreamingStabilityTests: XCTestCase {
     }
 
     func testEarlierPageOnScroll() {
-        let app = launch(["-refreshPages"])
+        let app = launch(["-refreshPages", "-refreshOnline"])
         let transcript = app.scrollViews["chat.transcript"]
         let latest = app.staticTexts["Project update 40: reviewing the next steps."]
         XCTAssertTrue(latest.waitForExistence(timeout: 15))
