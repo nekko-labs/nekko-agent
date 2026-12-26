@@ -768,6 +768,119 @@ async fn a_secret_reaches_commands_and_never_the_model_or_the_chat() {
     assert!(asked.contains("[secret NEKKO_T_TOKEN]"));
 }
 
+/// The secure run card: the person's values reach the program and nothing
+/// else, and only the block saved in the chat can run.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_hands_its_values_to_one_program_only() {
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----\nZmFrZWtleWxpbmVvbmVmb3J0ZXN0cw\nAbCd\n-----END PRIVATE KEY-----\n";
+    const TOKEN_VALUE: &str = "tok-nekko-0123456789";
+    // `cat` prints its input and the file; `printenv` prints the environment.
+    let push = "Send the key\nfile KEY: The key\ntext ID: The ID from KEY AuthKey_*.p8\nrun cat - {{KEY.path}}\ninput\nid={{ID}} key={{KEY}}";
+    let env = "Check the token\nsecret TOKEN: The token\nrun printenv TOKEN";
+    let fails = "Look for it\nsecret TOKEN: The token\nrun cat /nonexistent-nekko";
+    let refused = "Run it\nsecret TOKEN: The token\nrun bash -c env";
+    let slow = "Wait\nsecret TOKEN: The token\nrun sleep 60";
+    let reply = [push, env, fails, refused, slow].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_run", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "u1", "role": "user", "content": format!("```secure-run\n{env} \n```"), "createdAt": 1 },
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_run", "a1", body])).await;
+            if s["status"] != "running" {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+
+    let (status, view) = call("chat:secureRunCard", json!(["s_run", "a1", format!("{push}\r\n")])).await;
+    assert_eq!((status, view["card"]["title"].as_str()), (200, Some("Send the key")), "{view}");
+    assert_eq!(view["card"]["fields"][1]["from"], json!({ "field": "KEY", "pattern": "AuthKey_*.p8" }));
+    assert_eq!(view["run"]["status"], "open");
+
+    // Only the agent's saved words run: not an edited block, not another message's.
+    let edited = push.replace("run cat", "run cat /etc/hosts");
+    let given = json!({
+        "KEY": { "base64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, KEY), "fileName": "AuthKey_7K2Q.p8" }, "ID": { "text": "7K2Q" }
+    });
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", edited, given])).await;
+    assert_ne!(status, 200);
+    for (message, body) in [("u1", env), ("a1", refused)] {
+        let (_, view) = call("chat:secureRunCard", json!(["s_run", message, body])).await;
+        assert!(view["refused"].is_string(), "{view}");
+        let (status, _) =
+            call("chat:secureRun", json!(["s_run", message, body, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+        assert_ne!(status, 200);
+    }
+    // A missing value starts nothing, and the card can still run.
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", push, { "ID": { "text": "7K2Q" } }])).await;
+    assert_ne!(status, 200);
+
+    let (status, started) = call("chat:secureRun", json!(["s_run", "a1", push, given])).await;
+    assert_eq!((status, started["status"].as_str()), (200, Some("running")), "{started}");
+    let done = settled(push).await;
+    assert_eq!((done["status"].as_str(), done["exitCode"].as_i64()), (Some("worked"), Some(0)), "{done}");
+    // The input and the file both arrived whole, so both read back as the field's name.
+    let out = done["output"].as_str().unwrap();
+    assert_eq!(out.matches("[secret KEY]").count(), 2, "{out}");
+    assert!(out.starts_with("id=7K2Q key=") && !out.contains("ZmFr"), "{out}");
+    assert_eq!(done["kept"], json!({}));
+    let (_, again) = call("chat:secureRun", json!(["s_run", "a1", push, given])).await;
+    assert!(again.to_string().contains("finished"), "{again}");
+    let told = [
+        call("chat:secureRunEnd", json!(["s_run", "a1", push, "tell"])).await.1,
+        call("chat:secureRunEnd", json!(["s_run", "a1", push, "tell"])).await.1,
+    ];
+    assert_eq!(told, [json!(true), json!(false)]);
+
+    call("chat:secureRun", json!(["s_run", "a1", env, { "TOKEN": { "text": format!("{TOKEN_VALUE}\n") } }])).await;
+    assert_eq!(settled(env).await["output"], "[secret TOKEN]");
+
+    // A failure keeps the value: trying again needs nothing entered twice.
+    call("chat:secureRun", json!(["s_run", "a1", fails, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+    let failed = settled(fails).await;
+    assert_eq!((failed["status"].as_str(), failed["kept"]["TOKEN"]["bytes"].as_u64()), (Some("failed"), Some(20)));
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", fails, {}])).await;
+    assert_eq!(status, 200);
+    assert_eq!(settled(fails).await["status"], "failed");
+
+    call("chat:secureRun", json!(["s_run", "a1", slow, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+    call("chat:secureRunEnd", json!(["s_run", "a1", slow, "stop"])).await;
+    assert_eq!(settled(slow).await["status"], "stopped");
+
+    // The audit trail names the command, and no file under the data folder holds a value.
+    let (_, trail) = call("audit:read", json!(["s_run"])).await;
+    let runs: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "secure_run").collect();
+    assert_eq!(runs.len(), 5, "{trail}");
+    assert_eq!(runs[0]["command"], "cat - {{KEY.path}}");
+    let mut left = Vec::new();
+    let mut dirs = vec![rig.data.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                let text = String::from_utf8_lossy(&bytes);
+                if text.contains("ZmFrZWtl") || text.contains(TOKEN_VALUE) {
+                    left.push(p);
+                }
+            }
+        }
+    }
+    assert!(left.is_empty(), "values left in {left:?}");
+    assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({

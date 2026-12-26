@@ -149,6 +149,7 @@ mod runtimes;
 mod sandbox;
 mod saved_chats;
 mod saved_modes;
+mod secure_run;
 mod security;
 mod servers;
 mod service_management;
@@ -269,6 +270,7 @@ fn main() -> std::process::ExitCode {
         let run = procgroup::run_dir(&machine_dir);
         procgroup::reap_leftovers(&run);
         procgroup::track(&run);
+        secure_run::sweep(&machine_dir);
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");

@@ -38,5 +38,5 @@ Tracked by [#2594](https://github.com/nekko-labs/nekko-agent/issues/2594). Decis
 
 - `[planned]` Remembering a secret across restarts (in the OS keystore, decision 0046), a list of a chat's secrets to remove one, and reusing one secret across chats.
 - `[planned]` The phone apps: the request reaches them as a plain wait, without the box (iOS and Android issues are linked from the gaps table in [ios-and-android-stay-in-step](../phone/ios-and-android-stay-in-step.md)).
-- `[not covered]` Claude Agent chats (Claude Code runs its own tools and is never offered `request_secret`; the planned [secure run card](secure-run-card.md) covers them) and sandbox chats (their commands run in a container that does not get the chat's secrets; the tool is not offered there).
+- `[not covered]` Claude Agent chats (Claude Code runs its own tools and is never offered `request_secret`; the [secure run card](secure-run-card.md) covers them) and sandbox chats (their commands run in a container that does not get the chat's secrets; the tool is not offered there).
 - `[unverified]` The packaged desktop app on macOS and Linux, and the Local Web UI in a browser other than the hidden Electron fixture.

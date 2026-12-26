@@ -5285,6 +5285,25 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .secret-box .quiet-field { width: auto; background: var(--paper); }
 .secret-box .quiet-field:focus { background: var(--paper); }
 
+/* A reply's secure run card: tinted while it needs the person, plain once it runs or ends. */
+.secure-run { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; }
+.secure-run-asks { background: var(--attention-soft); }
+.secure-run .quiet-field { background: var(--paper); }
+.secure-run-field { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 4px 16px; margin-top: 16px; }
+.secure-run-field > label { padding-top: 5px; }
+@container (max-width: 480px) { .secure-run-field { grid-template-columns: minmax(0, 1fr); } .secure-run-field > label { padding-top: 0; } }
+.secure-run-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 64px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--paper); color: var(--ink-soft); outline: none; transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.secure-run-drop[data-held] { min-height: 44px; }
+.secure-run-drop[data-over] { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+/* Never clipped, never scrolled: the person has to see all of what runs. */
+.secure-run-command { margin-top: 16px; padding: 12px 16px; border-radius: 12px; background: var(--paper); color: var(--ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.secure-run-blank { padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.secure-run-output { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--paper); color: var(--ink-soft); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.secure-run-bar { height: 3px; margin-top: 16px; border-radius: 3px; background: var(--q-wash); overflow: hidden; }
+.secure-run-bar::after { content: ''; display: block; width: 35%; height: 100%; background: var(--accent); animation: secure-run-bar 1.4s ease-in-out infinite; }
+@keyframes secure-run-bar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .secure-run-bar::after { animation: none; width: 100%; opacity: 0.5; } }
+
 /* One Models workspace, quiet navigation and compact provider actions. */
 /* Models, Settings, Automations and Plugins share one side menu: inset from the window's
    edge with no divider, starting at the top of the page beside its content. */
