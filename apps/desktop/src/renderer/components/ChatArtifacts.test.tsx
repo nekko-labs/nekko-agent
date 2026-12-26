@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatArtifacts, HtmlRenderingCard, LivePreviewCard, StoppedPreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
+import { ChatArtifacts, DocumentCard, HtmlRenderingCard, LivePreviewCard, StoppedPreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 import { chatArtifacts } from '../chatArtifacts.js';
 import { sessionArtifacts } from '../artifactsIndex.js';
@@ -268,6 +268,48 @@ describe('HTML rendering card', () => {
     expect(out).not.toContain('<iframe');
     expect(out).toContain('unavailable in Sandbox');
     expect(out.match(/disabled=""/g)).toHaveLength(1);
+  });
+});
+
+describe('document card', () => {
+  const doc = { path: '/repo/reports/credential-proxy.md', title: 'Credential proxy', filename: 'credential-proxy.md' };
+  it('reads the file only once it is near, and keeps the start of it', async () => {
+    const readFile = vi.fn().mockResolvedValue({ content: '# Proxy\n' + 'a'.repeat(50_000), binary: false, truncated: false });
+    vi.stubGlobal('window', { nekko: { readFile } });
+    render(<DocumentCard artifact={doc} sessionId="s" />);
+    await runEffects();
+    expect(readFile).not.toHaveBeenCalled();
+    render(<DocumentCard artifact={doc} sessionId="s" />, [true]);
+    await runEffects();
+    expect(readFile).toHaveBeenCalledWith(doc.path);
+    expect(hooks.set.mock.calls.at(-1)![0].content).toHaveLength(24_000);
+  });
+  it('shows the start of the document as text, never as markup', () => {
+    vi.stubGlobal('window', { nekko: {} });
+    const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, { path: doc.path, content: '# Proxy\n\nSee [docs](https://example.com) <img src=x>\n\n- one' }]);
+    expect(out).toContain('<p data-block="title">Proxy</p>');
+    expect(out).toContain('See docs &lt;img src=x&gt;');
+    expect(out).toContain('<p data-block="item">• one</p>');
+    expect(out).not.toContain('example.com');
+    expect(out).toContain('aria-label="Open credential-proxy.md"');
+  });
+  it('keeps its size and says so when there is nothing to show', () => {
+    vi.stubGlobal('window', { nekko: {} });
+    for (const [read, note] of [[{ path: doc.path, note: 'Could not read the file' }, 'Could not read the file'], [{ path: doc.path, content: '' }, 'Preview unavailable']] as const) {
+      const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, read]);
+      expect(out).toContain('h-[200px]');
+      expect(out).toContain(note);
+    }
+  });
+  it('reads nothing in Sandbox', async () => {
+    const readFile = vi.fn();
+    vi.stubGlobal('window', { nekko: { readFile } });
+    hooks.sandbox = true;
+    const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, { path: doc.path, content: 'secret' }]);
+    await runEffects();
+    expect(readFile).not.toHaveBeenCalled();
+    expect(out).not.toContain('secret');
+    expect(out).toContain('unavailable in Sandbox');
   });
 });
 

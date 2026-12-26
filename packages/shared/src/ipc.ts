@@ -718,6 +718,9 @@ export const IpcChannels = {
   acpApps: 'acp:apps',
   acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
+  /** Folders whose own Claude Code settings wait for the user's trust (crates/nekkod/src/folder_trust.rs). Never a phone's or an agent's to answer. */
+  claudeFolderTrust: 'claude:folderTrust',
+  claudeTrustFolder: 'claude:trustFolder',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
   mcpHypergateConnect: 'mcp:hypergate:connect',
@@ -1221,7 +1224,8 @@ export interface NekkoApi {
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
   /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
-  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
+  /** `sort` is what a search asks Hugging Face for; absent means `best`. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat, sort?: import('./engine.js').CatalogSort): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */
@@ -2188,6 +2192,10 @@ export interface NekkoApi {
   getAppInfo(): Promise<AppInfo>;
   /** The Claude policy nekkod enforces (shipped table, signed override, dev preview). */
   getClaudePolicy(): Promise<import('./claude-policy.js').ClaudePolicyStatus>;
+  /** The chat's folders whose Claude Code settings were left out, and every folder trusted in this profile. */
+  claudeFolderTrust(sessionId?: string): Promise<import('./chat.js').ClaudeFolderTrust>;
+  /** Trust a folder the chat is waiting on, or stop trusting one. Applies from the next message. */
+  claudeTrustFolder(sessionId: string | null, folder: string, on: boolean): Promise<import('./chat.js').ClaudeFolderTrust>;
   /** One provider's row for a Claude capability, with the reason line when it is off. */
   getClaudeCapability(providerId: string, capability: import('./claude-policy.js').ClaudeCapability): Promise<import('./claude-policy.js').ClaudeCapabilityStatus>;
   /** Plan usage for a Claude provider: none today; example data in the dev-only preview. */

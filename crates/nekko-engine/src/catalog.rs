@@ -786,10 +786,10 @@ impl Catalog {
 
     /// Free-text search over Hugging Face: GGUF repos, or MLX checkpoints.
     pub async fn search(&self, query: &str, limit: usize, mlx_format: bool) -> Vec<Value> {
-        self.search_as(query, limit, if mlx_format { "mlx" } else { "gguf" }).await
+        self.search_as(query, limit, if mlx_format { "mlx" } else { "gguf" }, Sort::Best).await
     }
 
-    async fn search_as(&self, query: &str, limit: usize, kind: &str) -> Vec<Value> {
+    async fn search_as(&self, query: &str, limit: usize, kind: &str, sort: Sort) -> Vec<Value> {
         let q = nekko_js::trim(query);
         if q.is_empty() && kind == "gguf" {
             return self.curated().await;
@@ -806,19 +806,25 @@ impl Catalog {
                 encode_uri_component(q)
             )
         };
-        // Hugging Face's download count trails a release by days, so a model
-        // published this week sorts below hundreds of older matches by
-        // downloads alone. The trending list carries it from day one.
-        let (popular, trending) = tokio::join!(self.get_json(url("downloads")), self.get_json(url("trendingScore")));
         let as_rows = |v: Option<Value>| match v {
             Some(Value::Array(rows)) => Some(rows),
             _ => None,
         };
-        let (popular, trending) = (as_rows(popular), as_rows(trending));
-        if popular.is_none() && trending.is_none() {
-            return Vec::new();
-        }
-        let mut rows = interleave_search(popular.unwrap_or_default(), trending.unwrap_or_default());
+        let mut rows = if let Some(field) = sort.field() {
+            let Some(rows) = as_rows(self.get_json(url(field)).await) else { return Vec::new() };
+            rows
+        } else {
+            // Hugging Face's download count trails a release by days, so a model
+            // published this week sorts below hundreds of older matches by
+            // downloads alone. The trending list carries it from day one.
+            let (popular, trending) =
+                tokio::join!(self.get_json(url("downloads")), self.get_json(url("trendingScore")));
+            let (popular, trending) = (as_rows(popular), as_rows(trending));
+            if popular.is_none() && trending.is_none() {
+                return Vec::new();
+            }
+            interleave_search(popular.unwrap_or_default(), trending.unwrap_or_default())
+        };
         // The known MLX head is usable by mlx-vlm but is not tagged `mlx` upstream.
         let head = "incoai/Qwen3.8-27B-DFlash2";
         if mlx_format
@@ -829,6 +835,7 @@ impl Catalog {
         {
             row["id"] = json!(head);
             rows.insert(0, row);
+            sort.order(&mut rows);
         }
         let found = futures_util::future::join_all(rows.iter().take(limit).map(|row| async move {
             let id = nekko_js::coalesce(row.get("id"), row.get("modelId")).filter(|v| nekko_js::truthy(Some(v)))?;
@@ -955,16 +962,57 @@ impl Catalog {
         Value::Object(o)
     }
 
-    /// `engine:catalog(query, format)`, as the host picks the call.
-    pub async fn catalog(&self, query: &Value, format: &Value) -> Vec<Value> {
+    /// `engine:catalog(query, format, sort)`, as the host picks the call.
+    pub async fn catalog(&self, query: &Value, format: &Value, sort: &Value) -> Vec<Value> {
+        let sort = Sort::from_arg(sort);
         if format == "mlx" || (format == "safetensors" && self.airllm) {
             let q = if query.is_null() { String::new() } else { nekko_js::display(query) };
-            return self.search_as(&q, 20, if format == "mlx" { "mlx" } else { "safetensors" }).await;
+            return self.search_as(&q, 20, if format == "mlx" { "mlx" } else { "safetensors" }, sort).await;
         }
         if nekko_js::truthy(Some(query)) {
-            self.search(&nekko_js::display(query), 20, false).await
+            self.search_as(&nekko_js::display(query), 20, "gguf", sort).await
         } else {
             self.curated().await
+        }
+    }
+}
+
+/// The order a search is answered in (`CatalogSort` in `@nekko-agent/shared`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    /// The most downloaded and the trending matches, alternating.
+    Best,
+    /// By when the repository was published.
+    Newest,
+    Downloads,
+}
+
+impl Sort {
+    /// Anything unknown (an older or newer app) is the default order.
+    fn from_arg(v: &Value) -> Self {
+        match v.as_str() {
+            Some("newest") => Sort::Newest,
+            Some("downloads") => Sort::Downloads,
+            _ => Sort::Best,
+        }
+    }
+
+    /// The Hugging Face field to sort by, when one request answers it.
+    fn field(self) -> Option<&'static str> {
+        match self {
+            Sort::Best => None,
+            Sort::Newest => Some("createdAt"),
+            Sort::Downloads => Some("downloads"),
+        }
+    }
+
+    /// Puts a row added by hand where this order has it.
+    fn order(self, rows: &mut [Value]) {
+        match self {
+            Sort::Best => {}
+            // ISO timestamps in UTC, so the text sorts as the time does.
+            Sort::Newest => rows.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str())),
+            Sort::Downloads => rows.sort_by_key(|r| std::cmp::Reverse(r["downloads"].as_u64())),
         }
     }
 }
