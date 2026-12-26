@@ -652,7 +652,7 @@ struct LibraryItemView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareFaces(people: people, ring: palette.paper).contentShape(Rectangle()).onTapGesture { openShare() }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Shared with \(people.count)")
+                        .accessibilityLabel("Shared with \(people.map(\.displayName).formatted(.list(type: .and)))")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("library.item.faces")
                 }
