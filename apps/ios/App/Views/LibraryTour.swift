@@ -12,6 +12,7 @@ import UIKit
 struct LibraryFirstVisit: View {
     let entries: [LibraryEntry]
     let thumbnailURL: (LibraryEntry) -> URL?
+    let fileURL: (LibraryEntry) -> URL?
     var close: (_ skipped: Bool) -> Void
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var touring = false
@@ -19,7 +20,7 @@ struct LibraryFirstVisit: View {
     var body: some View {
         ZStack {
             if touring {
-                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, finish: { close(false) }, skip: { close(true) })
+                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, fileURL: fileURL, finish: { close(false) }, skip: { close(true) })
                     .transition(.opacity)
             } else {
                 LibraryWelcome(start: {
@@ -39,6 +40,7 @@ enum LibraryTourStage {
 struct LibraryTourView: View {
     let entries: [LibraryEntry]
     let thumbnailURL: (LibraryEntry) -> URL?
+    let fileURL: (LibraryEntry) -> URL?
     var finish: () -> Void
     var skip: () -> Void
     @Environment(\.palette) private var palette
@@ -131,7 +133,7 @@ struct LibraryTourView: View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
                 stageHeader
-                LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, open: { _ in },
+                LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, fileURL: fileURL, open: { _ in },
                                  onProxy: { scroller.proxy = $0 }) { EmptyView() }
             }
             .background(palette.paper)

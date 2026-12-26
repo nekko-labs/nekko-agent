@@ -121,7 +121,7 @@ struct LibraryScreen: View {
             // On a view of its own: the file's full-screen cover is on the page.
             Color.clear
                 .fullScreenCover(isPresented: $firstVisit) {
-                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL) { skipped in
+                    LibraryFirstVisit(entries: all, thumbnailURL: thumbnailURL, fileURL: { url($0) }) { skipped in
                         toured = true
                         present(false)
                         if skipped { show(LibraryShareSheet.Done(text: String(localized: "The tour is under ••• whenever you want it."))) }
@@ -236,7 +236,7 @@ struct LibraryScreen: View {
 
     private var files: some View {
         let groups = groups
-        return LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, open: { opened = $0 },
+        return LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, fileURL: { url($0) }, open: { opened = $0 },
                                 refresh: refresh) {
             if groups.isEmpty {
                 Text("No matches").font(.body).foregroundStyle(palette.inkSoft)
@@ -835,9 +835,7 @@ private struct QuickLookView: UIViewControllerRepresentable {
     }
 }
 
-/// A page or design an agent wrote, in the isolated web view the previews use: the file's own text only. It gets
-/// a non-persistent data store, no script handlers, no file access and no network (every load is blocked by the
-/// preview's rule list), and every navigation away is cancelled.
+/// A page or design an agent wrote, in the isolated web view (`LibraryPageWeb`).
 private struct LibraryPageView: View {
     let html: String
     @State private var rules: WKContentRuleList?
@@ -865,46 +863,22 @@ private struct LibraryPageHost: UIViewRepresentable {
     let html: String
     let rules: WKContentRuleList
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> LibraryPageWeb.Watcher { LibraryPageWeb.Watcher() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let c = WKWebViewConfiguration()
-        c.websiteDataStore = .nonPersistent()
-        c.userContentController.add(rules)
-        c.defaultWebpagePreferences.allowsContentJavaScript = true
-        c.preferences.javaScriptCanOpenWindowsAutomatically = false
-        c.allowsInlineMediaPlayback = true
-        c.mediaTypesRequiringUserActionForPlayback = .all
-        c.dataDetectorTypes = []
-        let web = WKWebView(frame: .zero, configuration: c)
+        let web = LibraryPageWeb.make(rules)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
-        web.allowsLinkPreview = false
         web.loadHTMLString(html, baseURL: nil)
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {}
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ web: WKWebView, coordinator: LibraryPageWeb.Watcher) {
         web.stopLoading()
         web.navigationDelegate = nil
         web.uiDelegate = nil
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        /// Only the page itself loads, and moving about inside it. A tapped link goes nowhere.
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            let url = navigationAction.request.url?.absoluteString ?? ""
-            decisionHandler(url.hasPrefix("about:") && navigationAction.navigationType != .linkActivated ? .allow : .cancel)
-        }
-
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            nil
-        }
     }
 }
 
