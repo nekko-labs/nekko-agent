@@ -122,6 +122,38 @@ class AllChatsTest {
         assertNull(phoneOnly.owners["p1"])
     }
 
+    @Test fun `a newer copy replaces an offline original's saved state, as the original's row`() {
+        // The phone last read the NAS mid-run; it finished, synced, and went to sleep. The Mac's copy is newer.
+        val running = chat("n1", at = 5).copy(title = "Fix it", running = true)
+        val older = chat("n2", at = 5).copy(running = true)
+        val s = state.copy(peers = state.peers + mapOf(
+            "nas" to Peer(conn = RelayState.OFFLINE, savedAt = 5, summaries = listOf(running, older),
+                subagents = mapOf("n1" to listOf(chat("n1-kid", at = 5).copy(running = true))),
+                activity = mapOf("n1" to Activity.RUNNING, "n1-kid" to Activity.RUNNING, "n2" to Activity.RUNNING)),
+            "mac" to Peer(conn = RelayState.ONLINE, summaries = listOf(
+                chat("n1", at = 9).copy(title = "Fixed it", homeDeviceId = "cloud-nas"),
+                chat("n2", at = 3).copy(homeDeviceId = "cloud-nas"))),
+        ))
+        val all = AllChats.of(s, emptyList(), emptySet(), false, null, "This phone")
+        val row = all.chats.single { it.id == "n1" }
+        assertEquals("Fixed it", row.title)
+        assertEquals(false, row.running)
+        assertEquals("still the original's row", false, row.isSyncedCopy)
+        assertEquals("it opens and answers on its own computer", "nas", all.owners["n1"])
+        assertNull(all.activity["n1"])
+        assertNull("its sub-agents' saved state goes too", all.activity["n1-kid"])
+        assertNull(all.subagents["n1"])
+        assertEquals("an older copy changes nothing", Activity.RUNNING, all.activity["n2"])
+        assertEquals(true, all.chats.single { it.id == "n2" }.running)
+        // Answering again, the original is the truth whatever a copy says.
+        val live = AllChats.of(s.copy(peers = s.peers + ("nas" to s.peers.getValue("nas").copy(conn = RelayState.ONLINE))),
+            emptyList(), emptySet(), false, null, "This phone")
+        assertEquals("Fix it", live.chats.single { it.id == "n1" }.title)
+        assertEquals(Activity.RUNNING, live.activity["n1"])
+        // That computer's own list stays as saved.
+        assertEquals("Fix it", AllChats.of(s, emptyList(), emptySet(), false, "nas", "This phone").chats.single { it.id == "n1" }.title)
+    }
+
     @Test fun `group order is kept per place shown, a single computer keeping its own`() {
         assertEquals("mac", ChatListPrefs.orderKey(listOf("mac")))
         assertEquals("*", ChatListPrefs.orderKey(listOf("mac", "pc")))
