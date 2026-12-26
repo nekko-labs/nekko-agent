@@ -47,7 +47,7 @@ Automatic measurements can reuse recent sizes for unchanged-looking worktrees in
 
 ## Developer tools
 
-Under Nekko's rows, **Developer tools** shows what Docker and package managers keep on this computer. It isn't Nekko's data, so the bar counts it under other apps and files, and each one is cleaned with its own tool after you confirm.
+Under Nekko's rows, **Developer tools** shows what Docker and package managers keep on this computer. It isn't Nekko's data, so the bar counts it under other apps and files, and each one is cleaned with its own tool after you confirm. These are not the [daemon-owned caches used by the managed worktree pilot](hub/projects-and-dependencies.md#storage-and-cleanup).
 
 | Row | What it shows | Cleanup |
 | --- | --- | --- |

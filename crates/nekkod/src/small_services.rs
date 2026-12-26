@@ -315,6 +315,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "linked-files",
     "import-staging",
     "scratch",
+    "dependency-cache",
     // Sign-ins, keys and remote access.
     "tokens.json",
     // A dev build's stand-ins for the OS keystore (keys.rs).

@@ -75,6 +75,7 @@ const bus = {
 
 const api: NekkoApi = {
   ...engineCalls(inv),
+  prepareDependencies: (request) => inv(IpcChannels.chatPrepareDependencies, request),
   getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
   updateSettings: (patch, expectedPrompts, scope) =>
     inv(

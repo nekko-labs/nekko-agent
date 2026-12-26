@@ -2,7 +2,7 @@
 
 import type { ProviderConfig } from './models.js';
 import type { GuardrailRule, SandboxMode } from './guardrails.js';
-import type { WorkspaceFolder } from './workspace.js';
+import type { DependencyProject, WorkspaceFolder } from './workspace.js';
 import type { ConnectorChatDefault, ConnectorConfig } from './connectors.js';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -408,6 +408,8 @@ export interface AppSettings {
   providers: ProviderConfig[];
   guardrails: GuardrailRule[];
   workspaces: WorkspaceFolder[];
+  /** Only the daemon project service can write these records. */
+  readonly dependencyProjects?: DependencyProject[];
   /** Folders a new agent starts with, in order: the first is its primary. Ids no longer in `workspaces` are ignored. */
   defaultWorkspaceIds?: string[];
   /** Where repositories added to a chat's environment are cloned. Unset: `~/nekko-repos`. */
