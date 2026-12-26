@@ -11,6 +11,7 @@ import { SubagentCue, SubagentProgressChip, SubagentModelChip, subagentSummary, 
 import { WatchClockChip, WatchDetail, WatchIcon, WatchThen, watchCallHeadline } from './WatchRow.js';
 import { parseWatchCall, thenSummary } from '../../agentWatches.js';
 import { useRowState } from './rowState.js';
+import { RestOfOutput } from './RestOfOutput.js';
 import { ToolDetail } from './ToolDetail.js';
 import { ToolShellCard, isShellTool } from './ToolShellCard.js';
 import { HoverTip } from '../HoverTip.js';
@@ -358,7 +359,7 @@ function StepRow({ index, item, live, quietSince }: { index: number; item: Activ
             <div className="text-ink-soft">Task</div>
             <pre className="max-h-60 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-soft">{typeof item.call.input.task === 'string' ? item.call.input.task : JSON.stringify(item.call.input, null, 2)}</pre>
             <div className="text-ink-soft">{item.result?.isError ? 'Delegation tool error' : item.result ? 'Delegation tool result' : 'No delegation tool result recorded'}</div>
-            {item.result && <div className="max-h-60 overflow-auto font-sans text-sm text-ink-soft"><Markdown text={item.result.output} /></div>}
+            {item.result && <div className="max-h-60 overflow-auto font-sans text-sm text-ink-soft"><Markdown text={item.result.output} /><RestOfOutput result={item.result} /></div>}
           </div>
         ) : kind === 'watch' && item.kind === 'tool' ? (
           <div className="ml-4 sm:ml-22"><WatchDetail call={item.call} result={item.result} /></div>

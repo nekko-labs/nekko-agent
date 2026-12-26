@@ -1,3 +1,4 @@
+import { budgetAlerts } from '../budgetAlerts.js';
 import { calmly } from '../typingNow.js';
 import { useCalmSessions } from '../useCalmSessions.js';
 import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
@@ -113,6 +114,16 @@ export function CommandCenterView() {
   );
   const viewRef = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const announce = useMemo(() => budgetAlerts(() => window.localStorage), []);
+  useEffect(() => {
+    const m = usage?.spending;
+    if (!m) return;
+    for (const row of [{ provider: 'All providers', alertPercent: m.alertPercent }, ...(m.providers ?? [])]) {
+      const profile = useStore.getState().settings?.activeProfileId ?? 'p_personal';
+      if (!announce(profile, m.month, row.provider, row.alertPercent)) continue;
+      useStore.getState().pushToast('info', row.provider + ': reached ' + row.alertPercent + '% of the monthly spending limit.');
+    }
+  }, [usage, announce]);
   // Read after every tool result and turn of every agent, and usually unchanged:
   // an equal answer keeps its identity, so the board and the panel don't re-render.
   const showUsage = useCallback((next: UsageSummary) => calmly(() => setUsage((prev) => keepSame(prev, next))), []);

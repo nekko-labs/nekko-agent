@@ -29,6 +29,9 @@ export interface ToolResult {
    */
   images?: string[];
   isError?: boolean;
+  /** `output` was cut to load a chat of another computer; `outputChars` is its whole length. Never stored. */
+  truncated?: boolean;
+  outputChars?: number;
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
@@ -1157,6 +1160,8 @@ export interface Session {
    * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
    */
   omittedMessages?: number;
+  /** The older messages can be read a page at a time (`session:page`). Never stored. */
+  earlierPages?: boolean;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */

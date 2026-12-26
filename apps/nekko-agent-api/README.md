@@ -126,6 +126,10 @@ For loopback testing, generate design tokens with the website build, then start 
     yet. `DELETE /v1/orgs/:orgId/invites/:inviteId` (204). `POST /v1/orgs/invites/:inviteId/accept`
     -> `Org` (the account's email must match; otherwise 404; 410 `invite-expired`;
     invites last 14 days).
+  - Members in pages: `GET /v1/orgs/:orgId?limit=` answers the first page and `nextMember`;
+    `GET /v1/orgs/:orgId/members?limit=&after=` -> `{members, next}`, in user-id order. `limit` is
+    1 to 1,000 and `after` a user id; anything else is 400 `bad-page`. Without `limit` everyone is
+    returned.
   - `DELETE /v1/orgs/:orgId/members/:userId`: owner removes anyone, admin removes
     members, anyone removes themself. 409 `last-owner`. Deletes that user's org
     computers and answers `{rotateKey: true}` (the server holds no key, so a
@@ -134,7 +138,11 @@ For loopback testing, generate design tokens with the website build, then start 
     current + 1 (409 `org-key-epoch` with `currentKeyId`); owner/admin on an unlocked
     device; answers `{keyId}`. Older-epoch computers stay stored but are hidden
     until republished.
-  - Org fleet: `GET /v1/orgs/:orgId/fleet` -> `{orgKeyId, computers}`;
+  - Org fleet: `GET /v1/orgs/:orgId/fleet?limit=&after=` -> `{orgKeyId, computers, next}`, in
+    device-id order, each with its owner's `email` and without `descriptor`;
+    `GET .../fleet?devices=<id>,<id>` (up to 200) -> those rows with descriptors, so an app opens
+    only the ones it hasn't seen at that revision. With neither, as apps from before pages ask:
+    the first 100 with descriptors, the caller's own first;
     `PUT /v1/orgs/:orgId/fleet/self {orgKeyId, revision, descriptor}` (Pro/Enterprise; 201
     first time, 200 after; 400 `bad-descriptor`, 409 `org-key-epoch` / `revision` /
     `fleet-full`); `POST .../fleet/self/heartbeat` (409 `publish-required`);
@@ -142,8 +150,11 @@ For loopback testing, generate design tokens with the website build, then start 
     publish and heartbeat need org membership **and** an unlocked device (403
     `needs-synced-device`), like the account fleet. A computer is listed only for the
     org's current key, from a current member's unrevoked device with a live,
-    proven token. 90-second presence lease. Limits: 100 members and 100 computers
-    per org, 20 orgs per user.
+    proven token. 90-second presence lease. Limits: 5,000 members (open invites
+    count) and 5,000 computers per org, 20 orgs per user. `NEKKO_ORG_MAX_MEMBERS` and
+    `NEKKO_ORG_MAX_COMPUTERS` (1 to 100,000) change the first two for a deployment.
+    Heartbeats have a rate limit of their own, per address: three a minute for each computer an
+    org may hold. `npm run probe:orgs` load-tests one org of 5,000.
 - `GET /v1/auth/config`, `POST /v1/auth/session`, `GET /v1/auth/me`,
   `DELETE /v1/auth/session`: sign-in.
   `GET /v1/auth/me` also answers `account.staff` (a Nekko team account) and

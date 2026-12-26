@@ -43,6 +43,9 @@ const CAPTURE_ONLY = [
   'IconThemeEvidenceTests/testStatusGlyphsEvidence',
   'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
   'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
+  'UsageEvidenceUITests/testMonthlyLimit100Evidence',
+  'UsageEvidenceUITests/testMonthlyLimit80Evidence',
+  'UsageEvidenceUITests/testPopulatedUsageEvidence',
   'VoiceMicEvidenceTests/testVoiceMicEvidence',
 ];
 

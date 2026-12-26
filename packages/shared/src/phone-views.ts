@@ -288,7 +288,15 @@ export function phoneUsageView(usage: unknown): Obj | null {
   const name = (r: Obj) => r.model as string;
   models.sort((a, b) => tokens(b) - tokens(a) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
   const days = Array.isArray(usage.daily) ? usage.daily.filter((d) => isObj(d) && typeof d.date === 'string') : [];
+  const m = isObj(usage.spending) ? usage.spending : null;
+  const spending: Obj | null = m && typeof m.month === 'string' && /^[0-9-]{7}$/.test(m.month) ? { month: m.month } : null;
+  if (m && spending) {
+    for (const key of ['peerUsd','reportedUsd','estimatedUsd','cacheNetUsd','codeModeNetUsd','gpuElectricityUsd','unpricedRecords','alertPercent','limitUsd']) {
+      if (typeof m[key] === 'number' && Number.isFinite(m[key])) spending[key] = m[key];
+    }
+  }
   return {
+    ...(spending ? { spending } : {}),
     totalInput: num(usage.totalInput),
     totalOutput: num(usage.totalOutput),
     totalCost: num(usage.totalCost),

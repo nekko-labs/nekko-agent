@@ -28,6 +28,8 @@ const session = (): Session => ({
   messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: 0 }, { id: 'a1', role: 'assistant', content: 'hello there', createdAt: 0 }],
 }) as Session;
 
+const earlierPage = vi.fn(async (_id: string, _before: string): Promise<Session | null> => null);
+
 let root: Root | undefined;
 let host: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; __resetSessionCache(); __resetLiveRuns(); });
@@ -39,6 +41,7 @@ async function mountPane(sessionId = 'chat-1', computers: unknown[] = []) {
   const getSession = vi.fn((_id: string) => response);
   const bridge = new Proxy({
     getSession,
+    getSessionPage: (id: string, before?: string | null) => (before ? earlierPage(id, before) : getSession(id)),
     onAgentEvent: () => () => {},
     onRunOrphaned: () => () => {},
     listSessionSummaries: async () => [],
@@ -55,7 +58,7 @@ async function mountPane(sessionId = 'chat-1', computers: unknown[] = []) {
     await vi.waitFor(() => expect(getSession).toHaveBeenCalledWith(sessionId), { interval: 10 });
     answer(s);
   });
-  return { settle };
+  return { settle, getSession };
 }
 
 const skeleton = () => host.querySelector('[aria-label="Loading this chat"]');
@@ -94,6 +97,25 @@ describe('a chat loading its messages', () => {
     const { settle } = await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'online', route: null, read: true, change: true }]);
     await settle({ ...session(), id: '@mac2:chat-1', omittedMessages: 700 });
     expect(host.querySelector('[data-earlier-messages]')?.textContent).toBe('700 earlier messages are only on gomi.');
+  });
+
+  it("loads the older messages of a connected computer's chat above the newest, and offers again when that fails", async () => {
+    earlierPage.mockRejectedValueOnce(new Error('Connection lost.'));
+    const { settle, getSession } = await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'online', route: null, read: true, change: true }]);
+    await settle({ ...session(), id: '@mac2:chat-1', omittedMessages: 2, earlierPages: true });
+    const line = () => host.querySelector('[data-earlier-messages]');
+    const load = () => act(async () => { line()!.querySelector('button')!.click(); });
+    expect(line()?.textContent).toBe('Load earlier messages');
+    await load();
+    expect(line()?.textContent).toBe("Couldn't load earlier messages. Try again");
+    earlierPage.mockResolvedValueOnce({ id: '@mac2:chat-1', messages: [
+      { id: 'u0', role: 'user', content: 'the first question', createdAt: 0 }, { id: 'a0', role: 'assistant', content: 'the first answer', createdAt: 0 },
+    ] } as unknown as Session);
+    await load();
+    expect(earlierPage).toHaveBeenLastCalledWith('@mac2:chat-1', 'u1');
+    expect(line()).toBeNull();
+    expect(host.textContent).toMatch(/the first question.*the first answer.*hello there/s);
+    expect(getSession).toHaveBeenCalledTimes(1);
   });
 
   it("shows an offline computer's chat from its saved copy, saying so (#5097)", async () => {

@@ -18,7 +18,7 @@ public enum Channels {
     public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
     public static let sessionGet = "session:get"
-    /// The same chat a page at a time, newest first (#3439). Served to phones; this app still reads the whole chat.
+    /// Read the newest page first when the connected computer advertises paging (#3388).
     public static let sessionPage = "session:page"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
     public static let sessionPhoto = "session:photo"
@@ -479,9 +479,9 @@ public struct Session: Equatable, Sendable {
     public let modelId: String?
     public let workspaceId: String?
     public let mode: String?
-    public let messages: [ChatMessage]
+    public var messages: [ChatMessage]
     /// Older messages the computer kept back from the phone (only the newest are sent).
-    public let omittedMessages: Int
+    public var omittedMessages: Int
     /// Queued prompts as the composer shows them (a skill's as `/name input`).
     public let queue: [String]
     public let updatedAt: Int64

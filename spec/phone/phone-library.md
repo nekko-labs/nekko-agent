@@ -52,7 +52,7 @@ Philip, 2026-12-24, after looking at the iPhone: "I do not see the new library d
 - **Reduce Motion:** the welcome starts finished, and the tour cuts between places (no scrolling animation, the paw does not travel, the example opens with a fade).
 - **VoiceOver:** each step's instruction is read out as it starts, and Back, Next and Skip are the only stops (Next carries the instruction as its hint and *3 of 7* as its value).
 - **On Android** the same groups, words, order and tour, in Material shapes: Watch the tour sits beside Nekko Cloud sync in the page's overflow menu (•••), *Remove animations* stands in for Reduce Motion (the welcome starts finished, the tour cuts), and TalkBack reads each step as it starts and stops only on Back, Next and Skip. The picture cache is the same 40 MB, least recently used first out, and empties when Android asks for memory back or the synced files are cleared.
-- **Not in this change:** tour steps 7 to 9 (Android has them with [writing together](#writing-together-android-5722); the iPhone's wait for #5721). Inviting people and joining came next: [Sharing a file](#sharing-a-file-and-joining-one-5711).
+- **Not in this change:** tour steps 7 to 9, which came with [writing together](#writing-together-5721-5722). Inviting people and joining came next: [Sharing a file](#sharing-a-file-and-joining-one-5711).
 
 ### When Library has nothing to read from
 
@@ -152,23 +152,23 @@ The desktop's [Can edit](../platform/library-on-nekko-cloud.md#can-edit-in-the-a
 - **Privacy** is unchanged: merging happens on the phone, and Nekko Cloud holds only sealed versions.
 - **One merge.** Phones and desktop are held to the same answers by `scripts/fixtures/text-merge-vectors.json`, written by `scripts/text-merge-vectors.mjs` from the desktop's own code.
 
-### Writing together (Android, #5722)
+### Writing together (#5721, #5722)
 
 People with Can edit write in one shared text file at the same time and see each other's carets: the desktop's [Multiplayer](../platform/library-on-nekko-cloud.md#multiplayer-2751), over the same [protocol](../../docs/library-live-protocol.md). It is behind `library-multiplayer`, off by default. While it is off for the file's owner, Nekko Cloud answers that there is nothing to join, and the page is the ordinary one: no line, no faces, no connection.
 
-- **Joining.** Opening a shared text file joins its room. The line under the name says *Live*, or *Live with Mika, Ren*, and a row of faces shows who else is here. TalkBack reads that line as people come and go, never for each letter.
+- **Joining.** Opening a shared text file joins its room. The line under the name says *Live*, or *Live with Mika, Ren*, and a row of faces shows who else is here. VoiceOver and TalkBack read that line as people come and go, never for each letter.
 - **Reading.** The page draws the text as it changes, a few times a second at most. An HTML page is loaded again for each stored version instead.
 - **Writing.** **Edit** opens the text as it is written. Others' words come in under your caret without moving it, and not into a word the keyboard is still composing. Each person has one colour on every screen: a line where they are, their selection, and their name for a few seconds after they move. **Undo** and **Redo** take back only your own words.
 - **Following.** Tap the face of someone who can edit: the text opens where they are and the page goes where they go, with their colour around it and *Following Mika*, **Stop**. Scrolling by hand or typing stops it. Someone who only views has a faint face and no caret to follow.
 - **Saving.** One app in the room stores versions for everyone, 10 seconds after a pause. The ordinary sending of [Can edit](#can-edit-5727-5733) waits meanwhile and takes over when the room ends.
-- **Away.** Without a connection typing goes on (*Reconnecting. Your changes are kept here*) and joins in on return. After 30 seconds in the background the phone gives up its seat, and joins again on return. After a minute without a connection the file goes back to ordinary editing and tries the room again each minute.
+- **Away.** Without a connection typing goes on (*Reconnecting. Your changes are kept here*) and joins in on return. After 30 seconds in the background the phone gives up its seat, and joins again on return. iOS may stop the app sooner; the iPhone then makes a new connection when it comes back. After a minute without a connection the file goes back to ordinary editing and tries the room again each minute.
 - **Can edit taken away** stops typing at once. Words already in the room stay; the phone then reads along.
 - **A version saved outside the room** is merged in. When it changed the same lines, the room's text is kept and the page says so; the other version is kept for 30 days.
 - **Whoever shared the file watches from this phone.** The file belongs to the computer it came from, which the phone can't write to, so its owner reads along here and writes at the computer.
-- **Limits.** Text up to 100,000 bytes, as for Can edit. In a file of more than about 2,000 lines on the phone's screen, words are live but carets and following are not drawn.
+- **Limits.** Text up to 100,000 bytes, as for Can edit. On Android, in a file of more than about 2,000 lines on the phone's screen, words are live but carets and following are not drawn.
 - **Privacy.** Words and carets are sealed on the phone with the link's key. Nekko Cloud passes them on and can read neither.
 - **The tour** gains steps 7 to 9 for an account that has `library-multiplayer`: *When they open it, you see them here*, *You can both write at once*, *Tap someone to follow along*. Without it the tour is steps 1 to 6 and 10, as before.
-- **The text** is Yjs's, rewritten in Kotlin (`LiveText.kt`), because Yjs has no build for Android's Kotlin that needs no native code. Tests hold it to updates made by Yjs, and the desktop's Yjs to updates made by it.
+- **The text** is Yjs's, rewritten in Kotlin (`LiveText.kt`) and Swift (`LiveText.swift`), because Yjs has no build for either that needs no native code. Tests hold both to updates made by Yjs, and the desktop's Yjs to updates made by each.
 
 ### Not yet
 
@@ -199,7 +199,6 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 
 - Listing artifacts from **your own artifact server** on the phone (today the phone only explains it): needs the server's address and a read token on the phone, and a list call the server does not have yet ([publishing artifacts](../chat/publishing-artifacts.md)).
 - Versions and recently deleted (the 30-day history Nekko Cloud keeps), and Open chat for another device's file.
-- Writing together on iPhone, with tour steps 7 to 9 (#5721).
 - Android offering the plan in the United States under Google's external links program.
 
 ## Status
@@ -211,6 +210,7 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 - Android, sharing and joining (#5711): `[implemented 2026-12-24; JVM tests against an in-memory Nekko Cloud (the iPhone's cases) and Compose UI tests on an API 36 emulator against a stand-in (inviting one and several, who can open it, removing and stopping with Undo, signing in from Share, another kind of file, a plan without sharing, a send that failed, an email that did not go out, a picture, joining as a guest and with an account, the wrong address, a stopped share); no real invite email sent, and not tried on a physical phone, by a person using TalkBack, or with a real share]`
 - iPhone, Can edit (#5733): `[implemented 2026-12-24; NekkoKit unit tests against an in-memory Nekko Cloud (Android's cases: an editor and the iPhone that shared the file, both changing it, offline, signed out, a role taken away, a word still being composed, line merging against the desktop's vectors) and the Library UI tests on the CI simulator against a stand-in; not tried on a real iPhone, by a person using VoiceOver, or with a real share]`
 - Android, Can edit (#5727): `[implemented 2026-12-24; JVM tests against an in-memory Nekko Cloud (an editor and the phone that shared the file, both changing it, offline, a role taken away, line merging against vectors made by the desktop's own code) and Compose UI tests on an API 36 emulator against a stand-in (typing and Done, an edit arriving while typing, both conflict choices, a role taken away, offline, the owner's Undo and conflict, roles in the Share sheet); not tried on a physical phone, by a person using TalkBack, or with a real share]`
+- iPhone, writing together (#5721): `[implemented 2026-12-24, off by default; NekkoKit unit tests (the text against updates Yjs made, the client, the open file and its page against a stand-in room), the client in one room with the desktop's own against the Nekko Cloud service on one computer, and the Library UI tests on the CI simulator with other people's clients in a stand-in room (writing at once, undo, following, viewing, the owner watching, Can edit taken away, a lost connection, tour steps 7 to 10); not tried on the deployed service, on a real iPhone, or by a person using VoiceOver]`
 - Android, writing together (#5722): `[implemented 2026-12-24, off by default; JVM tests (the text against updates Yjs made, the client and the open file against a stand-in room), the client in one room with the desktop's own against the Nekko Cloud service on one computer, and Compose UI tests on an API 36 emulator with other people's clients in a stand-in room (writing at once, undo, following, viewing, the owner watching, Can edit taken away, a lost connection, tour steps 7 to 10, and the switch off); not tried on the deployed service, on a physical phone, or by a person using TalkBack]`
 - Android: layer built, in review (#4388). Library screen with kind filter (replaced by Library v2's groups), search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.
 - iPhone, Open in Library from a chat (#5181): `[implemented 2026-12-17; simulator tests only]` A chat reply's card for a file Library holds (matched by path, case-insensitive, preferring the chat's computer) offers **Open in Library**, which opens the same viewer as a Library row, and uses the synced thumbnail instead of reading the file. See [rich replies](iphone-markdown-composer-and-rich-replies.md).

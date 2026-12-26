@@ -55,10 +55,18 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 - **Rechecks:** a held task is looked at again once per scheduler tick (15 s). Before this change, a due task held by "Pause all automations" was rechecked on every turn of the scheduler loop, about every 50 ms.
 
 **What never waits:**
-- **Workflow runs started by an event** (pull request, push, Slack, connector, webhook) start at once, marked low priority when the policy would have held them. There is no queue to keep them in, and dropping an event would lose work.
+- **Workflow runs started by an event** (pull request, push, Slack, connector, webhook) never wait for idle: they start at once, marked low priority when the policy would have held them, because dropping an event would lose work. The one thing they wait for is a run of the same workflow already in progress (below).
 - **Manual runs** ("Run now", the Run button, the CLI) always start at once.
 - **Goal runs.** A person starts them, and their time budget would run out while they waited.
 - "Pause all automations" still overrides everything.
+
+**An event during a run waits its turn** `[implemented 2026-12-25, unit-tested; a daemon test covers a sender that hangs up]`. A workflow runs once at a time. Before this change an event that arrived meanwhile was skipped without a trace.
+- It joins the history as a `queued` run and starts when the runs before it end, in the order the events came. Each keeps its own event: two pull requests are two runs, never merged into one.
+- When its turn comes it is judged as of then: the workflow's current steps, the run policy, "Pause all automations", and whether it is still on. If it no longer may start, it ends as cancelled and says why. A queued run can be cancelled.
+- At most 50 wait for one workflow. One more is recorded as a failed run that says it was not started.
+- The line is in memory. A quit writes off what waited, as it does a run in progress ("Interrupted: Nekko Agent stopped before this run could start").
+- A schedule that fires mid-run is still skipped, since it comes round again. A manual or CLI run, and a step that starts another workflow, are still told it is already running.
+- A caller that goes away (a webhook sender's timeout) no longer stops the run it started. Before, that also left the workflow marked as running until a restart, so it refused everything after.
 
 Acceptance:
 - **Tested:** a synthetic activity source in place of the OS reading holds a due task and a due scheduled workflow while the user is active, and releases them when the user is away (`nekko-automation/tests/tasks.rs`, `tests/workflows.rs`). The cap and the cloud default are tested too.

@@ -320,13 +320,35 @@ pub fn usage(usage: &Value, views: &Views) -> Value {
             json!({ "date": d["date"], "input": num(d.get("input")), "output": num(d.get("output")), "cost": num(d.get("cost")) })
         })
         .collect();
-    json!({
+    let mut result = json!({
         "totalInput": num(u.get("totalInput")),
         "totalOutput": num(u.get("totalOutput")),
         "totalCost": num(u.get("totalCost")),
         "byModel": models.into_iter().map(Value::Object).collect::<Vec<_>>(),
         "daily": daily,
-    })
+    });
+    if let Some(m) = u.get("spending").filter(|m| {
+        m["month"].as_str().is_some_and(|s| s.len() == 7 && s.bytes().all(|c| c.is_ascii_digit() || c == b'-'))
+    }) {
+        let mut safe = json!({"month": m["month"]});
+        for k in [
+            "peerUsd",
+            "reportedUsd",
+            "estimatedUsd",
+            "cacheNetUsd",
+            "codeModeNetUsd",
+            "gpuElectricityUsd",
+            "unpricedRecords",
+            "alertPercent",
+            "limitUsd",
+        ] {
+            if m[k].is_number() {
+                safe[k] = m[k].clone();
+            }
+        }
+        result["spending"] = safe;
+    }
+    result
 }
 
 /// `limitsKeyFor` (packages/shared/src/limits.ts): a subscription's token

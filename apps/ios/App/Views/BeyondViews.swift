@@ -181,14 +181,18 @@ struct UsageView: View {
         if model.loaded && model.places.isEmpty {
             Text("No usage recorded yet.").font(.subheadline).foregroundStyle(palette.inkSoft)
         }
-        if model.places.count > 1 {
+        if model.places.count > 1 && model.places.contains(where: { $0.summary != nil }) {
             let t = model.total
             Section {
                 LabeledContent("Tokens", value: Self.tokens(t.tokens))
                 LabeledContent("On a subscription", value: Self.tokens(t.subscriptionTokens))
                 LabeledContent("API", value: Self.tokens(t.apiTokens))
-                LabeledContent("Estimated API spend", value: Self.money(t.apiCost))
-                if t.offline > 0 {
+                if model.places.contains(where: { $0.priced && $0.summary != nil }) {
+                    LabeledContent("Estimated API spend", value: Self.money(t.apiCost))
+                }
+                if model.places.contains(where: { !$0.online && $0.summary == nil }) {
+                    Text("Totals include only places with available usage.").font(.footnote).foregroundStyle(palette.inkSoft)
+                } else if t.offline > 0 {
                     Text("Some places are offline: their last numbers are counted.").font(.footnote).foregroundStyle(palette.inkSoft)
                 }
             } header: { SectionTitle(String(localized: "All places")) }
@@ -218,6 +222,26 @@ private struct UsagePlaceSection: View {
     var body: some View {
         Section {
             status
+            if let m = usage.summary?.spending {
+                Subheading(text: m.month + " · UTC")
+                LabeledContent("API spending", value: UsageView.money(m.reportedUsd + m.estimatedUsd + (m.peerUsd ?? 0)))
+                if let peers = m.peerUsd {
+                    LabeledContent("Other computers", value: UsageView.money(peers))
+                }
+                LabeledContent("Reported", value: UsageView.money(m.reportedUsd))
+                LabeledContent("Estimated", value: UsageView.money(m.estimatedUsd))
+                if let cap = m.limitUsd {
+                    LabeledContent("Monthly limit", value: UsageView.money(cap))
+                    if let percent = m.alertPercent {
+                        Text("Monthly spending reached the \(percent)% threshold.").foregroundStyle(palette.warning)
+                    }
+                }
+                if (m.unpricedRecords ?? 0) > 0 { Text("Some prices are unavailable.").foregroundStyle(palette.inkSoft) }
+                Subheading(text: String(localized: "Estimated savings"))
+                LabeledContent("Prompt caching", value: UsageView.money(m.cacheNetUsd))
+                LabeledContent("Code mode", value: UsageView.money(m.codeModeNetUsd))
+                LabeledContent("GPU electricity", value: m.gpuElectricityUsd.map(UsageView.money) ?? String(localized: "Not counted"))
+            }
             if !usage.plans.isEmpty || !usage.subscriptionModels.isEmpty {
                 Subheading(text: String(localized: "Subscriptions"))
                 ForEach(usage.plans) { plan in
@@ -279,10 +303,11 @@ private struct UsagePlaceSection: View {
         if let e = usage.error {
             Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
         }
-        if !usage.online && usage.isEmpty {
-            Text("Offline. Its usage shows here when it reconnects.").font(.footnote).foregroundStyle(palette.inkSoft)
+        if !usage.online, let date = usage.lastReadAt {
+            Text("Last updated \(date.formatted(date: .abbreviated, time: .shortened))")
+                .font(.footnote).foregroundStyle(palette.inkSoft)
         } else if !usage.online {
-            Text("Offline. These are the last numbers it gave.").font(.footnote).foregroundStyle(palette.inkSoft)
+            Text("Usage will appear when this computer reconnects.").font(.footnote).foregroundStyle(palette.inkSoft)
         } else if usage.isEmpty {
             Text("No usage recorded yet.").font(.footnote).foregroundStyle(palette.inkSoft)
         }

@@ -13,6 +13,8 @@ Philip asked (2026-11-05, issue #1773): the iPhone's **Usage and limits** read o
 
 ## What the user sees
 
+#5854: the iPhone and Android views show each reporting computer’s UTC month, charges split between reported and estimated, monthly limit and threshold, cache and code mode estimates, and GPU electricity when available. Only numeric comparisons and the month are projected; no admin key or organization report travels to the phone. Read-only client builds passed, device interaction checks pending.
+
 *Computers and settings → Usage and limits*:
 
 - **All places** (when there is more than one place): tokens, tokens on a subscription, API tokens, and estimated API spend across the computers. When a place is offline, a line says its last numbers are counted.
@@ -20,10 +22,12 @@ Philip asked (2026-11-05, issue #1773): the iPhone's **Usage and limits** read o
   - **Subscriptions** first: each enabled provider that reported limits, as *Label · Plan* with its limit bars (used, resets), then the models that bill to a subscription with their tokens.
   - **API** next: the pay-per-token models with tokens and estimated cost, and the place's estimated API spend. On This iPhone the models are grouped under the provider they ran on, tokens only.
   - **Recent days**, collapsed.
-- **Offline computers** are listed with *Offline* in the heading. One the phone has read before keeps the numbers it last gave (*Offline. These are the last numbers it gave.*); one it has not says its usage shows when it reconnects. A computer that answers with an error keeps its last numbers and shows why.
+- **Offline computers** are listed with *Offline* in the heading. One the phone has read before keeps its last summary and plans across launches and shows the date and time of the last successful read; one it has not says its usage shows when it reconnects. A computer that answers with an error keeps its last numbers and shows why.
 - Pull to refresh reads every place again.
 
 ## How it works
+
+- #5854 (implemented locally, device verification pending): each pairing keeps a dated snapshot in secure storage. Errors and missing token totals do not replace it. Forgetting the computer removes it. The combined estimate is hidden when there is no computer summary; partial totals are labelled.
 
 - `FleetUsageModel` (NekkoKit) reads every online computer in parallel over its own connection (the active one, or its fleet link through `ComputersStore.caller`): `usage:summary`, `providers:list`, and `limits:get` for each enabled provider by id. Nothing is sent to a computer that is not online. The pure grouping (`UsagePlace`, `UsageTotals`) is in NekkoProtocol.
 - A model counts as a subscription when the computer's summary marks it `subscription`. The computer counts those models at zero cost, so a place's estimated API spend is its summary's total cost. Subscription tokens come from the models listed (the computer sends its 12 busiest), and API tokens are the rest of the total.
@@ -53,3 +57,7 @@ Philip asked (2026-11-05, issue #1773): the iPhone's **Usage and limits** read o
 - **Offline computers** show the numbers they last gave: each computer's raw answers (usage summary, the public provider list, limits) are kept on the phone under `usage.lastByComputer` in its preferences. One never read says its usage shows when it reconnects; one that answers with an error keeps its last numbers and says why.
 - **This phone's usage**: `PhoneStreamParser` reports `PhoneStreamEvent.Usage` from Anthropic's `message_start`/`message_delta` and OpenAI and OpenRouter's last chunk (Android already asked those two for `include_usage`); `PhoneChats` records each reply's totals, a stopped or failed one too, in the encrypted store beside the phone's chats (`phone.usage.v1`), 90 days. A provider test is not counted. Never sent anywhere; no prices.
 - Not yet on Android: a way to wipe the phone's ledger on its own (Android has no Forget everything for phone chats yet); it is removed with the app's data.
+
+### Shared monthly contributions (#5854)
+
+On both phones the selected computer’s monthly spending includes its last synced peer contribution once, with a separate Other computers row. It does not change the underlying local total used by All places. Missing peer amounts leave older summaries unchanged. No account identifiers are projected. Device interaction evidence is pending.

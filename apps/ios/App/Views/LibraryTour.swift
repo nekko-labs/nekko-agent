@@ -5,13 +5,15 @@ import UIKit
 // Library v2's first visit (design: nekko-designs/phone-library-tour-and-cards-design-v2.html, "The welcome" and
 // "The tour"): the welcome, then a tour Nekko runs one step at a time on a smaller copy of the Library. Each step
 // he does the thing, then waits: a tap anywhere or Next goes on, Back goes back, Skip leaves. The example joins
-// Designs for the tour and leaves with it; nothing real is opened, shared or sent. Writing together, cursors and
-// following are switched off in Nekko Cloud, so the tour is steps 1 to 6 and 10 (`LibraryTour.steps`).
+// Designs for the tour and leaves with it; nothing real is opened, shared or sent. The steps that
+// show writing together, cursors and following (7 to 9) are in it only while Nekko Cloud has that on for this account
+// (#5721, `LibraryTour.steps`).
 
 /// The welcome, then the tour, full screen over Library. `close(skipped)` ends it either way.
 struct LibraryFirstVisit: View {
     let entries: [LibraryEntry]
     let thumbnailURL: (LibraryEntry) -> URL?
+    var writingTogether = false
     var close: (_ skipped: Bool) -> Void
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var touring = false
@@ -19,7 +21,7 @@ struct LibraryFirstVisit: View {
     var body: some View {
         ZStack {
             if touring {
-                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, finish: { close(false) }, skip: { close(true) })
+                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, writingTogether: writingTogether, finish: { close(false) }, skip: { close(true) })
                     .transition(.opacity)
             } else {
                 LibraryWelcome(start: {
@@ -44,7 +46,7 @@ struct LibraryTourView: View {
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
 
-    @State private var position = LibraryTour.Position(steps: LibraryTour.steps(writingTogether: false))
+    @State private var position: LibraryTour.Position
     @State private var built: [String: Int] = [:]
     @State private var docOpen = false
     @State private var sheet: ExampleShare?
@@ -63,6 +65,33 @@ struct LibraryTourView: View {
     /// The stage's place on screen, for turning a target's frame on the stage into a point for the paw.
     @State private var stageOrigin = CGPoint.zero
     @State private var stageScale: CGFloat = 1
+    @State private var page = ExamplePage()
+    @State private var pageScroller = Scroller()
+
+    init(entries: [LibraryEntry], thumbnailURL: @escaping (LibraryEntry) -> URL?, writingTogether: Bool, finish: @escaping () -> Void, skip: @escaping () -> Void) {
+        self.entries = entries
+        self.thumbnailURL = thumbnailURL
+        self.finish = finish
+        self.skip = skip
+        _position = State(initialValue: LibraryTour.Position(steps: LibraryTour.steps(writingTogether: writingTogether)))
+    }
+
+    /// The example's page once Kitt is in it: what each has written, and where Kitt is.
+    struct ExamplePage: Equatable {
+        enum At { case tea, food }
+        var kittHere = false
+        var kittAt: At?
+        var tea = ""
+        var umbrella: String?
+        var food = "¥15,000"
+        var total = "¥79,000"
+        var following = false
+    }
+
+    private static let kittColor = Color(hex: 0xE39A5C)
+    private static let youColor = Color(hex: 0xD49CC8)
+    private static var teaWords: String { String(localized: "Tea at three, booked") }
+    private static var umbrellaWords: String { String(localized: "Umbrella, just in case") }
 
     /// The share sheet as the example shows it: Kitt plays the person you add. Nothing is sent.
     struct ExampleShare: Equatable {
@@ -209,56 +238,83 @@ struct LibraryTourView: View {
             HStack(spacing: 0) {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(palette.accent).frame(width: 44, height: 44)
                 Spacer()
+                if page.kittHere {
+                    avatar(kitt: true).padding(4)
+                        .overlay { if page.following { Circle().strokeBorder(Self.kittColor, lineWidth: 2) } }
+                        .frame(width: 44, height: 44)
+                        .libraryTourTarget("kitt")
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.6).combined(with: .opacity))
+                }
                 Image(systemName: "square.and.arrow.up").font(.title3).foregroundStyle(palette.accent).frame(width: 44, height: 44)
                     .libraryTourTarget("share")
             }
             .padding(.horizontal, 8)
             .padding(.top, 52)
-            ScrollView {
+            ScrollViewReader { proxy in
+              ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    KyotoPicture().frame(height: 168).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    KyotoPicture().frame(height: 168).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).id("doc.top")
                     Text("Kyoto weekend").font(.title.weight(.bold)).foregroundStyle(palette.ink).padding(.top, 20)
                     Text("Two nights. Nothing before nine.").font(.body).foregroundStyle(palette.inkSoft).padding(.top, 4)
                     section("Saturday", ["Fushimi Inari before the crowds", "Lunch by Nishiki Market"])
+                    if page.kittAt == .tea || !page.tea.isEmpty {
+                        checkRow(Text(verbatim: page.tea.isEmpty ? " " : page.tea), by: page.kittAt == .tea ? ("Kitt", Self.kittColor) : nil)
+                    }
                     section("Pack", ["Walking shoes"])
-                    checkRow("Add something", faint: true)
+                    checkRow(page.umbrella.map { Text(verbatim: $0.isEmpty ? " " : $0) } ?? Text("Add something"), faint: page.umbrella == nil,
+                             by: page.umbrella == nil ? nil : (String(localized: "You"), Self.youColor))
+                        .libraryTourTarget("umbrella").id("doc.umbrella")
                     section("Sunday", ["Bus to Arashiyama", "Coffee on the river", "Kinkaku-ji, then the 17:20 home"])
                     Text("Budget").font(.title3.weight(.semibold)).foregroundStyle(palette.ink).padding(.top, 28).padding(.bottom, 8)
                     budget("Trains", "¥28,000")
                     budget("Two nights", "¥36,000")
-                    budget("Food", "¥15,000")
-                    budget("Total", "¥79,000", bold: true)
+                    budget("Food", page.food, by: page.kittAt == .food ? ("Kitt", Self.kittColor) : nil).id("doc.food")
+                    budget("Total", page.total, bold: true)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 40)
+              }
+              .scrollDisabled(true)
+              .onAppear { pageScroller.proxy = proxy }
             }
-            .scrollDisabled(true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.paper)
+        .overlay(alignment: .bottom) {
+            if page.following {
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Self.kittColor, lineWidth: 4)
+                    LiveFollowPill(text: Text("Following \("Kitt")"), color: Self.kittColor, target: "stop") {}.padding(32)
+                }
+                .transition(.opacity)
+            }
+        }
     }
 
     private func section(_ title: LocalizedStringKey, _ items: [LocalizedStringKey]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.title3.weight(.semibold)).foregroundStyle(palette.ink).padding(.top, 28).padding(.bottom, 8)
-            ForEach(items.indices, id: \.self) { i in checkRow(items[i]) }
+            ForEach(items.indices, id: \.self) { i in checkRow(Text(items[i])) }
         }
     }
 
-    private func checkRow(_ text: LocalizedStringKey, faint: Bool = false) -> some View {
+    /// `by` is whoever is writing it, with their caret after the words.
+    private func checkRow(_ text: Text, faint: Bool = false, by: (String, Color)? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(palette.inkFaint, lineWidth: 1.6).frame(width: 20, height: 20)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
-            Text(text).font(.body).foregroundStyle(faint ? palette.inkFaint : palette.ink)
+            text.font(.body).foregroundStyle(faint ? palette.inkFaint : palette.ink)
+                .overlay(alignment: .trailing) { if let by { LiveCaretMark(name: by.0, color: by.1).offset(x: 2) } }
         }
         .frame(minHeight: 36, alignment: .leading)
     }
 
-    private func budget(_ label: LocalizedStringKey, _ amount: String, bold: Bool = false) -> some View {
+    private func budget(_ label: LocalizedStringKey, _ amount: String, bold: Bool = false, by: (String, Color)? = nil) -> some View {
         HStack {
             Text(label)
             Spacer()
-            Text(verbatim: amount).monospacedDigit()
+            Text(verbatim: amount.isEmpty ? " " : amount).monospacedDigit()
+                .overlay(alignment: .trailing) { if let by { LiveCaretMark(name: by.0, color: by.1, last: true).offset(x: 2) } }
         }
         .font(bold ? .body.weight(.semibold) : .body).foregroundStyle(palette.ink)
         .frame(minHeight: 40)
@@ -363,7 +419,7 @@ struct LibraryTourView: View {
     /// Kitt's face on his colour, or you.
     private func avatar(kitt: Bool) -> some View {
         ZStack {
-            Circle().fill(kitt ? Color(hex: 0xE39A5C) : Color(hex: 0xD49CC8))
+            Circle().fill(kitt ? Self.kittColor : Self.youColor)
             if kitt {
                 Canvas { ctx, size in
                     ctx.translateBy(x: size.width * 0.11, y: size.height * 0.11)
@@ -512,7 +568,9 @@ struct LibraryTourView: View {
         case .share: return ("Share it from the top corner.", nil)
         case .add: return ("Add someone, and choose what they can do.", "Kitt is playing the other person.")
         case .send: return ("Send it. The invite goes to their email.", "Not this time, though. It’s only an example.")
-        case .here, .write, .follow: return ("", nil) // Wait for writing together (`LibraryTour.steps`).
+        case .here: return ("When they open it, you see them here.", nil)
+        case .write: return ("You can both write at once.", nil)
+        case .follow: return ("Tap someone to follow along.", "Your screen goes where theirs goes.")
         case .again: return ("That’s your Library.", "Watch this again any time, from here.")
         }
     }
@@ -526,7 +584,9 @@ struct LibraryTourView: View {
         case .share: return String(localized: "Share it from the top corner.")
         case .add: return "\(String(localized: "Add someone, and choose what they can do.")) \(String(localized: "Kitt is playing the other person."))"
         case .send: return "\(String(localized: "Send it. The invite goes to their email.")) \(String(localized: "Not this time, though. It’s only an example."))"
-        case .here, .write, .follow: return ""
+        case .here: return String(localized: "When they open it, you see them here.")
+        case .write: return String(localized: "You can both write at once.")
+        case .follow: return "\(String(localized: "Tap someone to follow along.")) \(String(localized: "Your screen goes where theirs goes."))"
         case .again: return "\(String(localized: "That’s your Library.")) \(String(localized: "Watch this again any time, from here."))"
         }
     }
@@ -567,7 +627,19 @@ struct LibraryTourView: View {
             pressed = false
             if step == .look || step == .more { built = [:] }
             if step != .open { scroller.proxy?.scrollTo(LibraryShelfView<EmptyView>.top, anchor: .top) }
-            docOpen = [.share, .add, .send].contains(step)
+            docOpen = [.share, .add, .send, .here, .write, .follow].contains(step)
+            pageScroller.proxy?.scrollTo("doc.top", anchor: .top)
+            page = ExamplePage()
+            if step == .write || step == .follow {
+                page.kittHere = true
+                page.tea = Self.teaWords
+                page.kittAt = .tea
+            }
+            if step == .follow {
+                page.kittAt = .food
+                page.umbrella = Self.umbrellaWords
+                (page.food, page.total) = ("¥18,000", "¥82,000")
+            }
             switch step {
             case .add: sheet = ExampleShare()
             case .send: sheet = ExampleShare(field: "", kitt: .edit)
@@ -625,10 +697,42 @@ struct LibraryTourView: View {
             animate { sheet = nil }
             animate { toast = String(localized: "Invite sent to \("Kitt")") }
             try await pause(900)
-        case .here, .write, .follow:
-            break
+        case .here:
+            animate { toast = nil }
+            try await pause(400)
+            animate { page.kittHere = true }
+            try await pause(700)
+            page.kittAt = .tea
+            try await write(Self.teaWords, 85) { page.tea = $0 }
+        case .write:
+            try await scroll(to: "doc.umbrella", in: pageScroller, anchor: UnitPoint(x: 0.5, y: 0.3), duration: 0.7)
+            try await tap("umbrella") { page.umbrella = "" }
+            away()
+            page.kittAt = .food
+            // Both at once: Kitt changes what food costs while you write.
+            let yours = Self.umbrellaWords, food = "¥18,000"
+            if !reduceMotion {
+                for n in 1..<max(yours.count, 3 + food.count * 2) {
+                    page.umbrella = String(yours.prefix(n))
+                    if n > 3 { page.food = String(food.prefix((n - 2) / 2)) }
+                    try await pause(90)
+                }
+            }
+            (page.umbrella, page.food, page.total) = (yours, food, "¥82,000")
+        case .follow:
+            try await scroll(to: "doc.top", in: pageScroller, duration: 0.5)
+            try await pause(200)
+            try await tap("kitt") { page.following = true }
+            try await pause(200)
+            away()
+            try await scroll(to: "doc.food", in: pageScroller, anchor: UnitPoint(x: 0.5, y: 0.45), duration: 1.3)
         case .again:
             try await pause(300)
+            animate { toast = nil }
+            if page.following {
+                try await tap("stop") { page.following = false }
+                try await pause(200)
+            }
             away()
             animate { docOpen = false }
             try await scroll(to: LibraryShelfView<EmptyView>.top, duration: 0.3)
@@ -645,9 +749,20 @@ struct LibraryTourView: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3), body)
     }
 
-    /// Scrolls the stage's Library; Reduce Motion cuts straight there.
-    private func scroll(to id: String, anchor: UnitPoint = .top, duration: Double) async throws {
-        guard let proxy = scroller.proxy else { return }
+    /// Types `text` a letter at a time; Reduce Motion writes it at once.
+    private func write(_ text: String, _ ms: Int, _ put: @escaping @MainActor (String) -> Void) async throws {
+        if !reduceMotion {
+            for n in 1..<max(1, text.count) {
+                put(String(text.prefix(n)))
+                try await pause(ms)
+            }
+        }
+        put(text)
+    }
+
+    /// Scrolls the stage's Library, or its example page; Reduce Motion cuts straight there.
+    private func scroll(to id: String, in scroller: Scroller? = nil, anchor: UnitPoint = .top, duration: Double) async throws {
+        guard let proxy = (scroller ?? self.scroller).proxy else { return }
         if reduceMotion {
             proxy.scrollTo(id, anchor: anchor)
             try await pause(120)

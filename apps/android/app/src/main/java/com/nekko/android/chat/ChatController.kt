@@ -63,6 +63,9 @@ const val TURN_TIMEOUT_MS: Long = 12L * 60 * 60 * 1000
 
 /** What [ChatController] owns: the saved session plus the live overlay. */
 data class ChatState(
+    val paged: Boolean = false,
+    val loadingEarlier: Boolean = false,
+    val earlierFailed: Boolean = false,
     val session: Session? = null,
     val turn: LiveTurn = LiveTurn(),
     val loadError: String? = null,
@@ -123,6 +126,9 @@ data class ChatUi(
     val skills: List<SkillSummary> = emptyList(),
     /** Older messages the computer kept back from the phone; they stay on the computer. */
     val omittedMessages: Int = 0,
+    val paged: Boolean = false,
+    val loadingEarlier: Boolean = false,
+    val earlierFailed: Boolean = false,
     val providerId: String? = null,
     val modelId: String? = null,
     /** The model's name from the computer's list, else its id. */
@@ -257,6 +263,55 @@ class ChatController(
     private var imageSend: ImageSend? = null
     private var imageRevision = 0L
 
+    // Only join across a matching message at the same absolute position.
+    private fun Session.join(held: Session?): Session {
+        if (held == null || held.id != id || messages.isEmpty()) return this
+        val at = omittedMessages - held.omittedMessages
+        if (at <= 0 || held.messages.getOrNull(at)?.id != messages.first().id) return this
+        return copy(messages = held.messages.take(at) + messages, omittedMessages = held.omittedMessages)
+    }
+
+    private suspend fun older(chat: Session): Session {
+        val before = chat.messages.first().id
+        val page = checkNotNull(Session.from(caller.call(Channels.SESSION_PAGE, JsonPrimitive(sessionId), JsonPrimitive(before), JsonPrimitive(40))))
+        check(page.id == chat.id && page.messages.isNotEmpty() && page.omittedMessages + page.messages.size == chat.omittedMessages)
+        return chat.copy(messages = page.messages + chat.messages, omittedMessages = page.omittedMessages)
+    }
+
+    private suspend fun newest(paged: Boolean): Session? {
+        val held = state.value.takeIf { it.savedAt == null && it.paged }?.session
+        var chat = Session.from(caller.call(if (paged) Channels.SESSION_PAGE else Channels.SESSION_GET, JsonPrimitive(sessionId))) ?: return null
+        if (!paged || held == null || held.messages.isEmpty()) return chat
+        while (chat.omittedMessages >= held.omittedMessages + held.messages.size && chat.messages.size in 1..299) {
+            try {
+                chat = older(chat)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                break // Keep the newest contiguous window if history changed.
+            }
+        }
+        return chat
+    }
+
+    suspend fun loadEarlier() {
+        val initial = state.value
+        val chat = initial.session ?: return
+        if (!initial.paged || initial.loadingEarlier || initial.savedAt != null || chat.omittedMessages == 0) return
+        if (!_state.compareAndSet(initial, initial.copy(loadingEarlier = true, earlierFailed = false))) return
+        try {
+            val joined = older(chat)
+            _state.update { if (it.session === chat) it.copy(session = joined) else it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(earlierFailed = true) }
+            if (e.message?.contains("message-gone") == true) reload()
+        } finally {
+            _state.update { it.copy(loadingEarlier = false) }
+        }
+    }
+
     /**
      * Re-read the chat. The computer's runnable skills are read only on the first read, when the
      * connection came back ([refreshSkills]) and when no earlier read of them succeeded: a turn
@@ -265,8 +320,9 @@ class ChatController(
     suspend fun reload(refreshSkills: Boolean = false) {
         val revision = imageRevision
         try {
-            val (raw, pending) = coroutineScope {
-                val s = async { caller.call(Channels.SESSION_GET, JsonPrimitive(sessionId)) }
+            val paged = caller.sessionPages
+            val (session, pending) = coroutineScope {
+                val s = async { newest(paged) }
                 val p = async {
                     try {
                         PendingInput.map(caller.call(Channels.CHAT_PENDING))
@@ -280,7 +336,6 @@ class ChatController(
             }
             if (refreshSkills || !skillsRead) scope.launch { loadSkills() }
             scope.launch { loadContext() }
-            val session = Session.from(raw)
             if (session == null) {
                 saved?.remove(sessionId)
                 _state.update { st ->
@@ -309,7 +364,8 @@ class ChatController(
             _state.update { st ->
                 val t = st.turn
                 st.copy(
-                    session = session,
+                    session = if (paged && st.savedAt == null) session.join(st.session) else session,
+                    paged = paged, earlierFailed = false,
                     savedAt = null,
                     loadError = null,
                     // Mid-turn the overlay keeps streaming; mergeLive hides what the re-read
@@ -570,7 +626,7 @@ class ChatController(
             // Same as the desktop: a prompt sent mid-run waits its turn.
             try {
                 val s = Session.from(callWithId(Channels.CHAT_QUEUE, id) { cid -> listOf(JsonPrimitive(sessionId), queuePrompt(text, skill, images, cid)) })
-                if (s != null) _state.update { it.copy(session = s) }
+                if (s != null) _state.update { it.copy(session = s.join(it.session)) }
                 ob?.drop(id)
             } catch (e: CancellationException) {
                 throw e
@@ -1144,6 +1200,8 @@ class ChatController(
                 queuedPrompts = state.session?.queued ?: emptyList(),
                 rate = turn.rate,
                 skills = if (image || voice) emptyList() else state.skills,
+                paged = state.paged && state.savedAt == null && env.conn == RelayState.ONLINE,
+                loadingEarlier = state.loadingEarlier, earlierFailed = state.earlierFailed,
                 omittedMessages = state.session?.omittedMessages ?: 0,
                 providerId = providerId,
                 modelId = modelId,

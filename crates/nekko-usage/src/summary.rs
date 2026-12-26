@@ -223,8 +223,75 @@ fn has_paid_comparison(model: Option<&Value>) -> bool {
 /// whose `ts` is not a valid date (`toISOString`), a `null` line, or a model
 /// id that is not a string.
 pub fn usage_summary(files: &UsageFiles) -> Result<Value, String> {
+    summarize(files, None, &mut AccountSpend::default())
+}
+
+/// Add this UTC month's spending without changing the legacy summary contract.
+pub fn spending_summary(files: &UsageFiles, now: f64) -> Result<Value, String> {
+    spending_with_accounts(files, now).map(|(summary, _)| summary)
+}
+
+/// Local account subtotals stay in the daemon, outside the public summary.
+#[derive(Default)]
+pub struct AccountSpend {
+    pub router: HashMap<String, f64>,
+    pub keys: std::collections::BTreeMap<String, f64>,
+}
+
+pub fn spending_with_accounts(files: &UsageFiles, now: f64) -> Result<(Value, AccountSpend), String> {
+    let date = crate::date::iso_date(now).ok_or("Invalid time value")?;
+    let mut accounts = AccountSpend::default();
+    let summary = summarize(files, Some(&date[..7]), &mut accounts)?;
+    Ok((summary, accounts))
+}
+
+#[derive(Default)]
+struct Spending {
+    reported: f64,
+    estimated: f64,
+    cache: f64,
+    code: f64,
+    code_tokens: i64,
+    unpriced: usize,
+    providers: std::collections::BTreeMap<String, f64>,
+}
+
+impl Spending {
+    fn reply(&mut self, record: &Value) {
+        let Some(tokens) = record.get("codeModeNetTokens").and_then(Value::as_i64) else { return };
+        self.code_tokens = self.code_tokens.saturating_add(tokens);
+        if record["local"] == false && matches!(record["auth"].as_str(), Some("apikey" | "cloud")) {
+            if let Some(price) = record["modelId"].as_str().and_then(model_price) {
+                self.code += tokens as f64 * price.input / 1e6;
+            } else {
+                self.unpriced += 1;
+            }
+        }
+    }
+}
+
+fn summarize(files: &UsageFiles, month: Option<&str>, accounts: &mut AccountSpend) -> Result<Value, String> {
+    let mut spending = Spending::default();
     let settings = settings(files.settings.as_deref());
-    let replies = files.replies.as_deref().map(replies_from_text).transpose()?.flatten();
+    let replies = files
+        .replies
+        .as_deref()
+        .map(|text| {
+            let all: Vec<Value> = records(text).collect();
+            if let Some(month) = month {
+                for r in &all {
+                    if r.get("codeModeNetTokens").is_some()
+                        && crate::date::iso_date(crate::date::from_value(get(r, "ts")))
+                            .is_some_and(|d| d.starts_with(month))
+                    {
+                        spending.reply(r);
+                    }
+                }
+            }
+            summarize_replies(&all)
+        })
+        .transpose()?
+        .flatten();
 
     let mut total_input = 0.0;
     let mut total_output = 0.0;
@@ -299,6 +366,39 @@ pub fn usage_summary(files: &UsageFiles) -> Result<Value, String> {
                 list_cost
             };
             let day = crate::date::iso_date(crate::date::from_value(get(&r, "ts"))).ok_or("Invalid time value")?;
+            if month.is_some_and(|m| day.starts_with(m)) && !local && !subscription {
+                let kind = r
+                    .get("providerKind")
+                    .or_else(|| provider.and_then(|p| p.get("kind")))
+                    .and_then(Value::as_str)
+                    .unwrap_or("other");
+                *spending.providers.entry(kind.to_owned()).or_default() += cost;
+                if kind == "openrouter"
+                    && let Some(id) = r["providerId"].as_str()
+                {
+                    *accounts.router.entry(id.to_owned()).or_default() += cost;
+                } else if let Some(tag) = r["spendingTag"].as_str().filter(|t| {
+                    t.len() == 43 && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                }) {
+                    *accounts.keys.entry(tag.to_owned()).or_default() += cost;
+                }
+                if reported.is_some() {
+                    spending.reported += cost;
+                } else if exact.is_none() || auth == Some("unknown") {
+                    spending.unpriced += 1;
+                } else {
+                    spending.estimated += cost;
+                }
+                // Compare cache reads and writes with ordinary input at the same model rate.
+                // A write premium can make this negative. Never deduct it again from spend.
+                if cost > 0.0
+                    && let Some(p) = model.and_then(Value::as_str).and_then(model_price)
+                {
+                    spending.cache += (or_zero(tokens.cache_read) * (p.input - p.cache_read.unwrap_or(p.input))
+                        + or_zero(tokens.cache_write) * (p.input - p.cache_write.unwrap_or(p.input)))
+                        / 1e6;
+                }
+            }
             let d = daily.entry(day);
             if local || subscription {
                 // A free hosted variant (or a reported $0 local charge) is not
@@ -455,13 +555,39 @@ pub fn usage_summary(files: &UsageFiles) -> Result<Value, String> {
     if has_subscription {
         summary.insert("hasSubscriptionUsage".into(), Value::Bool(true));
     }
+    if let Some(month) = month {
+        let policy = files.settings.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or_default();
+        let limit = |v: &Value| v.as_f64().filter(|n| *n >= 0.0 && *n <= 1e9);
+        let alert = |spent: f64, cap: Option<f64>| {
+            crate::budget::next_alert((spent * 1e6).round() as u128, cap.map(|c| (c * 1e6).round() as u64), 0)
+        };
+        for p in &settings.providers {
+            if let Some(kind) = p["kind"].as_str()
+                && p["auth"] != "subscription"
+                && !LOCAL_PROVIDER_KINDS.contains(&kind)
+            {
+                spending.providers.entry(kind.to_owned()).or_default();
+            }
+        }
+        let providers: Vec<Value> = spending
+            .providers
+            .iter()
+            .map(|(kind, paid)| {
+                let cap = limit(&policy["providerBudgetsUsd"][kind]);
+                json!({"provider":kind,"spentUsd":paid,"limitUsd":cap,"alertPercent":alert(*paid,cap)})
+            })
+            .collect();
+        let cap = limit(&policy["monthlyBudgetUsd"]);
+        summary.insert(
+            "spending".into(),
+            json!({
+                "month": month, "providers":providers, "limitUsd":cap, "alertPercent":alert(spending.reported+spending.estimated,cap), "reportedUsd": spending.reported, "estimatedUsd": spending.estimated,
+                "cacheNetUsd": spending.cache, "codeModeNetUsd": spending.code,
+                "codeModeNetTokens": spending.code_tokens, "unpricedRecords": spending.unpriced
+            }),
+        );
+    }
     Ok(js_order(Value::Object(summary)))
-}
-
-/// `replyStats()` over the reply log's text.
-fn replies_from_text(text: &str) -> Result<Option<Value>, String> {
-    let all: Vec<Value> = records(text).collect();
-    summarize_replies(&all)
 }
 
 /// `percentile(sorted, p)`.
@@ -664,4 +790,50 @@ mod tests {
         let s = usage_summary(&UsageFiles { settings: None, usage: Some(old), replies: None }).unwrap();
         assert!(s["daily"][0].get("attribution").is_none());
     }
+}
+
+#[test]
+fn monthly_comparisons_are_net_and_do_not_discount_charges_twice() {
+    let now = 1_700_000_000_000u64;
+    let model = "claude-sonnet-4";
+    let price = model_price(model).unwrap();
+    let row = |ts: u64, auth: &str| {
+        json!({"ts":ts,"modelId":model,"auth":auth,"inputTokens":0,"outputTokens":1,
+        "costUsd":0.05,"cacheReadTokens":1000,"cacheWriteTokens":200})
+        .to_string()
+    };
+    let reply = |auth: &str, n: i64| {
+        json!({"ts":now,"startedAt":now,"steps":1,"stop":"done","modelId":model,
+        "auth":auth,"local":false,"codeModeNetTokens":n})
+        .to_string()
+    };
+    let files = UsageFiles {
+        usage: Some([row(now, "apikey"), row(now, "subscription"), row(0, "apikey")].join("\n")),
+        replies: Some([reply("apikey", -100), reply("subscription", 200)].join("\n")),
+        ..Default::default()
+    };
+    let s = spending_summary(&files, now as f64).unwrap();
+    let m = &s["spending"];
+    assert_eq!(m["month"], "2023-11");
+    assert_eq!(m["reportedUsd"], 0.05);
+    assert_eq!(m["estimatedUsd"].as_f64(), Some(0.0));
+    assert_eq!(m["codeModeNetTokens"], 100);
+    assert_eq!(m["codeModeNetUsd"], -100.0 * price.input / 1e6);
+    let net =
+        (1000.0 * (price.input - price.cache_read.unwrap()) + 200.0 * (price.input - price.cache_write.unwrap())) / 1e6;
+    assert_eq!(m["cacheNetUsd"], net);
+}
+
+#[test]
+fn untagged_spend_stays_in_provider_total_not_in_current_key() {
+    let now = 1_700_000_000_000u64;
+    let tag = "a".repeat(43);
+    let row = |amount: f64, scope: Option<&str>| {
+        json!({"ts":now,"providerKind":"openai","auth":"apikey","costUsd":amount,"inputTokens":10,"outputTokens":1,"spendingTag":scope}).to_string()
+    };
+    let files = UsageFiles { usage: Some([row(4.0, Some(&tag)), row(6.0, None)].join("\n")), ..Default::default() };
+    let (summary, accounts) = spending_with_accounts(&files, now as f64).unwrap();
+    assert_eq!(accounts.keys.get(&tag), Some(&4.0));
+    assert_eq!(summary["spending"]["reportedUsd"], 10.0);
+    assert!(!summary.to_string().contains(&tag));
 }

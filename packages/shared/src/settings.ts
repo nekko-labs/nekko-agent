@@ -445,7 +445,12 @@ export interface AppSettings {
   /** Cloud comparison for unpriced local models; unset uses the default, empty opts out. */
   localCostBenchmark?: string;
   /** Advisory monthly USD budget; invalid or negative means no budget. */
-  monthlyBudgetUsd?: number;
+  monthlyBudgetUsd?: number | null;
+  syncSpendingLimits?: boolean;
+  shareMonthlySpend?: boolean;
+  providerBudgetsUsd?: Record<string, number>;
+  budgetAction?: 'pauseBackground' | 'stopPaid' | 'notify';
+  electricityUsdPerKwh?: number | null;
   /** Check for app updates automatically (desktop). Superseded by `updates.app`. */
   autoUpdate?: boolean;
   /** Whether we've shown the first-run "enable auto-update?" prompt. */
@@ -844,6 +849,23 @@ export interface UsageSlice { input: number; cacheRead: number; cacheWrite: numb
 export interface UsageAttribution { user: UsageSlice; background: UsageSlice; parent: UsageSlice; subagent: UsageSlice }
 
 export interface UsageSummary {
+  /** Current UTC month. Net comparisons are estimates, not billing credits. */
+  spending?: {
+    month: string;
+    limitUsd?: number | null;
+    alertPercent?: number | null;
+    providers?: Array<{provider: string; spentUsd: number; limitUsd?: number | null; alertPercent?: number | null}>;
+    peerUsd?: number;
+    credentials?: Array<{ providerId: string; spentUsd: number }>;
+    reportedUsd: number;
+    estimatedUsd: number;
+    cacheNetUsd: number;
+    codeModeNetUsd: number;
+    codeModeNetTokens: number;
+    unpricedRecords: number;
+    gpuKwh?: number;
+    gpuElectricityUsd?: number | null;
+  };
   avoidedCosts?: AvoidedCosts;
   bySessionAvoidedCosts?: Record<string, AvoidedCosts>;
   /** Reply endings (loop detector observation). Absent with no log. */

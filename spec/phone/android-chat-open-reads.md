@@ -5,7 +5,7 @@ area: phone
 
 # Android: fewer reads when a chat is open and re-read (#3415)
 
-`[partly implemented 2026-11-26: the skills re-read is gone and unit-tested (ChatControllerTest); the paged open is planned; the engine side is implemented (#3439, 2026-12-24)]` From the phone apps performance audit, item 10. Matches the iPhone ([iphone-chat-open-reads.md](iphone-chat-open-reads.md), #3388).
+`[implemented; verified on Android 36.1 for a short final page]` From the phone apps performance audit, item 10. Matches the iPhone ([iphone-chat-open-reads.md](iphone-chat-open-reads.md), #3388).
 
 ## User intent
 
@@ -15,11 +15,14 @@ Opening a chat, and the chat catching up after a turn, should not make the compu
 
 - A chat re-read (`ChatController.reload`) reads the runnable skills only when it is the first read of that screen, the connection came back, or no earlier read succeeded. The turn ending, a card answered and a setting change re-read the chat, its pending cards and its context (and its watches or sub-agents when it delegates), but not the skills, which none of those can change.
 
-## Planned
+## Paged open
 
-`[engine implemented 2026-12-24]` The contract is in [connected computers](../desktop/connected-computers.md#what-a-computer-may-do). What follows is why it was needed, and what the app does with it.
+The [computer contract](../desktop/connected-computers.md#what-a-computer-may-do) is negotiated per connection. Only a welcome listing `session:page` enables it. Otherwise the chat still calls `session:get`, without probing an unsupported channel.
 
-Until 2026-12-24 a phone could not call `session:page` (verified in [#3439](https://github.com/nekko-labs/nekko-agent/issues/3439)): it was in the paired-computer class only, its reply was raw stored messages, and it carried none of the chat's own fields. Android will use exactly the contract proposed there, the same as the iPhone: open with `session:page [id]` and a limit of about 40, fetch older pages with `session:page [id, firstLoadedMessageId, 40]` when the person scrolls to the top, re-read the loaded window after a turn, and keep `session:get` for a computer whose welcome does not list `session:page` in `features`. Neither app ships the paged open before the engine does.
+- Opening reads `session:page [id]` (about 40 messages, subject to the byte limit). Saved copies remain read-only until a live response arrives.
+- Scrolling to the top or choosing **Load earlier messages** asks for `[id, firstMessageId, 40]`. A failed read offers a retry. The earlier page has to end at the current boundary.
+- A turn refresh reads the newest page. Longer turns can request additional pages while fewer than 300 messages have arrived. Previously shown messages are kept only when the same id meets the new page at the same position. The offline copy saves the recent read rather than the entire scrollback.
+- The first retained message replaces the loading button as the scroll anchor. One short final reply reserves the button height. Verify that the visible row stays in place as older messages arrive, including while streaming and on reconnect.
 
 ## Acceptance
 

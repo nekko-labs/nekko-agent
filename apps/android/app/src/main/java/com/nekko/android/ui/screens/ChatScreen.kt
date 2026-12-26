@@ -294,6 +294,12 @@ private fun ChatScreenContent(
     }
     val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.ready)
+    val failedEarlier = androidx.compose.runtime.rememberUpdatedState(chat.earlierFailed)
+    LaunchedEffect(list, chat.paged) {
+        if (chat.paged) androidx.compose.runtime.snapshotFlow {
+            follow.awayFromEnd && list.firstVisibleItemIndex <= 1
+        }.collect { near -> if (near && !failedEarlier.value) vm.loadEarlier() }
+    }
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
@@ -458,6 +464,35 @@ private fun ChatScreenContent(
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
     val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
         transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
+    }
+    // LazyColumn normally follows the first visible key. At the very top that
+    // key belongs to the loading button, which disappears when the page arrives.
+    var earlierAnchor by remember(list) { mutableStateOf<Pair<Any, Int>?>(null) }
+    var shortFirstRow by remember(list) { mutableStateOf<String?>(null) }
+    val omitted = chat.omittedMessages
+    LaunchedEffect(list, omitted, chat.paged) {
+        val anchor = earlierAnchor
+        earlierAnchor = null
+        if (chat.paged && anchor != null) {
+            val index = rows.indexOfFirst { rowKey(it) == anchor.first }
+            val header = if (omitted > 0) 1 else 0
+            // A single short reply must occupy at least the removed button's height.
+            if (header == 0 && index == 1) {
+                shortFirstRow = rowKey(rows.first())
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            if (index >= 0) list.scrollToItem(index + header, -anchor.second)
+        }
+        if (chat.paged && omitted > 0) {
+            // The old collector can still run after the next chat state arrives.
+            // Only track the layout belonging to this page, not its replacement.
+            androidx.compose.runtime.snapshotFlow { list.layoutInfo.visibleItemsInfo }.collect { visible ->
+                val first = visible.firstOrNull() ?: return@collect
+                if (first.key == "omitted:$omitted") {
+                    earlierAnchor = visible.getOrNull(1)?.let { it.key to it.offset }
+                } else if (first.index > 0) earlierAnchor = null
+            }
+        }
     }
     // How each reply reads in its turn: a note, something left for you, or the reply (spec/chat/thinking-and-replies.md).
     val voices = remember(keyed, chat.running) { keyed.map { it.first }.zip(ReplyTopics.voices(chat.blocks, chat.running, transcript::midTurnVoice)).toMap() }
@@ -738,8 +773,16 @@ private fun ChatScreenContent(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
-                                item(key = "omitted") {
-                                    Text(
+                                item(key = "omitted:${chat.omittedMessages}") {
+                                    if (chat.paged) {
+                                        TextButton(onClick = vm::loadEarlier, enabled = !chat.loadingEarlier, modifier = Modifier.fillMaxWidth()) {
+                                            Text(stringResource(when {
+                                                chat.loadingEarlier -> R.string.chats_loading_earlier
+                                                chat.earlierFailed -> R.string.chats_retry_earlier
+                                                else -> R.string.chats_load_earlier
+                                            }))
+                                        }
+                                    } else Text(
                                         if (chat.omittedMessages == 1) stringResource(R.string.chats_omitted_one)
                                         else stringResource(R.string.chats_omitted_other, chat.omittedMessages),
                                         style = MaterialTheme.typography.bodySmall,
@@ -769,7 +812,13 @@ private fun ChatScreenContent(
                                             CompositionLocalProvider(LocalChatPreviews provides previews) {
                                                 val reasoning = (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
-                                                if (pane == null) BlockView(block, fork, voice, reasoning) else Box(Modifier.messageDragSource(block, vm.sessionId)) { BlockView(block, fork, voice, reasoning) }
+                                                val pad = shortFirstRow == run.item.first
+                                                if (pane == null && !pad) BlockView(block, fork, voice, reasoning) else {
+                                                    val source = if (pane == null) Modifier else Modifier.messageDragSource(block, vm.sessionId)
+                                                    Box(if (pad) source.heightIn(min = 48.dp) else source) {
+                                                        BlockView(block, fork, voice, reasoning)
+                                                    }
+                                                }
                                             }
                                         }
                                         run is PurposeRun.Group -> {

@@ -54,6 +54,8 @@ const OVERSCAN = 500;
  */
 const SCROLL_OVERSCAN = 1200;
 const KEEP_READY = 400;
+/** How close to the first row counts as near it, in pixels: far enough that older rows arrive before the reader does. */
+const NEAR_TOP = 1500;
 /** Chats whose row heights are kept once their pane is gone. */
 const HEIGHT_CACHES = 12;
 
@@ -106,6 +108,8 @@ export interface VirtualTranscriptProps<R extends VirtualRow> {
   onPinnedChange?: (pinned: boolean) => void;
   /** The conversation grew at the bottom while the reader was scrolled up. */
   onGrowWhileUnpinned?: () => void;
+  /** The reader is near the first row (or the rows don't fill the view): older ones may be loaded. */
+  onNearTop?: () => void;
   /** A row's time, shown when the reader swipes the transcript left. */
   stampOf?: (row: R) => string | undefined;
   /** Only this saved reply can be acknowledged by coming into view. */
@@ -123,7 +127,7 @@ function useSwipeToRevealTimes(scrollRef: React.RefObject<HTMLDivElement | null>
 }
 
 function VirtualTranscriptImpl<R extends VirtualRow>({
-  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, stampOf, reviewRowKey, onReviewRowVisible, ref,
+  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, onNearTop, stampOf, reviewRowKey, onReviewRowVisible, ref,
 }: VirtualTranscriptProps<R>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -139,6 +143,8 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   /** Where the list was last left, by the reader or by us, to tell a scroll up from content moving. */
   const lastTop = useRef(0);
   const contentHeight = useRef(0);
+  /** Where the rows start in the scrolled content, below the header, as last read from the DOM. */
+  const listTop = useRef(0);
   /** The viewport in list coordinates, as last read from the DOM. */
   const view = useRef({ top: 0, height: typeof window === 'undefined' ? 800 : window.innerHeight });
 
@@ -150,9 +156,25 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   );
   const total = offsets[rows.length] ?? 0;
 
-  const latest = useRef<{ offsets: Float64Array; range: RowRange | null; rows: readonly R[]; onPinnedChange?: (pinned: boolean) => void; onGrowWhileUnpinned?: () => void }>({ offsets, range: null, rows, onPinnedChange, onGrowWhileUnpinned });
+  const latest = useRef<{ offsets: Float64Array; range: RowRange | null; rows: readonly R[]; onPinnedChange?: (pinned: boolean) => void; onGrowWhileUnpinned?: () => void; onNearTop?: () => void }>({ offsets, range: null, rows, onPinnedChange, onGrowWhileUnpinned });
+  // Rows put in front of the ones on screen (older messages loaded): what the reader is looking at moves down by their
+  // height, so the view moves with it, in this same commit.
+  const pushedDown = useRef<{ by: number; anchor: string } | null>(null);
+  const before = latest.current;
+  if (before.rows !== rows && !pinned.current && before.rows.length && rows[0]?.key !== before.rows[0].key) {
+    const places = new Map(rows.map((r, i) => [r.key, i]));
+    let at = 0;
+    while (at < before.rows.length - 1 && before.offsets[at + 1] <= view.current.top) at++;
+    // The row at the edge may have joined an older group: anchor on the next one that is still there.
+    while (at < before.rows.length && !places.has(before.rows[at].key)) at++;
+    if (at < before.rows.length) {
+      const by = offsets[places.get(before.rows[at].key)!] - before.offsets[at];
+      view.current = { ...view.current, top: view.current.top + by };
+      pushedDown.current = { by: (pushedDown.current?.by ?? 0) + by, anchor: before.rows[at].key };
+    }
+  }
   const range = pickRange(offsets, latest.current.range, pinned.current, view.current);
-  latest.current = { offsets, range, rows, onPinnedChange, onGrowWhileUnpinned };
+  latest.current = { offsets, range, rows, onPinnedChange, onGrowWhileUnpinned, onNearTop };
   /** A window refresh has been asked for as a transition and not yet committed. */
   const refreshPending = useRef(false);
 
@@ -161,9 +183,46 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     const sc = scrollRef.current;
     const list = listRef.current;
     if (!sc) return;
-    const listTop = list ? list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop : 0;
-    view.current = { top: sc.scrollTop - listTop, height: sc.clientHeight };
+    const top = list ? list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop : 0;
+    listTop.current = top;
+    view.current = { top: sc.scrollTop - top, height: sc.clientHeight };
   }, []);
+
+  const checkTop = useCallback(() => {
+    if ((scrollRef.current?.clientHeight ?? 0) > 0 && view.current.top < NEAR_TOP) latest.current.onNearTop?.();
+  }, []);
+
+  useLayoutEffect(() => {
+    const prepend = pushedDown.current;
+    pushedDown.current = null;
+    const sc = scrollRef.current;
+    const list = listRef.current;
+    if (!prepend || !sc || !list || !sc.clientHeight) return;
+    // Measure the mounted prefix before paint. Waiting for ResizeObserver would
+    // miss rows that end inside the space formerly occupied by the header.
+    let by = prepend.by;
+    let changed = false;
+    let index = range.start;
+    for (const el of list.querySelectorAll<HTMLElement>(':scope > [data-vt-key]')) {
+      const key = el.dataset.vtKey!;
+      if (key === prepend.anchor) break;
+      if (rows[index]?.key !== key) break;
+      const height = el.getBoundingClientRect().height;
+      const delta = height - (offsets[index + 1] - offsets[index]);
+      index++;
+      if (!height) continue;
+      if (Math.abs(delta) < 0.01) continue;
+      heights.set(key, height);
+      by += delta;
+      changed = true;
+    }
+    if (changed) setMeasured((m) => m + 1);
+    // The line above the rows may have gone or changed with them.
+    const top = list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop += by + top - listTop.current;
+    syncView();
+    lastTop.current = savedTop.current = sc.scrollTop;
+  });
 
   const setPinned = useCallback((next: boolean) => {
     if (pinned.current === next) return;
@@ -269,6 +328,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     syncView();
     if (changes.length) flushSync(() => setMeasured((m) => m + 1));
     else refreshWindow(true);
+    checkTop();
   };
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
@@ -298,6 +358,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     const id = requestAnimationFrame(() => {
       if (pinned.current) stickToBottom();
       syncView();
+      checkTop();
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,6 +380,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     savedTop.current = sc.scrollTop;
     syncView();
     refreshWindow(true);
+    checkTop();
   };
 
   useImperativeHandle(ref, () => ({

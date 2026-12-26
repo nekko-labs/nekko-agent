@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'general', 'customize', 'agents', 'git', 'connectors', 'safety', 'phone', 'system', 'developer']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'usage', 'general', 'customize', 'agents', 'git', 'connectors', 'safety', 'phone', 'system', 'developer']);
     // The id stays customize so links into it keep working; the rail says Look and layout.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
@@ -69,7 +69,8 @@ describe('Settings Customize section', () => {
       'mcp-servers', 'what-shows', 'security-card', 'usage-reports', 'import-chats', 'fusion-routing', 'customization', 'notifications', 'desktop-behavior', 'automations', 'hooks', 'git-management', 'orchestration'];
     expect(places.filter((id) => !ids.includes(`settings-${id}`) && !ids.includes(id))).toEqual([]);
     // Every page but Account starts with one open panel, so none opens on a wall of closed rows.
-    for (const page of html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/).slice(2)) {
+    // Usage and limits is one flat page of controls with no closed panels, and it renders only while open.
+    for (const page of html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/).slice(2).filter(page => !page.startsWith('<div id="settings-usage"'))) {
       expect([...page.matchAll(/data-settings-panel="[^"]+"><h3><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]).indexOf('true')).toBe(0);
     }
   });

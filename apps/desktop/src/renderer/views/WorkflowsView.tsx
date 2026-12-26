@@ -704,7 +704,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
           <div>
             <p className="mb-1 text-xs font-medium text-ink-soft">
               {tx('This run · {status}', { status: tx(STATUS_TONE[shownRun.status].label) })}
-              {shownRun.status !== 'running' && ` ${tx('in {duration}|took', { duration: formatDuration(runDurationMs(shownRun)) })}`} · {relative(shownRun.startedAt)}
+              {shownRun.status !== 'running' && shownRun.status !== 'queued' && ` ${tx('in {duration}|took', { duration: formatDuration(runDurationMs(shownRun)) })}`} · {relative(shownRun.startedAt)}
               {runPolicyNote(shownRun.lowPriority, shownRun.waitedMs) && ` · ${runPolicyNote(shownRun.lowPriority, shownRun.waitedMs)}`}
             </p>
             {outcome.failed && (
@@ -782,7 +782,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                       <span className="block truncate text-2xs text-ink-faint">
                         {isRunnerRun(r) && <span title={tx('Fired by an external event')}>{tx('runner ·')} </span>}
                         {tx(STATUS_TONE[r.status].label)}
-                        {r.status !== 'running' && ` · ${formatDuration(runDurationMs(r))}`}
+                        {r.status !== 'running' && r.status !== 'queued' && ` · ${formatDuration(runDurationMs(r))}`}
                         {failedAt && ` · ${tx('at {step}', { step: failedAt })}`}
                         {runPolicyNote(r.lowPriority, r.waitedMs) && <span data-run-policy-note>{` · ${runPolicyNote(r.lowPriority, r.waitedMs)}`}</span>}
                       </span>

@@ -223,8 +223,10 @@ their code executed on this machine. Guardrails that actually help:
 - Prefer the git trigger with an explicit event list over a wide-open webhook trigger.
 - For public repos, keep the runner on a dedicated workspace you don't mind being compromised,
   or add a `prompt` step that reviews the diff before the shell steps run.
-- One run per workflow at a time: events that arrive while a run is in flight are skipped, not
-  queued - so a push flood can't stack runs, but it can also drop builds.
+- One run per workflow at a time: events that arrive while a run is in flight wait and run after
+  it, in order, each with its own event. The history shows them as *queued*. Up to 50 wait; a
+  flood past that is refused, and the history says so. Quitting Nekko Agent drops what is still
+  waiting, and marks it interrupted.
 
 ## Limits
 

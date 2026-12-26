@@ -82,6 +82,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
 /** Each Settings group with the sections it holds, so searching "hooks" or "guardrails" can jump there. */
 export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: string }> = [
+  { group: 'usage', label: 'Usage and limits', keywords: 'spending budget electricity savings admin billing' },
   { group: 'account', label: 'Account', keywords: 'membership plan sign in sign out milestones achievements member since' },
   { group: 'plan', label: 'Plan and billing', keywords: 'subscription pro enterprise trial invoices payment card upgrade cancel' },
   { group: 'profile', label: 'Profiles and about you', keywords: 'about you name email what you do role work profile account me' },

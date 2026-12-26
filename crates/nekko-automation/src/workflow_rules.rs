@@ -67,6 +67,12 @@ pub fn cli_command(wf: &Value, trigger: Option<&Value>) -> String {
 /// Manual and CLI runs are a person asking and still go.
 pub const PAUSABLE_TRIGGER_KINDS: [&str; 5] = ["schedule", "git", "slack", "connector", "webhook"];
 
+/// Triggers that carry something that happened, which a run in progress must
+/// not lose: they wait for it. A schedule comes round again.
+pub fn is_event_kind(kind: &str) -> bool {
+    kind != "schedule" && PAUSABLE_TRIGGER_KINDS.contains(&kind)
+}
+
 /// `pausedBlocks(kind, paused)`: a run fired by `kind` waits while paused.
 pub fn paused_blocks(kind: &str, paused: Option<&Value>) -> bool {
     nekko_js::truthy(paused) && PAUSABLE_TRIGGER_KINDS.contains(&kind)
