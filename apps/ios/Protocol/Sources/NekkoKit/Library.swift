@@ -322,5 +322,15 @@ public enum LibraryMatch {
             .max { (rank($0), $0.modifiedAt) < (rank($1), $1.modifiedAt) }
     }
 
+    /// The synced copy to show in place of the computer's own file: only one that computer made. Another
+    /// computer's file at the same path can be a different file.
+    public static func ownCopy(for path: String, in entries: [LibraryEntry], computerId: String, computerName: String) -> LibraryEntry? {
+        let own = entries.filter {
+            !$0.thumbOnly && (computerId == $0.deviceId || computerId == Computer.accountPrefix + $0.deviceId
+                || (!computerName.isEmpty && $0.device.lowercased() == computerName.lowercased()))
+        }
+        return entry(for: path, in: own, computerId: computerId, computerName: computerName)
+    }
+
     static func key(_ path: String) -> String { path.replacingOccurrences(of: "\\", with: "/").lowercased() }
 }

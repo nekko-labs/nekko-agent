@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { AppSettings } from '@nekko-agent/shared';
 import { ONBOARDING_VERSION } from '@nekko-agent/shared';
 import { replayPatch, resetPatch } from '../onboarding/onboardingReplay.js';
-import { changedFlagCount, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
+import { EXPERIMENTAL_FLAGS } from '../../settingsIndex.js';
+import { changedFlagCount, flagChanged, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
 
 const settings = (experimental: AppSettings['experimental']) => ({ experimental }) as AppSettings;
 
@@ -12,9 +13,16 @@ describe('Developer flags', () => {
     expect(changedFlagCount(settings({ design: true, memory: false, training: true }))).toBe(2);
   });
 
+  it('offers New automations, off until someone turns it on', () => {
+    expect(EXPERIMENTAL_FLAGS.map((f) => f.key)).toContain('newAutomations');
+    expect(flagChanged(null, 'newAutomations')).toBe(false);
+    expect(flagChanged(settings({}), 'newAutomations')).toBe(false);
+    expect(flagChanged(settings({ newAutomations: true }), 'newAutomations')).toBe(true);
+  });
+
   it('resets every registry flag and keeps other keys', () => {
     const patch = flagsResetPatch(settings({ design: true, unknownFlag: true } as AppSettings['experimental']));
-    expect(patch.experimental).toMatchObject({ design: false, training: false, memory: false, profiles: false, resourceQueue: false, workflowLoopbackListener: false, unknownFlag: true });
+    expect(patch.experimental).toMatchObject({ design: false, training: false, memory: false, profiles: false, resourceQueue: false, workflowLoopbackListener: false, newAutomations: false, unknownFlag: true });
   });
 });
 

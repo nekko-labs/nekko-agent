@@ -1,6 +1,6 @@
 // Pull a chat up past its end to refresh it: the real ChatPane, real wheel events, synthetic records, a hidden
 // window, no host or network access. Run through layout-evidence-integration.cjs. NEKKO_PULL_FILM=1 also saves
-// the frames of one act, with their times in film.json.
+// the frames of one act, with their times in film.json (NEKKO_PULL_FROM starts it that far above the end, NEKKO_PULL_MS is how long it pushes).
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -44,6 +44,9 @@ app.whenReady().then(async () => {
   // On a starved computer the steps of a push come so far apart that they are separate scrolls: each push says how far.
   let widest = 0;
   const push = async (ms, delta = 24) => { widest = 0; for (let end = Date.now() + ms, sent = Date.now(); Date.now() < end;) { widest = Math.max(widest, Date.now() - sent); sent = Date.now(); win.webContents.sendInputEvent({ type: 'mouseWheel', x: Math.round(win.getContentSize()[0] / 2), y: 250, deltaX: 0, deltaY: -delta - (Date.now() % 5), hasPreciseScrollingDeltas: true, canScroll: true }); await sleep(12); } };
+  const step = delta => win.webContents.sendInputEvent({ type: 'mouseWheel', x: Math.round(win.getContentSize()[0] / 2), y: 250, deltaX: 0, deltaY: -delta, hasPreciseScrollingDeltas: true, canScroll: true });
+  /** The same push, for as long as it takes to have the page `px` up. */
+  const pullTo = async (px, delta = 24, most = 4000) => { let s; for (const end = Date.now() + most; Date.now() < end;) { step(delta + Math.floor(Math.random() * 5)); await sleep(12); s = await state(); if (s.lift >= px) return s; } return s; };
   const until = async (test, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end;) { const s = await state(); if (test(s)) return s; await sleep(30); } return state(); };
   const fresh = async (opts = {}) => { await run(`integration.reset(${JSON.stringify(opts)})`); await sleep(1300); await run(`integration.read.count = 0`); };
   try {
@@ -56,10 +59,10 @@ app.whenReady().then(async () => {
       const empty = await drawn();
       check(`${theme}: the strip is empty at rest`, empty <= 3, empty);
       await capture(`${theme}-rest`);
-      await push(700);
+      await pullTo(96);
       const pulled = await until(s => s.reads === 1);
       check(`${theme}: a long pull reads the chat once`, pulled.reads === 1, pulled);
-      await sleep(350);
+      await sleep(430);
       const waiting = await state();
       check(`${theme}: the page waits 68 up, over the message box`, Math.abs(waiting.lift - 68) < 1 && waiting.ledge === 0, waiting);
       check(`${theme}: he is still on the message box, watching`, waiting.him === rest.him && waiting.act !== 'none' && !waiting.paw, waiting);
@@ -85,13 +88,48 @@ app.whenReady().then(async () => {
     await fresh();
     await run(`document.querySelector('[data-transcript-scroll]').scrollTop -= 500`);
     await sleep(300);
-    await push(900, 60);
+    s = await pullTo(100, 40);
+    check('a scroll that reaches the end goes straight on into a pull', s.lift >= 100, s);
+    s = await until(x => x.reads === 1, 1500);
+    check('and refreshes', s.reads === 1, s);
+    await until(x => !x.shown);
+
+    await fresh();
+    await run(`document.querySelector('[data-transcript-scroll]').scrollTop -= 500`);
+    await sleep(300);
+    for (let d = 70; d > 1; d *= 0.94) { step(Math.round(d)); await sleep(12); }
     s = await state();
-    check('a scroll that arrives at the end is not a pull', s.reads === 0 && s.gap <= 1 && s.lift === 0, s);
+    check('a flick that glides into the end does not', s.reads === 0 && s.gap <= 1 && !s.shown, s);
+
+    await fresh();
+    const { frame } = await run(`({ frame: document.querySelector('[data-transcript-scroll]').clientHeight })`);
+    s = await pullTo(frame * 0.6);
+    check('the page goes as high as it is pulled', s.lift >= frame * 0.6 && s.reads === 0, { ...s, frame });
+    await capture('high');
+    s = await until(x => x.paw && x.act === 'effort', 1500);
+    check('he reaches up and hauls it back down', s.paw && s.lift > 68, s);
+    await capture('haul');
+    s = await until(x => !x.paw, 1500);
+    check('to where it waits for the read', Math.abs(s.lift - 68) < 1 && s.reads === 1, s);
+    await until(x => !x.shown);
+
+    await fresh({ turns: 60, heavy: true });
+    await run(`integration.read.delay = 20; window.steps = []; { const at = () => new DOMMatrix(getComputedStyle(document.querySelector('[data-transcript-scroll]')).transform).m42; let last = 0; const each = () => { const now = at(); steps.push(Math.abs(now - last)); last = now; if (steps) requestAnimationFrame(each); }; each(); }`);
+    await pullTo(110, 14);
+    for (let i = 0; i < 60; i++) { step(i % 2 ? 2 : 3); await sleep(12); } // held up there a while, so nothing is left to wait for
+    await until(x => x.reads === 1);
+    await until(x => !x.shown);
+    const jump = await run('Math.max(...steps)');
+    check('a quick read after a long pull never makes the page jump', jump < 20, jump);
+
+    await fresh();
+    await push(5000);
+    s = await state();
+    check('a pull that never ends is taken back from the reader, once', s.reads === 1 && !s.shown && s.lift === 0, { ...s, widest });
 
     await fresh();
     await run('integration.read.delay = 2500');
-    await push(700);
+    await pullTo(96);
     await until(x => x.reads === 1);
     await sleep(300);
     for (let i = 0; i < 20; i++) { win.webContents.sendInputEvent({ type: 'mouseWheel', x: 450, y: 250, deltaX: 0, deltaY: 40, hasPreciseScrollingDeltas: true, canScroll: true }); await sleep(16); }
@@ -100,7 +138,7 @@ app.whenReady().then(async () => {
 
     await fresh();
     await run('integration.read.fail = true');
-    await push(700);
+    await pullTo(96);
     await until(x => x.reads === 1);
     await until(x => !x.shown);
     await sleep(60);
@@ -114,9 +152,9 @@ app.whenReady().then(async () => {
     await until(x => !x.shown);
 
     await fresh({ cat: false });
-    await push(700);
+    await pullTo(96);
     await until(x => x.reads === 1);
-    await sleep(350);
+    await sleep(430);
     await capture('no-nekko');
     s = await state();
     check('without Nekko the spinner waits alone', s.lift > 66 && await drawn() > 6, s);
@@ -130,25 +168,25 @@ app.whenReady().then(async () => {
     await until(x => !x.shown);
 
     await fresh({ board: true });
-    await push(700);
+    await pullTo(96);
     await until(x => x.reads === 1);
-    await sleep(350);
+    await sleep(430);
     s = await state();
     check('the same on the Agents board', Math.abs(s.lift - 68) < 1 && s.ledge === 0 && await drawn() > 6, s);
     await capture('board-loading');
     await until(x => !x.shown);
 
     await fresh({ turns: 1 });
-    await push(700);
+    await pullTo(96);
     s = await until(x => x.reads === 1);
     check('a short chat can be pulled too', s.reads === 1, { ...s, widest });
     await until(x => !x.shown);
 
     await open(390, 844);
     await fresh();
-    await push(700);
+    await pullTo(96);
     await until(x => x.reads === 1);
-    await sleep(350);
+    await sleep(430);
     s = await state();
     check('the same in a narrow window', s.reads === 1 && Math.abs(s.lift - 68) < 1 && s.ledge === 0 && s.act !== 'none', s);
     await capture('narrow-loading');
@@ -162,7 +200,8 @@ app.whenReady().then(async () => {
       const t0 = Date.now();
       const roll = (async () => { while (rolling) { const t = Date.now() - t0; const image = await win.capturePage({ x: 0, y: 200, width: 900, height: 440 }, { stayHidden: true }); film.push({ t, image }); } })();
       await sleep(500);
-      await push(800, 12);
+      if (process.env.NEKKO_PULL_FROM) await run(`document.querySelector('[data-transcript-scroll]').scrollTop -= ${Number(process.env.NEKKO_PULL_FROM)}`);
+      await push(Number(process.env.NEKKO_PULL_MS) || 800, 12);
       await until(x => x.reads === 1);
       await until(x => !x.shown);
       await sleep(1700);

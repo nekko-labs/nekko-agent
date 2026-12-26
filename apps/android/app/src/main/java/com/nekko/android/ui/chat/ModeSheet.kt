@@ -79,7 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
-import com.nekko.android.chat.ChatEnvironment
+import com.nekko.android.chat.FolderSource
 import com.nekko.android.chat.ChatUi
 import com.nekko.android.data.ComputersState
 import com.nekko.android.ui.components.PermissionIcon
@@ -124,7 +124,11 @@ internal class ModeSheetActions(
     val setConnector: suspend (kind: String, on: Boolean) -> Unit = { _, _ -> },
     /** The chat's folders: take one of the others out, or add one through [environment]'s picker, then re-read the chat. */
     val removeFolder: suspend (id: String) -> Unit = {},
-    val environment: ChatEnvironment? = null,
+    /** New chat only: another of the chat's folders becomes its main one. A started chat's is set, so it has none. */
+    val makeMain: ((id: String) -> Unit)? = null,
+    /** Star or unstar a saved folder for every new chat on the computer. */
+    val setDefaultFolder: suspend (id: String, included: Boolean) -> Unit = { _, _ -> },
+    val environment: FolderSource? = null,
     val reload: suspend () -> Unit = {},
 )
 
@@ -442,8 +446,7 @@ private fun SimpleSettings(
             modifier = Modifier.semantics { contentDescription = incognito },
         )
     }
-    val names = (listOfNotNull(chat.workspaceId) + chat.supportingWorkspaceIds).mapNotNull { id -> computers.workspaces.firstOrNull { it.id == id }?.name }
-    ValueRow(Icons.Outlined.Folder, stringResource(R.string.mode_simple_folders), names.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, "mode.simple.folders")
+    ConnectedFolders(chat, computers, actions, "mode.simple.folders", onFailure)
     if (LocalSimple.current.shown("asks")) {
         Section(stringResource(R.string.mode_sheet_approvals))
         ApprovalRows(ms.current.mode, view.approvalsLocked, !busy, onApprovals)
@@ -456,6 +459,13 @@ private fun SimpleSettings(
     val grants = chat.allowedMcpTools.size
     val also = alsoSet(ms) +
         listOfNotNull(chat.disabledTools.size.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_tools_off, it) }, grants.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_grants, it) })
+    AlsoSetLine(also, onAdvanced)
+}
+
+/** Simple's last line: the settings only Advanced shows that are set, and the way to them. */
+@Composable
+internal fun AlsoSetLine(also: List<String>, onAdvanced: () -> Unit) {
+    val p = Nekko.palette
     if (also.isNotEmpty()) Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdvanced).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp).testTag("mode.simple.also"),
     ) {

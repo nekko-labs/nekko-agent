@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import type { ConnectorChatDefault, ConnectorKind } from '@nekko-agent/shared';
 import { addSnapshot, CONNECTOR_DEFAULT_LIMIT, sameSnapshot, saveConnectorChatDefaults, snapshotOf } from '../connectorChatDefaults.js';
 import { useStore } from '../store.js';
+import { tx } from '../texts.js';
 
 type BrowseState = { status: 'loading' | 'error' } | { status: 'ready'; items: ConnectorChatDefault[] };
 
@@ -69,7 +70,7 @@ function BrowseResources({ kind, label, defaults }: { kind: ConnectorKind; label
   return (
     <div className="min-w-0">
       <button type="button" className="btn btn-ghost text-xs" aria-expanded={open} aria-controls={panelId} onClick={toggle}>
-        Browse resources
+        {tx('Browse resources')}
       </button>
       <div id={panelId} hidden={!open}>
         {open && <div className="flex min-w-0 flex-col gap-2 pt-2 fade-in">
@@ -139,7 +140,7 @@ function SavedSnapshot({ item }: { item: ConnectorChatDefault }) {
         <summary className="cursor-pointer text-xs [overflow-wrap:anywhere]">{item.label}</summary>
         <div className="pt-2"><SnapshotText item={item} /></div>
       </details>
-      <button type="button" className="btn btn-ghost shrink-0 text-xs text-(--danger-text)" aria-label={`Remove ${item.label}`} disabled={removing} onClick={() => void remove()}>
+      <button type="button" className="btn btn-quiet-danger shrink-0" aria-label={`Remove ${item.label}`} disabled={removing} onClick={() => void remove()}>
         Remove
       </button>
     </li>

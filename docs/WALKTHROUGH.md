@@ -147,7 +147,7 @@ A successfully completed reply should not retain a stale **Reply interrupted** w
 
 The left navigation panel curves into its tails about 10px beyond the icon rows, with matching curves at both ends. Opening a wall window reveals the incoming window and slides existing windows aside, without a separate corner-resize animation. Reduced motion disables the wall transitions.
 
-On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Look and layout > Agents wall** and set Grid rows and Grid columns (1 to 6 each); Single agent and Multi-agent are picked in the **View** menu. These dimensions are remembered when switching layouts. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
+On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Look and layout > Agents wall**; it picks its own rows and columns to fit how many windows are open. Single agent and Multi-agent are picked in the **View** menu. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
 
 The **Chat** tab is the heart of the app. There are no separate "chat", "cowork",
 and "code" modes, it's one thread. Ask a question, or hand off a task and let
@@ -209,7 +209,7 @@ These 2026-10-13 changes are implemented and unit/fixture interaction tested. Ma
 
 Agent titles are semibold so they stand out from their metadata. Each subagent beneath a parent shows its own saved model first, followed by its provider; hover for the full model ID. Clicking a child still opens that child's chat.
 
-The panel shows two children per parent by default. **Show more (N)** reveals the rest with an accordion; **Show less** returns to two. Under **Settings → Customize → Agents wall**, turn on **Always expand subagents** to start lists fully expanded. Turn it off for the two-row default. The setting is saved; individual Show more/Show less choices are temporary and do not change it.
+The panel shows two children per parent by default. **Show more (N)** reveals the rest with an accordion; **Show less** returns to two. Under **Settings → Look and layout → Agents page**, turn on **Always expand subagents** to start lists fully expanded. Turn it off for the two-row default. The setting is saved; individual Show more/Show less choices are temporary and do not change it.
 
 ### Find a chat
 
@@ -223,7 +223,7 @@ Settings has **Show tips**, enabled by default. Your first archived chat highlig
 
 ### Manage local chat history
 
-Settings → General → **Chat history** shows local conversation and command-log storage, plus the number of archived chats. Archived chats are never automatically deleted. At 1 GB or more, a banner suggests clearing old history or opening **Nekko Cloud sync**. Sync is separately opt-in and does not automatically free local space. The measurement excludes models, caches, project files and other app data.
+Settings → Account → **Storage** shows local conversation and command-log storage, plus the number of archived chats. Archived chats are never automatically deleted. At 1 GB or more, a banner suggests clearing old history or opening **Nekko Cloud sync**. Sync is separately opt-in and does not automatically free local space. The measurement excludes models, caches, project files and other app data.
 
 Choose **Today**, **Last week (past 7 days)**, **Older than 2 weeks**, **Older than 1 month**, or **Older than 6 months**, then **Clear history…**. Review the selected range and confirm **Delete permanently**, or cancel without changing anything. This confirmation is always required, even if individual deletion confirmations are disabled. Only archived chats in that last-activity range are removed, together with their command logs. Active and running chats, project files and settings are kept. Today starts at the computer/server's local midnight; month ranges use calendar months. **Refresh storage** updates the measurement after other activity.
 
@@ -357,7 +357,7 @@ The context-window gauge is a ring beside the count (`125k / 200k`): green below
 
 The chat's **effort** sits beside the model as a small dial, one notch per level the model takes. Click it for a larger dial and a button per level, or step it with the arrow keys.
 
-**What shows.** Settings > Look and layout > What shows has a switch for each piece of a chat (the phones still have Simple and Advanced). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
+**What shows.** Settings > Look and layout > In a chat > What shows has a switch for each piece of a chat (the phones still have Simple and Advanced). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
 
 In Agents, the Hardware panel names each detected GPU and shows its own utilization. Missing readings say Unavailable rather than zero; switching monitoring off says Monitor off. VRAM remains the aggregate memory reading across devices. Where your machine reports them, CPU, Memory and each GPU row also show a temperature at the right of the label, orange from 80°C and red from 90°C. NVIDIA cards report theirs through their driver; Linux reads its hardware sensors; on Windows the CPU reading comes from the ACPI thermal zone, which many desktops do not publish, so it can be missing there.
 
@@ -461,6 +461,18 @@ classes, interfaces, types) so the agent and search have a fast map of your code
 - See **file + symbol counts** and index status per project.
 - **Search** across the indexed files instantly, or browse the file list with
   per-file symbol counts.
+
+**See what a chat can work in.** Configurations lists the chat's folders and repositories, the main one first.
+Point at one and click × to take it out, or choose **Add or change** to connect more.
+
+**Start every new chat with the same folders.** In that list, click the star beside a
+folder or repository. New chats connect every starred one; the first you starred is the main folder,
+where the agent works. With none starred, a new chat uses the last folder you worked in. A folder this
+computer no longer has is skipped, and a chat with no folder still opens, so you can add one there.
+
+**Continue here**, on a chat that belongs to another computer, copies the conversation into a new chat
+on this computer. It uses this computer's default model, starred folders and saved mode, not the other
+computer's.
 
 ---
 

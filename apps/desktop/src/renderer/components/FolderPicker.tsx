@@ -14,19 +14,27 @@ import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 import { tx, useTexts } from '../texts.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'>;
+type RepoRef = NonNullable<WorkspaceFolder['repo']>;
+
+/** The saved folders wired into the chat, its main one first. */
+function connectedFolders(folders: WorkspaceFolder[], chat: ChatFolders | null | undefined): WorkspaceFolder[] {
+  const main = folders.find((f) => f.id === chat?.workspaceId);
+  return [...(main ? [main] : []), ...folders.filter((f) => f !== main && chat?.supportingWorkspaceIds?.includes(f.id))];
+}
+
 const NO_DEFAULTS: string[] = [];
 
-/** The menu's section headings. */
-function Heading({ children }: { children: React.ReactNode }) {
-  return <div role="presentation" className="px-3 pb-0.5 pt-1.5 text-2xs font-medium uppercase tracking-wide text-ink-faint">{children}</div>;
+/** What a folder or repository is, in one glyph: its provider's mark, or a folder. */
+function FolderMark({ provider }: { provider?: RepoRef['provider'] }) {
+  return <span aria-hidden className="grid h-4 w-4 shrink-0 place-items-center">{provider ? <ConnectorIcon kind={provider} size={14} /> : <FolderIcon className="h-4 w-4" />}</span>;
 }
 
 /**
- * The Environment menu body (#2404): the chat's local folders, then its
- * repositories from a git provider, each with an add action (or "Connect
- * repositories" when no provider is connected), then "No folder". Every row
- * toggles in or out of the chat and the menu stays open, so folders and
- * repositories can be mixed in one visit.
+ * The Environment menu body (#2404, #5849): what is in the chat first, folders
+ * and repositories together with the main one on top; then the folders and the
+ * repositories that could join it, each with its add action. Every row toggles
+ * in or out of the chat and the menu stays open, so folders and repositories
+ * can be mixed in one visit.
  */
 export function FolderPickerMenu({ folders, chat, defaults = [], onToggle, onMakeMain, onClear, onAdd, onRemove, onToggleDefault, reposConnected, onAddRepo, onConnectRepos, sandboxRepos = [], onRemoveSandboxRepo, addHint }: {
   folders: WorkspaceFolder[];
@@ -54,94 +62,117 @@ export function FolderPickerMenu({ folders, chat, defaults = [], onToggle, onMak
   onRemoveSandboxRepo?: (repo: SandboxRepo) => void;
 }) {
   const primary = chat?.workspaceId;
-  const supporting = new Set(chat?.supportingWorkspaceIds ?? []);
-  const hasFolders = !!primary || folders.some((f) => supporting.has(f.id));
-  const inChat = (id: string) => primary === id || supporting.has(id);
-  const several = folders.filter((f) => inChat(f.id)).length > 1;
-  // min-w-0 flex-1: a long name or path shrinks the row instead of pushing
-  // the revoke button out of the menu.
-  const row = 'flex min-w-0 flex-1 flex-col rounded-lg px-3 py-1 text-left hover:bg-surface-2';
-  const action = 'flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2';
-  const local = folders.filter((f) => !f.repo);
-  const repos = folders.filter((f) => f.repo);
+  const connected = connectedFolders(folders, chat);
+  const count = connected.length + sandboxRepos.length;
+  const others = folders.filter((f) => !connected.includes(f));
   const showRepos = !!onAddRepo || !!onConnectRepos;
+  const action = 'folder-menu-row text-xs text-accent';
 
   const folderRow = (f: WorkspaceFolder) => {
-      const starred = defaults.includes(f.id);
-      return (
-      <div key={f.id} className="group flex items-center">
+    const starred = defaults.includes(f.id);
+    const on = connected.includes(f);
+    return (
+      <div key={f.id} className="folder-menu-row group" data-connected={on || undefined}>
+        <button role="menuitemcheckbox" aria-checked={on} title={on ? `${f.path}\n${tx('Click to remove from this chat')}` : `${f.path}\n${tx('Click to add to this chat')}`}
+          className="folder-menu-main" onClick={() => onToggle(f.id)}>
+          <FolderMark provider={f.repo?.provider} />
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-2 text-xs font-medium">
+              <span className={`min-w-0 truncate ${on ? 'text-accent' : 'text-ink'}`} dir="auto">{f.repo?.fullName ?? f.name}</span>
+              {count > 1 && primary === f.id && <span className="shrink-0 text-2xs font-normal text-ink-faint">{tx('main')}</span>}
+              {!primary && on && <span className="shrink-0 text-2xs font-normal text-ink-faint">{tx('supporting')}</span>}
+            </span>
+            <span className="flex min-w-0 text-2xs text-ink-faint"><MiddleTruncate text={f.path} tail={24} /></span>
+          </span>
+          {/* A check at rest; pointed at, the cross says what a click does. */}
+          {on && <span aria-hidden className="folder-menu-state"><CheckIcon className="h-3 w-3" /><CloseIcon className="h-3 w-3" /></span>}
+        </button>
+        {onMakeMain && on && primary !== f.id && <button type="button" aria-label={tx('Make {folder} the main folder', { folder: f.name })} title={tx("Make this the agent's working directory; the others stay in the chat")}
+          className="folder-menu-act folder-menu-quiet px-1 text-2xs" onClick={() => onMakeMain(f.id)}>
+          {tx('Make main')}
+        </button>}
+        {onRemove && !on && <button type="button" aria-label={tx('Revoke access to {folder}', { folder: f.name })} title={tx('Revoke saved folder access, not delete files')} className="folder-menu-act folder-menu-quiet" onClick={() => onRemove(f.id)}>
+          <TrashIcon className="h-3.5 w-3.5" />
+        </button>}
         {onToggleDefault && (
           <button type="button" aria-pressed={starred} aria-label={starred ? tx('Stop starting new chats in {folder}', { folder: f.name }) : tx('Start new chats in {folder}', { folder: f.name })}
             title={starred ? tx('Default for new chats (click to unset)') : tx('Set as default for new chats')}
-            className={`shrink-0 rounded p-2 hover:bg-surface-2 ${starred ? 'text-accent' : 'text-ink-faint hover:text-ink'}`} onClick={() => onToggleDefault(f.id)}>
+            className={`folder-menu-act ${starred ? 'text-accent' : ''}`} onClick={() => onToggleDefault(f.id)}>
             <StarIcon className="h-3.5 w-3.5" filled={starred} />
           </button>
         )}
-        <button role="menuitemcheckbox" aria-checked={inChat(f.id)} title={inChat(f.id) ? `${f.path}\n${tx('Click to remove from this chat')}` : `${f.path}\n${tx('Click to add to this chat')}`}
-          className={`${row} ${inChat(f.id) ? 'text-accent' : ''}`} onClick={() => onToggle(f.id)}>
-          <span className="flex min-w-0 items-center gap-2 text-xs font-medium">
-            <span aria-hidden className={`shrink-0 ${inChat(f.id) ? '' : 'invisible'}`}><CheckIcon className="block h-3 w-3" /></span>
-            {f.repo && <span className="shrink-0"><ConnectorIcon kind={f.repo.provider} size={12} /></span>}
-            <span className="min-w-0 truncate" dir="auto">{f.repo?.fullName ?? f.name}</span>
-            {several && primary === f.id && <span className="shrink-0 text-2xs font-normal text-ink-faint">{tx('main')}</span>}
-            {!primary && supporting.has(f.id) && <span className="shrink-0 text-2xs font-normal text-ink-faint">{tx('supporting')}</span>}
-          </span>
-          <MiddleTruncate text={f.path} tail={24} className="pl-5 text-2xs text-ink-faint" />
-        </button>
-        {onMakeMain && supporting.has(f.id) && primary !== f.id && <button type="button" aria-label={tx('Make {folder} the main folder', { folder: f.name })} title={tx("Make this the agent's working directory; the others stay in the chat")}
-          className="hidden shrink-0 rounded px-2 py-1 text-2xs text-ink-faint hover:bg-surface-2 hover:text-ink group-focus-within:inline-flex group-hover:inline-flex" onClick={() => onMakeMain(f.id)}>
-          {tx('Make main')}
-        </button>}
-        {onRemove && <button type="button" aria-label={tx('Revoke access to {folder}', { folder: f.name })} title={tx('Revoke saved folder access, not delete files')} className="shrink-0 rounded p-2 text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => onRemove(f.id)}>
-          <TrashIcon className="h-3.5 w-3.5" />
-        </button>}
       </div>
-      );
+    );
   };
+  // Clearing the primary keeps every folder as supporting (#2403), so with
+  // folders in the chat the row says that instead of "No folder".
+  const none = (
+    <button role="menuitemradio" aria-checked={!primary} className="folder-menu-row flex-col !items-start !justify-center !gap-0 px-2" onClick={onClear}>
+      <span className={`text-xs font-medium ${!primary ? 'text-accent' : 'text-ink'}`}>{connected.length ? tx('No main folder') : tx('No folder')}</span>
+      <span className="text-2xs text-ink-faint">{connected.length ? tx('Keep the folders as supporting only') : tx('No working directory')}</span>
+    </button>
+  );
 
-  return <>
-    {showRepos && <Heading>{tx('Folders')}</Heading>}
-    {(showRepos ? local : folders).map(folderRow)}
-    {onAdd
-      ? <button role="menuitem" className={action} onClick={onAdd}>
-          <PlusIcon className="h-3.5 w-3.5" /> {tx('Add folder…')}
-        </button>
-      : addHint && <p className="px-3 py-1 text-2xs text-ink-faint" data-folder-add-hint>{addHint}</p>}
-
-    {showRepos && <>
-      <div className="mt-1 border-t border-line pt-1" role="presentation" />
-      <Heading>{tx('Repositories')}</Heading>
-      {repos.map(folderRow)}
+  return <div className="folder-menu">
+    <div role="group" aria-label={tx('In this chat')}>
+      <p className="quiet-group-label-dense" role="presentation">{tx('In this chat')}{count > 0 && <span className="font-normal text-ink-faint"> {count}</span>}</p>
+      {connected.map(folderRow)}
       {sandboxRepos.map((r) => (
-        <div key={`${r.provider}:${r.fullName}`} className="flex items-center" data-sandbox-repo>
-          {/* Lines up with the folders' star column; a sandbox repository is never a default. */}
-          {onToggleDefault && <span aria-hidden className="shrink-0 p-2"><span className="block h-3.5 w-3.5" /></span>}
-          <span className={`${row} hover:bg-transparent`} title={tx("{repo} is cloned into this chat's sandbox, not onto this computer", { repo: r.fullName })}>
-            <span className="flex min-w-0 items-center gap-2 text-xs font-medium">
-              <span className="shrink-0"><ConnectorIcon kind={r.provider} size={12} /></span>
-              <span className="min-w-0 truncate" dir="auto">{r.fullName}</span>
+        <div key={`${r.provider}:${r.fullName}`} className="folder-menu-row" data-sandbox-repo data-connected>
+          <span className="folder-menu-main" title={tx("{repo} is cloned into this chat's sandbox, not onto this computer", { repo: r.fullName })}>
+            <FolderMark provider={r.provider} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium text-accent" dir="auto">{r.fullName}</span>
+              <span className="block text-2xs text-ink-faint">{tx('In the sandbox')}</span>
             </span>
-            <span className="text-2xs text-ink-faint">{tx('In the sandbox')}</span>
           </span>
-          {onRemoveSandboxRepo && <button type="button" aria-label={tx('Remove {repo} from this chat', { repo: r.fullName })} title={tx('Remove from this chat')} className="shrink-0 rounded p-2 text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => onRemoveSandboxRepo(r)}>
-            <CloseIcon className="h-3.5 w-3.5" />
+          {onRemoveSandboxRepo && <button type="button" aria-label={tx('Remove {repo} from this chat', { repo: r.fullName })} title={tx('Remove from this chat')} className="folder-menu-act" onClick={() => onRemoveSandboxRepo(r)}>
+            <CloseIcon className="h-3 w-3" />
           </button>}
         </div>
       ))}
-      {reposConnected && onAddRepo
-        ? <button role="menuitem" className={action} onClick={onAddRepo}><PlusIcon className="h-3.5 w-3.5" /> {tx('Add repository…')}</button>
-        : <button role="menuitem" className={action} onClick={onConnectRepos} title={tx('Connect GitHub or GitLab in Connectors')}><PlugIcon className="h-3.5 w-3.5" /> {tx('Connect repositories')}</button>}
-    </>}
-
-    <div className="mt-1 border-t border-line pt-1">
-      {/* Clearing the primary keeps every folder as supporting (#2403), so with
-          folders in the chat the row says that instead of "No folder". */}
-      <button role="menuitemradio" aria-checked={!primary} className={`${row} ${!primary ? 'text-accent' : ''}`} onClick={onClear}>
-        <span className="text-xs font-medium">{hasFolders ? tx('No main folder') : tx('No folder')}</span>
-        <span className="text-2xs text-ink-faint">{hasFolders ? tx('Keep the folders as supporting only') : tx('No working directory')}</span>
-      </button>
+      {!connected.length && none}
     </div>
-  </>;
+
+    <div role="group" aria-label={tx('Folders')}>
+      <p className="quiet-group-label-dense" role="presentation">{tx('Folders')}</p>
+      {others.filter((f) => !showRepos || !f.repo).map(folderRow)}
+      {onAdd
+        ? <button role="menuitem" className={`${action} px-2`} onClick={onAdd}>
+            <PlusIcon className="h-3.5 w-3.5" /> {tx('Add folder…')}
+          </button>
+        : addHint && <p className="px-2 py-1 text-2xs text-ink-faint" data-folder-add-hint>{addHint}</p>}
+    </div>
+
+    {showRepos && <div role="group" aria-label={tx('Repositories')}>
+      <p className="quiet-group-label-dense" role="presentation">{tx('Repositories')}</p>
+      {others.filter((f) => f.repo).map(folderRow)}
+      {reposConnected && onAddRepo
+        ? <button role="menuitem" className={`${action} px-2`} onClick={onAddRepo}><PlusIcon className="h-3.5 w-3.5" /> {tx('Add repository…')}</button>
+        : <button role="menuitem" className={`${action} px-2`} onClick={onConnectRepos} title={tx('Connect GitHub or GitLab in Connectors')}><PlugIcon className="h-3.5 w-3.5" /> {tx('Connect repositories')}</button>}
+    </div>}
+
+    {onToggleDefault && folders.length > 0 && <p className="px-2 text-2xs text-ink-faint">{tx('Starred ones are connected in every new chat.')}</p>}
+    {connected.length > 0 && <div className="border-t border-line pt-1">{none}</div>}
+  </div>;
+}
+
+/** Most connected folders the Configurations panel names before it says how many more. */
+const SHOWN = 4;
+
+/** The chat's folders and repositories by name, each with a way out of the chat (#5849). */
+export function ConnectedFolders({ folders, main, onRemove }: { folders: WorkspaceFolder[]; main?: string; onRemove?: (id: string) => void }) {
+  return <ul className="connected-folders" aria-label={tx('Folders and repositories in this chat')}>
+    {folders.slice(0, SHOWN).map((f) => (
+      <li key={f.id} title={f.path}>
+        <FolderMark provider={f.repo?.provider} />
+        <span className="min-w-0 truncate text-ink" dir="auto">{f.repo?.fullName ?? f.name}</span>
+        {folders.length > 1 && f.id === main && <span className="shrink-0 text-2xs text-ink-faint">{tx('main')}</span>}
+        {onRemove && <button type="button" aria-label={tx('Remove {repo} from this chat', { repo: f.repo?.fullName ?? f.name })} title={tx('Remove from this chat')} onClick={() => onRemove(f.id)}><CloseIcon className="h-3 w-3" /></button>}
+      </li>
+    ))}
+    {folders.length > SHOWN && <li className="text-2xs text-ink-faint">{tx('and {n} more', { n: folders.length - SHOWN })}</li>}
+  </ul>;
 }
 
 /** Ask the composer's Environment menu to open on its repository list. */
@@ -184,12 +215,14 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   latest.current = chat;
   useEffect(() => { setPending(null); }, [sessionId]);
   const primary = folders.find((f) => f.id === chat?.workspaceId);
-  const selected = [primary, ...folders.filter((f) => f.id !== primary?.id && chat?.supportingWorkspaceIds?.includes(f.id))].filter((f): f is WorkspaceFolder => !!f);
+  const selected = connectedFolders(folders, chat);
   const names = selected.map((f) => f.name).join(', ');
   // With no primary the chat may still have supporting folders: name them as such,
   // so clearing the primary visibly changes the button (#2403). First, since the label truncates.
   const environment = primary ? names : names && `Supporting: ${names}`;
-  const label = primary && !selectedSummary ? primary.name : environment || 'No folder';
+  // In Configurations the folders are listed above the button, which then only changes them.
+  const listed = inModePanel && selected.length > 0;
+  const label = listed ? tx('Add or change') : primary && !selectedSummary ? primary.name : environment || tx('No folder');
 
   const reposConnected = hasRepoProvider(useChatSettings((s) => s?.connectors));
   // A chat of a profile that is not the active one: folders are added and
@@ -207,18 +240,19 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const panelMark = inModePanel ? { 'data-mode-panel': '' } : {};
 
   // Portalled and placed like the Mode menu, to escape the composer's clipping.
+  // One layer above the panel (z 100): opened together, the panel would be painted over it.
   useLayoutEffect(() => {
     if (!open) return;
     let last = '';
     const place = (e?: Event) => {
       // Scrolling the menu's own list never moves its anchor: skip the
       // re-render every scroll frame would otherwise cost.
-      if (e && menu.current?.contains(e.target as Node)) return;
+      if (e?.target instanceof Node && menu.current?.contains(e.target)) return;
       const anchor = button.current?.getBoundingClientRect();
       if (!anchor) return;
       const above = Math.max(0, anchor.top - 16);
       const below = Math.max(0, window.innerHeight - anchor.bottom - 16);
-      const width = Math.min(300, window.innerWidth - 16);
+      const width = Math.min(320, window.innerWidth - 16);
       const next: React.CSSProperties = {
         width, left: Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8)),
         maxHeight: Math.max(above, below),
@@ -228,9 +262,15 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       if (key !== last) { last = key; setPosition(next); }
     };
     place();
+    // Opened together with the panel it sits in, the button has no place yet: follow it until it settles.
+    let frames = 0;
+    let frame = requestAnimationFrame(function settle() {
+      place();
+      if (++frames < 20) frame = requestAnimationFrame(settle);
+    });
     document.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
-    return () => { document.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
   }, [open]);
 
   useEffect(() => {
@@ -287,6 +327,12 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   };
   const inChat = (id: string, c = latest.current) => c?.workspaceId === id || !!c?.supportingWorkspaceIds?.includes(id);
   const toggle = (id: string) => apply((c) => inChat(id, c) ? withExcluded(c, id) : withIncluded(c, id));
+  // Starring in a chat that has not started connects the folder to it too: it is a new chat.
+  const star = (id: string) => {
+    const starring = !defaults.includes(id);
+    toggleDefaultFolder(id);
+    if (starring && session && !session.messages.length && !inChat(id)) toggle(id);
+  };
   const makeMain = (id: string) => apply((c) => withPrimary(c, id));
   const clear = () => { if (latest.current?.workspaceId) apply(withoutPrimary); else useStore.getState().setActiveProject(null); };
   const add = () => { void enqueue(() => addFolderToChat(sessionId, latest.current, 'include')); };
@@ -336,6 +382,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
 
   return (
     <div className="relative min-w-0 shrink">
+      {listed && <ConnectedFolders folders={selected} main={primary?.id} onRemove={disabled ? undefined : toggle} />}
       <button
         ref={button}
         type="button"
@@ -347,20 +394,20 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
         aria-label={selectedSummary ? `${tx('Environment')}: ${environment || tx('none')}` : `${tx('Primary folder')}: ${primary?.name ?? tx('none')}`}
         title={selectedSummary && selected.length ? `${selected.map((f) => f.path).join('\n')}${disabled ? '\nThe environment can change once the reply finishes' : ''}` : disabled ? tx('The environment can change once the reply finishes') : primary?.path ?? tx('Choose the folders and repositories this agent works in')}
       >
-        <FolderIcon className="h-3.5 w-3.5 shrink-0" />
+        {!listed && <FolderIcon className="h-3.5 w-3.5 shrink-0" />}
         <span className="folder-summary-label truncate">{label}</span>
         <span className="ctl-caret">▾</span>
       </button>
       {open && createPortal(
         mode === 'repos'
-          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a repository')}>
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a repository')}>
               <button type="button" className="mb-1 flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Environment')}
               </button>
               <RepoBrowser onPick={toggleRepo} onConnect={connectRepos} isAdded={repoAdded} />
             </div>
           : mode === 'path'
-          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a folder on that computer')}>
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a folder on that computer')}>
               <button type="button" className="flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Environment')}
               </button>
@@ -370,13 +417,13 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
                 <button type="submit" className="self-start rounded-lg px-2 py-1 text-xs text-accent hover:bg-surface-2 disabled:opacity-45" disabled={!typed.trim()}>{tx('Add folder')}</button>
               </form>
             </div>
-          : <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Environment')}>
+          : <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Environment')}>
               <FolderPickerMenu folders={folders} chat={chat} defaults={computerId ? NO_DEFAULTS : defaults} onToggle={toggle} onMakeMain={makeMain} onClear={clear}
                 {...(computerId
                   ? { onAdd: () => setMode('path') }
                   : otherProfile
                   ? { addHint: tx('To add a folder, switch to {profile}. Folders are kept per profile.', { profile: otherProfileName ?? '' }) }
-                  : { onAdd: add, onRemove: remove, onToggleDefault: toggleDefaultFolder, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
+                  : { onAdd: add, onRemove: remove, onToggleDefault: star, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
                 sandboxRepos={sandboxRepos}
                 onRemoveSandboxRepo={session && !session.sandbox && !computerId ? (r) => { void enqueue(() => window.nekko.setSandboxRepos(sessionId, (session.sandboxRepos ?? []).filter((x) => x !== r))); } : undefined} />
             </div>, document.body,

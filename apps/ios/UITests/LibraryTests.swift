@@ -41,7 +41,8 @@ final class LibraryTests: XCTestCase {
         }
         app.buttons["library.chip.office"].tap()
         XCTAssertTrue(row(app, "Pitch deck").waitForExistence(timeout: 5), "Office scrolled into view")
-        XCTAssertTrue(app.buttons["library.chip.office"].isSelected, "its chip is lit")
+        let lit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: app.buttons["library.chip.office"])
+        XCTAssertEqual(XCTWaiter.wait(for: [lit], timeout: 5), .completed, "its chip is lit")
         app.buttons["library.chip.design"].tap()
         XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 5))
 
@@ -118,14 +119,19 @@ final class LibraryTests: XCTestCase {
         let more = app.buttons["library.more.design"]
         XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
         XCTAssertTrue(more.waitForExistence(timeout: 5), "Designs has 41 files, so a Show more")
-        for _ in 0..<8 where !more.isHittable { app.swipeUp() }
+        // Clear of the search field: it floats over the list's foot, and a button under it still counts as hittable.
+        let search = app.searchFields.firstMatch
+        for _ in 0..<8 where !more.isHittable || more.frame.maxY > search.frame.minY - 12 { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(more.label.contains("29"), "says how many are coming: \(more.label)")
         XCTAssertTrue(more.label.contains("12 of 41"), "and how many are built: \(more.label)")
         sleep(1)
         attach(app, "library-show-more")
         more.tap()
         XCTAssertTrue(more.waitForNonExistence(timeout: 5), "every design built, so no more Show more")
-        XCTAssertTrue(app.buttons["library.more.doc"].exists, "Documents still has its own")
+        // The 29 new cards push Documents down, and the list builds it as it comes up.
+        let documents = app.buttons["library.more.doc"]
+        for _ in 0..<14 where !documents.exists { app.swipeUp() }
+        XCTAssertTrue(documents.exists, "Documents still has its own")
     }
 
     /// The first visit: the welcome (Nekko shelves, Kitt picks one, they finish it), then the tour of steps 1 to 6

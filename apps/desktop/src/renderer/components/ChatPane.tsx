@@ -28,6 +28,7 @@ import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, sta
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
 import { replyBase } from '../remoteArtifact.js';
+import { useAwayChat } from '../chatPlace.js';
 import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -59,6 +60,7 @@ import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-age
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
+import { createChatIn, foldersLike, newChatFolders } from '../newChatFolders.js';
 import { notifyModelsChanged, useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
@@ -164,6 +166,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot, type ChatMascotHandle } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
+import { ManagedDependencies, managedDependencyCheckouts } from './ManagedDependencies.js';
 import { openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -174,12 +177,13 @@ import { GitHubStarAsk } from './GitHubStarAsk.js';
 import { RepoFolderOffer } from './RepoFolderOffer.js';
 import { starAskAfterReply } from '../starAsk.js';
 import { ShieldCheckIcon } from '../icons.js';
-import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
+import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, IncognitoIcon, ThoughtIcon, ListIcon, TerminalIcon, WorktreeIcon, CheckIcon, TrashIcon, UndoIcon } from '../icons.js';
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
+import { AutomationsColorIcon } from '../automationsIcon.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
 import { NekkoUnderPage } from './agent-console/NekkoUnderPage.js';
-import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
+import { OPEN_MODEL_EVENT, openFolderPicker } from '../chatOpeners.js';
 import { stableSelector } from '../selectStable.js';
 import { refreshSessionsSoon } from '../sessionListRead.js';
 import { tx, useTexts } from '../texts.js';
@@ -535,11 +539,12 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Voice chats: redo a narration's part and switch its versions. */
   partRedo?: PartRedoHandlers & { redoing?: string | null };
 }) {
+  const away = useAwayChat(sessionId);
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
-    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath), knownPaths),
-    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath)} />,
-  }), [basePath, knownPaths, sessionId, streaming]);
+    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath, away), knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath, away)} />,
+  }), [away, basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -557,7 +562,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       <MessageBubble
         message={row.message}
         voice={row.voice}
-        basePath={replyBase(sessionId, basePath)}
+        basePath={replyBase(sessionId, basePath, away)}
         onResend={editable ? onEditResend : undefined}
         onReset={editable ? onEditResend : undefined}
         onCopyToComposer={!readOnly && persisted ? onCopyToComposer : undefined}
@@ -787,6 +792,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (continuing) return;
     setContinuing(true);
     const fork = await window.nekko.forkSession(sessionId).catch(() => null);
+    // The copy has the starred folders; with none starred, the last folder used here, as any new chat.
+    const last = fork && !fork.workspaceId && !fork.supportingWorkspaceIds?.length ? newChatFolders(useStore.getState())[0] : undefined;
+    if (fork && last) await window.nekko.setSessionWorkspace(fork.id, last).catch(() => {});
     setContinuing(false);
     if (!fork) { useStore.getState().pushToast('error', importedFrom ? 'Could not copy this chat into a new one.' : 'Could not copy this chat to this computer.'); return; }
     await refreshSessions();
@@ -3494,7 +3502,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return shown && withUnsavedPrompt(shown, unsaved);
   }, [messages, liveTurn, transcriptThroughId, unsaved]);
   // The prompt cache (spec/models/prompt-cache-expiry.md): earlier expiries mark the transcript.
-  const cacheTtlFor = useMemo(() => cacheTtlLookup(providers, settings?.promptCaching !== false), [providers, settings?.promptCaching]);
+  const cacheTtlFor = useMemo(() => cacheTtlLookup(providers), [providers]);
   const coldTurns = useMemo(() => (settled ? coldPrompts(settled, cacheTtlFor) : undefined), [settled, cacheTtlFor]);
   const rows = useMemo(
     () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs, coldTurns) : []),
@@ -3786,7 +3794,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   );
   const movePromptToNewChat = async () => {
     if (!session) throw new Error('Missing source chat');
-    const created = await window.nekko.createSession(session.workspaceId);
+    const created = await createChatIn(useStore.getState(), foldersLike(useStore.getState(), session));
     let next: Session;
     try {
       const saved = await window.nekko.setSessionOptions(created.id, {
@@ -3899,7 +3907,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   {agentRow && <>
                   <FleetPlaced sessionId={sessionId} />
-                  {!videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  {!videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   </>}
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
                   {panelMode && session && <ConfigurationsChip session={session} open={configurationsOpen} onToggle={() => setConfigurationsOpen(!configurationsOpen)} busy={streaming} />}
@@ -3952,6 +3960,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
+  const prepareDependencies = window.nekko.prepareDependencies;
+  const managedCheckouts = session && prepareDependencies && paneShown && !readOnly && !computer && !otherProfile &&
+    !claudeCodeChat && !agentAppProvider ? managedDependencyCheckouts(session, settings?.dependencyProjects) : [];
+
   return (
     <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
@@ -3983,9 +3995,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             chat still needs a header of its own. */}
         {surface !== 'composer' && !cleanStart && (
         <ChatHeader title={session?.title || tx('New chat')} subAgent={Boolean(session?.parentSessionId)} inWall={commandCenter}  metadata={
-            git && showWorktree && (
+            session && ((git && showWorktree) || managedCheckouts.length > 0) && (
               <span className="flex min-w-0 shrink items-center gap-1 text-2xs">
-                {session && <WorktreeChip session={session} git={git} disabled={hasLive} onChange={setSession} />}
+                {git && showWorktree && <WorktreeChip session={session} git={git} disabled={hasLive} onChange={setSession} />}
+                {prepareDependencies && managedCheckouts.length > 0 && <ManagedDependencies key={session.id} sessionId={session.id}
+                  prepare={prepareDependencies} checkouts={managedCheckouts} folders={settings?.workspaces} />}
               </span>
             )}>
             {/* This agent's companions sit with its other tools (Logs) rather
@@ -4185,8 +4199,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           onClick={() => useStore.getState().setView('models')}>
                           {tx('Fix in Models')}
                         </button>)}
+                    {interruption.needsFolder && !session?.workspaceId && !readOnly && (
+                      <button className="btn btn-primary shrink-0 px-3 py-0.5 text-2xs" data-notice-add-folder
+                        title={tx('Choose the folder this chat works in, then retry')}
+                        onClick={() => openFolderPicker(sessionId)}>
+                        {tx('Add folder…')}
+                      </button>
+                    )}
                     {hasPrompt && (
-                      <button className={`btn ${interruption.signInExpired && !signedIn ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
+                      <button className={`btn ${interruption.signInExpired && !signedIn || interruption.needsFolder && !session?.workspaceId ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
                         data-notice-resume
                         title={!interruption.continues ? tx('Retry using the saved conversation and work')
                           : changedSinceTurn.length ? tx('Continue from here with what you changed: {what}', { what: changedSinceTurn.join(', ') })
@@ -4762,7 +4783,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           title={tx('Automate: schedule, repeat, or run in the background')}
                           data-plus-automate
                         >
-                          <span className="shrink-0" style={{ color: 'var(--warning)' }}><BoltIcon className="h-3.5 w-3.5" /></span>
+                          <AutomationsColorIcon className="h-3.5 w-3.5 shrink-0" />
                           <span className="flex-1">{tx('Automate')}</span>
                         </button>
                         <div className="my-1 border-t border-line" />

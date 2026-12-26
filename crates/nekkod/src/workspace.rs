@@ -1203,7 +1203,7 @@ async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
         "system": plan.system,
         "messages": [{ "id": "spec", "role": "user", "content": plan.prompt, "createdAt": nekko_workspace_now() }],
         "temperature": 0.3,
-        "promptCaching": resolved.get("promptCaching").cloned().unwrap_or(json!(true)),
+        "promptCaching": true,
     });
     let spec_call = json!({ "provider": resolved.get("provider").cloned().unwrap_or(Value::Null), "request": request, "timeoutMs": DESIGN_TIMEOUT_MS });
     let raw = match crate::sideband::complete(&spec_call).await {
@@ -1271,7 +1271,7 @@ async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
             "temperature": 0.2,
             "maxOutputTokens": 400,
             "think": false,
-            "promptCaching": chosen.get("promptCaching").cloned().unwrap_or(json!(true)),
+            "promptCaching": true,
         },
         "timeoutMs": 60_000,
         "usageOnFailure": true,
@@ -1348,7 +1348,6 @@ async fn resolved_provider(ctx: &Ctx, chat: Option<&str>, provider_id: &str) -> 
     let provider = crate::providers::resolve_provider_in(ctx, chat, provider_id).await?;
     Ok(json!({
         "provider": crate::admission::host_provider_config(ctx, &provider),
-        "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
     }))
 }
 
@@ -1393,7 +1392,7 @@ async fn generate_design(ctx: &Ctx, dir: PathBuf, args: Vec<Value>) -> Result<Va
             "system": design::DESIGN_SYSTEM,
             "messages": [message],
             "temperature": 0.6,
-            "promptCaching": chosen.get("promptCaching").cloned().unwrap_or(json!(true)),
+            "promptCaching": true,
         },
         "timeoutMs": DESIGN_TIMEOUT_MS,
     });

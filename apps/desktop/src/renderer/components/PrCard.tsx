@@ -8,6 +8,7 @@ import { subscribePrPolling } from '../prPolling.js';
 import { PrProgress } from './WorkProgress.js';
 import { BranchIcon, CheckIcon, CloseIcon } from '../icons.js';
 import { LinesSkeleton } from './Skeleton.js';
+import { tx } from '../texts.js';
 
 /** Live PR polling: when a session has an open PR, keep its status fresh. */
 function usePrPolling(sessionId: string | undefined) {
@@ -144,14 +145,14 @@ function OpenPrCard({ url, info, sessionId, label, event }: { url: string; info:
         {(['approve', 'close', 'merge'] as const).map((action) => (
           <button key={action} className={actionClass} disabled={!!busy} onClick={() => void act(action)}
             title={action === 'close' ? 'Close this PR without merging' : action === 'approve' ? 'Approve this PR' : info.stack ? 'Review all included layers and merge on GitHub' : 'Merge this PR'}>
-            {busy === action ? 'Working…' : confirm === action ? 'Confirm?' : action === 'approve' ? 'Approve' : action === 'close' ? 'Decline' : info.stack ? 'Merge on GitHub' : 'Merge'}
+            {busy === action ? tx('Working…') : confirm === action ? tx('Confirm?') : action === 'approve' ? tx('Approve') : action === 'close' ? tx('Decline') : info.stack ? tx('Merge on GitHub') : tx('Merge')}
           </button>
         ))}
         <button className={actionClass} onClick={() => openPrPane(url)}>Review</button>
         {canStack && <button className={actionClass} disabled={!!busy} onClick={() => void stackAction('continue')} title="Start a separate chat worktree from this PR's committed code">{busy === 'continue' ? 'Preparing…' : 'Continue as stacked PR'}</button>}
         {linkable && <button className={actionClass} disabled={!!busy} onClick={() => void stackAction('stack')} title="Link this dependent PR to its parent on GitHub">{busy === 'stack' ? 'Linking…' : 'Link stack'}</button>}
         <button className={actionClass} onClick={() => openExternally(url)} aria-label="Open on GitHub">↗</button>
-        {confirm && <button className={actionClass} onClick={() => setConfirm(null)}>Cancel</button>}
+        {confirm && <button className={actionClass} onClick={() => setConfirm(null)}>{tx('Cancel')}</button>}
       </div>
     </div>
   );
@@ -225,7 +226,7 @@ export function PrPane({ url }: { url: string }) {
           <LinesSkeleton label="Loading the diff" />
         ) : !diff || diff.files.length === 0 ? (
           <div className="grid h-full place-items-center px-6 text-center text-sm text-ink-faint">
-            Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.
+            {tx("Couldn't load the diff. The PR may be private, or gh/GitHub isn't reachable — open it on GitHub instead.")}
           </div>
         ) : (
           <>

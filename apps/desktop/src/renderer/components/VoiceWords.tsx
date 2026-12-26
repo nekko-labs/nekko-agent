@@ -55,7 +55,7 @@ export function VoiceWords({ voice, update }: { voice: VoiceSettings; update(pat
         <label className="flex items-center gap-2 text-xs text-ink-faint"><span className="shrink-0">Also heard as</span>
           <input key={(w.heard ?? []).join()} className="quiet-field max-w-[200px] py-1.5 text-xs" aria-label={`${w.text}: also heard as`} defaultValue={(w.heard ?? []).join(', ')} onBlur={(e) => setHeard(w, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
         </label>
-        <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" aria-label={`Remove ${w.text}`} onClick={() => void update({ words: words.filter((o) => o !== w) })}>Remove</button>
+        <button className="btn btn-quiet-danger" aria-label={`Remove ${w.text}`} onClick={() => void update({ words: words.filter((o) => o !== w) })}>Remove</button>
       </li>)}
     </ul>}
     {offered.length > 0 && <>

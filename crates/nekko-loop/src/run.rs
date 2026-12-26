@@ -13,7 +13,9 @@
 //! TS shapes (`AgentEvent`, `ChatMessage`), as JSON.
 
 use crate::budget::{CHECKPOINT_EVERY, Repeats, checkpoint_note};
-use crate::carry_on::{MAX_CONTINUES, announces_next_step, continue_nudge};
+use crate::carry_on::{
+    MAX_CONTINUES, PROMISE_NUDGE, announces_next_step, continue_nudge, has_action_tools, stopped_at_promise,
+};
 use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
     reported_window,
@@ -760,6 +762,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         // Continue nudges sent (carry_on.rs), and whether the last response answered one.
         let mut continues: usize = 0;
         let mut continued = false;
+        let mut recovered_promise = false;
 
         let loop_reason = loop {
             if self.opts.cancel.is_cancelled() {
@@ -775,6 +778,10 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 let steered: Vec<Value> =
                     std::mem::take(&mut *self.opts.steering.lock().unwrap_or_else(|e| e.into_inner()));
                 for m in steered {
+                    if m["role"] == "user" {
+                        // New instructions supersede a pending promise nudge.
+                        loop_extra.retain(|m| m["content"] != PROMISE_NUDGE);
+                    }
                     let message_id = m.get("id").cloned().unwrap_or(Value::Null);
                     self.opts.history.push(m);
                     self.event("steered", json!({ "messageId": message_id }));
@@ -848,20 +855,37 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             let message_id = m["id"].clone();
             self.opts.history.push(Value::Object(m));
 
-            // A reply that stops on an announced next step while the plan still
-            // has one is asked to carry on (carry_on.rs), never twice in a row.
+            // Planned continuation takes precedence. The fallback gets one
+            // chance only, and never nudges right after another continuation.
             if !turn.calls.is_empty() {
                 continued = false;
             }
-            let carry_on = (!turn.runaway
+            let mut carry_on = None;
+            if !turn.runaway
                 && turn.limit.is_none()
                 && turn.calls.is_empty()
                 && turn.phase.as_deref() != Some("commentary")
+                && self.single.is_none()
+                && !self.opts.cancel.is_cancelled()
                 && !continued
-                && continues < MAX_CONTINUES
-                && announces_next_step(&turn.text))
-            .then(|| self.tools.open_plan_step())
-            .flatten();
+            {
+                if continues < MAX_CONTINUES
+                    && announces_next_step(&turn.text)
+                    && let Some(step) = self.tools.open_plan_step()
+                {
+                    continues += 1;
+                    carry_on = Some(continue_nudge(&step));
+                } else if !recovered_promise
+                    && !self.no_retry
+                    && !self.opts.resume
+                    && !self.toolless
+                    && has_action_tools(&self.opts.tools)
+                    && stopped_at_promise(self.opts.history, &turn.text)
+                {
+                    recovered_promise = true;
+                    carry_on = Some(PROMISE_NUDGE.to_owned());
+                }
+            }
 
             // A looping model does not recover by being asked again; and no tool
             // calls means the turn is complete.
@@ -906,19 +930,29 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 self.event("tool_result", json!({ "result": result }));
             }
 
-            if let Some(reason) = tripped {
+            let trip = tripped
+                .map(|reason| {
+                    let prompt = loop_nudge(&reason);
+                    (reason, prompt)
+                })
+                .or_else(|| {
+                    if turn.calls.is_empty() || self.opts.cancel.is_cancelled() {
+                        return None;
+                    }
+                    loops.failure_strategy()
+                });
+            if let Some((reason, prompt)) = trip {
                 if nudged {
                     break reason;
                 }
                 nudged = true;
                 loops.reset();
-                loop_extra = vec![user_nudge(&loop_nudge(&reason))];
+                loop_extra = vec![user_nudge(&prompt)];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
                 loop_extra = vec![user_nudge(&checkpoint_note(steps))];
-            } else if let Some(step) = carry_on {
-                continues += 1;
+            } else if let Some(nudge) = carry_on {
                 continued = true;
-                loop_extra = vec![user_nudge(&continue_nudge(&step))];
+                loop_extra = vec![user_nudge(&nudge)];
             }
         };
 

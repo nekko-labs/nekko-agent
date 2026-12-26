@@ -42,10 +42,13 @@ final class NewChatChoicesTests: XCTestCase {
         for id in ["newChat.model", "chat.context"] { XCTAssertEqual(app.buttons[id].frame.midY, configurations.frame.midY, accuracy: 1, id) }
         for id in ["newChat.computer", "newChat.folder"] { XCTAssertFalse(app.buttons[id].exists, id) }
         app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
+        let folders = app.buttons["configurations.folders"]
+        XCTAssertTrue(folders.waitForExistence(timeout: 5))
         attach(app, "new-chat-configurations")
-        XCTAssertLessThan(app.buttons["newChat.computer"].frame.minY, app.buttons["newChat.folder"].frame.minY)
-        app.buttons["newChat.folder"].tap()
-        XCTAssertTrue(app.buttons["Manage folders"].waitForExistence(timeout: 3))
+        XCTAssertLessThan(app.buttons["newChat.computer"].frame.minY, folders.frame.minY)
+        folders.tap()
+        XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 3))
     }
 
     /// The chip fills in without the picker, says how much of the limit is spent, and the picker spells it out (#5568, #5571, #5572).

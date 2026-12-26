@@ -348,7 +348,7 @@ extension ComputersStore {
         guard let match = PullRequestPlace.find(repo: repo, computers: places, active: activeId) else { return nil }
         if match.computer != activeId { connect(match.computer) }
         var draft = drafts.draft(DraftStore.newChat)
-        draft.text = text
+        draft.text = Draft.adding(text, to: draft.text)
         if let folder = match.folder { draft.workspaceId = folder }
         drafts.set(DraftStore.newChat, draft)
         return match

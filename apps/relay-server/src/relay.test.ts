@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buildRelay } from './server.js';
@@ -161,6 +161,58 @@ describe('relay v2 routing', () => {
     const closed = await c.closed;
     expect(closed.code).toBe(4001);
     expect(await agent.next()).toEqual({ type: 'client-close', cid });
+  });
+
+  it('stands up to a client id that is not text, and keeps routing', async () => {
+    const { url } = await startRelay();
+    const other = await connect(url, { room: 'other', role: 'agent', key: 'k' });
+    const agent = await connect(url, { room: 'odd', role: 'agent', key: 'k' });
+    for (const type of ['d', 'kick', 'welcomed']) {
+      for (const cid of [{ toString: 1, valueOf: 1 }, [], 7, null]) agent.send({ type, cid, data: 'x', deviceId: 'd' });
+    }
+    const client = await connect(url, { room: 'odd', role: 'client', key: 'k' });
+    const open = await agent.next();
+    expect(open.type).toBe('client-open');
+    agent.send({ type: 'd', cid: open.cid, data: '{"hi":1}' });
+    expect(await client.next()).toEqual({ type: 'agent-online' });
+    expect(await client.next()).toEqual({ hi: 1 });
+    expect((await fetch(`${url.replace('ws:', 'http:')}/healthz`)).status).toBe(200);
+    expect(other.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('ends only the socket whose frame could not be handled', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url, rooms } = await startRelay();
+    const agent = await connect(url, { room: 'bad', role: 'agent', key: 'k' });
+    const other = await connect(url, { room: 'fine', role: 'agent', key: 'k' });
+    rooms.get('bad')!.clients.get = () => { throw new Error('unexpected'); };
+    agent.send({ type: 'kick', cid: 'c' });
+    expect((await agent.closed).code).toBe(1011);
+    expect(other.ws.readyState).toBe(WebSocket.OPEN);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it('leaves no room behind for an agent that closes while its access is checked', async () => {
+    let answer = () => {};
+    const asked = new Promise<void>((seen) => {
+      const authz = createServer((_req, res) => {
+        answer = () => res.setHeader('content-type', 'application/json').end('{"ok":true}');
+        seen();
+      });
+      httpServers.push(authz);
+      authz.listen(0, '127.0.0.1');
+    });
+    const authz = httpServers[httpServers.length - 1]!;
+    if (!authz.listening) await new Promise<void>((r) => authz.once('listening', () => r()));
+    const { url, rooms } = await startRelay({ authzUrl: `http://127.0.0.1:${(authz.address() as AddressInfo).port}/` });
+    const agent = await connect(url, { room: 'slow', role: 'agent', key: 'k', access: 'token' });
+    await asked;
+    agent.ws.close();
+    await agent.closed;
+    answer();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(rooms.size).toBe(0);
   });
 
   it('caps clients per room', async () => {

@@ -171,6 +171,16 @@ impl Cancel {
     }
 }
 
+/// Resolved by the daemon for the final cwd, after normal command approvals.
+/// A scoped launch replaces the normal env overlays, including chat secrets.
+pub struct ManagedLaunch {
+    pub env: Vec<crate::gitguard::EnvChange>,
+    pub confinement: crate::sandbox::os::Confinement,
+}
+
+pub type LaunchPolicy =
+    Arc<dyn Fn(String, bool) -> BoxFuture<'static, Result<Option<ManagedLaunch>, String>> + Send + Sync>;
+
 /// Everything `execute` needs, the Rust side of `ToolHostOptions`.
 #[derive(Clone)]
 pub struct ToolContext {
@@ -229,6 +239,7 @@ pub struct ToolContext {
     /// the like), never the engine's own variables, which can hold API keys.
     /// Set for runs a plugin asks for (decision 0033).
     pub plain_env: bool,
+    pub launch_policy: Option<LaunchPolicy>,
 }
 
 /// The variables a plain environment keeps.
@@ -298,6 +309,14 @@ impl ToolContext {
             deny: Arc::default(),
             harness_dir: None,
             plain_env: false,
+            launch_policy: None,
+        }
+    }
+
+    pub async fn managed_launch(&self, call: &ToolCall, cwd: &str) -> Result<Option<ManagedLaunch>, String> {
+        match &self.launch_policy {
+            Some(policy) => policy(cwd.into(), call.input["requires_dependencies"] == Value::Bool(true)).await,
+            None => Ok(None),
         }
     }
 

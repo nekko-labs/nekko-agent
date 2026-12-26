@@ -9,7 +9,7 @@ type Props = { settings: AppSettings; update: (patch: Partial<AppSettings>) => v
 
 export function DesktopBehaviorSection({ settings, update }: Props) {
   useTexts();
-  return <SettingsSection id="desktop-behavior" title={tx('Desktop behavior')}>
+  return <SettingsSection id="desktop-behavior" title={tx('Window and memory')}>
     <SettingRow className="mt-(--q-inline)" title={tx('When I close the window')} htmlFor="desktop-close-behavior"
       detail={tx('Keep agents working in the system tray, or shut down Nekko and its managed processes. Sleep and shutdown can interrupt background work.')}
       control={<select id="desktop-close-behavior" className="quiet-field max-w-[200px] py-1.5" value={settings.desktopCloseBehavior ?? 'tray'} onChange={e => update({ desktopCloseBehavior: e.target.value === 'shutdown' ? 'shutdown' : 'tray' })}>
@@ -41,39 +41,32 @@ function LowMemoryRows({ settings, update }: Props) {
 }
 
 export function AnimationsSection({ settings, update }: Props) {
-  return <SettingsSection id="animations" title={tx('Animations')}>
-    <SettingRow className="mt-(--q-inline)" title={tx('Agent activity animation')}
+  return <SettingRow id="animations" title={tx('Agent activity animation')}
       detail={tx("Nekko moves beside Agent panel groups while agents work. Off holds Nekko still. This setting decides, whatever your system's reduce motion preference says.")}
-      control={<Toggle aria-label={tx('Agent activity animation')} on={settings.agentActivityAnimation !== false} onChange={v => update({ agentActivityAnimation: v })} />} />
-  </SettingsSection>;
+      control={<Toggle aria-label={tx('Agent activity animation')} on={settings.agentActivityAnimation !== false} onChange={v => update({ agentActivityAnimation: v })} />} />;
 }
 
 /**
- * Settings > Look and layout > Accessibility. Reduce motion can add to the
+ * Settings > Look and layout > Motion and fun. Reduce motion can add to the
  * OS preference (Always) but never undo it, so there is no "Never".
  */
 export function AccessibilitySection({ settings, update }: Props) {
   // The OS preference on its own, to say why "Match system" is already still.
   const osReduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const choice = settings.reduceMotion === 'always' ? 'always' : 'system';
-  return <SettingsSection id="accessibility" title={tx('Accessibility')}>
-    <SettingRow className="mt-(--q-inline)" title={tx('Reduce motion')} htmlFor="accessibility-reduce-motion"
+  return <SettingRow id="accessibility" title={tx('Reduce motion')} htmlFor="accessibility-reduce-motion"
       detail={choice === 'system'
         ? osReduced ? tx('Your system asks for less motion, so Nekko keeps still: no animated reply text, fades or moving backgrounds.') : tx('Follows your system. Always stops animated reply text, fades, moving backgrounds and other decorative movement in Nekko only.')
         : tx('Nekko keeps still: no animated reply text, fades or moving backgrounds. Text and changes still appear straight away.')}
       control={<select id="accessibility-reduce-motion" className="quiet-field max-w-[200px] py-1.5" value={choice} onChange={e => update({ reduceMotion: e.target.value === 'always' ? 'always' : 'system' })}>
         <option value="system">{tx('Match system')}</option><option value="always">{tx('Always')}</option>
-      </select>} />
-  </SettingsSection>;
+      </select>} />;
 }
 
 export function FunSection({ settings, update }: Props) {
   const tr = useT();
-  return <SettingsSection id="fun" title={tx('Fun')} help={tx('A little more Nekko. All optional.')}>
+  return <SettingsSection id="fun" title={tx('Fun')}>
     <SettingRow className="mt-(--q-inline)" title={tr('settings.mascot')}
       control={<Toggle aria-label={tx('Show Nekko mascot')} on={settings.mascotEnabled} onChange={v => update({ mascotEnabled: v })} />} />
-    <SettingRow title={tx('Tray farewell')}
-      detail={tx('Nekko blinks and says goodbye above the tray for two seconds when the desktop window hides. The first-close explanation is always shown.')}
-      control={<Toggle aria-label={tx('Tray farewell')} on={settings.trayFarewellEnabled !== false} onChange={v => update({ trayFarewellEnabled: v })} />} />
   </SettingsSection>;
 }

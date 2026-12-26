@@ -7,7 +7,7 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, PluginPrompt, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
 import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
@@ -20,9 +20,12 @@ import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
+import { createChat, terminalFolder } from './newChatFolders.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { applyReduceMotion } from './motion.js';
+import { hasLanguagePacks, takeLanguagePacks } from './languagePacks.js';
+import { tx } from './texts.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -253,7 +256,7 @@ const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Each action toast's handlers, by id; they do not belong in the store's state. */
 const toastHandlers = new Map<string, ToastOptions>();
 
-interface UiState {
+export interface UiState {
   archiveTipSessionId: string | null;
   /** Open the Automations page on System automations (Next up's What I did asks). */
   systemAutomationsFocus: boolean;
@@ -386,6 +389,10 @@ interface UiState {
   /** Which section the Plugins page shows (#5461): a group of plugins, or everything. */
   pluginSection: PluginSection;
   setPluginSection: (section: PluginSection) => void;
+  /** Go to the Plugins page, on one section; `installed` opens All on what is installed. Works with Plugins off the side bar too. */
+  openPlugins: (section?: PluginSection | 'installed') => void;
+  /** All opens on what is installed: set by `openPlugins`, until another section is picked. */
+  pluginsInstalled: boolean;
   /** Go to the Skills page, on one of its tabs. */
   openSkillsPage: (tab?: SkillsTab) => void;
 
@@ -446,6 +453,10 @@ interface UiState {
   pluginSurfaces: SurfaceEntry[];
   /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
   textsVersion: number;
+  /** Rises when the plugins' languages change (`languagePacks.ts`, #5467). */
+  packsVersion: number;
+  /** Reads the languages the plugins that are on bring. */
+  loadLanguagePacks: () => Promise<void>;
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
   pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
@@ -734,20 +745,11 @@ function updateWorkspace(s: UiState, id: string, fn: (w: Workspace) => Workspace
   };
 }
 
-export function defaultChatFolder(state: UiState): string | undefined {
-  // A saved default folder wins; supporting defaults are applied where a new
-  // agent is configured (the wall), this path takes only the primary.
-  const saved = state.settings?.defaultWorkspaceIds?.find((d) => state.settings?.workspaces.some((w) => w.id === d));
-  if (saved) return saved;
-  const id = state.activeProjectId;
-  return id && (!state.settingsLoaded || state.settings?.workspaces.some((w) => w.id === id)) ? id : undefined;
-}
-
 /** Target the active chat, creating one if there isn't a usable session, and show it. */
 async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => void): Promise<string> {
   let sid = get().activeSessionId;
   if (!sid || !get().sessions.some((s) => s.id === sid)) {
-    const s = await window.nekko.createSession(defaultChatFolder(get()));
+    const s = await createChat(get());
     await get().refreshSessions();
     sid = s.id;
     set({ activeSessionId: sid });
@@ -982,7 +984,7 @@ export const useStore = create<UiState>((set, get) => ({
     // A provider can be slow or unavailable. Opening an editable chat never
     // needs its catalog; refresh it independently for the model picker.
     void get().refreshProviders().catch(() => {});
-    const s = await window.nekko.createSession(workspaceId ?? defaultChatFolder(get()));
+    const s = await createChat(get(), workspaceId);
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
     putCachedSession(s);
@@ -994,10 +996,10 @@ export const useStore = create<UiState>((set, get) => ({
     putCachedSession(s);
     addCreatedSession(s);
     get().showNewChat(s.id);
-    get().pushToast('success', 'New chat starts from this PR in its own worktree.');
+    get().pushToast('success', tx('New chat starts from this PR in its own worktree.'));
   },
   newImageChat: async (modelId, defaults) => {
-    const created = await window.nekko.createSession(defaultChatFolder(get()));
+    const created = await createChat(get());
     const s = (await window.nekko.setSessionOptions(created.id, {
       chatType: 'image',
       imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(defaultStartPatch(get().settings, 'image').imageParams ?? {}), ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
@@ -1013,7 +1015,7 @@ export const useStore = create<UiState>((set, get) => ({
   // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
   setView: (v) => set((s) => {
     const section: PluginSection = v === 'skills' || v === 'connectors' ? v : 'all';
-    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, skillsTab: 'library' };
+    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, pluginsInstalled: false, skillsTab: 'library' };
   }),
   pluginPage: null,
   setPluginPage: (id) => set({ pluginPage: id }),
@@ -1140,7 +1142,9 @@ export const useStore = create<UiState>((set, get) => ({
     set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
   skillsTab: 'library',
   pluginSection: 'all',
-  setPluginSection: (pluginSection) => set({ pluginSection, skillsTab: 'library' }),
+  pluginsInstalled: false,
+  setPluginSection: (pluginSection) => set({ pluginSection, pluginsInstalled: false, skillsTab: 'library' }),
+  openPlugins: (to = 'all') => set({ view: 'plugins', pluginPage: null, pluginSection: to === 'installed' ? 'all' : to, pluginsInstalled: to === 'installed', skillsTab: 'library' }),
   openSkillsPage: (tab = 'library') => {
     get().setView('skills');
     set({ skillsTab: tab });
@@ -1251,9 +1255,13 @@ export const useStore = create<UiState>((set, get) => ({
     }
   },
   pluginPrompts: [],
+  packsVersion: 0,
+  loadLanguagePacks: async () => takeLanguagePacks((await window.nekko.pluginLanguages?.()) ?? []),
   loadPluginThemes: async () => {
     try {
       const { items } = await window.nekko.pluginContributions();
+      // Their texts are read only when a plugin brings a language, or the last one is gone.
+      if (items.some((i) => i.kind === 'language') || hasLanguagePacks()) await get().loadLanguagePacks();
       setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
       // A Style plugin's choices of what shows, under the person's own (#4335).
       setPluginPieces(piecesFromPlugins(items));
@@ -1389,7 +1397,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   newTerminalWorkspace: async (workspaceId, shell) => {
-    const t = await window.nekko.createTerminal({ workspaceId: workspaceId ?? get().activeProjectId ?? undefined, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set((s) => ({ ...addWorkspace(s, { id: newPaneId(), kind: 'terminal', refId: t.id }), view: 'command' }));
   },
@@ -1410,7 +1418,7 @@ export const useStore = create<UiState>((set, get) => ({
   openClaudeCodeSignIn: async (account) => {
     try {
       const t = await window.nekko.createTerminal({
-        workspaceId: get().activeProjectId ?? undefined,
+        workspaceId: terminalFolder(get()),
         title: account ? `Claude Code sign-in (${account})` : 'Claude Code sign-in',
         ...(account ? { claudeAccount: account } : {}),
       });
@@ -1419,27 +1427,26 @@ export const useStore = create<UiState>((set, get) => ({
       get().openTerminalPane(t.id);
       await window.nekko.runInTerminal(t.id, 'claude');
     } catch (e) {
-      get().pushToast('error', `Could not open Claude Code: ${String(e)}`);
+      get().pushToast('error', tx('Could not open Claude Code: {error}', { error: String(e) }));
     }
   },
 
   runInNekkoTerminal: async ({ title, command, workspaceId, cwd, agentEnv }) => {
     try {
-      const t = await window.nekko.createTerminal({ title, workspaceId: workspaceId ?? (cwd ? undefined : get().activeProjectId ?? undefined), cwd, agentEnv });
+      const t = await window.nekko.createTerminal({ title, workspaceId: cwd ? workspaceId : terminalFolder(get(), workspaceId), cwd, agentEnv });
       await get().refreshTerminals();
       set({ view: 'command' });
       get().openTerminalPane(t.id);
       await window.nekko.runInTerminal(t.id, command);
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not open a terminal: ${String(e).replace(/^Error: /, '')}`);
+      get().pushToast('error', tx('Could not open a terminal: {error}', { error: String(e).replace(/^Error: /, '') }));
       return false;
     }
   },
 
   newTerminal: async (workspaceId, shell) => {
-    const wid = workspaceId ?? get().activeProjectId ?? undefined;
-    const t = await window.nekko.createTerminal({ workspaceId: wid, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set({ view: 'command' });
     get().openTerminalPane(t.id);
@@ -1470,7 +1477,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
-    path = filePaneRef(path, sessionId);
+    path = filePaneRef(path, sessionId, !!get().sessions.find((c) => c.id === sessionId)?.home);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has
@@ -1548,7 +1555,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       const info = await window.nekko.connectHypergate(port);
       if (!info) {
-        get().pushToast('error', `Hypergate isn't running on port ${port ?? 7777}. Start it, then connect again.`);
+        get().pushToast('error', tx("Hypergate isn't running on port {port}. Start it, then connect again.", { port: port ?? 7777 }));
         set({ hypergate: null });
         return false;
       }
@@ -1559,11 +1566,13 @@ export const useStore = create<UiState>((set, get) => ({
       get().openHypergatePane();
       get().pushToast(
         'success',
-        `Hypergate connected: ${info.servers} server${info.servers === 1 ? '' : 's'}, tools now in every chat.`,
+        info.servers === 1
+          ? tx('Hypergate connected: 1 server, tools now in every chat.')
+          : tx('Hypergate connected: {n} servers, tools now in every chat.', { n: info.servers }),
       );
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not connect Hypergate: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not connect Hypergate: {error}', { error: (e as Error).message }));
       return false;
     }
   },
@@ -1702,12 +1711,12 @@ export const useStore = create<UiState>((set, get) => ({
       window.nekko.pendingInput().catch(() => null),
     ]);
     if (!running || !pending) {
-      get().pushToast('error', 'Could not archive the chat: could not check whether its sub-agents are still working. Try again.');
+      get().pushToast('error', tx('Could not archive the chat: could not check whether its sub-agents are still working. Try again.'));
       return;
     }
     const busy = new Set([...running, ...Object.keys(pending)]);
     if (onlyIfIdle && busy.has(sessionId)) {
-      get().pushToast('error', 'This chat is active again. Open it to review the latest turn.');
+      get().pushToast('error', tx('This chat is active again. Open it to review the latest turn.'));
       return;
     }
     const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
@@ -1755,9 +1764,9 @@ export const useStore = create<UiState>((set, get) => ({
         } catch { /* Leave the tip eligible if its seen state could not be saved. */ }
         finally { archiveTipPending = false; }
       }
-      get().pushToast('success', 'Chat archived. Find it under Show archived in the left panel until you delete it.');
+      get().pushToast('success', tx('Chat archived. Find it under Show archived in the left panel until you delete it.'));
     } catch (e) {
-      get().pushToast('error', `Could not archive the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not archive the chat: {error}', { error: (e as Error).message }));
     }
     await get().refreshSessions();
   },
@@ -1805,8 +1814,10 @@ export const useStore = create<UiState>((set, get) => ({
         activeSessionId: s.activeSessionId && gone.has(s.activeSessionId) ? null : s.activeSessionId,
       };
     });
-    const label = AUTO_ARCHIVE_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`;
-    get().pushToast('info', `Archived ${done.length} agent${done.length === 1 ? '' : 's'} idle for over ${label}. Find ${done.length === 1 ? 'it' : 'them'} under Show archived.`);
+    const time = { 7: tx('1 week'), 14: tx('2 weeks'), 30: tx('1 month'), 90: tx('3 months') }[days] ?? tx('{n} days', { n: days });
+    get().pushToast('info', done.length === 1
+      ? tx('Archived 1 agent idle for over {time}. Find it under Show archived.', { time })
+      : tx('Archived {n} agents idle for over {time}. Find them under Show archived.', { n: done.length, time }));
     await get().refreshSessions();
     return done.length;
   },
@@ -1851,7 +1862,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
-      get().pushToast('error', `Could not restore the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not restore the chat: {error}', { error: (e as Error).message }));
       return;
     }
     await get().refreshSessions();
@@ -1872,7 +1883,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.deleteSession(sessionId);
     } catch (e) {
-      get().pushToast('error', `Could not delete the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not delete the chat: {error}', { error: (e as Error).message }));
       return;
     }
     // Remove open views only after the host confirms permanent deletion.
@@ -1900,7 +1911,7 @@ export const useStore = create<UiState>((set, get) => ({
     const msg = source?.messages.find((m) => m.id === beforeMessageId);
     const fork = await window.nekko.forkSession(sessionId, beforeMessageId).catch(() => null);
     if (!fork) {
-      get().pushToast('error', 'Could not split this conversation.');
+      get().pushToast('error', tx('Could not split this conversation.'));
       return;
     }
     await get().refreshSessions();
@@ -1930,14 +1941,13 @@ export const useStore = create<UiState>((set, get) => ({
   // split rather than the global one: a second agent added to a project's
   // workspace belongs to that project.
   newChatInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
-    const session = await window.nekko.createSession(project);
+    const session = await createChat(get(), projectOfPane(get(), paneId));
     await get().refreshSessions();
     get().splitPane(paneId, dir, 'chat', session.id);
   },
 
   newTerminalInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
+    const project = terminalFolder(get(), projectOfPane(get(), paneId));
     const term = await window.nekko.createTerminal({ workspaceId: project, sessionId: chatOfPane(get(), paneId) });
     await get().refreshTerminals();
     get().splitPane(paneId, dir, 'terminal', term.id);

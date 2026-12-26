@@ -92,15 +92,13 @@ pub async fn merge_pr(settings: &Value, url: &str, method: &str, mode: &str) -> 
     };
 
     if mode == "auto" {
-        let id_query = format!(
-            r#"query {{ repository(owner:"{owner}", name:"{repo}") {{ pullRequest(number:{number}) {{ id }} }} }}"#
-        );
-        let id_res = nekko_net::send(
-            "ghe",
-            http.post(&graphql_url).headers(headers.clone()).json(&json!({ "query": id_query })),
-        )
-        .await
-        .map_err(|_| "GHE request failed.".to_string())?;
+        let id_query = json!({
+            "query": "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id } } }",
+            "variables": { "owner": owner, "repo": repo, "number": number },
+        });
+        let id_res = nekko_net::send("ghe", http.post(&graphql_url).headers(headers.clone()).json(&id_query))
+            .await
+            .map_err(|_| "GHE request failed.".to_string())?;
         let id_json: Value = id_res.json().await.map_err(|_| "GHE parse error.".to_string())?;
         let pr_id = id_json
             .pointer("/data/repository/pullRequest/id")
@@ -108,10 +106,11 @@ pub async fn merge_pr(settings: &Value, url: &str, method: &str, mode: &str) -> 
             .ok_or("Could not get PR id.")?
             .to_string();
 
-        let mutation = format!(
-            r#"mutation {{ enablePullRequestAutoMerge(input:{{ pullRequestId:"{pr_id}", mergeMethod:{gh_method} }}) {{ clientMutationId }} }}"#
-        );
-        let res = nekko_net::send("ghe", http.post(&graphql_url).headers(headers).json(&json!({ "query": mutation })))
+        let mutation = json!({
+            "query": "mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) { clientMutationId } }",
+            "variables": { "id": pr_id, "method": gh_method },
+        });
+        let res = nekko_net::send("ghe", http.post(&graphql_url).headers(headers).json(&mutation))
             .await
             .map_err(|_| "GHE request failed.".to_string())?;
         let j: Value = res.json().await.map_err(|_| "GHE parse error.".to_string())?;
@@ -123,17 +122,12 @@ pub async fn merge_pr(settings: &Value, url: &str, method: &str, mode: &str) -> 
         return Ok(json!({ "ok": true, "message": "Auto-merge enabled." }));
     }
 
-    let mutation = format!(
-        r#"mutation {{ mergePullRequest(input:{{ pullRequestId:"PLACEHOLDER", mergeMethod:{gh_method} }}) {{ pullRequest {{ merged }} }} }}"#
-    );
     // Use REST endpoint for immediate merge (simpler than getting id first).
     let rest_url = format!("{site}/api/v3/repos/{owner}/{repo}/pulls/{number}/merge");
     let body = json!({ "merge_method": method });
     let res = nekko_net::send("ghe", http.put(&rest_url).headers(headers).json(&body))
         .await
         .map_err(|_| "GHE request failed.".to_string())?;
-
-    let _ = mutation;
 
     if res.status().is_success() {
         return Ok(json!({ "ok": true, "message": "Merged." }));

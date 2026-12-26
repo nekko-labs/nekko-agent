@@ -6,9 +6,13 @@
     <string name="adv_run_on" translatable="false">Run on</string>
     <string name="adv_run_on_detail" translatable="false">Set when the chat starts. Start a new chat to run on another computer.</string>
     <string name="adv_run_on_sandbox_detail" translatable="false">A container on the computer. Set up and left on the computer.</string>
+    <string name="adv_starts_in_sandbox" translatable="false">This computer starts new chats in a container. Pick another configuration to leave it.</string>
+    <string name="adv_reconnect_list" translatable="false">Reconnect to the computer to see this list.</string>
+    <string name="adv_reconnect_tools" translatable="false">Reconnect to see this computer’s tools.</string>
+    <string name="adv_reconnect_folder" translatable="false">Reconnect to add a folder by its path.</string>
+    <string name="adv_not_confirmed" translatable="false">Not confirmed, so the chat didn’t start. Your draft is still here.</string>
     <string name="adv_worktrees" translatable="false">Use worktrees</string>
     <string name="adv_worktrees_detail" translatable="false">Edits land in a separate Git checkout, so your branch stays clean.</string>
-    <string name="adv_folders" translatable="false">Folders</string>
     <string name="adv_memory" translatable="false">Memory</string>
     <string name="adv_memory_all" translatable="false">Everything</string>
     <string name="adv_memory_project" translatable="false">Project</string>
@@ -55,10 +59,6 @@
     <string name="adv_connectors_note_offline" translatable="false">Internet is blocked for this chat, so connectors are off.</string>
     <string name="adv_connectors_empty" translatable="false">No connectors connected yet. Connect them on the computer.</string>
     <string name="adv_connectors_old" translatable="false">Update Nekko Agent on the computer to choose connectors from the phone.</string>
-    <string name="adv_main_folder" translatable="false">Main folder, set when the chat starts</string>
-    <string name="adv_add_folder" translatable="false">Add a folder</string>
-    <string name="adv_remove_folder" translatable="false">Remove %1$s from this chat</string>
-    <string name="adv_folders_busy" translatable="false">Folders can change once the reply finishes.</string>
     <string name="adv_done" translatable="false">Done</string>
     <string name="adv_lock_sandbox_copy" translatable="false">Not needed in Sandbox, which already works on a copy.</string>
     <string name="adv_lock_started" translatable="false">Set before the first message. Start a new chat to change it.</string>

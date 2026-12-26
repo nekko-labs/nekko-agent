@@ -136,7 +136,7 @@ impl Env for Surroundings {
         Value::Object(engine_settings(&self.settings.store.get()))
     }
     fn prompt_caching(&self) -> bool {
-        self.settings.store.get().get("promptCaching") != Some(&Value::Bool(false))
+        true
     }
     fn engine(&self, runtime: &'static str) -> BoxFuture<Option<Engine>> {
         let installs = self.installs.clone();

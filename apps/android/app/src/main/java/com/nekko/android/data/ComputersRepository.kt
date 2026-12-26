@@ -3,7 +3,9 @@ package com.nekko.android.data
 import com.nekko.protocol.AgentWatch
 import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.SavedModeList
+import com.nekko.protocol.NewChatStart
 import com.nekko.protocol.SavedModes
+import com.nekko.protocol.Session
 import com.nekko.protocol.ConnectionLog
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
@@ -161,6 +163,8 @@ class ComputersRepository(
     private val accountIdentity: (suspend () -> AccountIdentity?)? = null,
     /** Read the account again (a sync catch-up): a computer said `fleet-device` or `fleet-epoch`, which one more try can fix. */
     private val refreshAccount: (suspend () -> Unit)? = null,
+    /** The bytes Nekko Cloud synced here of a computer's file, by its path there; null when there is no copy. */
+    private val syncedFile: suspend (computerId: String, computerName: String, path: String) -> ByteArray? = { _, _, _ -> null },
 ) {
     /** The active computer's composers, kept until their prompt is sent (offline mode, the iPhone's drafts). */
     val drafts = DraftStore(offlineFiles, scope, draftDebounceMs)
@@ -221,6 +225,7 @@ class ComputersRepository(
     init {
         // A chat started offline now exists, and a delivered prompt changed its chat: read the list again.
         outbox.onDelivered = { _, _ -> scheduleSummaries() }
+        if (changeSigner != null) outbox.sign = { channel, args -> callChange(channel, args) }
     }
 
     /** *Sign out this phone* not yet heard by the computer (SK-8). */
@@ -410,7 +415,12 @@ class ComputersRepository(
     fun remote(): Remote = client ?: throw RelayException("Not connected to a computer.")
 
     /** Files and loopback pages the agent linked, read for the preview window and cards (AN-35), cached per chat. */
-    val previews: PreviewLoader by lazy { PreviewLoader(read = { r -> caller.call(r.channel, *r.args.toTypedArray()) }) }
+    val previews: PreviewLoader by lazy {
+        PreviewLoader(
+            read = { r -> caller.call(r.channel, *r.args.toTypedArray()) },
+            synced = { path -> _state.value.active?.let { syncedFile(it.id, it.name, path) } },
+        )
+    }
 
     /**
      * A Change action on the active computer (IO-33, AN-32): signed with this
@@ -1060,6 +1070,14 @@ class ComputersRepository(
         _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> (if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId)).let { m -> if (m.mediaConfigurations.isNotEmpty() || m.defaultMediaConfigurations.isNotEmpty()) m else m.copy(mediaConfigurations = st.pcSettings.mediaConfigurations, defaultMediaConfigurations = st.pcSettings.defaultMediaConfigurations) } }) }
     }
 
+    /** Star or unstar a saved folder: every new chat on this computer starts with the starred ones. Open chats keep theirs. */
+    suspend fun setDefaultWorkspace(id: String, included: Boolean) {
+        val st = _state.value
+        if (st.conn != RelayState.ONLINE || st.workspaces.none { it.id == id }) throw RelayException("Connect to the computer and choose a saved folder.")
+        val kept = st.pcSettings.defaultWorkspaceIds.filter { d -> d != id && st.workspaces.any { it.id == d } }
+        updatePcSettings(PcSettings.patch(defaultFolders = if (included) kept + id else kept))
+    }
+
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */
     suspend fun setMachineIcon(name: String) {
         val id = _state.value.activeId ?: return
@@ -1288,10 +1306,53 @@ class ComputersRepository(
         return list
     }
 
-    /** The just-created chat belongs to this exact connection, including any mode confirmation. */
-    suspend fun setNewChatMode(r: Remote, sessionId: String, mode: PcSettings.ChatMode) {
-        check(client === r) { "The computer connection changed." }
-        callRaising(r, Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) }))
+    /**
+     * Start a chat as New chat set it up, and answer with its id. The computer starts it in its starred configuration;
+     * [spec]'s picked one goes on first, so what was set over it still wins. The settings the chat doesn't already have
+     * ([NewChatStart.missing]) go in the same call as the model, so the fingerprint is asked for once and the chat never
+     * runs without them. All of it belongs to this exact connection: [stillHere] throws when the person moved on. [ask] runs
+     * a call again with the step-up when the computer wants one.
+     */
+    suspend fun createChat(
+        spec: NewChatSpec,
+        chatType: String? = null,
+        notCreated: String = "Your computer didn’t create the chat.",
+        stillHere: () -> Unit = {},
+        ask: suspend (suspend (StepUpProof?) -> JsonElement) -> JsonElement = { it(null) },
+    ): String {
+        val r = remote()
+        fun checkRoute() {
+            stillHere()
+            check(client === r) { "The computer connection changed." }
+        }
+        suspend fun guarded(channel: String, args: List<JsonElement>, always: Boolean = false) = ask { proof ->
+            checkRoute()
+            if (proof == null && !always) callRaising(r, channel, args) else callChange(channel, args, proof, authorize = ::checkRoute)
+        }.also { checkRoute() }
+        var session = Session.from(r.call(Channels.SESSION_CREATE, *listOfNotNull(spec.workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException(notCreated)
+        checkRoute()
+        val id = session.id
+        try {
+            spec.savedModeId?.takeIf { it != session.savedModeId }?.let {
+                session = ApplyResult.from(guarded(Channels.SAVED_MODES_APPLY, SavedModes.applyArgs(id, it))).session ?: session
+            }
+            guarded(Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(id), buildJsonObject {
+                NewChatStart.missing(spec.options, session).forEach { (key, value) -> put(key, value) }
+                put("providerId", spec.providerId)
+                put("modelId", spec.modelId)
+                spec.mode?.let { put("mode", it) }
+                spec.effort?.let { put("effort", it) }
+                chatType?.let { put("chatType", it) }
+            }))
+            if (spec.supportingWorkspaceIds.isNotEmpty()) {
+                guarded(Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(id), JsonArray(spec.supportingWorkspaceIds.map(::JsonPrimitive))), always = true)
+            }
+        } finally {
+            // The chat exists either way: the list shows it.
+            scheduleSummaries()
+        }
+        return id
     }
 
     /** Set one run setting on the computer running a chat; one that loosens an agent is signed ([callRaising]). */

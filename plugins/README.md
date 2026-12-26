@@ -81,7 +81,7 @@ optional; a field Nekko Agent can't read is left out, and the plugin is still li
 
 | Field | What it does |
 | --- | --- |
-| `featured` | `true` puts it in the Featured row of Settings › Plugins (one per category). Only this catalog is honoured; any other catalog's is ignored. |
+| `featured` | `true` puts it in the Featured row of the Plugins page (one per category). Only this catalog is honoured; any other catalog's is ignored. |
 | `added` | The date it was first listed, ISO 8601 (`2026-12-01`). The Newly added row is sorted by it. |
 | `preview` | The picture shown for it in lists: a path inside the plugin's folder. |
 | `screenshots` | Up to 8 pictures for the plugin's page, in the same way. |

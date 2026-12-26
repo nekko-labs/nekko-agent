@@ -149,9 +149,12 @@ export function NekkoUnderPage({ sessionId, nekko, onRefresh }: {
         him = seat ? { x: seat.left - page.left, y: seat.top - top } : null;
         spot = him ? him.x + 44 * PIXEL : (ledge?.left ?? page.left) - page.left + 115;
         set(box.current, { d: `M-4000 -4000H4000V${him ? him.y + CHIN * PIXEL : 0}H-4000Z` });
+        // Pulled very high, it goes behind the title with the page.
+        root.style.clipPath = `inset(${page.top - top}px 0 -20px 0)`;
         root.style.bottom = `${page.bottom - top - 1}px`; // its own 1 px of height is under the ledge
         return top - page.bottom;
       },
+      room: () => frame.clientHeight,
       draw,
       refresh: () => refresh.current(),
       pleased: () => nekko.current?.smile(true),
@@ -190,8 +193,8 @@ export function NekkoUnderPage({ sessionId, nekko, onRefresh }: {
       <path ref={edge} fill="none" stroke="var(--page-edge)" strokeWidth="1" />
       <g clipPath={`url(#${id}box)`}>
         <g ref={arm} data-part="page-paw" shapeRendering="crispEdges" visibility="hidden">
-          <path d="M1 4H6V60H1Z M1 0H6V6H1Z M0 1H7V5H0Z" fill={LINE} />
-          <path d="M2 6H5V60H2Z M1 1H6V5H1Z" fill={FACE} />
+          <path d="M1 4H6V900H1Z M1 0H6V6H1Z M0 1H7V5H0Z" fill={LINE} />
+          <path d="M2 6H5V900H2Z M1 1H6V5H1Z" fill={FACE} />
           <path d="M2.5 1H3V2.5H2.5Z M4 1H4.5V2.5H4Z" fill={LINE} opacity="0.6" />
         </g>
       </g>

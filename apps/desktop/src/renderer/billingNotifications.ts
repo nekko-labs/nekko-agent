@@ -17,7 +17,7 @@ function postInPage(kind: BillingNotificationKind, id: string): void {
   const show = () => {
     try {
       const n = new Notification(text.title, { body: text.body, tag: `billing:${id}` });
-      n.onclick = () => { window.focus(); openSettingsPage('account'); n.close(); };
+      n.onclick = () => { window.focus(); openSettingsPage('plan'); n.close(); };
     } catch { /* the platform refused; the band still shows it */ }
   };
   if (Notification.permission === 'granted') show();

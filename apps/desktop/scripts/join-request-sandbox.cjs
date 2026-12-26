@@ -74,7 +74,7 @@ app.whenReady().then(async () => {
     await run('(' + stub + ')(' + JSON.stringify(scenario) + ')');
     await run("layoutFixture.store.setState({ view:'settings' })");
     await wait('document.querySelectorAll(".settings-nav-item").length > 0');
-    await run('[...document.querySelectorAll(".settings-nav-item")].find((b) => b.textContent.trim() === "Nekko Cloud").click()');
+    await run('window.dispatchEvent(new CustomEvent("nekko:settings-page", { detail: "cloud" }))');
     if (!(await wait(q(target)))) throw Error('Timed out: ' + target);
   }
 

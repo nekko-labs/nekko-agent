@@ -161,7 +161,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
                   <div
                     key={c.id}
                     className="flex w-full items-center gap-2 px-3 py-1"
-                    title={tx('Comes with {plugin}: turn it off in Settings › Plugins', { plugin: c.pluginName })}
+                    title={tx('Comes with {plugin}: turn it off in Plugins › Installed', { plugin: c.pluginName })}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
                     <span className="min-w-0 flex-1">
@@ -426,8 +426,8 @@ export function ChatControls({
   /** The message being written, for Privacy Shield's preview. */
   draft?: string;
   isCloudModel: boolean;
-  /** The chat's model, for the effort rungs it offers. */
-  modelId?: string;
+  /** The chat's resolved model. Null means the composer has no model selected. */
+  modelId?: string | null;
   /** The provider that will run the chat: its own, else the saved default or the first connected one. */
   providerId?: string | null;
   onChange: (s: Session | null) => void;

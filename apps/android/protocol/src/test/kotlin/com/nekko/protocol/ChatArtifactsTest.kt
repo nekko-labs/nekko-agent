@@ -80,6 +80,10 @@ class ChatArtifactsTest {
         assertEquals(a, ChatArtifacts.libraryEntry(listOf(a, c), "/Users/a/proj/x.html", "zz", "mac"))
         assertEquals(b, ChatArtifacts.libraryEntry(listOf(a, b), "c:\\users\\a\\proj\\x.html", null, null))
         assertNull(ChatArtifacts.libraryEntry(listOf(a), "/other.html", null, null))
+        // In place of the computer's own file, only a copy that computer made.
+        assertEquals(c, ChatArtifacts.ownCopy(listOf(a, c), "/Users/a/proj/x.html", "account:d2", "Renamed"))
+        assertEquals(a, ChatArtifacts.ownCopy(listOf(a, c), "/Users/a/proj/x.html", "paired", "mac"))
+        assertNull(ChatArtifacts.ownCopy(listOf(a, c), "/Users/a/proj/x.html", "paired", "Desk"))
     }
 }
 

@@ -52,7 +52,7 @@ If only the synced copy is available, you can read it, but changing the model ca
 
 ## Reconnecting and reading replies on iPhone and iPad
 
-When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.
+When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. A chat with extra folders or other choices that need confirming waits too; when the computer is back, open the phone app and it asks for Face ID or your screen lock before starting the chat. Image chats keep their own reconnect instructions.
 
 On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. On iPhone and Android, scroll into history to stop following, then tap **↓ Scroll to latest** above the message box to resume. It also works in finished chats and chats that run on the phone. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
 
@@ -86,7 +86,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Nekko Cloud > Fleet management, choose **Create a fleet**, and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -185,7 +185,7 @@ Each chat row on the iPhone and on Android reads like the desktop's agent card. 
 
 On the iPhone a row is two lines at most, with no preview of the conversation and no divider lines: the title and when it last moved, then those facts. Under a chat, each sub-agent it spawned gets its own line, hanging from the chat on a thin tree line as on the desktop, with its status, its title and, at the end, the model it runs on (*Haiku 5.5*). Tap one to open the sub-agent's chat; **View → Card details → Sub-agents** hides them. Android still shows the preview and no sub-agent lines.
 
-From New chat's folder picker, choose **Manage folders** to add a computer path or remove a saved folder. Removing never deletes files. Stars select default folders for future chats: the first is primary, and the others are supporting folders. An explicit folder choice overrides those defaults for the current chat. Changing supporting folders may ask for device authentication; multi-folder starts wait for an online computer rather than queue a start that could lose folder context.
+**Configurations** lists the folders and repositories in the chat, the main one first. Tap × to take one out, or **Folders** to open the list: what is in the chat is on top, and a tap adds one of the others. **Add a folder** takes a path on the computer, and in a started chat **Add a repository** clones one from your connected GitHub or GitLab account. Starred ones are connected in every new chat, the first as the main folder; what you pick for a chat replaces them. To remove a saved folder from the computer's list, open **Files**. Removing never deletes files. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
 
 ## The phone app
 
@@ -402,7 +402,9 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **Read other chats**, **Internet access**, **Approvals**, **Tools**, **MCP servers** and **Connectors**. *Approach*:
 > **Orchestration mode** (No subagents, Swarm only, Optimized) and **Code mode**. A row that can't change with the chat's
 > settings stays and says why, as on the desktop: for example Use worktrees once the chat has started, or Code mode for
-> Claude Code. Where a chat runs is set when it starts; start a new chat to run it elsewhere.
+> Claude Code. Where a chat runs is set when it starts; start a new chat to run it elsewhere. New chat's Advanced view has the same
+> rows, and there you can still choose the computer, the main folder and worktrees. Your choices stay with the draft and
+> apply before the first message.
 > **The agent's plan** (iPhone): as on the desktop, the agent's plan sits behind the top of the
 > message box. Folded, it shows the step being worked (its kind, such as Build or Verify, and
 > *2 of 4*) and chips for it: sub-agents, its check, the PR it opened with its CI, and the task it

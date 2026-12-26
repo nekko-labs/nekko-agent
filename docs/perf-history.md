@@ -15,6 +15,40 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5856 Fleet's map with 2,401 computers (2026-12-25)
+Area: renderer
+Result: new surface, first measurement
+Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1300x900 at 2x, synthetic computers; script time of one redraw over 60 scroll steps. Compositing and GPU time are not in these numbers.
+
+| View | Computers drawn | Median | Worst |
+|---|---:|---:|---:|
+| As it opens | 700 | 0.9 ms | 1.3 ms |
+| Fit, all in view | 2,401 | 2.3 ms | 2.5 ms |
+
+Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
+
+### #5789 follow-up. Speed contract: press the app rail's buttons without the pointer (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Linux x64, headless Chromium, `--quick --only memory`, the browser's GPU process paused for 700 ms as Settings is pressed.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that timed out waiting for the Fixed grid setting | 2 of 19 | 0 of 10 |
+
+Why: the rail opens under the pointer and moves Settings 44 px down, away from it, so the rail closes again. A button measured while the rail is closed looks still, and the press can still land on the page. Waiting for the pointer to be over the button did not fix it either (1 failure in 26 runs). The harness now calls the button's own click. These presses are setup, never timed.
+
+### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Apple M5 Max, macOS, headless Google Chrome, 1440x960, production web build of main; the pointer in the middle of the page, then a click on Settings in the rail.
+
+| Metric | Before | After |
+|---|---|---|
+| Clicks that opened Settings | 1 of 6 | 6 of 6 |
+
+Why: the rail opens when the pointer reaches it and moves its buttons, Settings by 44 px. The press landed on the button and the release beside it. The harness now moves the pointer there and clicks once the button has stayed in place for 150 ms. These clicks are setup, never timed.
+
 ### #4880 Opt-in Cargo target slots (2026-12-14)
 Area: dev build
 Result: mixed (Cargo artifact reuse, no demonstrated wall-clock improvement)
@@ -55,6 +89,148 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5906 Cold chat paint with dependency controls (2026-12-26)
+Area: renderer, cold chat switch
+Result: the original run missed the 48 ms gate. Both matched head samples passed and fell within the base range.
+Conditions: Linux, AMD EPYC 7763 (4 threads), Chrome/159.0.8154.58. The original p95 attempts at `3711edd20` were 48.7, 51.3 and 54.1 ms. The same runner then alternated unprofiled attempts in the order below.
+
+| Cold frame paint (ms) | Base 1 | Head 1 | Head 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| p50 | 35.7 | 35.7 | 36.7 | 36.7 |
+| p95 | 49.7 | 47.5 | 46.8 | 46.2 |
+
+The unchanged base also missed once. The two pairs do not establish a consistent regression or a speedup. Keep the gate unchanged and track the variation in [#712](https://github.com/nekko-labs/nekko-agent/issues/712). [CI report and matched comparison](https://github.com/nekko-labs/nekko-agent/actions/runs/51830084349/job/160237026717).
+
+### #5906 Confirmed dependency pilots through the local daemon (2026-12-26)
+Area: worktree dependency preparation
+Result: npm seed/restore correctness repaired; no performance benefit established
+Conditions: Apple M1 Max, macOS 27.2.1, local APFS, debug daemon, installed
+Homebrew Node 26.8.1/npm 11.19.0 and an empty scoped cache. Node fixture: one
+local workspace and no public tarballs. Rust fixture: two local crates,
+Rust/Cargo 1.96.0, Xcode 27.3, and previously tested sccache 0.23.0. Times are
+request samples after checkout creation (two npm samples and one per Rust
+condition), not a matched benchmark.
+
+| Confirmed request | Outcome / wall time |
+|---|---|
+| npm seed at `2e92035cf` | HTTP 400 at sandboxed Node startup; no successful sample |
+| npm seed after fix | `seeded`, 1.769937833 s / 1.767785875 s |
+| npm restore after seed | `restored`, 979.952417 ms / 935.399334 ms |
+| Rust warm, cold | `compiled`, 5.463312000 s |
+| Rust warm, repeat | `compiled`, 5.434021500 s |
+
+The npm fix lets the loader open the system root directory itself and uses
+an empty OpenSSL config rather than a host config. A second reproduced failure
+came from npm renaming a temp entry while the daemon counted the stage; the
+live check now tolerates that race and rechecks strictly after the process exits.
+Restore resolved the local workspace without running lifecycle scripts or
+advancing saved setup readiness.
+The Rust repeat retained a second compiler cache artifact and the route did not
+report a hit count. These are smoke timings, not a comparison with scoped warm
+npm or Rust without a wrapper. No public tarball or native npm package, actual
+project workload, cross-checkout reuse, or time-to-first-passing-test benefit
+was verified. Both pilots remain off by default.
+
+### Verified Node snapshot adapter versus scoped warm npm (2026-12-26)
+Area: worktree dependency preparation
+Result: regression on the measured fixture; leave the experimental adapter off
+Conditions: Apple M1 Max, macOS 27.2.1, same local APFS volume, Rust release
+optimization, Node 26.8.1 (ABI 147), npm 11.19.0. One synthetic fixture with 128
+locally generated cached tarballs, one literal workspace and one incompatible
+optional package. Nine fresh destinations per method, sequentially alternating
+which method went first. No host cache or network. The warm comparison was
+`npm ci --offline --ignore-scripts` with the same npm flags and scoped cache.
+Restore time includes eligibility, both integrity walks, clone and activation;
+first probe adds a fresh Node process resolving the installed package and the
+local workspace. The lifecycle and native build canaries did not run.
+
+| Metric, ms | Scoped warm npm | Verified APFS restore |
+|---|---:|---:|
+| Dependency files, median | 1,113.64 | 2,778.15 |
+| Dependency files, slowest (nearest-rank p95, n=9) | 1,292.98 | 2,899.43 |
+| First passing probe, median | 1,163.35 | 2,824.19 |
+| First passing probe, slowest (nearest-rank p95, n=9) | 1,339.47 | 2,946.93 |
+| Failures | 0 of 9 | 0 of 9 |
+
+Dependency-file samples (ms): warm npm `1159.62, 1125.37, 1109.87, 1113.64,
+1078.22, 1121.53, 1292.98, 1108.85, 1094.38`; verified restore `2795.75, 2899.43,
+2737.20, 2784.07, 2778.15, 2733.29, 2831.64, 2751.15, 2725.15`. Seed publication
+cost 4,720.51 ms once and recorded 76,473,968 logical bytes with metadata
+allowance; it is not included in hit timing or a measurement of disk allocation.
+The whole restore copies less by using APFS clones, but verifies every file
+before and after cloning. This fixture shows no latency benefit from that trade.
+Checkout creation, contention, physical storage, and actual project builds were
+not measured. Reproduce with the `verified_restore_vs_warm_npm` test described
+in the [integration contract](build-storage.md#verified-node-snapshot-adapter).
+### Local Rust compiler warming fixture (2026-12-26)
+Area: daemon build setup
+Result: cache hit, but slower on the fixture; leave disabled
+Conditions: arm64 macOS 27.2.1, APFS, Rust/Cargo 1.96.0, Xcode 27.3, sccache 0.23.0. One matched two-crate fixture with non-incremental compilation for the dependency only. One sequential sample per condition via the exact new module in a focused test harness, while a separate local daemon test binary was compiling. Includes approval, metadata, temporary target setup and teardown, and optional server startup and stats. Compiles tests without running them.
+
+| Condition | Wall time | Rust cache hits |
+|---|---:|---:|
+| No wrapper | 980.965542 ms | n/a |
+| Cold prewarm | 1.554995167 s | 0 |
+| Foreground compile after prewarm | 1.499688167 s | 1 |
+
+An otherwise identical compile under another trust scope missed. Cache startup and the continuing need to compile/link the main test mean this small run did not demonstrate a speedup, even before charging for the warm job. This is not a first-passing-test, repeat-edit, or four-chat load benchmark; cross-checkout hits, toolchain/target/feature variations, aggregate disk pressure and crash recovery are unverified. Reproduce with the `optional_sccache_reuses_only_eligible_artifacts_and_not_another_scope` daemon test and a trusted `NEKKO_RUST_WARM_SCCACHE` path.
+
+### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
+Area: CI runner
+Result: less scheduled work, not a measured wall-clock change
+Conditions: [Native iOS 51662495042, attempt 1](https://github.com/nekko-labs/nekko-agent/actions/runs/51662495042/attempts/1), hosted Macs, full suite. XCTest case times summed across three successful fixture jobs. After is selection tested locally, not a timed hosted run.
+
+| Metric | Before | After |
+|---|---|---|
+| Capture recipes selected in fixtures / chat / heavy | 5 / 5 / 2 | 0 / 0 / 0 |
+| Combined time of those cases | 712.986 s | Not scheduled |
+
+Why: these pictures are not compared in CI. Their checks run in other tests, including new assertions for artifact text, suggestion acceptance and the mic. Jobs overlap, so the sum is not time saved on the critical path. Check the next full run for job durations.
+
+### #5843 Share default computer settings and composer launches (2026-12-25)
+Area: iPhone UI tests
+Result: improvement in the matched local selection, not a hosted CI measurement
+Conditions: Apple M1 Max, macOS 27.2.1, Xcode 27.3 Debug, separate fresh iPhone 18 Pro simulators on iOS 27.2. One serial XCTest run each, without retries. Baseline `4daa84148`. All ComputerSettingsEvidenceUITests, plus ComposerConfigurationsEvidenceTests/testChat and the chip width check now inside it. Build and boot excluded.
+
+| Metric | Before | After |
+|---|---|---|
+| Launches | 15 | 10 |
+| Settings | 177.592 s | 127.713 s |
+| Composer | 79.357 s | 78.857 s |
+| Total XCTest time | 256.948 s | 206.570 s |
+
+Why: visit the default settings once instead of five times. Restoring Advanced in the composer costs another interaction, and the small difference there may be noise. Check hosted job times separately.
+
+### #5792 Native iOS uses the image's own iPhone simulator (2026-12-25)
+Area: CI runner
+Result: improvement in the simulator's boot; about 1 min 20 s sooner through the first UI test, and no difference shown for the whole job
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, both jobs in copies of one saved VM. The pairing leg's real steps, light only, one run each (run 51696361888), both passed. The Mac was in use, with the live runner's VM beside them.
+
+| Metric | Before (new iPhone 18 Pro) | After (the image's, warmed before the save) |
+|---|---|---|
+| `simctl bootstatus`, elapsed | 2:01 | 0:19 |
+| Start of the simulator step to the end of the first UI test (notification warm-up) | 6:32 | 5:13 |
+| Whole simulator step | 15:17 | 14:51 |
+| Whole job | 24:40 | 24:39 |
+
+Why: a new simulator migrates its data on its first boot; the image's iPhone did that before the VM was saved. Part of the gain goes back right after the boot: the first UI test's runner took 104 s to start on the image's iPhone and 54 s on the new one, cause not known. The rest of the job is not a fair comparison, since a live CI job started beside the "after" run's pairing journey. Only our own runner's saved VMs gain; on a hosted Mac the image's iPhone was not booted before.
+
+### #5757 CI jobs start from a saved VM (2026-12-25)
+Area: CI runner
+Result: improvement in idle memory and time to take a job; no effect measured on Native iOS's own simulator boot
+Conditions: Apple M1 Max, macOS 27.2.1, macOS 27.2 guest with 8 vCPUs and 5 GB, real GitHub jobs through the real supervisor. The Mac was in use and often ran a second VM or a simulator (load average 5 to 187), so times are not comparable to the second. One cold run at load 217 is left out (107 s).
+
+| Metric | Before (normal boot) | After (restored) |
+|---|---|---|
+| Idle runner's memory, Balanced | about 5 GB (one VM kept ready) | 0 |
+| VM started to job running, s | 45.6, 42.6, 43.7 | 12.1, 12.1, 12.0, 24.1, 23.8, 11.4 |
+| New iPhone simulator, first boot, s | 204, 202 | 243 |
+| The image's own iPhone Pro, warmed before the save, s | not measured | 36 (a new one in the same VM: 313) |
+| Making the saved VM, min | n/a | 12.7, 15.5, 12.6 |
+| Saved memory file, GB | n/a | 2.0 |
+
+Why: the guest has already started macOS, signed in and loaded the runner when it is saved. A simulator's slow first start is its own data migration, so only a device that was started before the save skips it. The first version warmed the image's first iPhone, which is the iPhone Duo with an iOS runtime of its own; it now warms the newest iPhone Pro.
+
 ### #5704 Winter snow and aurora move on one shared tick (2026-12-24)
 Area: renderer
 Result: improvement
@@ -66,6 +242,20 @@ Conditions: Apple M1 Max, macOS 27.2.1, Playwright Chromium 1255 (new headless, 
 | GPU, snow and aurora (night) | 8.47%, 7.47%, 8.36% | 1.52%, 1.74%, 1.59% |
 
 Why: every flake moved on every frame, and each move redraws the whole window. The flakes and the aurora now move 12 times a second, together. Together is what counts: in a prototype at 12 a second with each flake on its own tick the GPU stayed at 7.23% and 7.04%. With no frosted panel on the page the GPU process reads 0% either way. Not measured in the app, where a ProMotion display runs at up to 120 frames a second.
+### #712 The app's words in other languages: opening a chat and typing (2026-12-24)
+Area: renderer
+Result: no difference seen when opening a chat; a small cost per key, removed.
+Conditions: Apple M5 Max, macOS, headless Google Chrome, production web builds, one release nekkod for all, a Mac in normal use. `node scripts/perf/run.mjs --only latency --no-gpu --report-only`. Before is `aba69c00a`, after is `72aa77273` (#5747), fixed is after plus `currentLang`. Two sets: before / after / after / before / after / before / before / after, then before / after / fixed / fixed / after / before.
+
+| Mean, ms (samples) | Before | After | Fixed |
+|---|---:|---:|---:|
+| Cold chat, frame painted, set 1 | 11.8 (132) | 11.2 (132) | - |
+| Cold chat, frame painted, set 2 | 11.0 (66) | 12.4 (66) | 11.4 (66) |
+| Key to paint in the message box, set 1 | 2.94 (600) | 3.10 (600) | - |
+| Key to paint in the message box, set 2 | 2.96 (300) | 3.01 (300) | 2.95 (300) |
+
+Why: the two sets disagree on cold chats, so what #5747 showed on Linux (1.5 ms at p95 in both pairs) was not reproduced, nor ruled out for a slower computer. Each text worked out the language again from the setting and the computer's list, and the message box draws again on each key. It is now worked out once and kept until either changes.
+
 ### #5661 ChatGPT reconnect: isolate chat rendering cost (2026-12-24)
 Area: renderer
 Result: a small local cold-paint increase in both pairs, not a reproduction of the larger Linux gap.
@@ -2766,6 +2956,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 
 - Phones and an offline computer (#5746): perceived-latency change, nothing timed on a device. The case: Philip opened a chat on his iPhone with his MacBook offline and it took about 15 s to sync. The wait was the handshake timeout (`handshakeTimeout`, 15 s), which calls sat out even after the relay had said `agent-offline`, plus up to 4 s per LAN or tailnet dial that hangs while the computer sleeps. Now the relay's offline word ends the wait, and the phone asks the hosted relay (`/room-presence`) while dialing direct addresses and moves to it when the computer is away. Unit tests (iPhone NekkoProtocol, Android protocol) check that a call fails within 1 s instead of the 10 s wait they configure, and that an offline answer moves to the relay without dialing the tailnet. Not measured: time from tapping a chat to its saved copy and *offline* on a real iPhone and Android phone against the deployed relay, before and after.
 

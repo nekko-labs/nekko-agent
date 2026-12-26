@@ -11,6 +11,10 @@ area: phone
 
 An agent that writes a report, a chart or a small web page links it in its reply, usually as an absolute path or a `file://` URL, often outside the chat's folder (a chat may have no folder at all). An agent that starts a dev server links `http://localhost:5173`. On the desktop both open. On a paired phone neither did: the phone can't reach the computer's disk or its loopback ports. The owner wants to tap those links on the phone and see the thing the agent made, without the phone gaining general access to the computer's files or network.
 
+## When the computer can't answer
+
+`[implemented 2026-12-25 on both phones; Android unit tests; the iPhone's tests run in CI; not yet tried on a device]` A linked file the computer can't give whole (asleep, not connected, larger than the phone's limit, gone since) opens from the copy the phone's Library holds, when the chat's own computer synced one. The copy is not kept in memory, so the computer's file shows again once it answers. Without a copy the message is unchanged. See [A file opens while its computer is away](../chat/chat-artifact-cards-and-session-local-documents.md#a-file-opens-while-its-computer-is-away).
+
 ## What the computer serves
 
 Two read-class phone channels (the device's **Read** switch applies; refused `read-off` when off). Both are scoped to **what the agent linked in that chat's assistant messages**, and nothing else.
@@ -59,5 +63,5 @@ Two read-class phone channels (the device's **Read** switch applies; refused `re
 
 ## Not yet
 
-- The phone UI (tapping a link, rendering a page and its assets, a preview) landed separately on main; this backend PR does not verify it. Android's (AN-35) is in [native-android-app.md](native-android-app.md): it intercepts every web view request on `https` hosts under `.invalid` instead of the iPhone's custom schemes, and sends a Content-Security-Policy that keeps a page's connections on them; WebRTC is not covered by either.
+- The phone UI (tapping a link, rendering a page and its assets, a preview) landed separately on main; this backend PR does not verify it. Android's (AN-35) is in [native-android-app.md](native-android-app.md): it intercepts every web view request on `https` hosts under `.invalid` instead of the iPhone's custom schemes, and sends a Content-Security-Policy on every answer, errors and refusals included, that keeps a page's connections on them. The iPhone also removes `RTCPeerConnection` from every preview frame; Android does not yet, so WebRTC is not covered there. A web link in an iPhone preview shows its address and asks before it opens.
 - Not run from a device or over the managed relay. A daemon HTTP integration test seeds a chat with assistant messages on disk and exercises both channels, missing chats, user-only links and page assets. It does not exercise pairing or the encrypted relay; the phone gate is tested separately and held to the TS by golden cases.

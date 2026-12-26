@@ -24,9 +24,10 @@ export function usePluginSlot(slot: string): SurfaceEntry[] {
  * Every plugin surface in `slot`, each titled with its plugin, at a fixed height.
  * `chatId` is the chat the slot sits under; only `chat.footer` passes it on to
  * its panels (#5069), null when there is no chat.
+ * `plugin` keeps the surfaces of one plugin only.
  */
-export function PluginSlot({ slot, height, className = '', chatId }: { slot: string; height: number; className?: string; chatId?: string | null }) {
-  const items = usePluginSlot(slot);
+export function PluginSlot({ slot, height, className = '', chatId, plugin }: { slot: string; height: number; className?: string; chatId?: string | null; plugin?: string }) {
+  const items = usePluginSlot(slot).filter((s) => !plugin || s.from?.plugin === plugin);
   const placements = usePlacements();
   if (!items.length) return null;
   const movable = new Map(movables(items, placements).map((m) => [m.surface.id, m]));

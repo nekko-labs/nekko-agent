@@ -22,11 +22,11 @@ final class SecurityEvidenceTests: XCTestCase {
         attach(app, "always-allow-tool")
 
         // (b) The Configurations sheet's Approvals: No restrictions warns before anything changes.
-        // The configuration under the message box opens the Configurations sheet, whose Approvals segments hold No restrictions.
+        // The configuration under the message box opens the Configurations sheet, with one row per Approvals level.
         let picker = app.buttons["chat.configurations"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let yolo = app.buttons["No restrictions"].firstMatch
+        let yolo = app.buttons["configurations.approvals.yolo"]
         XCTAssertTrue(yolo.waitForExistence(timeout: 5))
         yolo.tap()
         let title = app.staticTexts["yoloWarning.title"]

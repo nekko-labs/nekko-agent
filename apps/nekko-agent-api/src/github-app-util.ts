@@ -23,12 +23,13 @@ export function makeAppJwt(config: GitHubAppConfig): string {
 }
 
 /**
- * Mint a narrowed installation token for a given installation ID.
+ * Mint an installation token narrowed to one repo ("owner/name") and the given permissions.
  * Returns the token string, or null on failure.
  */
 export async function makeInstallationToken(
   config: GitHubAppConfig,
   installationId: number,
+  repo: string,
   permissions: Record<string, string>,
   fetcher: FetchFn = fetch,
 ): Promise<string | null> {
@@ -43,7 +44,7 @@ export async function makeInstallationToken(
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ permissions }),
+    body: JSON.stringify({ repositories: [repo.slice(repo.indexOf("/") + 1)], permissions }),
   });
   if (!res.ok) return null;
   const data = await res.json() as Record<string, unknown>;

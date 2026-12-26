@@ -1,10 +1,11 @@
 import type { ComputerStatus, NekkoApi } from '@nekko-agent/shared';
+import { withinHours, type Hours } from '../fleetHours.js';
 
 export const tiers = ['Quick', 'Standard', 'Heavy'] as const;
 export type Tier = typeof tiers[number];
 export type Preference = 'Balanced' | 'Dedicated' | 'Personal';
-/** A computer's part in the fleet. `paused`: it takes no new Fleet work. */
-export type Host = { id: string; name: string; model: string; tier: Tier; dedicated: boolean; paused?: boolean };
+/** A computer's part in the fleet. `paused`: it takes no new Fleet work. `hours`: it takes work only then. */
+export type Host = { id: string; name: string; model: string; tier: Tier; dedicated: boolean; paused?: boolean; hours?: Hours };
 export const here = 'here';
 export const writable = (c: ComputerStatus) => c.state === 'online' && c.change && c.read;
 
@@ -67,7 +68,7 @@ export class FleetBusy extends Error {
 
 export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference) {
   const computers = (await api.listComputers().catch(() => null)) ?? [];
-  const eligible = hosts.filter(h => h.model && !h.paused && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
+  const eligible = hosts.filter(h => h.model && !h.paused && withinHours(h.hours) && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
   const ready = await Promise.all(eligible.map(h => available(api, h, effort)));
   const free = eligible.filter((_, i) => ready[i]);
   const host = choose(free, effort, preference);
@@ -86,12 +87,17 @@ export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effor
 
 /** What a computer is doing now, for the Fleet page; null when it did not answer. */
 export type Activity = 'free' | 'person' | 'working' | 'strained';
-export async function activityOf(api: NekkoApi, id: string): Promise<Activity | null> {
+export async function activityOf(api: NekkoApi, id: string): Promise<Activity | null> { return (await seen(api, id)).activity; }
+
+/** What kind of computer it says it is; older versions don't say. */
+export type Form = 'laptop' | 'desktop' | 'server' | 'vm';
+const FORMS: readonly unknown[] = ['laptop', 'desktop', 'server', 'vm'];
+
+/** One look at a computer: what it is doing, and what it is. */
+export async function seen(api: NekkoApi, id: string): Promise<{ activity: Activity | null; form?: Form }> {
   const a = await bounded(id === here ? api.fleetActivity?.() ?? Promise.resolve(null) : api.computerRead(id, 'activity:state'));
-  if (!a || typeof a !== 'object') return null;
+  if (!a || typeof a !== 'object') return { activity: null };
   const r = a as Record<string, unknown>;
-  if (r.chatActive === true) return 'working';
-  if (Array.isArray(r.strain) && r.strain.length) return 'strained';
-  if (r.userActive === true) return 'person';
-  return 'free';
+  const activity: Activity = r.chatActive === true ? 'working' : Array.isArray(r.strain) && r.strain.length ? 'strained' : r.userActive === true ? 'person' : 'free';
+  return FORMS.includes(r.form) ? { activity, form: r.form as Form } : { activity };
 }

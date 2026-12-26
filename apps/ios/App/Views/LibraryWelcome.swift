@@ -45,6 +45,8 @@ struct LibraryWelcome: View {
         .padding(.bottom, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.paper.ignoresSafeArea())
+        // A container, or its identifier replaces the ones on its buttons.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.welcome")
     }
 }

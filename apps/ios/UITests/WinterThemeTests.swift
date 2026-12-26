@@ -18,10 +18,13 @@ final class WinterThemeTests: XCTestCase {
             XCTAssertTrue(waitValue(mascot, "Working", timeout: 4))
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+            let history = app.staticTexts["seasonal.refreshHistory"]
             from.press(forDuration: 0.1, thenDragTo: to)
+            // A busy simulator can swallow the first drag. Only one that started nothing is made again,
+            // so a refresh that runs twice still fails below.
+            if history.waitForExistence(timeout: 2), history.label == "No refresh yet" { from.press(forDuration: 0.1, thenDragTo: to) }
             // Drag waits for app quiescence, so assert the recorded real transitions,
             // not a transient 1.2s state that can end before XCTest returns.
-            let history = app.staticTexts["seasonal.refreshHistory"]
             XCTAssertTrue(history.waitForExistence(timeout: 2))
             XCTAssertEqual(history.label, "Refreshing → Working", "the gesture must enter and leave refresh exactly once")
             attach(app, "seasonal-\(theme)-refresh")

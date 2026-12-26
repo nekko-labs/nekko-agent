@@ -2,6 +2,8 @@
 import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
+import { LANGUAGE_CHANNEL, packWords, setShellLanguage, tx } from '../shellTexts.js';
+import { pickLanguage, supportedLanguage, type Language } from '../languages.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, START_FRESH_CHANNEL, startFresh, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
@@ -20,7 +22,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
-import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme, watchFrameInput, focusedFrameIndex } from './modProtocol.js';
+import { guardModFrames, guardPermissions, handleModProtocol, registerModScheme, watchFrameInput, focusedFrameIndex } from './modProtocol.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -29,7 +31,7 @@ import { createForegroundGuard, holdNotices, type ForegroundGuard } from './fore
 import { startAgentBrowser } from './agentBrowser.js';
 import { guardSession } from './connectionsGuard.js';
 import { registerArtifactPreview } from './artifactPreview.js';
-import { registerHtmlPreview } from './htmlPreview.js';
+import { guardPreviewFrames, registerHtmlPreview, type HtmlPreviewPages } from './htmlPreview.js';
 import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { registerSharedFiles } from './sharedFiles.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
@@ -99,6 +101,7 @@ let engine: EngineProcess | null = null;
 /** Settings > Connections, for the pages Chromium loads itself (connectionsGuard.ts). */
 const readConnections = async () => (await engine?.call<AppSettings>(IpcChannels.settingsGet))?.connections;
 const webviewGuests = new Set<number>();
+let previewPages: HtmlPreviewPages | null = null;
 // Opt-in crash reports (telemetry.rs drops them while reports are off). A
 // monitor only: Node still crashes the way it did.
 process.on('uncaughtExceptionMonitor', (err) => {
@@ -235,26 +238,39 @@ function installMacAppMenu(): void {
     {
       label: app.name,
       submenu: [
-        { label: `About ${app.name}`, click: send('nekko-agent://about') },
+        { label: tx('About {app}', { app: app.name }), click: send('nekko-agent://about') },
         { type: 'separator' },
-        { label: 'Settings…', accelerator: 'Cmd+,', click: send('nekko-agent://settings') },
+        { label: tx('Settings…'), accelerator: 'Cmd+,', click: send('nekko-agent://settings') },
         { type: 'separator' },
-        { role: 'services' },
+        { role: 'services', label: tx('Services') },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        { role: 'hide', label: tx('Hide {app}', { app: app.name }) },
+        { role: 'hideOthers', label: tx('Hide Others') },
+        { role: 'unhide', label: tx('Show All') },
         { type: 'separator' },
-        { role: 'quit' },
+        { role: 'quit', label: tx('Quit {app}', { app: app.name }) },
       ],
     },
-    { role: 'editMenu' },
+    { role: 'editMenu', label: tx('Edit') },
     // The stock View menu's zoom items would catch ⌘+ and ⌘− before the page
     // and zoom past Settings' text size; the page steps that setting itself.
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
-    { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Send Feedback…', click: send('nekko-agent://feedback?from=menu') }] },
+    { label: tx('View'), submenu: [{ role: 'reload', label: tx('Reload') }, { role: 'forceReload', label: tx('Force Reload') }, { role: 'toggleDevTools', label: tx('Toggle Developer Tools') }, { type: 'separator' }, { role: 'togglefullscreen', label: tx('Toggle Full Screen') }] },
+    { role: 'windowMenu', label: tx('Window') },
+    { role: 'help', label: tx('Help'), submenu: [{ label: tx('Send Feedback…'), click: send('nekko-agent://feedback?from=menu') }] },
   ]));
+}
+
+/** The tray, the menu bar and notifications in `lang`, redrawn once its words are read. */
+async function applyShellLanguage(lang: Language, pack?: Record<string, string>): Promise<void> {
+  await setShellLanguage(lang, pack);
+  if (process.platform === 'darwin') installMacAppMenu();
+  desktopTray?.languageChanged();
+}
+
+/** The language chosen in the saved settings, until the page reports the one it is in. */
+function savedLanguage(dir: string): unknown {
+  try { return (JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as Partial<AppSettings>).language; }
+  catch { return undefined; }
 }
 
 function resolveWindowIcon(): string | undefined {
@@ -317,6 +333,20 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
   return win;
 }
 
+/** Whether an address is the app's own page. */
+function isRendererUrl(url: string): boolean {
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  try {
+    if (rendererUrl) return new URL(url).origin === new URL(rendererUrl).origin;
+    if (!url.startsWith('file://')) return false;
+    const target = resolve(fileURLToPath(url));
+    const rendererDir = resolve(join(__dirname, '../renderer'));
+    return target === rendererDir || target.startsWith(`${rendererDir}${sep}`);
+  } catch {
+    return false;
+  }
+}
+
 /** Everything an app window's page needs, main window or screen window alike. */
 function wireAppWindow(win: BrowserWindow): void {
   // Reload and devtools used to hang off the View menu. The menu is gone, the
@@ -352,9 +382,11 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('render-process-gone', forgetVisibility);
   // Plugin frames stay on their own plugin's files (#4337).
   guardModFrames(win.webContents);
+  // An offline HTML preview stays on its folder's pages: an address it left for could carry what it read.
+  guardPreviewFrames(win.webContents, (url) => previewPages?.pageOf(url) ?? null);
   frameInputs.set(windowId, watchFrameInput(win.webContents, { contentOrigin: () => win.getContentBounds(), zoom: () => win.webContents.getZoomFactor() }));
-  // The app makes no WebRTC calls; without UDP outside a proxy a plugin frame
-  // can't send data around its content policy that way (#4337).
+  // The app makes no WebRTC calls, so no frame sends UDP outside a proxy (#4337).
+  // That leaves TCP: a plugin's page has no peer connections at all (modProtocol.ts).
   win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   win.webContents.setWindowOpenHandler(({ url }) => {
     // The click comes from this foreground desktop window, not the background daemon.
@@ -363,26 +395,7 @@ function wireAppWindow(win: BrowserWindow): void {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
-    const sameApp = rendererUrl
-      ? (() => {
-          try {
-            return new URL(url).origin === new URL(rendererUrl).origin;
-          } catch {
-            return false;
-          }
-        })()
-      : (() => {
-          if (!url.startsWith('file://')) return false;
-          try {
-            const target = resolve(fileURLToPath(url));
-            const rendererDir = resolve(join(__dirname, '../renderer'));
-            return target === rendererDir || target.startsWith(`${rendererDir}${sep}`);
-          } catch {
-            return false;
-          }
-        })();
-    if (sameApp) return;
+    if (isRendererUrl(url)) return;
     event.preventDefault();
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
   });
@@ -390,6 +403,11 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('did-attach-webview', (_event, guest) => {
     webviewGuests.add(guest.id);
     guest.once('destroyed', () => webviewGuests.delete(guest.id));
+    // A window of its own would be outside the pane's Connections switch, so a link that asks for one opens in the pane.
+    guest.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void guest.loadURL(url).catch(() => undefined);
+      return { action: 'deny' };
+    });
     if (!webviewGuarded) {
       webviewGuarded = true;
       guardSession(guest.session, 'browser-pane', readConnections, (id: number | undefined) => id != null && webviewGuests.has(id));
@@ -401,7 +419,11 @@ function wireAppWindow(win: BrowserWindow): void {
       return;
     }
     delete webPreferences.preload;
+    // The pane is guarded in the default session only.
+    delete webPreferences.partition;
     webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.webSecurity = true;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
   });
@@ -764,8 +786,8 @@ app.whenReady().then(async () => {
   if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
-  const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
-  registerLibraryThumbnails((sender) => applicationWindows.has(sender.id), isPreviewServedUrl);
+  const previews = previewPages = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
+  registerLibraryThumbnails((sender) => applicationWindows.has(sender.id), previews.served);
   registerSharedFiles((sender) => applicationWindows.has(sender.id));
   // Main's console, teed to `<dataDir>/logs/app.log` (appLog.ts); nekkod serves it as `logs:read('app')`.
   startAppLog(dataDir);
@@ -808,7 +830,7 @@ app.whenReady().then(async () => {
   // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
   const engineForMods = engine;
   handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
-  guardModPermissions(session.defaultSession);
+  guardPermissions(session.defaultSession, (contents, url) => applicationWindows.has(contents.id) && isRendererUrl(url));
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
   // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.
@@ -841,7 +863,7 @@ app.whenReady().then(async () => {
     const owned = focused && applicationWindows.has(focused.webContents.id) ? focused : null;
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
-  });
+  }, deliverLink);
   // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
   const postHeld = holdNotices(foreground, nativeNotifications.post);
   ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {
@@ -864,6 +886,12 @@ app.whenReady().then(async () => {
   registerIpc(engine, (sender) => applicationWindows.has(sender.id));
   registerWebAuthnCeremony();
   setWindowStateDir(dataDir);
+  void applyShellLanguage(pickLanguage(savedLanguage(dataDir), app.getPreferredSystemLanguages()));
+  ipcMain.on(LANGUAGE_CHANNEL, (event, lang: unknown, pack: unknown) => {
+    // A code main doesn't know is a plugin's language: its words come with it.
+    const known = supportedLanguage(lang) ?? (typeof lang === 'string' && /^[a-z]{2,3}$/.test(lang) && pack ? lang : undefined);
+    if (known && trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) void applyShellLanguage(known, packWords(pack));
+  });
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
@@ -887,7 +915,7 @@ app.whenReady().then(async () => {
       feedback: () => deliverLink('nekko-agent://feedback?from=tray'),
       openMonitor: () => {
         try { openMonitorTerminal({ packaged: app.isPackaged, exePath: process.execPath, resourcesPath: app.isPackaged ? process.resourcesPath : undefined, appPath: app.getAppPath(), feedDir: monitorDir }); }
-        catch (e) { dialog.showErrorBox('Nekko Agent', e instanceof Error ? e.message : 'Could not open the Model Server Monitor.'); }
+        catch (e) { dialog.showErrorBox('Nekko Agent', e instanceof Error ? e.message : tx('Could not open the Model Server Monitor.')); }
       },
       serviceStarted: () => { for (const win of BrowserWindow.getAllWindows()) win.webContents.reload(); },
       quit: () => app.quit(),

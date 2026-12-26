@@ -92,6 +92,8 @@ final class AppModel {
     enum ComposerEntry { case text, photos }
     /// One-shot intent on the existing new-chat route; never a second draft.
     var composerEntry: ComposerEntry?
+    /// Files attached in New chat. Kept here, not in its screen, so turning the phone or minimizing keeps them.
+    var newChatFiles = FileTray()
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?
@@ -234,7 +236,18 @@ final class AppModel {
         let phoneBeta = PhoneProviders.betaOn(stored: prefs.phoneCloudBeta, hasAnything: phone.hasAnything)
         if prefs.phoneCloudBeta == nil && phoneBeta { prefs.phoneCloudBeta = true }
         phone.available = phoneBeta
+        // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+        previews.synced = { [weak self] path in
+            guard let self, let computer = self.store.active,
+                  let entry = LibraryMatch.ownCopy(for: path, in: self.cloud.libraryEntries, computerId: computer.id, computerName: computer.name),
+                  let url = self.cloud.libraryURL(entry) else { return nil }
+            return try? Data(contentsOf: url)
+        }
         if NativeFixtureRoute.isolated { return }
+        store.outbox.canConfirm = { [weak self] in
+            guard let self else { return false }
+            return self.foreground && UIApplication.shared.applicationState != .background && !(self.prefs.appLock && self.lock.locked)
+        }
         // Here, not in `start()`: a tap on the card can launch the app in the
         // background, locked, and the card needs no connection to answer it.
         activities.level = { [weak self] in self?.prefs.liveActivityLevel ?? .none }
@@ -375,6 +388,8 @@ final class AppModel {
         OutboxRefresh.cancel()
         if started {
             store.nudge()
+            // A chat waiting for Face ID could not ask for it in the background.
+            if !store.outbox.unconfirmed.isEmpty { store.flushOutbox() }
             Task { await cloud.syncQuietly() }
             // Edits to shared files that an earlier run could not send: made offline, or cut short.
             Task { await sharedEdits.sendUnsent() }
@@ -433,7 +448,8 @@ final class AppModel {
         if store.conn != .online { store.reconnect() }
         let online = await waitOnline(seconds: 20)
         if online { await store.outbox.flush() }
-        let done = store.outbox.items.isEmpty
+        // One that waits for Face ID can only go once the app is open.
+        let done = store.outbox.items.allSatisfy { store.outbox.unconfirmed.contains($0.id) }
         Log.background.info("Background delivery: \(waiting, privacy: .public) waiting, online \(online, privacy: .public), \(self.store.outbox.items.count, privacy: .public) left")
         if !done { OutboxRefresh.schedule() }
         return done

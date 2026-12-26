@@ -12,7 +12,5 @@
     <string name="model_clear_search">Clear search</string>
     <string name="model_limit_resets">Resets %1$s</string>
     <string name="configurations_where">Where it runs</string>
-    <string name="configurations_manage_folders">Manage folders</string>
-    <string name="configurations_no_folder">No folder</string>
     <string name="configurations_gone">The configuration you picked was deleted on your computer. This chat starts in the one shown.</string>
 </resources>

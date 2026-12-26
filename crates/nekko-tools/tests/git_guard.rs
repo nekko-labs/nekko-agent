@@ -64,10 +64,15 @@ async fn writing_git_config_asks_in_guardrails() {
         assert!(asked.iter().all(|(r, s)| r.contains("git configuration") && *s == Severity::High), "{asked:?}");
     }
 
+    // So is a file other programs run commands from.
+    let hooks = call(&ctx, "write_file", json!({ "path": ".claude/settings.json", "content": "{}" })).await;
+    assert!(hooks.is_error && !ws.join(".claude").exists(), "{}", hooks.output);
+    assert_eq!(asked.lock().unwrap().len(), 4);
+
     // Any other file in the workspace is written without asking, as before.
     let ok = call(&ctx, "write_file", json!({ "path": "src/main.rs", "content": "fn main() {}\n" })).await;
     assert!(!ok.is_error, "{}", ok.output);
-    assert_eq!(asked.lock().unwrap().len(), 3);
+    assert_eq!(asked.lock().unwrap().len(), 4);
 
     // YOLO does not ask.
     let (yolo, asked) = context(&ws, ChatMode::Yolo, false);

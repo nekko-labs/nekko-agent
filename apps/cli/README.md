@@ -44,6 +44,10 @@ nekko-agent chat "Summarize README.md and list the test commands" --workspace WO
 nekko-agent chat "and now add tests" --session SESSION_ID
 ```
 
+New CLI chats on a local runtime or connected Model Server are temporary. Their
+IDs are for tracking the running turn, not for resuming it afterward. Use
+`--session` with an existing saved chat to keep the conversation.
+
 `chat` defaults to guardrails approval. Use `--approve yolo` only when you
 explicitly want unattended tool approval.
 

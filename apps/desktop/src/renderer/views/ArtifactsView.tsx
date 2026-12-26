@@ -33,6 +33,7 @@ import {
   artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
   type ArtifactEntry, type ArtifactKind,
 } from '../artifactsIndex.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /** Where a chat's relative links resolve: its checkout of the primary folder, else that folder. */
 function basePathOf(session: { workspaceId?: string; gitWorktrees?: Record<string, { path?: string }> }, workspaces: Array<{ id: string; path: string }>): string | undefined {
@@ -49,13 +50,13 @@ const when = (at: number) => {
  * another computer. With its computer named already (on the line, or as the group's heading),
  * another computer's file names the chat it came from there instead.
  */
-const cameFrom = (e: ArtifactEntry, computerNamed = false) => (e.source === 'shared' ? SHARED_WITH_YOU : e.source === 'cloud'
-  ? computerNamed ? e.sessionTitle || 'Synced file' : `From ${e.device}`
-  : e.sessionId ? e.sessionTitle : `${e.sessionTitle} designs folder`);
+const cameFrom = (e: ArtifactEntry, computerNamed = false) => (e.source === 'shared' ? tx(SHARED_WITH_YOU) : e.source === 'cloud'
+  ? computerNamed ? e.sessionTitle || tx('Synced file') : tx('From {device}', { device: `${e.device}` })
+  : e.sessionId ? e.sessionTitle : tx('{name} designs folder', { name: e.sessionTitle }));
 /** The file's computer, when files from more than one are listed and the line names it (#3144). */
 const computerName = (e: ArtifactEntry) => fileComputer(e) ?? thisComputerName();
 const fromAndWhen = (e: ArtifactEntry, computer: boolean, computerNamed: boolean) =>
-  [computer && computerName(e), cameFrom(e, computerNamed), when(e.at), e.versions && `${e.versions.length} versions`].filter(Boolean).join(' · ');
+  [computer && computerName(e), cameFrom(e, computerNamed), when(e.at), e.versions && tx('{n} versions', { n: e.versions.length })].filter(Boolean).join(' · ');
 /** A design the canvas can show: an HTML page. Images and the rest open in the file pane. */
 const isHtml = (path: string) => /\.html?$/i.test(path);
 const extOf = (filename: string) => (filename.includes('.') ? filename.split('.').pop() ?? '' : '');
@@ -111,13 +112,13 @@ const LAYOUT_ICONS: Record<LibraryLayout, React.ReactNode> = {
   cards: <><rect x="2" y="2.5" width="12" height="11" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2 9h12M4.5 11.2h5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></>,
 };
 const GROUP_BY_OPTIONS: ReadonlyArray<SlideOption<LibraryGroupBy>> = [
-  { id: 'kind', label: 'Group by kind', content: 'Kind' },
-  { id: 'computer', label: 'Group by computer', content: 'Computer' },
+  { id: 'kind', label: msg('Group by kind'), content: msg('Kind') },
+  { id: 'computer', label: msg('Group by computer'), content: msg('Computer') },
 ];
 /** A design shows on its canvas or as the file itself (source, viewport sizes). */
 const VIEW_AS_OPTIONS: ReadonlyArray<SlideOption<'canvas' | 'source'>> = [
-  { id: 'canvas', label: 'Canvas', content: 'Canvas' },
-  { id: 'source', label: 'Source', content: 'Source' },
+  { id: 'canvas', label: msg('Canvas'), content: msg('Canvas') },
+  { id: 'source', label: msg('Source'), content: msg('Source') },
 ];
 const LAYOUT_OPTIONS: ReadonlyArray<SlideOption<LibraryLayout>> = LIBRARY_LAYOUTS.map((l) => ({
   id: l.id,
@@ -164,6 +165,7 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
  * from.
  */
 export function ArtifactsView() {
+  useTexts();
   const { sessions, workspaces, refreshSessions, profile, sharedCopies, loadSharedCopies } = useStore(useShallow((s) => ({
     sessions: s.sessions,
     workspaces: s.settings?.workspaces ?? [],
@@ -349,10 +351,15 @@ export function ArtifactsView() {
   const listWide = layout === 'list' && !selected;
   const browsing = !selected && layout !== 'list' && shown.length > 0;
 
+  // The sliders' words are made again when the language changes.
+  const allWord = tx('All');
+  const groupByOptions = useMemo(() => GROUP_BY_OPTIONS.map((o) => ({ ...o, label: tx(o.label), content: tx(o.content as string) })), [allWord]);
+  const viewAsOptions = useMemo(() => VIEW_AS_OPTIONS.map((o) => ({ ...o, label: tx(o.label), content: tx(o.content as string) })), [allWord]);
+  const layoutOptions = useMemo(() => LAYOUT_OPTIONS.map((o) => ({ ...o, label: tx(o.label) })), [allWord]);
   const typeOptions = useMemo<ReadonlyArray<SlideOption<Show>>>(() => [
-    { id: 'all', label: `All, ${total}`, content: <>All <span className="slide-toggle-count">{total}</span></> },
+    { id: 'all', label: tx('All, {n}', { n: total }), content: <>{allWord} <span className="slide-toggle-count">{total}</span></> },
     ...kinds.map((g) => ({ id: g.kind.id, label: `${g.kind.label}, ${g.items.length}`, content: <>{g.kind.label} <span className="slide-toggle-count">{g.items.length}</span></> })),
-  ], [kinds, total]);
+  ], [kinds, total, allWord]);
 
   // A stable number per file for its transition names, so a tile morphs into its own new place.
   const ids = useRef(new Map<string, number>());
@@ -382,7 +389,7 @@ export function ArtifactsView() {
     if (!libraryRequest) return;
     useStore.setState({ libraryRequest: null });
     const chat = libraryRequest.sessionId ? sessions.find((s) => s.id === libraryRequest.sessionId) : undefined;
-    const origin = libraryRequest.sessionId ? { id: libraryRequest.sessionId, title: chat?.title ?? 'Chat' } : undefined;
+    const origin = libraryRequest.sessionId ? { id: libraryRequest.sessionId, title: chat?.title ?? tx('Chat') } : undefined;
     const found = libraryEntryFor(everything, libraryRequest.path, origin);
     unlisted.current = found.listed ? null : { path: found.entry.path, origin };
     setShowIntro(false);
@@ -480,12 +487,12 @@ export function ArtifactsView() {
     const result = await syncSharedEdit(id, which);
     await settled(result);
     if (which !== 'theirs' || result.state !== 'current') return;
-    useStore.getState().pushToast('info', 'You have their version now.', { action: { label: 'Undo', run: () => void (async () => {
+    useStore.getState().pushToast('info', tx('You have their version now.'), { action: { label: tx('Undo'), run: () => void (async () => {
       const theirs = (await window.nekko.readFile(path)).content;
       await keepSharedEdit(id, mine);
       shareArrived({ path, read: theirs, written: mine }, true);
       sendSharedEditSoon(id, 0);
-    })().catch(() => useStore.getState().pushToast('error', 'Could not bring your version back.')) } });
+    })().catch(() => useStore.getState().pushToast('error', tx('Could not bring your version back.'))) } });
   };
   // A newer version replaced the copy (perhaps under a new name): the open file follows it.
   useEffect(() => {
@@ -545,8 +552,8 @@ export function ArtifactsView() {
       </button>
       {layout === 'cards' && e.source !== 'shared' && (
         <div className="library-tile-actions">
-          <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => window.nekko.openPath(e.path)} title="Open with the system's default app">
-            <ExternalIcon className="h-3 w-3" /> Open file
+          <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => window.nekko.openPath(e.path)} title={tx("Open with the system's default app")}>
+            <ExternalIcon className="h-3 w-3" /> {tx('Open file')}
           </button>
           <CopyLinkButton path={e.path} className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" />
         </div>
@@ -562,7 +569,7 @@ export function ArtifactsView() {
   const loading = storedIndex === null ? !readOnce : displayedFromChats === null;
   // No files at all yet: the illustrated placeholder fills the page in every layout.
   const noFiles = indexed && total === 0;
-  const empty = query && entries && shown.length === 0 ? 'Nothing matches.' : null;
+  const empty = query && entries && shown.length === 0 ? tx('Nothing matches.') : null;
 
   /** Placeholder rows and tiles shown before the first list is known (#3043), typing in like every other skeleton. */
   const listSkeleton = (
@@ -600,15 +607,15 @@ export function ArtifactsView() {
   const placeholder = (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center" data-library-empty>
       <div className="w-full max-w-xs"><LibraryArtwork /></div>
-      <h2 className="text-xl font-semibold">What your agents made</h2>
+      <h2 className="text-xl font-semibold">{tx('What your agents made')}</h2>
       <p className="max-w-sm text-sm text-ink-faint">
-        Nothing here yet. Reports, pages, designs and diagrams your agents write or link to in a chat show up here, grouped by kind.
+        {tx('Nothing here yet. Reports, pages, designs and diagrams your agents write or link to in a chat show up here, grouped by kind.')}
       </p>
       <p className="mt-2 max-w-sm rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink-soft">
-        Try asking an agent: “Create a one-page report and link the file in your reply.”
+        {tx('Try asking an agent: “Create a one-page report and link the file in your reply.”')}
       </p>
       {!includeArchived && (
-        <button type="button" className="btn btn-ghost mt-1 text-xs" onClick={() => setIncludeArchived(true)}>Include archived chats</button>
+        <button type="button" className="btn btn-ghost mt-1 text-xs" onClick={() => setIncludeArchived(true)}>{tx('Include archived chats')}</button>
       )}
     </div>
   );
@@ -618,39 +625,39 @@ export function ArtifactsView() {
       {showIntro && <LibraryIntro onClose={closeIntro} />}
       <SharedFileLoader />
       <header className={`${full ? 'hidden' : selected ? 'hidden md:flex' : 'flex'} min-w-0 items-center gap-3 border-b border-line px-4 py-2`}>
-        {!hasAppChrome && <h1 className="view-title shrink-0">Library</h1>}
+        {!hasAppChrome && <h1 className="view-title shrink-0">{tx('Library')}</h1>}
         {!noFiles && (
           <div className="library-types min-w-0 overflow-x-auto">
-            <SlideToggle label="Show" options={typeOptions} value={current} onChange={pickShow} transitionName="library-show" />
+            <SlideToggle label={tx('Show')} options={typeOptions} value={current} onChange={pickShow} transitionName="library-show" />
           </div>
         )}
         <span className="ml-auto" />
         {everything && <LibrarySyncSummary library={library} entries={everything} />}
-        <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{entries ? `${total} item${total === 1 ? '' : 's'}` : loading ? '' : 'Reading chats…'}</span>
-        <button type="button" className="btn btn-ghost shrink-0 px-3 py-1 text-xs" onClick={() => setShowIntro(true)}>Library guide</button>
-        {!noFiles && <SlideToggle label="Layout" options={LAYOUT_OPTIONS} value={layout} onChange={pickLayout} iconOnly className="hidden shrink-0 md:inline-flex" transitionName="library-layout" />}
+        <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{entries ? total === 1 ? tx('1 item') : tx('{n} items', { n: total }) : loading ? '' : tx('Reading chats…')}</span>
+        <button type="button" className="btn btn-ghost shrink-0 px-3 py-1 text-xs" onClick={() => setShowIntro(true)}>{tx('Library guide')}</button>
+        {!noFiles && <SlideToggle label={tx('Layout')} options={layoutOptions} value={layout} onChange={pickLayout} iconOnly className="hidden shrink-0 md:inline-flex" transitionName="library-layout" />}
       </header>
 
       {noFiles && !selected ? placeholder : <div className="flex min-h-0 flex-1">
         <aside className={`library-list ${full ? 'hidden' : selected ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col ${listWide ? '' : 'md:w-[340px] md:border-r md:border-line'}`}>
           <div className={`space-y-2 px-3 pb-2 pt-3 ${listWide ? 'md:px-5' : ''}`}>
-            <input className="input rounded-lg px-3 py-1 text-xs" placeholder="Filter by name, file or chat…" aria-label="Filter Library" value={query} onChange={(e) => { setQuery(e.target.value); setSearchPages({}); }} />
+            <input className="input rounded-lg px-3 py-1 text-xs" placeholder={tx('Filter by name, file or chat…')} aria-label={tx('Filter Library')} value={query} onChange={(e) => { setQuery(e.target.value); setSearchPages({}); }} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <label className="flex items-center gap-2 text-2xs text-ink-faint">
-                <input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} /> Include archived chats
+                <input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} /> {tx('Include archived chats')}
               </label>
               {/* Only once Library holds another computer's files (#3144). */}
               {manyComputers && <>
                 <label className="flex items-center gap-2 text-2xs text-ink-faint" data-library-show-computer>
                   <input type="checkbox" checked={showComputer && !byComputer} disabled={byComputer}
-                    onChange={(e) => { setShowComputer(e.target.checked); saveLibraryShowComputer(e.target.checked); }} /> Show computer
+                    onChange={(e) => { setShowComputer(e.target.checked); saveLibraryShowComputer(e.target.checked); }} /> {tx('Show computer')}
                 </label>
-                <SlideToggle label="Group by" options={GROUP_BY_OPTIONS} value={groupBy} className="library-group-by ms-auto"
+                <SlideToggle label={tx('Group by')} options={groupByOptions} value={groupBy} className="library-group-by ms-auto"
                   onChange={(next) => transition(() => { setGroupBy(next); saveLibraryGroupBy(next); }, true)} />
               </>}
             </div>
           </div>
-          <div className={`min-h-0 flex-1 overflow-y-auto px-2 pb-3 ${listWide ? 'md:px-4' : ''}`} role="list" aria-label="Library files">
+          <div className={`min-h-0 flex-1 overflow-y-auto px-2 pb-3 ${listWide ? 'md:px-4' : ''}`} role="list" aria-label={tx('Library files')}>
             {loading ? listSkeleton : <>
               {empty && <p className="px-3 py-2 text-xs text-ink-faint">{empty}</p>}
               {shown.map((g) => {
@@ -666,11 +673,11 @@ export function ArtifactsView() {
                     <GroupHeading group={g} collapsible={canFold} collapsed={!open} onToggle={() => toggle(g.id)} />
                     <Fold open={open}>
                       {visible.map((e) => row(e, open && !full))}
-                      {g.items.length > limit && <button type="button" data-library-show-more aria-label={'Show more ' + g.label} className="btn btn-ghost mt-1 px-2 text-xs text-ink-soft" onClick={(ev) => {
+                      {g.items.length > limit && <button type="button" data-library-show-more aria-label={tx('Show more {group}', { group: g.label })} className="btn btn-ghost mt-1 px-2 text-xs text-ink-soft" onClick={(ev) => {
                         const group = ev.currentTarget.parentElement;
                         (searching ? setSearchPages : setPages)((prev) => ({ ...prev, [scope]: limit + SIDEBAR_PAGE }));
                         requestAnimationFrame(() => group?.querySelectorAll<HTMLElement>('[data-artifact-row]')[limit]?.focus());
-                      }}>Show more</button>}
+                      }}>{tx('Show more')}</button>}
                     </Fold>
                   </section>
                 );
@@ -683,37 +690,37 @@ export function ArtifactsView() {
           {selected ? (
             <>
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" onContextMenu={sharedCopy ? undefined : menuFor(openPath)}>
-                <button type="button" className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-xs" data-library-back aria-label="Back to Library" title="Back to Library (Esc)" onClick={() => select(null)}>
-                  <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> Library
+                <button type="button" className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-xs" data-library-back aria-label={tx('Back to Library')} title={tx('Back to Library (Esc)')} onClick={() => select(null)}>
+                  <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Library')}
                 </button>
                 {/* At least 10rem for the name: on a narrow window the actions wrap below instead. */}
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate text-sm font-semibold">{selected.title}</p>
                   {sharedCopy
                     ? <p className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-faint" data-library-shared-note>
-                      <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-medium text-accent">{SHARED_WITH_YOU}</span>
-                      {canEdit && <span className="shrink-0" data-library-can-edit>Can edit</span>}
-                      <span className="truncate" aria-live="polite">{held ? 'Not sent' : copyNote(copyCheck)}</span>
+                      <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-medium text-accent">{tx(SHARED_WITH_YOU)}</span>
+                      {canEdit && <span className="shrink-0" data-library-can-edit>{tx('Can edit')}</span>}
+                      <span className="truncate" aria-live="polite">{held ? tx('Not sent') : copyNote(copyCheck)}</span>
                     </p>
                     : <p className="truncate font-mono text-2xs text-ink-faint" title={openPath}>{openPath}</p>}
                 </div>
                 {/* Narrow windows already give the file the whole width. */}
                 <button type="button" className="btn btn-ghost hidden shrink-0 px-2 py-1 text-xs md:inline-flex" data-library-full aria-pressed={full}
-                  aria-label={full ? 'Show list' : 'Full screen'} onClick={() => setFull((on) => !on)} title={full ? 'Show the Library list beside the file' : 'Give the file the whole of Library'}>
+                  aria-label={full ? tx('Show list') : tx('Full screen')} onClick={() => setFull((on) => !on)} title={full ? tx('Show the Library list beside the file') : tx('Give the file the whole of Library')}>
                   <PanelLeftIcon className="h-3.5 w-3.5" />
                 </button>
-                {onCanvas && <SlideToggle label="Show the design as" options={VIEW_AS_OPTIONS} value={asFile ? 'source' : 'canvas'} onChange={(v) => setAsFile(v === 'source')} className="shrink-0" />}
+                {onCanvas && <SlideToggle label={tx('Show the design as')} options={viewAsOptions} value={asFile ? 'source' : 'canvas'} onChange={(v) => setAsFile(v === 'source')} className="shrink-0" />}
                 {sharedCopy ? <>
                   {/* Someone else's file: it opens and changes through its share, never as a file of this computer. */}
                   <button type="button" className="btn btn-ghost shrink-0 py-1 text-xs" data-library-remove-shared onClick={() => void removeShared(sharedCopy.id)} title="Remove this copy. The link opens it again.">
-                    Remove from Library
+                    {tx('Remove from Library')}
                   </button>
-                  <a className="btn shrink-0 gap-2 py-1 text-xs" data-library-view-web href={shareLink(sharedCopy)} target="_blank" rel="noopener noreferrer" title="Open the shared link in your browser">
-                    <ExternalIcon className="h-3.5 w-3.5" /> View on the web
+                  <a className="btn shrink-0 gap-2 py-1 text-xs" data-library-view-web href={shareLink(sharedCopy)} target="_blank" rel="noopener noreferrer" title={tx('Open the shared link in your browser')}>
+                    <ExternalIcon className="h-3.5 w-3.5" /> {tx('View on the web')}
                   </a>
                 </> : <>
-                  <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
-                    <ExternalIcon className="h-3.5 w-3.5" /> Open file
+                  <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title={tx("Open with the system's default app")}>
+                    <ExternalIcon className="h-3.5 w-3.5" /> {tx('Open file')}
                   </button>
                   <ShareViewers key={openPath} path={openPath} />
                   <ShareButton path={openPath} title={selected.title} />
@@ -721,8 +728,8 @@ export function ArtifactsView() {
               </div>
               {held && <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs" role="status" data-library-held>
                 <p className="min-w-0 flex-1 basis-60 text-warning-text">{copyNote(copyCheck, true)}</p>
-                {copyCheck?.state === 'conflict' && <button type="button" className="btn btn-primary shrink-0" data-library-keep-mine title="Your version becomes the newest. Theirs is kept for 30 days." onClick={() => void choose('mine')}>Keep mine</button>}
-                {copyCheck?.state !== 'unchecked' && <button type="button" className="btn shrink-0" data-library-use-theirs onClick={() => void choose('theirs')}>Use theirs</button>}
+                {copyCheck?.state === 'conflict' && <button type="button" className="btn btn-primary shrink-0" data-library-keep-mine title="Your version becomes the newest. Theirs is kept for 30 days." onClick={() => void choose('mine')}>{tx('Keep mine')}</button>}
+                {copyCheck?.state !== 'unchecked' && <button type="button" className="btn shrink-0" data-library-use-theirs onClick={() => void choose('theirs')}>{tx('Use theirs')}</button>}
               </div>}
               <div className="min-h-0 flex-1 overflow-hidden" key={`${onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}:${canEdit ? 'edit' : sharedCopy?.revision ?? ''}`}>
                 {onCanvas && !asFile
@@ -742,14 +749,14 @@ export function ArtifactsView() {
                 const kind = g.kind;
                 const limit = all && kind ? PREVIEW_LIMIT[layout as keyof typeof PREVIEW_LIMIT] : Infinity;
                 const more = kind && all && g.items.length > limit
-                  ? <button type="button" className="ml-auto shrink-0 rounded-md px-1 text-2xs font-medium text-accent hover:underline" onClick={() => pickShow(kind)}>See all {g.items.length}</button>
+                  ? <button type="button" className="ml-auto shrink-0 rounded-md px-1 text-2xs font-medium text-accent hover:underline" onClick={() => pickShow(kind)}>{tx('See all {n}', { n: g.items.length })}</button>
                   : undefined;
                 const key = g.id.replace(/[^a-z0-9-]/gi, '-');
                 return (
                   <section key={g.id} data-library-group={g.kind ?? g.id} aria-label={g.label}>
                     <GroupHeading group={g} collapsible={canFold} collapsed={isFolded(g.id)} onToggle={() => toggle(g.id)} more={more} large mover={`library-head-${key}`} />
                     <Fold open={!isFolded(g.id)}>
-                      <div className="library-tiles" role="list" aria-label={`${g.label} previews`}>{g.items.slice(0, limit).map((e) => tile(e, !isFolded(g.id)))}</div>
+                      <div className="library-tiles" role="list" aria-label={tx('{group} previews', { group: g.label })}>{g.items.slice(0, limit).map((e) => tile(e, !isFolded(g.id)))}</div>
                     </Fold>
                   </section>
                 );
@@ -758,9 +765,9 @@ export function ArtifactsView() {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
               <div className="w-full max-w-xs"><LibraryArtwork /></div>
-              <h2 className="text-xl font-semibold">What your agents made</h2>
+              <h2 className="text-xl font-semibold">{tx('What your agents made')}</h2>
               <p className="max-w-sm text-sm text-ink-faint">
-                Reports, pages, designs and diagrams from every chat, grouped by kind. Pick one to preview it, or open the chat it came from in Single agent view.
+                {tx('Reports, pages, designs and diagrams from every chat, grouped by kind. Pick one to preview it, or open the chat it came from in Single agent view.')}
               </p>
             </div>
           )}

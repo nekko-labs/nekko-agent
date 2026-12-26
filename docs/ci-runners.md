@@ -9,7 +9,7 @@ while you are away and the Mac is plugged in.
 The **Automations** panel on the Agent board shows your connected CI runners even
 when no chat automations are scheduled, in a short form: each runner's name, state,
 settings gear and switch, then only what is happening now, as one flat list: a running job (with its step
-and progress bar), a queued job, a VM starting or being deleted. A VM ready for a job is a
+and progress bar), a queued job, a VM starting, being saved or being deleted. A VM ready for a job is a
 count beside the state ("Running · 1 idle"), not a row. A queued job always shows **Start now**
 and **Skip**, since it is a decision waiting on you. A running job's actions (Cancel/Re-run,
 **Live log**) appear when you hover or Tab to the row, and take no width
@@ -29,7 +29,7 @@ support them; a temporary service failure shows an error and retries.
 ## See your other Macs
 
 With a Nekko Cloud Pro or Enterprise plan, share a Mac with your organization in
-**Settings > Nekko Cloud > Fleet management** (the switch is off until you turn it on). Every
+**Settings > Account > Fleet** (the switch is off until you turn it on). Every
 member then sees, under that Mac in **Computers**, one line per runner while it is online:
 "CI runner nekko-cloud-mac: running a job (1 of 2 VMs)", "ready", "waiting", "off" or "needs
 attention". Only the label, the state and the VM counts are shared, sealed so Nekko Cloud
@@ -373,12 +373,32 @@ The mode decides when the runner may take a job. You choose it when you
   the moment you need the Mac.
 - **Runner first**. For a docked Mac that mostly runs CI. Jobs finish even when you're busy.
 
-**VMs kept ready** (0, 1 or 2; default 1) is how many VMs stay booted and waiting, so a job starts
-at once instead of after a boot. Each holds its memory while it waits. Apple allows 2 macOS VMs per
+**VMs kept ready** (0, 1 or 2; default 0) is how many VMs stay booted and waiting, so a job starts
+at once. Each holds its memory while it waits. Apple allows 2 macOS VMs per
 Mac, so 2 is the most, and it needs **macOS slots** at 2 (choosing 2 when you connect sets that for
 you). A ready VM still waits for the mode: with Do not disturb it boots only while you're away.
 The Running monitor lists it as **VM ready for a CI job**, with its memory under **Nekko > CI runners**.
-To get that memory back, set **VMs kept ready** to 0: a VM then boots when a job is queued.
+To get that memory back, set **VMs kept ready** to 0: a VM then starts when a job is queued.
+
+**The saved VM** keeps that start short. While the runner is idle, Nekko boots one VM, lets it warm
+up, saves it to disk and powers it off; the runner shows **Preparing a saved VM** meanwhile, for
+about 15 minutes. Each macOS job then starts from its own copy, which is deleted after the job as
+before. It holds no memory, takes about 2 GB of disk, and never had a job or a token in it. Nekko
+makes it again when the image, the VM's CPU or memory, or macOS changes. To save the most time, use
+the newest iPhone Pro simulator the image already has: it was started once before the save, so it
+boots in well under a minute. A simulator your job creates still takes minutes to boot the first
+time. If a copy doesn't start, the job gets a normal boot instead, so there is nothing to set up or
+fix. macOS can't open a saved VM while the screen is locked, so jobs that arrive then boot normally
+too. If your Mac is locked whenever it runs jobs and you want them to start at once, keep 1 VM
+ready.
+
+Your own work comes first while the saved VM is being made. When your apps are busy or the Mac runs
+hot, that VM is paused: it uses no CPU, keeps its memory, and goes on where it was once the Mac is
+free. A waiting job, an image build, tight memory, sleep, a battery below what the mode allows or a
+network you don't trust stops it instead. The runner then says why and when it tries again, for
+example **Stopped making a saved VM (memory is tight). Next try after 14:05.** The wait is 10 minutes
+the first time and doubles each time, up to 4 hours. The same reason and wait are in
+`~/.nekko/nekko-agent/logs/nekkod.log`. Meanwhile jobs boot normally.
 
 ## Keep awake
 

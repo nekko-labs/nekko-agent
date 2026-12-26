@@ -12,8 +12,9 @@ import { deleteUnusedMachines, sweepMachineHours } from "./machines.js";
 import { resendMailer, retryConfirmations } from "./confirmations.js";
 import { purgeFeedbackScreenshots, purgeSignups } from "./retention.js";
 import { purgeLibraryHistory } from "./shares.js";
-import { Stripe } from "./billing.js";
+import { Stripe, StripeProvider } from "./billing.js";
 import { settingsFromEnv } from "./offers.js";
+import { refuseSimulatedWithLiveStripe } from "./billing-provider.js";
 import { SimulatedBillingProvider, simSettingsFromEnv } from "./simulated-billing.js";
 import type { SimCatalog } from "./simulated-billing.js";
 import { parseSigningKey } from "./relay.js";
@@ -140,6 +141,7 @@ setInterval(retryAuth, 60 * 60 * 1000).unref();
 // Organizations are limited to these accounts while they are proven (comma-separated emails); unset allows everyone.
 const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 // Plans and billing (issue #2724); Enterprise (plan `team`) is "talk to us" until seats exist. Even when configured, nothing shows until a team account switches billing on.
+refuseSimulatedWithLiveStripe(process.env);
 const billingProviderMode = process.env.NEKKO_BILLING_PROVIDER;
 let billingProvider: import("./billing-provider.js").BillingProvider | undefined;
 
@@ -251,7 +253,7 @@ const lifecycleSink = mailer
 // Defined after lifecycleSink so the deletion confirmation email can be sent
 // before the suppression row is written (see spec/platform/nekko-cloud-emails.md).
 const closureDriver = machines?.driver;
-const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, deleteAuthUser }, lifecycleSink, (msg) => console.log(msg))
+const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, deleteAuthUser, billingProvider: billingProvider ?? (stripe ? new StripeProvider(stripe) : undefined) }, lifecycleSink, (msg) => console.log(msg), alert)
   .then((n) => { if (n) console.log(`accounts hard-deleted after grace period: ${n}`); })
   .catch(failed("account closure sweep"));
 startupJobs.push(sweepClosed);

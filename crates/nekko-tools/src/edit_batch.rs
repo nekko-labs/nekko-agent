@@ -35,7 +35,8 @@ pub fn apply_batch(text: &str, args: &Value) -> Result<String, String> {
             return Err("Batch edit exceeds the 8 MiB replacement limit.".into());
         }
         let Some(start) = next.find(old) else {
-            return Err(format!("Edit {}: old_string not found; no edits applied.", i + 1));
+            let hint = crate::edit_miss::recovery(&next, old, i > 0);
+            return Err(format!("Edit {}: old_string not found; no edits applied. {hint}", i + 1));
         };
         // Match the existing tool's non-overlapping uniqueness semantics.
         if next[start + old.len()..].contains(old) {
@@ -80,6 +81,21 @@ mod tests {
         }
         assert!(apply_batch("aa", &json!({"edits":[{"old_string":"a", "new_string":"b"}]})).is_err());
         assert_eq!(apply_batch("a", &json!({"edits":[{"old_string":"a", "new_string":""}]})).unwrap(), "");
+    }
+
+    #[test]
+    fn first_miss_can_point_to_disk_but_does_not_relax_matching() {
+        let text = "before\n\treturn 42;  \nafter";
+        let args = json!({"edits":[{"old_string":"    return 42;", "new_string":"    return 43;"}]});
+        let miss = apply_batch(text, &args).unwrap_err();
+        assert!(miss.starts_with("Edit 1: old_string not found; no edits applied."));
+        assert!(miss.contains("start_line=1, end_line=3"));
+        assert!(!miss.contains("return 42"));
+        let ambiguous = json!({"edits":[{"old_string":"return 42;", "new_string":"return 43;"}]});
+        assert_eq!(
+            apply_batch(&format!("{text}\n{text}"), &ambiguous).unwrap_err(),
+            "Edit 1: old_string matches multiple locations; no edits applied."
+        );
     }
 
     #[test]

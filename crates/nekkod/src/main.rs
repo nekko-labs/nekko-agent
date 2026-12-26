@@ -23,6 +23,7 @@ mod auto_continue;
 mod automation;
 mod awake;
 mod background;
+mod dependency_manager;
 
 mod boot;
 mod builds;
@@ -48,6 +49,16 @@ mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
+// Built and tested independently; admission integration is opt-in and separate.
+#[allow(dead_code)]
+mod dependency_snapshots;
+// The authenticated dependency approval and foreground policy wire up this pilot separately.
+#[allow(dead_code)]
+mod dependency_warm;
+// The scoped setup caller lands separately.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
+mod dependency_storage;
 mod desktop;
 mod dlp;
 mod downloads;
@@ -56,6 +67,7 @@ mod federation;
 mod feedback;
 mod fleet;
 mod fleet_alerts;
+mod fleet_setup;
 mod gcp;
 mod harness;
 mod heic;
@@ -72,6 +84,7 @@ mod limit_resume;
 mod local_relay;
 mod logs;
 mod machine;
+mod made_files;
 mod mcp;
 mod mdns;
 mod media_configurations;
@@ -113,6 +126,7 @@ mod processes;
 mod procgroup;
 mod profile_cloud;
 mod profiles;
+mod projects;
 mod prompt_profile;
 mod providers;
 mod remote;
@@ -897,6 +911,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 procgroup::hard_exit("shutdown took too long");
             });
             let _ = drain_tx.send(());
+            after.turns.dependency_setup.pilots.shutdown().await;
             if tokio::time::timeout(DRAIN, &mut serve).await.is_err() {
                 eprintln!("nekkod: open connections did not close; shutting down anyway");
             }

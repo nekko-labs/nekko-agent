@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { CatalogPlugin, InstalledPlugin, PluginCatalog, PluginInspection } from '@nekko-agent/shared';
+import type { CatalogPlugin, InstalledPlugin, PluginCatalog, PluginCategory, PluginInspection } from '@nekko-agent/shared';
 import { addedWords, catalogNews, featuredPicks, matchesQuery, newer, newlyAdded, PluginsBrowse } from './PluginsBrowse.js';
 
 vi.mock('./primitives/Modal.js', () => ({
@@ -28,11 +28,11 @@ const plugin = (id: string, over: Partial<CatalogPlugin> = {}): CatalogPlugin =>
   available: { version: '1.1.0', level: 'style', commit: 'c'.repeat(40) }, ...over,
 });
 type Start = NonNullable<Parameters<typeof PluginsBrowse>[0]['start']>;
-const browse = (plugins: CatalogPlugin[], installed: InstalledPlugin[] = [], start: Start = {}, over: Partial<PluginCatalog> = {}) =>
-  renderToStaticMarkup(<PluginsBrowse plugins={installed} start={start} busy={false} onAdd={() => {}} onRefresh={() => {}} onToggle={() => {}} onRemove={() => {}}
+const browse = (plugins: CatalogPlugin[], installed: InstalledPlugin[] = [], { category, ...start }: Start & { category?: PluginCategory } = {}, over: Partial<PluginCatalog> = {}) =>
+  renderToStaticMarkup(<PluginsBrowse plugins={installed} start={start} section={category} busy={false} onAdd={() => {}} onRefresh={() => {}} onToggle={() => {}} onRemove={() => {}}
     catalog={{ catalog: { name: 'Nekko plugins', owner: 'nekko-labs', official: true, plugins }, fetchedAt: 0, ...over }} />);
 
-describe('Settings › Plugins', () => {
+describe('the Plugins page’s lists', () => {
   it('a_style_plugin_shows_what_it_adds_and_no_warning', () => {
     const html = render(inspection('style'));
     expect(html).toContain('Install Kit?');
@@ -168,9 +168,7 @@ describe('Settings › Plugins', () => {
     expect(themes).not.toContain('Featured');
     expect(themes).not.toContain('Newly added');
     expect(themes).toContain('2 themes');
-    expect(themes).toContain('Choose a theme in Plugins › Themes');
     expect(themes).not.toContain('data-catalog-plugin="nekko.italiano"');
-    expect(themes).toContain('aria-pressed="true"');
     const found = browse(list, [], { query: 'italian' });
     expect(found).toContain('1 plugin');
     expect(found).toContain('data-catalog-plugin="nekko.italiano"');
