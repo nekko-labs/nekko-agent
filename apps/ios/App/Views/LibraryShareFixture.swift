@@ -71,6 +71,9 @@ enum LibraryShareFixture {
 
     /// The file's room with Mika writing and Ren viewing in it. What the others do waits for this iPhone.
     private static func room(_ id: String, _ text: String, _ args: [String]) -> StandInRoom {
+        // SwiftUI builds the fixture view again and again, and each build comes here: one room, or the tickets this
+        // iPhone is given belong to a room it does not talk to.
+        if let liveRoom { return liveRoom }
         let room = StandInRoom()
         liveRoom = room
         guests = [("Mika", "editor"), ("Ren", "viewer")].compactMap {
