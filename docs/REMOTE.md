@@ -278,8 +278,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > works straight away. A slim row under the title shows every paired computer with a dot and its
 > name (green online, a ring while connecting, amber offline, red refused). A problem adds one word,
 > such as *offline* or *refused*; tap it to read one line and the fix (**Retry**, **Pair again**,
-> **Open Tailscale**). A computer that only Tailscale reaches says *Tailscale off* itself when
-> Tailscale is off on the iPhone; nothing about Tailscale leads the row. On a computer's page,
+> **Open Tailscale**). A computer that only Tailscale reaches also says *offline* while
+> Tailscale is off on the iPhone, and offers **Open Tailscale** when you tap it. On a computer's page,
 > **Connect through** lets you pick Tailscale, Nekko Cloud Relay or both for that computer (at
 > least one stays on, and a kind the pairing code did not carry says to pair again to add it).
 > Computers and the computer's page offer **Reconnect** too.

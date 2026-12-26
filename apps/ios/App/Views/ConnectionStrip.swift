@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One slim row of every paired computer and its connection: a dot and a name,
 /// one word when something is wrong, and (tapped) one line with the fix under it.
-/// A computer only Tailscale reaches says "Tailscale off" itself. Replaces the
+/// A computer only Tailscale reaches offers Tailscale once opened. Replaces the
 /// connection, fleet and protocol banners (design: reports/ios-connection-strip-design.html).
 struct ConnectionStrip: View {
     /// Only the items with something to say (Files, Monitors); the chat list shows every computer.

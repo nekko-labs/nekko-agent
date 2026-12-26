@@ -74,15 +74,15 @@ class ConnectionRowTest {
         shot("1-all-online")
     }
 
-    @Test fun tailscaleOffIsTheTailnetComputersOwnItemAndOpensToOpenTailscale() {
+    @Test fun aTailnetComputerIsOfflineWhileTailscaleIsOffAndOpensToOpenTailscale() {
         val notes = ConnectionNotes.make(listOf(facts("studio", RelayState.CONNECTING, RelayRoute.TAILSCALE, active = true), facts("gomi"), facts("laptop")), tailscaleOn = false)
         assertEquals(listOf("studio", "gomi", "laptop"), notes.map { it.id })
         show(notes)
         compose.onNodeWithTag("strip.tailscale").assertDoesNotExist()
-        compose.onNode(hasContentDescription("Studio, Tailscale off")).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Studio, offline")).assertIsDisplayed()
         compose.onNodeWithTag("strip.studio").performClick()
         compose.waitForIdle()
-        compose.onNode(hasText("Turn on Tailscale to reach Studio.", substring = true)).assertIsDisplayed()
+        compose.onNode(hasText("If it’s on, turn on Tailscale to reach it.", substring = true)).assertIsDisplayed()
         compose.onNodeWithTag("open-tailscale").assertIsDisplayed()
         compose.onNodeWithTag("banner.details").assertIsDisplayed()
         shot("2-tailscale-off-open")
@@ -90,7 +90,7 @@ class ConnectionRowTest {
         assertEquals(listOf("studio" to ConnectionNote.Action.OPEN_TAILSCALE), acted)
         // Tap the item again to close it.
         compose.onNodeWithTag("strip.studio").performClick()
-        compose.waitUntil(3_000) { compose.onAllNodes(hasText("Turn on Tailscale", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(3_000) { compose.onAllNodes(hasText("turn on Tailscale", substring = true)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun routeRefusedOpensToPairAgain() {

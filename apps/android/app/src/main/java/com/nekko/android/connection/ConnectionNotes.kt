@@ -110,8 +110,8 @@ data class ConnectionFacts(
 object ConnectionNotes {
     /**
      * The row's items, one per computer in order. A computer only Tailscale reaches (by its routes, or because
-     * the phone's route choice is Tailscale only) says "Tailscale off" itself when that is what blocks it; there
-     * is no page-wide Tailscale item (#3346). A computer with an off-tailnet route is never blamed on Tailscale.
+     * the phone's route choice is Tailscale only) is "offline" like any other while Tailscale is off (the phone
+     * can't tell which of the two is off), and offers Tailscale once opened; there is no page-wide Tailscale item (#3346). A computer with an off-tailnet route is never blamed on Tailscale.
      */
     fun make(computers: List<ConnectionFacts>, tailscaleOn: Boolean, time: (Long) -> String = { "" }): List<ConnectionNote> =
         computers.map { note(it, time, tailscaleOn) }
@@ -141,11 +141,11 @@ object ConnectionNotes {
             more = c.active,
         )
         if (c.disabled) return quiet(c, ConnectionNote.Tone.OFF)
-        // Only Tailscale reaches it and Tailscale is off on this phone: that computer's own problem, with the fix beside it.
+        // Only Tailscale reaches it and Tailscale is off on this phone: offline, with Tailscale as the thing to try behind the tap.
         if (!c.offTailnet && shouldOfferTailscale(c.route, tailscaleOn, c.state)) {
             return problem(
-                ConnectionNote.Tone.WARNING, msg(R.string.conn_word_tailscale_off), msg(R.string.conn_tailscale_line, name),
-                null, listOf(ConnectionNote.Action.OPEN_TAILSCALE),
+                ConnectionNote.Tone.WARNING, msg(R.string.conn_word_offline), msg(R.string.conn_offline_line, name),
+                msg(R.string.conn_tailscale_fix), listOf(ConnectionNote.Action.OPEN_TAILSCALE),
             )
         }
         // This phone ended the connection itself (SK-8): say so, not "offline".
