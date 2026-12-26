@@ -318,6 +318,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "dependency-cache",
     // Sign-ins, keys and remote access.
     "tokens.json",
+    nekko_harness::TrustedFolders::FILE,
     // A dev build's stand-ins for the OS keystore (keys.rs).
     "settings-keystore.json",
     "tokens-keystore.json",

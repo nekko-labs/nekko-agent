@@ -239,6 +239,7 @@ impl Table {
                 create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None).await
             }),
         );
+        register_routes!(t, folder_trust);
         t.add(&["claude:policy"], handler!(|ctx, channel, args| Ok(ctx.claude_policy.status())));
         t.add(
             &["claude:capability"],

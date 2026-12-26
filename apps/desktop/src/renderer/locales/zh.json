@@ -4590,5 +4590,14 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "已保存的依赖设置已更改。请先查看当前命令再继续。",
   "The dependency pilot recipe changed. Review the current options before confirming.": "依赖试验步骤已更改。请先查看当前选项再确认。",
   "A selected folder changed. Reopen project setup and choose its folders again.": "所选文件夹已更改。请重新打开项目设置并再次选择文件夹。",
-  "A selected folder already belongs to a repository project.": "所选文件夹已属于一个仓库项目。"
+  "A selected folder already belongs to a repository project.": "所选文件夹已属于一个仓库项目。",
+  "Folder trusted. Its Claude Code settings apply from your next message.": "已信任该文件夹。它的 Claude Code 设置将从你的下一条消息开始生效。",
+  "This folder has its own Claude Code settings that can run commands. They are off until you trust the folder.": "此文件夹有自己的 Claude Code 设置，可以运行命令。在你信任该文件夹之前，这些设置不会启用。",
+  "Trust it only if you know who wrote these files. They can run programs on this computer without asking.": "只有在你知道这些文件由谁编写时才信任它。它们可以不经询问就在这台电脑上运行程序。",
+  "Trust this folder": "信任此文件夹",
+  "Trusted folders": "受信任的文件夹",
+  "Claude Code uses the settings, hooks and MCP servers these folders bring. Folders you trusted in Claude Code itself are not listed.": "Claude Code 会使用这些文件夹自带的设置、钩子和 MCP 服务器。你在 Claude Code 中信任的文件夹不会列在这里。",
+  "Stop trusting": "取消信任",
+  "Stop trusting {name}": "取消信任 {name}",
+  "Review": "查看"
 }

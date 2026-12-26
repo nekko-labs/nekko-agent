@@ -4590,5 +4590,14 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "La préparation enregistrée des dépendances a changé. Vérifiez les commandes actuelles avant de continuer.",
   "The dependency pilot recipe changed. Review the current options before confirming.": "Les étapes de la fonctionnalité expérimentale de dépendances ont changé. Vérifiez les options actuelles avant de confirmer.",
   "A selected folder changed. Reopen project setup and choose its folders again.": "Un dossier sélectionné a changé. Rouvrez la configuration du projet et choisissez à nouveau ses dossiers.",
-  "A selected folder already belongs to a repository project.": "Un dossier sélectionné appartient déjà à un projet de dépôts."
+  "A selected folder already belongs to a repository project.": "Un dossier sélectionné appartient déjà à un projet de dépôts.",
+  "Folder trusted. Its Claude Code settings apply from your next message.": "Dossier approuvé. Ses réglages Claude Code s’appliquent dès votre prochain message.",
+  "This folder has its own Claude Code settings that can run commands. They are off until you trust the folder.": "Ce dossier a ses propres réglages Claude Code, qui peuvent exécuter des commandes. Ils restent désactivés tant que vous n’approuvez pas le dossier.",
+  "Trust it only if you know who wrote these files. They can run programs on this computer without asking.": "Approuvez-le seulement si vous savez qui a écrit ces fichiers. Ils peuvent lancer des programmes sur cet ordinateur sans demander.",
+  "Trust this folder": "Approuver ce dossier",
+  "Trusted folders": "Dossiers approuvés",
+  "Claude Code uses the settings, hooks and MCP servers these folders bring. Folders you trusted in Claude Code itself are not listed.": "Claude Code utilise les réglages, hooks et serveurs MCP de ces dossiers. Ceux approuvés dans Claude Code même ne sont pas listés.",
+  "Stop trusting": "Ne plus approuver",
+  "Stop trusting {name}": "Ne plus approuver {name}",
+  "Review": "Examiner"
 }

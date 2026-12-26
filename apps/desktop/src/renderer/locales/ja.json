@@ -4590,5 +4590,14 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "保存済みの依存関係セットアップが変更されました。続行する前に現在のコマンドを確認してください。",
   "The dependency pilot recipe changed. Review the current options before confirming.": "依存関係の試験手順が変更されました。確認する前に現在の選択肢を確認してください。",
   "A selected folder changed. Reopen project setup and choose its folders again.": "選択したフォルダが変更されました。プロジェクトの設定を開き直して、フォルダを選び直してください。",
-  "A selected folder already belongs to a repository project.": "選択したフォルダはすでにリポジトリプロジェクトに属しています。"
+  "A selected folder already belongs to a repository project.": "選択したフォルダはすでにリポジトリプロジェクトに属しています。",
+  "Folder trusted. Its Claude Code settings apply from your next message.": "フォルダーを信頼しました。次のメッセージから、このフォルダーの Claude Code 設定が使われます。",
+  "This folder has its own Claude Code settings that can run commands. They are off until you trust the folder.": "このフォルダーには、コマンドを実行できる独自の Claude Code 設定があります。フォルダーを信頼するまで無効です。",
+  "Trust it only if you know who wrote these files. They can run programs on this computer without asking.": "これらのファイルの作成者がわかる場合だけ信頼してください。確認なしでこのコンピューターのプログラムを実行できます。",
+  "Trust this folder": "このフォルダーを信頼",
+  "Trusted folders": "信頼済みフォルダー",
+  "Claude Code uses the settings, hooks and MCP servers these folders bring. Folders you trusted in Claude Code itself are not listed.": "Claude Code は、これらのフォルダーの設定、フック、MCP サーバーを使います。Claude Code 自体で信頼したフォルダーは表示されません。",
+  "Stop trusting": "信頼を取り消す",
+  "Stop trusting {name}": "{name} の信頼を取り消す",
+  "Review": "確認"
 }
