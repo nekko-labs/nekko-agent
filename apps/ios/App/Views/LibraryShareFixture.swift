@@ -21,7 +21,18 @@ import NekkoProtocol
 /// the tour's own steps.
 @MainActor
 enum LibraryShareFixture {
+    private static var made: CloudSync?
+
+    /// One stand-in service per launch. SwiftUI builds the fixture view again and again, and a second service would
+    /// leave `server`, and what a test does to it, pointing at one the page never talks to.
     static func cloud(_ args: [String]) -> CloudSync {
+        if let made { return made }
+        let cloud = build(args)
+        made = cloud
+        return cloud
+    }
+
+    private static func build(_ args: [String]) -> CloudSync {
         let secrets = Secrets()
         let plan = args.contains("-uiTestSharePlan") ? "free" : "pro"
         let link = args.contains("-uiTestSharedLinkSignIn")
