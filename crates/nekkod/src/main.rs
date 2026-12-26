@@ -70,6 +70,7 @@ mod feedback;
 mod fleet;
 mod fleet_alerts;
 mod fleet_setup;
+mod folder_trust;
 mod gcp;
 mod harness;
 mod heic;

@@ -1,3 +1,4 @@
+import { TrustedFoldersSection } from '../components/claude/FolderTrust.js';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
@@ -480,6 +481,7 @@ export function SettingsView() {
                 </SettingsPanel>
                 <SettingsPanel id="agent-hooks" title={tx('Hooks')} Icon={BoltIcon} line={hooksOn ? tx('{n} on', { n: hooksOn }) : tx('None')}>
                   <ErrorBoundary label="Hooks"><HooksSection settings={settings} update={update} /></ErrorBoundary>
+                  <ErrorBoundary label="Trusted folders"><TrustedFoldersSection /></ErrorBoundary>
                 </SettingsPanel>
                 <SettingsPanel id="agents-advanced" title={tx('Advanced')} Icon={SlidersIcon}>
                   <PromptWrapperSection settings={settings} update={update} />

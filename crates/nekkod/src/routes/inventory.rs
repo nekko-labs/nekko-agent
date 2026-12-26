@@ -41,6 +41,8 @@ pub const PERSON: &[&str] = &[
     "app:quit",
     "appconfig:apply",
     "chat:prepareDependencies",
+    "claude:folderTrust",
+    "claude:trustFolder",
     "cli:install",
     "cli:installStatus",
     "computers:call",

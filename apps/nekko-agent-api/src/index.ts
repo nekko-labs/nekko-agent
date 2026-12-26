@@ -8,6 +8,7 @@ import { createPgDb } from "./db.js";
 import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
 import { FlyDriver } from "./fly.js";
+import { leaderFromEnv } from "./leader.js";
 import { deleteUnusedMachines, sweepMachineHours } from "./machines.js";
 import { resendMailer, retryConfirmations } from "./confirmations.js";
 import { purgeFeedbackScreenshots, purgeSignups } from "./retention.js";
@@ -54,18 +55,28 @@ const failed = (job: string) => (e: unknown) => {
 // Migrations run on every start; they are idempotent and take an advisory lock.
 const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
+const port = Number(process.env.PORT ?? 4320);
+// Of two machines, one leads (leader.ts). Losing the lease ends the process: Fly starts it again as the standby.
+const leader = leaderFromEnv(process.env, db, port, () => {
+  console.error("another machine leads now; restarting as the standby");
+  process.exit(1);
+});
+/** A scheduled job, run only by the machine that leads. */
+const every = (ms: number, job: () => unknown) => {
+  setInterval(() => { if (leader?.leading() ?? true) job(); }, ms).unref();
+};
 // Everything after migrate is background work: the service listens first, so a restart is
 // not held up by purge jobs (a restart has a short health-check grace). Their first runs go
 // one after the other at the end of startup, not all at once on the small connection pool.
 const startupJobs: (() => Promise<unknown>)[] = [() => expireDonations(db).catch(failed("expiring donations"))];
-setInterval(() => expireDonations(db).catch(failed("expiring donations")), 24 * 60 * 60 * 1000).unref();
+every(24 * 60 * 60 * 1000, () => expireDonations(db).catch(failed("expiring donations")));
 
 // Library history (#2750): replaced revisions, old share versions and deleted shares go after 30 days.
 const purgeLibrary = () => purgeLibraryHistory(db)
   .then((n) => { if (n.revisions || n.versions || n.shares) console.log(`library history purged: ${n.revisions} revisions, ${n.versions} share versions, ${n.shares} shares`); })
   .catch(failed("purging library history"));
 startupJobs.push(purgeLibrary);
-setInterval(purgeLibrary, 6 * 60 * 60 * 1000).unref();
+every(6 * 60 * 60 * 1000, purgeLibrary);
 
 // Signup retention (privacy policy): unconfirmed after 30 days and
 // unsubscribed rows are deleted. A failed run deletes nothing (one
@@ -78,7 +89,7 @@ const purge = () => purgeSignups(db)
   })
   .catch(failed("purging signups"));
 startupJobs.push(purge);
-setInterval(purge, 6 * 60 * 60 * 1000).unref();
+every(6 * 60 * 60 * 1000, purge);
 
 // Confirmation emails that failed, or were never tried, are sent again hourly
 // (a signup purged above after 30 days of failures is not retried).
@@ -86,21 +97,21 @@ const retryConfirmEmails = () => retryConfirmations(db, mailer, process.env.PUBL
   .then((n) => { if (n) console.log(`confirmation emails retried: ${n} sent`); })
   .catch(failed("retrying confirmation emails"));
 startupJobs.push(retryConfirmEmails);
-setInterval(retryConfirmEmails, 60 * 60 * 1000).unref();
+every(60 * 60 * 1000, retryConfirmEmails);
 
 // Send feedback screenshots are deleted 90 days after their note arrived.
 const purgeScreenshots = () => purgeFeedbackScreenshots(db)
   .then((n) => { if (n) console.log(`feedback screenshots purged: ${n}`); })
   .catch(failed("purging feedback screenshots"));
 startupJobs.push(purgeScreenshots);
-setInterval(purgeScreenshots, 6 * 60 * 60 * 1000).unref();
+every(6 * 60 * 60 * 1000, purgeScreenshots);
 
 // The ids that stop a plugin install from being counted twice go after 7 days.
 const purgeReceipts = () => purgeInstallReceipts(db)
   .then((n) => { if (n) console.log(`plugin install receipts purged: ${n}`); })
   .catch(failed("purging plugin install receipts"));
 startupJobs.push(purgeReceipts);
-setInterval(purgeReceipts, 24 * 60 * 60 * 1000).unref();
+every(24 * 60 * 60 * 1000, purgeReceipts);
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
@@ -127,8 +138,8 @@ const machines = flyToken && flyApp
     }
   : undefined;
 // Machine hours are counted on every state change; this also counts long-running machines and stops the ones past their plan hours.
-if (machines) setInterval(() => sweepMachineHours(db, machines.driver).catch(failed("machine hours sweep")), 10 * 60 * 1000).unref();
-if (machines) setInterval(() => deleteUnusedMachines(db, machines.driver).catch(failed("unused machine sweep")), 60 * 60 * 1000).unref();
+if (machines) every(10 * 60 * 1000, () => sweepMachineHours(db, machines.driver).catch(failed("machine hours sweep")));
+if (machines) every(60 * 60 * 1000, () => deleteUnusedMachines(db, machines.driver).catch(failed("unused machine sweep")));
 if (!machines) console.warn("FLY_API_TOKEN / FLY_MACHINES_APP not set: Nekko Cloud machines are off (the /v1/machines routes are absent).");
 // Account deletion removes the Supabase Auth user with the project's service-role key (server-side only, never sent to an app).
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -136,7 +147,7 @@ const deleteAuthUser = supabaseUrl && serviceRoleKey ? supabaseAdminDeleter(supa
 if (!deleteAuthUser) console.warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set: deleted accounts' Supabase users wait in pending_auth_deletions.");
 const retryAuth = () => retryAuthDeletions(db, deleteAuthUser).catch(failed("Supabase user deletion retry"));
 startupJobs.push(retryAuth);
-setInterval(retryAuth, 60 * 60 * 1000).unref();
+every(60 * 60 * 1000, retryAuth);
 
 // Organizations are limited to these accounts while they are proven (comma-separated emails); unset allows everyone.
 const orgsAllowedEmails = (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -165,7 +176,7 @@ if (billingProviderMode === "simulated") {
   console.log("billing: simulated provider active (Test mode — no real charges).");
   // Hourly trial job: convert or expire trials that have ended.
   const simProvider = billingProvider as SimulatedBillingProvider;
-  setInterval(() => simProvider.runTrialJob(db).catch(failed("simulated billing trial job")), 60 * 60 * 1000).unref();
+  every(60 * 60 * 1000, () => simProvider.runTrialJob(db).catch(failed("simulated billing trial job")));
   startupJobs.push(() => simProvider.runTrialJob(db).catch(failed("simulated billing trial job")));
 }
 
@@ -235,9 +246,9 @@ if (githubApp) {
     // Sweep daily replies and expired leases every 5 minutes.
     const sweepReplies = () => sweepDailyReplies(db, webhookConfig!).catch(failed("github daily reply sweep"));
     startupJobs.push(sweepReplies);
-    setInterval(sweepReplies, 5 * 60 * 1000).unref();
+    every(5 * 60 * 1000, sweepReplies);
     // Sweep old delivery-dedupe rows weekly (they only need to cover the retry window).
-    setInterval(() => db.query("delete from github_webhook_deliveries where received_at < now() - interval '7 days'", []).catch(failed("webhook delivery sweep")), 24 * 60 * 60 * 1000).unref();
+    every(24 * 60 * 60 * 1000, () => db.query("delete from github_webhook_deliveries where received_at < now() - interval '7 days'", []).catch(failed("webhook delivery sweep")));
   } else {
     console.warn("NEKKO_GITHUB_APP_WEBHOOK_SECRET not set: GitHub webhook inbox is off (POST /hooks/github absent).");
   }
@@ -257,7 +268,7 @@ const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, delet
   .then((n) => { if (n) console.log(`accounts hard-deleted after grace period: ${n}`); })
   .catch(failed("account closure sweep"));
 startupJobs.push(sweepClosed);
-setInterval(sweepClosed, 60 * 60 * 1000).unref();
+every(60 * 60 * 1000, sweepClosed);
 
 // Web Push (migration 0030): staff get push notifications on new signups, feedback and privacy cases.
 // Generate keys with: node -e "const { generateKeyPairSync } = require('node:crypto'); const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' }); console.log('public:', kp.publicKey.export({ type: 'spki', format: 'der' }).subarray(27).toString('base64url')); console.log('private:', kp.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(36).toString('base64url'));"
@@ -274,7 +285,7 @@ const postalAddress = process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS
 
 const newsletterTick = () => processNewsletterBatch(db, mailer, process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL, postalAddress, pushDispatch)
   .catch(failed("newsletter send batch"));
-setInterval(newsletterTick, 15 * 1000).unref();
+every(15 * 1000, newsletterTick);
 
 // Daily email digest (00:05 UTC): staff who opted in get a summary email.
 if (mailer) {
@@ -285,7 +296,7 @@ if (mailer) {
     if (target <= now) target.setUTCDate(target.getUTCDate() + 1);
     return target.getTime() - now.getTime();
   };
-  setTimeout(function run() { void digest(); setTimeout(run, 24 * 60 * 60 * 1000).unref(); }, msUntilDigest()).unref();
+  setTimeout(function run() { if (leader?.leading() ?? true) void digest(); setTimeout(run, 24 * 60 * 60 * 1000).unref(); }, msUntilDigest()).unref();
 }
 
 // Audit log retention: entries older than 1 year are deleted daily.
@@ -293,7 +304,7 @@ const purgeAuditLog = () => db.query("delete from staff_audit_log where created_
   .then((r) => { if ((r.rows as unknown[]).length) console.log("audit log entries pruned"); })
   .catch(failed("audit log retention"));
 startupJobs.push(purgeAuditLog);
-setInterval(purgeAuditLog, 24 * 60 * 60 * 1000).unref();
+every(24 * 60 * 60 * 1000, purgeAuditLog);
 
 // Passkeys (#4646): on once the relying party id is set. The id is the registrable domain the passkeys belong to and cannot change later.
 const passkeyRpId = process.env.PASSKEY_RP_ID?.trim().toLowerCase();
@@ -305,17 +316,21 @@ const androidPasskeyOrigins = parseList(process.env.PASSKEY_ANDROID_CERT_SHA256)
 });
 const passkeyOrigins = [...(parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins), ...androidPasskeyOrigins];
 const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: passkeyOrigins } : undefined;
-const app = buildServer({ hostedShares: process.env.NEKKO_HOSTED_SHARES === "1", connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
-const port = Number(process.env.PORT ?? 4320);
-await app.listen({ host: "0.0.0.0", port });
+const app = buildServer({ leader, hostedShares: process.env.NEKKO_HOSTED_SHARES === "1", connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
+const runStartupJobs = async () => {
+  for (const job of startupJobs) await job();
+};
+// Asked for before the first request, so a machine that starts knows whom to pass requests to.
+await leader?.start(() => void runStartupJobs());
+// On Fly the machines reach each other over IPv6.
+await app.listen({ host: leader ? "::" : "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").
 if (startWatchdog(port)) console.log("watchdog: on");
-void (async () => {
-  for (const job of startupJobs) await job();
-})();
+if (!leader) void runStartupJobs();
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, async () => {
+    await leader?.release().catch(failed("giving up the lease"));
     await app.close();
     await db.close();
     process.exit(0);

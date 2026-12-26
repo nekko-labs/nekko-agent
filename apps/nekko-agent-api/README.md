@@ -541,7 +541,8 @@ fly secrets set DATABASE_URL='<Neon pooled connection string, sslmode=require>'
 fly deploy --ha=false
 ```
 
-`--ha=false` keeps it to one machine (Fly makes two by default). Neon's project
+`--ha=false` keeps the first deploy to one machine (Fly makes two by default); add the
+second on purpose, see "Two machines". Neon's project
 should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 
 ### From GitHub Actions
@@ -661,11 +662,37 @@ probe fills the request log.
 To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
 and `fly machine status <id> -d` lists the exit in its events.
 
+## Two machines
+
+Live editing rooms, fleet presence and the Hypergate bridge live in one process's
+memory, and the scheduled jobs must run once. So with two machines one leads and the
+other stands by (`src/leader.ts`):
+
+- The leader holds a 30 s lease in Postgres (`api_leader`), renewed every 5 s.
+- The standby passes every request but `/healthz` to the leader over Fly's private
+  network, and hands sockets over with `fly-replay`.
+- When the leader stops, it gives the lease up and the standby takes over within
+  about 5 s. When it dies, the standby takes over once the lease lapses, within
+  about 35 s. Until then callers get a 503 with `retry-after: 2`.
+- A leader that finds another machine leading exits, and Fly starts it as the standby.
+
+This is for uptime. It adds no capacity, and it does not help when the database is down.
+One machine alone always leads, so nothing changes until a second is added:
+
+```bash
+fly machine clone <id> --region sjc -a nekko-agent-api
+```
+
+Everything a request does is a round trip to Neon in `us-east-1`, so a standby
+that takes over far from it answers more slowly until the first region is back.
+
+To see who leads: `select * from api_leader`.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
 the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 512 MB
 machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and the shared IPv4
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
-about $3.20/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
+about $3.20/month plus bandwidth, and a standby ("Two machines") costs about the same again. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.

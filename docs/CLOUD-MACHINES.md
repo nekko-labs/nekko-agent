@@ -62,7 +62,8 @@ Four Fly apps in the Nekko Labs org, deployed in this order. Each step is checke
    only: `fly tokens create deploy -a nekko-cloud-machines`.
 3. **`nekko-agent-api`** (`apps/nekko-agent-api/fly.toml`): set `FLY_API_TOKEN` (that token) and
    `NEKKO_MACHINE_IMAGE=registry.fly.io/nekko-cloud-machines@sha256:<digest>`, then `fly deploy`.
-   It runs migrations on boot and stays on, because the hours sweep and the 7-day delete run in it.
+   It runs migrations on boot and stays on, because the hours sweep and the 7-day delete run in it
+   (on the leader, when there are two machines).
 4. **`nekko-agent-relay`** (`apps/relay-server/fly.toml`, one machine): its agents must hold a
    machine's token, checked at `https://nekko-agent-api.fly.dev/v1/relay/authorize`.
    `fly deploy -c apps/relay-server/fly.toml --dockerfile apps/relay-server/Dockerfile .`
