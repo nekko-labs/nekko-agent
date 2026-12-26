@@ -580,6 +580,8 @@ function makeWebClient(): NekkoApi {
     getClaudePolicy: () => call(IpcChannels.claudePolicy) as Promise<ClaudePolicyStatus>,
     getClaudeCapability: (providerId, capability) => call(IpcChannels.claudeCapability, providerId, capability) as Promise<ClaudeCapabilityStatus>,
     getClaudePlanUsage: (providerId) => call(IpcChannels.claudePlanUsage, providerId) as Promise<ClaudePlanUsageStatus>,
+    claudeFolderTrust: (sessionId) => call(IpcChannels.claudeFolderTrust, sessionId) as Promise<import('@nekko-agent/shared').ClaudeFolderTrust>,
+    claudeTrustFolder: (sessionId, folder, on) => call(IpcChannels.claudeTrustFolder, sessionId, folder, on) as Promise<import('@nekko-agent/shared').ClaudeFolderTrust>,
     claudeBackgroundTasks: () => call(IpcChannels.claudeBackgroundTasks) as Promise<Record<string, number>>,
     acpApps: () => call(IpcChannels.acpApps) as Promise<import('@nekko-agent/shared').AcpAppStatus[]>,
     acpSignIn: (appId: string) => call(IpcChannels.acpSignIn, appId) as Promise<import('@nekko-agent/shared').AcpSignInStatus>,

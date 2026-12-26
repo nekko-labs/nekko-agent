@@ -16,6 +16,8 @@ import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, typ
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
+import { DocumentSheet } from './DocumentSheet.js';
+import { thumbnailKind } from './library/thumbnailCache.js';
 import { tx } from '../texts.js';
 
 const HTML_EXT = /\.html?$/i;
@@ -163,17 +165,55 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)
       ? <HtmlRenderingCard key={artifact.path} artifact={artifact} sessionId={sessionId} />
+      : thumbnailKind(artifact.path) === 'document'
+      ? <DocumentCard key={artifact.path} artifact={artifact} sessionId={sessionId} />
       : <FileCard key={artifact.path} artifact={artifact} sessionId={sessionId} sandbox={sandbox} />)}
   </div>;
 }
 
+/** True once the box is within 200 px of the viewport, and from then on: a card reads or serves nothing before that. */
+function useNearViewport(box: React.RefObject<HTMLDivElement | null>, off: boolean): boolean {
+  const [near, setNear] = React.useState(false);
+  React.useEffect(() => {
+    if (off || near) return;
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [box, off, near]);
+  return near;
+}
+
+/** A Markdown or text file: the same card as a page, with the top of the document on a sheet of paper. */
+export function DocumentCard({ artifact, sessionId }: { artifact: ChatArtifact; sessionId: string }) {
+  const sandbox = React.useContext(MarkdownSandbox);
+  const box = React.useRef<HTMLDivElement>(null);
+  const near = useNearViewport(box, sandbox);
+  const [read, setRead] = React.useState<{ path: string; content?: string; note?: string } | null>(null);
+  const { path } = artifact;
+  React.useEffect(() => {
+    if (sandbox || !near) return;
+    let active = true;
+    void window.nekko.readFile(path).then(
+      (file) => { if (active) setRead({ path, ...(file.binary ? {} : { content: file.content.slice(0, 24_000) }) }); },
+      () => { if (active) setRead({ path, note: tx('Could not read the file') }); });
+    return () => { active = false; };
+  }, [path, sandbox, near]);
+  const current = !sandbox && read?.path === path ? read : null;
+  const note = sandbox ? tx('Host file previews are unavailable in Sandbox') : current ? current.note ?? tx('Preview unavailable') : near ? tx('Loading…') : '';
+  return <FileCard artifact={artifact} sessionId={sessionId} sandbox={sandbox}
+    preview={<div ref={box}><DocumentSheet path={path} content={current?.content} note={note} /></div>} />;
+}
+
 /** Any other file a reply links to: opens beside the chat; Copy link and a right-click menu carry its link. */
-function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean }) {
+function FileCard({ artifact, sessionId, sandbox, preview }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean; preview?: React.ReactNode }) {
   const { path, title, filename } = artifact;
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : path);
   const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
-  return <div className="artifact-card w-full min-w-0" onContextMenu={onContextMenu}
+  return <div className={`artifact-card w-full min-w-0${preview ? ' overflow-hidden' : ''}`} onContextMenu={onContextMenu}
     onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
+    {preview}
     <ChatArtifactFooter title={title} filename={filename} copySource={sandbox ? undefined : { path }} chip={filename.split('.').at(-1)} actions={<>
       {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
       <span className="flex items-center gap-2">
@@ -198,28 +238,19 @@ function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; se
  */
 export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtifact; sessionId: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const [near, setNear] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  const near = useNearViewport(box, sandbox);
   const [thumb, setThumb] = React.useState<{ path: string; source?: string; note?: string } | null>(null);
   const [served, setServed] = React.useState<{ path: string; url: string; id: string } | null>(null);
   // The path that could not be served: the card falls back to the still picture for it.
   const [failed, setFailed] = React.useState<string | null>(null);
   // Bumped when the preview server lets the page go: the card serves it again (#4740).
   const [epoch, setEpoch] = React.useState(0);
-  const box = React.useRef<HTMLDivElement>(null);
   const frame = React.useRef<HTMLIFrameElement>(null);
   const path = artifact.path;
   const design = artifactKind(path) === 'design';
   const servable = isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
   const still = !servable || failed === path;
-
-  React.useEffect(() => {
-    if (sandbox || near) return;
-    const el = box.current;
-    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
-    const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '200px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [sandbox, near]);
 
   // The page runs: served offline with its folder, released when the card goes.
   React.useEffect(() => {
