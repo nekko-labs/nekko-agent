@@ -1106,9 +1106,9 @@ services:
 `ghcr.io/nekko-labs/nekko-agent-relay:latest`, expose port 4400, attach a domain, and let Coolify's
 proxy terminate TLS. Point Nekko Agent at `wss://relay.your-domain.com`.
 
-**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Keep it at **one machine**
-(`fly scale count 1`): rooms live in a machine's memory, so agent and phone must land on the same
-instance.
+**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Run **one machine**
+(`fly scale count 1`), or several that share a secret: see
+[Several machines](../apps/relay-server/README.md#several-machines).
 
 Put any self-hosted relay behind TLS (`wss://`) for internet use; the E2E layer protects content
 regardless, but TLS also protects the transport-auth query string. Then paste the URL into

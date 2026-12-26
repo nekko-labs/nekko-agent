@@ -2957,6 +2957,8 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
+
 - Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 
 - Phones and an offline computer (#5746): perceived-latency change, nothing timed on a device. The case: Philip opened a chat on his iPhone with his MacBook offline and it took about 15 s to sync. The wait was the handshake timeout (`handshakeTimeout`, 15 s), which calls sat out even after the relay had said `agent-offline`, plus up to 4 s per LAN or tailnet dial that hangs while the computer sleeps. Now the relay's offline word ends the wait, and the phone asks the hosted relay (`/room-presence`) while dialing direct addresses and moves to it when the computer is away. Unit tests (iPhone NekkoProtocol, Android protocol) check that a call fails within 1 s instead of the 10 s wait they configure, and that an offline answer moves to the relay without dialing the tailnet. Not measured: time from tapping a chat to its saved copy and *offline* on a real iPhone and Android phone against the deployed relay, before and after.
