@@ -53,6 +53,16 @@ The first time it opens, Nekko says hi. Clicking **Let’s go** agrees to the Te
 
 macOS builds are signed and notarized, so they open normally. Windows installers are signed by Nekko Labs LLC. If SmartScreen still shows "Windows protected your PC", choose **More info**, check that the publisher says Nekko Labs LLC, then choose **Run anyway**.
 
+### Only need the terminal?
+
+Install the command line tool and MCP server from npm, without the desktop app:
+
+```bash
+npm install --global nekko-agent
+```
+
+[Install from npm](/docs/npm) has the supported computers and the setup for Claude Code, Codex and Cursor.
+
 ## A new ChatGPT model is missing
 
 The ChatGPT connection lists models returned by your signed-in account's Codex catalog, not every model announced for the OpenAI API. OpenAI can filter that catalog by your plan, rollout and the client version Nekko reports. Keep Nekko updated; installing a newer Codex CLI separately does not update Nekko's catalog request. After updating and restarting Nekko, reopen the model picker. During normal use, successful catalogs can be cached for up to five minutes.

@@ -6,11 +6,11 @@ Local Web UI installs.
 
 ## Install and target
 
-Use Node.js 22.12 or newer. Check `npm view nekko-agent version` before installing: older releases may lack the bundled engine and commands below.
+Install [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) from npm. It includes the engine and needs Node.js 22.12 or newer. [Install from npm](hub/npm.md) covers the supported computers, updating and removing it.
 
 ```bash
 npm install --global nekko-agent
-npx nekko-agent status
+nekko-agent status
 ```
 
 From a checkout:
@@ -209,19 +209,19 @@ when it receives Ctrl-C. Watch events are `text`, `tool_call`, `tool_result`,
 Start the JSON-RPC stdio server:
 
 ```bash
-node apps/cli/dist/index.js mcp
+nekko-agent mcp
 ```
 
 Claude Code:
 
 ```bash
-claude mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+claude mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
 Codex:
 
 ```bash
-codex mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+codex mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
 Cursor and generic `mcpServers` configuration:
@@ -230,12 +230,14 @@ Cursor and generic `mcpServers` configuration:
 {
   "mcpServers": {
     "nekko-agent": {
-      "command": "node",
-      "args": ["/abs/path/nekko-agent/apps/cli/dist/index.js", "mcp"]
+      "command": "npx",
+      "args": ["-y", "nekko-agent", "mcp"]
     }
   }
 }
 ```
+
+From a checkout, use `node /abs/path/nekko-agent/apps/cli/dist/index.js mcp` in place of `npx -y nekko-agent mcp`.
 
 `nekko-agent_chat` accepts the same `approve` policy as the CLI and defaults to
 `guardrails`; unlike the CLI, `NEKKO_APPROVE` in the MCP server's environment
