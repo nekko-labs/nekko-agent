@@ -498,7 +498,14 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     if (!peers || typeof code !== 'string' || req.headers['fly-replay-src'] || req.headers['fly-replay-failed']) return;
     const r = rooms.get(code);
     const id = peers.home(code, r?.keyHash ? { agent: r.agent !== null } : null);
-    if (id) return reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`).send();
+    if (!id) return;
+    reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`);
+    if (req.headers.upgrade) {
+      // Nothing else ends a socket that asked to upgrade and didn't.
+      reply.raw.once('finish', () => req.raw.socket.end());
+      reply.header('connection', 'close');
+    }
+    return reply.send();
   };
 
   app.register(async () => {

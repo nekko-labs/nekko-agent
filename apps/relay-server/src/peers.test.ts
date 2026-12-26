@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { connect as dial, type AddressInfo } from 'node:net';
+import { once } from 'node:events';
 import type { PushSender } from './push.js';
 import { peersFromEnv } from './peers.js';
 import { buildRelay, type RelayOptions } from './server.js';
@@ -141,6 +142,19 @@ describe('a relay on two machines', () => {
     const failed = await ask({ 'fly-replay-failed': 'instance=us;reason=timeout' });
     expect(failed.headers.get('fly-replay')).toBeNull();
     expect(await failed.json()).toEqual({ online: false });
+  });
+
+  it('ends the socket it handed over', async () => {
+    const [us, tokyo] = [await machine('us'), await machine('tokyo')];
+    await linked(us, tokyo);
+    await open(`ws://127.0.0.1:${us.port}${room('r1', 'agent')}`);
+    await until(() => tokyo.peers!.home('r1', null) === 'us');
+    const s = dial(tokyo.port, '127.0.0.1');
+    s.write(`GET ${room('r1', 'client')} HTTP/1.1\r\nhost: x\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: ${'a'.repeat(22)}==\r\nsec-websocket-version: 13\r\n\r\n`);
+    let text = '';
+    s.on('data', (d) => { text += d; });
+    await once(s, 'end');
+    expect(text).toMatch(/^fly-replay: instance=us/m);
   });
 
   it('serves a room itself once the machine that held it is gone', async () => {
