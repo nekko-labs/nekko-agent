@@ -148,7 +148,7 @@ struct LiveCaretMark: View {
 /// The file's text, with the others' carets and selections in it. Their names show while they move, then leave the
 /// caret alone.
 final class LiveTextView: UITextView {
-    private final class Mark {
+    @MainActor private final class Mark {
         let line = UIView()
         let name = UILabel()
         var selection: [UIView] = []

@@ -3,6 +3,18 @@ import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
 
+/// Waits for a condition. Outside the test classes: a method of an XCTestCase taking a non-escaping closure and
+/// awaiting makes Xcode 27's emit-module fail ("escaping local function captures non-escaping value").
+struct NeverHappened: Error, CustomStringConvertible { let description: String }
+@MainActor
+func until(_ what: String, _ check: () -> Bool) async throws {
+    let started = ContinuousClock.now
+    while !check() {
+        if started.duration(to: .now) > .seconds(5) { throw NeverHappened(description: "never: \(what)") }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}
+
 /// The client half of a live room, against `StandInRoom`: the desktop's share-live.test.ts, for what the client decides,
 /// and Android's `LiveShareTest`, case for case.
 @MainActor
@@ -46,15 +58,6 @@ final class LiveShareTests: XCTestCase {
         people = []
     }
 
-    struct Never: Error, CustomStringConvertible { let description: String }
-    static func until(_ what: String, _ check: () -> Bool) async throws {
-        let started = ContinuousClock.now
-        while !check() {
-            if started.duration(to: .now) > .seconds(5) { throw Never(description: "never: \(what)") }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-    }
-    func until(_ what: String, _ check: () -> Bool) async throws { try await Self.until(what, check) }
     func inStep(_ all: Person...) async throws {
         try await until("in step") { all.allSatisfy { $0.live.status == .live && $0.live.text == all[0].live.text && (!$0.live.editor || $0.live.settled) } }
     }

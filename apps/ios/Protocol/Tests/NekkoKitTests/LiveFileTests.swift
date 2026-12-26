@@ -107,7 +107,6 @@ class LiveCloudCase: XCTestCase {
         s.versions.append(try SharedSeal.seal(SharedFile(name: "notes.md", type: "text/markdown", bytes: Data(text.utf8)), key: SyncCrypto.fromBase64url(Self.key)))
     }
     func latest() -> String { (try? SharedSeal.open(blob: s.versions.last!, key: Self.key)).map { String(decoding: $0.bytes, as: UTF8.self) } ?? "" }
-    func until(_ what: String, _ check: () -> Bool) async throws { try await LiveShareTests.until(what, check) }
 }
 
 /// A shared file edited together on phones (#5721): the room, each phone's copy and the stored versions, kept in step.
