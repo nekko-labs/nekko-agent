@@ -4590,5 +4590,10 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "A preparação salva das dependências mudou. Revise os comandos atuais antes de continuar.",
   "The dependency pilot recipe changed. Review the current options before confirming.": "As etapas do recurso experimental de dependências mudaram. Revise as opções atuais antes de confirmar.",
   "A selected folder changed. Reopen project setup and choose its folders again.": "Uma pasta selecionada mudou. Reabra a configuração do projeto e escolha as pastas novamente.",
-  "A selected folder already belongs to a repository project.": "Uma pasta selecionada já pertence a um projeto de repositórios."
+  "A selected folder already belongs to a repository project.": "Uma pasta selecionada já pertence a um projeto de repositórios.",
+  "added {when}": "adicionado {when}",
+  "Sort Hugging Face results": "Ordenar resultados do Hugging Face",
+  "Best match": "Melhor correspondência",
+  "Newest": "Mais recentes",
+  "Most downloads": "Mais downloads"
 }

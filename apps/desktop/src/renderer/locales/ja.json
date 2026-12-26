@@ -4590,5 +4590,10 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "保存済みの依存関係セットアップが変更されました。続行する前に現在のコマンドを確認してください。",
   "The dependency pilot recipe changed. Review the current options before confirming.": "依存関係の試験手順が変更されました。確認する前に現在の選択肢を確認してください。",
   "A selected folder changed. Reopen project setup and choose its folders again.": "選択したフォルダが変更されました。プロジェクトの設定を開き直して、フォルダを選び直してください。",
-  "A selected folder already belongs to a repository project.": "選択したフォルダはすでにリポジトリプロジェクトに属しています。"
+  "A selected folder already belongs to a repository project.": "選択したフォルダはすでにリポジトリプロジェクトに属しています。",
+  "added {when}": "{when}に追加",
+  "Sort Hugging Face results": "Hugging Face の結果を並べ替え",
+  "Best match": "最適な一致",
+  "Newest": "新着順",
+  "Most downloads": "ダウンロード数順"
 }

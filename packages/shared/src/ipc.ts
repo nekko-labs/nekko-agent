@@ -1221,7 +1221,8 @@ export interface NekkoApi {
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
   /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
-  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
+  /** `sort` is what a search asks Hugging Face for; absent means `best`. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat, sort?: import('./engine.js').CatalogSort): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */

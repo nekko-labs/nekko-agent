@@ -4590,5 +4590,10 @@
   "Saved dependency setup changed. Review the current recipe before proceeding.": "已保存的依赖设置已更改。请先查看当前命令再继续。",
   "The dependency pilot recipe changed. Review the current options before confirming.": "依赖试验步骤已更改。请先查看当前选项再确认。",
   "A selected folder changed. Reopen project setup and choose its folders again.": "所选文件夹已更改。请重新打开项目设置并再次选择文件夹。",
-  "A selected folder already belongs to a repository project.": "所选文件夹已属于一个仓库项目。"
+  "A selected folder already belongs to a repository project.": "所选文件夹已属于一个仓库项目。",
+  "added {when}": "{when}添加",
+  "Sort Hugging Face results": "排序 Hugging Face 结果",
+  "Best match": "最佳匹配",
+  "Newest": "最新",
+  "Most downloads": "下载最多"
 }
