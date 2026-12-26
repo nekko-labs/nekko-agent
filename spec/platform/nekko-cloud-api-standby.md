@@ -1,3 +1,9 @@
+---
+title: "Nekko Cloud API: a standby machine"
+area: platform
+status: in-progress
+---
+
 # Nekko Cloud API: a standby machine
 
 **What it is.** The Nekko Cloud API can run on two machines in two regions. One leads and does all the work; the other stands by and takes over if the first stops, so sign-in, sync, shares and live editing come back without anyone restarting a server.
