@@ -40,6 +40,7 @@ pub mod process;
 mod sandbox;
 mod search;
 pub mod secrets;
+pub mod secure_run;
 mod shell_cwd;
 mod shell_outcome;
 mod spec;

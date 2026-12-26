@@ -2,8 +2,12 @@
 # Deploy from the REPO ROOT (the Dockerfile needs the workspace manifests):
 #   fly apps create nekko-agent-relay             (first time)
 #   fly deploy -c apps/relay-server/fly.toml --dockerfile apps/relay-server/Dockerfile .
-# Keep it at ONE machine (fly scale count 1): rooms live in a machine's memory,
-# so the agent and its phones must land on the same instance.
+# Machines in several regions work as one relay (src/peers.ts): a room lives on one
+# of them, and a connection that lands elsewhere is handed over with fly-replay.
+# They need a shared secret first, or each would run alone and phones would miss
+# their computers (README "Several machines"):
+#   fly secrets set NEKKO_RELAY_PEER_SECRET="$(openssl rand -base64 32)"
+#   fly machine clone <id> --region iad
 # Push (optional):
 #   fly secrets set APNS_KEY_P8=... APNS_KEY_ID=... APNS_TEAM_ID=... FCM_SERVICE_ACCOUNT=...
 # Agents must hold a Nekko Cloud machine's token (the gate below); phones and
@@ -17,18 +21,21 @@ primary_region = "nrt"
 
 [env]
   NEKKO_RELAY_PORT = "4400"
-  NEKKO_RELAY_HOST = "0.0.0.0"
+  # IPv6 too: the machines reach each other over Fly's private network.
+  NEKKO_RELAY_HOST = "::"
   NEKKO_RELAY_AUTHZ_URL = "https://nekko-agent-api.fly.dev/v1/relay/authorize"
 
 [http_service]
   internal_port = 4400
   force_https = true
-  # Long-lived WebSockets: keep at least one machine warm so paired agents stay
-  # connected. Rooms live in a machine's memory (no shared state), so run ONE
-  # machine (fly scale count 1) until sticky routing (fly-replay) is added.
+  # Long-lived WebSockets: keep the machines warm so paired agents stay connected.
   auto_stop_machines = "off"
   auto_start_machines = true
   min_machines_running = 1
+  # The default soft limit is 20: past it Fly sends people to a farther machine.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 2000
 
 [[vm]]
   size = "shared-cpu-1x"

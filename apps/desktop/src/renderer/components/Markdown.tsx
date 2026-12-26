@@ -20,6 +20,8 @@ import { parseProposal } from '../fleetSetup.js';
 import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
 import { isChoicesFence, parseChoices } from '../replyChoices.js';
 import { ReplyChoicesCard } from './ReplyChoices.js';
+import { isSecureRunFence } from '../secureRun.js';
+import { SecureRunCard } from './SecureRunCard.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
@@ -322,7 +324,7 @@ function trimCodeEdges(code: string): string {
  * (`runnable` and a `ChatCodeRun` target), a shell block also offers Run,
  * and shows the chat's terminal under it once run (#2595).
  */
-function CodeBlock({ lang, code, compact = false, runnable = false, streaming = false, fade }: { fade?: (value: string) => React.ReactNode; lang: string; code: string; compact?: boolean; runnable?: boolean; streaming?: boolean }) {
+function CodeBlock({ lang, code, compact = false, runnable = false, streaming = false, plain = false, fade }: { plain?: boolean; fade?: (value: string) => React.ReactNode; lang: string; code: string; compact?: boolean; runnable?: boolean; streaming?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const codeId = React.useId();
@@ -353,6 +355,10 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   // A reply's ```choices list becomes checkboxes once its fence closes (#5403); a document, or a list that isn't one, stays code.
   const choices = compact && !streaming && isChoicesFence(lang) ? parseChoices(code) : null;
   if (choices) return <ReplyChoicesCard choices={choices} inline={choiceInline} />;
+  // A reply's ```secure-run block asks for a key and runs one command with it; anywhere it can't run, it stays code.
+  if (compact && !streaming && !plain && runnable && isSecureRunFence(lang)) {
+    return <SecureRunCard key={code} body={code} code={<CodeBlock lang={lang} code={code} compact plain />} />;
+  }
   const copyButton = (
     <button type="button" onClick={copy} title={tx('Copy code')} className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}

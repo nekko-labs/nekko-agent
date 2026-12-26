@@ -14,9 +14,9 @@ import type { FastifyInstance } from "fastify";
  * itself changes that could end that (a member removed, a device revoked, a key rotated, sync
  * deleted) drops the entries (`forget*`); the rest is revalidated when an entry expires.
  *
- * One process only. The API is one Fly machine (min 1, auto-stop off): a second machine would
- * not see the first one's leases, so scaling out needs a shared store, or presence from the
- * relay (`relay-presence.ts`), before this is safe.
+ * One process only. Of two API machines only the leader answers requests (`leader.ts`), so these
+ * leases stay in one place. Two machines answering at once would need a shared store, or presence
+ * from the relay (`relay-presence.ts`), first.
  */
 export const LEASE_MS = 90_000;
 /** How long a beat's checks are trusted before the full path runs again. */

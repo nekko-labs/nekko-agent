@@ -269,7 +269,8 @@ struct NewChatView: View {
             .opacity(clamp01((morph.p - 0.6) * 2.5))
             .frame(maxHeight: .infinity, alignment: .top)
             composer
-                .padding(.horizontal, 16).padding(.bottom, 4)
+                // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
+                .padding(.horizontal, 16).padding(.bottom, 4 + 8 * clamp01(morph.p))
                 .frame(maxWidth: 600 + 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

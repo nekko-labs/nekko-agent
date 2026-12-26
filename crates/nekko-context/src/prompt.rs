@@ -264,6 +264,11 @@ pub const TECHNICAL_DIAGRAM_RULE: &str = "When a diagram explains architecture, 
 /// and send the picks back as `Do these:` and a numbered list (`apps/desktop/src/renderer/replyChoices.ts`).
 pub const CHOICES_RULE: &str = "When you offer several independent options the user might pick a subset of (cleanups, follow-ups, optional steps), put them in a fenced `choices` block: one `- ` item per line, an optional question on the first line, and `- [x]` on any you recommend. The chat shows checkboxes and a note field, and the user's picks come back as their next message (`Do these:` and a numbered list, then any `Note:`). Use one block per reply and only for real options; ordinary lists and task lists stay plain Markdown.";
 
+/// Teaches the `secure-run` block (nekko-tools `secure_run`), which the chat
+/// draws as a form the person fills in without the agent seeing it. One line,
+/// with no `"` or `%`: Claude Code's note is a command argument on Windows.
+pub const SECURE_RUN_RULE: &str = "When one command needs a key, token, password or key file from the user, do not ask for the value or the file's path in the chat, and do not have them edit a command or file by hand. Offer a fenced `secure-run` block, also when they still have to create the key first. Its first line is always a short title: what the command does, in under 80 characters. Then one line per blank: `file NAME: label https://where-to-get-it`, `secret NAME: label` (masked) or `text NAME: label` (an ID that may be shown). `text KEY_ID: Key ID from KEY_FILE AuthKey_*.p8` takes the ID from that file's name. Then one line starting with the word run: `run program arguments`. If the program reads standard input, a line saying only `input` comes next, and everything after it is that input. `{{NAME}}` in the input becomes the value, or a file's whole contents. In the run line `{{NAME.path}}` is a temporary file holding the value, and `{{NAME}}` works for text blanks only. A secret you place nowhere is set as the environment variable NAME, for a program that reads that variable. Put every value the command needs on the one card, and quote a key file's many lines the way the program expects (fly secrets import: three double quotes on each side). Run one installed CLI directly: no shell, pipes, `$NAME`, npx or scripts. With curl, use one https URL and put secrets in `--config -` input, such as `oauth2-bearer = {{TOKEN}}`. The user fills it in and clicks Run; you never see the values, only `Ran: <title>. It worked.` or that it failed. Do not use it for a command that needs nothing secret.";
+
 const RICH: Section = Section {
     heading: "Rich replies in chat:",
     rules: &[
@@ -276,6 +281,7 @@ const RICH: Section = Section {
         },
         Rule { large: TECHNICAL_DIAGRAM_RULE, medium: V::Same, small: V::Same },
         Rule { large: CHOICES_RULE, medium: V::Same, small: V::Omit },
+        Rule { large: SECURE_RUN_RULE, medium: V::Same, small: V::Omit },
         Rule {
             large: "Show actual photos and screenshots with Markdown image syntax: a local path, a data URL, or the direct https URL of an image you found in a search result, fetched page, or browser session in this chat (one image per line; several in a row become a gallery). Never describe a picture you could show, and never invent one you do not have or guess an image URL; remote images whose URL did not come from a tool result wait for the user to load them.",
             medium: V::Same,
@@ -627,6 +633,10 @@ mod tests {
         assert_eq!(intro(PromptProfile::Large).matches(CHOICES_RULE).count(), 1);
         assert_eq!(intro(PromptProfile::Medium).matches(CHOICES_RULE).count(), 1);
         assert!(!intro(PromptProfile::Small).contains("`choices`"));
+        assert_eq!(intro(PromptProfile::Large).matches(SECURE_RUN_RULE).count(), 1);
+        assert_eq!(intro(PromptProfile::Medium).matches(SECURE_RUN_RULE).count(), 1);
+        assert!(!intro(PromptProfile::Small).contains("secure-run"));
+        assert!(!SECURE_RUN_RULE.contains(['"', '%', '\n']));
         // The desktop parses exactly these words back (replyChoices.ts).
         assert!(CHOICES_RULE.contains("fenced `choices` block") && CHOICES_RULE.contains("`Do these:`"));
     }

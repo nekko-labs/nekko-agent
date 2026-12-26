@@ -30,6 +30,7 @@ import { registerRelay, type RelayOptions } from "./relay.js";
 import { registerRunners, type RunnersOptions } from "./runners.js";
 import { registerBlobs } from "./blobs.js";
 import { FolderBlobStore } from "./blob-store.js";
+import { type Leader, passToLeader } from "./leader.js";
 import type { LiveLimits } from "./share-live.js";
 import { registerShares } from "./shares.js";
 import { Presence, registerPresence } from "./presence.js";
@@ -118,6 +119,8 @@ export interface ServerOptions {
    * the idle process; `false` turns it off.
    */
   memoryGate?: MemoryGate | false;
+  /** Which of two machines does the work (leader.ts); without it this process does everything. */
+  leader?: Leader;
   /** Fleet presence kept in memory (presence.ts); tests pass one with a clock they control. */
   presence?: Presence;
   /** Online computers according to the relay (NEKKO_RELAY_PRESENCE_URL); without it the memory lease alone decides. */
@@ -198,6 +201,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const logger = opts.logger ? { serializers: LOG_SERIALIZERS, ...(typeof opts.logger === "object" ? opts.logger : {}) } : false;
   const app = Fastify({ logger, trustProxy: (_addr: string, hop: number) => hop === 0, bodyLimit: 8 * 1024 });
   if (opts.behindFly ?? !!process.env.FLY_APP_NAME) app.decorate("behindFly", true as const);
+  if (opts.leader) passToLeader(app, opts.leader);
   // Nothing served here is meant to run a script, load from another site or sit in a frame.
   // A page that needs its own policy (the OAuth forms) sets it first.
   app.addHook("onSend", async (_req, reply) => {

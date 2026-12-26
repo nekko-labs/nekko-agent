@@ -297,6 +297,11 @@ export const IpcChannels = {
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
+  /** A reply's secure run card (secure_run.rs): read its block, poll it, run it, end it. */
+  chatSecureRunCard: 'chat:secureRunCard',
+  chatSecureRunState: 'chat:secureRunState',
+  chatSecureRun: 'chat:secureRun',
+  chatSecureRunEnd: 'chat:secureRunEnd',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
   chatSubscriptionLoad: 'chat:subscriptionLoad',
@@ -718,6 +723,9 @@ export const IpcChannels = {
   acpApps: 'acp:apps',
   acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
+  /** Folders whose own Claude Code settings wait for the user's trust (crates/nekkod/src/folder_trust.rs). Never a phone's or an agent's to answer. */
+  claudeFolderTrust: 'claude:folderTrust',
+  claudeTrustFolder: 'claude:trustFolder',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
   mcpHypergateConnect: 'mcp:hypergate:connect',
@@ -953,6 +961,8 @@ export type AuditEvent = { at: number; turnId?: string } & (
   | { type: 'permission'; tool: string; executedBy?: string; decision: string; by: AuditBy | null; detail?: Record<string, unknown> }
   | { type: 'taint'; callId?: string; by: string }
   | { type: 'redactions'; counts: Record<string, number> }
+  /** The person ran an agent's command from a secure run card. `command` shows its blanks, never a value. */
+  | { type: 'secure_run'; title: string; command: string; fields: string[]; exitCode: number | null; stopped: boolean }
 );
 
 export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
@@ -1221,7 +1231,8 @@ export interface NekkoApi {
   engineSaveModelPreset(id: string, preset: import('./engine.js').EngineLoadPreset): Promise<void>;
   /** The starter list, or search results when a query is given. */
   /** `format` `mlx` searches MLX checkpoints, `safetensors` original Hugging Face weights (for AirLLM), instead of GGUF repos. */
-  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat): Promise<import('./engine.js').CatalogModel[]>;
+  /** `sort` is what a search asks Hugging Face for; absent means `best`. */
+  engineCatalog(query?: string, format?: import('./engine.js').ModelFormat, sort?: import('./engine.js').CatalogSort): Promise<import('./engine.js').CatalogModel[]>;
   /** One catalog repo's detail, including every quantization it publishes. */
   engineCatalogModel(id: string): Promise<import('./engine.js').CatalogModel | null>;
   /** The same, plus the model card, for a model's own page. */
@@ -1483,6 +1494,16 @@ export interface NekkoApi {
    * no turn waits on that call any more.
    */
   provideSecret(sessionId: string, callId: string, value: string | null): Promise<boolean>;
+  /**
+   * A reply's `secure-run` block as the engine reads it from the saved message,
+   * or why it can't run. `body` is the block's text, which names the card.
+   */
+  secureRunCard(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunView>;
+  secureRunState(sessionId: string, messageId: string, body: string): Promise<import('./chat.js').SecureRunState>;
+  /** Run the card's command with these values. A field left out keeps what a failed run left. Resolves once it has started. */
+  secureRun(sessionId: string, messageId: string, body: string, values: Record<string, import('./chat.js').SecureRunValue>): Promise<import('./chat.js').SecureRunState>;
+  /** Stop the run, skip the card, or claim its outcome to send. True for the one caller that did it. */
+  secureRunEnd(sessionId: string, messageId: string, body: string, how: 'stop' | 'skip' | 'tell'): Promise<boolean>;
   /**
    * Every session currently waiting on a person, keyed by session id. The board
    * reads this on mount so a question asked while it was closed is still there.
@@ -2188,6 +2209,10 @@ export interface NekkoApi {
   getAppInfo(): Promise<AppInfo>;
   /** The Claude policy nekkod enforces (shipped table, signed override, dev preview). */
   getClaudePolicy(): Promise<import('./claude-policy.js').ClaudePolicyStatus>;
+  /** The chat's folders whose Claude Code settings were left out, and every folder trusted in this profile. */
+  claudeFolderTrust(sessionId?: string): Promise<import('./chat.js').ClaudeFolderTrust>;
+  /** Trust a folder the chat is waiting on, or stop trusting one. Applies from the next message. */
+  claudeTrustFolder(sessionId: string | null, folder: string, on: boolean): Promise<import('./chat.js').ClaudeFolderTrust>;
   /** One provider's row for a Claude capability, with the reason line when it is off. */
   getClaudeCapability(providerId: string, capability: import('./claude-policy.js').ClaudeCapability): Promise<import('./claude-policy.js').ClaudeCapabilityStatus>;
   /** Plan usage for a Claude provider: none today; example data in the dev-only preview. */

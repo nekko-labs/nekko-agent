@@ -66,11 +66,19 @@ Git configuration changes receive special scrutiny because apparently read-only 
 
 ## How do I give the agent an API key without it seeing the key?
 
-Don't paste it into the chat: when the agent needs a key, token or password for a command, it asks for it by name (for example `OPENAI_API_KEY`) and the chat shows a secret box. Press **Paste**, or paste or type it yourself, then **Provide** or Enter. The value goes straight to the engine on this computer, never into the chat, the agent's context or the chat file.
+Don't paste it into the chat: when the agent needs a key, token or password for a command, it asks for it by name (for example `OPENAI_API_KEY`) and the chat shows a secret box. Press **Paste**, or paste or type it yourself, then **Provide** or Enter. A whole key file, such as a `.p8` or `.pem`, can be pasted too: its line breaks are kept. The value goes straight to the engine on this computer, never into the chat, the agent's context or the chat file.
 
 From then on the agent's shell commands in that chat get it as an environment variable (`$OPENAI_API_KEY`), and any output that contains it reads `[secret OPENAI_API_KEY]` to the agent and in the transcript. **Skip** tells the agent you chose not to give it.
 
-Limits: secrets are kept in memory for that chat, so restarting the app forgets them and the agent asks again. Redaction catches the value as written and URL-encoded; a command that transforms it (base64, a slice) could still show it. The phone apps, Claude Agent chats and sandbox chats do not have the secret box yet.
+Limits: secrets are kept in memory for that chat, so restarting the app forgets them and the agent asks again. Redaction catches the value as written, URL-encoded or inside JSON, and the long lines of a key file; a command that transforms it (base64, a slice) could still show it. The phone apps, Claude Agent chats and sandbox chats do not have the secret box yet.
+
+### A key file and one command
+
+When a setup step is one command that needs a key, a key file or a few IDs, the reply can carry a card instead. It works in Claude Agent chats too. Drop the file on the card or type the values, read the command, and press **Run**. The card shows the whole command and which value goes where, and for `curl` which site it sends them to.
+
+Nekko starts that one program on this computer with what you entered. The agent hears only "Ran: … It worked", or that it failed. If it fails, your values stay for 15 minutes so you can fix one and press **Try again**. **Share output** puts the output in your message, with the values hidden, for you to read before you send it.
+
+Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The card isn't available in sandbox chats, and the phone apps show it as plain text.
 
 ## Does Nekko Agent protect against prompt injection?
 

@@ -10,6 +10,7 @@ import { openSettingsPage } from '../settingsPage.js';
 import { Routing } from '../components/FleetSetup.js';
 import { FleetGuide } from '../components/fleet/FleetGuide.js';
 import { goToGuide, useFleetGuide } from '../components/fleet/openFleetSetup.js';
+import { TeamFleet } from '../components/cloud/OrganizationSettings.js';
 import { ComputerArt } from '../components/fleet/ComputerArt.js';
 import { kindOf } from '../components/fleet/fleetArt.js';
 import { FleetMap, type MapComputer } from '../components/fleet/FleetMap.js';
@@ -27,13 +28,14 @@ import { here, loaded, seen, tiers, writable, type Activity, type Form, type Tie
  * under Run on > Fleet; this page has no prompt box. Its structure follows
  * the admin portal's Fleet, with a map of every computer in place of its overview (#5856).
  */
-type Tab = 'map' | 'computers' | 'allocation' | 'tasks';
+type Tab = 'map' | 'computers' | 'allocation' | 'tasks' | 'team';
 export function FleetView() {
   useTexts();
   useFleetProfile();
   const computers = useStore((s) => s.computers);
   const hereIcon = useStore((s) => s.settings?.machineIcon);
   const fleet = useFleet();
+  const shared = useStore((s) => s.hasFleet);
   const [tab, setTab] = useState<Tab>('map');
   const [focus, setFocus] = useState<string>(here);
   const [looks, look] = useAnswers<{ activity: Activity | null; form?: Form }>();
@@ -83,10 +85,12 @@ export function FleetView() {
         <button type="button" className="btn ml-auto" aria-pressed={!!guide} data-fleet-setup-open onClick={() => goToGuide(guide ? null : Object.values(fleet.hosts).some((h) => h.model) ? 'computers' : 'open')}>Set up</button>
         <button type="button" className="btn" onClick={() => openSettingsPage('phone')}>Add computer</button>
       </div>
-      {guide ? <FleetGuide step={guide} found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: looks[p.id]?.activity }))} onClose={() => { goToGuide(null); setTab('map'); }} /> : <>
+      {guide ? <FleetGuide step={guide} found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: looks[p.id]?.activity }))} onClose={(to) => { goToGuide(null); setTab(to ?? 'map'); }} /> : <>
       <QuietTabs<Tab> label="Fleet" value={tab} onChange={setTab} className="mb-5" items={[
         { value: 'map', label: tx('Map') }, { value: 'computers', label: 'Computers' },
         { value: 'allocation', label: 'Allocation' }, { value: 'tasks', label: 'Tasks' },
+        // A fleet shared with people: its computers, members and invitations.
+        ...(shared || tab === 'team' ? [{ value: 'team' as const, label: tx('Team') }] : []),
       ]} />
       {tab === 'map' && <div className="fleet-map-row">
         <FleetMap computers={dots} chosen={chosen} onChoose={(id) => { setChosen(id); if (id) setOnly(null); }} />
@@ -94,6 +98,7 @@ export function FleetView() {
       </div>}
       {tab === 'computers' && <Computers rows={rows} onOpen={openAllocation} />}
       {tab === 'allocation' && <Allocation rows={rows} focus={focus} setFocus={setFocus} models={models} />}
+      {tab === 'team' && <TeamFleet />}
       {tab === 'tasks' && <Tasks placements={fleet.placements} queue={fleet.queue} />}
       </>}
     </div>

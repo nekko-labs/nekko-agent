@@ -561,7 +561,7 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 **Plugins** adds themes, panels, skills, connectors and layouts to the desktop app, and shows how much each one can do before you install it. See [Plugins](/docs/plugins).
 
-**Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Account > Fleet**. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
+**Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Account > Fleet**. Its **Team** tab holds the fleet you share with people: computers, members and invitations. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
 
 The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
 

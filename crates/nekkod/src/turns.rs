@@ -598,6 +598,8 @@ pub struct Turns {
     pub pending: Pending,
     /// The secrets users gave chats through their secret box (#2594), in memory only.
     pub secrets: crate::chat_secrets::ChatSecrets,
+    /// Commands people run from a secure run card, with values in memory only.
+    pub secure_runs: crate::secure_run::SecureRuns,
     /// How each queued turn the daemon started as the next of a chain ends,
     /// for a `chat:send` the daemon admitted, which waits for the whole chain.
     chained: Mutex<HashMap<String, Ended>>,
@@ -663,6 +665,7 @@ impl Turns {
             wakes: Mutex::default(),
             pending: Pending::default(),
             secrets: crate::chat_secrets::ChatSecrets::default(),
+            secure_runs: crate::secure_run::SecureRuns::default(),
             chained: Mutex::default(),
             watched: Mutex::default(),
             preparer: OnceLock::new(),
@@ -1024,6 +1027,12 @@ impl Turns {
         let folders = crate::worktrees::chat_access_workspaces(Some(&session), &stores.settings.store.get());
         let ws: Vec<Value> = folders.iter().map(|w| json!({ "id": w.get("id"), "path": w.get("path") })).collect();
         serde_json::from_value(Value::Array(ws)).ok()
+    }
+
+    /// The folders a chat reaches now, its run folder first: what a Claude Code
+    /// launch for it reads settings from. Empty for a chat with none.
+    pub fn reachable_folders(&self, session_id: &str) -> Vec<PathBuf> {
+        self.live_roots(session_id, &[])
     }
 
     /// The paths a chat's tools may reach now (see [`Turns::chat_folders`]):
@@ -2673,8 +2682,11 @@ impl Turns {
         };
         let own_settings_only = {
             let (cwd, add_dirs, config_dir) = (cwd.clone(), add_dirs.clone(), config_dir.clone());
+            let profile = shared.stores.scope.dir().to_path_buf();
             tokio::task::spawn_blocking(move || {
-                nekko_harness::leave_out_folder_settings(&cwd, &add_dirs, config_dir.as_deref())
+                // Trusted in Claude Code, or in the chat (folder_trust.rs).
+                let trusted = nekko_harness::TrustedFolders::read(&profile);
+                nekko_harness::leave_out_folder_settings(&cwd, &add_dirs, config_dir.as_deref(), &trusted)
             })
             .await
             .unwrap_or(true)
@@ -3343,10 +3355,11 @@ pub(crate) const CLAUDE_IDENTITY_NOTE: &str = "You are the user's own Claude Cod
 /// reply-choices guidance. The project's own instructions win on those.
 pub(crate) fn claude_system_note() -> String {
     format!(
-        "Nekko note: {CLAUDE_IDENTITY_NOTE} How the chat shows your replies: {} {} {} Folder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ on designs, diagrams or folders, follow them.",
+        "Nekko note: {CLAUDE_IDENTITY_NOTE} How the chat shows your replies: {} {} {} {} Folder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ on designs, diagrams or folders, follow them.",
         nekko_context::DESIGN_RULES.join(" "),
         nekko_context::TECHNICAL_DIAGRAM_RULE,
-        nekko_context::CHOICES_RULE
+        nekko_context::CHOICES_RULE,
+        nekko_context::SECURE_RUN_RULE
     )
 }
 
@@ -6355,6 +6368,7 @@ mod tests {
         assert!(note.contains("never call yourself Nekko"), "{note}");
         assert!(note.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{note}");
         assert!(note.contains(nekko_context::CHOICES_RULE), "{note}");
+        assert!(note.contains(nekko_context::SECURE_RUN_RULE), "{note}");
         for rule in nekko_context::DESIGN_RULES {
             assert!(note.contains(rule), "{rule}");
         }

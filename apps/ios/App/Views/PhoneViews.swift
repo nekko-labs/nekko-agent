@@ -216,6 +216,7 @@ struct PhoneChatView: View {
             .modifier(TranscriptFollow(atBottom: $atBottom, readerScrolled: {}))
             .contentMargins(.top, HeaderBlurFade.topRoom, for: .scrollContent)
             .modifier(HeaderBlurFade())
+            .modifier(BottomBarFade())
             .onChange(of: chat.messages.last?.text) { _, _ in
                 if #unavailable(iOS 18.0) { if atBottom { proxy.scrollTo("end", anchor: .bottom) } }
             }

@@ -35,6 +35,17 @@ The message box is one rounded panel (18 pt/dp corners) with a soft, diffuse sha
 
 Colours come from the theme tokens, so every theme and both light and dark keep their contrast.
 
+## The composer floats over the chat
+
+In a chat the message box is the only glass at the foot of the screen. The transcript is not cut off above it: it runs on behind the box and the quiet lines around it (usage, plan, status), and softly fades as it nears the bar's top edge, the mirror of the header's fade at the top. There is no clip line, so with the keyboard up the chat does not end in a straight edge mid-screen.
+
+- The bar still insets the transcript, so the last message can always scroll up above the box, and the reading line keeps its place (it is measured from the bar's top edge).
+- The text fades out completely by the bar's top edge (over 56 pt), so nothing shows behind the usage, plan and status lines or collides with them; the box and those lines sit on the chat's glow.
+- iOS 26 and later also use the system's soft scroll edge at the foot; earlier iOS relies on the fade alone.
+- **Scroll to latest** keeps floating just above the bar.
+- The chat on the phone itself (PhoneViews) gets the same fade.
+- **Status:** iPhone built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence only. Android's list still ends at a straight edge above the box ([#5924](https://github.com/nekko-labs/nekko-agent/issues/5924), a row in [the gaps table](ios-and-android-stay-in-step.md)).
+
 ## Order inside the box
 
 Top to bottom: attached photos (and "Adding photos..."), the message, the action row (+, folder, mode; mic and Send at the right), and the details row (effort and model, the computer on a new chat, the context ring at the right). Photos are above the text everywhere: new chat, chat, image chat and the chat that runs on the phone.
@@ -124,6 +135,7 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - One light haptic as it opens and one as it lands back. Springs are critically damped (no bounce), and closing is faster than opening.
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
+- **Open, the composer rests 12 above the keyboard** (or its *Aa* bar); closed, the slim bar keeps its 4. The space grows with the panel. `[implemented 2026-12-26 on both phones: Philip asked for a little space there; it was 4 and read as touching]`
 
 On iPhone, returning after at least ten minutes away at the Agents list (including a cold relaunch) opens this same composer, with the keyboard ready and the down arrow to minimize. If another screen is open, New chat still opens above it so Back returns to that screen and its draft (#5185).
 
