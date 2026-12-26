@@ -542,7 +542,15 @@ struct LibraryItemView: View {
                 }
                 // An item of its own: in one item with Share, the bar drew no faces and Share's tap did nothing.
                 if editing == nil, !entry.isShared, url != nil, !entry.thumbOnly, let people = cloud?.shareRecords[entry.id]?.people, !people.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { ShareFaces(people: people, ring: palette.paper) }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Tapping the faces opens Share too, as the button does.
+                        ShareFaces(people: people, ring: palette.paper)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                toast = nil
+                                sharing = true
+                            }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if editing != nil {
