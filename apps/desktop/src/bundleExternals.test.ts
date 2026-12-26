@@ -59,7 +59,11 @@ describe('staged product identity', () => {
     expect(pin).toBeLessThan(main.indexOf('const isPrimary = claimSingleInstance();'));
     expect(pin).toBeLessThan(main.indexOf('app.whenReady()'));
     expect(main).toContain('defaultUserDataDir()');
-    expect(main).toContain('prepareUserDataRoot()');
+    // An older profile moves in on a launch that keeps out of the data folder, decided before anything opens it.
+    const plan = main.indexOf('planProfileMove(profilePlaces)');
+    expect(plan).toBeGreaterThan(0);
+    expect(plan).toBeLessThan(main.indexOf('useStagingProfile(app);'));
+    expect(main.indexOf('useStagingProfile(app);')).toBeLessThan(pin);
   });
 
   it('starts a fresh profile rather than adopting an earlier-brand one', () => {
