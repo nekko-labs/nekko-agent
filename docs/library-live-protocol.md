@@ -142,4 +142,4 @@ Someone who lost access is disconnected. An editor who became a viewer gets `rol
 
 Send typing in batches of about 40 ms, and cursors at most every 60 ms.
 
-Rooms live in one process's memory. Running Nekko Cloud on more than one machine needs shared rooms first.
+Rooms live in one process's memory. When Nekko Cloud runs on two machines, only the leader serves rooms (`src/leader.ts`); if it stops, clients reconnect and the other machine opens the room again from the database. Serving rooms from both at once needs shared rooms first.
