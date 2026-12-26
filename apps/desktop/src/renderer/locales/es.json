@@ -4599,5 +4599,10 @@
   "Claude Code uses the settings, hooks and MCP servers these folders bring. Folders you trusted in Claude Code itself are not listed.": "Claude Code usa los ajustes, hooks y servidores MCP de estas carpetas. No aparecen las carpetas en las que confiaste desde Claude Code.",
   "Stop trusting": "Dejar de confiar",
   "Stop trusting {name}": "Dejar de confiar en {name}",
-  "Review": "Revisar"
+  "Review": "Revisar",
+  "added {when}": "añadido {when}",
+  "Sort Hugging Face results": "Ordenar resultados de Hugging Face",
+  "Best match": "Mejor coincidencia",
+  "Newest": "Más recientes",
+  "Most downloads": "Más descargas"
 }

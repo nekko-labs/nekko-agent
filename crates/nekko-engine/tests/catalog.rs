@@ -205,6 +205,45 @@ async fn a_new_release_found_only_by_trending_is_in_the_results() {
     assert_eq!(found, ["unsloth/Qwen3.5-4B-GGUF", "unsloth/Qwen4-35B-A3B-GGUF"]);
 }
 
+/// Newest and most downloads each ask Hugging Face for that order, in one
+/// request, and keep it. An unknown sort is the default blend.
+#[tokio::test]
+async fn a_search_asks_for_the_chosen_order() {
+    const API: &str = nekko_engine::catalog::HF_API;
+    let search =
+        |sort: &str| format!("{API}/models?filter=gguf&search=qwen&sort={sort}&direction=-1&limit=20&full=true");
+    let rows = |ids: &[&str]| {
+        let rows: Vec<Value> = ids.iter().map(|id| json!({ "id": id })).collect();
+        json!({ "status": 200, "body": json!(rows).to_string() })
+    };
+    let mut hf = Map::new();
+    hf.insert(search("createdAt"), rows(&["o/new", "o/old"]));
+    hf.insert(search("downloads"), rows(&["o/old", "o/mid"]));
+    hf.insert(search("trendingScore"), rows(&["o/new"]));
+    for repo in ["o/new", "o/mid", "o/old"] {
+        let tree = json!([{ "type": "file", "path": "m-Q4_K_M.gguf", "size": 1000 }]).to_string();
+        hf.insert(format!("{API}/models/{repo}/tree/main?recursive=true"), json!({ "status": 200, "body": tree }));
+    }
+    for (sort, want, asked) in [
+        (json!("newest"), vec!["o/new", "o/old"], vec!["createdAt"]),
+        (json!("downloads"), vec!["o/old", "o/mid"], vec!["downloads"]),
+        (json!("best"), vec!["o/old", "o/new", "o/mid"], vec!["downloads", "trendingScore"]),
+        (Value::Null, vec!["o/old", "o/new", "o/mid"], vec!["downloads", "trendingScore"]),
+        (json!("someday"), vec!["o/old", "o/new", "o/mid"], vec!["downloads", "trendingScore"]),
+    ] {
+        let script = Arc::new(Script { hf: hf.clone(), requests: Mutex::default() });
+        let catalog = Catalog::new(script.clone(), Box::new(|| None), Box::new(|| false));
+        let found = catalog.catalog(&json!("qwen"), &json!("gguf"), &sort).await;
+        let ids: Vec<&str> = found.iter().map(|m| m["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, want, "{sort}");
+        let requests = script.requests.lock().unwrap();
+        let mut urls: Vec<&str> =
+            requests.iter().map(|r| r["url"].as_str().unwrap()).filter(|u| u.contains("&sort=")).collect();
+        urls.sort_unstable();
+        assert_eq!(urls, asked.iter().map(|s| search(s)).collect::<Vec<_>>(), "{sort}");
+    }
+}
+
 #[tokio::test]
 async fn a_model_is_cached() {
     let g = golden();
