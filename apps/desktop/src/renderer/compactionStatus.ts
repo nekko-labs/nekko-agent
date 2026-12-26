@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { AgentEvent, CompactionProgress } from '@nekko-agent/shared';
+import { tx } from './texts.js';
 
 /**
  * Each chat's latest compaction progress, from the host's `compaction` events.
@@ -43,7 +44,7 @@ export function startCompactionStatus(): () => void {
 
 /** "Summarizing 2 of 5" style progress text, and the 0..1 fraction behind it. */
 export function describeProgress(p: CompactionProgress): { label: string; fraction: number } {
-  if (p.total <= 0) return { label: 'Preparing the transcript…', fraction: 0 };
+  if (p.total <= 0) return { label: tx('Preparing the transcript…'), fraction: 0 };
   const fraction = Math.min(1, p.done / p.total);
-  return { label: `Summarizing part ${Math.min(p.done + 1, p.total)} of ${p.total}`, fraction };
+  return { label: tx('Summarizing part {part} of {total}', { part: Math.min(p.done + 1, p.total), total: p.total }), fraction };
 }

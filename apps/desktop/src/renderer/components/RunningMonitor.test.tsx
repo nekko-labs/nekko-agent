@@ -263,12 +263,12 @@ describe('Running monitor', () => {
   it('lists a CI runner VM waiting for a job, and what it holds (it looked like a leftover)', () => {
     const vm = { pid: 57482, name: 'com.apple.Virtualization.VirtualMachine', bytes: 5 * GB, cpu: 1, root: false };
     const service = { ...PROCESSES.view!.service, bytes: PROCESSES.view!.service.bytes + 5 * GB, processes: [...PROCESSES.view!.service.processes, vm, { pid: 57321, name: 'nekko-vm', bytes: 22 * MB, cpu: 0, root: false }] };
-    const runner = { ...RUNNER, slots: [{ state: 'ready', job: null, since: 1000 }, { state: 'starting', job: null, since: 1240 }, { state: 'cleaning', job: null, since: 1240 }] } as unknown as RunnerView;
+    const runner = { ...RUNNER, slots: [{ state: 'ready', job: null, since: 1000 }, { state: 'starting', job: null, since: 1240 }, { state: 'cleaning', job: null, since: 1240 }, { state: 'saving', job: null, since: 1240 }, { state: 'saving', job: null, since: 1240, pausedWhy: ['userBusy'] }] } as unknown as RunnerView;
     render({ initial: { processes: { at: 0, view: { ...PROCESSES.view!, groups: [], service } }, engine: engine([]), runners: [runner] } });
     expect(sections()).toEqual(['nekko', 'automations']);
     expect(host.querySelector('[data-running-quiet]')).toBeNull();
     const rows = [...section('automations').querySelectorAll('[data-running-ci-job]')].map((r) => r.textContent);
-    expect(rows).toEqual(['VM ready for a CI job5 min', 'Starting a VM1 min', 'Deleting the VM1 min']);
+    expect(rows).toEqual(['VM ready for a CI job5 min', 'Starting a VM1 min', 'Deleting the VM1 min', 'Preparing a saved VM1 min', 'Saved VM paused: your apps are busy1 min']);
     const core = host.querySelector('[data-running-core="CI runners"]')!;
     expect(core.querySelector('button')!.textContent).toContain('CI runners · 2');
     expect(core.textContent).toContain('Virtual machine · 57482');

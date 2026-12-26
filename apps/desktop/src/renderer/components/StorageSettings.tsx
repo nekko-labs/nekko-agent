@@ -11,6 +11,7 @@ import { formatBytes } from './storageFormat.js';
 import { activeProfile } from '../profiles.js';
 import { choiceFor, hasReviewKey, idleReviewScan, readReview, reconcile, reviewStamp, week, writeReview, type Choice, type Review, type ReviewPreview, type ReviewRow } from './storageReview.js';
 import { GfRefreshIcon } from '../gentleface-icons.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 export { formatBytes } from './storageFormat.js';
 
@@ -27,23 +28,23 @@ const OTHER_APPS = 'color-mix(in srgb, var(--neutral) 45%, var(--paper))';
 const HATCH = 'repeating-linear-gradient(135deg, var(--surface-2) 0 6px, color-mix(in srgb, var(--neutral) 30%, var(--paper)) 6px 9px)';
 
 const KEPT_TEXT: Record<KeptReason, string> = {
-  recent: 'used in the last 3 days',
-  dirty: 'with uncommitted changes',
-  unpushed: 'with commits on no remote',
-  running: 'open in a running chat',
-  locked: 'locked',
-  open: 'open in another program',
-  ignored: "with ignored files that aren't build output",
+  recent: msg('{n} used in the last 3 days'),
+  dirty: msg('{n} with uncommitted changes'),
+  unpushed: msg('{n} with commits on no remote'),
+  running: msg('{n} open in a running chat'),
+  locked: msg('{n} locked'),
+  open: msg('{n} open in another program'),
+  ignored: msg("{n} with ignored files that aren't build output"),
 };
 
 const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const toast = (kind: 'success' | 'error', message: string) => useStore.getState().pushToast(kind, message);
 const errorText = (e: unknown) => String((e as Error)?.message ?? e);
 
 function ago(ms: number): string {
   const m = Math.round((Date.now() - ms) / 60_000);
-  return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : `${plural(Math.round(m / 60), 'hour')} ago`;
+  const h = Math.round(m / 60);
+  return m < 1 ? tx('just now') : m < 60 ? (m === 1 ? tx('1 minute ago') : tx('{n} minutes ago', { n: m })) : h === 1 ? tx('1 hour ago') : tx('{n} hours ago', { n: h });
 }
 
 type Segment = { key: string; bytes: number | null; colour: string; label?: string };
@@ -88,7 +89,7 @@ function StorageRow({ id, title, detail, bytes, colour, children }: { id: string
       <span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ background: bytes === null ? HATCH : colour ?? COLOUR[id as StorageCategoryId] }} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{title}</div>
-        <div className="mt-(--q-tight) text-xs text-ink-faint">{bytes === null ? 'Measuring…' : detail}</div>
+        <div className="mt-(--q-tight) text-xs text-ink-faint">{bytes === null ? tx('Measuring…') : detail}</div>
       </div>
       <span className="shrink-0 font-mono text-xs text-ink-soft">{bytes === null ? '–' : formatBytes(bytes)}</span>
       <span className="flex shrink-0 flex-wrap justify-end gap-2">{children}</span>
@@ -189,25 +190,25 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
   if (error) {
     return (
       <Panel>
-        <p role="alert" className="text-xs text-danger-text">Couldn't check the worktrees: {error}</p>
-        <div className="mt-3 flex gap-2"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Try again</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>Close</button></div>
+        <p role="alert" className="text-xs text-danger-text">{tx("Couldn't check the worktrees: {error}", { error })}</p>
+        <div className="mt-3 flex gap-2"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>{tx('Try again')}</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>{tx('Close')}</button></div>
       </Panel>
     );
   }
   if (!preview) {
     return (
       <Panel data-idle-worktrees="checking">
-        <p role="status" className="text-sm">{scan?.total == null ? 'Finding worktrees…' : 'Checking for idle worktrees…'}</p>
-        {scan?.total != null && <p className="mt-(--q-tight) text-xs text-ink-faint tabular-nums">{scan.checked} of {scan.total} checked</p>}
-        <Progress value={scan?.checked ?? 0} max={scan?.total ?? null} label="Checking worktrees" />
-        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => { liveScan.current?.cancel(); onClose(); }}>Cancel</button></div>
+        <p role="status" className="text-sm">{scan?.total == null ? tx('Finding worktrees…') : tx('Checking for idle worktrees…')}</p>
+        {scan?.total != null && <p className="mt-(--q-tight) text-xs text-ink-faint tabular-nums">{tx('{checked} of {total} checked', { checked: scan.checked, total: scan.total })}</p>}
+        <Progress value={scan?.checked ?? 0} max={scan?.total ?? null} label={tx('Checking worktrees')} />
+        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => { liveScan.current?.cancel(); onClose(); }}>{tx('Cancel')}</button></div>
       </Panel>
     );
   }
   const size = (rows: typeof preview.idle) => rows.reduce((n, w) => n + (w.bytes ?? 0), 0);
   const kept = Object.entries(preview.kept).filter(([, n]) => n) as [KeptReason, number][];
   const keptTotal = kept.reduce((n, [, k]) => n + k, 0);
-  const keptLine = kept.map(([k, n]) => `${n} ${KEPT_TEXT[k]}`).join(' · ');
+  const keptLine = kept.map(([k, n]) => tx(KEPT_TEXT[k], { n })).join(' · ');
   const now = Date.now();
   const choice = (w: ReviewRow) => choiceFor(review, w, now);
   const picked = (w: ReviewRow) => hasReviewKey(w) ? choice(w) === 'selected' : !choice(w) && temporary.has(w.root);
@@ -272,7 +273,7 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
           const target = hasReviewKey(w) ? { root: w.root, expectedReviewKey: w.reviewKey } : w.root;
           const r = await window.nekko.removeWorktrees([target]);
           const f = r.failed.find((x) => x.root === w.root);
-          if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? 'Not removed.' }; }
+          if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? tx('Not removed.') }; }
         } catch (e) { bad++; next = { kind: 'failed', error: errorText(e) }; }
         decisions.delete(w.root);
         setStates((s) => ({ ...s, [w.root]: next }));
@@ -280,10 +281,12 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
       }
       update({ ...saved.current, decisions });
       setPhase('done');
-      toast(bad ? 'error' : 'success', `Removed ${plural(gone, 'worktree')}, freed ${formatBytes(total)}.${bad ? ` ${plural(bad, 'worktree')} couldn't be removed.` : ''}`);
+      const summary = gone === 1 ? tx('Removed 1 worktree, freed {size}.', { size: formatBytes(total) }) : tx('Removed {n} worktrees, freed {size}.', { n: gone, size: formatBytes(total) });
+      const missed = bad ? ` ${bad === 1 ? tx("1 worktree couldn't be removed.") : tx("{n} worktrees couldn't be removed.", { n: bad })}` : '';
+      toast(bad ? 'error' : 'success', `${summary}${missed}`);
       onRemoved();
     } catch (e) {
-      setNotice(`Couldn't recheck the worktrees. Nothing removed. ${errorText(e)}`);
+      setNotice(tx("Couldn't recheck the worktrees. Nothing removed. {error}", { error: errorText(e) }));
       setConfirmedRows(null);
     } finally {
       busy.current = false;
@@ -295,15 +298,15 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
   if (preview.idle.length === 0) {
     return (
       <Panel>
-        <p role="status" className="text-sm">No idle worktrees right now.</p>
-        {keptLine && <p className="mt-(--q-tight) text-xs text-ink-faint">All {plural(keptTotal, 'worktree')} kept: {keptLine}.</p>}
-        <div className="mt-3"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Scan again</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>Close</button></div>
+        <p role="status" className="text-sm">{tx('No idle worktrees right now.')}</p>
+        {keptLine && <p className="mt-(--q-tight) text-xs text-ink-faint">{keptTotal === 1 ? tx('All 1 worktree kept: {kept}.', { kept: keptLine }) : tx('All {n} worktrees kept: {kept}.', { n: keptTotal, kept: keptLine })}</p>}
+        <div className="mt-3"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>{tx('Scan again')}</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>{tx('Close')}</button></div>
       </Panel>
     );
   }
 
   const rows = (
-    <div ref={list} aria-label="Worktree list" className="mt-(--q-inline) max-h-[220px] overflow-auto"
+    <div ref={list} aria-label={tx('Worktree list')} className="mt-(--q-inline) max-h-[220px] overflow-auto"
       onScroll={e => {
         if (phase !== 'pick' || confirmedRows || !active) return;
         saved.current = { ...saved.current, scroll: e.currentTarget.scrollTop };
@@ -316,22 +319,22 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
         const name = folderName(w.root);
         return (
           <div key={w.root} data-worktree-row={w.root} className={`quiet-row grid! grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-(--q-inline) text-sm transition-opacity duration-(--dur-med) ${st?.kind === 'removed' ? 'opacity-50' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
-            {!confirmedRows && <input type="checkbox" aria-label={`Select ${name}`} className="accent-(--accent)" data-worktree={w.root} disabled={protectedRow} checked={picked(w)} onChange={() => decide([w], picked(w) ? undefined : 'selected')} />}
+            {!confirmedRows && <input type="checkbox" aria-label={tx('Select {name}', { name })} className="accent-(--accent)" data-worktree={w.root} disabled={protectedRow} checked={picked(w)} onChange={() => decide([w], picked(w) ? undefined : 'selected')} />}
             <span className={confirmedRows ? 'col-span-2 min-w-0' : 'min-w-0'}>
               <span className={`block truncate ${st?.kind === 'removed' ? 'line-through' : ''}`}>{name}</span>
               <span className={`block truncate text-xs ${st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-faint'}`}>
-                {st?.kind === 'failed' ? st.error : <><span className="text-nowrap">{w.reason === 'merged' ? 'PR merged' : 'Pushed only'}</span>{` · ${[w.projectName, w.branch ?? `detached at ${w.head.slice(0, 7)}`].filter(Boolean).join(' · ')}`}</>}
+                {st?.kind === 'failed' ? st.error : <><span className="text-nowrap">{w.reason === 'merged' ? tx('PR merged') : tx('Pushed only')}</span>{` · ${[w.projectName, w.branch ?? tx('detached at {commit}', { commit: w.head.slice(0, 7) })].filter(Boolean).join(' · ')}`}</>}
               </span>
             </span>
             <span className="flex items-center justify-end gap-x-2 max-[520px]:flex-col max-[520px]:items-end">
               <span data-worktree-state={st?.kind ?? 'waiting'} className={`font-mono text-xs ${st?.kind === 'removed' ? 'text-success-text' : st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-soft'}`}>
-                {st?.kind === 'removing' ? 'Removing…' : st?.kind === 'removed' ? 'Removed' : st?.kind === 'failed' ? 'Kept' : w.bytes === null ? '–' : formatBytes(w.bytes)}
+                {st?.kind === 'removing' ? tx('Removing…') : st?.kind === 'removed' ? tx('Removed') : st?.kind === 'failed' ? tx('Kept') : w.bytes === null ? '–' : formatBytes(w.bytes)}
               </span>
-              {!confirmedRows && <select aria-label={`Decision for ${name}`} className="quiet-field w-auto! px-2! py-1! text-xs!" value={protectedRow ? decision : ''} onChange={e => decide([w], (e.target.value || undefined) as Choice | undefined)}>
-                <option value="">Decide…</option>
-                <option value="keep">Keep</option>
-                <option value="pin">Pin</option>
-                <option value="snooze">Snooze 7 days</option>
+              {!confirmedRows && <select aria-label={tx('Decision for {name}', { name })} className="quiet-field w-auto! px-2! py-1! text-xs!" value={protectedRow ? decision : ''} onChange={e => decide([w], (e.target.value || undefined) as Choice | undefined)}>
+                <option value="">{tx('Decide…')}</option>
+                <option value="keep">{tx('Keep')}</option>
+                <option value="pin">{tx('Pin')}</option>
+                <option value="snooze">{tx('Snooze 7 days')}</option>
               </select>}
             </span>
           </div>
@@ -343,60 +346,60 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
   if (phase !== 'pick') {
     const stopped = phase === 'done' && finished < queue.length;
     const title = phase === 'removing'
-      ? `Removing ${Math.min(finished + 1, queue.length)} of ${queue.length}…`
-      : `Removed ${plural(removedCount, 'worktree')}, freed ${formatBytes(freed)}.`;
+      ? tx('Removing {n} of {total}…', { n: Math.min(finished + 1, queue.length), total: queue.length })
+      : removedCount === 1 ? tx('Removed 1 worktree, freed {size}.', { size: formatBytes(freed) }) : tx('Removed {n} worktrees, freed {size}.', { n: removedCount, size: formatBytes(freed) });
     const hint = phase === 'removing'
       ? `${formatBytes(freed)} freed so far. Each one is checked again just before it goes; branches are kept.`
-      : [stopped && `Stopped with ${queue.length - finished} not removed.`, failed.length > 0 && `${plural(failed.length, 'worktree')} couldn't be removed and ${failed.length === 1 ? 'was' : 'were'} kept; the reason is beside each.`, 'Branches are kept, so you can check any of them out again.'].filter(Boolean).join(' ');
+      : [stopped && tx('Stopped with {n} not removed.', { n: queue.length - finished }), failed.length > 0 && (failed.length === 1 ? tx("1 worktree couldn't be removed and was kept; the reason is beside each.") : tx("{n} worktrees couldn't be removed and were kept; the reason is beside each.", { n: failed.length })), 'Branches are kept, so you can check any of them out again.'].filter(Boolean).join(' ');
     return (
       <Panel data-idle-worktrees={phase}>
         <h3 role="status" aria-live="polite" className="text-sm font-semibold">{title}</h3>
         <p className="mt-(--q-tight) text-xs text-ink-faint">{hint}</p>
-        <Progress value={finished} max={queue.length} label="Removing worktrees" />
+        <Progress value={finished} max={queue.length} label={tx('Removing worktrees')} />
         {rows}
         <div className="mt-3 flex flex-wrap gap-2">
           {phase === 'removing'
-            ? <button type="button" className="btn btn-ghost py-1 text-xs" disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? 'Stopping after this one…' : 'Stop'}</button>
-            : <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Done</button>}
+            ? <button type="button" className="btn btn-ghost py-1 text-xs" disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? tx('Stopping after this one…') : tx('Stop')}</button>
+            : <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>{tx('Done')}</button>}
         </div>
       </Panel>
     );
   }
 
   if (confirmedRows) return (
-    <Confirm title={`Remove ${plural(queue.length, 'worktree')}?`} hint={`${formatBytes(size(queue))} estimated. Removes the folders permanently, not their branches.`}
+    <Confirm title={queue.length === 1 ? tx('Remove 1 worktree?') : tx('Remove {n} worktrees?', { n: queue.length })} hint={`${formatBytes(size(queue))} estimated. Removes the folders permanently, not their branches.`}
       actions={<>
-        <button type="button" className="btn btn-ghost text-xs" autoFocus disabled={checking} onClick={() => setConfirmedRows(null)}>Back to review</button>
-        <button type="button" className="btn btn-ghost text-xs text-danger-text" disabled={checking} onClick={() => void remove()}>{checking ? 'Rechecking…' : `Remove ${plural(queue.length, 'worktree')}`}</button>
+        <button type="button" className="btn btn-ghost text-xs" autoFocus disabled={checking} onClick={() => setConfirmedRows(null)}>{tx('Back to review')}</button>
+        <button type="button" className="btn btn-confirm-danger" disabled={checking} onClick={() => void remove()}>{checking ? tx('Rechecking…') : queue.length === 1 ? tx('Remove 1 worktree') : tx('Remove {n} worktrees', { n: queue.length })}</button>
       </>}>
       {rows}
     </Confirm>
   );
   return (
-    <section data-idle-worktrees="review" aria-label="Worktree review" className="my-(--q-group)">
-      <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold">Review idle worktrees</h3><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Scan again</button></div>
+    <section data-idle-worktrees="review" aria-label={tx('Worktree review')} className="my-(--q-group)">
+      <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold">{tx('Review idle worktrees')}</h3><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>{tx('Scan again')}</button></div>
       {notice && <p role="status" className="mt-1 text-xs text-warning-text">{notice}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <select className="quiet-field w-auto!" aria-label="Worktree merge status" value={review.reason} onChange={e => update({ ...saved.current, reason: e.target.value as Review['reason'], scroll: 0 })}>
-          <option value="all">All worktrees</option><option value="merged">PR merged</option><option value="pushed">Pushed only</option>
+        <select className="quiet-field w-auto!" aria-label={tx('Worktree merge status')} value={review.reason} onChange={e => update({ ...saved.current, reason: e.target.value as Review['reason'], scroll: 0 })}>
+          <option value="all">{tx('All worktrees')}</option><option value="merged">{tx('PR merged')}</option><option value="pushed">{tx('Pushed only')}</option>
         </select>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={review.changes} onChange={e => update({ ...saved.current, changes: e.target.checked, scroll: 0 })} />New or changed only</label>
-        <button type="button" className="btn btn-ghost text-xs" disabled={!preview.idle.some(w => hasReviewKey(w) && review.baseline.get(w.root) !== reviewStamp(w))} onClick={() => update({ ...saved.current, baseline: new Map(preview.idle.filter(hasReviewKey).map(w => [w.root, reviewStamp(w)])) })}>Mark current scan reviewed</button>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={review.changes} onChange={e => update({ ...saved.current, changes: e.target.checked, scroll: 0 })} />{tx('New or changed only')}</label>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!preview.idle.some(w => hasReviewKey(w) && review.baseline.get(w.root) !== reviewStamp(w))} onClick={() => update({ ...saved.current, baseline: new Map(preview.idle.filter(hasReviewKey).map(w => [w.root, reviewStamp(w)])) })}>{tx('Mark current scan reviewed')}</button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-        <span>{selected.length} of {shown.length} shown selected · {formatBytes(size(selected))}</span>
-        <button type="button" className="btn btn-ghost text-xs" disabled={!shown.some(w => !choice(w) && !picked(w))} onClick={() => decide(shown.filter(w => !choice(w) && !picked(w)), 'selected')}>Select all shown</button>
-        <button type="button" className="btn btn-ghost text-xs" disabled={!selected.length} onClick={() => decide(selected)}>Deselect shown</button>
+        <span>{tx('{n} of {total} shown selected · {size}', { n: selected.length, total: shown.length, size: formatBytes(size(selected)) })}</span>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!shown.some(w => !choice(w) && !picked(w))} onClick={() => decide(shown.filter(w => !choice(w) && !picked(w)), 'selected')}>{tx('Select all shown')}</button>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!selected.length} onClick={() => decide(selected)}>{tx('Deselect shown')}</button>
       </div>
-      {shown.length ? rows : <p className="mt-2 text-xs text-ink-faint">No worktrees match these filters.</p>}
-      {keptTotal > 0 && <details className="mt-2 text-xs text-ink-faint"><summary className="w-fit cursor-pointer">{keptTotal} not eligible</summary><p className="mt-1">{keptLine}</p></details>}
-      <button type="button" className="btn btn-ghost mt-2 text-xs text-danger-text" disabled={!selected.length} onClick={() => setConfirmedRows(selected)}>Review removal…</button>
+      {shown.length ? rows : <p className="mt-2 text-xs text-ink-faint">{tx('No worktrees match these filters.')}</p>}
+      {keptTotal > 0 && <details className="mt-2 text-xs text-ink-faint"><summary className="w-fit cursor-pointer">{tx('{n} not eligible', { n: keptTotal })}</summary><p className="mt-1">{keptLine}</p></details>}
+      <div className="mt-2 flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!selected.length} onClick={() => setConfirmedRows(selected)}>{tx('Review removal…')}</button></div>
     </section>
   );
 }
 
 const IMAGE_TITLE: Record<RunnerImage['kind'], string> = {
-  macos: 'macOS image', linux: 'Linux image', cache: 'Download cache', unfinished: 'Unfinished image build', previous: 'Previous Linux image', other: '',
+  macos: msg('macOS image'), linux: msg('Linux image'), cache: msg('Download cache'), unfinished: msg('Unfinished image build'), previous: msg('Previous Linux image'), other: '',
 };
 
 function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved: () => void }) {
@@ -406,7 +409,7 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
     setBusy(true);
     try {
       const { freed } = await window.nekko.removeRunnerImage(i.name);
-      toast('success', `Removed ${i.name}, freed ${formatBytes(freed)}.`);
+      toast('success', tx('Removed {name}, freed {size}.', { name: i.name, size: formatBytes(freed) }));
       setAsking(null);
       onRemoved();
     } catch (e) { toast('error', errorText(e)); } finally { setBusy(false); }
@@ -417,16 +420,16 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
         <div key={i.name} data-runner-image={i.name}>
           <div className="quiet-row flex min-h-(--q-row) items-center gap-4 py-(--q-inline)">
             <div className="min-w-0 flex-1">
-              <div className={`truncate text-sm font-medium ${i.kind === 'other' ? 'font-mono' : ''}`}>{IMAGE_TITLE[i.kind] || i.name}</div>
-              <div className="mt-(--q-tight) text-xs text-ink-faint">{i.inUse ? 'In use' : `Not used by any runner · ${new Date(i.modifiedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}</div>
+              <div className={`truncate text-sm font-medium ${i.kind === 'other' ? 'font-mono' : ''}`}>{IMAGE_TITLE[i.kind] ? tx(IMAGE_TITLE[i.kind]) : i.name}</div>
+              <div className="mt-(--q-tight) text-xs text-ink-faint">{i.inUse ? tx('In use') : tx('Not used by any runner · {date}', { date: new Date(i.modifiedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) })}</div>
             </div>
             <span className="font-mono text-xs text-ink-soft">{formatBytes(i.bytes)}</span>
-            {!i.inUse && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsking(i)}>Remove…</button>}
+            {!i.inUse && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
           </div>
           {asking?.name === i.name && (
-            <Confirm title={`Remove ${i.name}? Frees ${formatBytes(i.bytes)}.`} hint="No runner uses it. This can't be undone." actions={<>
-              <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>Cancel</button>
-              <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void remove(i)}>Remove permanently</button>
+            <Confirm title={tx('Remove {name}? Frees {size}.', { name: i.name, size: formatBytes(i.bytes) })} hint="No runner uses it. This can't be undone." actions={<>
+              <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>{tx('Cancel')}</button>
+              <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
             </>} />
           )}
         </div>
@@ -437,16 +440,16 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
 
 type CacheId = Exclude<DevTool['id'], 'docker'>;
 const CACHE_TEXT: Record<CacheId, { title: string; detail: string; command: string; after: string }> = {
-  npm: { title: 'npm cache', detail: 'Packages npm downloaded', command: 'npm cache clean --force', after: 'npm downloads packages again when a project needs them.' },
-  pnpm: { title: 'pnpm store', detail: 'Packages pnpm shares between projects', command: 'pnpm store prune', after: 'Only packages no project uses are removed.' },
-  uv: { title: 'uv cache', detail: 'Python packages uv downloaded', command: 'uv cache clean', after: 'uv downloads packages again when a project needs them.' },
-  pip: { title: 'pip cache', detail: 'Python packages pip downloaded', command: 'pip cache purge', after: 'pip downloads packages again when they are installed.' },
+  npm: { title: msg('npm cache'), detail: msg('Packages npm downloaded'), command: 'npm cache clean --force', after: 'npm downloads packages again when a project needs them.' },
+  pnpm: { title: msg('pnpm store'), detail: msg('Packages pnpm shares between projects'), command: 'pnpm store prune', after: 'Only packages no project uses are removed.' },
+  uv: { title: msg('uv cache'), detail: msg('Python packages uv downloaded'), command: 'uv cache clean', after: 'uv downloads packages again when a project needs them.' },
+  pip: { title: msg('pip cache'), detail: msg('Python packages pip downloaded'), command: 'pip cache purge', after: 'pip downloads packages again when they are installed.' },
 };
-const DOCKER_PARTS: { id: DockerPartId; title: string; hint: string }[] = [
-  { id: 'buildCache', title: 'Build cache', hint: 'Layers kept to speed up image builds. The next build takes longer.' },
-  { id: 'images', title: 'Unused images', hint: 'Images no container uses. Docker downloads them again when one is needed.' },
-  { id: 'containers', title: 'Stopped containers', hint: 'Containers that are not running, with anything written inside them.' },
-  { id: 'volumes', title: 'Unused volumes', hint: 'Data no container is attached to. Volumes can hold databases and model files: check before removing.' },
+const DOCKER_PARTS: { id: DockerPartId; title: string; hint: string; ask: string; removed: string }[] = [
+  { id: 'buildCache', title: msg('Build cache'), hint: 'Layers kept to speed up image builds. The next build takes longer.', ask: msg('Remove build cache? Frees about {size}.'), removed: msg('Removed Docker build cache, freed {size}.') },
+  { id: 'images', title: msg('Unused images'), hint: 'Images no container uses. Docker downloads them again when one is needed.', ask: msg('Remove unused images? Frees about {size}.'), removed: msg('Removed Docker unused images, freed {size}.') },
+  { id: 'containers', title: msg('Stopped containers'), hint: 'Containers that are not running, with anything written inside them.', ask: msg('Remove stopped containers? Frees about {size}.'), removed: msg('Removed Docker stopped containers, freed {size}.') },
+  { id: 'volumes', title: msg('Unused volumes'), hint: 'Data no container is attached to. Volumes can hold databases and model files: check before removing.', ask: msg('Remove unused volumes? Frees about {size}.'), removed: msg('Removed Docker unused volumes, freed {size}.') },
 ];
 type DevAsk = { kind: 'clean'; id: CacheId } | { kind: 'prune'; part: DockerPartId } | { kind: 'compact' } | null;
 
@@ -459,38 +462,38 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
   const [busy, setBusy] = useState(false);
   const available = typeof window.nekko.listDevTools === 'function';
   const load = useCallback((refresh: boolean) => {
-    window.nekko.listDevTools?.(refresh).then((u) => { setUsage(u); setFailed(''); onUsage?.(u); }).catch((e) => setFailed(`Could not measure developer tools: ${errorText(e)}`));
+    window.nekko.listDevTools?.(refresh).then((u) => { setUsage(u); setFailed(''); onUsage?.(u); }).catch((e) => setFailed(tx('Could not measure developer tools: {error}', { error: errorText(e) })));
   }, [onUsage]);
   useEffect(() => { if (available) load(refreshKey > 0); }, [available, load, refreshKey]);
   if (!available || (usage && usage.tools.length === 0 && !failed)) return null;
 
-  const act = async (run: () => Promise<{ freed: number }>, done: string) => {
+  const act = async (run: () => Promise<{ freed: number }>, done: (size: string) => string) => {
     setBusy(true);
     try {
       const { freed } = await run();
-      toast('success', `${done}, freed ${formatBytes(freed)}.`);
+      toast('success', done(formatBytes(freed)));
       setAsk(null);
       load(true);
       onFreed();
     } catch (e) { toast('error', errorText(e)); } finally { setBusy(false); }
   };
-  const cancel = <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsk(null)}>Cancel</button>;
+  const cancel = <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsk(null)}>{tx('Cancel')}</button>;
 
   const docker = (t: Extract<DevTool, { id: 'docker' }>) => {
     const d = t.detail;
     const detail = d.running
-      ? `Holds ${formatBytes(d.liveBytes ?? 0)} of images, containers and volumes${d.diskImageBytes !== null ? ` · its disk image takes ${formatBytes(d.diskImageBytes)}` : ''}`
-      : 'Start Docker to see what it holds';
+      ? `${tx('Holds {size} of images, containers and volumes', { size: formatBytes(d.liveBytes ?? 0) })}${d.diskImageBytes !== null ? ` · ${tx('its disk image takes {size}', { size: formatBytes(d.diskImageBytes) })}` : ''}`
+      : tx('Start Docker to see what it holds');
     return (
       <React.Fragment key="docker">
         <StorageRow id="docker" title="Docker" bytes={t.bytes ?? 0} colour={OTHER_APPS} detail={detail}>
-          {d.running && d.live && <button type="button" className="btn py-1 text-xs" aria-expanded={open} disabled={busy} onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Review…'}</button>}
-          {d.canCompact && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'compact' })}>Compact…</button>}
+          {d.running && d.live && <button type="button" className="btn py-1 text-xs" aria-expanded={open} disabled={busy} onClick={() => setOpen((o) => !o)}>{open ? tx('Hide') : tx('Review…')}</button>}
+          {d.canCompact && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'compact' })}>{tx('Compact…')}</button>}
         </StorageRow>
         {ask?.kind === 'compact' && (
-          <Confirm title={d.compactEstimate ? `Compact Docker's disk image? Frees about ${formatBytes(d.compactEstimate)}.` : "Compact Docker's disk image?"}
+          <Confirm title={d.compactEstimate ? tx("Compact Docker's disk image? Frees about {size}.", { size: formatBytes(d.compactEstimate) }) : tx("Compact Docker's disk image?")}
             hint={`Its disk image keeps space Docker no longer uses. Nothing inside Docker is removed. Docker Desktop and WSL stop while it runs${d.running ? ', and Docker starts again after' : ''}. Windows asks for permission.`}
-            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.compactDocker!(), "Compacted Docker's disk image")}>{busy ? 'Compacting… this can take a few minutes' : 'Compact'}</button></>} />
+            actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.compactDocker!(), (size) => tx("Compacted Docker's disk image, freed {size}.", { size }))}>{busy ? tx('Compacting… this can take a few minutes') : tx('Compact')}</button></>} />
         )}
         {open && d.live && (
           <div className="pl-6" data-docker-parts>
@@ -500,15 +503,15 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
                 <div key={p.id} data-docker-part={p.id}>
                   <div className="quiet-row flex min-h-(--q-row) items-center gap-4 py-(--q-inline)">
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium">{p.title}</div>
-                      <div className="mt-(--q-tight) text-xs text-ink-faint">{part.reclaimable > 0 ? `${formatBytes(part.reclaimable)} unused of ${formatBytes(part.bytes)}` : 'All in use'}</div>
+                      <div className="text-sm font-medium">{tx(p.title)}</div>
+                      <div className="mt-(--q-tight) text-xs text-ink-faint">{part.reclaimable > 0 ? tx('{unused} unused of {total}', { unused: formatBytes(part.reclaimable), total: formatBytes(part.bytes) }) : tx('All in use')}</div>
                     </div>
                     <span className="font-mono text-xs text-ink-soft">{formatBytes(part.bytes)}</span>
-                    {part.reclaimable > 0 && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsk({ kind: 'prune', part: p.id })}>Remove…</button>}
+                    {part.reclaimable > 0 && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsk({ kind: 'prune', part: p.id })}>{tx('Remove…')}</button>}
                   </div>
                   {ask?.kind === 'prune' && ask.part === p.id && (
-                    <Confirm title={`Remove ${p.title.toLowerCase()}? Frees about ${formatBytes(part.reclaimable)}.`} hint={`${p.hint} This can't be undone.`}
-                      actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.pruneDocker!(p.id), `Removed Docker ${p.title.toLowerCase()}`)}>Remove permanently</button></>} />
+                    <Confirm title={tx(p.ask, { size: formatBytes(part.reclaimable) })} hint={`${p.hint} This can't be undone.`}
+                      actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.pruneDocker!(p.id), (size) => tx(p.removed, { size }))}>{tx('Remove permanently')}</button></>} />
                   )}
                 </div>
               );
@@ -523,12 +526,12 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
     const text = CACHE_TEXT[t.id];
     return (
       <React.Fragment key={t.id}>
-        <StorageRow id={t.id} title={text.title} bytes={t.bytes} colour={OTHER_APPS} detail={text.detail}>
-          {t.canClean && t.bytes > 0 && <button type="button" className="btn py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'clean', id: t.id })}>Clean…</button>}
+        <StorageRow id={t.id} title={tx(text.title)} bytes={t.bytes} colour={OTHER_APPS} detail={tx(text.detail)}>
+          {t.canClean && t.bytes > 0 && <button type="button" className="btn py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'clean', id: t.id })}>{tx('Clean…')}</button>}
         </StorageRow>
         {ask?.kind === 'clean' && ask.id === t.id && (
-          <Confirm title={`Clean the ${text.title}? Frees up to ${formatBytes(t.bytes)}.`} hint={`Runs ${text.command}. ${text.after}`}
-            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.cleanDevTool!(t.id), `Cleaned the ${text.title}`)}>{busy ? 'Cleaning…' : 'Clean'}</button></>} />
+          <Confirm title={tx('Clean the {name}? Frees up to {size}.', { name: tx(text.title), size: formatBytes(t.bytes) })} hint={`Runs ${text.command}. ${text.after}`}
+            actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.cleanDevTool!(t.id), (size) => tx('Cleaned the {name}, freed {size}.', { name: tx(text.title), size }))}>{busy ? tx('Cleaning…') : tx('Clean')}</button></>} />
         )}
       </React.Fragment>
     );
@@ -537,22 +540,22 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
   const tools = [...(usage?.tools ?? [])].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));
   return (
     <section data-storage-devtools className="mt-(--q-section)">
-      <h3 className="text-base font-semibold">Developer tools</h3>
+      <h3 className="text-base font-semibold">{tx('Developer tools')}</h3>
       <p className="mt-(--q-tight) text-xs text-ink-faint">What Docker and package managers keep on this computer. Not Nekko's data: each is cleaned with its own tool, after you confirm.</p>
       <div className="-mx-3 mt-(--q-inline)">
-        {usage ? tools.map((t) => (t.id === 'docker' ? docker(t) : cache(t))) : !failed && <p role="status" className="px-3 text-xs text-ink-faint">Measuring…</p>}
+        {usage ? tools.map((t) => (t.id === 'docker' ? docker(t) : cache(t))) : !failed && <p role="status" className="px-3 text-xs text-ink-faint">{tx('Measuring…')}</p>}
       </div>
       {failed && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{failed}</p>}
     </section>
   );
 }
 
-const AGENT_KIND: Record<AgentItemKind, string> = { folder: 'Folder', volume: 'Docker volume', image: 'Docker image', container: 'Docker container' };
+const AGENT_KIND: Record<AgentItemKind, string> = { folder: msg('Folder'), volume: msg('Docker volume'), image: msg('Docker image'), container: msg('Docker container') };
 const IN_USE_TEXT: Record<NonNullable<AgentItem['reason']>, string> = {
-  written: 'In use: written in the last 3 days',
-  attached: 'In use: a container uses it',
-  running: 'In use: running',
-  'recent-chat': 'In use: its chat ran this week',
+  written: msg('In use: written in the last 3 days'),
+  attached: msg('In use: a container uses it'),
+  running: msg('In use: running'),
+  'recent-chat': msg('In use: its chat ran this week'),
 };
 const AGENT_ITEMS_SHOWN = 12;
 
@@ -569,7 +572,7 @@ function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { re
     setLoading(true);
     window.nekko.listAgentItems?.()
       .then((l) => { setList(l); setFailed(''); onList?.(l); })
-      .catch((e) => setFailed(`Could not look through chats: ${errorText(e)}`))
+      .catch((e) => setFailed(tx('Could not look through chats: {error}', { error: errorText(e) })))
       .finally(() => setLoading(false));
   }, [onList]);
   useEffect(() => { if (available && looked) load(); }, [available, looked, load, refreshKey]);
@@ -579,7 +582,7 @@ function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { re
     setBusy(true);
     try {
       const { freed } = await window.nekko.removeAgentItem!({ kind: item.kind, name: item.name });
-      toast('success', `Removed ${folderName(item.name)}, freed ${formatBytes(freed)}.`);
+      toast('success', tx('Removed {name}, freed {size}.', { name: folderName(item.name), size: formatBytes(freed) }));
       setAsking(null);
       // The page measures again and bumps `refreshKey`, which looks again here too.
       onFreed();
@@ -592,33 +595,36 @@ function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { re
   const shown = all ? items : items.slice(0, AGENT_ITEMS_SHOWN);
   const detail = (i: AgentItem) => {
     const [first, ...rest] = [...i.chats].sort((a, b) => b.lastActive - a.lastActive);
+    // The chat's button sits where the translation puts {chat}.
+    const [before, after] = (i.created ? tx('Made by {chat}') : tx('Used by {chat}')).split('{chat}');
     const by = first && (
       <>
-        {i.created ? 'Made by ' : 'Used by '}
+        {before}
         {first.title
-          ? <button type="button" className="text-left underline decoration-(--line) underline-offset-2 hover:text-ink-soft" title="Open this chat" onClick={() => openChat(first.id)}>{first.title}</button>
-          : 'a deleted chat'}
-        {rest.length > 0 && ` and ${plural(rest.length, 'other chat')}`}
+          ? <button type="button" className="text-left underline decoration-(--line) underline-offset-2 hover:text-ink-soft" title={tx('Open this chat')} onClick={() => openChat(first.id)}>{first.title}</button>
+          : tx('a deleted chat')}
+        {after}
+        {rest.length > 0 && ` ${rest.length === 1 ? tx('and 1 other chat') : tx('and {n} other chats', { n: rest.length })}`}
       </>
     );
-    const state = i.inUse && i.reason ? IN_USE_TEXT[i.reason] : i.removable ? 'Not in use' : 'Not in use · only shown, since it may be your own project';
-    return <>{AGENT_KIND[i.kind]} · {by} · {state}</>;
+    const state = i.inUse && i.reason ? tx(IN_USE_TEXT[i.reason]) : i.removable ? tx('Not in use') : tx('Not in use · only shown, since it may be your own project');
+    return <>{tx(AGENT_KIND[i.kind])} · {by} · {state}</>;
   };
 
   return (
     <section data-storage-agent-items className="mt-(--q-section)">
-      <h3 className="text-base font-semibold">Made by agents outside Nekko</h3>
+      <h3 className="text-base font-semibold">{tx('Made by agents outside Nekko')}</h3>
       <p className="mt-(--q-tight) text-xs text-ink-faint">Folders and Docker data your chats' commands made elsewhere on this computer, found in each chat's command log. Only Docker data and folders in the system temp folder are removed here, one at a time, after you confirm.</p>
       {!looked ? (
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-          <button type="button" className="btn py-1 text-xs" onClick={onLook}>Look through chats</button>
+          <button type="button" className="btn py-1 text-xs" onClick={onLook}>{tx('Look through chats')}</button>
           Reads the commands your chats ran on this computer. Nothing is sent anywhere.
         </div>
       ) : (
         <>
           <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
-            {loading && !list ? 'Looking through chats…'
-              : list ? `${plural(items.length, 'item')} from ${plural(list.chatsRead, 'chat')}${unused.length ? ` · ${formatBytes(unused.reduce((n, i) => n + i.bytes, 0))} not in use can be removed` : ''}${list.dockerChecked ? '' : ' · start Docker to check its data'}`
+            {loading && !list ? tx('Looking through chats…')
+              : list ? `${tx('{items} from {chats}', { items: items.length === 1 ? tx('1 item') : tx('{n} items', { n: items.length }), chats: list.chatsRead === 1 ? tx('1 chat') : tx('{n} chats', { n: list.chatsRead }) })}${unused.length ? ` · ${tx('{size} not in use can be removed', { size: formatBytes(unused.reduce((n, i) => n + i.bytes, 0)) })}` : ''}${list.dockerChecked ? '' : ` · ${tx('start Docker to check its data')}`}`
               : ''}
           </p>
           <div className="-mx-3 mt-(--q-inline)">
@@ -630,21 +636,21 @@ function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { re
                     <div className="mt-(--q-tight) text-xs text-ink-faint">{detail(i)}</div>
                   </div>
                   <span className="shrink-0 font-mono text-xs text-ink-soft">{formatBytes(i.bytes)}</span>
-                  {i.removable && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsking(i)}>Remove…</button>}
+                  {i.removable && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
                 </div>
                 {asking?.kind === i.kind && asking.name === i.name && (
-                  <Confirm title={`Remove ${i.kind === 'folder' ? folderName(i.name) : i.name}? Frees ${formatBytes(i.bytes)}.`}
+                  <Confirm title={tx('Remove {name}? Frees {size}.', { name: i.kind === 'folder' ? folderName(i.name) : i.name, size: formatBytes(i.bytes) })}
                     hint={i.kind === 'folder' ? `Deletes ${i.name} and everything in it. Nothing has written to it in 3 days. This can't be undone.` : i.kind === 'volume' ? "No container uses it. Volumes can hold databases and model files: check before removing. This can't be undone." : "Nothing uses it. Docker downloads or builds it again when it's needed."}
                     actions={<>
-                      <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>Cancel</button>
-                      <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void remove(i)}>Remove permanently</button>
+                      <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>{tx('Cancel')}</button>
+                      <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
                     </>} />
                 )}
               </div>
             ))}
           </div>
-          {items.length > AGENT_ITEMS_SHOWN && <button type="button" className="btn btn-ghost mt-(--q-tight) py-1 text-xs" onClick={() => setAll((a) => !a)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
-          {list && items.length === 0 && <p className="mt-(--q-tight) text-xs text-ink-faint">Nothing found: no chat's commands made anything outside Nekko's folder that is still here.</p>}
+          {items.length > AGENT_ITEMS_SHOWN && <button type="button" className="btn btn-ghost mt-(--q-tight) py-1 text-xs" onClick={() => setAll((a) => !a)}>{all ? tx('Show fewer') : tx('Show all {n}', { n: items.length })}</button>}
+          {list && items.length === 0 && <p className="mt-(--q-tight) text-xs text-ink-faint">{tx("Nothing found: no chat's commands made anything outside Nekko's folder that is still here.")}</p>}
         </>
       )}
       {failed && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{failed}</p>}
@@ -657,9 +663,9 @@ function Suggestions({ findings, go }: { findings: Finding[]; go: (f: Finding) =
   // No total: suggestions overlap (pruning Docker frees space inside its disk image; compacting gives it back to the disk).
   return (
     <section data-storage-suggestions className="mt-(--q-group)">
-      <h3 className="text-base font-semibold">Suggestions</h3>
+      <h3 className="text-base font-semibold">{tx('Suggestions')}</h3>
       {findings.length === 0
-        ? <p className="mt-(--q-tight) text-xs text-ink-faint">Nothing stands out on this computer right now.</p>
+        ? <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('Nothing stands out on this computer right now.')}</p>
         : (
           <ul className="-mx-3 mt-(--q-inline)">
             {findings.map((f) => (
@@ -670,7 +676,7 @@ function Suggestions({ findings, go }: { findings: Finding[]; go: (f: Finding) =
             ))}
           </ul>
         )}
-      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs text-ink-soft"><StorageAuditButton label="Ask about these" /> A chat with no tools explains these and answers questions; it can't remove anything.</div>
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs text-ink-soft"><StorageAuditButton label={tx('Ask about these')} /> A chat with no tools explains these and answers questions; it can't remove anything.</div>
     </section>
   );
 }
@@ -681,14 +687,14 @@ const fmt = (n: number) => formatBytes(n, true);
 function CloudStorage({ status, goTo, openView }: { status: CloudStatus | null; goTo: (g: string) => void; openView: (v: 'artifacts') => void }) {
   const usage = status?.signedIn ? status.sync.usage : null;
   const links = <>
-    <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => openView('artifacts')}>Library</button>
-    <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>Sync settings</button>
+    <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => openView('artifacts')}>{tx('Library')}</button>
+    <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>{tx('Sync settings')}</button>
   </>;
   if (!usage || usage.limit <= 0) {
     return (
       <section data-storage-cloud className="mt-(--q-group)">
         <h3 className="text-base font-semibold">Nekko Cloud</h3>
-        <p className="mt-(--q-tight) text-xs text-ink-faint">Nekko Cloud keeps a synced, encrypted copy of your chats and Library on Pro and Enterprise. <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>Nekko Cloud settings</button></p>
+        <p className="mt-(--q-tight) text-xs text-ink-faint">Nekko Cloud keeps a synced, encrypted copy of your chats and Library on Pro and Enterprise. <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>{tx('Nekko Cloud settings')}</button></p>
       </section>
     );
   }
@@ -696,17 +702,17 @@ function CloudStorage({ status, goTo, openView }: { status: CloudStatus | null; 
   const used = usage.bytes + (p?.shares ?? 0);
   const full = used / usage.limit >= 0.9;
   const segs: Segment[] = p
-    ? [{ key: 'chats', bytes: p.chats, colour: COLOUR.worktrees, label: 'Synced chats' }, { key: 'library', bytes: p.library, colour: COLOUR.models, label: 'Library files' }, { key: 'revisions', bytes: p.revisions, colour: COLOUR.runners, label: 'Kept revisions' }, { key: 'shares', bytes: p.shares, colour: COLOUR.caches, label: 'Shares' }]
-    : [{ key: 'used', bytes: used, colour: COLOUR.worktrees, label: 'Used' }];
+    ? [{ key: 'chats', bytes: p.chats, colour: COLOUR.worktrees, label: tx('Synced chats') }, { key: 'library', bytes: p.library, colour: COLOUR.models, label: tx('Library files') }, { key: 'revisions', bytes: p.revisions, colour: COLOUR.runners, label: tx('Kept revisions') }, { key: 'shares', bytes: p.shares, colour: COLOUR.caches, label: tx('Shares') }]
+    : [{ key: 'used', bytes: used, colour: COLOUR.worktrees, label: tx('Used') }];
   const shown = full ? segs.map((s, i) => ({ ...s, colour: `color-mix(in srgb, var(--warning) ${100 - i * 25}%, var(--paper))` })) : segs;
   return (
     <section data-storage-cloud className="mt-(--q-group)">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-base font-semibold">Nekko Cloud</h3>
-        <span className={`font-mono text-xs ${full ? 'text-warning-text' : 'text-ink-soft'}`}>{fmt(used)} of {fmt(usage.limit)} · {PLAN_LABEL[status?.account?.plan ?? ''] ?? status?.account?.plan}</span>
+        <span className={`font-mono text-xs ${full ? 'text-warning-text' : 'text-ink-soft'}`}>{tx('{used} of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} · {PLAN_LABEL[status?.account?.plan ?? ''] ?? status?.account?.plan}</span>
       </div>
-      <Bar total={usage.limit} segments={shown} label={`Nekko Cloud: ${fmt(used)} used of ${fmt(usage.limit)}`} />
-      <Legend items={[...shown.map((s) => ({ colour: s.colour, text: `${s.label} ${fmt(s.bytes ?? 0)}` })), { colour: 'var(--surface-2)', text: `Free ${fmt(Math.max(0, usage.limit - used))}` }]} />
+      <Bar total={usage.limit} segments={shown} label={tx('Nekko Cloud: {used} used of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} />
+      <Legend items={[...shown.map((s) => ({ colour: s.colour, text: `${s.label} ${fmt(s.bytes ?? 0)}` })), { colour: 'var(--surface-2)', text: tx('Free {size}', { size: fmt(Math.max(0, usage.limit - used)) }) }]} />
       {full && <p className="mt-(--q-inline) text-xs text-warning-text">Almost full. New and changed files stop syncing at {fmt(usage.limit)}.</p>}
       <p className="mt-(--q-inline) text-xs text-ink-faint">Synced copies are extra; your files stay on {thisComputerName().replace(/^This/, 'this')}. {links}</p>
     </section>
@@ -718,6 +724,7 @@ type Open = 'outputs' | 'worktrees' | 'runners' | 'caches' | 'history' | null;
 /** Settings → Storage: where Nekko's disk goes here and in Nekko Cloud, and the cleanup that is safe for each. */
 type StorageProps = { goTo: (group: string) => void; openView: (view: 'models' | 'artifacts') => void; refreshSessions: () => Promise<void>; active?: boolean };
 export function StorageSettings(props: StorageProps) {
+  useTexts();
   const profile = useStore(s => activeProfile(s.settings).id);
   return <StoragePage key={profile} profile={profile} {...props} />;
 }
@@ -736,7 +743,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const look = () => { localStorage.setItem(AGENT_ITEMS_LOOKED, '1'); setLooked(true); };
   const canCleanOutputs = useWorktreeOutputsAvailable();
   const load = useCallback(async (refresh = false) => {
-    try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
+    try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(tx('Could not measure storage: {error}', { error: errorText(e) })); }
   }, []);
   const loadImages = useCallback(() => { window.nekko.listRunnerImages().then(setImages).catch(() => setImages([])); }, []);
   const loadCloud = useCallback(() => { window.nekko.cloudStatus().then(setCloud).catch(() => setCloud(null)); }, []);
@@ -756,7 +763,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const runnerRemoved = () => { done(); loadImages(); };
   const toggle = (o: Open) => { if (!removing || open !== 'outputs') setOpen((cur) => (cur === o ? null : o)); };
   const clearCaches = async () => {
-    try { await window.nekko.clearAppCaches!(); toast('success', 'Caches cleared.'); done(); } catch (e) { toast('error', errorText(e)); }
+    try { await window.nekko.clearAppCaches!(); toast('success', tx('Caches cleared.')); done(); } catch (e) { toast('error', errorText(e)); }
   };
 
   const cat = (id: StorageCategoryId): StorageCategory => usage?.categories.find((c) => c.id === id) ?? { id, bytes: null };
@@ -791,10 +798,10 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
     switch (c.id) {
       case 'worktrees': return (
         <React.Fragment key="worktrees">
-          <StorageRow id="worktrees" title="Agent worktrees" bytes={b} detail={`${c.detail?.count ?? 0} checkouts · ${formatBytes(c.detail?.buildOutputBytes ?? 0)} of it is build output (node_modules, target)`}>
-            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Review idle worktrees…'}</button>
-            {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>Clean build output…</button>}
-            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('git')}>See all</button>
+          <StorageRow id="worktrees" title={tx('Agent worktrees')} bytes={b} detail={tx('{n} checkouts · {size} of it is build output (node_modules, target)', { n: c.detail?.count ?? 0, size: formatBytes(c.detail?.buildOutputBytes ?? 0) })}>
+            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? tx('Hide') : tx('Review idle worktrees…')}</button>
+            {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>{tx('Clean build output…')}</button>}
+            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('git')}>{tx('See all')}</button>
           </StorageRow>
           {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
           {open === 'worktrees' && <IdleWorktrees profile={profile} active={active} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
@@ -802,58 +809,58 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
       );
       case 'runners': return (
         <React.Fragment key="runners">
-          <StorageRow id="runners" title="CI runner images" bytes={b} detail={leftovers.length ? `${leftovers.length} unused old image runner${leftovers.length === 1 ? '' : 's'} · ${formatBytes(leftoverBytes)}` : 'Images your CI runners use'}>
-            {images.length > 0 && <button type="button" className="btn py-1 text-xs" onClick={() => toggle('runners')}>{open === 'runners' ? 'Hide images' : 'Review images…'}</button>}
+          <StorageRow id="runners" title={tx('CI runner images')} bytes={b} detail={leftovers.length ? leftovers.length === 1 ? tx('1 unused old image runner · {size}', { size: formatBytes(leftoverBytes) }) : tx('{n} unused old image runners · {size}', { n: leftovers.length, size: formatBytes(leftoverBytes) }) : tx('Images your CI runners use')}>
+            {images.length > 0 && <button type="button" className="btn py-1 text-xs" onClick={() => toggle('runners')}>{open === 'runners' ? tx('Hide images') : tx('Review images…')}</button>}
           </StorageRow>
           {open === 'runners' && <RunnerImages images={images} onRemoved={runnerRemoved} />}
         </React.Fragment>
       );
       case 'models': return (
-        <StorageRow key="models" id="models" title="Models" bytes={b} detail={`Models and their runtimes · removed one at a time${c.detail?.elsewhereBytes ? ` · ${formatBytes(c.detail.elsewhereBytes)} on another disk` : ''}`}>
-          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => openView('models')}>Open Models</button>
+        <StorageRow key="models" id="models" title={tx('Models')} bytes={b} detail={`${tx('Models and their runtimes · removed one at a time')}${c.detail?.elsewhereBytes ? ` · ${tx('{size} on another disk', { size: formatBytes(c.detail.elsewhereBytes) })}` : ''}`}>
+          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => openView('models')}>{tx('Open Models')}</button>
         </StorageRow>
       );
       case 'caches': return (
         <React.Fragment key="caches">
-          <StorageRow id="caches" title="App caches" bytes={b} detail="Browser caches the app rebuilds as it goes">
-            <button type="button" className="btn py-1 text-xs" disabled={!b || open === 'caches'} onClick={() => toggle('caches')}>Clear caches…</button>
+          <StorageRow id="caches" title={tx('App caches')} bytes={b} detail={tx('Browser caches the app rebuilds as it goes')}>
+            <button type="button" className="btn py-1 text-xs" disabled={!b || open === 'caches'} onClick={() => toggle('caches')}>{tx('Clear caches…')}</button>
           </StorageRow>
           {open === 'caches' && b !== null && (
-            <Confirm title={`Clear ${formatBytes(b)} of caches?`} hint="You stay signed in; chats and settings are kept. The app may be slower to open screens for a moment, and the caches grow back as you use it." actions={<>
-              <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={() => setOpen(null)}>Cancel</button>
-              <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" onClick={() => void clearCaches()}>Clear caches</button>
+            <Confirm title={tx('Clear {size} of caches?', { size: formatBytes(b) })} hint="You stay signed in; chats and settings are kept. The app may be slower to open screens for a moment, and the caches grow back as you use it." actions={<>
+              <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={() => setOpen(null)}>{tx('Cancel')}</button>
+              <button type="button" className="btn btn-confirm-danger" onClick={() => void clearCaches()}>{tx('Clear caches')}</button>
             </>} />
           )}
         </React.Fragment>
       );
       case 'history': return (
         <React.Fragment key="history">
-          <StorageRow id="history" title="Chat history" bytes={b} detail={`${formatBytes(c.detail?.picturesBytes ?? 0)} of pictures`}>
-            <button type="button" className="btn py-1 text-xs" onClick={() => toggle('history')}>{open === 'history' ? 'Hide' : 'Clear history…'}</button>
+          <StorageRow id="history" title={tx('Chat history')} bytes={b} detail={tx('{size} of pictures', { size: formatBytes(c.detail?.picturesBytes ?? 0) })}>
+            <button type="button" className="btn py-1 text-xs" onClick={() => toggle('history')}>{open === 'history' ? tx('Hide') : tx('Clear history…')}</button>
           </StorageRow>
           {open === 'history' && <HistorySettings openSync={() => goTo('cloud')} refreshSessions={async () => { await refreshSessions(); void load(true); }} />}
         </React.Fragment>
       );
-      default: return <StorageRow key="other" id="other" title="Other Nekko data" bytes={b} detail="Settings, logs, backups, usage" />;
+      default: return <StorageRow key="other" id="other" title={tx('Other Nekko data')} bytes={b} detail={tx('Settings, logs, backups, usage')} />;
     }
   };
 
   return (
-    <SettingsSection id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
-      meta={disk ? <span className="font-mono text-xs text-ink-soft">{formatBytes(disk.free)} free of {formatBytes(disk.total)}</span> : undefined}
+    <SettingsSection bare id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
+      meta={disk ? <span className="font-mono text-xs text-ink-soft">{tx('{free} free of {total}', { free: formatBytes(disk.free), total: formatBytes(disk.total) })}</span> : undefined}
       actions={
-        <button type="button" data-storage-refresh className="btn btn-ghost p-1 text-ink-soft" aria-label="Measure again" title={usage?.measuring ? 'Measuring…' : 'Measure again'} disabled={usage?.measuring || removing} onClick={refreshAll}>
+        <button type="button" data-storage-refresh className="btn btn-ghost p-1 text-ink-soft" aria-label={tx('Measure again')} title={usage?.measuring ? tx('Measuring…') : tx('Measure again')} disabled={usage?.measuring || removing} onClick={refreshAll}>
           <GfRefreshIcon className="h-4 w-4" />
         </button>
       }>
       <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
-        {usage?.measuring ? 'Measuring…' : usage?.measuredAt ? `Measured ${ago(usage.measuredAt)}` : 'Not measured yet'}
+        {usage?.measuring ? tx('Measuring…') : usage?.measuredAt ? tx('Measured {ago}', { ago: ago(usage.measuredAt) }) : tx('Not measured yet')}
       </p>
       {disk && (
         <>
-          <Bar total={disk.total} label={`Disk: Nekko ${formatBytes(nekko)}, other apps and files ${formatBytes(otherApps)}, ${formatBytes(disk.free)} free`}
+          <Bar total={disk.total} label={tx('Disk: Nekko {nekko}, other apps and files {apps}, {free} free', { nekko: formatBytes(nekko), apps: formatBytes(otherApps), free: formatBytes(disk.free) })}
             segments={[...rows.map((c) => ({ key: c.id, bytes: c.bytes === null ? null : here(c), colour: COLOUR[c.id] })), { key: 'apps', bytes: otherApps, colour: OTHER_APPS }]} />
-          <Legend items={[{ colour: COLOUR.worktrees, text: `Nekko ${formatBytes(nekko)}` }, { colour: OTHER_APPS, text: `Other apps and files ${formatBytes(otherApps)}` }, { colour: 'var(--surface-2)', text: `Free ${formatBytes(disk.free)}` }]} />
+          <Legend items={[{ colour: COLOUR.worktrees, text: `Nekko ${formatBytes(nekko)}` }, { colour: OTHER_APPS, text: tx('Other apps and files {size}', { size: formatBytes(otherApps) }) }, { colour: 'var(--surface-2)', text: tx('Free {size}', { size: formatBytes(disk.free) }) }]} />
         </>
       )}
       {usage && !usage.measuring && <Suggestions findings={findings} go={go} />}

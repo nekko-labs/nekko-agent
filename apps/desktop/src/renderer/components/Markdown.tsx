@@ -7,6 +7,7 @@ import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
 import { computerIdOf } from '@nekko-agent/shared';
 import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
@@ -29,6 +30,7 @@ import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js
 import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
+import { tx } from '../texts.js';
 
 
 /**
@@ -352,9 +354,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const choices = compact && !streaming && isChoicesFence(lang) ? parseChoices(code) : null;
   if (choices) return <ReplyChoicesCard choices={choices} inline={choiceInline} />;
   const copyButton = (
-    <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
+    <button type="button" onClick={copy} title={tx('Copy code')} className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? tx('Copied') : tx('Copy')}
     </button>
   );
   return (
@@ -825,7 +827,7 @@ function Ref({ href: raw, basePath, doc, children }: { href: string; basePath?: 
   // A `file://` URL names a local file like an absolute path does.
   const href = fileUrlPath(raw) ?? raw;
   const sandbox = React.useContext(MarkdownSandbox);
-  if (sandbox && !/^https?:\/\//i.test(href)) return <span title="Host file previews are unavailable in Sandbox">{children} (preview unavailable)</span>;
+  if (sandbox && !/^https?:\/\//i.test(href)) return <span title={tx('Host file previews are unavailable in Sandbox')}>{children} {tx('(preview unavailable)')}</span>;
   if (/^https?:\/\//i.test(href)) return <Link href={href} doc={doc}>{children}</Link>;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return <span>{children}</span>;
   if (href.startsWith('//') || href.startsWith('\\\\')) return <span>{children}</span>;
@@ -853,13 +855,14 @@ function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?:
   const label = alt || src.split(/[\\/]/).pop() || 'image';
   const sessionId = React.useContext(MarkdownSession);
   const sandbox = React.useContext(MarkdownSandbox);
-  if (sessionId && computerIdOf(sessionId) && localImagePath(src, basePath)) {
+  const away = useAwayChat(sessionId);
+  if (sessionId && away && localImagePath(src, basePath)) {
     return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
   }
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;
   const remote = remoteImageUrl(src);
   if (remote) return <RemoteImageCard key={remote} url={remote} alt={alt} />;
-  return <span className="text-xs text-ink-soft">{label} (preview unavailable)</span>;
+  return <span className="text-xs text-ink-soft">{label} {tx('(preview unavailable)')}</span>;
 }
 
 const IMAGE_ONLY_RE = /^\s*(?:!\[[^\]]*\]\([^\s)]+\)\s*)+$/;
@@ -902,11 +905,11 @@ export function safeHref(href: string): string | null {
 export function linkContextActions(href: string): Array<{ label: string; run: () => void }> {
   const safe = safeHref(href);
   if (!safe) return [];
-  const actions = [{ label: 'Open in external browser', run: () => { void window.nekko.openPath(safe); } }];
+  const actions = [{ label: tx('Open in external browser'), run: () => { void window.nekko.openPath(safe); } }];
   if (/^https?:\/\//i.test(safe)) {
-    actions.push({ label: 'Open in in-app browser', run: () => { useStore.getState().openBrowserPane(safe); } });
+    actions.push({ label: tx('Open in in-app browser'), run: () => { useStore.getState().openBrowserPane(safe); } });
   }
-  actions.push({ label: 'Copy link', run: () => { void navigator.clipboard.writeText(safe); } });
+  actions.push({ label: tx('Copy link'), run: () => { void navigator.clipboard.writeText(safe); } });
   return actions;
 }
 

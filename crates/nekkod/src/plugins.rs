@@ -14,6 +14,7 @@
 //!   plugins that are on add, each with the plugin it came from (#4325). Skills,
 //!   hooks, connectors, themes and surfaces read this list, never a copy, so
 //!   turning a plugin off takes all of it away at once.
+//! - `plugins:languages()` → the languages of the plugins that are on, each with its texts (#5467).
 //! - `plugins:claudeCode()` → the Claude Code plugins installed on this
 //!   computer (`~/.claude/plugins/cache`), each with the version installed
 //!   here as a Nekko plugin, if any (#4331). `inspect` and `install` take a
@@ -75,6 +76,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:setEnabled",
     "plugins:remove",
     "plugins:contributions",
+    "plugins:languages",
     "plugins:log",
     "plugins:claudeCode",
     "plugins:surfaces",
@@ -351,6 +353,8 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             v["safeMode"] = Value::Bool(safe);
             Ok(v)
         }
+        // The languages of the plugins that are on, with their texts (#5467).
+        "plugins:languages" => to_value(store.languages(nekko_plugins::safe_mode())?),
         // The surface registry: official surfaces, then the panels, monitors
         // and commands the plugins that are on add (#4332).
         "plugins:surfaces" => {
@@ -570,6 +574,10 @@ fn fetch_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     let url = obj.get("url").and_then(Value::as_str).ok_or("give the repository's url")?;
     let wanted = obj.get("ref").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
     let approve = args.get(1).and_then(Value::as_str);
+    // `git` makes this connection itself, so the switch in Settings > Connections is checked here.
+    if !nekko_net::allowed("plugins") {
+        return Err(nekko_net::blocked_message("plugins"));
+    }
     let fetched = nekko_plugins::git::fetch(url, wanted)?;
     let folder = fetched.path().to_string_lossy().into_owned();
     // The repository's files are the plugin's: its top level holds `nekko.json` (or a Claude Code plugin's manifest).

@@ -101,9 +101,6 @@ describe('Per-chat Nekko', () => {
     expect(nextMascotPose('ducking', false)).toBe('popping');
     expect(nextMascotPose('away', false)).toBe('popping');
     expect(nextMascotPose('here', false)).toBe('here');
-    // Already out of sight under the page: nothing to slide down.
-    expect(nextMascotPose('under', true)).toBe('away');
-    expect(nextMascotPose('under', false)).toBe('under');
   });
 
   it('is already down, alarmed and pawless when he arrives with an approval waiting', async () => {
@@ -117,6 +114,15 @@ describe('Per-chat Nekko', () => {
     expect(markup).toContain('class="peek-paws-slot"><g');
     // He stays mounted, so his gaze and paw state are kept for his return.
     expect(renderToStaticMarkup(<ChatMascot enabled working={false} />)).not.toContain('data-chat-mascot-pose');
+  });
+
+  it('hops, squeezes his eyes shut and takes his right paw off the box to pull the page shut', async () => {
+    const { PeekNekkoArt } = await import('./GreetingNekko.js');
+    const markup = renderToStaticMarkup(<PeekNekkoArt className="x" look={{ x: 0, y: 0 }} face="effort" hop={2} reaching />);
+    expect(markup).toContain('data-part="peek-head" transform="translate(0 -2)"');
+    expect(markup).toContain('data-nekko-face="effort"');
+    expect(markup).not.toContain('data-nekko-look');
+    expect(markup).toContain('style="clip-path:inset(0 50% 0 0)"');
   });
 
   it('draws the alarm pose of the low-memory card and the laugh\'s ^ ^ eyes as a smile', async () => {

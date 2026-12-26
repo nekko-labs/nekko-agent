@@ -13,10 +13,10 @@ import { BrandMark } from './BrandMark.js';
 import { RailBackdrop } from './RailBackdrop.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
-import { FeedbackIcon, ChevronIcon, CubeIcon } from '../icons.js';
+import { ChevronIcon, CubeIcon } from '../icons.js';
 import { usePluginSlot } from '../mods/PluginSlot.js';
-import { openFeedback } from './FeedbackSheet.js';
-import { ProfileSwitcher } from './profiles/ProfileSwitcher.js';
+import { RailAccount } from './account/RailAccount.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /** One row: a destination, a group's head, or a destination under a heading. */
 interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children?: Row[] }
@@ -25,24 +25,28 @@ interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children
 export function hideRailItem(key: RailKey, label: string) {
   const views = useStore.getState().settings?.sidebarViews;
   void saveSettings({ sidebarViews: { ...views, [key]: false } });
-  useStore.getState().pushToast('info', `${label} is hidden. Turn it back on in Settings > Appearance > Sidebar.`, {
-    action: { label: 'Undo', run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
+  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Look and layout > Sidebar and places.', { label }), {
+    action: { label: tx('Undo'), run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
   });
 }
 
 /**
  * The left rail: icon-only at rest, it widens over the content on hover to show
- * each label. Code and Extras expand in place. Drag (or
+ * each label. Code expands in place. Drag (or
  * Alt+Up / Alt+Down) reorders among siblings; right-click hides an item.
  */
 export function NavRail({ profilesOn }: { profilesOn: boolean }) {
+  useTexts();
   const { view, setView, settings, settingsLoaded } = useStore(useShallow((s) => ({ view: s.view, setView: s.setView, settings: s.settings, settingsLoaded: s.settingsLoaded })));
+  // Read so the rail redraws when Fleet comes or goes (viewEnabled reads it).
+  useStore((s) => s.hasFleet);
   const t = useT();
   const [dragged, setDragged] = useState<RailKey | null>(null);
   const [dropOn, setDropOn] = useState<RailKey | null>(null);
-  const [expanded, setExpanded] = useState<Record<RailGroupId, boolean>>({ code: false, more: false });
+  const [expanded, setExpanded] = useState<Record<RailGroupId, boolean>>({ code: false });
   const rail = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; key: RailKey } | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const order = navOrder(RAIL_KEYS, settings?.navOrder);
   // Until settings arrive the rail is drawn as it last showed, so the frame paints at once and does not reshuffle.
@@ -50,9 +54,10 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const early = !settingsLoaded && before ? before : null;
   // A rail remembered before the groups existed has no group in it: draw them where they now go.
   const earlyHasGroups = !!early?.some(isRailGroup);
-  const shown = (k: RailKey) => early
+  // Settings is the gear on the account row that ends the rail, not a destination of its own.
+  const shown = (k: RailKey) => k !== 'settings' && (early
     ? early.includes(k) || (isRailGroup(k) && !earlyHasGroups)
-    : (isRailGroup(k) || viewEnabled(k as View, settings)) && railItemVisible(k, settings?.sidebarViews);
+    : (isRailGroup(k) || viewEnabled(k as View, settings)) && railItemVisible(k, settings?.sidebarViews));
   const tree = railTree(early ? (earlyHasGroups ? navOrder(RAIL_KEYS, early) : placeRailGroups(navOrder(RAIL_KEYS, early))) : order, shown);
   const railKey = tree.flatMap((n) => [n.key, ...(n.children ?? [])]).join(',');
   useEffect(() => { if (settingsLoaded) rememberRail(railKey.split(',')); }, [settingsLoaded, railKey]);
@@ -161,18 +166,18 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
       <div
         ref={rail}
         className="rail absolute inset-y-0 left-0 flex flex-col py-4"
-        data-open={menu ? '' : undefined}
+        data-open={menu || accountOpen ? '' : undefined}
       >
         <div className="rail-space-before" aria-hidden="true" />
         <div className="rail-group">
           <RailBackdrop />
           <div className="rail-destinations">
             {/* One tile slides to the active row. Where the brand row heads the
-                list (no title bar), it starts below that 36px row and its 12px margin. */}
+                list (no title bar), it starts below that row (h-9) and its margin (mb-3). */}
             <span
               className="rail-indicator"
               aria-hidden="true"
-              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(48px + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
+              style={{ '--i': Math.max(0, activeIndex), '--rail-head': hasAppChrome ? undefined : 'calc(var(--spacing) * 12 + var(--rail-gap))', opacity: activeIndex < 0 ? 0 : 1 } as React.CSSProperties}
             />
             {/* The brand mark heads the rail. The wordmark joins it only where
                 there is no title bar to carry it (web and phone builds), so the
@@ -210,14 +215,8 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
               </button>
             ))}
           </div>
-          {/* Not a destination: it opens the Send feedback sheet over the current view,
-              so a divider sets it apart below the last destination. */}
-          <div className="rail-divider" aria-hidden="true" />
-          {profilesOn && <ErrorBoundary label="Profiles"><ProfileSwitcher label={(name) => `Profile: ${name}. Switch or edit profiles`} /></ErrorBoundary>}
-          <button className="nav-item rail-feedback" aria-label={t('nav.feedback')} title={t('nav.feedback')} onClick={() => openFeedback('rail')} data-testid="rail-feedback">
-            <span className="grid h-10 w-10 shrink-0 place-items-center text-ink-faint"><FeedbackIcon className="h-[18px] w-[18px]" /></span>
-            <span className="rail-label text-sm font-medium">{t('nav.feedback')}</span>
-          </button>
+          {/* Outside the scrolling rows, so on a short window it stays in view and its menu is not clipped. */}
+          <ErrorBoundary label={msg('Account')}><RailAccount profilesOn={profilesOn} open={accountOpen} setOpen={setAccountOpen} /></ErrorBoundary>
         </div>
         <div className="rail-space-after" aria-hidden="true" />
       </div>
@@ -225,10 +224,10 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           {!LOCKED_RAIL.includes(menu.key) && (
             <ContextAction onClick={() => { hideRailItem(menu.key, t(menuItem.labelKey)); setMenu(null); }}>
-              Hide {t(menuItem.labelKey)}{isRailGroup(menu.key) ? ' and what is in it' : ''}
+              {isRailGroup(menu.key) ? tx('Hide {name} and what is in it', { name: t(menuItem.labelKey) }) : tx('Hide {name}', { name: t(menuItem.labelKey) })}
             </ContextAction>
           )}
-          <ContextAction onClick={() => { setMenu(null); openSettingsGroup('sidebar'); }}>Choose what the sidebar shows…</ContextAction>
+          <ContextAction onClick={() => { setMenu(null); openSettingsGroup('sidebar'); }}>{tx('Choose what the sidebar shows…')}</ContextAction>
         </ContextMenu>
       )}
     </nav>

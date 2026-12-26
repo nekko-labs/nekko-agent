@@ -18,6 +18,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
   themes: 'style',
   pieces: 'style',
   savedPrompts: 'style',
+  languages: 'style',
   panels: 'mod',
   monitors: 'mod',
   statusItems: 'mod',
@@ -35,6 +36,8 @@ export interface PluginSurface { id: string; label: string; slots: string[]; ent
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
 export interface PluginLayout { id: string; label: string; entry?: string; arrangement?: 'editor' }
 export interface PluginSavedPrompt { id: string; label: string; text: string }
+/** A language of the app: `file` maps the app's English texts to it. */
+export interface PluginLanguage { id: string; label: string; file: string }
 export interface PluginSkill { path: string }
 export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }
 /** A local connector has `command` and runs a program; a remote one has an https `url`. */
@@ -44,6 +47,7 @@ export interface PluginContributes {
 themes: PluginTheme[];
 pieces: Record<string, boolean>;
 savedPrompts: PluginSavedPrompt[];
+languages: PluginLanguage[];
 panels: PluginSurface[];
 monitors: PluginSurface[];
 statusItems: PluginSurface[];
@@ -102,10 +106,10 @@ export interface SurfaceEntry {
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'view.command', kind: 'view', label: 'Agents', hint: 'Chats, terminals and the Agents wall', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
+  { id: 'view.workflows', kind: 'view', label: 'Automations', hint: 'Workflows, schedules and CI runners', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
   { id: 'view.artifacts', kind: 'view', label: 'Library', hint: 'Files, pictures and other artifacts your chats made', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.models', kind: 'view', label: 'Models', hint: 'Local and cloud models, providers and downloads', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.git', kind: 'view', label: 'Git', hint: 'Repositories, branches and pull requests', slots: ['rail', 'main'], platforms: ['desktop'] },
-  { id: 'view.workflows', kind: 'view', label: 'Automations', hint: 'Workflows, schedules and CI runners', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
   { id: 'view.skills', kind: 'view', label: 'Skills', hint: 'Installed skills and the skill catalog', slots: ['main'], platforms: ['desktop'] },
   { id: 'view.connectors', kind: 'view', label: 'Connectors', hint: 'MCP servers and app integrations', slots: ['main'], platforms: ['desktop'] },
   { id: 'view.plugins', kind: 'view', label: 'Plugins', hint: 'Skills, connectors, themes and everything else you can add', slots: ['rail', 'main'], platforms: ['desktop'] },
@@ -151,7 +155,6 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'control.cardmeta', kind: 'control', label: 'Model and tokens on window cards', slots: ['board'], platforms: ['desktop'] },
   { id: 'control.ci', kind: 'control', label: 'CI runners', slots: ['main'], platforms: ['desktop'] },
   { id: 'control.engine', kind: 'control', label: 'Model server details', slots: ['main'], platforms: ['desktop'] },
-  { id: 'control.set-tools', kind: 'control', label: 'Advanced settings', slots: ['settings.section'], platforms: ['desktop'] },
   { id: 'control.ph-monitors', kind: 'control', label: 'Monitors row', slots: ['main'], platforms: ['phone'] },
   { id: 'control.statusbar', kind: 'control', label: 'Status bar', slots: ['main'], platforms: ['desktop'] },
   { id: 'statusitem.branch', kind: 'statusitem', label: 'Branch', hint: 'The Git branch the chat works on', slots: ['statusbar.start', 'statusbar.end'], platforms: ['desktop'] },

@@ -6,7 +6,7 @@
 //! `images/linux.new` and leaves a working image alone until the new one passed its test boot.
 
 use super::Runners;
-use super::vm::{HelperVm, RunSpec, Stopped, Vm, output_within};
+use super::vm::{HelperVm, Memory, RunSpec, Stopped, Vm, output_within};
 use nekko_engine::download::{Downloads, HttpFetch, Request};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -384,7 +384,14 @@ impl LinuxImageJob {
     /// Boots `bundle` with `seed` until the guest powers itself off, within `limit`.
     async fn boot(&self, vm: &HelperVm, bundle: &Path, seed: &Path, limit: Duration, what: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(bundle.with_file_name(super::vm::CONSOLE_LOG));
-        let spec = RunSpec { bundle: bundle.into(), cpus: CPUS, memory_mb: MEMORY_MB, seed: seed.into(), stats: None };
+        let spec = RunSpec {
+            bundle: bundle.into(),
+            cpus: CPUS,
+            memory_mb: MEMORY_MB,
+            seed: seed.into(),
+            stats: None,
+            memory: Memory::Boot,
+        };
         let mut handle = vm.start(spec).await?;
         match timeout(limit, &mut handle.done).await {
             Ok(Ok(Stopped::Guest)) => Ok(()),
@@ -555,7 +562,7 @@ mod tests {
         vm.write_seed(&seed, super::super::vm::GITHUB_SEED, "bm90LWEtcmVhbC1qaXQtY29uZmln\n").await.unwrap();
         let stats = dir.join("stats.img");
         std::fs::write(&stats, nekko_runner::blank_stats_disk()).unwrap();
-        let spec = RunSpec { bundle, cpus: 2, memory_mb: 4096, seed, stats: Some(stats.clone()) };
+        let spec = RunSpec { bundle, cpus: 2, memory_mb: 4096, seed, stats: Some(stats.clone()), memory: Memory::Boot };
         let started = std::time::Instant::now();
         let mut h = vm.start(spec).await.unwrap();
         let stopped = timeout(Duration::from_secs(300), &mut h.done).await.expect("the guest powers off").unwrap();

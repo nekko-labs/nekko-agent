@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
       await shot('cloud-delete-dialog-ready');
       await run("document.querySelector('[data-cloud-delete-confirm]').click()"); await sleep(400);
       await check('account delete called', 'window.accountDeleted === true');
-      await check('signed out after delete', "!!document.querySelector('[data-testid=sync-sign-in]')");
+      await check('signed out after delete', "!!document.querySelector('[data-testid=account-sign-in]')");
     }
     report.bounds = win.getBounds(); report.visible = win.isVisible();
     if (report.visible) throw Error('fixture became visible');

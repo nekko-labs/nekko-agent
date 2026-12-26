@@ -188,7 +188,7 @@ export function firstStage(kind: ConnectorKind): SetupStage {
 }
 
 /**
- * The connectors shared by Settings › Connectors and the onboarding
+ * The connectors shared by Settings › Connectors and tools and the onboarding
  * integrations step. Each starts as one row with one Connect button; pressing
  * it opens the steps one at a time (get the key, paste it), and the key field
  * appears only at the step that needs it. A GitHub CLI already signed in on

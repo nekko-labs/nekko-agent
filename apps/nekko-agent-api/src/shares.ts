@@ -9,6 +9,7 @@ import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.js";
 import { type LiveAccess, type LiveLimits, type LiveRefusal, personMark, registerShareLive } from "./share-live.js";
+import { emailHash, isSuppressed } from "./retention.js";
 import { type Answer, HISTORY_DAYS, SYNC_QUOTA, answer, b64url, bytes, isPositiveInt, sendAnswer, shareBytes } from "./sync.js";
 
 /**
@@ -44,6 +45,12 @@ const ROLES: readonly Role[] = ["viewer", "editor"];
 export const MAX_SHARE_PEOPLE = 100;
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,189}\.[^\s@<>"]{2,}$/;
 const NAME_MAX = 120;
+/** Invite emails one account may send in a day. */
+export const MAX_INVITE_EMAILS_PER_DAY = 50;
+/** An invite carries one link, the share's own: the words around it are the sender's, so a web address there is refused. */
+const WEB_ADDRESS = /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b[a-z0-9-]+\.[a-z]{2,}\//i;
+const BARE_DOMAIN = /\b[a-z0-9-]+\.(com|net|org|info|biz|io|co|dev|app|ai|me|us|uk|eu|de|ru|cn|xyz|top|site|online|shop|store|club|live|link|click)\b/i;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Where share links live; an invite email may only carry one of these, for its own share. */
 export const SHARE_SITE = "https://nekkoagent.com/s/";
 
@@ -143,10 +150,10 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return role;
   }
 
-  /** The owner, anyone holding the share's edit token, or a signed-in editor. Null after replying. */
+  /** The owner, a signed-in editor, or anyone holding the edit token of a share that is still open to its link. Null after replying. */
   async function editor(req: FastifyRequest, reply: FastifyReply, share: ShareHead): Promise<{ ownerPlan: Plan } | null> {
     const token = req.headers[EDIT_HEADER];
-    if (typeof token === "string" && EDIT_TOKEN.test(token) && share.edit_hash && timingSafeEqual(sha256(token), Buffer.from(share.edit_hash))) {
+    if (typeof token === "string" && EDIT_TOKEN.test(token) && share.edit_hash && share.access === "link" && !share.deleted_at && timingSafeEqual(sha256(token), Buffer.from(share.edit_hash))) {
       const { rows } = await db.query<{ plan: Plan }>("select plan from users where id = $1", [share.user_id]);
       return { ownerPlan: rows[0]?.plan ?? "free" };
     }
@@ -208,8 +215,8 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const linkRole = (b.linkRole ?? current?.link_role ?? "viewer") as Role;
     if (!ACCESS.includes(access) || !ROLES.includes(linkRole)) return "bad access";
     if (access !== "org") return { access, linkRole, orgId: null };
-    const orgId = typeof b.orgId === "string" ? b.orgId : current?.org_id ?? null;
-    if (!orgId || !/^[0-9a-f-]{36}$/i.test(orgId) || !(await isMember(orgId, caller.userId))) return "not a member of that org";
+    const orgId = typeof b.orgId === "string" ? b.orgId.toLowerCase() : current?.org_id ?? null;
+    if (!orgId || !UUID.test(orgId) || !(await isMember(orgId, caller.userId))) return "not a member of that org";
     return { access, linkRole, orgId };
   }
 
@@ -676,12 +683,30 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (!own) return;
     const general = await accessFrom(body(req), own.caller, own.share);
     if (typeof general === "string") return reply.code(400).send({ error: general });
-    await db.query("update library_shares set access = $2, link_role = $3, org_id = $4, feedback = coalesce($5, feedback) where id = $1",
+    await db.query("update library_shares set access = $2, link_role = $3, org_id = $4, feedback = coalesce($5, feedback), edit_hash = case when $2 = 'link' then edit_hash end where id = $1",
       [own.share.id, general.access, general.linkRole, general.orgId, typeof body(req).feedback === "boolean" ? body(req).feedback : null]);
     // Anyone editing right now who may not any more is out before this answers.
     await live.recheck(own.share.id);
     return detail(own.share.id);
   });
+
+  /** Which of these people may be emailed about this share now, each recorded before anything is sent. */
+  async function claimInvites(userId: string, shareId: string, to: string[]): Promise<Array<{ id: string; to: string }>> {
+    return db.transaction(async (tx) => {
+      await tx.query("select pg_advisory_xact_lock(hashtext($1))", [`share-invites:${userId}`]);
+      const { rows } = await tx.query<{ share_id: string; email_hash: string }>(
+        "select share_id, email_hash from share_invite_emails where user_id = $1 and sent_at > now() - interval '1 day'", [userId]);
+      const had = new Set(rows.filter((r) => r.share_id === shareId).map((r) => r.email_hash));
+      const claimed: Array<{ id: string; to: string }> = [];
+      for (const email of to) {
+        if (rows.length + claimed.length >= MAX_INVITE_EMAILS_PER_DAY) break;
+        if (had.has(emailHash(email)) || await isSuppressed(tx, email)) continue;
+        const made = await tx.query<{ id: string }>("insert into share_invite_emails (user_id, share_id, email_hash) values ($1, $2, $3) returning id", [userId, shareId, emailHash(email)]);
+        claimed.push({ id: made.rows[0].id, to: email });
+      }
+      return claimed;
+    });
+  }
 
   /**
    * The whole people list, as the owner's panel holds it: added people get the
@@ -689,6 +714,9 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
    * `notify` ({ link, title, note }), each newly added person is emailed the link.
    * The link (and so its key) passes through this service and the mail provider
    * to reach them and is stored by neither; it must be this share's own link.
+   * An address gets one email a day per share and none once it opted out, and an
+   * account sends MAX_INVITE_EMAILS_PER_DAY. Everyone is added either way;
+   * `emailed` says how many emails went out.
    */
   app.put("/v1/shares/:id/people", async (req, reply) => {
     const own = await owned(req, reply);
@@ -710,6 +738,9 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       if (![SHARE_SITE, "https://app.nekkoagent.com/s/"].some(site => link.startsWith(`${site}${share.id}#`)) || link.length > 400 || /\s/.test(link)) return reply.code(400).send({ error: "bad link" });
       if (notify.title !== undefined && (typeof notify.title !== "string" || notify.title.length > NAME_MAX)) return reply.code(400).send({ error: "bad title" });
       if (notify.note !== undefined && (typeof notify.note !== "string" || notify.note.length > 500)) return reply.code(400).send({ error: "bad note" });
+      const title = String(notify.title ?? ""), note = String(notify.note ?? "");
+      if (WEB_ADDRESS.test(title)) return reply.code(400).send({ error: "bad title", message: "Take the web address out of the name. The email already has the link to the file." });
+      if (WEB_ADDRESS.test(note) || BARE_DOMAIN.test(note)) return reply.code(400).send({ error: "bad note", message: "Take the web address out of the note. The email already has the link to the file." });
     }
     const added = await db.transaction(async (tx) => {
       const before = await tx.query<{ email: string }>("select email from library_share_people where share_id = $1", [share.id]);
@@ -728,8 +759,10 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       const { rows } = await db.query<{ name: string | null }>("select name from users where id = $1", [caller.userId]);
       const from = rows[0]?.name || caller.email;
       const mailer = opts.mailer;
-      const sent = await Promise.all(added.map((to) => mailer(shareEmail(to, from, notify.link as string, notify.title as string | undefined, notify.note as string | undefined))
-        .then(() => true, () => false)));
+      const sent = await Promise.all((await claimInvites(caller.userId, share.id, added)).map(({ id, to }) =>
+        mailer(shareEmail(to, from, notify.link as string, notify.title as string | undefined, notify.note as string | undefined))
+          // One that never went out doesn't count, so adding them again can send it.
+          .then(() => true, () => db.query("delete from share_invite_emails where id = $1", [id]).then(() => false, () => false))));
       emailed = sent.filter(Boolean).length;
     }
     return { ...(await detail(share.id)), emailed };
@@ -753,7 +786,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const share = await load((req.params as { id: string }).id);
     if (!share || share.user_id !== caller.userId) return reply.code(404).send({ error: "not-found" });
     if ((req.query as { forever?: string }).forever === "1") await db.query("delete from library_shares where id = $1", [share.id]);
-    else await db.query("update library_shares set deleted_at = coalesce(deleted_at, now()) where id = $1", [share.id]);
+    else await db.query("update library_shares set deleted_at = coalesce(deleted_at, now()), edit_hash = null where id = $1", [share.id]);
     await live.recheck(share.id);
     return reply.code(204).send();
   });
@@ -766,6 +799,9 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     await db.query("update library_shares set deleted_at = null where id = $1", [share.id]);
     return { id: share.id, revision: share.revision };
   });
+
+  /** A revision from a path; anything that can't be one is 0, which no version has. */
+  const revisionOf = (v: string) => (isPositiveInt(Number(v), 1_000_000_000) ? Number(v) : 0);
 
   app.get("/v1/shares/:id/versions", async (req, reply) => {
     const share = await load((req.params as { id: string }).id);
@@ -785,7 +821,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const share = await load(id);
     if (!share) return reply.code(404).send({ error: "not-found" });
     if (!(await editor(req, reply, share))) return;
-    const { rows } = await db.query<{ blob: Buffer }>("select blob from library_share_versions where share_id = $1 and revision = $2", [share.id, Number(revision) || 0]);
+    const { rows } = await db.query<{ blob: Buffer }>("select blob from library_share_versions where share_id = $1 and revision = $2", [share.id, revisionOf(revision)]);
     if (!rows[0]) return reply.code(404).send({ error: "not-found" });
     return { id: share.id, revision: Number(revision), blob: b64url(rows[0].blob) };
   });
@@ -798,7 +834,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const share = await load(id);
     if (!share || share.user_id !== caller.userId) return reply.code(404).send({ error: "not-found" });
     if (!(await mayWrite(reply, caller.userId, caller.plan))) return;
-    return replace(reply, share, caller.plan, { fromVersion: Number(revision) || 0 }, share.revision);
+    return replace(reply, share, caller.plan, { fromVersion: revisionOf(revision) }, share.revision);
   });
 }
 
@@ -815,6 +851,7 @@ export async function purgeLibraryHistory(db: Db, now = new Date()): Promise<{ r
     }
     const versions = await tx.query("delete from library_share_versions where superseded_at < $1 returning 1", [cutoff]);
     await tx.query("delete from share_visitors where expires_at < $1", [now]);
+    await tx.query("delete from share_invite_emails where sent_at < $1::timestamptz - interval '1 day'", [now]);
     const shares = await tx.query("delete from library_shares where deleted_at < $1 returning 1", [cutoff]);
     return { revisions: gone.rows.reduce((t, g) => t + Number(g.n), 0), versions: versions.rows.length, shares: shares.rows.length };
   });

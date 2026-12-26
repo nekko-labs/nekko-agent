@@ -210,7 +210,7 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
     }
     let ToolAccess { folders, policy } = store.tool_access(plugin);
     if folders.is_empty() {
-        return Err(format!("Pick the folders {} may use in Settings › Plugins first", p.name));
+        return Err(format!("Pick the folders {} may use on the Plugins page first", p.name));
     }
     let call =
         ToolCall { id: format!("plugin_{}", NEXT.fetch_add(1, Ordering::Relaxed)), name: tool.to_string(), input };

@@ -47,6 +47,22 @@ class PreviewLoaderTest {
         assertNotNull(loader.cachedArtifact("s2", "/p/index.html"))
     }
 
+    @Test fun `reads the synced copy while the computer is away and the live file once it is back`() = runTest {
+        var up = false
+        val loader = PreviewLoader(read = {
+            if (!up) throw RelayException("Your computer is offline.")
+            json("""{"path":"/p/a.html","mime":"text/html","size":4,"kind":"text","content":"live","truncated":false}""")
+        }, synced = { if (it == "/p/a.html") "copy".toByteArray() else null })
+        val copy = loader.artifact("s1", "/p/a.html")
+        assertEquals("copy", copy.data.toString(Charsets.UTF_8))
+        assertEquals("text/html", copy.mime)
+        assertEquals("utf-8", copy.charset)
+        val e = runCatching { loader.artifact("s1", "/p/other.html") }.exceptionOrNull()
+        assertEquals("a file with no copy still says why", "Your computer is offline.", e?.message)
+        up = true
+        assertEquals("the copy is not kept over the computer's file", "live", loader.artifact("s1", "/p/a.html").data.toString(Charsets.UTF_8))
+    }
+
     @Test fun `two reads of one file at once ask the computer once`() = runTest {
         val gate = CompletableDeferred<Unit>()
         var calls = 0

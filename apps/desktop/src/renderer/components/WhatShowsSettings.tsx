@@ -5,6 +5,7 @@ import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
 import { effortBarColors } from './ChatMetrics.js';
 import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, ListIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, TerminalIcon, ThoughtIcon, ToolStepIcon } from '../icons.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 /*
  * Settings > Customize > What shows (decision 0144, spec
@@ -20,8 +21,8 @@ const SAMPLE_CONTEXT = { localModel: true, changes: true, pr: true, agents: true
 
 /** The groups the switches sit in, in the order the sample reads top to bottom. */
 const CHAT_AREAS: Array<{ area: string; label: string }> = [
-  { area: 'Chat · header', label: 'Header' },
-  { area: 'Chat · conversation', label: 'Conversation' },
+  { area: 'Chat · header', label: msg('Header') },
+  { area: 'Chat · conversation', label: msg('Conversation') },
 ];
 
 type Ctx = { choices: SimpleChoices; hot: string | null; setHot: (id: string | null) => void; point: (id: string) => void };
@@ -53,38 +54,38 @@ export function SampleChat() {
   return (
     <div className="ws-sample" aria-hidden="true" data-sample-chat>
       <div className="ws-head">
-        <b className="ws-title">Fix the sign-in redirect</b>
+        <b className="ws-title">{tx('Fix the sign-in redirect')}</b>
         <P id="worktree" className="ws-chip"><BranchIcon className="h-3 w-3" /> sign-in-redirect</P>
         <span className="flex-1" />
-        <P id="agent-monitor" className="ws-chip"><RobotIcon className="h-3 w-3" /> 2 agents</P>
+        <P id="agent-monitor" className="ws-chip"><RobotIcon className="h-3 w-3" /> {tx('2 agents')}</P>
         <P id="changes" className="ws-chip ws-chip-on">
           <DiffIcon className="h-3 w-3" />
           <P id="change-lines" className="ws-lines"><span className="text-success">+42</span><span className="text-danger">−7</span></P>
-          3 files changed
+          {tx('3 files changed')}
         </P>
-        <span className="ws-chip"><FileIcon className="h-3 w-3" /> Files</span>
-        <P id="logs" className="ws-chip"><ListIcon className="h-3 w-3" /> Logs</P>
+        <span className="ws-chip"><FileIcon className="h-3 w-3" /> {tx('Files')}</span>
+        <P id="logs" className="ws-chip"><ListIcon className="h-3 w-3" /> {tx('Logs')}</P>
       </div>
       <div className="ws-transcript">
-        <div className="ws-user">After signing in, people land on the home page. Send them back to the page they were on.</div>
+        <div className="ws-user">{tx('After signing in, people land on the home page. Send them back to the page they were on.')}</div>
         <div className="ws-steps">
-          <div className="ws-steps-head"><ChevronDownIcon className="h-3 w-3" /> Read 2 files, edited 2, ran the tests</div>
-          <P id="thinking" block className="ws-step ws-thought"><ThoughtIcon className="h-3 w-3 shrink-0" /><span>The callback drops the page it was given, so every sign-in ends at /.</span></P>
-          <div className="ws-step"><ToolStepIcon className="h-3 w-3 shrink-0" /><span>Read <Code>auth/callback.ts</Code></span></div>
-          <div className="ws-step"><PencilIcon className="h-3 w-3 shrink-0" /><span>Edited <Code>auth/callback.ts</Code>, <Code>auth/session.ts</Code></span></div>
-          <div className="ws-step"><TerminalIcon className="h-3 w-3 shrink-0" /><span>Ran <Code>npm test</Code>, 48 passed</span></div>
+          <div className="ws-steps-head"><ChevronDownIcon className="h-3 w-3" /> {tx('Read 2 files, edited 2, ran the tests')}</div>
+          <P id="thinking" block className="ws-step ws-thought"><ThoughtIcon className="h-3 w-3 shrink-0" /><span>{tx('The callback drops the page it was given, so every sign-in ends at /.')}</span></P>
+          <div className="ws-step"><ToolStepIcon className="h-3 w-3 shrink-0" /><span>{tx('Read|the agent did')} <Code>auth/callback.ts</Code></span></div>
+          <div className="ws-step"><PencilIcon className="h-3 w-3 shrink-0" /><span>{tx('Edited')} <Code>auth/callback.ts</Code>, <Code>auth/session.ts</Code></span></div>
+          <div className="ws-step"><TerminalIcon className="h-3 w-3 shrink-0" /><span>{tx('Ran')} <Code>npm test</Code>{tx(', 48 passed')}</span></div>
         </div>
-        <p className="ws-reply">Fixed. Sign-in now remembers the page you started on and returns you there, or to the home page when there is none.</p>
+        <p className="ws-reply">{tx('Fixed. Sign-in now remembers the page you started on and returns you there, or to the home page when there is none.')}</p>
         <P id="stats" block className="ws-stats">Opus 5.5 · 12.4k in · 860 out · 52 tok/s · 38s</P>
         <P id="pr-status" block className="ws-pr">
           <BranchIcon className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
-          <span className="min-w-0 truncate"><b>#482</b> Return to the page you came from after sign-in</span>
-          <span className="ws-pr-ok"><span className="ws-dot" /> Checks passing</span>
+          <span className="min-w-0 truncate"><b>#482</b> {tx('Return to the page you came from after sign-in')}</span>
+          <span className="ws-pr-ok"><span className="ws-dot" /> {tx('Checks passing')}</span>
         </P>
       </div>
       <div className="ws-composer-wrap">
         <div className="ws-composer">
-          <div className="ws-placeholder">Ask a follow-up</div>
+          <div className="ws-placeholder">{tx('Ask a follow-up')}</div>
           <div className="ws-row">
             <span className="ws-ctl"><PlusIcon className="h-3.5 w-3.5" /></span>
             <span className="flex-1" />
@@ -92,7 +93,7 @@ export function SampleChat() {
           </div>
           <div className="ws-row ws-foot">
             <span className="ws-ctl"><FolderIcon className="h-3 w-3" /> web-app</span>
-            <span className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Code</span>
+            <span className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> {tx('Code')}</span>
           </div>
           <div className="ws-row ws-foot">
             <span className="ws-ctl">Claude Opus 5.5</span>
@@ -100,7 +101,7 @@ export function SampleChat() {
               {/* The chip's effort bar, drawn on its own. */}
               <span aria-hidden="true" className="flex h-[1.5px] w-6 gap-0.5">
                 {effortBarColors(2, 4).map((c, i) => <i key={i} className="flex-1 rounded-[1px]" style={{ background: c ?? 'color-mix(in srgb, var(--ink-faint) 20%, transparent)', opacity: c ? 0.6 : undefined }} />)}
-              </span> High
+              </span> {tx('High')}
             </span>
             <span className="flex-1" />
             <span className="ws-ctl">
@@ -125,15 +126,16 @@ function PieceRow({ item }: { item: SimpleItem }) {
       onMouseLeave={() => setHot(null)}
       onFocus={() => setHot(item.id)}
       onBlur={() => setHot(null)}
-      title={item.label}
-      detail={item.hint}
-      control={<Toggle value={pieceOn(item.id, choices)} label={item.label} onChange={(on) => setChoice(item.id, pieceChoice(item, on))} />}
+      title={tx(item.label)}
+      detail={tx(item.hint)}
+      control={<Toggle value={pieceOn(item.id, choices)} label={tx(item.label)} onChange={(on) => setChoice(item.id, pieceChoice(item, on))} />}
     />
   );
 }
 
 /** Settings > Customize > What shows. */
 export function WhatShowsSettings() {
+  useTexts();
   const [choices] = useSimpleChoices();
   const [hot, setHot] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -151,23 +153,23 @@ export function WhatShowsSettings() {
     <SettingsSection
       id="what-shows"
       data-what-shows
-      title="What shows"
-      meta={<span className="text-xs text-ink-faint">{on} of {desktop.length} on</span>}
-      help="Turn each piece on or off. One that is on still waits until it has something to say."
-      actions={<button type="button" className="btn btn-ghost" disabled={Object.keys(choices).length === 0} onClick={resetChoices}>Reset to defaults</button>}
+      title={tx('What shows')}
+      meta={<span className="text-xs text-ink-faint">{tx('{on} of {total} on', { on, total: desktop.length })}</span>}
+      help={tx('Turn each piece on or off. One that is on still waits until it has something to say.')}
+      actions={<button type="button" className="btn btn-ghost" disabled={Object.keys(choices).length === 0} onClick={resetChoices}>{tx('Reset to defaults')}</button>}
     >
       <SampleCtx.Provider value={{ choices, hot, setHot, point }}>
         <div className="ws-layout">
           <div className="ws-sample-col">
             <SampleChat />
-            <p className="mt-(--q-inline) text-2xs text-ink-faint">A sample chat. Click a part to find its switch.</p>
+            <p className="mt-(--q-inline) text-2xs text-ink-faint">{tx('A sample chat. Click a part to find its switch.')}</p>
           </div>
           <div ref={listRef} className="min-w-0">
             {CHAT_AREAS.map(({ area, label }) => {
               const items = areas.find((a) => a.area === area)?.items ?? [];
               return items.length > 0 && (
                 <div key={area} className="ws-group" data-what-shows-area={area}>
-                  <h4 className="quiet-group-label">{label}</h4>
+                  <h4 className="quiet-group-label">{tx(label)}</h4>
                   {items.map((item) => <PieceRow key={item.id} item={item} />)}
                 </div>
               );
@@ -176,7 +178,7 @@ export function WhatShowsSettings() {
         </div>
         {elsewhere.length > 0 && (
           <div className="ws-group">
-            <h4 className="quiet-group-label">Elsewhere in the app</h4>
+            <h4 className="quiet-group-label">{tx('Elsewhere in the app')}</h4>
             <div className="ws-elsewhere">
               {elsewhere.flatMap(({ items }) => items).map((item) => <PieceRow key={item.id} item={item} />)}
             </div>

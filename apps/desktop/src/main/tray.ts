@@ -1,6 +1,7 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions, type NativeImage } from 'electron';
 import { IpcChannels, runnerActivity, type EngineStatus, type RunnerView } from '@nekko-agent/shared';
 import type { EngineProcess } from './engine-process.js';
+import { tx } from '../shellTexts.js';
 import { RUNNER_DOT_BGRA, paintDot } from './trayDot.js';
 
 export function createDesktopTray(options: {
@@ -31,7 +32,7 @@ export function createDesktopTray(options: {
     if (busy || disposed) return;
     busy = true;
     render();
-    void action().catch(e => options.onError(e instanceof Error ? e.message : 'The tray action failed.')).finally(() => {
+    void action().catch(e => options.onError(e instanceof Error ? e.message : tx('The tray action failed.'))).finally(() => {
       busy = false;
       void refresh();
     });
@@ -44,28 +45,28 @@ export function createDesktopTray(options: {
   const render = () => {
     if (disposed) return;
     const entries: MenuItemConstructorOptions[] = [
-      { label: 'Open a new chat', enabled: !busy, click: () => run(async () => { if (!engine.running) await startService(); options.newChat(); }) },
-      { label: 'Open Nekko Agent', click: options.showUi },
+      { label: tx('Open a new chat'), enabled: !busy, click: () => run(async () => { if (!engine.running) await startService(); options.newChat(); }) },
+      { label: tx('Open Nekko Agent'), click: options.showUi },
       { type: 'separator' },
-      { label: engine.running ? 'Stop Nekko service' : 'Start Nekko service', enabled: !busy, click: () => run(async () => { if (engine.running) { await engine.stop(); modelStatus = null; } else await startService(); }) },
-      { label: 'Restart Nekko service', enabled: !busy, click: () => run(async () => { await engine.stop(); modelStatus = null; await startService(); }) },
-      ...(runners.vms > 0 ? [{ label: `CI runners: ${runners.vms} ${runners.vms === 1 ? 'VM' : 'VMs'} running`, enabled: false }] : []),
-      ...(runners.awake ? [{ label: 'Keeping this Mac awake for CI', enabled: false }] : []),
+      { label: engine.running ? tx('Stop Nekko service') : tx('Start Nekko service'), enabled: !busy, click: () => run(async () => { if (engine.running) { await engine.stop(); modelStatus = null; } else await startService(); }) },
+      { label: tx('Restart Nekko service'), enabled: !busy, click: () => run(async () => { await engine.stop(); modelStatus = null; await startService(); }) },
+      ...(runners.vms > 0 ? [{ label: runners.vms === 1 ? tx('CI runners: 1 VM running') : tx('CI runners: {n} VMs running', { n: runners.vms }), enabled: false }] : []),
+      ...(runners.awake ? [{ label: tx('Keeping this Mac awake for CI'), enabled: false }] : []),
       { type: 'separator' },
-      { label: modelStatus?.running ? 'Stop model server' : 'Start model server', enabled: !busy && engine.running && Boolean(modelStatus?.installed), click: () => run(async () => {
+      { label: modelStatus?.running ? tx('Stop model server') : tx('Start model server'), enabled: !busy && engine.running && Boolean(modelStatus?.installed), click: () => run(async () => {
         const status = await engine.call<EngineStatus>(IpcChannels.engineStatus);
         if (status.running) {
           const res = await engine.call<{ ok: boolean; message?: string }>(IpcChannels.runtimeStop, 'nekko-engine', true);
-          if (!res.ok) throw new Error(res.message || 'Could not stop the model server.');
+          if (!res.ok) throw new Error(res.message || tx('Could not stop the model server.'));
         } else {
           const res = await engine.call<{ error?: string }>(IpcChannels.runtimeStart, 'nekko-engine');
           if (res.error) throw new Error(res.error);
         }
       }) },
-      { label: 'Open Model Server Monitor', click: options.openMonitor },
+      { label: tx('Open Model Server Monitor'), click: options.openMonitor },
       { type: 'separator' },
-      { label: 'Send feedback…', click: options.feedback },
-      { label: 'Quit Nekko Agent', enabled: !busy, click: options.quit },
+      { label: tx('Send feedback…'), click: options.feedback },
+      { label: tx('Quit Nekko Agent'), enabled: !busy, click: options.quit },
     ];
     tray.setContextMenu(Menu.buildFromTemplate(entries));
     const dot = runners.vms > 0 || runners.awake;
@@ -73,7 +74,7 @@ export function createDesktopTray(options: {
       showsDot = dot;
       dotted ??= nativeImage.createFromBitmap(paintDot(plain.toBitmap(), 20, 20, RUNNER_DOT_BGRA), { width: 20, height: 20 });
       tray.setImage(dot ? dotted : plain);
-      tray.setToolTip(dot ? 'Nekko Agent · CI runner active' : 'Nekko Agent');
+      tray.setToolTip(dot ? tx('Nekko Agent · CI runner active') : 'Nekko Agent');
     }
   };
   const readModelStatus = async () => {
@@ -104,5 +105,5 @@ export function createDesktopTray(options: {
   const timer = setInterval(() => { void refresh(); }, 6000);
   render();
   void refresh();
-  return { tray, dispose: () => { disposed = true; clearInterval(timer); tray.destroy(); } };
+  return { tray, languageChanged: render, dispose: () => { disposed = true; clearInterval(timer); tray.destroy(); } };
 }

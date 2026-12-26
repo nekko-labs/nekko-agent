@@ -85,7 +85,10 @@ Read, Grep, Glob, Bash(gh pr view:*), Bash(git diff:*)
 - `gh` is limited to `pr view`, `pr diff`, `pr checks`, `repo view`, and
   `api` reads (no `-X`/`--method` other than GET, no `-f`, `-F`, `--field`,
   `--raw-field` or `--input`). `git` is limited to `diff`, `log`, `show`,
-  `status`, `rev-parse` and `fetch`. Posting goes through action steps.
+  `status`, `rev-parse` and `fetch` (from a named remote, not an address).
+  Both reach github.com or your configured remotes only, and an option that
+  could write or run something, or a wildcard or `{a,b}` that could become
+  one, is denied. Posting goes through action steps.
 
 ## Approvals are denied automatically
 

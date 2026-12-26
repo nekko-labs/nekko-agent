@@ -33,6 +33,10 @@ struct NewChatView: View {
     @State private var effort: Effort?
     /// The saved configuration picked for this chat; nil for the computer's starred one.
     @State private var configurationId: String?
+    /// Advanced's settings changed for this chat, by their `session:setOptions` key.
+    @State private var advanced: [String: JSONValue] = [:]
+    /// The computer's saved skills, for Advanced's Skills list.
+    @State private var savedSkills: [SkillSummary] = []
     @State private var showConfigurations = false
     /// The computer was picked here: keep offering the choice while its models load.
     @State private var pickedComputer = false
@@ -48,7 +52,10 @@ struct NewChatView: View {
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
     /// Files for the first message: they go to the computer once the chat exists.
-    @State private var fileTray = FileTray()
+    private var fileTray: FileTray {
+        get { app.newChatFiles }
+        nonmutating set { app.newChatFiles = newValue }
+    }
     /// Set on the phone: this is the Agents bar's open composer (ComposerMorph), not a pushed page.
     var morph: ComposerMorph?
     private var anchored: Bool { morph != nil }
@@ -61,7 +68,6 @@ struct NewChatView: View {
     @State private var showModels = false
     @State private var foldersOpen = false
     /// The same screen, opened from the Configurations sheet, which must present it itself.
-    @State private var managingFolders = false
     /// The message box's text view, so a swipe that starts on it can scroll it instead of minimizing.
     @State private var editor = MarkdownEditorState()
     /// Where a swipe that scrolls the message box began: that whole swipe is the text's.
@@ -130,6 +136,35 @@ struct NewChatView: View {
         // Its own Approvals and effort, not what was picked before it.
         mode = nil
         effort = nil
+        advanced = NewChatStart.afterPicking(advanced)
+    }
+
+    /// The chat these choices start: what Advanced shows and the computer is asked for.
+    private var chatStart: NewChatStart {
+        let modes = store.pcSettings.savedModes ?? []
+        let provider = store.providers.first { $0.id == model?.0 }
+        return NewChatStart(starred: modes.first { $0.id == store.pcSettings.defaultSavedModeId }, picked: modes.first { $0.id == configurationId },
+                            cloudModel: provider.map { !$0.isLocal } ?? false, options: advanced, mode: mode?.rawValue, effort: effort?.rawValue,
+                            workspaceId: folder, supportingWorkspaceIds: supportingFolders)
+    }
+
+    private var advancedChat: NewChatSettings {
+        NewChatSettings(store: store, providerId: model?.0, skills: savedSkills, current: { chatStart }, loadSkills: loadSavedSkills,
+                        set: { advanced[$0] = $1 }, setFolders: { setFolders($0, $1) })
+    }
+
+    private func loadSavedSkills() async {
+        guard let id = store.activeId, let remote = try? store.remote(), let raw = try? await remote.call(Channels.skillsRunnable),
+              store.activeId == id else { return }
+        savedSkills = SkillSummary.list(raw)
+    }
+
+    /// Folders chosen for this chat, in place of the starred ones.
+    private func setFolders(_ main: String?, _ others: [String]) {
+        choseFolder = true
+        folder = main
+        cachedSupportingFolders = others
+        if let id = store.activeId { app.prefs.lastFolder[id] = main }
     }
 
     private var selectedTools: PcSettings.ChatMode {
@@ -164,7 +199,7 @@ struct NewChatView: View {
     /// The notes that sit in the empty space above the open composer, or at the top of the pushed page.
     @ViewBuilder private var notes: some View {
                 if offline, let computer = store.active {
-                    if !imageChat && !videoChat && !voiceChat && supportingFolders.isEmpty {
+                    if !imageChat && !videoChat && !voiceChat {
                         if store.conn == .connecting {
                             ReconnectingNotice(name: computer.name)
                                 .accessibilityIdentifier("newChat.offlineNote")
@@ -173,7 +208,7 @@ struct NewChatView: View {
                                 .accessibilityIdentifier("newChat.offlineNote")
                         }
                     } else {
-                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : voiceChat ? "Reconnect to start a Voice chat. Voice work runs on your computer, and your draft stays here." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
+                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : voiceChat ? "Reconnect to start a Voice chat. Voice work runs on your computer, and your draft stays here." : "Reconnect to start a video chat. Your draft stays here and will not be queued as text.",
                                    systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
                             .accessibilityIdentifier("newChat.offlineNote")
                     }
@@ -297,11 +332,8 @@ struct NewChatView: View {
         .sheet(isPresented: $showImageSettings) { MediaConfigurationsSheet(kind: .photo, params: $imageParams) }
         .sheet(isPresented: $showVideoSettings) { MediaConfigurationsSheet(kind: .video, params: $videoParams) }
         .sheet(isPresented: $showConfigurations) {
-            NewChatConfigurationsSheet(configurations: store.pcSettings.savedModes ?? [], current: configuration, approvals: toolsChoice,
-                                       onPhone: onPhone, pick: choose) {
-                placeMenu
-                if !onPhone { folderMenu }
-            }
+            NewChatConfigurationsSheet(configurations: store.pcSettings.savedModes ?? [], start: chatStart, chat: advancedChat, approvals: toolsChoice,
+                                       onPhone: onPhone, pick: choose) { placeMenu }
                 // Tall enough for all of Simple, as in a chat.
                 .presentationDetents(onPhone ? [.medium] : [.height(680), .large])
                 .presentationDragIndicator(.visible)
@@ -374,6 +406,7 @@ struct NewChatView: View {
         .onChange(of: mode) { _, _ in saveDraft() }
         .onChange(of: effort) { _, _ in saveDraft() }
         .onChange(of: configurationId) { _, _ in saveDraft() }
+        .onChange(of: advanced) { _, _ in saveDraft() }
         // A chat started offline that the computer turned down comes back here.
         .onChange(of: store.drafts.drafts[DraftStore.newChat]) { _, d in adopt(d) }
         .onChange(of: app.sharedText) { _, _ in takeShared() }
@@ -385,7 +418,7 @@ struct NewChatView: View {
 
     private var foldersSheet: some View {
         NavigationStack {
-            FoldersView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { foldersOpen = false; managingFolders = false } } }
+            FoldersView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { foldersOpen = false } } }
         }
     }
 
@@ -745,7 +778,7 @@ struct NewChatView: View {
     @ViewBuilder private var startButton: some View {
         if offline {
             Button(action: start) {
-                Text(imageChat ? "Connect to generate" : voiceChat ? "Connect to start" : videoChat ? "Connect to start" : supportingFolders.isEmpty ? "Start when online" : "Connect to start").font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(imageChat ? "Connect to generate" : voiceChat ? "Connect to start" : videoChat ? "Connect to start" : "Start when online").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 36)
                     .background(canStart ? palette.accent : palette.surface2, in: Capsule())
                     .foregroundStyle(canStart ? palette.onAccent : palette.inkFaint)
@@ -866,12 +899,15 @@ struct NewChatView: View {
     }
 
     private var configurationsChip: some View {
-        let changed = configuration.map { $0.options.mode != selectedTools } == true
+        let start = chatStart
+        let changed = !start.changed.isEmpty
         // On the phone only the place is set here; an older computer keeps no configurations, so its Approvals level names it.
         let name = onPhone ? ChatPlace.phoneName
             : configuration.map { changed ? "\($0.name) (edited)" : $0.name }
             ?? (store.pcSettings.savedModes == nil ? ChatConfigurationsSheet.segmentName(selectedTools) : String(localized: "Custom"))
-        let marks = (configuration.map { SavedModes.iconParts($0.options) } ?? [])
+        let parts = configuration == nil && advanced.isEmpty ? []
+            : SavedModes.iconParts(SavedModes.optionsOf(start.session, defaultMode: selectedTools, defaultEffort: nil))
+        let marks = parts
             .compactMap { p in SavedModeGlyphs.part(p).map { ChatConfigurationsButton.Mark(symbol: $0, name: p.label) } }.prefix(4)
         return Button { showConfigurations = true } label: {
             ConfigurationChipLabel(icon: configuration?.icon, symbol: onPhone ? "iphone" : nil, approvals: selectedTools, name: name,
@@ -987,37 +1023,6 @@ struct NewChatView: View {
         return autoShown ? String(localized: "Auto · \(name)") : name
     }
 
-    /// The Configurations sheet's folder row.
-    private var folderMenu: some View {
-        Menu {
-            Picker("Folder", selection: Binding(get: { folder }, set: { value in
-                choseFolder = true
-                folder = value
-                if let id = store.activeId { app.prefs.lastFolder[id] = value }
-            })) {
-                Text("No folder").tag(String?.none)
-                ForEach(store.workspaces) { w in
-                    VStack(alignment: .leading) {
-                        Text(w.name)
-                        if let path = w.path { Text(path) }
-                    }.tag(Optional(w.id))
-                }
-            }
-            Divider()
-            Button { managingFolders = true } label: { Label("Manage folders", systemImage: "folder.badge.gearshape") }
-        } label: {
-            ConfigurationMenuRow(title: "Folder", value: folderName) { ComposerGlyph(name: "folder", size: 20) }
-        }
-        .sheet(isPresented: $managingFolders) { foldersSheet }
-        .accessibilityLabel("Folder")
-        .accessibilityValue(folderName)
-        .accessibilityIdentifier("newChat.folder")
-    }
-
-    private var folderName: String {
-        folder.flatMap { id in store.workspaces.first { $0.id == id }?.name } ?? (folder == nil ? String(localized: "No folder") : String(localized: "Saved folder"))
-    }
-
     /// Quiet, compact options with the same type and touch target as effort and tools.
     /// A picker in the options row, drawn as the composer's chip; `caret` when it opens a menu or sheet.
     private func chip(_ title: String, icon: String, computerIcon: String? = nil, faint: Bool = false, caret: Bool = true) -> some View {
@@ -1052,7 +1057,7 @@ struct NewChatView: View {
         }
         if onPhone { return !busy && !loadingPhotos && phoneModel != nil && !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) }
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
-        return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !supportingFolders.isEmpty || !fileTray.files.isEmpty))
+        return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !fileTray.files.isEmpty))
     }
 
     /// Images on the clipboard, scaled like picked photos (at most four in the message).
@@ -1066,7 +1071,7 @@ struct NewChatView: View {
     /// Text shared from another app becomes the first message, still editable.
     private func takeShared() {
         guard let shared = app.sharedText else { return }
-        text = shared
+        text = Draft.adding(shared, to: text)
         app.sharedText = nil
     }
 
@@ -1148,6 +1153,8 @@ struct NewChatView: View {
         effort = nil
         mode = nil
         configurationId = nil
+        advanced = NewChatStart.afterMoving(advanced)
+        savedSkills = []
         // Supporting folders belong to the computer they were starred on (the target's defaults load with its folders).
         cachedSupportingFolders = []
         refusal = nil
@@ -1205,6 +1212,8 @@ struct NewChatView: View {
         effort = nil
         mode = nil
         configurationId = nil
+        advanced = NewChatStart.afterMoving(advanced)
+        savedSkills = []
         choseFolder = false
         cachedSupportingFolders = []
         folder = app.prefs.lastFolder[id]
@@ -1234,14 +1243,15 @@ struct NewChatView: View {
     }
 
     private var supportingFolders: [String] {
-        guard !choseFolder, folder != nil else { return [] }
+        guard folder != nil else { return [] }
+        if choseFolder { return cachedSupportingFolders }
         if store.conn != .online { return cachedSupportingFolders }
         let valid = Set(store.workspaces.map(\.id))
         return store.pcSettings.defaultWorkspaceIds.filter { $0 != folder && valid.contains($0) }
     }
 
     private var current: Draft {
-        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: mode?.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : voiceChat ? "voice" : nil, savedModeId: configurationId)
+        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: mode?.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : voiceChat ? "voice" : nil, savedModeId: configurationId, options: advanced)
     }
 
     private func restoreDraft() {
@@ -1284,6 +1294,7 @@ struct NewChatView: View {
         if let m = d.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) { mode = m }
         effort = d.effort.flatMap(Effort.init(rawValue:))
         configurationId = d.savedModeId
+        advanced = d.options
         refusal = d.refusal
     }
 
@@ -1321,7 +1332,7 @@ struct NewChatView: View {
         guard let model else { throw RelayError(String(localized: "Choose a model to talk to first.")) }
         guard let computer = store.activeId, store.conn == .online else { throw RelayError(String(localized: "Connect to your computer to talk.")) }
         let id = try await store.createChat(providerId: model.0, modelId: model.1, workspaceId: folder,
-                                            mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supportingFolders, savedModeId: configurationId)
+                                            mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supportingFolders, savedModeId: configurationId, settings: chatStart.toSend)
         guard store.activeId == computer else { throw RelayError(String(localized: "The computer changed. Start again on the one you want.")) }
         return id
     }
@@ -1346,6 +1357,7 @@ struct NewChatView: View {
             text = ""
             images = []
             photos = []
+            fileTray = FileTray()
             store.drafts.clear(DraftStore.newChat)
             opened(id)
             return
@@ -1360,11 +1372,8 @@ struct NewChatView: View {
         let supporting = supportingFolders
         let files = fileTray
         guard let sourceComputer = store.activeId else { return }
+        let settings = chatStart.toSend
         if offline {
-            guard supporting.isEmpty else {
-                error = "Reconnect to start with your starred supporting folders. Your draft has not been sent."
-                return
-            }
             startLater(p, m, typed, skill: skill, effort: effort)
             return
         }
@@ -1376,7 +1385,7 @@ struct NewChatView: View {
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Try again on the intended computer.", fromComputer: true) }
                 let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools,
                                                     effort: supportedEffort(effort, providerId: p, modelId: m), supportingWorkspaceIds: supporting,
-                                                    chatType: videoChat ? "video" : nil, savedModeId: configurationId)
+                                                    chatType: videoChat ? "video" : nil, savedModeId: configurationId, settings: settings)
                 if videoChat, videoParams.modelId != nil { await store.saveVideoParams(sessionId: id, params: videoParams) }
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
@@ -1402,10 +1411,9 @@ struct NewChatView: View {
                 if skill == nil && !videoChat { startMotion(id, first: first, images: photos) }
                 opened(id)
             } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && skill == nil && photos.isEmpty && files.files.isEmpty) {
-                // Multi-folder starts need foreground authorization; never drop that context. Files never wait offline.
+                // Folders and settings wait with the prompt and are confirmed when it goes. Files never wait offline.
                 if store.activeId == sourceComputer {
-                    if !supporting.isEmpty { error = "Reconnect to start with your starred supporting folders. Your draft has not been sent." }
-                    else if !files.files.isEmpty { error = String(localized: "Reconnect to send your files. Your draft has not been sent.") }
+                    if !files.files.isEmpty { error = String(localized: "Reconnect to send your files. Your draft has not been sent.") }
                     else { startLater(p, m, typed, skill: skill, effort: effort) }
                 }
             } catch {
@@ -1430,6 +1438,7 @@ struct NewChatView: View {
                 let id = try await store.createVoiceChat(workspaceId: folder)
                 guard store.activeId == computer else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
                 store.drafts.clear(DraftStore.newChat)
+                fileTray = FileTray()
                 if !first.isEmpty { store.drafts.set(id, Draft(text: first)) }
                 opened(id)
             } catch { self.error = error.localizedDescription }
@@ -1447,6 +1456,7 @@ struct NewChatView: View {
             do {
                 let id = try await store.createImageChat(params: params, workspaceId: folder)
                 store.drafts.clear(DraftStore.newChat)
+                fileTray = FileTray()
                 store.drafts.set(id, Draft(text: first))
                 app.firstMessages[.init(computerId: computer, sessionId: id)] = UnsentPrompt(text: first, skill: nil, images: [])
                 opened(id)
@@ -1458,9 +1468,11 @@ struct NewChatView: View {
     /// Offline: the chat and its first prompt wait in the outbox, listed under
     /// Waiting to send, and start when the computer is back.
     private func startLater(_ p: String, _ m: String, _ first: String, skill: SkillSummary?, effort: Effort?) {
-        guard supportingFolders.isEmpty, !first.isEmpty || skill != nil || !images.isEmpty else { return }
+        guard !first.isEmpty || skill != nil || !images.isEmpty else { return }
         let validatedEffort = supportedEffort(effort, providerId: p, modelId: m)
-        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: validatedEffort?.rawValue, savedModeId: configurationId))
+        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: validatedEffort?.rawValue, savedModeId: configurationId,
+                                                                                                                  supportingWorkspaceIds: supportingFolders, options: chatStart.toSend))
+        advanced = [:]
         Haptics.tap()
         store.drafts.clear(DraftStore.newChat)
         text = ""

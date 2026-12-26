@@ -13,6 +13,7 @@ import { matchesModelQuery } from '../components/agent-console/modelPickerIntera
 import { MODEL_FILTER_THRESHOLD } from './modelListProblem.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { ChevronIcon, StarIcon } from '../icons.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * The cloud half of the Models page as families: each one (Claude, OpenAI, ...)
@@ -32,6 +33,7 @@ export function ProviderFamilies({ providers, onAdd, renderDetails }: {
   /** An account's own controls (sign-in, connection, usage), shown when its row is open. */
   renderDetails: (provider: ProviderConfig) => React.ReactNode;
 }) {
+  useTexts();
   const cloud = useMemo(() => providers.filter((p) => !isLocalProvider(p.kind)), [providers]);
   const families = useMemo(() => accountFamilies(cloud), [cloud]);
   const identities = useAccountIdentities(cloud);
@@ -90,11 +92,11 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
             {[accountCount(family), email].filter(Boolean).join(' · ')}
           </p>
         </div>
-        {!custom && <button type="button" className="btn btn-ghost ml-auto px-3 text-xs" onClick={() => onAdd(addKindFor(family))} title={`Connect another ${family.name} account: an organization seat, another plan, or an API key`}>
-          + Add account
+        {!custom && <button type="button" className="btn btn-ghost ml-auto px-3 text-xs" onClick={() => onAdd(addKindFor(family))} title={tx('Connect another {name} account: an organization seat, another plan, or an API key', { name: family.name })}>
+          {tx('+ Add account')}
         </button>}
       </div>
-      <Group as="div" label="Accounts" role="group" className="provider-family-accounts mb-2">
+      <Group as="div" label={tx('Accounts')} role="group" className="provider-family-accounts mb-2">
         {entries.map((entry) => {
           const account = (p: ProviderConfig, login?: string) => (
             <AccountRow
@@ -117,7 +119,7 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
                 leading={<span className="w-2" aria-hidden="true" />}
                 title={entry.email}
                 titleClassName="font-medium"
-                detail="Claude subscription"
+                detail={tx('Claude subscription')}
                 data-login-row
               />
               {entry.providers.map((p) => account(p, entry.email))}
@@ -134,7 +136,7 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
 /** "2 accounts" or "1 account". */
 function accountCount(family: AccountFamily): string {
   const n = family.providers.length;
-  return `${n} account${n === 1 ? '' : 's'}`;
+  return n === 1 ? tx('1 account') : tx('{n} accounts', { n });
 }
 
 /** The usage window closest to its limit, as "5 hours 62%", or null when none is reported. */
@@ -178,12 +180,12 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
     }) : undefined;
     return () => { live = false; off?.(); };
   }, [provider.id, provider.kind, provider.tokenKey, enabled]);
-  const status = !enabled ? { tone: 'neutral' as const, word: 'Off' }
-    : health === 'fail' && isChatGptSignInRequired(provider, message) ? { tone: 'warning' as const, word: 'Reconnect' }
-    : identity.signedOut ? { tone: 'warning' as const, word: 'Signed out' }
-    : health === 'fail' ? { tone: 'danger' as const, word: 'Offline' }
-    : health === 'ok' ? { tone: 'success' as const, word: 'Connected' }
-    : { tone: 'neutral' as const, word: 'Checking…' };
+  const status = !enabled ? { tone: 'neutral' as const, word: tx('Off') }
+    : health === 'fail' && isChatGptSignInRequired(provider, message) ? { tone: 'warning' as const, word: tx('Reconnect') }
+    : identity.signedOut ? { tone: 'warning' as const, word: tx('Signed out') }
+    : health === 'fail' ? { tone: 'danger' as const, word: tx('Offline') }
+    : health === 'ok' ? { tone: 'success' as const, word: tx('Connected') }
+    : { tone: 'neutral' as const, word: tx('Checking…') };
   const setEnabled = async (next: boolean) => {
     await window.nekko.saveProvider({ ...provider, enabled: next });
     refreshProviders();
@@ -191,7 +193,7 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
   const usage = enabled ? busiestWindow(limits) : null;
   const which = inLogin ? accountScopeLine(identity) : '';
   const words = [which || identity.hint, identity.email && identity.email.toLowerCase() !== loginEmail?.toLowerCase() ? identity.email : ''].filter(Boolean).join(' · ');
-  const usageText = usage?.text ?? (enabled && provider.kind === 'claude-code' && identity.plan ? 'No usage reported yet' : '');
+  const usageText = usage?.text ?? (enabled && provider.kind === 'claude-code' && identity.plan ? tx('No usage reported yet') : '');
   const detail = usageText ? <>{words}{words ? ' · ' : ''}<span style={usage?.tone ? { color: `var(--${usage.tone})` } : undefined} data-account-usage>{usageText}</span></> : words;
   return (
     <div className={`min-w-0${inLogin ? ' pl-5' : ''}`} id={`provider-${provider.id}`} data-account-row={provider.id}>
@@ -205,7 +207,7 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
         aria-expanded={open}
         titleClassName={enabled ? '' : 'text-ink-faint'}
         trailing={<span className="flex items-center gap-1 pl-2">
-          <Toggle value={enabled} onChange={(v) => void setEnabled(v)} label={`${enabled ? 'Turn off' : 'Turn on'} ${identityLine(identity)}`} title={enabled ? 'On: listed in model pickers and usable in chats' : 'Off: never contacted, hidden from model pickers'} />
+          <Toggle value={enabled} onChange={(v) => void setEnabled(v)} label={enabled ? tx('Turn off {name}', { name: identityLine(identity) }) : tx('Turn on {name}', { name: identityLine(identity) })} title={enabled ? tx('On: listed in model pickers and usable in chats') : tx('Off: never contacted, hidden from model pickers')} />
         </span>}
       />
       {open && <div className="pb-4 pl-8 pr-3 pt-1" data-account-details>{details}</div>}
@@ -278,20 +280,20 @@ function FamilyModels({ family, identities, several }: { family: AccountFamily; 
         className="quiet-row provider-family-models-toggle"
         aria-expanded={expanded}
         aria-controls={modelsId}
-        aria-label={`${family.name} models${merged.length ? `, ${merged.length} available` : ''}`}
+        aria-label={merged.length ? tx('{name} models, {n} available', { name: family.name, n: merged.length }) : tx('{name} models', { name: family.name })}
         onClick={() => { setMenu(null); setExpanded(!expanded); }}
       >
         <ChevronIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-        <span className="quiet-group-label">Models</span>
+        <span className="quiet-group-label">{tx('Models')}</span>
         {merged.length > 0 && <span className="text-xs text-ink-faint">{merged.length}</span>}
       </button>
       <div id={modelsId} hidden={!expanded}>
         {expanded && <>
-          {filtering && <input className="quiet-field mb-2 text-xs" placeholder={`Search ${family.name} models`} aria-label={`Search ${family.name} models`} value={query} onChange={(e) => setQuery(e.target.value)} />}
-          {!merged.length && <p className="px-3 py-2 text-xs text-ink-faint">{loading ? 'Loading models…' : 'No models reported yet. Open an account above to check its connection.'}</p>}
-          {merged.length > 0 && !shown.length && <p className="px-3 py-2 text-xs text-ink-faint">No models match.</p>}
+          {filtering && <input className="quiet-field mb-2 text-xs" placeholder={tx('Search {name} models', { name: family.name })} aria-label={tx('Search {name} models', { name: family.name })} value={query} onChange={(e) => setQuery(e.target.value)} />}
+          {!merged.length && <p className="px-3 py-2 text-xs text-ink-faint">{loading ? tx('Loading models…') : tx('No models reported yet. Open an account above to check its connection.')}</p>}
+          {merged.length > 0 && !shown.length && <p className="px-3 py-2 text-xs text-ink-faint">{tx('No models match.')}</p>}
           {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-            {menu.m.offeredBy.map((p) => <ContextAction key={p.id} onClick={() => { setDefault(p, menu.m); setMenu(null); }}>{menu.m.offeredBy.length > 1 ? `Set as default on ${nameOf(p)}` : 'Set as default'}</ContextAction>)}
+            {menu.m.offeredBy.map((p) => <ContextAction key={p.id} onClick={() => { setDefault(p, menu.m); setMenu(null); }}>{menu.m.offeredBy.length > 1 ? tx('Set as default on {name}', { name: nameOf(p) }) : tx('Set as default')}</ContextAction>)}
           </ContextMenu>}
           {/* No overscroll containment: at the list's end the wheel scrolls the page on. */}
           <div className="max-h-96 overflow-y-auto">
@@ -305,13 +307,13 @@ function FamilyModels({ family, identities, several }: { family: AccountFamily; 
                     dense
                     title={m.name}
                     detail={several ? m.offeredBy.map(nameOf).join(' · ') : undefined}
-                    meta={isDefault(m) ? <span className="text-accent">Default</span> : price || undefined}
+                    meta={isDefault(m) ? <span className="text-accent">{tx('Default')}</span> : price || undefined}
                     trailing={<button
                       type="button"
                       className={`rounded-md p-2 ${starred ? 'text-accent' : 'text-ink-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover/row:opacity-100 touch:opacity-100'}`}
                       aria-pressed={starred}
-                      aria-label={starred ? `Unstar ${m.name}` : `Star ${m.name}`}
-                      title={starred ? 'Unstar' : several ? 'Star (pin to the top of the model picker on every account that offers it)' : 'Star (pin to the top of the model picker)'}
+                      aria-label={starred ? tx('Unstar {name}', { name: m.name }) : tx('Star {name}', { name: m.name })}
+                      title={starred ? tx('Unstar') : several ? tx('Star (pin to the top of the model picker on every account that offers it)') : tx('Star (pin to the top of the model picker)')}
                       onClick={() => void toggleStar(m)}
                     >
                       <StarIcon className="h-3.5 w-3.5" filled={starred} />

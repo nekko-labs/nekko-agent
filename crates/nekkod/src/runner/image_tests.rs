@@ -357,9 +357,9 @@ fn scripts_go_to_the_attached_disks_data_volume_only() {
             {"DeviceIdentifier":"disk15s1","Name":"Macintosh HD","Roles":["System"]},
             {"DeviceIdentifier":"disk15s5","Name":"Data","Roles":["Data"]}]}]}"#;
     let attached = ["/dev/disk10", "/dev/disk15", "/dev/disk15s1", "/dev/disk15s5"];
-    assert_eq!(data_volume(json, &attached).as_deref(), Some("/dev/disk15s5"));
-    assert_eq!(data_volume(json, &["/dev/disk10"]), None, "no Data volume of this disk");
-    assert_eq!(data_volume(b"not json", &attached), None);
+    assert_eq!(crate::runner::guest_disk::data_volume(json, &attached).as_deref(), Some("/dev/disk15s5"));
+    assert_eq!(crate::runner::guest_disk::data_volume(json, &["/dev/disk10"]), None, "no Data volume of this disk");
+    assert_eq!(crate::runner::guest_disk::data_volume(b"not json", &attached), None);
 }
 
 #[test]

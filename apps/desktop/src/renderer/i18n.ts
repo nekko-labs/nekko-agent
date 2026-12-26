@@ -1,19 +1,6 @@
 import { useStore } from './store.js';
-
-/** Languages we ship UI translations for. */
-export const LANGUAGES = [
-  { code: 'en', label: 'English', badge: 'EN' },
-  { code: 'es', label: 'Español', badge: 'ES' },
-  { code: 'fr', label: 'Français', badge: 'FR' },
-  { code: 'de', label: 'Deutsch', badge: 'DE' },
-  { code: 'pt', label: 'Português', badge: 'PT' },
-  { code: 'ja', label: '日本語', badge: 'あ' },
-  { code: 'zh', label: '简体中文', badge: '中' },
-] as const;
-
-export type Language = typeof LANGUAGES[number]['code'];
-const languageCodes: ReadonlySet<string> = new Set(LANGUAGES.map(({ code }) => code));
-export const isLanguage = (value: string): value is Language => languageCodes.has(value);
+import { isShipped, packOf, pickLanguage, type Language, type ShippedLanguage } from '../languages.js';
+export { languageChoices, LANGUAGES, supportedLanguage, type Language } from '../languages.js';
 
 // An empty string survives the settings JSON transport and means follow the system.
 export const languagePatch = (value: Language | '') => ({ language: value });
@@ -40,7 +27,6 @@ export const en = {
   'nav.git': 'Git',
   'nav.memory': 'Memory',
   'nav.code': 'Code',
-  'nav.more': 'Extras',
   'nav.fleet': 'Fleet',
   'nav.settings': 'Settings',
   'nav.feedback': 'Send feedback',
@@ -97,7 +83,6 @@ const es: Dict = {
   'nav.git': 'Git',
   'nav.memory': 'Memoria',
   'nav.code': 'Código',
-  'nav.more': 'Extras',
   'nav.fleet': 'Flota',
   'nav.settings': 'Ajustes',
   'nav.feedback': 'Enviar comentarios',
@@ -150,7 +135,6 @@ const fr: Dict = {
   'nav.git': 'Git',
   'nav.memory': 'Mémoire',
   'nav.code': 'Code',
-  'nav.more': 'Extras',
   'nav.fleet': 'Flotte',
   'nav.settings': 'Paramètres',
   'nav.feedback': 'Envoyer un avis',
@@ -201,9 +185,8 @@ const de: Dict = {
   'nav.connectors': 'Konnektoren',
   'nav.plugins': 'Plugins',
   'nav.git': 'Git',
-  'nav.memory': 'Speicher',
+  'nav.memory': 'Gedächtnis',
   'nav.code': 'Code',
-  'nav.more': 'Extras',
   'nav.fleet': 'Flotte',
   'nav.settings': 'Einstellungen',
   'nav.feedback': 'Feedback senden',
@@ -256,7 +239,6 @@ const pt: Dict = {
   'nav.git': 'Git',
   'nav.memory': 'Memória',
   'nav.code': 'Código',
-  'nav.more': 'Extras',
   'nav.fleet': 'Frota',
   'nav.settings': 'Configurações',
   'nav.feedback': 'Enviar feedback',
@@ -309,7 +291,6 @@ const ja: Dict = {
   'nav.git': 'Git',
   'nav.memory': 'メモリ',
   'nav.code': 'コード',
-  'nav.more': 'エクストラ',
   'nav.fleet': 'フリート',
   'nav.settings': '設定',
   'nav.feedback': 'フィードバックを送信',
@@ -362,7 +343,6 @@ const zh: Dict = {
   'nav.git': 'Git',
   'nav.memory': '记忆',
   'nav.code': '代码',
-  'nav.more': '附加功能',
   'nav.fleet': '设备群',
   'nav.settings': '设置',
   'nav.feedback': '发送反馈',
@@ -394,7 +374,7 @@ const zh: Dict = {
   'theme.system': '系统',
 };
 
-const DICTS: Record<Language, Dict> = { en, es, fr, de, pt, ja, zh };
+const DICTS: Record<ShippedLanguage, Dict> = { en, es, fr, de, pt, ja, zh };
 
 function preferredLanguages(): readonly string[] {
   const native = typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages;
@@ -402,23 +382,26 @@ function preferredLanguages(): readonly string[] {
   return typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? []), navigator.language];
 }
 
-export function supportedLanguage(tag?: string): Language | undefined {
-  const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
-  return base && isLanguage(base) ? base : undefined;
-}
-
 /** An explicit choice wins, then the first supported computer language, then English. */
 export function resolveLang(setting?: string, preferences = preferredLanguages()): Language {
-  const explicit = supportedLanguage(setting);
-  if (explicit) return explicit;
-  for (const preference of preferences) {
-    const system = supportedLanguage(preference);
-    if (system) return system;
-  }
-  return 'en';
+  return pickLanguage(setting, preferences);
 }
 
+let lastChoice: { setting: unknown; system: unknown; lang: Language } | undefined;
+
+/** `resolveLang` for the many texts of one drawing: worked out again only when the setting or the computer's languages change. */
+export function currentLang(setting?: string): Language {
+  const system = (typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages) ?? (typeof navigator === 'undefined' ? undefined : navigator.languages);
+  if (!lastChoice || lastChoice.setting !== setting || lastChoice.system !== system) lastChoice = { setting, system, lang: resolveLang(setting) };
+  return lastChoice.lang;
+}
+
+/** The plugins' languages changed: work the language out again. */
+export function forgetLanguage(): void { lastChoice = undefined; }
+
 export function useLanguage(): Language {
+  // A plugin's language arrives or leaves with its plugin.
+  useStore((s) => s.textsVersion);
   return resolveLang(useStore((s) => s.settings?.language));
 }
 
@@ -431,15 +414,18 @@ export function syncDocumentLanguage(onLanguage?: (lang: Language) => void) {
   };
   apply(useStore.getState().settings?.language);
   return useStore.subscribe((state, prev) => {
-    if (state.settings?.language !== prev.settings?.language) apply(state.settings?.language);
+    if (state.settings?.language !== prev.settings?.language || state.packsVersion !== prev.packsVersion) apply(state.settings?.language);
   });
 }
 
 export type MessageKey = keyof Dict;
 
 export function translate(lang: string, key: string): string {
-  const dict = isLanguage(lang) ? DICTS[lang] : en;
-  return Object.hasOwn(dict, key) ? dict[key as MessageKey] : key;
+  const dict = isShipped(lang) ? DICTS[lang] : en;
+  if (!Object.hasOwn(dict, key)) return key;
+  const text = dict[key as MessageKey];
+  // A plugin's language goes by the English, like `tx`.
+  return packOf(lang)?.texts[text] ?? text;
 }
 
 /** Hook: returns a `t(key)` bound to the user's current language. */

@@ -14,6 +14,9 @@ import './styles.css';
 import { useStore } from './store.js';
 import { loadTexts } from './texts.js';
 import { syncDocumentLanguage } from './i18n.js';
+import { setShellLanguage } from '../shellTexts.js';
+import { packOf } from '../languages.js';
+import { restoreLanguagePacks } from './languagePacks.js';
 import { fadeInReloadCover, pageWasReloaded, playReloadCover, playSplash } from './splash.js';
 import { framePainted } from './framePainted.js';
 import { windowChrome } from './chrome.js';
@@ -26,7 +29,15 @@ if (presenter) startPresenterMode(presenter);
 
 // Resolve the system preference before mounting even the loading or login UI.
 useStore.getState().applyTheme();
-syncDocumentLanguage((lang) => void loadTexts(lang));
+// A plugin's language from the last run, so the first page is already in it.
+restoreLanguagePacks();
+syncDocumentLanguage((lang) => {
+  void loadTexts(lang);
+  // Notifications the page posts itself, and in the desktop app the tray and menus.
+  const pack = packOf(lang)?.texts;
+  void setShellLanguage(lang, pack);
+  window.nekkoChrome?.reportLanguage?.(lang, pack);
+});
 
 // A launch plays the startup splash over the app: the logo builds up and zooms
 // through the cat once the app frame has painted (splash.ts). A reload gets a

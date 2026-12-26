@@ -367,6 +367,69 @@ describe("POST /hooks/github", () => {
   });
 });
 
+describe("POST /hooks/github when something fails", () => {
+  let pg: PGlite;
+  let db: Db;
+  let app: ReturnType<typeof buildServer>;
+  let github: (url: string, init?: RequestInit) => Response;
+  let dbDown: boolean;
+
+  beforeEach(async () => {
+    pg = new PGlite();
+    const real = pgliteDb(pg);
+    await migrate(real);
+    dbDown = false;
+    db = { ...real, query: async (text, params) => {
+      if (dbDown && text.includes("insert into pending_github_requests")) throw new Error("database away");
+      return real.query(text, params);
+    } };
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubFetch: (async (u: RequestInfo | URL, init?: RequestInit) => github(String(u), init)) as typeof fetch });
+    await app.ready();
+  });
+  afterEach(async () => { await app.close(); await pg.close(); });
+
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const deliver = (body: string) => app.inject({
+    method: "POST", url: "/hooks/github", payload: body,
+    headers: { "content-type": "application/json", "x-hub-signature-256": signBody(body), "x-github-delivery": "99999999-9999-9999-9999-999999999999", "x-github-event": "issue_comment" },
+  });
+  const stored = async () => (await db.query<{ payload: { isFork: boolean } }>("select payload from pending_github_requests")).rows;
+  const onPr = () => buildPayload({ issue: { number: 7, pull_request: { url: "x" } } });
+
+  it("treats a PR GitHub could not describe as a fork", async () => {
+    github = (u) => (u.endsWith("/access_tokens") ? json(201, { token: "ghs_x" }) : json(403, {}));
+    expect((await deliver(onPr())).statusCode).toBe(200);
+    expect((await stored())[0].payload.isFork).toBe(true);
+  });
+
+  it("treats a PR as a fork when no token could be made", async () => {
+    github = () => json(403, {});
+    await deliver(onPr());
+    expect((await stored())[0].payload.isFork).toBe(true);
+  });
+
+  it("reads a PR from the same repo with a token for that repo only", async () => {
+    let asked: unknown;
+    github = (u, init) => {
+      if (!u.endsWith("/access_tokens")) return json(200, { base: { repo: { full_name: "owner/repo" } }, head: { repo: { full_name: "owner/repo" } }, author_association: "OWNER" });
+      asked = JSON.parse(String(init?.body));
+      return json(201, { token: "ghs_x" });
+    };
+    await deliver(onPr());
+    expect((await stored())[0].payload.isFork).toBe(false);
+    expect(asked).toMatchObject({ repositories: ["repo"] });
+  });
+
+  it("takes a redelivery of one that failed, then counts it as seen", async () => {
+    dbDown = true;
+    expect((await deliver(buildPayload())).statusCode).toBe(500);
+    dbDown = false;
+    expect((await deliver(buildPayload())).json()).toEqual({ ok: true });
+    expect(await stored()).toHaveLength(1);
+    expect((await deliver(buildPayload())).json()).toMatchObject({ skipped: "duplicate" });
+  });
+});
+
 // --- Daily reply: at most once per 24 h per GitHub user ---
 describe("daily reply log", () => {
   let pg: PGlite;

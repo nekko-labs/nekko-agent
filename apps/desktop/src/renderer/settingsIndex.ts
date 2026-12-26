@@ -1,5 +1,5 @@
-import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, promptCachingEnabled, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
-import { LANGUAGES, languagePatch, supportedLanguage, translate } from './i18n.js';
+import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
+import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from './planDisplay.js';
@@ -22,7 +22,8 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'profiles', label: 'Profiles', desc: 'Keep Personal, Work and other profiles, each with its own icon and colour, and switch from the sidebar. At the next start each profile gets a folder of its own for its chats, settings and sign-ins, and an agent in one profile is refused the others\' folders.' },
   { key: 'voice', label: 'Voice mode', desc: 'Add Voice beside Chat, Photo and Video in the message box: narration, voice-overs, edits and conversions. Narrate reads text and Markdown aloud with this computer\'s own voices; the other tasks wait for a voice model.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
-  { key: 'fleet', label: 'Fleet', desc: 'Show Fleet under Extras: every connected machine and what it is running. A placeholder while the page is designed.' },
+  { key: 'fleet', label: 'Fleet', desc: 'Show Fleet in the sidebar before this account has a fleet. With a fleet it shows on its own.' },
+  { key: 'newAutomations', label: 'New automations', desc: 'For the new automation screens: set one up in a chat, see it as a flow. They are still being built, so this changes nothing yet.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
@@ -34,7 +35,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'profile' | 'support' | 'cloud' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'tools' | 'system' | 'developer';
+  group: 'support' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -48,13 +49,13 @@ const toggle = (get: (s: AppSettings) => boolean, set: (v: boolean, s: AppSettin
  */
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'telemetry', label: 'Help improve Nekko Agent', group: 'support', keywords: 'usage crash reports telemetry analytics privacy', control: toggle((s) => s.telemetry?.enabled === true, (v) => ({ telemetry: telemetryChoice(v) })) },
-  // Every rail item the person can hide (Settings > Appearance > Sidebar), experimental pages aside.
-  ...(['artifacts', 'models', 'code', 'git', 'workflows', 'plugins', 'more'] as const).map((key): SettingEntry => ({
+  // Every rail item the person can hide (Settings > Look and layout > Sidebar and places), experimental pages aside.
+  ...(['workflows', 'artifacts', 'models', 'code', 'git', 'plugins', 'fleet'] as const).map((key): SettingEntry => ({
     id: `sidebar-${key}`, label: `Show ${translate('en', `nav.${key}`)} in sidebar`, group: 'customize', keywords: 'view nav rail hide',
     control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
   })),
   { id: 'background-animation', label: 'Background animation', group: 'customize', keywords: 'appearance pixel wave power', control: toggle((s) => s.backgroundAnimation !== false, (v) => ({ backgroundAnimation: v })) },
-  { id: 'language', label: 'Language', group: 'general', keywords: 'locale translation', control: { kind: 'select', options: [{ value: '', label: 'System default' }, ...LANGUAGES.map((l) => ({ value: l.code, label: l.label }))], get: (s) => supportedLanguage(s.language) ?? '', set: (v) => languagePatch(supportedLanguage(v) ?? '') } },
+  { id: 'language', label: 'Language', group: 'general', keywords: 'locale translation', control: { kind: 'select', get options() { return [{ value: '', label: 'System default' }, ...languageChoices().map((l) => ({ value: l.code, label: l.label }))]; }, get: (s) => supportedLanguage(s.language) ?? '', set: (v) => languagePatch(supportedLanguage(v) ?? '') } },
   { id: 'chat-pane-action', label: 'Chat pane top-right action', group: 'general', keywords: 'archive complete delete close x', control: { kind: 'select', options: [{ value: 'complete', label: 'Archive' }, { value: 'delete', label: 'Delete' }], get: (s) => s.chatPaneAction ?? 'complete', set: (v) => ({ chatPaneAction: v === 'delete' ? 'delete' : 'complete' }) } },
   { id: 'auto-archive', label: 'Archive idle agents after', group: 'general', keywords: 'archive complete inactive', control: { kind: 'select', options: AUTO_ARCHIVE_CHOICES.map((c) => ({ value: String(c.days), label: c.label })), get: (s) => String(autoArchiveDays(s.autoCompleteAfterDays)), set: (v) => ({ autoCompleteAfterDays: Number(v) }) } },
   { id: 'tips', label: 'Show tips', group: 'general', control: toggle((s) => s.showTips !== false, (v) => ({ showTips: v })) },
@@ -65,12 +66,10 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'reduce-motion', label: 'Reduce motion', group: 'customize', keywords: 'accessibility animation animations motion still calm vestibular', control: { kind: 'select', options: [{ value: 'system', label: 'Match system' }, { value: 'always', label: 'Always' }], get: (s) => (s.reduceMotion === 'always' ? 'always' : 'system'), set: (v) => ({ reduceMotion: v === 'always' ? 'always' : 'system' }) } },
   { id: 'agent-activity-animation', label: 'Agent activity animation', group: 'customize', keywords: 'animations accessibility motion reduce nekko moving panel', control: toggle((s) => s.agentActivityAnimation !== false, (v) => ({ agentActivityAnimation: v })) },
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
-  { id: 'tray-farewell', label: 'Tray farewell', group: 'customize', keywords: 'fun goodbye', control: toggle((s) => s.trayFarewellEnabled !== false, (v) => ({ trayFarewellEnabled: v })) },
   { id: 'desktop-notifications', label: 'Desktop notifications', group: 'general', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
   { id: 'plan-display', label: 'Plan display', group: 'customize', keywords: 'composer hidden restore full balanced rows completed timeline dots', control: { kind: 'select', options: PLAN_DISPLAYS, get: s => s.planDisplay ?? 'balanced', set: v => ({ planDisplay: v as PlanDisplay }) } },
   { id: 'text-size', label: 'Text size', group: 'customize', keywords: 'font scale zoom accessibility bigger larger smaller preview', control: { kind: 'select', options: TEXT_SCALES.map((n) => ({ value: String(n), label: `${n}%` })), get: (s) => String(textScaleOf(s.textScale)), set: (v) => ({ textScale: Number(v) }) } },
   { id: 'internet-recovery', label: 'Automatically resume after internet restoration', group: 'agents', keywords: 'offline reconnect retry', control: toggle((s) => s.autoResumeOnInternetRestore === true, (v) => ({ autoResumeOnInternetRestore: v })) },
-  { id: 'prompt-caching', label: 'Prompt caching', group: 'agents', keywords: 'cache kv', control: toggle((s) => promptCachingEnabled(s), (v) => ({ promptCaching: v })) },
   { id: 'git-mode', label: 'New chat checkout', group: 'git', keywords: 'git worktree branch', control: { kind: 'select', options: [{ value: 'worktree', label: 'Isolated worktree' }, { value: 'shared', label: 'Shared project checkout' }], get: (s) => s.gitManagement?.mode ?? 'worktree', set: (v, s) => ({ gitManagement: { ...s.gitManagement, mode: v === 'shared' ? 'shared' : 'worktree' } }) } },
   { id: 'git-baseline', label: 'Worktree baseline', group: 'git', keywords: 'git head local changes', control: { kind: 'select', options: [{ value: 'head', label: 'Committed HEAD' }, { value: 'local-changes', label: 'HEAD plus local edits' }], get: (s) => s.gitManagement?.baseline ?? 'head', set: (v, s) => ({ gitManagement: { ...s.gitManagement, baseline: v === 'local-changes' ? 'local-changes' : 'head' } }) } },
   { id: 'server-controls', label: 'Show server controls', group: 'developer', keywords: 'developer restart', control: toggle((s) => s.developer?.serverControls === true, (v, s) => ({ developer: { ...s.developer, serverControls: v } })) },
@@ -83,20 +82,24 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
 /** Each Settings group with the sections it holds, so searching "hooks" or "guardrails" can jump there. */
 export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: string }> = [
-  { group: 'profile', label: 'Profile', keywords: 'about you name email what you do role work profile account me' },
-  { group: 'support', label: 'Help out the Nekko Team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
-  { group: 'cloud', label: 'Nekko Cloud', keywords: 'account sign in sign out plan billing sync chats library devices recovery key fleet management organization team share computers delete account' },
+  { group: 'account', label: 'Account', keywords: 'membership plan sign in sign out milestones achievements member since' },
+  { group: 'plan', label: 'Plan and billing', keywords: 'subscription pro enterprise trial invoices payment card upgrade cancel' },
+  { group: 'profile', label: 'Profiles and about you', keywords: 'about you name email what you do role work profile account me' },
+  { group: 'support', label: 'Help out the Nekko team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
+  { group: 'cloud', label: 'Sync', keywords: 'nekko cloud sync chats library devices recovery key approve computer' },
+  { group: 'fleet', label: 'Fleet', keywords: 'fleet management organization team members invite share computers' },
+  { group: 'hosting', label: 'Nekko Cloud or your own server', keywords: 'nekko cloud self host self-host own server relay switch' },
+  { group: 'storage', label: 'Storage', keywords: 'disk space cleanup caches chat history size nekko cloud storage' },
+  { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account display name' },
   { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-    { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
-  { group: 'agents', label: 'Agents', keywords: 'agent loop system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
+  { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
+  { group: 'agents', label: 'Agents', keywords: 'system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
-  { group: 'connectors', label: 'Connectors', keywords: 'accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
+  { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
-  { group: 'plugins', label: 'Plugins', keywords: 'browse install update remove catalog featured newly added languages panels commands skills connectors layouts mod full access nekko labs search from file' },
-  { group: 'git', label: 'Git', keywords: 'git management worktrees repositories checkout branch baseline remove merged' },
-  { group: 'tools', label: 'Tools', keywords: 'project management pull requests terminal shell mcp servers' },
-  { group: 'system', label: 'System', keywords: 'updates backup data privacy' },
+  { group: 'git', label: 'Git', keywords: 'git management worktrees repository projects dependency reuse separate security domain repositories checkout branch baseline remove merged project management issues pull requests' },
+  { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
   { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
 ];
 

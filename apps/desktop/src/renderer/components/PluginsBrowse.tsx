@@ -4,15 +4,16 @@ import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, Plu
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
+import { resolveLang } from '../i18n.js';
 import { agoLabel } from './git/gitScope.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { msg, tx } from '../texts.js';
 
 /*
- * Settings › Plugins, the browse page (#4826, design nekko-designs/plugins-settings-design-v2.html,
+ * The Plugins page: what can be installed and what is (#4826, design nekko-designs/plugins-settings-design-v2.html,
  * frames 1, 2, 3, 7 and 8). One page for Nekko's catalog and what is installed. The words are the
  * engine's (`plugins:catalog`, `plugins:list`); this file only arranges them. No cards: a plugin's
- * picture is an object, its words sit on the page. No install counts: nothing counts installs.
+ * picture is an object, its words sit on the page. Install counts are Nekko Cloud's (#4931).
  */
 
 export const CATEGORY: Record<PluginCategory, { label: string; one: string; many: string; Icon: (p: { className?: string }) => React.ReactElement }> = {
@@ -39,6 +40,12 @@ export const nameOf = (c: CatalogPlugin) => c.releases[0]?.name ?? c.id;
 export const publisherOf = (c: CatalogPlugin) => {
   const owner = c.source.repo.split('/')[0] ?? '';
   return owner.toLowerCase() === 'nekko-labs' ? 'Nekko Labs' : owner;
+};
+/** "1.2K installs", or nothing while no count is known. */
+export const installsWords = (c: CatalogPlugin): string | undefined => {
+  if (!c.installs) return undefined;
+  const n = new Intl.NumberFormat(resolveLang(useStore.getState?.()?.settings?.language), { notation: 'compact', maximumFractionDigits: 1 }).format(c.installs);
+  return c.installs === 1 ? tx('1 install') : tx('{n} installs', { n });
 };
 /** The level the release this app installs has, else the newest one's. */
 export const levelOf = (c: CatalogPlugin): PluginLevel | undefined => (c.available ?? c.releases[0])?.level;
@@ -138,16 +145,15 @@ export interface PluginsBrowseProps {
   /** Opens a plugin's page (#4827). */
   onOpen?: (id: string) => void;
   /** Where the page starts (tests; the page opens on All with nothing typed). */
-  start?: { tab?: Tab; query?: string; category?: PluginCategory };
-  /** On the Plugins page (#5461), whose own list picks the group: one group, or all of them. No category row. */
+  start?: { tab?: Tab; query?: string };
+  /** The Plugins page's own list picks the group (#5461): one group, or all of them. */
   section?: 'all' | PluginCategory;
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checking = false, news = '', onToggle, onRemove, onOpen, start, section }: PluginsBrowseProps) {
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checking = false, news = '', onToggle, onRemove, onOpen, start, section = 'all' }: PluginsBrowseProps) {
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
-  const [picked, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
-  const category = section && section !== 'all' ? section : picked;
+  const category = section === 'all' ? null : section;
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
   // A Marketplace skill is a plugin too, but shows with the skills (#5462): here they are one line.
   const installed = (plugins ?? []).filter((p) => !isMarketSkillPlugin(p.id));
@@ -168,7 +174,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
   const counts = installed.length;
   const tabs = [
     { value: 'all' as const, label: tx('All') },
-    { value: 'installed' as const, label: tx('Installed'), hint: counts > 0 ? String(counts) : undefined },
+    { value: 'installed' as const, label: tx('Installed|several'), hint: counts > 0 ? String(counts) : undefined },
     { value: 'notInstalled' as const, label: tx('Not installed') },
   ];
 
@@ -199,7 +205,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
                     {p.showsLevel !== false && <LevelWord level={p.level} />}
                     <ConnectorWords connectors={p.connectors} />
                     <span>· {p.version}</span>
-                    <span>· {p.source ? <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span> : c ? tx("From Nekko's catalog") : tx('Added from a file or folder')}</span>
+                    <span>· {p.source ? <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span> : c ? (c.community ? tx('From the community catalog') : tx("From Nekko's catalog")) : tx('Added from a file or folder')}</span>
                     {p.verified && <span className="text-info-text">· {tx('Verified by Nekko')}</span>}
                     {update && <span className="text-info-text" data-plugin-update-available>· {tx('{version} available', { version: update.available!.version })}</span>}
                     {p.blocked && <span className="text-danger-text" data-plugin-blocked>· {tx('Stopped by Nekko: {reason}', { reason: p.blocked.reason })}</span>}
@@ -240,7 +246,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
           </Section>
         )}
         {!rows && list.length > 0 && (
-          <Section title={sentence(list.length)} meta={category === 'themes' ? tx('Your own themes are in Look and layout') : undefined}>
+          <Section title={sentence(list.length)}>
             <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
@@ -270,26 +276,13 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
-        {(!section || section === 'all') && <QuietTabs label={tx('Show')} items={tabs} value={tab} onChange={setTab} />}
+        {section === 'all' && <QuietTabs label={tx('Show')} items={tabs} value={tab} onChange={setTab} />}
         <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">{tx('Search plugins')}</span>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
           <input type="search" className="quiet-field py-1.5 pl-9 text-sm" placeholder={tx('Search plugins')} value={query} onChange={(e) => setQuery(e.target.value)} data-plugins-search />
         </label>
       </div>
-      {!section && <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label={tx('Category')} data-plugin-categories>
-        {PLUGIN_CATEGORIES.map((cat) => {
-          const { label, Icon } = CATEGORY[cat];
-          const on = category === cat;
-          return (
-            <button key={cat} type="button" aria-pressed={on} className={`inline-flex items-center gap-1.5 py-1 transition-colors duration-(--dur-fast) ${on ? 'text-accent' : 'text-ink-soft hover:text-ink'}`} onClick={() => setCategory(on ? null : cat)} data-plugin-category={cat}>
-              <Icon className="size-4" />
-              {tx(label)}
-              {on && <CheckIcon className="size-3" />}
-            </button>
-          );
-        })}
-      </div>}
       {catalog === 'unavailable' && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
           {tx("Nekko's catalog can't be reached now.")} <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? tx('Checking…') : tx('Check again')}</button>
@@ -343,7 +336,7 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
   const level = levelOf(c);
   const cat = categoryOf(c);
   const update = installed && c.available && c.installed != null && newer(c.available.version, c.installed);
-  const label = !installed ? (level === 'style' ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
+  const label = !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const action = c.blocked || !c.available ? null : label;
   return (
     <div className="min-w-0" data-catalog-plugin={c.id}>
@@ -353,8 +346,10 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
       <div className="mt-3 truncate text-sm font-medium" data-tile-name>{onOpen ? <button type="button" className="max-w-full truncate hover:underline" onClick={() => onOpen(c.id)}>{nameOf(c)}</button> : nameOf(c)}</div>
       <div className="mt-(--q-tight) flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-ink-faint">
         <span className="truncate">{publisherOf(c)}</span>
+        {c.community && <span data-community>· {tx('Community')}</span>}
         <span>·</span>
         {fresh && c.added ? <span>{addedWords(c.added)}</span> : level && <LevelWord level={level} />}
+        {!fresh && installsWords(c) && <span data-plugin-installs>· {installsWords(c)}</span>}
       </div>
       {c.description && <p className="mt-(--q-tight) line-clamp-2 text-xs text-ink-soft">{c.description}</p>}
       {/* Wraps when the button's words are long, so the level always shows. */}

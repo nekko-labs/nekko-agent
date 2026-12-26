@@ -8,6 +8,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { exampleLine, measuredFor, pickedCombos } from './runOptionNumbers.js';
 import { Group } from '../primitives/index.js';
 import { eta, groupDownloads, isActive, type DownloadGroup } from './downloadGroups.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /** The three preference options the first-model question offers. */
 export const PREFERENCE_OPTIONS: Array<{
@@ -17,18 +18,18 @@ export const PREFERENCE_OPTIONS: Array<{
 }> = [
   {
     key: 'recommended',
-    title: 'Recommended',
-    blurb: 'The Nekko team pick for this machine, chosen for the best balance of speed and stability.',
+    title: msg('Recommended'),
+    blurb: msg('The Nekko team pick for this machine, chosen for the best balance of speed and stability.'),
   },
   {
     key: 'fastest',
-    title: 'Fastest',
-    blurb: 'The combination with the highest measured decode speed for this GPU.',
+    title: msg('Fastest'),
+    blurb: msg('The combination with the highest measured decode speed for this GPU.'),
   },
   {
     key: 'reliable',
-    title: 'Most reliable',
-    blurb: 'The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.',
+    title: msg('Most reliable'),
+    blurb: msg('The standard llama.cpp engine with built-in speculation only. No separate downloads, most tested.'),
   },
 ];
 
@@ -48,8 +49,8 @@ const POLL_MS = 6000;
 
 /** The two jobs a newcomer can name. Routing, embeddings and vision are for later. */
 export const FIRST_USES = [
-  { task: 'chat', title: 'Everyday help', blurb: 'Writing, questions, summaries and planning.', Icon: ChatIcon },
-  { task: 'code', title: 'Writing code', blurb: 'Reading, explaining and changing code.', Icon: CodeIcon },
+  { task: 'chat', title: msg('Everyday help'), blurb: msg('Writing, questions, summaries and planning.'), Icon: ChatIcon },
+  { task: 'code', title: msg('Writing code'), blurb: msg('Reading, explaining and changing code.'), Icon: CodeIcon },
 ] as const;
 
 type Preference = NonNullable<EngineSettings['preference']>;
@@ -74,18 +75,21 @@ export function firstModelPhase(jobs: DownloadJob[], models: LocalModel[], picks
   const failed = groups.find((g) => g.state === 'failed');
   const landed = models.find((m) => picks.some((t) => t.pick && base(m.path) === base(t.pick.files[0] ?? ''))) ?? models[0];
   if (landed) return { kind: 'ready', model: landed };
-  if (failed) return { kind: 'failed', message: failed.message ?? 'The download stopped.' };
+  if (failed) return { kind: 'failed', message: failed.message ?? tx('The download stopped.') };
   return { kind: 'choose' };
 }
 
 /** "Runs well on your RTX 4060": the fit, in words, with no numbers to decode. */
 export function fitSentence(t: TaskRecommendation, recs: Recommendations): string {
-  const where = recs.hardware.device ? `your ${recs.hardware.device}` : 'this computer';
-  const fit = t.pick?.fit === 'fits' ? `Runs well on ${where}.` : `Fits ${where}, with little room to spare.`;
-  return t.belowTargetSpeed ? `${fit} Replies may be slow on this computer.` : fit;
+  const device = recs.hardware.device;
+  const fit = t.pick?.fit === 'fits'
+    ? device ? tx('Runs well on your {device}.', { device }) : tx('Runs well on this computer.')
+    : device ? tx('Fits your {device}, with little room to spare.', { device }) : tx('Fits this computer, with little room to spare.');
+  return t.belowTargetSpeed ? `${fit} ${tx('Replies may be slow on this computer.')}` : fit;
 }
 
 export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [status, setStatus] = useState<EngineStatus | null>(null);
   const [models, setModels] = useState<LocalModel[]>([]);
@@ -269,6 +273,7 @@ export function FirstModelSteps({
   onPreference: (pref: NonNullable<import('@nekko-agent/shared').EngineSettings['preference']> | null) => void;
   onShowAll: () => void;
 }) {
+  useTexts();
   const showPreference = phase.kind === 'ready' && !preferenceAnswered;
   const [pref, setPref] = useState<Preference>('recommended');
   const step = phase.kind === 'ready' ? 3 : phase.kind === 'working' ? 2 : 1;
@@ -276,29 +281,29 @@ export function FirstModelSteps({
   const name = downloading ? (downloading.label.split(' · ')[0] ?? downloading.label) : chosen.pick!.name;
   const title =
     showPreference
-      ? 'How do you want future downloads to run?'
+      ? tx('How do you want future downloads to run?')
       : phase.kind === 'ready'
-        ? `${phase.model.name} is ready`
+        ? tx('{name} is ready', { name: phase.model.name })
         : phase.kind === 'working'
-          ? `Setting up ${name}`
-          : 'Run AI on this computer';
+          ? tx('Setting up {name}', { name })
+          : tx('Run AI on this computer');
   const lead =
     showPreference
-      ? 'Nekko uses your answer when setting up the next local model. You can change it later in settings.'
+      ? tx('Nekko uses your answer when setting up the next local model. You can change it later in settings.')
       : phase.kind === 'ready'
         ? 'It runs on this computer, so what you type to it stays here.'
         : phase.kind === 'working'
-          ? 'This can take a few minutes. You can keep using Nekko while it downloads.'
+          ? tx('This can take a few minutes. You can keep using Nekko while it downloads.')
           : 'Free and private: your chats never leave this machine, and it works offline. Choose what you will mostly use it for, and Nekko sets up the rest.';
 
   return (
     <section className="mx-auto max-w-3xl py-4" data-first-local-model={phase.kind}>
       <div className="flex flex-col items-center text-center">
-        <p className="text-xs font-medium text-ink-soft">Your first local model · Step {step} of 3</p>
+        <p className="text-xs font-medium text-ink-soft">{tx('Your first local model · Step {step} of 3', { step })}</p>
         <h1 className="mt-3 text-2xl font-semibold">{title}</h1>
         <p className="mt-2 max-w-lg text-sm text-ink-soft">{lead}</p>
-        <ol className="my-6 flex gap-5 text-xs text-ink-soft" aria-label="Setup progress">
-          {['Choose', 'Download', 'Start chatting'].map((label, i) => (
+        <ol className="my-6 flex gap-5 text-xs text-ink-soft" aria-label={tx('Setup progress')}>
+          {[tx('Choose'), tx('Download'), tx('Start chatting')].map((label, i) => (
             <li key={label} aria-current={step === i + 1 ? 'step' : undefined} style={{ color: step === i + 1 ? 'var(--accent)' : undefined }}>
               {i + 1}. {label}
             </li>
@@ -310,8 +315,8 @@ export function FirstModelSteps({
         {showPreference ? (
           // ---- Preference question: a quiet radio list, one primary button ----
           <div>
-            <Group label="How future downloads should run">
-              <div role="radiogroup" aria-label="How future downloads should run" className="flex flex-col gap-2">
+            <Group label={tx('How future downloads should run')}>
+              <div role="radiogroup" aria-label={tx('How future downloads should run')} className="flex flex-col gap-2">
                 {PREFERENCE_OPTIONS.map((opt) => {
                   const on = pref === opt.key;
                   return (
@@ -328,8 +333,8 @@ export function FirstModelSteps({
                         {on ? <CheckIcon className="h-4 w-4" /> : <span className="h-3 w-3 rounded-full" style={{ background: 'var(--surface-2)' }} />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{opt.title}</span>
-                        <span className="block text-xs text-ink-faint">{opt.blurb}</span>
+                        <span className="block text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{tx(opt.title)}</span>
+                        <span className="block text-xs text-ink-faint">{tx(opt.blurb)}</span>
                         {examples[opt.key] && <span className="block text-xs tabular-nums text-ink-faint" data-preference-example>{examples[opt.key]}</span>}
                       </span>
                     </button>
@@ -338,8 +343,8 @@ export function FirstModelSteps({
               </div>
             </Group>
             <div className="mt-5 flex flex-col items-center gap-2">
-              <button className="btn btn-primary px-6" onClick={() => onPreference(pref)}>Continue</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => onPreference(null)}>Skip</button>
+              <button className="btn btn-primary px-6" onClick={() => onPreference(pref)}>{tx('Continue')}</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => onPreference(null)}>{tx('Skip')}</button>
             </div>
           </div>
         ) : phase.kind === 'ready' ? (
@@ -347,31 +352,31 @@ export function FirstModelSteps({
             <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'color-mix(in srgb, var(--success) 16%, transparent)', color: 'var(--success)' }}>
               <CheckIcon className="h-5 w-5" />
             </span>
-            <p className="mb-4 text-sm text-ink-soft">Nekko starts it for you whenever the app opens.</p>
+            <p className="mb-4 text-sm text-ink-soft">{tx('Nekko starts it for you whenever the app opens.')}</p>
             <button className="btn btn-primary" disabled={busy} onClick={() => onStart(phase.model)}>
-              {busy ? 'Opening…' : 'Start chatting'}
+              {busy ? tx('Opening…') : tx('Start chatting')}
             </button>
           </div>
         ) : phase.kind === 'working' ? (
           <div className="card p-6">
-            <ul className="space-y-4" aria-label="Setup steps">
-              {!engineReady && <Step state={phase.engine ? 'active' : 'done'} label="Get the free engine that runs models" />}
-              <Step state={downloading ? 'active' : 'pending'} label={`Download ${name}`}>
+            <ul className="space-y-4" aria-label={tx('Setup steps')}>
+              {!engineReady && <Step state={phase.engine ? 'active' : 'done'} label={tx('Get the free engine that runs models')} />}
+              <Step state={downloading ? 'active' : 'pending'} label={tx('Download {name}', { name })}>
                 {downloading && <Progress group={downloading} />}
               </Step>
-              <Step state="pending" label="Ready to chat" />
+              <Step state="pending" label={tx('Ready to chat')} />
             </ul>
-            <button className="btn btn-ghost mt-5 text-xs" onClick={onCancel}>Cancel</button>
+            <button className="btn btn-ghost mt-5 text-xs" onClick={onCancel}>{tx('Cancel')}</button>
           </div>
         ) : (
           <>
             {phase.kind === 'failed' && (
               <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--danger)' }}>
                 <span className="mt-0.5 shrink-0" style={{ color: 'var(--danger)' }}><WarningIcon className="h-4 w-4" /></span>
-                <span>The download stopped. {stoppedReason(phase.message)} Press the button to try again; it picks up where it left off.</span>
+                <span>{tx('The download stopped.')} {stoppedReason(phase.message)} {tx('Press the button to try again; it picks up where it left off.')}</span>
               </p>
             )}
-            <div role="radiogroup" aria-label="What will you use it for?" className="grid gap-3 sm:grid-cols-2">
+            <div role="radiogroup" aria-label={tx('What will you use it for?')} className="grid gap-3 sm:grid-cols-2">
               {picks.map((t) => {
                 const use = FIRST_USES.find((u) => u.task === t.task)!;
                 const on = t === chosen;
@@ -387,10 +392,10 @@ export function FirstModelSteps({
                     <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                       <use.Icon className="h-[18px] w-[18px]" />
                     </span>
-                    <span className="text-base font-semibold">{use.title}</span>
-                    <span className="text-sm text-ink-soft">{use.blurb}</span>
+                    <span className="text-base font-semibold">{tx(use.title)}</span>
+                    <span className="text-sm text-ink-soft">{tx(use.blurb)}</span>
                     <span className="mt-1 text-xs text-ink-faint">
-                      {t.pick!.name} · {formatBytes(t.pick!.downloadBytes)} download
+                      {t.pick!.name} · {tx('{size} download', { size: formatBytes(t.pick!.downloadBytes) })}
                     </span>
                   </button>
                 );
@@ -399,11 +404,12 @@ export function FirstModelSteps({
             <p className="mt-4 text-center text-xs text-ink-soft">{fitSentence(chosen, recs)}</p>
             <div className="mt-5 flex flex-col items-center gap-2">
               <button className="btn btn-primary px-6" disabled={busy} onClick={onSetUp}>
-                {busy ? 'Starting…' : 'Download and set up'}
+                {busy ? tx('Starting…') : tx('Download and set up')}
               </button>
               <p className="max-w-md text-center text-xs text-ink-faint">
-                One download of {formatBytes(chosen.pick!.downloadBytes)}
-                {engineReady ? '' : ', plus the small free engine that runs it'}. Nothing downloads until you press the button.
+                {engineReady
+                  ? tx('One download of {size}.', { size: formatBytes(chosen.pick!.downloadBytes) })
+                  : tx('One download of {size}, plus the small free engine that runs it.', { size: formatBytes(chosen.pick!.downloadBytes) })} {tx('Nothing downloads until you press the button.')}
               </p>
             </div>
           </>
@@ -411,9 +417,9 @@ export function FirstModelSteps({
       </div>
 
       <p className="mt-8 text-center text-xs text-ink-faint">
-        Already use Ollama or LM Studio, or want a different model?{' '}
+        {tx('Already use Ollama or LM Studio, or want a different model?')}{' '}
         <button className="text-accent underline-offset-2 hover:underline" onClick={onShowAll}>
-          Show all models and settings
+          {tx('Show all models and settings')}
         </button>
       </p>
     </section>
@@ -421,6 +427,7 @@ export function FirstModelSteps({
 }
 
 export function Step({ state, label, children }: { state: 'done' | 'active' | 'pending'; label: string; children?: React.ReactNode }) {
+  useTexts();
   return (
     <li className="flex items-start gap-3" data-step={state}>
       <span
@@ -444,6 +451,7 @@ export function Step({ state, label, children }: { state: 'done' | 'active' | 'p
 }
 
 export function Progress({ group }: { group: DownloadGroup }) {
+  useTexts();
   const pct = group.totalBytes ? Math.min(100, (group.receivedBytes / group.totalBytes) * 100) : 0;
   const left = eta(group);
   return (
@@ -455,14 +463,14 @@ export function Progress({ group }: { group: DownloadGroup }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(pct)}
-        aria-label="Download progress"
+        aria-label={tx('Download progress')}
       >
         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--accent)' }} />
       </div>
       <p className="mt-1 text-xs text-ink-faint">
         {formatBytes(group.receivedBytes)}
-        {group.totalBytes ? ` of ${formatBytes(group.totalBytes)}` : ''}
-        {left ? ` · about ${left}` : ''}
+        {group.totalBytes ? ` ${tx('of {total}', { total: formatBytes(group.totalBytes) })}` : ''}
+        {left ? ` · ${tx('about {time}', { time: left })}` : ''}
       </p>
     </div>
   );

@@ -58,6 +58,7 @@ You don't choose the level. Nekko works it out from what `contributes` and `perm
 | `themes` | Themes | Style |
 | `pieces` | Which parts of the app show | Style |
 | `savedPrompts` | Saved prompts, up to 10,000 characters each | Style |
+| `languages` | The app in another language: `[{ "id": "it", "label": "Italiano", "file": "it.json" }]` | Style |
 | `panels` | Pages in `main`, `board.pane`, `chat.footer` or `settings.section` | Mod |
 | `monitors` | Pages in the Monitors panel (`dock.monitors`) | Mod |
 | `statusItems` | Status bar items, up to 3 (`statusbar.start`, `statusbar.end`) | Mod |
@@ -68,7 +69,7 @@ You don't choose the level. Nekko works it out from what `contributes` and `perm
 
 ## Pages and the bridge
 
-A panel, monitor, status bar item or layout is a web page in a sandboxed frame. It has no cookies, no access to files, and no network except the `network.hosts` you list. Load scripts with a plain `<script src>`: module scripts don't load.
+A panel, monitor, status bar item or layout is a web page in a sandboxed frame. It has no cookies, no access to files, no WebRTC, and no network except the `network.hosts` you list. Load scripts with a plain `<script src>`: module scripts don't load.
 
 The page talks to Nekko through `nekko-bridge.js`, which the templates include:
 
@@ -102,6 +103,27 @@ A call that isn't allowed is refused with a reason, so handle errors. Nekko also
 Use the app's colours: they arrive as CSS variables such as `--paper`, `--ink` and `--accent`, and follow the theme.
 
 Don't call `focus()` until the person has clicked into your page. Nekko puts the keyboard back where it was, and stops a page that keeps trying.
+
+## Translate Nekko
+
+A language is one JSON file with the English texts of the app and their translation:
+
+```json
+{
+  "Installed": "Installati",
+  "Added {n} days ago": "Aggiunto {n} giorni fa"
+}
+```
+
+- `id` is the language's two or three letter code. Nekko ships English, Spanish, French, German, Portuguese, Japanese and Chinese, so a plugin brings any other.
+- Keep each `{blank}` as it is. The part after a bar, as in `Open|state`, only tells you which meaning is meant: leave it out of the translation.
+- A text you leave out shows in English. So do approvals and the sheet that installs a plugin: they are always in Nekko's own words. The buttons that confirm or refuse, such as Cancel and Delete, stay in English too.
+
+To get every text, run this in a checkout of [nekko-agent](https://github.com/nekko-labs/nekko-agent). With your file after it, it lists what is missing:
+
+```bash
+node scripts/language-pack-texts.mjs
+```
 
 ## Check it
 

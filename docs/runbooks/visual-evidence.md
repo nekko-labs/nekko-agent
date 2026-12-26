@@ -177,6 +177,19 @@ retain their existing capture-only checks. Inspect `status.json`, including
 This harness repair does not change the separate performance setup or establish
 the cause of its newest-message failures.
 
+## Opening a page in headless Chromium
+
+`require('playwright').chromium.launch()` finds its own browser, so there is no
+need to look through the browser cache or set `executablePath`. A script kept
+outside the repo has to require it by path: `<checkout>/node_modules/playwright`.
+
+`playwright`, `@playwright/test` and `playwright-core` are pinned to one version
+(`bundleExternals.test.ts` checks it), because each version launches only its own
+Chromium build. If a launch says "Executable doesn't exist", run `npm ci` when the
+checkout's packages are behind `package-lock.json`; otherwise download the build
+from the repo root with `npx playwright install chromium`. Run from anywhere else,
+`npx` fetches the newest Playwright and downloads a build this repo does not use.
+
 ## Running the Local Web UI for verification
 
 The server reads only `NEKKO_`-prefixed variables (`ENV_PREFIXES` in

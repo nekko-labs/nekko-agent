@@ -4,10 +4,12 @@
 //! crash or a sleep left under `vms/`.
 
 use super::egress::Egress;
+use super::guest_disk::{BOOT_SCRIPT, detach_leftovers, overwrite_in_place, with_data_volume};
 use super::lan;
 use super::net::{self, NetConfig};
 use nekko_runner::HostNets;
 use serde_json::Value;
+use sha2::Digest as _;
 use std::ffi::OsString;
 use std::future::Future;
 use std::io;
@@ -36,6 +38,20 @@ pub struct RunSpec {
     pub memory_mb: u32,
     pub seed: PathBuf,
     pub stats: Option<PathBuf>,
+    pub memory: Memory,
+}
+
+/// Where a VM's memory comes from and goes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Memory {
+    /// A normal boot.
+    #[default]
+    Boot,
+    /// A normal boot that [`Halt::Save`] ends by writing the memory here.
+    SaveTo(PathBuf),
+    /// Starts from a memory file `SaveTo` wrote. The bundle must be a copy of the one it was
+    /// saved with, made by [`Vm::copy_saved`].
+    Restore(PathBuf),
 }
 
 /// One image-build VM (decision 0038): never a job. The only way to give a VM a
@@ -86,6 +102,8 @@ pub fn tar_rename_arg(app: &Path) -> Option<String> {
 pub enum Stopped {
     Guest,
     Signal,
+    /// Its memory is written; the bundle is as the guest left it.
+    Saved,
     Error(String),
 }
 
@@ -95,6 +113,11 @@ pub enum Halt {
     /// SIGTERM: the helper asks the guest to shut down; SIGKILL after the grace.
     Term,
     Kill,
+    /// SIGUSR1: write the memory to [`Memory::SaveTo`]'s file and exit.
+    Save,
+    /// SIGUSR2 and SIGCONT, for a [`Memory::SaveTo`] VM: hold it still, using no CPU, and let it go on.
+    Pause,
+    Resume,
 }
 
 /// A running VM. `done` resolves only after the helper is reaped and its NAT
@@ -118,6 +141,14 @@ impl RunHandle {
     pub fn kill(&self) {
         let _ = self.stop.send(Halt::Kill);
     }
+
+    pub fn save(&self) {
+        let _ = self.stop.send(Halt::Save);
+    }
+
+    pub fn pause(&self, on: bool) {
+        let _ = self.stop.send(if on { Halt::Pause } else { Halt::Resume });
+    }
 }
 
 /// The seed file a GitHub runner reads (the encoded JIT config).
@@ -133,8 +164,53 @@ fn seed_name_ok(file: &str) -> bool {
         && file != ".."
 }
 
+/// The size of the raw disk a VM to be saved boots with, and of each job's seed that takes its
+/// place: a restored VM must find the disk it was saved with. A header block, a block of random
+/// bytes, then the seed file (`nekko-runner-boot.sh` reads both).
+const RAW_SEED_BYTES: usize = 18 * 4096;
+const RAW_SEED_FILE_MAX: usize = 16 * 4096;
+/// The line the guest logs once it is warm and waiting (`nekko-runner-boot.sh`).
+pub const READY_TO_SAVE: &str = " ready to be saved\n";
+
+/// The disk that tells a guest it is to be saved.
+pub fn write_wait_disk(path: &Path) -> Result<(), String> {
+    let mut b = b"NEKKOWAIT1\n".to_vec();
+    b.resize(RAW_SEED_BYTES, 0);
+    write_private(path, &b)
+}
+
+/// A job's seed for a restored VM, with the time and fresh random bytes: the guest's clock and
+/// random state are both those of the save.
+pub fn write_raw_seed(path: &Path, file: &str, contents: &str, unix_secs: u64) -> Result<(), String> {
+    if !seed_name_ok(file) || contents.is_empty() || contents.len() > RAW_SEED_FILE_MAX {
+        return Err(format!("{file:?} cannot be a seed file"));
+    }
+    let mut b = format!("NEKKOSEED1 {file} {} {unix_secs}\n", contents.len()).into_bytes();
+    b.resize(RAW_SEED_BYTES, 0);
+    getrandom::fill(&mut b[4096..4096 + 256]).map_err(|e| format!("cannot make random bytes: {e}"))?;
+    b[8192..8192 + contents.len()].copy_from_slice(contents.as_bytes());
+    write_private(path, &b)
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .and_then(|mut f| io::Write::write_all(&mut f, bytes))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 /// The VM backend the supervisor drives; tests swap in a fake.
 pub trait Vm: Send + Sync + 'static {
+    /// What a saved VM depends on besides its image and size: it is only good while this stays the
+    /// same. `None` when this driver cannot save VMs.
+    fn save_key(&self) -> Option<String>;
+    /// Gives a clone of an image this version's boot script, which knows how to be saved.
+    fn prepare_to_save(&self, bundle: &Path) -> impl Future<Output = Result<(), String>> + Send;
+    /// [`Self::clone_bundle`] for a saved VM's bundle, keeping the network address it was saved with.
+    fn copy_saved(&self, from: &Path, to: &Path) -> impl Future<Output = Result<(), String>> + Send;
     fn clone_bundle(&self, from: &Path, to: &Path) -> impl Future<Output = Result<(), String>> + Send;
     /// A read-only image at `path` holding only `file` with `contents`.
     fn write_seed(&self, path: &Path, file: &str, contents: &str) -> impl Future<Output = Result<(), String>> + Send;
@@ -161,6 +237,27 @@ pub struct HelperVm {
     pub scutil_timeout: Duration,
     /// VMs this driver has up, from spawning the helper until it is reaped.
     pub live: Arc<AtomicU8>,
+    save_key: Option<String>,
+}
+
+/// The guest's boot script, staged beside the helper.
+fn boot_script(helper: &Path) -> PathBuf {
+    helper.with_file_name("runner-image").join(BOOT_SCRIPT.0)
+}
+
+/// macOS refuses a file saved by another build of it, and a VM saved with another boot script may
+/// not speak this one's seed. `None` before macOS 14, which cannot save VMs.
+fn save_key(helper: &Path) -> Option<String> {
+    let sw_vers = |flag| {
+        let out = std::process::Command::new("/usr/bin/sw_vers").arg(flag).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    if super::updates::os_major(&sw_vers("-productVersion")?) < 14 {
+        return None;
+    }
+    let build = sw_vers("-buildVersion")?;
+    let script = std::fs::read(boot_script(helper)).ok()?;
+    Some(format!("{build} {:x}", sha2::Sha256::digest(&script)))
 }
 
 /// One VM up on a [`HelperVm`], counted in its `live` until dropped.
@@ -183,6 +280,7 @@ impl HelperVm {
     /// The driver with the production limits.
     pub fn new(helper: PathBuf, host: Arc<RwLock<HostNets>>, egress: Arc<RwLock<Option<Egress>>>) -> Self {
         Self {
+            save_key: save_key(&helper),
             helper,
             host,
             egress,
@@ -370,19 +468,18 @@ pub(super) async fn output_within(
     }
 }
 
-impl Vm for HelperVm {
-    async fn clone_bundle(&self, from: &Path, to: &Path) -> Result<(), String> {
+impl HelperVm {
+    async fn clone_to(&self, from: &Path, to: &Path, keep_mac: bool) -> Result<(), String> {
         // An existing target is never ours to touch: refuse before the helper runs.
         if std::fs::symlink_metadata(to).is_ok() {
             return Err(format!("{} already exists", to.display()));
         }
-        let r = self
-            .call(
-                &["clone".as_ref(), "--from".as_ref(), from.as_os_str(), "--to".as_ref(), to.as_os_str()],
-                self.clone_timeout,
-            )
-            .await
-            .and_then(|v| match (v["ok"].as_bool(), v["error"].as_str()) {
+        let mut args = vec!["clone".as_ref(), "--from".as_ref(), from.as_os_str(), "--to".as_ref(), to.as_os_str()];
+        if keep_mac {
+            args.push("--keep-mac".as_ref());
+        }
+        let r =
+            self.call(&args, self.clone_timeout).await.and_then(|v| match (v["ok"].as_bool(), v["error"].as_str()) {
                 (Some(true), _) => Ok(()),
                 (_, Some(e)) => Err(e.to_owned()),
                 _ => Err(format!("nekko-vm clone said: {v}")),
@@ -397,6 +494,34 @@ impl Vm for HelperVm {
             }
         }
         r
+    }
+}
+
+impl Vm for HelperVm {
+    fn save_key(&self) -> Option<String> {
+        self.save_key.clone()
+    }
+
+    async fn prepare_to_save(&self, bundle: &Path) -> Result<(), String> {
+        let script =
+            std::fs::read(boot_script(&self.helper)).map_err(|e| format!("cannot read the boot script: {e}"))?;
+        let mounts = bundle.with_file_name("mnt");
+        with_data_volume(&mounts, bundle, |root| {
+            let at = root.join(BOOT_SCRIPT.1);
+            if !at.is_file() {
+                return Err("this image has no Nekko boot script".to_owned());
+            }
+            overwrite_in_place(&at, &script).map_err(|e| format!("cannot write the boot script: {e}"))
+        })
+        .await?
+    }
+
+    async fn copy_saved(&self, from: &Path, to: &Path) -> Result<(), String> {
+        self.clone_to(from, to, true).await
+    }
+
+    async fn clone_bundle(&self, from: &Path, to: &Path) -> Result<(), String> {
+        self.clone_to(from, to, false).await
     }
 
     async fn write_seed(&self, path: &Path, file: &str, contents: &str) -> Result<(), String> {
@@ -439,6 +564,11 @@ impl Vm for HelperVm {
         if let Some(stats) = spec.stats {
             args.extend(["--stats".into(), stats.into()]);
         }
+        match spec.memory {
+            Memory::Boot => {}
+            Memory::SaveTo(to) => args.extend(["--save-to".into(), to.into()]),
+            Memory::Restore(from) => args.extend(["--restore".into(), from.into()]),
+        }
         self.boot(args, job_net_config(self.dns().await?)).await
     }
 
@@ -463,6 +593,7 @@ fn event(line: &str) -> Option<Event> {
         "stopped" => Some(Event::Stopped(match v["reason"].as_str() {
             Some("guest") => Stopped::Guest,
             Some("signal") => Stopped::Signal,
+            Some("saved") => Stopped::Saved,
             _ => Stopped::Error(v["detail"].as_str().unwrap_or("").to_owned()),
         })),
         _ => None,
@@ -512,6 +643,15 @@ async fn supervise(
                     deadline = Some(tokio::time::Instant::now() + grace);
                 }
                 Some(Halt::Term) => {}
+                Some(h @ (Halt::Save | Halt::Pause | Halt::Resume)) => if let Some(pid) = pid {
+                    let signal = match h {
+                        Halt::Pause => libc::SIGUSR2,
+                        Halt::Resume => libc::SIGCONT,
+                        _ => libc::SIGUSR1,
+                    };
+                    // SAFETY: signalling our own child, which is not reaped yet.
+                    unsafe { libc::kill(pid, signal) };
+                },
                 // A dropped handle can never stop the VM, so it is killed now.
                 Some(Halt::Kill) | None => { killed = true; let _ = child.start_kill(); }
             },
@@ -542,6 +682,10 @@ async fn supervise(
 /// are removed, never followed. A missing folder has nothing to reap.
 pub async fn reap(vms_dir: &Path) -> io::Result<u32> {
     let dir = vms_dir.to_path_buf();
+    // A quit while a boot script was being written leaves the disk mounted under its VM's folder.
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        detach_leftovers(&e.path().join("mnt")).await;
+    }
     tokio::task::spawn_blocking(move || {
         match std::fs::symlink_metadata(&dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
@@ -567,7 +711,7 @@ pub async fn reap(vms_dir: &Path) -> io::Result<u32> {
     .map_err(io::Error::other)?
 }
 
-fn rand_u64() -> u64 {
+pub(super) fn rand_u64() -> u64 {
     let mut b = [0u8; 8];
     let _ = getrandom::fill(&mut b);
     u64::from_le_bytes(b)

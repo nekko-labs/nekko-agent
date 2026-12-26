@@ -28,6 +28,7 @@ Philip (2026-11-23): "let's make an upgrade for nekko cloud (we can add to perks
 - **The relay knows no account.** It checks the API's Ed25519 signature itself, so it never calls the API per connection and keeps working while the API and Postgres sleep. A ticket carries an opaque account hash, a device id, the room (agent tickets), the plan and its expiry; never an email or user id.
 - **Per-device routes are enforced by the computer**, at HELLO, against the relay the HELLO actually came in on; a device can't claim its route. A pairing code may be made for one route; the device keeps that choice.
 - **End-to-end encryption is unchanged** on every route. The relay still sees only ciphertext.
+- **One socket can't take the relay down.** A frame the relay can't handle closes only the socket that sent it, and an account socket may send at most 64 KB before its ticket is accepted. An agent that leaves while its access is checked leaves no room behind.
 - **The account channel is content-free**: presence (which of the account's devices are online), nudges with a topic (`sync`, `fleet`, `library`, `settings`, `orgs`, `routes`) and sealed device-to-device signals of at most 16 KB. A nudge says where to look, never what changed; synced data still travels sealed through `/v1/sync`.
 
 ## Status

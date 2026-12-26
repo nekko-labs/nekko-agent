@@ -48,6 +48,7 @@ import {
   profileViewTree,
   type CommandWallState,
   type ZoneSpot,
+  autoShape,
 } from '../commandWall.js';
 import { ProfileMark, profileColor } from './profiles/ProfileMark.js';
 import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
@@ -55,6 +56,7 @@ import type { Profile } from '@nekko-agent/shared';
 import { AGENT_DRAG_TYPE, isAgentDrag, useAgentDrag, type AgentDrag } from '../agentDrag.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
+import { filePanePath } from '../remoteArtifact.js';
 import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type Box } from '../wallMotion.js';
 import { ChatPane } from './ChatPane.js';
 import { WallZoneNewChat } from './WallZoneNewChat.js';
@@ -110,7 +112,7 @@ export function TerminalExcerpt({ terminalId }: { terminalId: string }) {
         read: () => window.nekko.terminalSnapshot(terminalId, { maxBytes: EXCERPT_BYTES }).then((snap) => {
           if (!disposed) setText(terminalExcerpt(snap?.buffer ?? ''));
           return !snap || snap.info.running === false;
-        }, () => { if (!disposed) setText('Terminal output unavailable'); return false; }),
+        }, () => { if (!disposed) setText(tx('Terminal output unavailable')); return false; }),
         onExit: (exited) => window.nekko.onTerminalEvent((e) => { if (e.type === 'exit' && e.terminalId === terminalId) exited(); }),
       });
       return () => { disposed = true; stop(); };
@@ -191,7 +193,8 @@ import { CREATE_OPTIONS } from './CreateMenu.js';
 import type { AgentWindowSelection } from './AgentWindowPicker.js';
 import { AgentLogsDrawer } from './AgentLogsDrawer.js';
 import { layoutWithLogsDrawer, overlayLogsDrawer, useWallLogs } from '../wallLogs.js';
-import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { AutomationsIcon } from '../automationsIcon.js';
 import { COMPANION_DEFAULT, clampCompanion, readCompanionWidth, saveCompanionWidth, shareFromPointer } from './companionWidth.js';
 import './commandWallLayouts.css';
 import { PaneVisibleContext } from '../paneVisibility.js';
@@ -288,22 +291,26 @@ export function commandWallGeometry(state: CommandWallState, width: number, heig
   if (state.layout.mode === 'focus') {
     if (hero) panes.set(hero, { x: 0, y: 0, width, height: stageHeight });
   } else if (wallArrangement(state.layout) === 'fixed' || width < NARROW_WIDTH) {
-    const cols = width < NARROW_WIDTH ? 1 : state.layout.cols;
-    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (state.layout.rows - 1)) / state.layout.rows);
-    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
-    // Fixed overflow adds rows rather than hiding live windows beyond capacity.
     const slots = active.length + (preview ? 1 : 0);
+    // Chats read better in tall columns, so a landscape wall squeezed by its side
+    // panels still counts as a wide one; only a portrait wall stacks two.
+    const aspect = width / Math.max(1, stageHeight);
+    const shape = autoShape(slots, aspect < 1 ? aspect : Math.max(aspect, DEFAULT_ASPECT));
+    const cols = width < NARROW_WIDTH ? 1 : shape.cols;
+    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (shape.rows - 1)) / shape.rows);
+    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
+    // Rows too short to use scroll rather than hiding live windows.
     contentHeight = Math.max(stageHeight, Math.ceil(slots / cols) * (rowHeight + gap) - gap);
     active.forEach((p, i) => panes.set(p.id, { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight }));
     const i = active.length;
     const add = { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight };
     if (!preview) Object.assign(add, { x: width, y: contentHeight, width: 0, height: rail });
     deckPanes.forEach((p, i) => panes.set(p.id, { x: i * 248, y: contentHeight + gap, width: 240, height: 160 }));
-    // Every cell of the chosen grid (and the rest of an overflow row) that no
-    // window or Add slot takes. A one-column phone stack has no empty squares.
+    // The cells of the last row that no window or Add slot takes. A one-column
+    // phone stack has no empty squares.
     const empty: WallGeometry['empty'] = [];
     if (width >= NARROW_WIDTH) {
-      const cells = Math.max(cols * state.layout.rows, Math.ceil(slots / cols) * cols);
+      const cells = Math.ceil(slots / cols) * cols;
       for (let c = slots; c < cells; c++) empty.push({ x: (c % cols) * (cellWidth + gap), y: Math.floor(c / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight });
     }
     return { panes, deck, hero, height: contentHeight + (deck.size ? 168 + gap : 0), add, addGrid: grid, grid, stageHeight, empty };
@@ -916,14 +923,14 @@ export function CommandWall({
     if (pane.kind === 'terminal') { const t = terminalById.get(pane.refId); return t ? terminalPresentation(t).title : 'Terminal'; }
     if (pane.kind === 'zone') return pane.zone ?? 'Zone';
     if (pane.kind === 'files') return folderLabel(pane.refId);
-    if (pane.kind === 'file') return folderLabel(pane.refId);
+    if (pane.kind === 'file') return folderLabel(filePanePath(pane.refId));
     if (pane.kind === 'browser') return browserLabel(pane.refId);
     return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? pluginSurfaces.find((p) => p.id === pane.kind)?.label ?? 'Plugin panel' : pane.kind);
   };
   const iconOf = (kind: PaneKind) => {
     const cls = 'h-3.5 w-3.5 shrink-0 text-ink-faint';
     if (kind === 'terminal') return <TerminalIcon className={cls} />;
-    if (kind === 'automations') return <BoltIcon className={cls} />;
+    if (kind === 'automations') return <AutomationsIcon className={cls} />;
     if (kind === 'insights' || isPluginSurfaceId(kind)) return <LayoutIcon className={cls} />;
     if (kind === 'files') return <FolderIcon className={cls} />;
     if (kind === 'file') return <FileIcon className={cls} />;
@@ -1109,9 +1116,9 @@ export function CommandWall({
             <div className="command-wall-companions" inert={!showCompanions || !rect} aria-hidden={!showCompanions || !rect || undefined}>
               {/* Kept mounted while folded so a browser keeps its page; see the stable-bodies test. */}
               {companions.map((companion) => {
-                const label = companion.kind === 'file' ? companion.refId : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
+                const label = companion.kind === 'file' ? filePanePath(companion.refId) : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
-                  <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
+                  <header><span title={companion.kind === 'file' ? label : companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>
                 </section>;
               })}
@@ -1266,6 +1273,6 @@ export async function closeWallAgent(pane: WbPane, remove: () => void): Promise<
     }
     remove();
   } catch (error) {
-    useStore.getState().pushToast('error', `Could not stop agent and watchers: ${String(error)}`);
+    useStore.getState().pushToast('error', tx('Could not stop agent and watchers: {error}', { error: String(error) }));
   }
 }

@@ -1,66 +1,49 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { REFRESH_CHAT_EVENT } from '../../chatOpeners.js';
 import { reducedMotion } from '../../motion.js';
-import type { SeasonalHat } from '../../seasonal.js';
-import { SeasonalHatArt } from '../SeasonalHat.js';
+import type { ChatMascotHandle, NekkoAct } from '../ChatMascot.js';
 import { LIFT, unit, type PagePose } from './pagePose.js';
 import { attachPagePull, PagePull } from './pagePull.js';
 
 /*
  * What is under a chat's page while it is pulled up, drawn between the transcript and the message box: the shade the
- * page throws, Nekko, his spinner and "!", and his paws on the page's edge (pagePose.ts has the timing).
+ * page throws, the spinner that becomes a tick, and the paw that pulls the page shut (pagePose.ts has the timing).
+ * Nekko himself is the one on the message box (ChatMascot.tsx), in front of all this; he is told what to do.
  *
- * y 0 is the ledge he stands on. His art pixels are 2 px; row 25 of his 32 is the ledge.
+ * y 0 is the ledge the page rests on. His art pixels are 2.5 px; row 25 of his 32 is the message box's edge.
  */
 
-const HEAD = 'M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z';
-const EYES = {
-  look: 'M11 15H13V18H11Z M20 15H22V18H20Z',
-  blink: 'M10 17H14V18H10Z M19 17H23V18H19Z',
-  alert: 'M10 14H14V15H10Z M10 17H14V18H10Z M10 15H11V17H10Z M13 15H14V17H13Z M19 14H23V15H19Z M19 17H23V18H19Z M19 15H20V17H19Z M22 15H23V17H22Z M15 22H17V24H15Z',
-};
 const FACE = 'var(--nekko-face, var(--surface))';
 const LINE = 'var(--nekko-line, var(--ink))';
+const PIXEL = 2.5;
+const CHIN = 25;
 
-const art = (cx: number, dy = 0) => `translate(${cx - 32} ${-50 + dy * 2}) scale(2)`;
-
-/** The page's lower edge at `y`: rounded corners, and a dip at each paw. */
-export function edgePath(width: number, y: number, dip: number, paws: readonly number[]): string {
-  const r = Math.min(24, -y * 0.6);
-  const dips = [...paws].sort((a, b) => b - a).map((x) => `H${x + 26}C${x + 13} ${y} ${x + 12} ${y + dip} ${x} ${y + dip}S${x - 13} ${y} ${x - 26} ${y}`).join('');
-  return `M${width} ${y - r}Q${width} ${y} ${width - r} ${y}${dips}H${r}Q0 ${y} 0 ${y - r}`;
+/** The page's lower edge at `y`: rounded corners, a dip where he holds it, and the far side `tilt` higher. */
+export function edgePath(width: number, y: number, tilt: number, dip: number, hold: number): string {
+  const r = Math.min(24, -y * 0.6), far = y - tilt;
+  return `M${width} ${far - r}Q${width} ${far} ${width - r} ${far}C${width * 0.55} ${far} ${Math.max(hold + 26, width * 0.4)} ${y} ${hold + 26} ${y}`
+    + `C${hold + 13} ${y} ${hold + 12} ${y + dip} ${hold} ${y + dip}S${hold - 13} ${y} ${hold - 26} ${y}H${r}Q0 ${y} 0 ${y - r}`;
 }
 
-/** An arm up from behind the ledge, its paw hooked over the page's edge at `y`. */
-function Arm({ ref }: { ref: React.Ref<SVGGElement> }) {
-  return (
-    <g ref={ref}>
-      <path d="M1 4H6V60H1Z M1 0H6V6H1Z M0 1H7V5H0Z" fill={LINE} />
-      <path d="M2 6H5V60H2Z M1 1H6V5H1Z" fill={FACE} />
-      <path d="M2.5 1H3V2.5H2.5Z M4 1H4.5V2.5H4Z" fill={LINE} opacity="0.6" />
-    </g>
-  );
-}
+type Point = readonly [number, number];
+/** Where each of the spinner's eight spokes lies along the tick: three down its short stroke, five up the long one. */
+const TICK: readonly (readonly [Point, Point])[] = (() => {
+  const [from, corner, to]: Point[] = [[-9, 0.5], [-3, 6.5], [9, -6]];
+  const along = (a: Point, b: Point, k: number): Point => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  return Array.from({ length: 8 }, (_, i) => (i < 3
+    ? [along(from, corner, i / 3), along(from, corner, (i + 1) / 3)] as const
+    : [along(corner, to, (i - 3) / 5), along(corner, to, (i - 2) / 5)] as const));
+})();
 
-function RestingPaw({ x }: { x: number }) {
-  return (
-    <g transform={`translate(${x} 0)`}>
-      <path d="M0 22H7V26H6V27H1V26H0Z" fill={LINE} />
-      <path d="M1 22H6V26H1Z" fill={FACE} />
-      <path d="M2.5 24.5H3V26H2.5Z M4 24.5H4.5V26H4Z" fill={LINE} opacity="0.6" />
-    </g>
-  );
-}
-
-/** The top of what he stands on: the message box, or the first card over it. */
-export function ledgeTop(frame: Element): number | null {
+/** The top of what the page rests on, the message box or the first card over it, and its left end. */
+export function ledgeOf(frame: Element): { top: number; left: number } | null {
   for (let next = frame.nextElementSibling; next; next = next.nextElementSibling) {
     const column = next.querySelector(':scope > .composer-column');
     const parts = column ? Array.from(column.children) : [next];
     for (const part of parts) {
       if (part.matches('.plan-sheet-dock')) continue; // it floats over the page
       const box = part.getBoundingClientRect();
-      if (box.height > 0) return box.top;
+      if (box.height > 0) return box;
     }
   }
   return null;
@@ -69,15 +52,14 @@ export function ledgeTop(frame: Element): number | null {
 /**
  * Pull the chat up to refresh it. A child of the transcript's frame, beside the scroller.
  *
- * Nothing here renders during the act: each frame writes the page's transform and these shapes straight to the DOM.
+ * Nothing in the chat renders during the act: each frame writes the page's transform and these shapes straight to the
+ * DOM, and only Nekko renders, when his face, eyes or paws change.
  */
-export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
+export function NekkoUnderPage({ sessionId, nekko, onRefresh }: {
   sessionId: string;
-  /** Nekko is shown in chats (`settings.mascotEnabled`); without him the page and the spinner do it alone. */
-  cat: boolean;
-  hat?: SeasonalHat;
+  /** The Nekko on this chat's message box, when there is one. */
+  nekko: React.RefObject<ChatMascotHandle | null>;
   onRefresh: () => Promise<boolean>;
-  onUnder: (under: boolean, pleased: boolean) => void;
 }) {
   const id = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -86,17 +68,11 @@ export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
   const shade = useRef<SVGLinearGradientElement>(null);
   const casts = useRef<SVGGElement>(null);
   const edge = useRef<SVGPathElement>(null);
-  const him = useRef<SVGGElement>(null);
-  const body = useRef<SVGGElement>(null);
-  const eyes = useRef<SVGPathElement>(null);
-  const bang = useRef<SVGPathElement>(null);
   const spinner = useRef<SVGGElement>(null);
-  const arms = useRef<SVGGElement>(null);
-  const left = useRef<SVGGElement>(null);
-  const right = useRef<SVGGElement>(null);
-  const paws = useRef<SVGGElement>(null);
-  const live = useRef({ onRefresh, onUnder });
-  live.current = { onRefresh, onUnder };
+  const box = useRef<SVGPathElement>(null);
+  const arm = useRef<SVGGElement>(null);
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
 
   useEffect(() => {
     const root = svg.current;
@@ -105,7 +81,19 @@ export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
     if (!root || !frame || !scroller) return;
     const pane = frame.closest<HTMLElement>('[data-chat-surface]');
     let width = 0;
+    /** The spinner's middle, and the top left of his art when he is up on the message box. */
+    let spot = 0;
+    let him: { x: number; y: number } | null = null;
+    let told = '';
     const set = (el: Element | null, attrs: Record<string, string | number>) => { for (const [k, v] of Object.entries(attrs)) el?.setAttribute(k, String(v)); };
+    const tell = (act: NekkoAct | null) => {
+      const now = JSON.stringify(act);
+      if (now === told) return;
+      told = now;
+      nekko.current?.act(act);
+    };
+    // An approval can send him down behind the box in the middle of it.
+    const here = () => !!him && !!nekko.current?.up();
 
     const draw = (p: PagePose | null, lift: number) => {
       root.style.display = p ? 'block' : 'none';
@@ -116,61 +104,61 @@ export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
       if (pane) {
         if (p) pane.dataset.pagePull = ''; else delete pane.dataset.pagePull;
       }
+      const reaching = !!p && p.reach > 0 && p.tuck < 1;
+      tell(p && (p.look || p.face !== 'look') ? { face: p.face, look: p.look, hop: p.hop, paws: p.paws, reaching } : null);
       if (!p) return;
-      const cx = Math.round(width / 2), y = -p.hem;
-      const open = p.hem > 0.2;
-      const line = edgePath(width, y, Math.min(p.dip, p.hem), [cx - 42, cx + 42]);
+      const y = -p.hem, dip = Math.min(p.dip, p.hem);
+      // The art's paw is 7 pixels wide from column 30.
+      const line = edgePath(width, y, p.tilt, dip, him ? him.x + 33.5 * PIXEL : spot);
       const under = `${line}V0H${width}Z`;
-      set(ground.current, { d: under });
+      set(ground.current, { d: under, visibility: p.hem + p.tilt > 0.2 ? 'visible' : 'hidden' });
       set(clip.current, { d: under });
       set(shade.current, { y1: y - 24 });
-      casts.current?.setAttribute('opacity', String(unit(p.hem / 40)));
+      set(casts.current, { opacity: unit(p.hem / 40) });
       for (const cast of casts.current?.children ?? []) cast.setAttribute('d', line);
-      set(edge.current, { d: line, opacity: unit(p.hem / 24) });
+      set(edge.current, { d: line, opacity: unit((p.hem + p.tilt) / 24) });
 
-      // He steps in whole pixels; the page glides.
-      const sink = Math.round((1 - p.rise) * 22) - p.hop;
-      set(him.current, { opacity: open ? p.fade : 0 });
-      set(body.current, { transform: art(cx, sink), visibility: p.rise > 0.01 ? 'visible' : 'hidden' });
-      set(eyes.current, { d: EYES[p.face], transform: p.face === 'look' ? `translate(${p.look[0]} ${p.look[1]})` : '' });
-      const k = Math.max(0.4, p.bang);
-      set(bang.current, { visibility: p.bang > 0 ? 'inherit' : 'hidden', transform: `translate(0 ${2 - 2 * k}) scale(1 ${k})` });
-
-      // The spinner's eight spokes, which swing upright and become the "!".
-      const f = p.fold;
-      const size = (0.6 + 0.4 * p.spin) * (1 - f) + 0.6 * f;
-      const beside = cat ? 48 - 19 * f : 0;
-      set(spinner.current, { opacity: p.spin * (1 - f * f), transform: `translate(${cx + beside} ${-32 - 22 * f * (cat ? 1 : 0)}) scale(${size})` });
+      // The spinner's eight spokes, which fall into line as the tick.
+      const k = p.tick;
+      const at = (a: number, b: number) => (a + (b - a) * k).toFixed(2);
+      set(spinner.current, { opacity: p.fade, transform: `translate(${spot} ${18 - 50 * p.spin})` });
+      if (spinner.current) spinner.current.style.stroke = `color-mix(in srgb, var(--success) ${Math.round(k * 100)}%, var(--ink-soft))`;
       Array.from(spinner.current?.children ?? []).forEach((spoke, i) => {
-        const turning = p.turn * 360 + i * 45;
-        spoke.setAttribute('transform', `rotate(${turning + (-90 + (i - 3.5) * 4 - turning) * f})`);
+        const a = (p.turn + i / 8) * 2 * Math.PI, [from, to] = TICK[i];
+        set(spoke, { d: `M${at(7 * Math.cos(a), from[0])} ${at(7 * Math.sin(a), from[1])}L${at(14 * Math.cos(a), to[0])} ${at(14 * Math.sin(a), to[1])}`, 'stroke-opacity': at(0.25 + (0.75 * i) / 7, 1) });
       });
 
-      // Out to the sides, up, and over the page's edge; then down with it.
-      const reaching = p.reach > 0;
-      set(arms.current, { visibility: cat && reaching && p.tuck < 1 ? 'visible' : 'hidden', transform: art(cx) });
-      if (reaching) {
-        const grip = 25 - (p.hem - Math.min(p.dip, p.hem)) / 2 - 3;
-        const x = 5 - 13.5 * Math.min(1, p.reach * 1.6), top = 20 + (grip - 20) * p.reach + p.tuck * 12;
-        set(left.current, { transform: `translate(${x} ${top})` });
-        set(right.current, { transform: `translate(${25 - x} ${top})` });
+      // Out from behind his head, up, and over the page's edge; then down with it.
+      set(arm.current, { visibility: reaching && here() ? 'visible' : 'hidden' });
+      if (reaching && him) {
+        const grip = (y + dip - him.y) / PIXEL - 3;
+        const x = 23 + 7 * Math.min(1, p.reach * 1.6), top = 20 + (grip - 20) * p.reach + p.tuck * 12;
+        set(arm.current, { transform: `translate(${him.x} ${him.y}) scale(${PIXEL}) translate(${x} ${top})` });
       }
-      set(paws.current, { visibility: cat && !reaching && p.rise > 0.7 ? 'visible' : 'hidden', opacity: p.fade, transform: art(cx, Math.max(0, Math.round((1 - p.rise) * 6) - 1)) });
     };
 
     const atEnd = () => scroller.clientHeight > 0 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
     const pull = new PagePull({
       atEnd,
       gap: () => {
-        const box = frame.getBoundingClientRect();
-        const gap = Math.max(0, (ledgeTop(frame) ?? box.bottom) - box.bottom);
+        const page = frame.getBoundingClientRect();
+        const ledge = ledgeOf(frame);
+        const top = Math.max(page.bottom, ledge?.top ?? page.bottom);
+        const seat = nekko.current?.seat();
         width = frame.clientWidth;
-        root.style.bottom = `${-gap - 1}px`; // its own 1 px of height is under the ledge
-        return gap;
+        him = seat ? { x: seat.left - page.left, y: seat.top - top } : null;
+        spot = him ? him.x + 44 * PIXEL : (ledge?.left ?? page.left) - page.left + 115;
+        set(box.current, { d: `M-4000 -4000H4000V${him ? him.y + CHIN * PIXEL : 0}H-4000Z` });
+        // Pulled very high, it goes behind the title with the page.
+        root.style.clipPath = `inset(${page.top - top}px 0 -20px 0)`;
+        root.style.bottom = `${page.bottom - top - 1}px`; // its own 1 px of height is under the ledge
+        return top - page.bottom;
       },
+      room: () => frame.clientHeight,
       draw,
-      refresh: () => live.current.onRefresh(),
-      under: (under, pleased) => live.current.onUnder(under, pleased),
+      refresh: () => refresh.current(),
+      pleased: () => nekko.current?.smile(true),
+      here,
       still: reducedMotion,
     });
     const detach = attachPagePull(scroller, pull, atEnd);
@@ -181,7 +169,7 @@ export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
       detach();
       pull.stop();
     };
-  }, [sessionId, cat]);
+  }, [sessionId, nekko]);
 
   return (
     <svg ref={svg} className="nekko-under-page" data-nekko-under-page aria-hidden="true" focusable="false" style={{ display: 'none' }}>
@@ -191,29 +179,25 @@ export function NekkoUnderPage({ sessionId, cat, hat, onRefresh, onUnder }: {
           <stop offset="1" stopColor="var(--page-shade)" stopOpacity="0" />
         </linearGradient>
         <clipPath id={`${id}under`}><path ref={clip} /></clipPath>
-        <clipPath id={`${id}above`}><path d="M-4000 -4000H4000V0H-4000Z" /></clipPath>
+        <clipPath id={`${id}box`}><path ref={box} /></clipPath>
       </defs>
       <path ref={ground} fill={`url(#${id}shade)`} />
       <g clipPath={`url(#${id}under)`}>
         <g ref={casts} fill="none" stroke="var(--page-shade)" strokeOpacity="0.16">
           <path strokeWidth="6" /><path strokeWidth="14" /><path strokeWidth="24" />
         </g>
-        <g ref={him}>
-          {cat && <g ref={body} shapeRendering="crispEdges">
-            <path d={HEAD} fill={FACE} stroke={LINE} strokeWidth="2" />
-            <path ref={eyes} fill="var(--nekko-eyes, var(--ink))" />
-            <path d="M15 20H17V21H15Z" fill="var(--nekko-mouth, transparent)" />
-            {hat && <SeasonalHatArt hat={hat} />}
-            <path ref={bang} d="M29 -7H32V-2H29Z M29 -1H32V2H29Z" fill="var(--warning)" />
-          </g>}
-          <g ref={spinner} stroke="var(--ink-soft)" strokeWidth="3.5" strokeLinecap="round">
-            {Array.from({ length: 8 }, (_, i) => <path key={i} d="M7 0H14" strokeOpacity={0.25 + (0.75 * i) / 7} />)}
-          </g>
+        <g ref={spinner} strokeWidth="3.5" strokeLinecap="round">
+          {Array.from({ length: 8 }, (_, i) => <path key={i} />)}
         </g>
       </g>
       <path ref={edge} fill="none" stroke="var(--page-edge)" strokeWidth="1" />
-      {cat && <g clipPath={`url(#${id}above)`}><g ref={arms} shapeRendering="crispEdges"><Arm ref={left} /><Arm ref={right} /></g></g>}
-      {cat && <g ref={paws} shapeRendering="crispEdges"><RestingPaw x={5} /><RestingPaw x={20} /></g>}
+      <g clipPath={`url(#${id}box)`}>
+        <g ref={arm} data-part="page-paw" shapeRendering="crispEdges" visibility="hidden">
+          <path d="M1 4H6V900H1Z M1 0H6V6H1Z M0 1H7V5H0Z" fill={LINE} />
+          <path d="M2 6H5V900H2Z M1 1H6V5H1Z" fill={FACE} />
+          <path d="M2.5 1H3V2.5H2.5Z M4 1H4.5V2.5H4Z" fill={LINE} opacity="0.6" />
+        </g>
+      </g>
     </svg>
   );
 }

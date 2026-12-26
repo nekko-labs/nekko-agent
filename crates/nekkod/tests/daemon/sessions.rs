@@ -185,6 +185,58 @@ async fn forks_chats_and_keeps_completed_history_indefinitely() {
     std::fs::remove_dir_all(data).ok();
 }
 
+/// #5848: a chat synced from another computer carries on here with this computer's defaults. That computer's
+/// folders, model and configuration name nothing here; the transcript and what protects it stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn continuing_another_computers_chat_starts_from_this_computers_defaults() {
+    let data = std::env::temp_dir().join(format!("nekkod-fork-here-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let messages = json!([
+        { "id": "u1", "role": "user", "content": "one", "createdAt": 1 },
+        { "id": "a1", "role": "assistant", "content": "two", "createdAt": 2 },
+    ]);
+    let copy = json!({
+        "id": "s_there", "title": "Source", "workspaceId": "w_there", "supportingWorkspaceIds": ["w_there2"],
+        "providerId": "p_there", "modelId": "m_there", "autoModel": false, "mode": "yolo", "savedModeId": "mode_there",
+        "disabledMcpServers": ["mcp_there"], "attachedPaths": ["C:/there/a.txt"], "cloudOnly": true, "readOtherChats": false,
+        "home": { "deviceId": "dev-gomi", "device": "gomi" }, "updatedAt": 5, "messages": messages,
+    });
+    std::fs::write(sessions.join("s_there.json"), serde_json::to_vec(&copy).unwrap()).unwrap();
+    let d = start_with(&data);
+    let folder = |id: &str| json!({ "id": id, "name": id, "path": data.join(id).to_string_lossy() });
+    post(
+        d.port,
+        "settings:update",
+        json!([{ "workspaces": [folder("w1"), folder("w2"), folder("w3")], "defaultWorkspaceIds": ["w_gone", "w2", "w1"], "defaultChatMode": "ask" }]),
+        Some(TOKEN),
+    )
+    .await;
+
+    let (status, here) = post(d.port, "session:fork", json!(["s_there"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{here}");
+    assert_eq!((&here["workspaceId"], &here["supportingWorkspaceIds"]), (&json!("w2"), &json!(["w1"])), "{here}");
+    assert_eq!((&here["mode"], &here["autoModel"]), (&json!("ask"), &json!(true)), "{here}");
+    for gone in ["providerId", "modelId", "savedModeId", "disabledMcpServers", "attachedPaths", "home"] {
+        assert!(here.get(gone).is_none(), "{gone} is the other computer's: {here}");
+    }
+    assert_eq!(
+        (&here["messages"], &here["cloudOnly"], &here["readOtherChats"]),
+        (&messages, &json!(true), &json!(false))
+    );
+    let (_, saved) = post(d.port, "session:get", json!([here["id"]]), Some(TOKEN)).await;
+    assert_eq!(saved, here);
+
+    // With no default folder the chat still opens, with none.
+    post(d.port, "settings:update", json!([{ "defaultWorkspaceIds": [] }]), Some(TOKEN)).await;
+    let (status, bare) = post(d.port, "session:fork", json!(["s_there"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{bare}");
+    assert!(bare.get("workspaceId").is_none() && bare.get("supportingWorkspaceIds").is_none(), "{bare}");
+    drop(d);
+    std::fs::remove_dir_all(data).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn reports_completed_history_usage_and_clears_via_canonical_log_cleanup() {
     let data = std::env::temp_dir().join(format!("nekkod-history-{}", std::process::id()));

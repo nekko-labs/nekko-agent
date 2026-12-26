@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db } from "./db.js";
 
 export type Plan = "free" | "pro" | "team";
@@ -129,9 +129,7 @@ export async function authenticateToken(db: Db, token: string, purpose: string |
 }
 
 /**
- * Single gate for Nekko Cloud in waitlist mode (Floop #4628 + migration 0030).
- *
- * Returns true when the identity is allowed to sign in:
+ * Who waitlist mode lets in (Floop #4628 + migration 0030):
  *   1. Email matches the env allow-list (NEKKO_ACCOUNTS_ALLOWED_EMAILS /
  *      NEKKO_ACCOUNTS_ALLOWED_DOMAINS) -- fast path, no DB hit.
  *   2. Existing account: a `users` row already exists for this subject or email
@@ -139,10 +137,9 @@ export async function authenticateToken(db: Db, token: string, purpose: string |
  *   3. Dashboard invite: an unused row in `invite_allow_list` (migration 0030)
  *      so a team member can invite someone without touching env vars.
  *
- * This is the single extension point: other callers (team dashboard, etc.) add
- * new allow paths here rather than adding parallel gate checks.
+ * New allow paths are added here, never as a parallel check.
  */
-export async function isBetaAllowed(db: Db, subject: string, email: string, gate?: AccountGate): Promise<boolean> {
+async function isBetaAllowed(db: Db, subject: string, email: string, gate?: AccountGate): Promise<boolean> {
   // 1. env allow-list (no DB round-trip)
   if (gate && accountAllowed(gate, email)) return true;
   // 2. existing beta account
@@ -160,4 +157,15 @@ export async function isBetaAllowed(db: Db, subject: string, email: string, gate
     if (invited.length > 0) return true;
   }
   return false;
+}
+
+/**
+ * May this identity sign in, and so have an account made for it? Every sign-in
+ * asks this before `userForIdentity`, which inserts the row that lets someone
+ * past the waitlist from then on. (A share invite is its own invitation, and
+ * decides for itself in shares.ts.)
+ */
+export async function signInAllowed(app: FastifyInstance, db: Db, id: { subject: string; email: string; emailVerified: boolean }): Promise<boolean> {
+  if (!app.waitlistMode) return accountAllowed(app.accountGate, id.email, id.emailVerified);
+  return id.emailVerified && await isBetaAllowed(db, id.subject, id.email, app.accountGate).catch(() => false);
 }

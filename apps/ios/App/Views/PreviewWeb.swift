@@ -10,7 +10,7 @@ import WebKit
 // access, and no network. Every load goes through the app's two schemes,
 // served by the computer over the relay (`PreviewSchemeHandler`); a content
 // rule list blocks everything else, and navigation off those schemes is
-// cancelled (a tapped web link opens in Safari instead).
+// cancelled (a web link asks, then opens in Safari instead).
 
 /// What a preview web view loads, and where it reads it from.
 struct PreviewSource {
@@ -114,6 +114,8 @@ enum PreviewWeb {
         c.setURLSchemeHandler(handler, forURLScheme: PreviewSchemes.artifact)
         c.setURLSchemeHandler(handler, forURLScheme: PreviewSchemes.preview)
         c.userContentController.add(rules)
+        // The rule list covers loads, not WebRTC: take it away in every frame before a page's script runs.
+        c.userContentController.addUserScript(WKUserScript(source: PreviewSchemes.withoutPeerConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // Prototypes are interactive; nothing from the app is exposed to their scripts.
         c.defaultWebpagePreferences.allowsContentJavaScript = true
         c.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -215,9 +217,21 @@ private struct PreviewWebHost: UIViewRepresentable {
                 return decisionHandler(.allow)
             }
             decisionHandler(.cancel)
-            // Off the app's schemes: only a link the user tapped leaves, and only to Safari or Mail.
+            // Off the app's schemes: only a link leaves, only to Safari or Mail, and only once the user agrees to
+            // the address. WebKit reports a page's own `a.click()` as a tapped link, so the tap alone proves nothing.
             guard interactive, navigationAction.navigationType == .linkActivated, case .web(let web) = ChatLinks.classify(url) else { return }
-            UIApplication.shared.open(web)
+            confirmLeaving(to: web, from: webView)
+        }
+
+        private func confirmLeaving(to url: URL, from webView: WKWebView) {
+            var top = webView.window?.rootViewController
+            while let next = top?.presentedViewController { top = next }
+            // One question at a time: a page can't stack them.
+            guard let top, !(top is UIAlertController) else { return }
+            let alert = UIAlertController(title: String(localized: "Open this link?"), message: String(url.absoluteString.prefix(300)), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: String(localized: "Open"), style: .default) { _ in UIApplication.shared.open(url) })
+            top.present(alert, animated: true)
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

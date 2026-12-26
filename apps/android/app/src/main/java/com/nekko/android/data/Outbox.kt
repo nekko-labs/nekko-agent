@@ -9,6 +9,7 @@ import com.nekko.protocol.DraftStore
 import com.nekko.protocol.Effort
 import com.nekko.protocol.ModelEffort
 import com.nekko.protocol.supportedOverride
+import com.nekko.protocol.NewChatStart
 import com.nekko.protocol.OfflineFiles
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RemoteDefaults
@@ -48,7 +49,17 @@ data class NewChatSpec(
     val effort: String? = null,
     /** The saved configuration picked for it; null for the computer's starred one. */
     val savedModeId: String? = null,
+    /** The chat's other folders, beside [workspaceId]. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
+    /** Its Advanced settings, by their `session:setOptions` key ([NewChatStart.toSend]). */
+    val options: Map<String, JsonElement> = emptyMap(),
 ) {
+    /**
+     * Some of it can only be set with the fingerprint or screen lock: the prompt waits for that rather than go out in
+     * a chat that may touch or read more than was chosen.
+     */
+    val needsConfirming: Boolean get() = supportingWorkspaceIds.isNotEmpty() || NewChatStart.needsConfirming(options)
+
     fun json(): JsonObject = buildJsonObject {
         put("providerId", providerId)
         put("modelId", modelId)
@@ -56,6 +67,8 @@ data class NewChatSpec(
         mode?.let { put("mode", it) }
         effort?.let { put("effort", it) }
         savedModeId?.let { put("savedModeId", it) }
+        if (supportingWorkspaceIds.isNotEmpty()) put("supportingWorkspaceIds", JsonArray(supportingWorkspaceIds.map(::JsonPrimitive)))
+        if (options.isNotEmpty()) put("options", JsonObject(options))
     }
 
     companion object {
@@ -63,7 +76,11 @@ data class NewChatSpec(
             val o = e as? JsonObject ?: return null
             val p = o.string("providerId") ?: return null
             val m = o.string("modelId") ?: return null
-            return NewChatSpec(p, m, o.string("workspaceId"), o.string("mode"), o.string("effort"), o.string("savedModeId"))
+            return NewChatSpec(
+                p, m, o.string("workspaceId"), o.string("mode"), o.string("effort"), o.string("savedModeId"),
+                (o["supportingWorkspaceIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                NewChatStart.known((o["options"] as? JsonObject).orEmpty()),
+            )
         }
     }
 }
@@ -100,12 +117,19 @@ data class OutboxItem(
 
     /** The draft this prompt becomes when it is taken back (Edit) or refused. */
     fun asDraft(refusal: String? = null): Draft {
-        val n = newChat.takeIf { chatId == null }
-        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal, n?.savedModeId)
+        val n = newChat.takeIf { startsOver }
+        return Draft(text, skill, images, n?.providerId, n?.modelId, n?.workspaceId, n?.mode, n?.effort, refusal, n?.savedModeId, n?.supportingWorkspaceIds.orEmpty(),
+            foldersChosen = n != null, options = n?.options.orEmpty())
     }
 
-    /** Where that draft goes: the chat's message box, or New chat's while the chat doesn't exist. */
-    val draftKey: String get() = chatId ?: DraftStore.NEW_CHAT
+    /**
+     * Taken back or refused, it goes to New chat: its chat doesn't exist, or may not have its settings yet (they wait
+     * for the fingerprint), and the prompt must not land in that chat's box without them.
+     */
+    private val startsOver: Boolean get() = chatId == null || newChat?.needsConfirming == true
+
+    /** Where that draft goes: the chat's message box, or New chat's ([startsOver]). */
+    val draftKey: String get() = chatId?.takeUnless { startsOver } ?: DraftStore.NEW_CHAT
 
     fun json(): JsonObject = buildJsonObject {
         put("id", id)
@@ -150,6 +174,8 @@ data class OutboxState(
     val sendingId: String? = null,
     /** Chats started offline that the computer has created: their `chatKey` → the chat's id. */
     val created: Map<String, String> = emptyMap(),
+    /** Prompts waiting for the fingerprint or screen lock, which their chat's settings need. */
+    val unconfirmed: Set<String> = emptySet(),
 ) {
     /** What waits to be delivered (not what an open chat is sending right now). */
     val waiting: List<OutboxItem> get() = items.filter { it.id !in direct }
@@ -192,6 +218,15 @@ class Outbox(
     /** Called after each delivery, with the chat's id. */
     @Volatile var onDelivered: ((OutboxItem, String) -> Unit)? = null
 
+    /** Sends a call signed by this phone, asking for the fingerprint or screen lock; null when it can't sign. */
+    @Volatile var sign: (suspend (channel: String, args: List<JsonElement>) -> JsonElement)? = null
+
+    /** Whether the person can be asked now: nobody answers while the app is in the background or locked. */
+    @Volatile var canAsk: () -> Boolean = { true }
+
+    /** The ones the person said no to: asked again only by Send now (`flush(asking = true)`). */
+    private val declined = HashSet<String>()
+
     private var computerId: String? = null
     @Volatile private var flushing = false
     /** The last `error` event per chat: the reason a `chat:send` the computer answered was not taken. */
@@ -206,6 +241,7 @@ class Outbox(
     fun load(computerId: String?) {
         this.computerId = computerId
         lastErrors.clear()
+        declined.clear()
         val v = computerId?.let { files?.load(it, FILE) } as? JsonObject
         val items = if (v != null && (v["v"] as? JsonPrimitive)?.longOrNull == VERSION) {
             (v["items"] as? JsonArray)?.mapNotNull { OutboxItem.from(it) } ?: emptyList()
@@ -315,19 +351,26 @@ class Outbox(
         data class Later(val why: String) : Outcome
         /** Try again now (the chat started running: it goes in the queue). */
         data object Again : Outcome
+        /** Its chat's settings need the fingerprint, which wasn't given: it waits, with any prompt after it in that chat. */
+        data class Unconfirmed(val why: String) : Outcome
     }
 
+    /** The person wasn't asked, or said no. */
+    private class NotConfirmed(reason: String) : Exception(reason)
+
     /** Deliver in the background (connect, foreground, network change, a new prompt). */
-    fun flushSoon() {
-        scope.launch { flush() }
+    fun flushSoon(asking: Boolean = false) {
+        scope.launch { flush(asking) }
     }
 
     /**
      * Deliver what is waiting, oldest first, one at a time. Stops at the first
      * prompt that can't get through now; the next connect, foreground or
-     * network change tries again.
+     * network change tries again. One whose chat needs the fingerprint holds
+     * back only its own chat. [asking] (Send now) asks again after a no.
      */
-    suspend fun flush() {
+    suspend fun flush(asking: Boolean = false) {
+        if (asking) synchronized(this) { declined.clear() }
         val c = caller() ?: return
         synchronized(this) {
             if (flushing || _state.value.waiting.isEmpty()) return
@@ -335,9 +378,10 @@ class Outbox(
         }
         try {
             var again = 0
+            val held = HashSet<String>()
             while (true) {
                 if (caller() !== c) return
-                val item = _state.value.waiting.firstOrNull() ?: return
+                val item = _state.value.waiting.firstOrNull { it.chatKey !in held && it.chatId !in held } ?: return
                 _state.update { it.copy(sendingId = item.id) }
                 when (val outcome = deliver(item, c)) {
                     is Outcome.Delivered -> {
@@ -370,7 +414,14 @@ class Outbox(
                         update(item.id) { it.copy(lastError = outcome.why) }
                         return
                     }
+                    is Outcome.Unconfirmed -> {
+                        held += item.chatKey
+                        _state.value.items.firstOrNull { it.id == item.id }?.chatId?.let { held += it }
+                        _state.update { it.copy(unconfirmed = it.unconfirmed + item.id) }
+                        update(item.id) { it.copy(lastError = outcome.why) }
+                    }
                 }
+                if (item.chatKey !in held) _state.update { it.copy(unconfirmed = it.unconfirmed - item.id) }
             }
         } finally {
             synchronized(this) { flushing = false }
@@ -378,10 +429,61 @@ class Outbox(
         }
     }
 
+    /** A call the computer may want signed: plain first (unless it always is), then with the fingerprint. */
+    private suspend fun ask(item: OutboxItem, c: Caller, channel: String, args: List<JsonElement>): JsonElement {
+        if (channel != Channels.SESSION_SET_SUPPORTING_WORKSPACES) {
+            try {
+                return c.call(channel, *args.toTypedArray())
+            } catch (e: RelayException) {
+                if (!e.fromComputer || e.refusal?.code != "proof-required") throw e
+            }
+        }
+        val signed = sign
+        if (signed == null || !canAsk() || synchronized(this) { item.id in declined }) throw NotConfirmed(NEEDS_CONFIRMING)
+        return try {
+            signed(channel, args)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val refusal = (e as? RelayException)?.refusal
+            // The connection dropped, or the computer failed: that is no answer from the person.
+            if (caller() !== c || (e is RelayException && refusal == null && (e.fromComputer || e.afterSend))) throw e
+            synchronized(this) { declined += item.id }
+            // No refusal: the fingerprint was cancelled or failed, or this phone has no screen lock; the message says which.
+            throw NotConfirmed(if (refusal?.asksForStepUp == true) NEEDS_STEP_UP else listOfNotNull(e.message, TRY_AGAIN).joinToString(" "))
+        }
+    }
+
+    /** Sets up a chat started offline whose settings need the fingerprint: all of it as chosen, or nothing is sent. */
+    private suspend fun setUp(spec: NewChatSpec, item: OutboxItem, id: String, c: Caller) {
+        var chat = Session.from(c.call(Channels.SESSION_GET, JsonPrimitive(id))) ?: return
+        // Sent before (the answer was lost): nothing left to confirm.
+        if (item.id in chat.clientMessageIds) return
+        spec.savedModeId?.takeIf { it != chat.savedModeId }?.let { mode ->
+            ask(item, c, Channels.SAVED_MODES_APPLY, SavedModes.applyArgs(id, mode))
+            chat = Session.from(c.call(Channels.SESSION_GET, JsonPrimitive(id))) ?: return
+        }
+        val options = NewChatStart.missing(spec.options, chat) + startOptions(spec, c)
+        ask(item, c, Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(id), JsonObject(options)))
+        if (spec.supportingWorkspaceIds.sorted() != chat.supportingWorkspaceIds.sorted()) {
+            ask(item, c, Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(id), JsonArray(spec.supportingWorkspaceIds.map(::JsonPrimitive))))
+        }
+    }
+
+    /** A chat started offline: its model, tool policy and the effort that model takes. */
+    private fun startOptions(spec: NewChatSpec, c: Caller): JsonObject = buildJsonObject {
+        put("providerId", spec.providerId)
+        put("modelId", spec.modelId)
+        spec.mode?.let { put("mode", it) }
+        modelEffort(c, ModelPick(spec.providerId, spec.modelId)).supportedOverride(Effort.parse(spec.effort))?.let { put("effort", it.wire) }
+    }
+
     private suspend fun deliver(item: OutboxItem, c: Caller): Outcome {
         var chatId = item.chatId
         if (chatId == null) {
             val spec = item.newChat ?: return Outcome.Refused(NO_CHAT)
+            // Nobody to ask: it stays a chat to start, with its settings.
+            if (spec.needsConfirming && (sign == null || !canAsk())) return Outcome.Unconfirmed(NEEDS_CONFIRMING)
             try {
                 val made = c.call(Channels.SESSION_CREATE, *listOfNotNull(spec.workspaceId?.let(::JsonPrimitive)).toTypedArray())
                 val s = Session.from(made) ?: return Outcome.Refused("Your computer didn’t create the chat.")
@@ -405,7 +507,9 @@ class Outbox(
         }
         val id = chatId ?: return Outcome.Refused(NO_CHAT)
         try {
-            item.newChat?.let { spec ->
+            val spec = item.newChat
+            if (spec != null && spec.needsConfirming) setUp(spec, item, id, c)
+            else if (spec != null) {
                 spec.savedModeId?.let { mode ->
                     // The configuration goes on first, so what was set on top of it still wins.
                     try {
@@ -417,13 +521,7 @@ class Outbox(
                     }
                 }
                 // A chat started offline: its model and tool policy (again on a retry, which changes nothing).
-                val withMode = buildJsonObject {
-                    put("providerId", spec.providerId)
-                    put("modelId", spec.modelId)
-                    spec.mode?.let { put("mode", it) }
-                    modelEffort(c, ModelPick(spec.providerId, spec.modelId))
-                        .supportedOverride(Effort.parse(spec.effort))?.let { put("effort", it.wire) }
-                }
+                val withMode = JsonObject(spec.options + startOptions(spec, c))
                 try {
                     c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(id), withMode)
                 } catch (e: RelayException) {
@@ -500,6 +598,8 @@ class Outbox(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NotConfirmed) {
+            return Outcome.Unconfirmed(e.message.orEmpty())
         } catch (e: Exception) {
             return outcome(e)
         }
@@ -540,6 +640,14 @@ class Outbox(
          * its draft, saying why.
          */
         const val NEEDS_UPDATE = "Update Nekko Agent on your computer to send prompts written offline. Send it again from here."
+
+        /** A waiting chat's settings the computer takes only with the fingerprint or screen lock. */
+        const val NEEDS_CONFIRMING = "This chat’s settings need your fingerprint or screen lock. Tap Send now to confirm them."
+
+        const val TRY_AGAIN = "Tap Send now to try again."
+
+        /** They also need the computer's second factor, which a waiting prompt has no sheet for. */
+        const val NEEDS_STEP_UP = "Your computer wants a security key or code for this chat’s settings. Tap Edit to start it from New chat."
 
         /** A chat started offline asked for fewer approvals than the computer's default. */
         const val MODE_NOT_RAISED =

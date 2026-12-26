@@ -6,6 +6,9 @@ import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
 import { pgliteDb } from "./test-db.js";
 import { issueToken } from "./auth.js";
+import { deleteAccount } from "./account.js";
+import { sweepClosedAccounts } from "./account-management.js";
+import type { MachineDriver } from "./fly.js";
 import type { LifecycleEvent } from "./lifecycle-events.js";
 
 const tokenHash = (t: string) => createHash("sha256").update(t).digest();
@@ -46,6 +49,8 @@ describe("GET /v1/account/profile", () => {
     const res = await app.inject({ method: "GET", url: "/v1/account/profile", headers: auth(token) });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ displayName: null, marketing: false, productUpdates: false });
+    // The app's membership card says how long the person has been a member.
+    expect(Date.now() - Date.parse(res.json().createdAt)).toBeLessThan(60_000);
   });
 
   it("requires auth", async () => {
@@ -364,5 +369,65 @@ describe("GET /v1/account/export", () => {
     const { token } = await createUser();
     const doc = (await server().inject({ method: "GET", url: "/v1/account/export", headers: auth(token) })).json() as { syncDevices: { note: string } };
     expect(doc.syncDevices.note).toMatch(/end-to-end encrypt/);
+  });
+});
+
+describe("sweepClosedAccounts", () => {
+  const due = (id: string) => db.query("update users set delete_at = now() - interval '1 minute' where id = $1", [id]);
+  const left = async (id: string) => (await db.query("select 1 from users where id = $1", [id])).rows.length;
+  const quiet = [undefined, () => {}] as const;
+
+  it("leaves nothing behind that deleting the account at once would remove", async () => {
+    for (const how of ["now", "sweep"]) {
+      const email = `${how}@example.com`;
+      const { userId } = await createUser(email);
+      const admin = await createUser(`admin-${email}`);
+      const org = async (name: string) => (await db.query<{ id: string }>("insert into orgs (name) values ($1) returning id", [name])).rows[0].id;
+      const [own, other] = [await org("Own"), await org("Other")];
+      await db.query("insert into org_members (org_id, user_id, role) values ($1, $2, 'owner'), ($1, $3, 'admin')", [own, userId, admin.userId]);
+      await db.query("insert into org_invites (org_id, email, role) values ($1, $2, 'member')", [other, email]);
+      await db.query("insert into library_guests (email, name) values ($1, 'Ada')", [email]);
+      if (how === "now") await deleteAccount(db, userId, {});
+      else { await due(userId); expect(await sweepClosedAccounts(db, {}, ...quiet)).toBe(1); }
+      expect(await left(userId), how).toBe(0);
+      expect((await db.query("select 1 from orgs where id = $1", [own])).rows, how).toHaveLength(0);
+      expect((await db.query("select 1 from org_invites where email = $1", [email])).rows, how).toHaveLength(0);
+      expect((await db.query("select 1 from library_guests where email = $1", [email])).rows, how).toHaveLength(0);
+    }
+  });
+
+  it("keeps the account and alerts when a machine can't be destroyed, then finishes on a later run", async () => {
+    const { userId } = await createUser();
+    await db.query("insert into cloud_machines (user_id, name, region, room, key_hash, relay_access_hash, provider_ref) values ($1, 'm', 'iad', 'roomroom1', $2, $2, 'fly-1')", [userId, Buffer.alloc(32)]);
+    await due(userId);
+    const events: string[] = [];
+    const alerts: string[] = [];
+    let broken = true;
+    const driver = { destroy: async () => { if (broken) throw new Error("fly is down"); } } as unknown as MachineDriver;
+    const run = () => sweepClosedAccounts(db, { driver }, async (e) => { events.push(e.kind); }, () => {}, (m) => alerts.push(m));
+    expect(await run()).toBe(0);
+    expect([await left(userId), events.length, alerts.length]).toEqual([1, 0, 1]);
+    broken = false;
+    expect(await run()).toBe(1);
+    expect([await left(userId), events, alerts.length]).toEqual([0, ["account_deleted"], 1]);
+  });
+
+  it("lets reopening win, even while the sweep is running", async () => {
+    const { userId } = await createUser();
+    await due(userId);
+    const reopen = async () => { await db.query("update users set delete_at = null where id = $1", [userId]); };
+    expect(await sweepClosedAccounts(db, {}, reopen, () => {})).toBe(0);
+    expect(await left(userId)).toBe(1);
+  });
+});
+
+describe("the export's referral part", () => {
+  it("doesn't name the person who referred you", async () => {
+    const referrer = await createUser("referrer@example.com");
+    const { userId, token } = await createUser();
+    await db.query("update users set referred_by = $2, referred_at = now() where id = $1", [userId, referrer.userId]);
+    const res = await server().inject({ method: "GET", url: "/v1/account/export", headers: auth(token) });
+    expect(res.json().referral.referredAt).toEqual(expect.any(String));
+    expect(res.body).not.toContain("referrer@example.com");
   });
 });

@@ -494,6 +494,14 @@ describe('what the site sends with it', () => {
     expect(frame).toMatch(/^sandbox allow-scripts; default-src 'none'/);
     expect(frame).not.toMatch(/allow-same-origin|https?:|connect-src/);
   });
+  test('no other site can frame a page, and only the share frame is left to its own policy', () => {
+    const sent = (path) => Object.fromEntries(site.headers.filter((h) => new RegExp(`^${h.source}$`).test(path)).flatMap((h) => h.headers.map((x) => [x.key, x.value])));
+    for (const path of ['/', '/docs/plugins', '/pricing', '/open', '/auth/openrouter']) expect(sent(path)['X-Frame-Options'], path).toBe('SAMEORIGIN');
+    for (const path of ['/account', '/admin', '/console', '/s/x']) expect(sent(path)['X-Frame-Options'], path).toBe('DENY');
+    expect(sent('/share-frame')['X-Frame-Options']).toBeUndefined();
+    for (const path of ['/', '/share-frame', '/site.js']) expect(sent(path)['X-Content-Type-Options'], path).toBe('nosniff');
+    for (const path of ['/account', '/admin']) expect(sent(path)['Content-Security-Policy']).toContain("base-uri 'none'");
+  });
   test('the page around it runs only our scripts and frames only our site', () => {
     expect(csp('/s/(.*)')).toBe(csp('/share'));
     expect(csp('/share')).toMatch(/script-src 'self';/);

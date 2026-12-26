@@ -25,12 +25,13 @@ function setup(context: Context = () => ({ windowHidden: true, visibleSessionId:
   const sockets: Socket[] = [];
   const urls: string[] = [];
   const post = vi.fn();
+  const openLink = vi.fn();
   cleanups.push(startMainNotifications({ endpoint, call: call as any }, post, url => {
     urls.push(url);
     const socket = new Socket(); sockets.push(socket);
     return socket as unknown as WebSocket;
-  }, context));
-  return { endpoint, call, sockets, urls, post, enable: (value: boolean | undefined) => { enabled = value; } };
+  }, context, openLink));
+  return { endpoint, call, sockets, urls, post, openLink, enable: (value: boolean | undefined) => { enabled = value; } };
 }
 
 describe('main desktop notifications', () => {
@@ -73,6 +74,23 @@ describe('main desktop notifications', () => {
     s.enable(false);
     s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: { ...reminder, remindAt: 3000 } }) }); await flush();
     expect(s.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Fleet setup a phone asked for: the window with nobody there, a notification otherwise, and says which', async () => {
+    const s = setup(); await flush(); s.sockets[0].onopen?.();
+    const ask = async (payload: unknown) => { s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.fleetSetupAsked, payload }) }); await flush(); };
+    await ask({ id: 1, open: true });
+    expect(s.openLink).toHaveBeenCalledExactlyOnceWith('nekko-agent://fleet/setup');
+    expect(s.post).not.toHaveBeenCalled();
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 1, 'window');
+    await ask({ id: 2, open: false });
+    expect(s.openLink).toHaveBeenCalledTimes(1);
+    expect(s.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'fleet-setup', link: 'nekko-agent://fleet/setup' }));
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 2, 'notice');
+    s.enable(false);
+    await ask({ id: 3, open: false });
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 3, 'muted');
   });
 
   it('subscribes directly with token, defaults on and deduplicates without any renderer', async () => {

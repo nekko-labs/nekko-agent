@@ -540,7 +540,54 @@ struct LibraryItemView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if editing == nil { Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done") }
                 }
-                actions
+                // An item of its own: in one item with Share, the bar drew no faces and Share's tap did nothing.
+                if editing == nil, !entry.isShared, url != nil, !entry.thumbOnly, let people = cloud?.shareRecords[entry.id]?.people, !people.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Tapping the faces opens Share too, as the button does.
+                        ShareFaces(people: people, ring: palette.paper)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                toast = nil
+                                sharing = true
+                            }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if editing != nil {
+                        Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
+                    } else if entry.isShared {
+                        // As on the desktop (#4728): no Share of the copy; the share itself is a tap away.
+                        HStack(spacing: 8) {
+                            if mayEdit {
+                                Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
+                                    .labelStyle(.iconOnly).accessibilityIdentifier("library.item.edit")
+                            }
+                            Menu {
+                                if let web = shared?.web(entry) {
+                                    Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
+                                        .accessibilityIdentifier("library.item.web-link")
+                                }
+                                Button(role: .destructive) {
+                                    if let copy, edits?.isUnsent(copy.id) == true { discarding = true } else { forget() }
+                                } label: { Label("Remove from Library", systemImage: "trash") }
+                                    .accessibilityIdentifier("library.item.remove")
+                            } label: { Label("More", systemImage: "ellipsis.circle") }
+                                .accessibilityIdentifier("library.item.more")
+                        }
+                    } else if let url, !entry.thumbOnly {
+                        if cloud != nil {
+                            Button {
+                                toast = nil
+                                sharing = true
+                            } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                                .labelStyle(.iconOnly)
+                                .accessibilityIdentifier("library.item.share")
+                        } else {
+                            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                                .accessibilityIdentifier("library.item.share")
+                        }
+                    }
+                }
             }
         }
         .task(id: version) {
@@ -573,57 +620,6 @@ struct LibraryItemView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toastCount)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast == nil)
-    }
-
-    /// Each is an item of its own: inside one item's stack, a button beside the faces took no taps.
-    @ToolbarContentBuilder private var actions: some ToolbarContent {
-        if editing != nil {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
-            }
-        } else if entry.isShared {
-            // As on the desktop (#4728): no Share of the copy; the share itself is a tap away.
-            if mayEdit {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
-                        .labelStyle(.iconOnly).accessibilityIdentifier("library.item.edit")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if let web = shared?.web(entry) {
-                        Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
-                            .accessibilityIdentifier("library.item.web-link")
-                    }
-                    Button(role: .destructive) {
-                        if let copy, edits?.isUnsent(copy.id) == true { discarding = true } else { forget() }
-                    } label: { Label("Remove from Library", systemImage: "trash") }
-                        .accessibilityIdentifier("library.item.remove")
-                } label: { Label("More", systemImage: "ellipsis.circle") }
-                    .accessibilityIdentifier("library.item.more")
-            }
-        } else if let url, !entry.thumbOnly {
-            if let cloud, let people = cloud.shareRecords[entry.id]?.people, !people.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareFaces(people: people, ring: palette.paper).contentShape(Rectangle()).onTapGesture { openShare() }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if cloud != nil {
-                    Button { openShare() } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                        .labelStyle(.iconOnly)
-                        .accessibilityIdentifier("library.item.share")
-                } else {
-                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                        .accessibilityIdentifier("library.item.share")
-                }
-            }
-        }
-    }
-
-    private func openShare() {
-        toast = nil
-        sharing = true
     }
 
     // MARK: Changing it (#5733)

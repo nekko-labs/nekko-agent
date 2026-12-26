@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
 import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
+import { createChat } from '../newChatFolders.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
 import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js';
@@ -12,6 +13,7 @@ import { FLEET_LOCKED, fleetGate, useFleet, useFleetProfile } from '../fleet.js'
 import { openSettingsGroup } from '../settingsIndex.js';
 import { OWN_SERVER_URL } from '../artifactShare.js';
 import type { CloudStatus } from '@nekko-agent/shared';
+import { tx, useTexts } from '../texts.js';
 
 
 /**
@@ -48,7 +50,7 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     if (localOnly && draft) throw Error('Private drafts stay on this computer.');
     const previous = localOnly ? null : await api.getComposerDraft(fromId);
     if (!draft && previous?.draft) throw Error('This chat has a draft on its host. Reopen it before moving.');
-    const next = computerId ? await api.createSessionOn(computerId, folderId) : await api.createSession(folderId ?? store.activeProjectId ?? undefined);
+    const next = computerId ? await api.createSessionOn(computerId, folderId) : await createChat(store, folderId);
     // Show it now: the other computer's list may not hold it yet, and a list without it would close its pane.
     addCreatedSession(next);
     const check = () => {
@@ -86,6 +88,7 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
 
 /** The configuration panel's computer and folder menu: this computer or a connected one, each with its folders. */
 export function RunOnPicker({ session, disabled }: { session: Session | null; disabled?: boolean }) {
+  useTexts();
   const computers = useStore((s) => s.computers);
   const catalogs = useStore((s) => s.computerCatalogs);
   const folders = useStore((s) => s.settings?.workspaces) ?? [];
@@ -136,18 +139,18 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   return (
     <>
       <button ref={pop.anchor} type="button" className="quiet-field flex min-w-0 items-center justify-between gap-2 text-xs" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
-        aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet sends to a computer that can handle it' : 'The computer this chat runs on'}
+        aria-label={`${tx('Run on')}: ${onFleet ? tx('Fleet') : current?.name ?? thisComputerName()}`} title={onFleet ? tx('Fleet sends to a computer that can handle it') : tx('The computer this chat runs on')}
         data-run-on={onFleet ? 'fleet' : here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         {onFleet
-          ? <span className="flex min-w-0 items-center gap-1"><FleetColorIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Fleet</span></span>
+          ? <span className="flex min-w-0 items-center gap-1"><FleetColorIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{tx('Fleet')}</span></span>
           : <ComputerChip computer={current} />}
         <span className="ctl-caret">▾</span>
       </button>
       {pop.open && createPortal(
-        <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label="Run on" data-run-on-menu data-mode-panel>
+        <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label={tx('Run on')} data-run-on-menu data-mode-panel>
           {fleetOn && <FleetChoice gate={gate} on={onFleet} count={fleetCount} busy={busy} row={row}
             onPick={pickFleet} onClose={() => pop.setOpen(false)} />}
-          {fleetOn && <p className="quiet-group-label-dense px-2 pt-3 pb-1">Computers</p>}
+          {fleetOn && <p className="quiet-group-label-dense px-2 pt-3 pb-1">{tx('Computers')}</p>}
           <button type="button" role="menuitemradio" aria-checked={!here && !onFleet} className={row} disabled={busy} data-run-on-choice="here" onClick={() => void pick(null)}>
             <span className="min-w-0 flex-1"><ComputerChip computer={null} /></span>
             {!here && !onFleet && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
@@ -169,7 +172,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
             );
           })}
           {fleetOn && <div className="px-2 pt-2 pb-1">
-            <button type="button" className="text-xs font-medium text-accent hover:underline" data-run-on-manage-fleet onClick={() => { pop.setOpen(false); useStore.getState().setView('fleet'); }}>Manage Fleet</button>
+            <button type="button" className="text-xs font-medium text-accent hover:underline" data-run-on-manage-fleet onClick={() => { pop.setOpen(false); useStore.getState().setView('fleet'); }}>{tx('Manage Fleet')}</button>
           </div>}
         </div>,
         document.body,
@@ -191,11 +194,11 @@ function FleetChoice({ gate, on, count, busy, row, onPick, onClose }: {
     return <div data-run-on-fleet="locked">
       <div className={`${row} cursor-default hover:bg-transparent`} role="menuitem" aria-disabled>
         <FleetColorIcon className="h-3.5 w-3.5 shrink-0 opacity-60" />
-        <span className="min-w-0 flex-1"><span className="block text-ink-faint">Fleet</span><span className="block text-2xs text-ink-faint">{FLEET_LOCKED}</span></span>
+        <span className="min-w-0 flex-1"><span className="block text-ink-faint">{tx('Fleet')}</span><span className="block text-2xs text-ink-faint">{FLEET_LOCKED}</span></span>
       </div>
       <div className="flex gap-4 pb-1 pl-7 text-xs">
-        <button type="button" className="font-medium text-accent hover:underline" data-fleet-see-plans onClick={() => { onClose(); openSettingsGroup('account'); }}>See plans</button>
-        <button type="button" className="font-medium text-accent hover:underline" data-fleet-own-server onClick={() => { onClose(); void window.nekko.openPath(OWN_SERVER_URL).catch(() => {}); }}>Use my own server</button>
+        <button type="button" className="font-medium text-accent hover:underline" data-fleet-see-plans onClick={() => { onClose(); openSettingsGroup('plan'); }}>{tx('See plans')}</button>
+        <button type="button" className="font-medium text-accent hover:underline" data-fleet-own-server onClick={() => { onClose(); void window.nekko.openPath(OWN_SERVER_URL).catch(() => {}); }}>{tx('Use my own server')}</button>
       </div>
     </div>;
   }
@@ -203,8 +206,8 @@ function FleetChoice({ gate, on, count, busy, row, onPick, onClose }: {
     <button type="button" role="menuitemradio" aria-checked={on} className={`${row} ${on ? 'bg-(--accent-soft)' : ''}`} disabled={busy} data-run-on-choice="fleet" onClick={onPick}>
       <FleetColorIcon className="h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0 flex-1">
-        <span className={`block ${on ? 'text-accent' : ''}`}>Fleet</span>
-        <span className="block text-2xs text-ink-faint">{count ? 'Sends to a computer that can handle it, or queues' : 'Choose its computers on the Fleet page'}</span>
+        <span className={`block ${on ? 'text-accent' : ''}`}>{tx('Fleet')}</span>
+        <span className="block text-2xs text-ink-faint">{count ? tx('Sends to a computer that can handle it, or queues') : tx('Choose its computers on the Fleet page')}</span>
       </span>
       {on ? <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" /> : count > 0 && <span className="shrink-0 text-2xs text-ink-faint">{count} {count === 1 ? 'computer' : 'computers'}</span>}
     </button>

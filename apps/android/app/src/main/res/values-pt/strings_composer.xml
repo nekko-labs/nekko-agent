@@ -12,7 +12,5 @@
     <string name="model_clear_search">Limpar pesquisa</string>
     <string name="model_limit_resets">Reinicia %1$s</string>
     <string name="configurations_where">Onde é executado</string>
-    <string name="configurations_manage_folders">Gerenciar pastas</string>
-    <string name="configurations_no_folder">Sem pasta</string>
     <string name="configurations_gone">A configuração escolhida foi excluída no seu computador. Este chat começa com a que aparece aqui.</string>
 </resources>

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowStep, WorkflowStepKind, WorkflowStepStatus } from '@nekko-agent/shared';
 import { layoutWorkflow, workflowGraph } from '@nekko-agent/shared';
 import { STATUS } from '../tokens.js';
+import { tx } from '../texts.js';
 
 /**
  * The step graph of a workflow, drawn as a node canvas in the same visual
@@ -62,7 +63,7 @@ export function WorkflowCanvas({
   if (steps.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-xs text-ink-faint">
-        No steps yet. Add one and it appears here.
+        {tx('No steps yet. Add one and it appears here.')}
       </p>
     );
   }
@@ -108,7 +109,7 @@ export function WorkflowCanvas({
                   opacity={failure ? 0.75 : 0.9}
                 />
                 <text x={lx} y={ly} textAnchor="middle" className="select-none" style={{ fontSize: 9.5, fill: failure ? STATUS.danger : 'var(--ink-soft)' }}>
-                  <tspan dy="-2">{e.back ? (failure ? 'on failure, retry' : 'loops back') : failure ? 'on failure' : ''}</tspan>
+                  <tspan dy="-2">{e.back ? (failure ? tx('on failure, retry') : tx('loops back')) : failure ? tx('on failure') : ''}</tspan>
                 </text>
               </g>
             );
@@ -145,7 +146,7 @@ export function WorkflowCanvas({
                     className="ml-auto min-w-0 max-w-[60%] shrink truncate rounded-sm px-1 text-2xs text-ink-soft"
                     style={{ background: 'var(--surface-2)' }}
                     data-step-model
-                    title={`Model: ${modelLabel(n.step)}`}
+                    title={tx('Model: {model}', { model: `${modelLabel(n.step)}` })}
                   >
                     {modelLabel(n.step)}
                   </span>
@@ -159,7 +160,7 @@ export function WorkflowCanvas({
               </div>
               {n.detail && <p className="mt-0.5 truncate text-2xs text-ink-faint">{n.detail}</p>}
               {n.step?.retries ? (
-                <p className="truncate font-mono text-2xs text-ink-faint">retries {n.step.retries}</p>
+                <p className="truncate font-mono text-2xs text-ink-faint">{tx('retries {n}', { n: n.step.retries })}</p>
               ) : null}
             </button>
           );

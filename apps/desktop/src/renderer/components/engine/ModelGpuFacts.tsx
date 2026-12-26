@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DEFAULT_FIT_REQUEST, type FitPlan, type LocalModel, type ResidentModel } from '@nekko-agent/shared';
 import { capacityBands, GpuCapacityBar } from './GpuCapacityBar.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * What one model on disk needs on this machine's GPU, and what is left for
@@ -43,9 +44,9 @@ export const DESKTOP_RESERVE_BYTES = 2 * 1024 ** 3;
 
 /** "All 256k", "196k of 256k" or "None": a context figure read against the model's longest. */
 export function contextText(fits: number, maxCtx: number): string {
-  if (fits >= maxCtx) return `All ${formatTokens(maxCtx)}`;
-  if (fits <= 0) return 'None';
-  return `${formatTokens(fits)} of ${formatTokens(maxCtx)}`;
+  if (fits >= maxCtx) return tx('All {tokens}', { tokens: formatTokens(maxCtx) });
+  if (fits <= 0) return tx('None');
+  return tx('{tokens} of {max}', { tokens: formatTokens(fits), max: formatTokens(maxCtx) });
 }
 
 /**
@@ -55,9 +56,11 @@ export function contextText(fits: number, maxCtx: number): string {
 export function busyNote(usedBytes: number, others: string[], fitsNow: number, fitsFree: number): string | null {
   if (fitsNow >= fitsFree || usedBytes <= DESKTOP_RESERVE_BYTES) return null;
   const used = formatBytes(usedBytes);
-  if (!others.length) return `Other apps hold ${used} of the GPU right now. Close them to give this model the room.`;
-  const names = others.length === 1 ? others[0] : `${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}`;
-  return `${names} and other apps hold ${used} of the GPU right now. Unload ${others.length === 1 ? 'it' : 'them'} to give this model the room.`;
+  if (!others.length) return tx('Other apps hold {used} of the GPU right now. Close them to give this model the room.', { used });
+  const names = others.length === 1 ? others[0] : tx('{names} and {last}', { names: others.slice(0, -1).join(', '), last: others[others.length - 1] });
+  return others.length === 1
+    ? tx('{names} and other apps hold {used} of the GPU right now. Unload it to give this model the room.', { names, used })
+    : tx('{names} and other apps hold {used} of the GPU right now. Unload them to give this model the room.', { names, used });
 }
 
 export function ModelGpuFacts({ providerId, model, resident, others = [], className = 'mt-(--q-group)' }: {
@@ -69,6 +72,7 @@ export function ModelGpuFacts({ providerId, model, resident, others = [], classN
   /** The names of the other models in memory now, which hold part of the GPU. */
   others?: string[];
 }) {
+  useTexts();
   const [plan, setPlan] = useState<FitPlan | null>(null);
   const [recommended, setRecommended] = useState<number | null>(null);
   const maxCtx = model.maxContext ?? 0;
@@ -97,14 +101,14 @@ export function ModelGpuFacts({ providerId, model, resident, others = [], classN
   const perThousand = (plan.kvCacheBytes / maxCtx) * 1024;
   const note = busyNote(plan.deviceTotalBytes - free, others, fitsNow, fitsFree);
   return (
-    <section className={className} data-model-gpu-facts aria-label="GPU memory estimate">
+    <section className={className} data-model-gpu-facts aria-label={tx('GPU memory estimate')}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
-        <h4 className="text-sm font-semibold">VRAM on {plan.deviceName}</h4>
-        <span className="text-xs text-ink-soft tabular-nums">{formatBytes(free)} of {formatBytes(plan.deviceTotalBytes)} available</span>
+        <h4 className="text-sm font-semibold">{tx('VRAM on {device}', { device: plan.deviceName })}</h4>
+        <span className="text-xs text-ink-soft tabular-nums">{tx('{free} of {total} available', { free: formatBytes(free), total: formatBytes(plan.deviceTotalBytes) })}</span>
       </div>
       <GpuCapacityBar bands={capacityBands(plan, free, maxCtx, recommended)} />
-      <p className="mt-4 text-xs text-ink-soft"><strong className="font-medium text-ink">{fitsNow === 0 ? 'No context fits now.' : contextText(fitsNow, maxCtx) + ' tokens fit now.'}</strong>{' '}
-        {fitsFree > fitsNow && <>{formatTokens(fitsFree)} fit on an idle GPU. </>}{formatBytes(perThousand)} per 1k tokens.
+      <p className="mt-4 text-xs text-ink-soft"><strong className="font-medium text-ink">{fitsNow === 0 ? tx('No context fits now.') : tx('{context} tokens fit now.', { context: contextText(fitsNow, maxCtx) })}</strong>{' '}
+        {fitsFree > fitsNow && <>{tx('{tokens} fit on an idle GPU.', { tokens: formatTokens(fitsFree) })} </>}{tx('{size} per 1k tokens.', { size: formatBytes(perThousand) })}
       </p>
       {note && <p className="mt-1 text-xs text-ink-soft" data-gpu-busy-note>{note}</p>}
     </section>

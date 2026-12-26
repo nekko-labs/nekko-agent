@@ -32,6 +32,10 @@ interface OfflineFiles {
  * a draft is cleared or the app leaves the screen), so a draft survives leaving
  * the chat and Android ending the app. A draft is cleared only once its prompt is sent or in the outbox,
  * which is saved first. The iPhone's `DraftStore`, same file shape.
+ *
+ * New chat is one composer for the whole phone, so its words and photos follow the active computer
+ * (opening a chat on another one makes that one active). They used to stay behind, out of sight until
+ * that computer was active again.
  */
 class DraftStore(
     private val files: OfflineFiles?,
@@ -46,17 +50,25 @@ class DraftStore(
         private set
     private var saveJob: Job? = null
 
-    /** Show [computerId]'s drafts, saving the previous computer's first. */
+    /** Show [computerId]'s drafts, saving the previous computer's first and bringing New chat's unsent message along. */
     @Synchronized
     fun load(computerId: String?) {
         flush()
+        val left = this.computerId
+        val leftBehind = _drafts.value
         this.computerId = computerId
-        val v = computerId?.let { files?.load(it, FILE) } as? JsonObject
-        if (v == null || v.long("v") != VERSION) {
+        if (computerId == null) {
             _drafts.value = emptyMap()
             return
         }
-        _drafts.value = v["drafts"].obj()?.mapNotNull { (key, d) -> Draft.from(d)?.takeUnless { it.isEmpty }?.let { key to it } }?.toMap() ?: emptyMap()
+        val v = (files?.load(computerId, FILE) as? JsonObject)?.takeIf { it.long("v") == VERSION }
+        val stored = v?.get("drafts").obj()?.mapNotNull { (key, d) -> Draft.from(d)?.takeUnless { it.isEmpty }?.let { key to it } }?.toMap().orEmpty()
+        val moved = leftBehind[NEW_CHAT]?.takeIf { left != computerId && it.travels }?.parting()
+        _drafts.value = stored.withNew((stored[NEW_CHAT] ?: Draft()).receiving(moved?.first))
+        if (moved == null) return
+        // Written here before it is taken from there, so ending the app in between never loses it.
+        flush()
+        left?.let { write(it, leftBehind.withNew(moved.second)) }
     }
 
     fun draft(key: String): Draft = _drafts.value[key] ?: Draft()
@@ -103,13 +115,17 @@ class DraftStore(
     fun flush() {
         saveJob?.cancel()
         saveJob = null
-        val id = computerId ?: return
-        val f = files ?: return
-        f.save(id, FILE, buildJsonObject {
+        computerId?.let { write(it, _drafts.value) }
+    }
+
+    private fun write(id: String, drafts: Map<String, Draft>) {
+        files?.save(id, FILE, buildJsonObject {
             put("v", VERSION)
-            put("drafts", JsonObject(_drafts.value.mapValues { it.value.json() }))
+            put("drafts", JsonObject(drafts.mapValues { it.value.json() }))
         })
     }
+
+    private fun Map<String, Draft>.withNew(draft: Draft) = if (draft.isEmpty) this - NEW_CHAT else this + (NEW_CHAT to draft)
 
     private fun scheduleSave() {
         saveJob?.cancel()

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "./db.js";
 import { migrate } from "./migrate.js";
 import { pgliteDb } from "./test-db.js";
-import { createPushDispatch, dispatchPush, generateTestVapidKeys, vapidFromEnv } from "./push.js";
+import { createPushDispatch, dispatchPush, generateTestVapidKeys, isPushEndpoint, vapidFromEnv } from "./push.js";
 
 let pg: PGlite;
 let db: Db;
@@ -173,7 +173,7 @@ describe("410 cleanup", () => {
     const authB64 = Buffer.alloc(16, 7).toString("base64url");
 
     const { userId } = await insertStaffUser("gone@example.com");
-    const endpoint = "https://push.example.com/gone-endpoint";
+    const endpoint = "https://fcm.googleapis.com/gone-endpoint";
 
     await db.query(
       "insert into staff_push_subscriptions (user_id, endpoint, p256dh, auth_key) values ($1, $2, $3, $4)",
@@ -198,7 +198,7 @@ describe("410 cleanup", () => {
 
     const { userId } = await insertStaffUser("alive@example.com");
     await db.query(
-      "insert into staff_push_subscriptions (user_id, endpoint, p256dh, auth_key) values ($1, 'https://push.example.com/alive', $2, $3)",
+      "insert into staff_push_subscriptions (user_id, endpoint, p256dh, auth_key) values ($1, 'https://fcm.googleapis.com/alive', $2, $3)",
       [userId, recipientPubB64, authB64],
     );
 
@@ -207,6 +207,33 @@ describe("410 cleanup", () => {
 
     const { rows } = await db.query<{ n: number }>("select count(*)::int as n from staff_push_subscriptions", []);
     expect(rows[0].n).toBe(1);
+  });
+});
+
+describe("push endpoints", () => {
+  it("are browser push services over https, and nothing else", () => {
+    for (const ok of ["https://fcm.googleapis.com/fcm/send/x", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://web.push.apple.com/x", "https://wns2-par02p.notify.windows.com/w/?token=x"]) {
+      expect(isPushEndpoint(ok), ok).toBe(true);
+    }
+    for (const bad of ["", "x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "https://a@fcm.googleapis.com/x", "https://fcm.googleapis.com.example.com/x", "https://notfcm.googleapis.com/x", "https://localhost/x", "https://[fdaa::1]/x"]) {
+      expect(isPushEndpoint(bad), bad).toBe(false);
+    }
+  });
+
+  it("never fetches a stored endpoint that is not one, and never follows a redirect", async () => {
+    const vapid = await generateTestVapidKeys();
+    const pair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey", "deriveBits"]);
+    const pub = Buffer.from(await subtle.exportKey("raw", pair.publicKey)).toString("base64url");
+    const { userId } = await insertStaffUser("hosts@example.com");
+    for (const endpoint of ["https://internal.example.com/x", "https://fcm.googleapis.com/known"]) {
+      await db.query("insert into staff_push_subscriptions (user_id, endpoint, p256dh, auth_key) values ($1, $2, $3, $4)", [userId, endpoint, pub, Buffer.alloc(16, 5).toString("base64url")]);
+    }
+    const seen: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { seen.push({ url, init }); return new Response(null, { status: 201 }); });
+    await dispatchPush(db, "feedback_received", vapid);
+    expect(seen.map((s) => s.url)).toEqual(["https://fcm.googleapis.com/known"]);
+    expect(seen[0].init.redirect).toBe("error");
+    expect(seen[0].init.signal).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -225,7 +252,7 @@ describe("createPushDispatch batching", () => {
     });
 
     const { userId } = await insertStaffUser("batch@example.com");
-    const endpoint = "https://push.example.com/batch";
+    const endpoint = "https://fcm.googleapis.com/batch";
     const recipientPair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey", "deriveBits"]);
     const recipientPubB64 = Buffer.from(await subtle.exportKey("raw", recipientPair.publicKey)).toString("base64url");
     await db.query(
@@ -246,7 +273,7 @@ describe("createPushDispatch batching", () => {
     const fetchCalls: string[] = [];
 
     const { userId } = await insertStaffUser("imm@example.com");
-    const endpoint = "https://push.example.com/imm";
+    const endpoint = "https://fcm.googleapis.com/imm";
     const recipientPair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey", "deriveBits"]);
     const recipientPubB64 = Buffer.from(await subtle.exportKey("raw", recipientPair.publicKey)).toString("base64url");
     await db.query(
@@ -280,7 +307,7 @@ describe("notification pref filtering", () => {
     const fetchCalls: string[] = [];
 
     const { userId } = await insertStaffUser("opt-out@example.com");
-    const endpoint = "https://push.example.com/opt-out";
+    const endpoint = "https://fcm.googleapis.com/opt-out";
     const recipientPair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey", "deriveBits"]);
     const recipientPubB64 = Buffer.from(await subtle.exportKey("raw", recipientPair.publicKey)).toString("base64url");
     await db.query(

@@ -1,4 +1,4 @@
-//! Opt-in sync for what the composer can save for reuse (prompts, personal skills, saved modes and which mode
+//! Sync for what the composer can save for reuse (prompts, personal skills, saved modes and which mode
 //! is starred for new chats) and Next up's own to-dos and notes. No paths,
 //! installation metadata, or unrelated settings are accepted from the wire.
 

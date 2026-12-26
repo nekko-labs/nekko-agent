@@ -203,6 +203,7 @@ class PreviewsTest {
         assertFalse(PreviewUrls.isAllowed("http://artifact.nekko.invalid/a.html"))
         assertFalse(PreviewUrls.isAllowed("file:///etc/passwd"))
         assertTrue("connect-src 'self'" in PreviewUrls.CONTENT_SECURITY_POLICY)
+        assertEquals(PreviewUrls.CONTENT_SECURITY_POLICY, PreviewUrls.RESPONSE_HEADERS["Content-Security-Policy"])
     }
 
     @Test fun `content types and errors`() {

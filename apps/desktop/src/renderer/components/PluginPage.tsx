@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import type { CatalogPlugin, InstalledPlugin, PluginCatalog } from '@nekko-agent/shared';
 import { CubeIcon } from '../icons.js';
 import { gitSourceWords, LevelWord } from './PluginWords.js';
-import { CATEGORY, categoryOf, levelOf, nameOf, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { CATEGORY, categoryOf, levelOf, nameOf, installsWords, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { tx } from '../texts.js';
 
 /*
  * A page for one plugin (#4827, design nekko-designs/plugins-settings-design-v2.html, frame 6).
  * What it adds is the engine's own list, in the consent sheet's words (`plugins:catalogInspect`).
- * No install count: nothing counts installs.
+ * Its install count is Nekko Cloud's (#4931), shown only when it is known.
  */
 
 /** What the plugin adds, asks for and runs, as the engine words it. */
@@ -52,11 +53,11 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
   const picture = pictures[Math.min(shown, Math.max(0, pictures.length - 1))];
   const version = installed?.version ?? release?.version;
   const update = !!(c && installed && c.available && !c.blocked && newer(c.available.version, installed.version));
-  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
+  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const links = c && release ? githubLinks(c, release.commit, (release.files ?? []).map((f) => f.path)) : undefined;
   const Icon = cat ? CATEGORY[cat].Icon : CubeIcon;
   const git = installed?.source;
-  const source = c ? tx("Nekko's catalog") : git ? tx('From Git') : tx('Added from a file or folder');
+  const source = c ? (c.community ? tx('Community catalog') : tx("Nekko's catalog")) : git ? tx('From Git') : tx('Added from a file or folder');
 
   return (
     <div data-plugin-page={c?.id ?? installed?.id}>
@@ -67,13 +68,13 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
             <span className="grid size-12 shrink-0 place-items-center text-ink-soft"><Icon className="size-10" /></span>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-semibold" data-plugin-page-name>{name}</h3>
-              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source].filter(Boolean).join(' · ')}</div>
+              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source, c ? installsWords(c) : undefined].filter(Boolean).join(' · ')}</div>
               {level && <div className="mt-(--q-tight) text-xs text-ink-faint"><LevelWord level={level} badge /></div>}
               {c?.blocked && <div className="mt-(--q-tight) text-xs text-danger-text" data-plugin-blocked>{tx('Stopped by Nekko: {reason}', { reason: c.blocked.reason })}</div>}
               {c && !c.available && !c.blocked && <div className="mt-(--q-tight) text-xs text-ink-faint">{release?.minimumNekko ? tx('Needs a newer Nekko Agent ({version} or later)', { version: release.minimumNekko }) : tx('Needs a newer Nekko Agent')}</div>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {installed && <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>{tx('Remove')}</button>}
+              {installed && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>{tx('Remove')}</button>}
               {c && action && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onAdd(c)} data-catalog-add>{action}</button>}
             </div>
           </div>
@@ -92,6 +93,8 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
               )}
             </div>
           )}
+          {/* The plugin's own settings, when it has some and is on. */}
+          {installed?.enabled && <PluginSlot slot="settings.section" plugin={installed.id} height={320} className="mt-(--q-section)" />}
           <Adds adds={adds} />
         </div>
         <aside className="min-w-0 md:pt-[68px]" data-plugin-info>
@@ -102,7 +105,7 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
           {c?.license && <Kv label={tx('Licence')} value={c.license} />}
           {cat && <Kv label={tx('Category')} value={tx(CATEGORY[cat].label)} />}
           <Kv label={tx('Plugin ID')} value={c?.id ?? installed?.id} mono />
-          <Kv label={tx('Source')} value={c && release ? <>{tx("Nekko's catalog")}, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
+          <Kv label={tx('Source')} value={c && release ? <>{c.community ? tx('Community catalog') : tx("Nekko's catalog")}, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
           {(links || c?.homepage) && (
             <div className="mt-5">
               {links && <Link url={links.files} label={tx('Files on GitHub')} />}

@@ -4,7 +4,7 @@ On the desktop and in the Local Web UI, every piece of a chat has its own switch
 
 ## Choosing what shows
 
-Open **Settings > Appearance > What shows** (or **Customize > Experience**, or search *what shows* in the command palette with Ctrl+K, Cmd+K on a Mac).
+Open **Settings > Look and layout > In a chat > What shows** (or search *what shows* in the command palette with Ctrl+K, Cmd+K on a Mac).
 
 A sample chat sits beside the switches: a header, a request, the agent's working steps, its reply with a pull request, and the message box with its controls. It is a sample, not a live chat, and it has something for every piece to show.
 
@@ -24,7 +24,7 @@ Some pieces appear only when they mean something:
 - **The hardware strip** under a chat's title appears while a local model is running on this computer or a connected one.
 - **The Agent Monitor** appears while agents work in the background.
 - **CI runners** in Workflows appears once this computer is a runner.
-- **Connected computers** appear once you have connected one. To pair the first, turn on **Advanced settings**, then open **Settings > Phone and computers**.
+- **Connected computers** appear once you have connected one. To pair the first, open **Settings > Phone and computers**.
 
 ## What is on to begin with
 
@@ -38,7 +38,7 @@ The command palette lists every hidden piece as **Show …**: pick one to turn i
 
 ## How it relates to Working steps
 
-**Settings > Appearance > Working steps** decides how much of a reply's work is open: **Smart** (the default) opens the steps when the agent works on a project and folds them in a conversation, **Always show** and **Always fold** do what they say. **Reasoning** in What shows decides whether the model's thinking appears inside those steps.
+**Settings > Look and layout > In a chat > Working steps** decides how much of a reply's work is open: **Smart** (the default) opens the steps when the agent works on a project and folds them in a conversation, **Always show** and **Always fold** do what they say. **Reasoning** in What shows decides whether the model's thinking appears inside those steps.
 
 ## Coming from Simple or Detailed
 

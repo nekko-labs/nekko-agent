@@ -73,6 +73,67 @@ pub fn touches_git_config(path: &str) -> bool {
     check(Path::new(path)) || check(Path::new(&real_location(path)))
 }
 
+/// Files a program runs commands from later without being told to: a folder's
+/// Claude Code settings (hooks), VS Code tasks, direnv and husky, shell
+/// profiles, SSH's folder, and what starts at sign-in.
+fn runs_by_itself(p: &Path) -> bool {
+    let parts: Vec<String> = p
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_string_lossy().to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let Some((name, folders)) = parts.split_last() else { return false };
+    let parent = folders.last().map(String::as_str).unwrap_or_default();
+    let within = |path: &[&str]| folders.windows(path.len()).any(|w| w.iter().zip(path).all(|(a, b)| a == b));
+    const PROFILES: &[&str] = &[
+        ".bashrc",
+        ".bash_profile",
+        ".bash_login",
+        ".bash_logout",
+        ".bash_aliases",
+        ".profile",
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".zlogin",
+        ".zlogout",
+        ".kshrc",
+        ".cshrc",
+        ".tcshrc",
+        ".login",
+        ".xprofile",
+        ".xsessionrc",
+        ".envrc",
+    ];
+    PROFILES.contains(&name.as_str())
+        || (parent == ".claude" && name.starts_with("settings") && name.ends_with(".json"))
+        || (parent == ".vscode" && name == "tasks.json")
+        // PowerShell: `profile.ps1`, `Microsoft.PowerShell_profile.ps1`.
+        || (name.ends_with("profile.ps1") && folders.iter().any(|f| matches!(f.as_str(), "powershell" | "windowspowershell")))
+        || within(&[".husky"])
+        || within(&[".ssh"])
+        || within(&[".config", "fish"])
+        || within(&[".config", "autostart"])
+        || within(&[".config", "systemd", "user"])
+        || within(&["library", "launchagents"])
+        || within(&["library", "launchdaemons"])
+        || within(&["start menu", "programs", "startup"])
+}
+
+/// Whether writing `path` can make something run later without another
+/// prompt, and what it is, for the approval: git configuration
+/// ([`touches_git_config`]) or a file programs run commands from. Checked as
+/// written and where the path really is.
+pub fn runs_later(path: &str) -> Option<&'static str> {
+    if touches_git_config(path) {
+        return Some("git configuration, which can name programs git runs");
+    }
+    (runs_by_itself(Path::new(path)) || runs_by_itself(Path::new(&real_location(path))))
+        .then_some("a file other programs run commands from")
+}
+
 /// The null device git can read hooks from (none run).
 fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
@@ -174,6 +235,42 @@ mod tests {
         std::fs::write(wt.join("commondir"), "../..\n").unwrap();
         assert!(touches_git_config(&s(wt.join("config.worktree"))));
         let _ = std::fs::remove_dir_all(ws);
+    }
+
+    #[test]
+    fn files_that_run_later_are_caught() {
+        for p in [
+            "/w/.claude/settings.json",
+            "/w/sub/.claude/settings.local.json",
+            "/w/.VSCode/Tasks.json",
+            "/w/.envrc",
+            "/w/.husky/pre-commit",
+            "/w/.husky/_/husky.sh",
+            "/home/me/.bashrc",
+            "/home/me/.zshenv",
+            "/home/me/.ssh/authorized_keys",
+            "/home/me/.config/fish/conf.d/x.fish",
+            "/home/me/.config/autostart/x.desktop",
+            "/home/me/.config/systemd/user/x.service",
+            "/Users/me/Library/LaunchAgents/x.plist",
+            "/w/PowerShell/Microsoft.PowerShell_profile.ps1",
+        ] {
+            assert_eq!(runs_later(p), Some("a file other programs run commands from"), "{p}");
+        }
+        assert!(runs_later("/w/.git/config").is_some_and(|why| why.contains("git configuration")));
+        for p in [
+            "/w/src/main.rs",
+            "/w/package.json",
+            "/w/settings.json",
+            "/w/.claude/commands/x.md",
+            "/w/.vscode/settings.json",
+            "/w/tasks.json",
+            "/w/.env.example",
+            "/w/docs/ssh.md",
+            "/w/src/profile.ps1",
+        ] {
+            assert_eq!(runs_later(p), None, "{p}");
+        }
     }
 
     #[cfg(unix)]

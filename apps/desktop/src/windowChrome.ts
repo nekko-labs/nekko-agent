@@ -70,6 +70,8 @@ export interface WindowChromeBridge {
   reportNotificationVisibility: (report: import('./notificationVisibility.js').NotificationVisibilityReport) => void;
   /** Ask the shell for an OS notification about a billing notice. Main picks the words from the kind. */
   postBillingNotice: (kind: string, id: string) => void;
+  /** The language the page is in, for the tray, the menus and notifications. */
+  reportLanguage: (lang: string, pack?: Readonly<Record<string, string>>) => void;
   /** The page's deep-link listeners are attached (`DEEP_LINKS_READY_CHANNEL`). */
   deepLinksReady: () => void;
   platform: string;

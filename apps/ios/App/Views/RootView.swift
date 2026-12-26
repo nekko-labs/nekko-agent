@@ -9,6 +9,8 @@ enum Route: Hashable {
     case computers
     /// One paired computer's page: round trip, models, providers, hardware, connection.
     case computer(String)
+    /// *Set up now on my computer*: opens Fleet setup on one of them (#5794).
+    case fleetSetup
     case settings
     case pair
     case connection
@@ -55,6 +57,8 @@ struct RootView: View {
     @Environment(\.palette) private var palette
     @State private var path: [Route] = []
     @State private var nextUpOpen = false
+    /// The Agents bar's open composer. Turning a large iPhone swaps the list for the panes, so it can't live in the list.
+    @State private var morph = ComposerMorph()
     /// Regular width (an open folding phone, iPad): the two panes (FD-3).
     @State private var panes = PaneHost()
     /// First run: step 1 was passed with Continue (this launch).
@@ -68,6 +72,7 @@ struct RootView: View {
 
     var body: some View {
         content
+            .environment(morph)
             // A pairing just worked: celebrate over whatever screen is now underneath.
             .overlay {
                 if let id = app.justPaired, !covered {
@@ -96,7 +101,10 @@ struct RootView: View {
                     return false
                 }) { path.removeSubrange(cut...) }
                 let focused = panes.layout.focusedChatId
+                let composing = panes.composing
                 panes.sync(computer: id, prefs: app.prefs)
+                // New chat is the phone's, not one computer's: choosing where it runs (by hand or Auto) keeps it open.
+                if composing, !panes.composing { panes.open(.newChat) }
                 if let focused, store.computerId(ofChat: focused) == id, panes.layout.focusedChatId != focused {
                     panes.open(.chat(focused))
                 }
@@ -110,9 +118,12 @@ struct RootView: View {
             .onChange(of: size) { old, new in
                 nextUpOpen = false
                 if old == .regular && new == .compact {
-                    path = panes.compactPath
-                } else if old == .compact && new == .regular, !path.isEmpty {
-                    let carried = path
+                    // A composer open over the list pane stays open over the list.
+                    path = morph.isOpen ? panes.paths[panes.layout.focusedId] ?? [] : panes.compactPath
+                } else if old == .compact && new == .regular, morph.isOpen || !path.isEmpty {
+                    // The bar's open composer becomes New chat's pane; its words, photos and files are kept outside it.
+                    let carried = (morph.isOpen ? [Route.newChat] : []) + path
+                    morph.finish()
                     path = []
                     panes.sync(computer: store.activeId, prefs: app.prefs)
                     for r in carried {
@@ -314,6 +325,7 @@ struct RouteView: View {
         case .newChat: NewChatView(path: $path, opened: openChat)
         case .computers: ComputersView()
         case .computer(let id): ComputerDetailView(computerId: id)
+        case .fleetSetup: FleetSetupView()
         case .settings: SettingsView()
         case .pair: PairView { path.removeAll() }
         case .connection: ConnectionView()

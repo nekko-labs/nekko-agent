@@ -53,6 +53,10 @@ pub const RAW_BASE: &str = "https://raw.githubusercontent.com";
 pub const OFFICIAL_FOLDER: &str = "nekko-labs/nekko-agent/main/plugins";
 pub const OFFICIAL_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/nekko-labs/nekko-agent/main/plugins/index.json";
+/// The folder of the community catalog on [`RAW_BASE`] (#4704), like [`OFFICIAL_FOLDER`]: its `index.json` lists plugins
+/// other people made. `None` until its repository exists: then nothing asks for it.
+/// It will be `Some("nekko-labs/nekko-agent-community-plugins/main")`.
+pub const COMMUNITY_FOLDER: Option<&str> = None;
 /// The largest catalog file read.
 pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
 /// The most plugins one catalog lists; later ones are left out.
@@ -87,6 +91,10 @@ pub struct Catalog {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogEntry {
     pub id: String,
+    /// The GitHub account that listed it, which owns the repository. Always there in the community catalog,
+    /// absent in Nekko's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
     pub source: Source,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -334,6 +342,17 @@ fn entry(raw: &Value, official: bool, skipped: &mut Vec<String>) -> Result<Catal
     if official && reserved_id(id) && !source.owner().eq_ignore_ascii_case(OFFICIAL_OWNER) {
         return Err(format!("a nekko. plugin must come from a {OFFICIAL_OWNER} repository"));
     }
+    // In the community catalog people list only what is theirs: the account that lists a plugin owns its repository.
+    let author = if official {
+        None
+    } else {
+        let author =
+            v.get("author").and_then(Value::as_str).ok_or("no \"author\": the GitHub account that lists it")?;
+        if !source.owner().eq_ignore_ascii_case(author) {
+            return Err(format!("listed by {author}, but its repository belongs to {}", source.owner()));
+        }
+        Some(source.owner().to_string())
+    };
     let description = short_text(v, "description", 1_000);
     let categories: Vec<String> = v
         .get("categories")
@@ -394,6 +413,7 @@ fn entry(raw: &Value, official: bool, skipped: &mut Vec<String>) -> Result<Catal
     }
     Ok(CatalogEntry {
         id: id.to_string(),
+        author,
         source,
         description,
         categories,
@@ -517,6 +537,60 @@ fn encode_segment(s: &str) -> String {
         }
     }
     out
+}
+
+/// What is wrong with a change to the community catalog, proposed by the GitHub account `login` (#4704). Empty when it
+/// may merge as far as the listing goes; each new release's files are checked apart, with [`check_listed`].
+///
+/// People change only their own entries, and a version that was listed never gets other bytes.
+pub fn review_change(base: &Catalog, head: &Catalog, login: &str) -> Vec<String> {
+    let mut out: Vec<String> =
+        head.skipped.iter().map(|why| format!("Nekko Agent would leave this out: {why}")).collect();
+    let mine = |e: &CatalogEntry| e.author.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(login));
+    for old in base.plugins.iter().filter(|old| head.entry(&old.id).is_none() && !mine(old)) {
+        out.push(format!("{}: only the account that listed it can remove it", old.id));
+    }
+    for new in &head.plugins {
+        let old = base.entry(&new.id);
+        if old == Some(new) {
+            continue;
+        }
+        if !mine(new) || old.is_some_and(|o| !mine(o)) {
+            out.push(format!("{}: only the account that owns {} can change it", new.id, new.source.repo));
+            continue;
+        }
+        if !new.releases.windows(2).all(|w| is_older(&w[1].version, &w[0].version)) {
+            out.push(format!("{}: list the newest release first, each version once", new.id));
+        }
+        let Some(old) = old else { continue };
+        for r in &old.releases {
+            if new.releases.iter().any(|n| n.version == r.version && n != r) {
+                out.push(format!("{} {}: a listed version can't change; list a new version", new.id, r.version));
+            }
+        }
+        if is_older(&new.releases[0].version, &old.releases[0].version) {
+            out.push(format!("{}: the newest version can't go back from {}", new.id, old.releases[0].version));
+        }
+    }
+    out
+}
+
+/// The releases of `head` that `base` doesn't list: the ones whose files a change must be checked against.
+pub fn new_releases<'a>(base: &Catalog, head: &'a Catalog) -> Vec<(&'a CatalogEntry, &'a Release)> {
+    let known = |e: &CatalogEntry, r: &Release| {
+        base.entry(&e.id).is_some_and(|old| old.source == e.source && old.releases.contains(r))
+    };
+    head.plugins.iter().flat_map(|e| e.releases.iter().map(move |r| (e, r))).filter(|(e, r)| !known(e, r)).collect()
+}
+
+/// Whether the files at a listed commit are the listed release, read the way the app reads them.
+pub fn check_listed(entry: &CatalogEntry, release: &Release, files: BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    verify_release(entry, release, files, false, &[])
+        .err()
+        .into_iter()
+        .flatten()
+        .map(|why| format!("{} {}: {why}", entry.id, release.version))
+        .collect()
 }
 
 /// Turns the files fetched for `release` into a package, or says why not.
@@ -655,7 +729,7 @@ mod tests {
     }
 
     fn plugin(id: &str, repo: &str, releases: Vec<Value>) -> Value {
-        json!({ "id": id, "source": { "repo": repo, "path": "plugins/dusk" }, "categories": ["themes", "themes", "Bad"], "releases": releases })
+        json!({ "id": id, "author": repo.split('/').next(), "source": { "repo": repo, "path": "plugins/dusk" }, "categories": ["themes", "themes", "Bad"], "releases": releases })
     }
 
     #[test]
@@ -875,5 +949,69 @@ mod tests {
                 "a".repeat(40)
             )
         );
+    }
+
+    /// A community catalog with one plugin, listed by `author` from `repo`.
+    fn community(author: Option<&str>, repo: &str, versions: &[&str]) -> Result<Catalog, String> {
+        let releases: Vec<Value> = versions
+            .iter()
+            .map(|v| {
+                let files = BTreeMap::from([("nekko.json".to_string(), manifest("com.example.dusk", v))]);
+                serde_json::to_value(release_of(files, &"a".repeat(40)).unwrap()).unwrap()
+            })
+            .collect();
+        let mut entry = json!({ "id": "com.example.dusk", "source": { "repo": repo }, "releases": releases });
+        if let Some(a) = author {
+            entry["author"] = json!(a);
+        }
+        let catalog =
+            json!({ "catalogVersion": 1, "name": "Community", "owner": "nekko-labs", "plugins": [entry] }).to_string();
+        parse_catalog(&catalog, false)
+    }
+
+    #[test]
+    fn a_community_plugin_comes_from_the_account_that_lists_it() {
+        let ok = community(Some("Ada-L"), "ada-l/dusk", &["1.0.0"]).unwrap();
+        assert_eq!(ok.plugins[0].author.as_deref(), Some("ada-l"));
+        for (author, why) in [(Some("bob"), "belongs to ada-l"), (None, "no \"author\"")] {
+            let c = community(author, "ada-l/dusk", &["1.0.0"]).unwrap();
+            assert!(c.plugins.is_empty() && c.skipped[0].contains(why), "{:?}", c.skipped);
+        }
+    }
+
+    #[test]
+    fn people_change_only_their_own_entries_and_never_a_listed_version() {
+        let empty = Catalog { plugins: Vec::new(), ..community(Some("ada"), "ada/dusk", &["1.0.0"]).unwrap() };
+        let one = community(Some("ada"), "ada/dusk", &["1.0.0"]).unwrap();
+        let two = community(Some("ada"), "ada/dusk", &["1.1.0", "1.0.0"]).unwrap();
+        // Ada lists, updates and removes her plugin.
+        for (base, head) in [(&empty, &one), (&one, &two), (&two, &empty), (&two, &two)] {
+            assert_eq!(review_change(base, head, "Ada"), Vec::<String>::new());
+        }
+        assert_eq!(new_releases(&one, &two).len(), 1);
+        assert_eq!(new_releases(&two, &two).len(), 0);
+        // Bob can do none of it.
+        for (base, head) in [(&empty, &one), (&one, &two), (&two, &empty)] {
+            assert_eq!(review_change(base, head, "bob").len(), 1);
+        }
+        // Another account can't take the id over from its own repository.
+        let taken = community(Some("bob"), "bob/dusk", &["2.0.0"]).unwrap();
+        assert!(review_change(&one, &taken, "bob")[0].contains("only the account that owns"));
+        // Going back, a wrong order, or other bytes under a listed version.
+        assert!(review_change(&two, &one, "ada")[0].contains("can't go back"));
+        let disordered = community(Some("ada"), "ada/dusk", &["1.0.0", "1.1.0"]).unwrap();
+        assert!(review_change(&empty, &disordered, "ada")[0].contains("newest release first"));
+        let mut changed = one.clone();
+        changed.plugins[0].releases[0].commit = "b".repeat(40);
+        assert!(review_change(&one, &changed, "ada")[0].contains("can't change"));
+    }
+
+    #[test]
+    fn a_listed_release_is_checked_against_its_files() {
+        let c = community(Some("ada"), "ada/dusk", &["1.0.0"]).unwrap();
+        let (e, r) = (&c.plugins[0], &c.plugins[0].releases[0]);
+        let files = |v: &str| BTreeMap::from([("nekko.json".to_string(), manifest("com.example.dusk", v))]);
+        assert_eq!(check_listed(e, r, files("1.0.0")), Vec::<String>::new());
+        assert!(check_listed(e, r, files("1.0.1"))[0].starts_with("com.example.dusk 1.0.0: "));
     }
 }

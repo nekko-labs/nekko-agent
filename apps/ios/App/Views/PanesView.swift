@@ -108,6 +108,9 @@ final class PaneHost {
         paths[layout.focusedId, default: []].append(route)
     }
 
+    /// New chat is open in a pane, as its content or pushed over it.
+    var composing: Bool { layout.panes.contains { $0.content == .newChat } || paths.values.contains { $0.contains(.newChat) } }
+
     func takeTip() {
         if let t = tip { update { $0 = t } }
         tip = nil

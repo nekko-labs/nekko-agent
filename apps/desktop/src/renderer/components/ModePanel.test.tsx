@@ -311,39 +311,60 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
     expect(out).toContain('data-tool-approach-lock="unknown"');
   });
-  it('shows code mode on for any model the chat left to the default, and keeps an explicit tool list off', () => {
-    const providers = [
-      { id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' },
-      { id: 'computer:gomi', kind: 'openai-compat', name: 'Gomi Model Server', computerId: 'gomi' },
-      { id: 'proxy', kind: 'openai-compat', name: 'Proxy' },
-      { id: 'oa', kind: 'openai', name: 'OpenAI' },
-    ];
-    expect(chatEngine(providers as never, true, 'nekko-engine')).toBe('local');
-    expect(chatEngine(providers as never, true, 'computer:gomi')).toBe('local');
-    expect(chatEngine(providers as never, true, 'proxy')).toBe('other');
-    expect(chatEngine(providers as never, true, 'oa')).toBe('other');
-    expect(toolApproachLock(false, 'local')).toBeNull();
-    store.providers = providers;
-    const on = 'role="switch" aria-checked="true" aria-label="Code mode"';
-    session = { ...base } as Session;
-    expect(panel({ providerId: 'nekko-engine' })).toContain(on);
-    expect(panel({ providerId: 'oa' })).toContain(on);
-    session = { ...base, toolApproach: 'list' } as Session;
-    expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
-    expect(panel({ providerId: 'oa' })).not.toContain(on);
-    session = { ...base, toolApproach: 'list' } as Session;
-    expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
-    session = { ...base, toolApproach: 'code' } as Session;
-    expect(panel({ providerId: 'oa' })).toContain(on);
+  const localProviders = [
+    { id: 'engine', kind: 'llamacpp', name: 'Local Model Server' },
+    { id: 'fleet', kind: 'openai-compat', name: 'Remote Model Server', computerId: 'fixture-computer' },
+    { id: 'proxy', kind: 'openai-compat', name: 'Proxy', baseUrl: 'http://127.0.0.1:1/v1' },
+    { id: 'hosted', kind: 'openai', name: 'Hosted' },
+  ];
+  const codeMode = (on: boolean) => `role="switch" aria-checked="${on}" aria-label="Code mode" class="quiet-switch mt-px"`;
+
+  it.each([
+    ['engine', 'qwen3-8b', false],
+    ['engine', 'llama-2-13b', false],
+    ['engine', 'qwen3-14b', true],
+    ['engine', 'chat/gemma/Gemma-4-E4B-it-Q4_K_M.gguf', false],
+    ['fleet', 'gemma4:e2b', false],
+    ['engine', 'gemma-4', true],
+    ['engine', 'gemma-4-26b-a4b', true],
+    ['engine', 'qwen3.6-35b-a3b', true],
+    ['engine', 'model-35b_a3b', true],
+    ['engine', 'model-12b-a3b', false],
+    ['engine', 'unknown', true],
+    ['engine', '__auto__', true],
+    ['engine', undefined, true],
+    ['proxy', 'qwen3-8b', true],
+    ['hosted', 'qwen3-8b', true],
+  ] as const)('uses the selected %s model %s for the unset default (Code mode on: %s)', (providerId, modelId, on) => {
+    store.providers = localProviders;
+    expect(panel({ providerId, modelId })).toContain(`${codeMode(on)}></button>`);
   });
-  it('turns default code mode off on a local model by recording the tool list', async () => {
-    store.providers = [{ id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' }];
-    session = { ...base } as Session;
-    const out = panel({ providerId: 'nekko-engine' });
-    expect(out).toContain('role="switch" aria-checked="true" aria-label="Code mode"');
-    // The switch reads on, so a click turns it off: the chat's first explicit choice.
-    await modePanelActions(deps()).setToolApproach('list');
-    expect(window.nekko.setSessionOptions).toHaveBeenCalledWith('chat', { toolApproach: 'list' });
+
+  it('uses the resolved pick instead of a stale session model and does not guess in Fusion', () => {
+    store.providers = localProviders;
+    session = { ...base, providerId: 'engine', modelId: 'gemma4:e2b' };
+    expect(panel()).toContain(codeMode(false));
+    expect(panel({ providerId: 'engine', modelId: 'qwen3.6-35b-a3b' })).toContain(codeMode(true));
+    expect(panel({ providerId: 'engine', modelId: null })).toContain(codeMode(true));
+    expect(panel({ providerId: 'engine', modelId: '__auto__' })).toContain(codeMode(true));
+    session.autoModel = true;
+    expect(panel()).toContain(codeMode(true));
+  });
+
+  it('uses explicit choices in both directions and leaves the small-model switch enabled', async () => {
+    store.providers = localProviders;
+    const pick = { providerId: 'engine', modelId: 'gemma4:e2b' };
+    const mode = { ...starter('local'), id: 'custom-code', options: { ...starter('local').options, toolApproach: 'code' as const } };
+    expect(panel(pick)).toContain(`${codeMode(false)}></button>`);
+    expect(window.nekko.setSessionOptions).not.toHaveBeenCalled();
+    await modePanelActions(deps({ onChange: next => { session = next!; } })).applyMode(mode);
+    expect(panel(pick)).toContain(`${codeMode(true)}></button>`);
+    await modePanelActions(deps({ onChange: next => { session = next!; } })).setToolApproach('list');
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', { toolApproach: 'list' });
+    expect(panel({ ...pick, modelId: 'qwen3-14b' })).toContain(`${codeMode(false)}></button>`);
+    session.executionMode = 'sandbox';
+    session.toolApproach = 'code';
+    expect(panel(pick)).toContain(`${codeMode(false)} disabled`);
   });
   it('puts a chat that is on Claude Code back to the tool list on the chat alone', async () => {
     const api = { setSessionOptions: vi.fn(async (_id: string, patch: object) => ({ ...base, ...patch }) as Session) };
@@ -353,14 +374,23 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(await dropCodeModeOnClaudeAgent(api, { id: 'chat' })).toBeNull();
     expect(api.setSessionOptions).toHaveBeenCalledOnce();
   });
-  it('leaves toolApproach out when a saved mode is applied to it, and out of the modes it saves', async () => {
-    const d = deps({ claudeAgent: true } as never);
+  it('applies the Local only starter without changing an explicit tool approach', async () => {
+    session = { ...base, toolApproach: 'list' };
+    const d = deps();
     await modePanelActions(d).applyMode(starter('local'));
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.objectContaining({ offline: true }));
+    expect(vi.mocked(window.nekko.setSessionOptions).mock.lastCall![1]).not.toHaveProperty('toolApproach');
+    expect(d.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ offline: true, toolApproach: 'list' }));
+  });
+  it('leaves toolApproach out when a saved mode is applied to it, and out of the modes it saves', async () => {
+    const savedWithCode = { ...starter('local'), id: 'mine', name: 'Mine', options: { ...starter('local').options, toolApproach: 'code' as const } };
+    const d = deps({ claudeAgent: true } as never);
+    await modePanelActions(d).applyMode(savedWithCode);
     expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.not.objectContaining({ toolApproach: expect.anything() }));
-    await modePanelActions(deps()).applyMode(starter('local'));
+    await modePanelActions(deps()).applyMode(savedWithCode);
     expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', expect.objectContaining({ toolApproach: 'code' }));
     session = { ...base, toolApproach: 'list' };
-    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, { id: 'mine', name: 'Mine', icon: 'sparkle', options: { ...starter('local').options, toolApproach: 'code' } }] };
+    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, savedWithCode] };
     await modePanelActions(deps({ session, claudeAgent: true } as never)).updateMode('mine');
     expect(vi.mocked(window.nekko.updateSettings).mock.lastCall![0].savedModes!.at(-1)!.options.toolApproach).toBe('code');
     const saved = await modePanelActions(deps({ session, claudeAgent: true } as never)).saveMode('New', false);
@@ -368,8 +398,10 @@ describe('Code mode on a Claude Agent chat', () => {
   });
   it('still recognises a saved mode that pairs code mode with this chat', () => {
     session = { ...base, offline: true, toolApproach: 'list' };
-    expect(chatModeState(session, store.settings).active?.id).not.toBe('local');
-    expect(chatModeState(session, store.settings, { claudeAgent: true }).active?.id).toBe('local');
+    const explicit = { ...starter('local'), id: 'explicit-code', options: { ...starter('local').options, toolApproach: 'code' as const } };
+    const settings = { ...store.settings, savedModes: [explicit] };
+    expect(chatModeState(session, settings).active).toBeUndefined();
+    expect(chatModeState(session, settings, { claudeAgent: true }).active).toBe(explicit);
   });
 });
 

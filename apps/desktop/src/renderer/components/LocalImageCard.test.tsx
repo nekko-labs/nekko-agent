@@ -17,7 +17,7 @@ vi.mock('react', async importOriginal => {
     useState: (initial: unknown) => initial === null ? [hooks.state, hooks.set] : original.useState(initial),
   } };
 });
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({ sessions: [], computers: [] }), { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }) }) }));
 afterEach(() => { hooks.effects = []; hooks.state = null; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 async function runEffects() {

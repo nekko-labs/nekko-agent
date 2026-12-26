@@ -123,6 +123,9 @@ pub struct Bridge {
     outbound: HashMap<String, u64>,
     callbacks: HashMap<u64, Callback>,
     callback_seq: u64,
+    /// Random for this run, and part of every button: one left over from
+    /// before a restart must not answer whatever now has its number.
+    run: String,
     pending_questions: HashMap<String, Value>,
     /// Chats whose session is being made, with the messages waiting on it.
     creating: HashMap<String, VecDeque<String>>,
@@ -162,6 +165,24 @@ fn coalesce(a: Option<&Value>, b: Option<&Value>) -> Option<Value> {
     nekko_js::coalesce(a, b).filter(|v| !v.is_null()).cloned()
 }
 
+/// The most of a command or path an approval message shows, in UTF-16 units.
+const SHOWN: usize = 600;
+
+/// What an approval is for (the command, file or address), on its own line,
+/// so the button is pressed knowing what runs. It says when it is cut short.
+fn what_it_does(input: Option<&Value>) -> String {
+    let keys = ["command", "file_path", "path", "url"];
+    let Some(what) = keys.iter().find_map(|k| input?.get(*k)?.as_str()).map(nekko_js::trim).filter(|w| !w.is_empty())
+    else {
+        return String::new();
+    };
+    let shown = nekko_js::slice16(what, SHOWN);
+    if shown.len() == what.len() {
+        return format!("\n{what}");
+    }
+    format!("\n{shown}…\n(Shortened. Read all of it in Nekko Agent before you approve.)")
+}
+
 impl Bridge {
     /// A stopped bridge over a loaded state (`crate::state::load`).
     pub fn new(state: Map<String, Value>, api_root: &str) -> Self {
@@ -179,6 +200,7 @@ impl Bridge {
             outbound: HashMap::new(),
             callbacks: HashMap::new(),
             callback_seq: 0,
+            run: nekko_js::uuid().replace('-', ""),
             pending_questions: HashMap::new(),
             creating: HashMap::new(),
             ids: 0,
@@ -187,6 +209,11 @@ impl Bridge {
             requests: HashMap::new(),
             fx: Vec::new(),
         }
+    }
+
+    /// What this run's buttons carry before their number (`m:<run>:<n>`).
+    pub fn run(&self) -> &str {
+        &self.run
     }
 
     fn id(&mut self) -> u64 {
@@ -266,7 +293,7 @@ impl Bridge {
     fn save_callback(&mut self, cb: Callback) -> String {
         self.callback_seq += 1;
         self.callbacks.insert(self.callback_seq, cb);
-        format!("m:{}", self.callback_seq)
+        format!("m:{}:{}", self.run, self.callback_seq)
     }
 
     // ---- the reply message ----
@@ -581,10 +608,11 @@ impl Bridge {
                 let no =
                     self.save_callback(Callback::Approve { session_id: sid.clone(), call_id: format!("!{call_id}") });
                 let text = format!(
-                    "Approval needed: {}: {} (severity: {})",
+                    "Approval needed: {}: {} (severity: {}){}",
                     crate::show(e.pointer("/call/name")),
                     crate::show(e.get("reason")),
-                    crate::show(e.get("severity"))
+                    crate::show(e.get("severity")),
+                    what_it_does(e.pointer("/call/input"))
                 );
                 let keyboard =
                     json!([[{ "text": "Approve", "callback_data": ok }, { "text": "Deny", "callback_data": no }]]);
@@ -676,6 +704,7 @@ impl Bridge {
         };
         let seq = data
             .strip_prefix("m:")
+            .and_then(|d| d.strip_prefix(self.run.as_str())?.strip_prefix(':'))
             .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
             .map(nekko_js::string_to_number)
             .filter(|n| n.fract() == 0.0 && *n < 9_007_199_254_740_992.0)

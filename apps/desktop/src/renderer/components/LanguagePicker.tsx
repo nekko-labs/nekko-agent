@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { CheckIcon, GlobeIcon } from '../icons.js';
-import { LANGUAGES, languagePatch, supportedLanguage, useT, type Language } from '../i18n.js';
+import { languageChoices, languagePatch, supportedLanguage, useT, type Language } from '../i18n.js';
 import { useStore } from '../store.js';
 import { saveSettings } from '../settingsIndex.js';
 
@@ -8,7 +8,7 @@ import { saveSettings } from '../settingsIndex.js';
 export function LanguagePicker({ id, describedBy }: { id: string; describedBy?: string }) {
   const t = useT();
   const setting = useStore(s => s.settings?.language);
-  const selected = setting ? LANGUAGES.find(l => l.code === supportedLanguage(setting)) : undefined;
+  const selected = setting ? languageChoices().find(l => l.code === supportedLanguage(setting)) : undefined;
   const system = t('settings.systemDefault');
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -67,7 +67,7 @@ export function LanguagePicker({ id, describedBy }: { id: string; describedBy?: 
       <div ref={panel} id={optionsId} popover="auto" role="group" aria-label={t('settings.language')}
         onBeforeToggle={place} onToggle={e => setOpen(e.newState === 'open')}
         className="fixed m-0 overflow-auto rounded-xl border border-line bg-surface p-1 text-ink shadow-xl">
-        {[{ code: '', label: system, badge: '' } as const, ...LANGUAGES].map(({ code, label, badge }) => {
+        {[{ code: '', label: system, badge: '' } as const, ...languageChoices()].map(({ code, label, badge }) => {
           const active = code === (selected?.code ?? '');
           return (
             <button key={code} type="button" data-language={code} aria-pressed={active} autoFocus={active}

@@ -8,6 +8,7 @@ import {
   matchRemoteSkill,
   skillSources,
   buildMarketCards,
+  isNekkoCard,
   collectionFacts,
   gainedFor,
   parseSkillMarkdown,
@@ -35,24 +36,25 @@ import { SavedPromptsTab } from '../components/SavedPromptsTab.js';
 import { SendIcon } from '../icons.js';
 import { InstalledSkills } from '../components/InstalledSkills.js';
 import { Group, QuietTabs } from '../components/primitives/index.js';
-import { MiniWorkflow, WorkflowExplainer } from '../components/SkillWorkflow.js';
+import { MiniWorkflow, SKILL_GRID, WorkflowExplainer } from '../components/SkillWorkflow.js';
 import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
 import { SkillRankingShelf, useSkillRanking } from '../components/SkillRankingShelf.js';
 import { SkillFullAccessDialog } from '../components/SkillFullAccessDialog.js';
+import { tx } from '../texts.js';
 
 /** The full rules of use and how to ask for a removal (decision 0188). */
 const SKILLS_RULES_URL = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/skills-rules.md';
 
-/** The Marketplace search box has one mode at a time: the library and shelves, GitHub, or a link. */
-type SearchMode = 'skills' | 'github' | 'link';
+/** The Marketplace has one side at a time: Nekko Labs' own skills, everyone else's on GitHub, or a link. */
+type SearchMode = 'nekko' | 'github' | 'link';
 const SEARCH_MODES: { value: SearchMode; label: string }[] = [
-  { value: 'skills', label: 'Skills' },
+  { value: 'nekko', label: 'Nekko Labs' },
   { value: 'github', label: 'GitHub' },
   { value: 'link', label: 'Link' },
 ];
 const SEARCH_PLACEHOLDER: Record<SearchMode, string> = {
-  skills: 'Search skills and collections',
+  nekko: 'Search Nekko Labs skills',
   github: 'Search GitHub for skill repositories',
   link: 'Paste a GitHub link or owner/repo',
 };
@@ -77,7 +79,7 @@ export function SkillsSection() {
         <h2 className="min-w-0 flex-1 text-xl font-semibold">Skills</h2>
         <PageGuideButton name="Skills" onClick={intro.open} />
       </div>
-      <QuietTabs className="mt-2 -ml-2" label="Skills" items={TABS} value={tab} onChange={setTab} />
+      <QuietTabs className="mt-2" label="Skills" items={TABS} value={tab} onChange={setTab} />
       <div className="mt-5">
         {tab === 'library' ? <InstalledSkills /> : tab === 'market' ? <MarketplaceTab /> : <SavedPromptsTab />}
       </div>
@@ -168,7 +170,7 @@ function MarketplaceTab() {
   const [loadingRepo, setLoadingRepo] = useState<string | null>(null);
   // Skills seen in a URL preview or search, kept so they can be selected.
   const [extra, setExtra] = useState<MarketplaceSkill[]>([]);
-  const [searchMode, setSearchMode] = useState<SearchMode>('skills');
+  const [searchMode, setSearchMode] = useState<SearchMode>('nekko');
   const [linkResult, setLinkResult] = useState<SkillPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   // The repository opened from a search result ("List skills"), read once; it is not a shelf until kept.
@@ -297,7 +299,8 @@ function MarketplaceTab() {
   const resolve = (id: string): MarketplaceSkill | undefined => getMarketSkill(id) ?? byId.get(id);
 
   const installedList = [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s);
-  const cards = buildMarketCards({ catalog: NEKKO_SKILLS, listings, resolve, extra: [...installedList, ...extra], query: searchMode === 'skills' ? query : '' });
+  const cards = buildMarketCards({ catalog: NEKKO_SKILLS, listings, resolve, extra: [...installedList, ...extra], query: searchMode === 'link' ? '' : query })
+    .filter((card) => isNekkoCard(card) === (searchMode === 'nekko'));
 
   const targetLabel = (t: InstallTarget) => targets.find((x) => x.id === t)?.label ?? t;
 
@@ -446,6 +449,13 @@ function MarketplaceTab() {
   const collectionPage = view.kind === 'collection' ? listings.find((l) => shelfKey(l.source.repo) === view.key) : undefined;
   const fromTitle = view.kind === 'skill' && view.from ? listings.find((l) => shelfKey(l.source.repo) === view.from) : undefined;
 
+  const grid = (
+    <div className="grid gap-3" style={{ gridTemplateColumns: SKILL_GRID }}>
+      {cards.map((card) => (
+        <MarketCardView key={card.key} card={card} ctx={ctx} loadingRepo={loadingRepo} onLoad={(repo) => void loadSource(repo)} />
+      ))}
+    </div>
+  );
   const onGrid = view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage);
   // The page around this scrolls: a skill or collection starts at its top.
   const top = useRef<HTMLDivElement>(null);
@@ -565,31 +575,29 @@ function MarketplaceTab() {
                   onClose={() => setSearch(null)}
                 />
               )}
-              {/* The library and shelves belong to the Skills search; GitHub and Link show only their own results. */}
-              {searchMode !== 'skills' ? null : cards.length === 0 ? (
+              {searchMode === 'nekko' && (cards.length > 0 ? grid : (
                 <p className="py-8 text-center text-xs text-ink-faint">
-                  {query.trim() ? 'No skill or collection matches. Try a GitHub search, or install from a GitHub link.' : 'Nothing to show yet. Load a shelf, or install from a GitHub link.'}
+                  {query.trim() ? 'No Nekko Labs skill matches. Try GitHub, or install from a link.' : 'Nothing to show yet. Open the Marketplace again when you are online.'}
                 </p>
-              ) : (
-                <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
-                  {cards.map((card) => (
-                    <MarketCardView key={card.key} card={card} ctx={ctx} loadingRepo={loadingRepo} onLoad={(repo) => void loadSource(repo)} />
-                  ))}
-                </div>
-              )}
-              {searchMode === 'skills' && !query.trim() && (
-                <Group
-                  className="mt-(--q-section)"
-                  title="Trending on GitHub"
-                  actions={(
-                    <>
-                      {rankingOn && <QuietTabs label="Trending period" items={GRID_PERIODS} value={period} onChange={setPeriod} />}
-                      <button type="button" className="btn btn-ghost text-xs" onClick={() => void setRanking(!rankingOn)}>{rankingOn ? 'Hide' : 'Show'}</button>
-                    </>
+              ))}
+              {/* GitHub opens on something to try: what is trending, then the repositories the person keeps. */}
+              {searchMode === 'github' && !search && (
+                <>
+                  {!query.trim() && (
+                    <Group
+                      title="Trending on GitHub"
+                      actions={(
+                        <>
+                          {rankingOn && <QuietTabs label="Trending period" items={GRID_PERIODS} value={period} onChange={setPeriod} />}
+                          <button type="button" className="btn btn-ghost text-xs" onClick={() => void setRanking(!rankingOn)}>{rankingOn ? 'Hide' : 'Show'}</button>
+                        </>
+                      )}
+                    >
+                      <SkillRankingShelf enabled={rankingOn} shared={ranking} period={period} />
+                    </Group>
                   )}
-                >
-                  <SkillRankingShelf enabled={rankingOn} shared={ranking} period={period} />
-                </Group>
+                  {cards.length > 0 && <Group className={query.trim() ? '' : 'mt-(--q-section)'} title="Yours from GitHub" meta="Repositories you added, and skills you installed from GitHub.">{grid}</Group>}
+                </>
               )}
             </div>
           )}
@@ -807,7 +815,7 @@ function SkillPage({
         </div>
         {installs.some((r) => normalizeInstallTarget(r.target) === 'nekko-agent') && (
           <button className="btn btn-primary shrink-0 gap-2" onClick={() => ctx.useInChat(s)} title="Attach this skill to the chat composer">
-            <SendIcon className="h-4 w-4" /> Use in chat
+            <SendIcon className="h-4 w-4" /> {tx('Use in chat')}
           </button>
         )}
       </header>
