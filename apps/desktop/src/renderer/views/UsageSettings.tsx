@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { limitsKeyFor, type AppSettings, type UsageSummary } from '@nekko-agent/shared';
 import { SettingRow, SettingsSection } from '../components/SettingsSection.js';
+import { Toggle } from '../components/primitives/Toggle.js';
 import { saveSettings } from '../settingsIndex.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
 
@@ -44,9 +45,9 @@ function Billing({ provider }: { provider: 'openai' | 'anthropic' }) {
     {report && <SettingRow title={usd(report.organizationUsd)} detail={'Through ' + new Date(report.endExclusiveMs).toLocaleString()} />}
     <form className="flex flex-wrap gap-3 py-2" onSubmit={e => { e.preventDefault(); void run('connect'); }}>
       <input className="quiet-field" type="password" ref={input} autoComplete="off" required placeholder={name + ' admin key'} aria-label={name + ' admin key'} />
-      <button disabled={busy} type="submit">{report ? 'Replace key' : 'Connect'}</button>
-      <button disabled={busy} type="button" onClick={() => void run('refresh')}>Refresh</button>
-      {(report || error) && <button type="button" disabled={busy} onClick={() => void run('disconnect')}>Disconnect</button>}
+      <button className="btn btn-ghost py-1 text-xs" disabled={busy} type="submit">{report ? 'Replace key' : 'Connect'}</button>
+      <button className="btn btn-ghost py-1 text-xs" disabled={busy} type="button" onClick={() => void run('refresh')}>Refresh</button>
+      {(report || error) && <button className="btn btn-ghost py-1 text-xs" type="button" disabled={busy} onClick={() => void run('disconnect')}>Disconnect</button>}
     </form>
   </details>;
 }
@@ -80,7 +81,9 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
       {!error && !data && <p>Reading usage…</p>}
       {data && paid != null && <>
         <div className="text-2xl font-semibold tabular-nums">{usd(paid)}{cap != null && ' of ' + usd(cap)}</div>
-        {cap != null && cap > 0 && <progress aria-label="Monthly spending" className="w-full" max={cap} value={paid} />}
+        {cap != null && cap > 0 && <div className="my-2 h-1 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-label="Monthly spending" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(paid / cap * 100))}>
+          <div className="h-full rounded-full" style={{ width: Math.min(100, paid / cap * 100) + '%', background: paid >= cap ? 'var(--danger)' : paid >= cap * 0.8 ? 'var(--warning)' : 'var(--ink-soft)', transition: 'width var(--dur-slow) var(--ease-out)' }} />
+        </div>}
         {data.alertPercent && <p role="alert">Monthly spending reached the {data.alertPercent}% threshold.</p>}
         {data.peerUsd != null && <SettingRow title="Other computers" detail="Last synced paid usage" control={usd(data.peerUsd)} />}
         <SettingRow title="Reported charges" control={usd(data.reportedUsd)} />
@@ -101,14 +104,14 @@ export function UsageSettings({ settings }: { settings: AppSettings }) {
       <SettingRow title="Electricity rate" detail="USD per kWh" control={<Amount label="Electricity rate" value={settings.electricityUsdPerKwh} save={electricityUsdPerKwh => void saveSettings({ electricityUsdPerKwh: electricityUsdPerKwh ?? null })} />} />
     </SettingsSection>
     <SettingsSection title="Monthly limits" help="USD. Leave blank for no limit. Alerts at 80% and 100%.">
-      <SettingRow title="Sync spending limits" htmlFor="sync-spending-limits"
+      <SettingRow title="Sync spending limits"
         detail="Use Nekko Cloud sync for caps and actions. Turn this on for each computer. Usage logs stay local."
-        control={<input id="sync-spending-limits" type="checkbox" checked={settings.syncSpendingLimits === true}
-          onChange={e => void saveSettings({ syncSpendingLimits: e.target.checked })} />} />
-      <SettingRow title="Share monthly spending" htmlFor="share-monthly-spend"
+        control={<Toggle label="Sync spending limits" value={settings.syncSpendingLimits === true}
+          onChange={syncSpendingLimits => void saveSettings({ syncSpendingLimits })} />} />
+      <SettingRow title="Share monthly spending"
         detail="Sync monthly provider amounts through Nekko Cloud. No chats or keys. Offline updates can be late. OpenRouter uses its own key reports."
-        control={<input id="share-monthly-spend" type="checkbox" checked={settings.shareMonthlySpend === true}
-          onChange={e => void saveSettings({ shareMonthlySpend: e.target.checked })} />} />
+        control={<Toggle label="Share monthly spending" value={settings.shareMonthlySpend === true}
+          onChange={shareMonthlySpend => void saveSettings({ shareMonthlySpend })} />} />
       <SettingRow title="All paid providers" control={<Amount label="Monthly limit" value={cap} save={monthlyBudgetUsd => void saveSettings({ monthlyBudgetUsd: monthlyBudgetUsd ?? null })} />} />
       <SettingRow title="At the limit" detail="Local and subscription replies stay available." control={
         <select aria-label="At the limit" className="quiet-field" value={settings.budgetAction ?? 'pauseBackground'}
