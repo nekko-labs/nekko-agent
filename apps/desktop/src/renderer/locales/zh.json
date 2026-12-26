@@ -4605,5 +4605,16 @@
   "Sort Hugging Face results": "排序 Hugging Face 结果",
   "Best match": "最佳匹配",
   "Newest": "最新",
-  "Most downloads": "下载最多"
+  "Most downloads": "下载最多",
+  "Team": "团队",
+  "Share computers with your team": "与团队共享电脑",
+  "Your fleet": "你的机群",
+  "Name your fleet": "为机群命名",
+  "A shared fleet needs a Nekko Cloud account. Its list of computers is encrypted.": "共享机群需要 Nekko Cloud 账户。其电脑列表经过加密。",
+  "Set this one up, or make another.": "设置这个机群，或新建一个。",
+  "Usually the name of your team or company.": "通常是团队或公司的名称。",
+  "Which computers join {name}?": "哪些电脑加入 {name}？",
+  "Share this one here. On your others, sign in with the same account and share them the same way. They show up by themselves.": "在这里共享这台电脑。在其他电脑上，用同一账户登录并以同样方式共享，它们会自动出现。",
+  "Who is in {name}?": "{name} 里有谁？",
+  "People you invite see who is in the fleet. Seeing its computers and running work on them is not ready yet.": "你邀请的人可以看到机群里有谁。查看机群的电脑并在上面运行任务尚不可用。"
 }

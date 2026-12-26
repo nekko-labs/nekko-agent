@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { CloudStatus, FleetComputerView, FleetList, OrgDetail, OrgMember, OrgSummary, PendingOrgInvite } from '@nekko-agent/shared';
 import { ComputerIcon, LaptopIcon, TerminalIcon } from '../../icons.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
@@ -127,7 +127,7 @@ function Ready(p: OrgViewProps & { org: OrgDetail | null }) {
   );
 }
 
-function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvite[]; busy: string; onAccept: (id: string) => void; primary: boolean }) {
+export function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvite[]; busy: string; onAccept: (id: string) => void; primary: boolean }) {
   return (
     <div className="mt-(--q-group)" data-testid="org-invites">
       <div className="quiet-group-label mb-(--q-heading)">{tx('Invitations')}</div>
@@ -148,7 +148,8 @@ function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvi
   );
 }
 
-function CreateOrg({ busy, onCreate, onClose }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void }) {
+/** `onClose` runs once it is made, and on Cancel; `cancel={false}` leaves that button out. */
+export function CreateOrg({ busy, onCreate, onClose, cancel = true }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void; cancel?: boolean }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -166,7 +167,7 @@ function CreateOrg({ busy, onCreate, onClose }: { busy: boolean; onCreate: (name
         <input id="org-create-name" autoFocus className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder={tx('Fleet name')} readOnly={creating}
           onChange={(e) => setName(e.target.value)} data-testid="org-create-name" />
         <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy || creating} data-testid="org-create-submit">{creating ? tx('Creating…') : tx('Create fleet')}</button>
-        <button type="button" className="btn btn-ghost" disabled={creating} onClick={onClose}>{tx('Cancel')}</button>
+        {cancel && <button type="button" className="btn btn-ghost" disabled={creating} onClick={onClose}>{tx('Cancel')}</button>}
       </div>
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text" data-testid="org-create-error">{error}</p>}
     </form>
@@ -183,12 +184,7 @@ function OrgBody(p: OrgViewProps & { org: OrgDetail }) {
         <span className="shrink-0 text-xs text-ink-faint" data-testid="org-role">{org.role === 'owner' ? tx('You are an owner') : org.role === 'admin' ? tx('You are an admin') : tx('You are a member')}</span>
       </div>
 
-      {org.hasKey ? (
-        <SettingRow title={tx('Share this computer with {name}', { name: org.name })}
-          detail={`Lists this computer and its local models for members of ${org.name}. With Remote access on, your own other computers can open chats on it. Your chats are not uploaded.`}
-          control={<Toggle label={tx('Share this computer with {name}', { name: org.name })} value={org.sharing} disabled={!!p.busy} onChange={p.onSetSharing} />}
-          data-testid="org-share" />
-      ) : null}
+      <ShareRow org={org} busy={p.busy} onSetSharing={p.onSetSharing} />
 
       {p.sidebar && <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={p.sidebar.on} onChange={p.sidebar.set} />} />}
 
@@ -201,13 +197,22 @@ function OrgBody(p: OrgViewProps & { org: OrgDetail }) {
   );
 }
 
+/** Whether this computer is listed for the fleet's members. Nothing while this device lacks the fleet's key. */
+export function ShareRow({ org, busy, onSetSharing }: { org: OrgDetail; busy: string; onSetSharing: (on: boolean) => void }) {
+  if (!org.hasKey) return null;
+  return <SettingRow title={tx('Share this computer with {name}', { name: org.name })}
+    detail={`Lists this computer and its local models for members of ${org.name}. With Remote access on, your own other computers can open chats on it. Your chats are not uploaded.`}
+    control={<Toggle label={tx('Share this computer with {name}', { name: org.name })} value={org.sharing} disabled={!!busy} onChange={onSetSharing} />}
+    data-testid="org-share" />;
+}
+
 function OsIcon({ os }: { os: string }) {
   const cls = 'h-4 w-4';
   const Glyph = os === 'macos' ? LaptopIcon : os === 'linux' ? TerminalIcon : ComputerIcon;
   return <span aria-hidden className="flex shrink-0 text-ink-soft" data-os={os} title={osLabel(os)}><Glyph className={cls} /></span>;
 }
 
-function Computers(p: OrgViewProps & { org: OrgDetail }) {
+export function Computers(p: OrgViewProps & { org: OrgDetail }) {
   const { org } = p;
   const list = sortComputers(p.fleet?.computers ?? []);
   return (
@@ -280,7 +285,7 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
   );
 }
 
-function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
+export function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
   const { org, manager } = p;
   return (
     <div className="mt-(--q-group)" data-testid="org-members">
@@ -340,6 +345,20 @@ function InviteForm({ busy, onInvite }: { busy: boolean; onInvite: (email: strin
 
 /** The section, wired to the engine: loads on mount, refreshes on cloud status events and polls the Computers list. */
 export function OrganizationSettings() {
+  const root = useRef<HTMLDivElement>(null);
+  const view = useOrganization(root);
+  return <div ref={root}><OrganizationView {...view} /></div>;
+}
+
+/** The same fleet on the Fleet page's Team tab, without the rows that lead to that page. */
+export function TeamFleet() {
+  const root = useRef<HTMLDivElement>(null);
+  const view = useOrganization(root);
+  return <div ref={root}><OrganizationView {...view} sidebar={undefined} onOpenFleet={undefined} /></div>;
+}
+
+/** Your fleets and what can be done with them, read from the engine while `root` is on screen. */
+export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgViewProps {
   useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [snap, setSnap] = useState<OrgSnapshot | null>(null);
@@ -349,7 +368,6 @@ export function OrganizationSettings() {
   const [busy, setBusy] = useState('');
   const [visible, setVisible] = useState(true);
   const [creating, setCreating] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const wanted = useRef<string | null>(null);
   const seq = useRef(0);
   const lastLoad = useRef(0);
@@ -487,16 +505,14 @@ export function OrganizationSettings() {
     onSeePlans: status?.account?.features?.billing ? () => goToSettingsPanel('plan') : undefined,
   };
 
-  return (
-    <div ref={root}>
-      <OrganizationView {...handlers} gate={gate} loading={gate === 'ready' && !snap && !listError}
-        creating={creating} onCreating={(open) => {
-          setCreating(open);
-          if (!open) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="org-create-open"]')?.focus());
-        }}
-        sidebar={{ on: sidebar.on, set: (on) => void saveSettings(sidebar.patch(on)) }}
-        orgs={snap?.list.orgs ?? []} selectedId={snap?.selectedId} invites={snap?.list.invites ?? []} detail={detail} fleet={snap?.fleet ?? null}
-        error={error || listError || snap?.detailError || ''} unavailable={!snap && !!listError} fleetError={snap?.fleetError ?? ''} busy={busy || (retrying ? 'retry' : '')} />
-    </div>
-  );
+  return {
+    ...handlers, gate, loading: gate === 'ready' && !snap && !listError,
+    creating, onCreating: (open) => {
+      setCreating(open);
+      if (!open) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="org-create-open"]')?.focus());
+    },
+    sidebar: { on: sidebar.on, set: (on) => void saveSettings(sidebar.patch(on)) },
+    orgs: snap?.list.orgs ?? [], selectedId: snap?.selectedId, invites: snap?.list.invites ?? [], detail, fleet: snap?.fleet ?? null,
+    error: error || listError || snap?.detailError || '', unavailable: !snap && !!listError, fleetError: snap?.fleetError ?? '', busy: busy || (retrying ? 'retry' : ''),
+  };
 }
