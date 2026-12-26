@@ -1,4 +1,5 @@
 import { budgetAlerts } from '../budgetAlerts.js';
+import { thresholdToast } from '../spendingText.js';
 import { calmly } from '../typingNow.js';
 import { useCalmSessions } from '../useCalmSessions.js';
 import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
@@ -121,7 +122,7 @@ export function CommandCenterView() {
     for (const row of [{ provider: 'All providers', alertPercent: m.alertPercent }, ...(m.providers ?? [])]) {
       const profile = useStore.getState().settings?.activeProfileId ?? 'p_personal';
       if (!announce(profile, m.month, row.provider, row.alertPercent)) continue;
-      useStore.getState().pushToast('info', row.provider + ': reached ' + row.alertPercent + '% of the monthly spending limit.');
+      useStore.getState().pushToast('info', thresholdToast(row.provider === 'All providers' ? null : row.provider, row.alertPercent as number));
     }
   }, [usage, announce]);
   // Read after every tool result and turn of every agent, and usually unchanged:

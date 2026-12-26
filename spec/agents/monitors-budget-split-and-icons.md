@@ -53,6 +53,10 @@ Local progress: the daemon has separate OpenAI and Anthropic organization cost r
 OpenRouter (#5854): for enabled ordinary keys at the official endpoint, the monthly summary compares each distinct key report against recorded spend across its configured aliases. It keeps local spending for keys that did not report. This includes other clients using the same keys without adding the local replies twice. This is a lower bound if only some keys report. A missing report falls back to local records. Live provider calls, other providers’ shared ledgers, and policy synchronization remain unverified or pending.
 
 
+### Usage and limits in other languages (#5941)
+
+Every text on the desktop Usage and limits page is translated into Spanish, French, German, Portuguese, Japanese and Chinese: headings, details, options, errors, accessible labels, placeholders, the 80% and 100% notices (the page line and the notification) and the settings index entry. Amounts, names and percentages are blanks in whole sentences, never joined fragments. Providers appear by their display name ("OpenAI"), not their id. Dollar amounts and the UTC month are written in the language in use. The monthly limit and electricity rate fields are wide enough for the longest "not set" text.
+
 ### Sync spending limits (#5854)
 
 The desktop switch opts this profile into the existing encrypted preferences sync. Both computers must enroll and sync preferences. The document includes only the monthly cap, supported provider caps and action. No keys, reports, electricity rates or usage logs are included. A conflicting first join keeps the local policy and disables participation. Clearing the monthly limit or electricity rate explicitly writes null. Local tests cover enrollment, rejection of unexpected fields, clearing and opt-out. Two-device convergence and combining incremental spend from separate ledgers remain unverified or pending. Matching policies alone do not enforce a shared balance.
