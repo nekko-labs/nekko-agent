@@ -143,21 +143,24 @@ describe("online from the relay", () => {
     const owner = await account();
     const org = await orgWith(owner);
     await publish(owner, org);
-    await beat(owner, org);
+    // Without a lease, so the relay is asked.
+    skew += LEASE_MS + 1_000;
     for (const answer of [() => new Response("no", { status: 500 }), () => new Response("not json", { status: 200 }), () => Response.json({ nope: 1 }), () => { throw new Error("down"); }]) {
       relayNow += RELAY_PRESENCE_TTL_MS + 1;
       relayAnswer = answer;
       fetches = [];
       const res = await call(owner.token, "GET", `/v1/orgs/${org}/fleet`);
       expect(res.statusCode).toBe(200);
-      // The live lease still says online; nothing was lost.
-      expect(res.json().computers[0].online).toBe(true);
+      expect(res.json().computers[0].online).toBe(false);
       await seen(owner, org);
       expect(fetches).toHaveLength(1);
     }
-    skew += LEASE_MS + 1_000;
+    // A live lease says online by itself, and the relay isn't asked about it.
+    await beat(owner, org);
     relayNow += RELAY_PRESENCE_TTL_MS + 1;
-    expect((await seen(owner, org))[0].online).toBe(false);
+    fetches = [];
+    expect((await seen(owner, org))[0].online).toBe(true);
+    expect(fetches).toEqual([]);
   });
 
   it("is today's behaviour when unset: no request, the lease alone", async () => {

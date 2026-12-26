@@ -109,9 +109,22 @@ export function splitModels(models: FleetModel[], expanded: boolean): { shown: F
   return { shown: models.slice(0, MODELS_SHOWN), hidden: models.length - MODELS_SHOWN };
 }
 
+// One collator for the whole sort: `localeCompare` sets one up per comparison, which shows at thousands of computers.
+const byName = new Intl.Collator();
+
 /** Computers with this one first, then online, then by name. */
 export function sortComputers<T extends { you: boolean; online: boolean; name: string }>(list: T[]): T[] {
-  return [...list].sort((a, b) => Number(b.you) - Number(a.you) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  return [...list].sort((a, b) => Number(b.you) - Number(a.you) || Number(b.online) - Number(a.online) || byName.compare(a.name, b.name));
+}
+
+/** A list longer than this gets a find field and shows this many rows at a time (#5857). */
+export const ROWS_SHOWN = 50;
+
+/** The rows whose text has every word of `query`, cut to `count`, and how many matched. */
+export function findRows<T>(items: T[], query: string, text: (item: T) => string, count: number): { rows: T[]; total: number } {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? items.filter((i) => { const t = text(i).toLowerCase(); return words.every((w) => t.includes(w)); }) : items;
+  return { rows: found.slice(0, count), total: found.length };
 }
 
 export const validEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());

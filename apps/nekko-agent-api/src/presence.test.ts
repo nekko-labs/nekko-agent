@@ -61,7 +61,7 @@ async function orgWith(owner: Account, member?: Account) {
 const publish = (a: Account, org: string) => call(a.token, "PUT", `/v1/orgs/${org}/fleet/self`, { orgKeyId: 1, revision: 1, descriptor: sealed() });
 const beat = (a: Account, org: string) => call(a.token, "POST", `/v1/orgs/${org}/fleet/self/heartbeat`);
 const seen = async (a: Account, org: string) => (await call(a.token, "GET", `/v1/orgs/${org}/fleet`)).json().computers as { deviceId: string; online: boolean; seenAt: string; expiresAt: string }[];
-const dbWrites = () => log.filter((q) => q.includes("update org_fleet_computers set seen_at")).length;
+const dbWrites = () => log.filter((q) => /update org_fleet_computers (f )?set seen_at/.test(q)).length;
 
 describe("org fleet presence in memory", () => {
   it("is online after a beat, writes the database only once, and is offline after the lease", async () => {
@@ -93,6 +93,9 @@ describe("org fleet presence in memory", () => {
     skew += 5 * 60_000;
     expect((await beat(owner, org)).statusCode).toBe(200);
     expect(dbWrites()).toBe(1);
+    // The full checks share the org's lock and take one statement, so thousands of computers coming back don't queue (#5857).
+    expect(log.filter((q) => q.includes("pg_advisory_xact_lock"))).toEqual([expect.stringContaining("pg_advisory_xact_lock_shared(hashtext($2))")]);
+    expect(log.filter((q) => q.includes("org_members"))).toHaveLength(1);
     // Beating every 30 s for an hour and a bit: two more writes at most.
     for (let t = 0; t < DB_WRITE_MS + 60_000; t += 30_000) {
       skew += 30_000;
