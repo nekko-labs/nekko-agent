@@ -72,6 +72,9 @@ test('full fixtures skip exactly the named capture methods without changing sibl
     'IconThemeEvidenceTests/testStatusGlyphsEvidence',
     'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
     'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
+    'UsageEvidenceUITests/testMonthlyLimit100Evidence',
+    'UsageEvidenceUITests/testMonthlyLimit80Evidence',
+    'UsageEvidenceUITests/testPopulatedUsageEvidence',
     'VoiceMicEvidenceTests/testVoiceMicEvidence',
   ];
   const legs = Object.entries(FIXTURE_LEGS);
