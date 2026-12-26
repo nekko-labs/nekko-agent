@@ -388,6 +388,8 @@ pub enum ProviderChunk {
     },
     #[serde(rename_all = "camelCase")]
     Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
         input_tokens: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache_read_tokens: Option<u64>,

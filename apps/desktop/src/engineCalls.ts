@@ -475,6 +475,9 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     classifyCommand: (command) => call(IpcChannels.guardrailsClassify, command),
 
+    billingConnect: (provider, key) => call(IpcChannels.billingConnect, provider, key),
+    billingRead: provider => call(IpcChannels.billingRead, provider),
+    billingDisconnect: provider => call(IpcChannels.billingDisconnect, provider),
     getUsageSummary: () => call(IpcChannels.usageSummary),
 
     oauthBegin: (provider) => call(IpcChannels.oauthBegin, provider),

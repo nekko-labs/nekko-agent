@@ -639,6 +639,9 @@ export const IpcChannels = {
 
   guardrailsClassify: 'guardrails:classify',
 
+  billingConnect: 'billing:connect',
+  billingRead: 'billing:read',
+  billingDisconnect: 'billing:disconnect',
   usageSummary: 'usage:summary',
   limitsGet: 'limits:get',
   limitsProblem: 'limits:problem',
@@ -2076,6 +2079,9 @@ export interface NekkoApi {
   classifyCommand(command: string): Promise<import('./guardrails.js').GuardrailDecision>;
   saveGuardrail(rule: GuardrailRule): Promise<GuardrailRule[]>;
 
+  billingConnect(provider: 'openai' | 'anthropic', key: string): Promise<{ month: string; organizationUsd: number; endExclusiveMs: number }>;
+  billingRead(provider: 'openai' | 'anthropic'): Promise<{ month: string; organizationUsd: number; endExclusiveMs: number } | null>;
+  billingDisconnect(provider: 'openai' | 'anthropic'): Promise<void>;
   getUsageSummary(): Promise<UsageSummary>;
   getLimits(tokenKey: string, refresh?: boolean): Promise<SubscriptionLimits | undefined>;
   /** Why the last quota read for this key failed, when it did. */

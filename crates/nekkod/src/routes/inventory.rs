@@ -31,6 +31,9 @@ pub enum Level {
 
 /// Channels only the person reaches.
 pub const PERSON: &[&str] = &[
+    "billing:connect",
+    "billing:disconnect",
+    "billing:read",
     "apiServer:newToken",
     "apiServer:revokeToken",
     "apiServer:save",

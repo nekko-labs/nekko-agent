@@ -285,8 +285,8 @@ public enum GitPrompt: String, CaseIterable, Sendable {
 }
 
 /// The computer's provider usage (`usage:summary`).
-public struct UsageSummary: Equatable, Sendable {
-    public struct Model: Equatable, Sendable, Identifiable {
+public struct UsageSummary: Codable, Equatable, Sendable {
+    public struct Model: Codable, Equatable, Sendable, Identifiable {
         public let model: String
         public let input: Int64
         public let output: Int64
@@ -304,7 +304,7 @@ public struct UsageSummary: Equatable, Sendable {
         }
     }
 
-    public struct Day: Equatable, Sendable, Identifiable {
+    public struct Day: Codable, Equatable, Sendable, Identifiable {
         public let date: String
         public let tokens: Int64
         public let cost: Double
@@ -317,6 +317,19 @@ public struct UsageSummary: Equatable, Sendable {
         }
     }
 
+    public struct Spending: Codable, Equatable, Sendable {
+        public let month: String
+        public let peerUsd: Double?
+        public let reportedUsd: Double
+        public let estimatedUsd: Double
+        public let cacheNetUsd: Double
+        public let codeModeNetUsd: Double
+        public let gpuElectricityUsd: Double?
+        public let limitUsd: Double?
+        public let alertPercent: Int?
+        public let unpricedRecords: Int?
+    }
+    public var spending: Spending?
     public let totalInput: Int64
     public let totalOutput: Int64
     /// What the pay-per-token models cost: the computer counts a subscription's models at zero.
@@ -345,14 +358,18 @@ public struct UsageSummary: Equatable, Sendable {
         let days: [Day] = (v["daily"]?.array ?? []).compactMap { d in
             d.str("date").map { Day(date: $0, tokens: (d.long("input") ?? 0) + (d.long("output") ?? 0), cost: d.dbl("cost") ?? 0) }
         }
-        return UsageSummary(totalInput: v.long("totalInput") ?? 0, totalOutput: v.long("totalOutput") ?? 0,
+        var summary = UsageSummary(totalInput: v.long("totalInput") ?? 0, totalOutput: v.long("totalOutput") ?? 0,
                             totalCost: v.dbl("totalCost") ?? 0, models: models, days: days)
+        if let m = v["spending"], let data = try? JSONEncoder().encode(m) {
+            summary.spending = try? JSONDecoder().decode(Spending.self, from: data)
+        }
+        return summary
     }
 }
 
 /// One provider's plan limits (`limits:get`, asked by provider id).
-public struct ProviderLimits: Equatable, Sendable {
-    public struct Window: Equatable, Sendable, Identifiable {
+public struct ProviderLimits: Codable, Equatable, Sendable {
+    public struct Window: Codable, Equatable, Sendable, Identifiable {
         public let id: String
         public let label: String
         public let usedPercent: Double
@@ -433,7 +450,7 @@ public struct UsagePlace: Equatable, Sendable, Identifiable {
     public enum Kind: Equatable, Sendable { case computer, phone }
 
     /// A subscription plan: an enabled provider that reported limits.
-    public struct Plan: Equatable, Sendable, Identifiable {
+    public struct Plan: Codable, Equatable, Sendable, Identifiable {
         public let providerId: String
         public let label: String
         public let limits: ProviderLimits
@@ -471,6 +488,7 @@ public struct UsagePlace: Equatable, Sendable, Identifiable {
     public let name: String
     /// The place answered this time. An offline computer keeps the numbers it last gave.
     public var online: Bool
+    public var lastReadAt: Date?
     public var summary: UsageSummary?
     public var plans: [Plan]
     /// This iPhone's API use by provider; a computer's comes from its summary.

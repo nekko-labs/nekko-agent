@@ -20,7 +20,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The channels served here.
-pub const CHANNELS: &[&str] = &["usage:summary", "limits:get", "limits:problem", "limits:poll", "limits:clear"];
+pub const CHANNELS: &[&str] = &[
+    "billing:connect",
+    "billing:disconnect",
+    "billing:read",
+    "usage:summary",
+    "limits:get",
+    "limits:problem",
+    "limits:poll",
+    "limits:clear",
+];
 
 const POLL_INTERVAL_MS: f64 = 30_000.0;
 const CHATGPT_BASE: &str = "https://chatgpt.com/backend-api";
@@ -74,17 +83,34 @@ struct State {
 pub struct TurnAccount {
     pub provider: Value,
     pub token_key: Option<String>,
+    spending_tag: Option<String>,
     pub subscription: bool,
     pub incognito: bool,
 }
 
 impl TurnAccount {
+    // Bind once to the admission snapshot, never to a key rotated mid-stream.
+    pub fn admitted(spec: &Value, tag: impl FnOnce(&str, &str) -> Option<String>) -> Self {
+        let mut account = Self::from_facts(&spec["facts"]);
+        if !account.incognito
+            && !account.subscription
+            && let Some(id) = spec["opts"]["providerId"].as_str()
+            && let Some(kind) = account.provider["kind"].as_str()
+            && let Some(rows) = spec["settings"]["providers"].as_array()
+            && let Some(key) = rows.iter().find(|p| p["id"] == id).and_then(|p| p["apiKey"].as_str())
+        {
+            account.spending_tag = tag(kind, key);
+        }
+        account
+    }
+
     /// The turn's `facts.account`; a spec without one (a test's) counts as
     /// a non-subscription turn of no known provider kind.
     pub fn from_facts(facts: &Value) -> TurnAccount {
         let none = json!({});
         let a = facts.get("account").filter(|a| a.is_object()).unwrap_or(&none);
         TurnAccount {
+            spending_tag: None,
             provider: json!({ "auth": a.get("auth"), "kind": a.get("kind") }),
             token_key: a.get("tokenKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(str::to_string),
             subscription: a.get("auth").and_then(Value::as_str) == Some("subscription"),
@@ -94,6 +120,8 @@ impl TurnAccount {
 }
 
 pub struct Accounts {
+    pub cloud: std::sync::OnceLock<std::sync::Weak<nekko_cloud::Cloud>>,
+    pub energy: crate::energy::Meter,
     dir: PathBuf,
     /// Where the profile's sign-in tokens are (keys.rs).
     keys: (MachineDir, ProfileScope),
@@ -154,6 +182,8 @@ impl Accounts {
             hub,
             http,
             state: Mutex::default(),
+            cloud: Default::default(),
+            energy: Default::default(),
             append: Mutex::new(()),
             oauth: std::sync::OnceLock::new(),
         }
@@ -163,19 +193,79 @@ impl Accounts {
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
         let key = arg(0).as_str().unwrap_or_default().to_string();
         match channel {
+            "billing:connect" | "billing:disconnect" | "billing:read" => {
+                crate::billing::route(&self.keys, channel, args).await
+            }
             "usage:summary" => {
                 let (dir, settings) = (self.dir.clone(), self.settings.clone());
-                tokio::task::spawn_blocking(move || {
+                let (mut result, accounts) = tokio::task::spawn_blocking(move || {
                     // The providers come from the profile's settings, which in a split
                     // layout are not all in the one settings.json beside the logs.
                     let files = nekko_usage::UsageFiles {
                         settings: Some(Value::Object(settings.read_files()).to_string()),
                         ..nekko_usage::UsageFiles::read(&dir)
                     };
-                    nekko_usage::usage_summary(&files)
+                    let (mut result, accounts) =
+                        nekko_usage::summary::spending_with_accounts(&files, nekko_js::now_ms_f64())?;
+                    let settings: Value =
+                        serde_json::from_str(files.settings.as_deref().unwrap_or_default()).unwrap_or_default();
+                    let rate = settings["electricityUsdPerKwh"].as_f64().filter(|v| *v >= 0.0);
+                    if let Ok(log) = std::fs::File::open(dir.join("energy.jsonl")) {
+                        use std::io::BufRead;
+                        let mut total = None;
+                        for line in std::io::BufReader::new(log).lines().map_while(Result::ok) {
+                            let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
+                            let Some(ts) = row["ts"].as_f64() else { continue };
+                            if nekko_usage::date::iso_date(ts).is_some_and(|day| {
+                                day.starts_with(result["spending"]["month"].as_str().unwrap_or_default())
+                            }) && let Some(kwh) = row["gpuKwh"].as_f64().filter(|n| *n >= 0.0)
+                            {
+                                *total.get_or_insert(0.0) += kwh;
+                            }
+                        }
+                        if let Some(kwh) = total {
+                            result["spending"]["gpuKwh"] = json!(kwh);
+                            result["spending"]["gpuElectricityUsd"] = json!(rate.map(|r| r * kwh));
+                        }
+                    }
+                    Ok::<_, String>((result, accounts))
                 })
                 .await
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())??;
+                self.include_router_spend(&mut result["spending"], accounts.router).await;
+                let policy = self.settings.shared();
+                if policy["shareMonthlySpend"] == true
+                    && let Some(cloud) = self.cloud.get().and_then(std::sync::Weak::upgrade)
+                {
+                    let peers = cloud.peer_spending(result["spending"]["month"].as_str().unwrap_or_default());
+                    add_peers(&mut result["spending"], &policy, peers);
+                    let mut keys = accounts.keys;
+                    for (tag, amount) in
+                        cloud.peer_key_spending(result["spending"]["month"].as_str().unwrap_or_default())
+                    {
+                        *keys.entry(tag).or_default() += amount;
+                    }
+                    let mut rows = Vec::new();
+                    for p in self.providers() {
+                        if p["auth"] == "subscription" || p["enabled"] != true {
+                            continue;
+                        }
+                        let (Some(kind), Some(id), Some(key)) =
+                            (p["kind"].as_str(), p["id"].as_str(), p["apiKey"].as_str())
+                        else {
+                            continue;
+                        };
+                        if let Some(tag) = cloud.spending_tag(kind, key)
+                            && let Some(amount) = keys.remove(&tag)
+                        {
+                            rows.push(json!({"providerId":id,"spentUsd":amount}));
+                        }
+                    }
+                    if !rows.is_empty() {
+                        result["spending"]["credentials"] = json!(rows);
+                    }
+                }
+                Ok(result)
             }
             "limits:get" => Ok(self.get_limits(&key, arg(1) == &json!(true)).await.unwrap_or(Value::Null)),
             "limits:problem" => Ok(lock(&self.state).problems.get(&key).map_or(Value::Null, Failure::value)),
@@ -186,6 +276,51 @@ impl Accounts {
             }
             other => Err(format!("{other} is not an accounting channel")),
         }
+    }
+
+    // One read per distinct ordinary OpenRouter key. Never poll custom endpoints
+    // from a summary request. Missing or stale readings leave local costs intact.
+    async fn include_router_spend(self: &Arc<Self>, spending: &mut Value, accounts: HashMap<String, f64>) {
+        let mut groups = HashMap::<String, Vec<String>>::new();
+        for p in self.providers() {
+            if p["kind"] != "openrouter" || p["enabled"] != true || p["auth"] == "subscription" {
+                continue;
+            }
+            let base = p["baseUrl"].as_str().unwrap_or_default().trim_end_matches('/');
+            if !base.is_empty() && base != OPENROUTER_BASE {
+                continue;
+            }
+            let (Some(id), Some(key)) = (p["id"].as_str(), p["apiKey"].as_str().filter(|s| !s.is_empty())) else {
+                continue;
+            };
+            groups.entry(key.to_owned()).or_default().push(id.to_owned());
+        }
+        let mut reports = Vec::new();
+        for ids in groups.into_values() {
+            let token = format!("provider:{}", ids[0]);
+            let snapshot = match self.get(&token) {
+                Some(v) if v["updatedAt"].as_f64().is_some_and(|ts| nekko_js::now_ms_f64() - ts < POLL_INTERVAL_MS) => {
+                    v
+                }
+                _ => match tokio::time::timeout(Duration::from_secs(2), self.poll(&token)).await {
+                    Ok(Some(v)) => v,
+                    _ => continue,
+                },
+            };
+            let Some(day) = snapshot["updatedAt"].as_f64().and_then(nekko_usage::date::iso_date) else { continue };
+            if spending["month"] != day.get(..7).unwrap_or_default() {
+                continue;
+            }
+            if let Some(usd) = snapshot["keyMonthUsd"].as_f64().filter(|v| *v >= 0.0) {
+                reports.push((ids, usd));
+            }
+        }
+        reconcile_accounts(spending, &accounts, reports);
+    }
+
+    pub fn record_energy(&self, kwh: f64) {
+        let row = json!({"ts":nekko_js::now_ms_f64() as u64, "gpuKwh":kwh});
+        self.append_line("energy.jsonl", &row.to_string(), true);
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -210,9 +345,18 @@ impl Accounts {
         }
     }
 
+    pub fn admitted_account(&self, spec: &Value) -> TurnAccount {
+        TurnAccount::admitted(spec, |kind, key| self.cloud.get()?.upgrade()?.spending_tag(kind, key))
+    }
+
     /// `recordUsage(turnUsageRecord(...))` for one model call of a turn.
     pub fn turn_usage(&self, opts: &Value, account: &TurnAccount, event: &Value) {
-        let rec = nekko_usage::turn_usage_record(opts, &account.provider, event, nekko_js::now_ms_f64() as u64);
+        let mut rec = nekko_usage::turn_usage_record(opts, &account.provider, event, nekko_js::now_ms_f64() as u64);
+        if let Some(tag) = &account.spending_tag
+            && self.settings.shared()["shareMonthlySpend"] == true
+        {
+            rec["spendingTag"] = json!(tag);
+        }
         self.append_line("usage.jsonl", &nekko_js::stringify(&rec), false);
     }
 
@@ -252,7 +396,15 @@ impl Accounts {
             stats,
             nekko_js::now_ms_f64() as u64,
         );
-        if let Some(r) = reply {
+        if let Some(mut r) = reply {
+            if r.get("codeModeNetTokens").is_some() {
+                r["auth"] = account.provider["auth"].clone();
+                r["local"] = json!(
+                    account.provider["kind"]
+                        .as_str()
+                        .is_some_and(|k| nekko_usage::summary::LOCAL_PROVIDER_KINDS.contains(&k))
+                );
+            }
             self.append_line("replies.jsonl", &nekko_js::stringify(&r), false);
         }
         if account.subscription
@@ -551,7 +703,15 @@ async fn send(req: reqwest::RequestBuilder) -> Result<(u16, Option<Value>), Prob
 async fn read_openrouter(http: &reqwest::Client, base: &str, bearer: &str) -> Result<Value, Problem> {
     let url = format!("{}/key", base.trim_end_matches('/'));
     let (status, body) = send(http.get(url).header("Authorization", format!("Bearer {bearer}"))).await?;
-    nekko_usage::parse_openrouter_key(body.as_ref(), status, nekko_js::now_ms_f64()).map_err(Problem::Read)
+    let mut limits =
+        nekko_usage::parse_openrouter_key(body.as_ref(), status, nekko_js::now_ms_f64()).map_err(Problem::Read)?;
+    if base.trim_end_matches('/') == OPENROUTER_BASE
+        && let Some(monthly) =
+            body.as_ref().and_then(|b| b.pointer("/data/usage_monthly")).and_then(Value::as_f64).filter(|v| *v >= 0.0)
+    {
+        limits["keyMonthUsd"] = json!(monthly);
+    }
+    Ok(limits)
 }
 
 #[cfg(test)]
@@ -671,6 +831,18 @@ mod tests {
     }
 
     #[test]
+    fn rotation_does_not_reassign_admitted_usage() {
+        let mut spec = json!({"facts":{"account":{"kind":"openai","auth":"apikey"}},"opts":{"providerId":"p"},"settings":{"providers":[{"id":"p","apiKey":"first"}]}});
+        let tag = |_: &str, key: &str| Some(if key == "first" { "a" } else { "b" }.to_owned());
+        let original = TurnAccount::admitted(&spec, tag);
+        spec["settings"]["providers"][0]["apiKey"] = json!("second");
+        assert_eq!(original.spending_tag.as_deref(), Some("a"));
+        assert_eq!(TurnAccount::admitted(&spec, tag).spending_tag.as_deref(), Some("b"));
+        spec["facts"]["account"]["incognito"] = json!(true);
+        assert!(TurnAccount::admitted(&spec, tag).spending_tag.is_none());
+    }
+
+    #[test]
     fn turn_lines_are_the_hosts() {
         let dir = temp_dir("lines");
         let a = Accounts::new(dir.clone(), Hub::new(), Arc::new(nekko_settings::SettingsStore::new(&dir)));
@@ -682,4 +854,140 @@ mod tests {
         assert!(line.starts_with(r#"{"ts":"#) && line.ends_with(&format!("{tail}\n")), "{line}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+// The provider total includes Nekko's replies. Apply only the excess, not
+// the entire invoice, and retain higher local readings during reporting lag.
+fn add_peers(month: &mut Value, policy: &Value, peers: std::collections::BTreeMap<String, f64>) {
+    let Some(rows) = month["providers"].as_array_mut() else { return };
+    let mut extra = 0.0;
+    for (kind, paid) in peers {
+        if !nekko_cloud::prefs::metered_kind(&kind) || paid <= 0.0 {
+            continue;
+        }
+        let index = rows.iter().position(|r| r["provider"] == kind).unwrap_or_else(|| {
+            rows.push(json!({"provider":kind,"limitUsd":policy["providerBudgetsUsd"][&kind]}));
+            rows.len() - 1
+        });
+        let row = &mut rows[index];
+        let total = row["spentUsd"].as_f64().unwrap_or_default() + paid;
+        row["spentUsd"] = json!(total);
+        row["alertPercent"] = threshold(total, &row["limitUsd"]);
+        extra += paid;
+    }
+    if extra > 0.0 {
+        month["peerUsd"] = json!(extra);
+        let total = extra
+            + month["estimatedUsd"].as_f64().unwrap_or_default()
+            + month["reportedUsd"].as_f64().unwrap_or_default();
+        month["alertPercent"] = threshold(total, &month["limitUsd"]);
+    }
+}
+
+fn threshold(usd: f64, cap: &Value) -> Value {
+    json!(nekko_usage::budget::next_alert(
+        (usd * 1e6).round() as u128,
+        cap.as_f64().map(|v| (v * 1e6).round() as u64),
+        0
+    ))
+}
+fn reconcile_router(month: &mut Value, total: f64) {
+    let Some(row) =
+        month["providers"].as_array_mut().and_then(|rows| rows.iter_mut().find(|r| r["provider"] == "openrouter"))
+    else {
+        return;
+    };
+    let delta = (total - row["spentUsd"].as_f64().unwrap_or_default()).max(0.0);
+    if delta == 0.0 {
+        return;
+    }
+    row["spentUsd"] = json!(total);
+    row["alertPercent"] = threshold(total, &row["limitUsd"]);
+    let paid = month["reportedUsd"].as_f64().unwrap_or_default() + delta;
+    month["reportedUsd"] = json!(paid);
+    month["alertPercent"] = threshold(paid + month["estimatedUsd"].as_f64().unwrap_or_default(), &month["limitUsd"]);
+}
+
+#[test]
+fn router_key_usage_replaces_overlap_and_crosses_shared_thresholds() {
+    let mut month = json!({"providers":[{"provider":"openrouter","spentUsd":3,"limitUsd":8}],"reportedUsd":3,"estimatedUsd":2,"limitUsd":12});
+    for usd in [8.0, 8.0, 5.0] {
+        reconcile_router(&mut month, usd);
+    }
+    assert_eq!(month["reportedUsd"], 8.0);
+    assert_eq!(month["alertPercent"], 80);
+    assert_eq!(month["providers"][0]["alertPercent"], 100);
+}
+
+// Match a key report against all local aliases for that key, not the entire
+// provider. Leave unmatched local calls in place. Older unassigned rows may
+// overlap any key and are therefore covered by the same lower bound.
+fn reconcile_accounts(month: &mut Value, accounts: &HashMap<String, f64>, reports: Vec<(Vec<String>, f64)>) {
+    if reports.is_empty() {
+        return;
+    }
+    let mut total: f64 = accounts.values().sum();
+    for (ids, reported) in reports {
+        let recorded: f64 = ids.iter().filter_map(|id| accounts.get(id)).sum();
+        total += (reported - recorded).max(0.0);
+    }
+    reconcile_router(month, total);
+}
+
+#[test]
+fn partial_key_reports_keep_unreported_keys_and_count_aliases_once() {
+    let mut month = json!({"providers":[{"provider":"openrouter","spentUsd":10,"limitUsd":15}],"reportedUsd":10,"estimatedUsd":0,"limitUsd":20});
+    let local = HashMap::from([("a".into(), 2.0), ("alias".into(), 1.0), ("b".into(), 7.0)]);
+    for _ in 0..2 {
+        reconcile_accounts(&mut month, &local, vec![(vec!["a".into(), "alias".into()], 9.0)]);
+    }
+    assert_eq!(month["reportedUsd"], 16.0);
+    assert_eq!(month["providers"][0]["alertPercent"], 100);
+    assert_eq!(month["alertPercent"], 80);
+    assert!(!month.to_string().contains("alias"));
+}
+
+#[test]
+fn peer_spend_triggers_monthly_and_provider_thresholds() {
+    let mut m = json!({"limitUsd":10,"estimatedUsd":2,"reportedUsd":1,"providers":[{"provider":"openai","limitUsd":6,"spentUsd":1}]});
+    add_peers(
+        &mut m,
+        &json!({}),
+        std::collections::BTreeMap::from([("openai".into(), 5.0), ("openrouter".into(), 30.0)]),
+    );
+    assert_eq!(m["peerUsd"], 5.0);
+    assert_eq!(m["providers"][0]["alertPercent"], 100);
+    assert_eq!(m["alertPercent"], 80);
+}
+
+#[test]
+fn last_synced_peer_totals_decide_the_limit_while_offline_or_stale() {
+    let peers = |usd: f64| std::collections::BTreeMap::from([("openai".to_string(), usd)]);
+    let month =
+        || json!({"limitUsd":10,"estimatedUsd":1,"reportedUsd":1,"providers":[{"provider":"openai","spentUsd":2}]});
+    // Never synced (offline from the start): only this computer's own spend counts, nothing is invented.
+    let mut m = month();
+    add_peers(&mut m, &json!({}), peers(0.0));
+    assert!(m["peerUsd"].is_null());
+    assert!(m["alertPercent"].is_null());
+    // The last totals that arrived keep counting offline: 2 own + 6 peer = exactly 80% of 10 warns, not stops.
+    let mut m =
+        json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(6.0));
+    assert_eq!(m["alertPercent"], 80);
+    // A peer total that crosses the cap stops replies, and an older snapshot recomputes from the stored one, not on top.
+    let mut m =
+        json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(8.0));
+    assert_eq!(m["alertPercent"], 100);
+    assert_eq!(m["peerUsd"], 8.0);
+    let mut m =
+        json!({"limitUsd":10,"estimatedUsd":0,"reportedUsd":2,"providers":[{"provider":"openai","spentUsd":2}]});
+    add_peers(&mut m, &json!({}), peers(7.99));
+    assert_eq!(m["alertPercent"], 80);
+    // Provider caps apply to the combined provider total, and a provider with no cap never blocks.
+    let mut m = json!({"limitUsd":null,"estimatedUsd":0,"reportedUsd":1,"providers":[{"provider":"openai","spentUsd":1,"limitUsd":4}]});
+    add_peers(&mut m, &json!({}), peers(3.0));
+    assert_eq!(m["providers"][0]["alertPercent"], 100);
+    assert!(m["alertPercent"].is_null());
 }

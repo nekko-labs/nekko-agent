@@ -45,12 +45,13 @@ describe('Settings section nav', () => {
   });
 
   it('while searching, picks the last group whose top has scrolled past the top', () => {
-    expect(activeGroup(scroller([-400, 10, 300]))).toBe('general');
+    expect(activeGroup(scroller([-400, 10, 300]))).toBe('usage');
+    expect(activeGroup(scroller([-500, -400, 10, 300]))).toBe('general');
     expect(activeGroup(scroller([0, 200, 400]))).toBe('account');
   });
 
   it('while searching, picks the last group once scrolled to the bottom, even if it is short', () => {
-    expect(activeGroup(scroller([-800, -500, -200, 80], true))).toBe('agents');
+    expect(activeGroup(scroller([-950, -800, -500, -200, 80], true))).toBe('agents');
   });
 });
 

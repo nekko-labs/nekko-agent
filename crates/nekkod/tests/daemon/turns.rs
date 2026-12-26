@@ -1278,8 +1278,20 @@ async fn a_daemon_turn_writes_its_own_usage_and_reply_lines() {
     // `origin` (#2494): a turn the person sent; no `parentSessionId` for a chat of its own.
     assert_eq!(
         keys,
-        ["ts", "providerId", "modelId", "inputTokens", "outputTokens", "sessionId", "auth", "local", "origin"]
+        [
+            "ts",
+            "providerId",
+            "modelId",
+            "inputTokens",
+            "outputTokens",
+            "sessionId",
+            "auth",
+            "providerKind",
+            "local",
+            "origin"
+        ]
     );
+    assert_eq!(lines[0]["providerKind"], "openai-compat");
     assert_eq!(lines[0]["origin"], "user");
     assert_eq!(lines[0]["inputTokens"], 10);
     assert_eq!(lines[0]["outputTokens"], 3);
@@ -2725,4 +2737,101 @@ async fn measure_local_chat_requests() {
         std::fs::write(out.join(format!("{id}.json")), serde_json::to_string_pretty(&request).unwrap()).unwrap();
     }
     mcp_server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paid_admission_stops_before_the_provider_and_resumes_after_clearing() {
+    let rig = turn_rig(
+        "paid-admission",
+        json!({
+            "id":"s_budget", "title":"Named", "workspaceId":"w1", "messages":[], "createdAt":1, "updatedAt":1
+        }),
+    );
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    let opts = json!({"sessionId":"s_budget","providerId":"p1","modelId":"synthetic","text":"hello"});
+    let settings = json!({
+        "providers":[{"id":"p1","kind":"openai-compat","label":"Scripted","enabled":true,"auth":"apikey",
+           "baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}],
+        "workspaces":[{"id":"w1","name":"project","path":rig.workspace.to_string_lossy()}],
+        "monthlyBudgetUsd":0,"budgetAction":"stopPaid"
+    });
+    write_settings(&rig, settings).await;
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until_turn_end_heard(&rig.events, "s_budget").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let events = rig.events.lock().unwrap().clone();
+    assert!(
+        events.iter().any(|e| e["type"] == "error"
+            && e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached"))),
+        "{events:?}"
+    );
+    let (status, body) = post(rig.d.port, "settings:update", json!([{"monthlyBudgetUsd":null}]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    assert_eq!(saved_session(&rig, "s_budget")["messages"].as_array().unwrap().last().unwrap()["content"], "allowed");
+}
+
+/// Run against the local dev API with DEV_CODE=123456 and example.com allowed.
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a loopback Nekko Cloud dev server (NEKKO_CLOUD_ITEST_URL)"]
+async fn paired_daemons_enforce_peer_spend_before_contacting_the_model() {
+    let url = std::env::var("NEKKO_CLOUD_ITEST_URL").unwrap();
+    let port = url.strip_prefix("http://127.0.0.1:").unwrap().parse::<u16>().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let rig = |id: &str| {
+        turn_rig_env(
+            id,
+            json!({"id":id,"title":"Named","workspaceId":"w1","messages":[],"createdAt":1,"updatedAt":1}),
+            json!({}),
+            &[("NEKKO_CLOUD_URL", Some(&base))],
+        )
+    };
+    let desk = rig("s_budget_desk");
+    let laptop = rig("s_budget_laptop");
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    async fn call(rig: &TurnRig, channel: &str, args: Value) -> Value {
+        let (status, body) = post(rig.d.port, channel, args, Some(TOKEN)).await;
+        assert_eq!(status, 200, "{channel}");
+        body
+    }
+    let email = format!("budget-{}@example.com", std::process::id());
+    for r in [&desk, &laptop] {
+        write_settings(r,json!({"syncSpendingLimits":true,"shareMonthlySpend":true,
+            "workspaces":[{"id":"w1","name":"project","path":r.workspace.to_string_lossy()}],
+            "providers":[{"id":"p1","kind":"openai-compat","enabled":true,"label":"Scripted","auth":"apikey","baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}]})).await;
+        call(r, "cloud:sendCode", json!([email])).await;
+        assert_eq!(call(r, "cloud:verifyCode", json!([email, "123456"])).await["signedIn"], true);
+    }
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":5,"budgetAction":"stopPaid"}])).await;
+    let row = json!({"ts":nekko_js::now_ms(),"providerId":"p1","providerKind":"openai-compat","modelId":"synthetic","auth":"apikey","costUsd":5,"inputTokens":10,"outputTokens":1});
+    std::fs::write(desk.data.join("usage.jsonl"), row.to_string()).unwrap();
+    let sync = call(&desk, "sync:turnOn", json!([])).await;
+    let recovery = sync["recoveryKey"].as_str().unwrap();
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:restore", json!([recovery])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    let summary = call(&laptop, "usage:summary", json!([])).await;
+    assert_eq!(summary["spending"]["peerUsd"], 5.0);
+    assert_eq!(summary["spending"]["alertPercent"], 100);
+    let opts = json!({"sessionId":"s_budget_laptop","providerId":"p1","modelId":"synthetic","text":"hello"});
+    call(&laptop, "chat:send", json!([opts])).await;
+    until_turn_end_heard(&laptop.events, "s_budget_laptop").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert!(
+        laptop
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached")))
+    );
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":null}])).await;
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    call(&laptop, "chat:send", json!([opts])).await;
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
 }

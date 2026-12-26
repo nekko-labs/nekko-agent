@@ -45,6 +45,7 @@ pub enum Chunk {
     /// A complete `ToolCall` (`{ id, name, input }`).
     ToolCall(Value),
     Usage {
+        cost_usd: Option<f64>,
         input_tokens: f64,
         cache_read_tokens: Option<f64>,
         cache_write_tokens: Option<f64>,
@@ -557,7 +558,14 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     turn.calls.push(call.clone());
                     self.event("tool_call", json!({ "call": call }));
                 }
-                Chunk::Usage { input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, output_ms } => {
+                Chunk::Usage {
+                    cost_usd,
+                    input_tokens,
+                    cache_read_tokens,
+                    cache_write_tokens,
+                    output_tokens,
+                    output_ms,
+                } => {
                     let mut f = json!({ "inputTokens": num(input_tokens), "outputTokens": num(output_tokens) });
                     if let Some(tokens) = cache_read_tokens {
                         f["cacheReadTokens"] = num(tokens);
@@ -574,6 +582,9 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     self.event("call_usage", call);
                     if let Some(ms) = output_ms {
                         f["outputMs"] = num(ms);
+                    }
+                    if let Some(cost) = cost_usd {
+                        f["costUsd"] = num(cost);
                     }
                     self.event("usage", f);
                 }

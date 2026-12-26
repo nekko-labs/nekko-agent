@@ -268,13 +268,13 @@ final class UsageByPlaceTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(m.places.first { $0.id == b }).online)
         XCTAssertEqual(m.total.offline, 1)
 
-        // A computer that never answered is listed, offline, with nothing to show.
+        // A newly opened screen restores the snapshot, not a fresh zero.
         let fresh = FleetUsageModel(store: s, phone: nil)
         await fresh.load()
-        let never = try XCTUnwrap(fresh.places.first { $0.id == a })
-        XCTAssertFalse(never.online)
-        XCTAssertNil(never.summary)
-        XCTAssertTrue(never.isEmpty)
+        let restored = try XCTUnwrap(fresh.places.first { $0.id == a })
+        XCTAssertNotNil(pa.lastReadAt)
+        XCTAssertEqual(restored, pa)
+        XCTAssertEqual(fresh.total.apiCost, 2.5, accuracy: 0.0001)
 
         // A computer that answers with an error keeps its numbers and says why.
         ca.online()
@@ -285,5 +285,15 @@ final class UsageByPlaceTests: XCTestCase {
         XCTAssertFalse(failed.online)
         XCTAssertNotNil(failed.error)
         XCTAssertEqual(failed.totalTokens, 1050)
+        XCTAssertEqual(failed.lastReadAt, pa.lastReadAt)
+        ca.replies[Channels.usageSummary] = { _ in ["totalOutput": 0] }
+        let reopened = FleetUsageModel(store: s, phone: nil)
+        await reopened.load()
+        let incomplete = try XCTUnwrap(reopened.places.first { $0.id == a })
+        XCTAssertEqual(incomplete.summary, pa.summary)
+        XCTAssertEqual(incomplete.lastReadAt, pa.lastReadAt)
+        XCTAssertNotNil(incomplete.error)
+        s.forget(a)
+        XCTAssertNil(s.store.get(FleetUsageModel.snapshotKey(a)))
     }
 }

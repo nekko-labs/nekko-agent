@@ -106,6 +106,7 @@ impl ChunkStream for Script {
             Chunk::ContextLimit
         } else if let Some(u) = step.get("usage").and_then(Value::as_array) {
             Chunk::Usage {
+                cost_usd: None,
                 input_tokens: u[0].as_f64().unwrap(),
                 cache_read_tokens: u.get(3).and_then(Value::as_f64),
                 cache_write_tokens: u.get(4).and_then(Value::as_f64),

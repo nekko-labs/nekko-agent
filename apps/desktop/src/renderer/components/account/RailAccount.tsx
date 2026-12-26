@@ -73,7 +73,7 @@ export function RailAccount({ profilesOn, open, setOpen }: { profilesOn: boolean
           <MenuItem Icon={StarIcon} label={tx('Plan')} note={signedIn ? planWord(status?.account?.plan) : tx('Free')} onClick={pick(() => openSettingsGroup(signedIn ? 'plan' : 'account'))} />
           <MenuItem Icon={CloudIcon} label={tx('Sync')} note={sync.text} attention={sync.tone === 'attention'} onClick={pick(() => openSettingsGroup('cloud'))} />
           <MenuItem Icon={SlidersIcon} label={tx('Customization')} onClick={pick(openCustomize)} />
-          <MenuItem Icon={GfGaugeIcon} label={tx('Usage and limits')} onClick={pick(() => setView('models'))} />
+          <MenuItem Icon={GfGaugeIcon} label={tx('Usage and limits')} onClick={pick(() => openSettingsGroup('usage'))} />
           <MenuItem Icon={FeedbackIcon} label={t('nav.feedback')} testId="rail-feedback" onClick={pick(() => openFeedback('rail'))} />
         </div>
       )}
