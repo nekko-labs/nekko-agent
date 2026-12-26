@@ -1,13 +1,8 @@
 import { useRef, useState } from 'react';
-import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { SecretRequest } from '@nekko-agent/shared';
 import { GfLockIcon } from '../../gentleface-icons.js';
-
-/** How many lines a value has: a key file's text has several, a token one. */
-export function secretLines(value: string): number {
-  return value.trim().split(/\r\n|\r|\n/).length;
-}
+import { SecretInput } from '../SecretInput.js';
 
 /**
  * The chat's secret box (#2594): the agent asked for an API key, token or
@@ -16,10 +11,6 @@ export function secretLines(value: string): number {
  * commands; the agent only learns that it was given. Nothing here keeps the
  * value after it is sent: the field is cleared, and it never enters the
  * transcript or any store.
- *
- * A masked field holds one line: the browser drops line breaks, which ruins a
- * pasted key file (a `.p8` or `.pem`). So a value with several lines is kept
- * here as it was pasted, and the field only says how many lines it has.
  */
 export function SecretBox({
   request,
@@ -36,7 +27,6 @@ export function SecretBox({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const lines = secretLines(value);
   const sending = useRef(false);
   const ready = value.trim().length > 0;
 
@@ -70,22 +60,6 @@ export function SecretBox({
     }
   };
 
-  // Several lines are taken here, whole, before the field can join them.
-  const pasteLines = (e: ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData('text');
-    if (secretLines(text) < 2) return;
-    e.preventDefault();
-    setValue(text.trim());
-    setShown(false);
-    setError(null);
-  };
-  // Hidden lines cannot be edited one character at a time: deleting clears them.
-  const clearLines = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Backspace' && e.key !== 'Delete') return;
-    e.preventDefault();
-    setValue('');
-  };
-
   const dollar = `$${request.name}`;
   return (
     <div
@@ -107,42 +81,15 @@ export function SecretBox({
         className="mt-2 flex flex-wrap items-center gap-2"
         onSubmit={(e) => { e.preventDefault(); void send(true); }}
       >
-        {lines > 1 && shown ? (
-          <textarea
-            className="quiet-field min-w-0 flex-1 basis-56 resize-none font-mono text-sm"
-            rows={Math.min(lines, 8)}
-            value={value}
-            onChange={(e) => { setValue(e.target.value); setError(null); }}
-            aria-label={`Value for ${request.name}`}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            data-1p-ignore
-            data-lpignore="true"
-            disabled={busy}
-          />
-        ) : (
-          <input
-            ref={field}
-            className={`quiet-field min-w-0 flex-1 basis-56 text-sm ${lines > 1 ? '' : 'font-mono'}`}
-            type={shown || lines > 1 ? 'text' : 'password'}
-            readOnly={lines > 1}
-            value={lines > 1 ? `${lines} lines, hidden` : value}
-            onChange={(e) => { setValue(e.target.value); setError(null); }}
-            onPaste={pasteLines}
-            onKeyDown={lines > 1 ? clearLines : undefined}
-            placeholder="Paste or type it"
-            aria-label={`Value for ${request.name}`}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            data-1p-ignore
-            data-lpignore="true"
-            disabled={busy}
-          />
-        )}
+        <SecretInput
+          inputRef={field}
+          value={value}
+          onChange={(v) => { setValue(v); setError(null); }}
+          onPasted={() => setShown(false)}
+          shown={shown}
+          label={`Value for ${request.name}`}
+          disabled={busy}
+        />
         <button type="button" className="btn btn-ghost" onClick={() => void paste()} disabled={busy} data-secret-paste>Paste</button>
         <button
           type="button"
