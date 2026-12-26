@@ -11,6 +11,7 @@ import { SIMPLE_ITEMS, officialSurface, pieceChoice, pieceOn } from '@nekko-agen
 import { setChoice, useSimpleChoices } from '../simpleMode.js';
 import { Toggle } from './primitives/Toggle.js';
 import { openSettingsGroup, saveSettings, SETTINGS_INDEX, SETTINGS_PAGES, type SettingEntry } from '../settingsIndex.js';
+import { tx } from '../texts.js';
 import { finderAge, findTextFor } from '../views/chatFinder.js';
 import { chatIndex, refreshChatIndex, staleChats, type IndexProgress } from '../views/chatFinderIndex.js';
 import type { ArtifactEntry } from '../artifactsIndex.js';
@@ -138,7 +139,7 @@ export function CommandPalette() {
     const pageLabel = (group: string) => SETTINGS_PAGES.find((p) => p.group === group)?.label ?? group;
     return [
       ...commands.map((command): Doc => ({ id: `command:${command.id}`, kind: 'command', title: command.label, crumbs: ['Commands'], context: command.description, data: { type: 'command', command } })),
-      ...SETTINGS_PAGES.map((p): Doc => ({ id: `page:${p.group}`, kind: 'page', title: p.label, crumbs: ['Settings'], context: `Covers ${p.keywords}`, data: { type: 'page', group: p.group } })),
+      ...SETTINGS_PAGES.map((p): Doc => ({ id: `page:${p.group}`, kind: 'page', title: tx(p.label), crumbs: ['Settings'], context: `Covers ${p.keywords}`, data: { type: 'page', group: p.group } })),
       ...(settings ? SETTINGS_INDEX : []).map((e): Doc => ({
         id: `setting:${e.id}`, kind: 'setting', title: e.label, crumbs: ['Settings', pageLabel(e.group)],
         context: e.keywords ? `Also matches ${e.keywords}` : e.control.kind === 'toggle' ? 'A switch: Enter flips it' : 'A choice: Enter steps through it',
