@@ -794,6 +794,14 @@ export interface ConnectivityNotice {
   content: string;
 }
 
+/** What `claude:folderTrust` answers: whose own Claude Code settings may run. */
+export interface ClaudeFolderTrust {
+  /** Folders with settings that were left out, and the files that could run programs. Null when the chat's folders can't be read here. */
+  waiting: { folder: string; files: string[] }[] | null;
+  /** Every folder the profile trusts. */
+  trusted: string[];
+}
+
 /** The origin of an imported chat. Identifiers and times only, never credentials. */
 export interface ImportedSource {
   provider: string;
