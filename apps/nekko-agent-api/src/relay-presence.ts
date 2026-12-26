@@ -21,6 +21,8 @@ import { accountChannelId } from "./relay.js";
 export const RELAY_PRESENCE_TTL_MS = 5_000;
 const TIMEOUT_MS = 1_500;
 const CHUNK = 50;
+/** Requests at once. A page of a large org can ask about a thousand accounts. */
+const AT_ONCE = 8;
 
 export interface RelayPresenceOptions {
   /** The relay's base URL (or its full `/presence` URL). */
@@ -86,18 +88,28 @@ export class RelayPresence {
     const hashes = new Map<string, string>();
     for (const u of new Set(userIds)) hashes.set(u, accountChannelId(u));
     const t = this.now();
+    // Before asking, never during: the answers below are read from it.
+    if (this.cache.size > 20_000) this.cache.clear();
     const stale = [...new Set(hashes.values())].filter((h) => {
       const c = this.cache.get(h);
       return !c || t - c.at >= this.ttl;
     });
-    for (let i = 0; i < stale.length; i += CHUNK) await this.ask(stale.slice(i, i + CHUNK), t);
+    const chunks = Array.from({ length: Math.ceil(stale.length / CHUNK) }, (_, i) => stale.slice(i * CHUNK, (i + 1) * CHUNK));
+    for (let i = 0; i < chunks.length; i += AT_ONCE) {
+      const answered = await Promise.all(chunks.slice(i, i + AT_ONCE).map((c) => this.ask(c, t)));
+      // A relay that is down costs one wait, not one per chunk.
+      if (!answered.some(Boolean)) {
+        for (const h of chunks.slice(i + AT_ONCE).flat()) this.cache.set(h, { at: t, devices: null });
+        break;
+      }
+    }
     return (userId, deviceId) => {
       const h = hashes.get(userId);
       return !!h && !!this.cache.get(h)?.devices?.has(deviceId);
     };
   }
 
-  private async ask(hashes: string[], at: number): Promise<void> {
+  private async ask(hashes: string[], at: number): Promise<boolean> {
     let answer: Record<string, Set<string>> | null = null;
     try {
       const url = new URL(this.endpoint);
@@ -116,9 +128,9 @@ export class RelayPresence {
     } catch {
       answer = null;
     }
-    if (this.cache.size > 10_000) this.cache.clear();
     // Failure is remembered too (as "unknown"), so a relay that is down costs one wait per few seconds.
     for (const h of hashes) this.cache.set(h, { at, devices: answer ? answer[h] : null });
+    return answer !== null;
   }
 }
 

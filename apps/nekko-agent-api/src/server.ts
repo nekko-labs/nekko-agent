@@ -25,7 +25,7 @@ import { registerHypergate } from "./hypergate.js";
 import { MAX_FRAME_BYTES as MAX_SOCKET_FRAME, registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
 import { registerFleet } from "./fleet.js";
 import { registerPrivacyCases } from "./privacy-cases.js";
-import { registerOrgs } from "./orgs.js";
+import { type OrgLimits, registerOrgs } from "./orgs.js";
 import { registerRelay, type RelayOptions } from "./relay.js";
 import { registerRunners, type RunnersOptions } from "./runners.js";
 import { registerBlobs } from "./blobs.js";
@@ -75,6 +75,8 @@ export interface ServerOptions {
   orgsEnabled?: boolean;
   /** Lower-case emails; when non-empty only these accounts may create orgs, accept invites or use the org fleet. */
   orgsAllowedEmails?: string[];
+  /** People and computers one org may hold; 5,000 of each by default. */
+  orgLimits?: Partial<OrgLimits>;
   /**
    * Account gate (issue #2932): when either list is non-empty only accounts
    * with a proven email in them may sign in or use a token. Lower-case.
@@ -424,7 +426,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
     });
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
-    if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
+    if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails, limits: opts.orgLimits });
     // Determine which billing provider to use. billingProvider takes precedence over stripe
     // (lets tests and dev run simulated mode even when Stripe keys are present).
     const activeBillingProvider: BillingProvider | undefined =
