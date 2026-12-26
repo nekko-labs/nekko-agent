@@ -1026,6 +1026,12 @@ impl Turns {
         serde_json::from_value(Value::Array(ws)).ok()
     }
 
+    /// The folders a chat reaches now, its run folder first: what a Claude Code
+    /// launch for it reads settings from. Empty for a chat with none.
+    pub fn reachable_folders(&self, session_id: &str) -> Vec<PathBuf> {
+        self.live_roots(session_id, &[])
+    }
+
     /// The paths a chat's tools may reach now (see [`Turns::chat_folders`]):
     /// its folders, or `fallback` (the folders the turn started with) only when
     /// the chat cannot be read at all, then the outside paths the user approved.
@@ -2673,8 +2679,11 @@ impl Turns {
         };
         let own_settings_only = {
             let (cwd, add_dirs, config_dir) = (cwd.clone(), add_dirs.clone(), config_dir.clone());
+            let profile = shared.stores.scope.dir().to_path_buf();
             tokio::task::spawn_blocking(move || {
-                nekko_harness::leave_out_folder_settings(&cwd, &add_dirs, config_dir.as_deref())
+                // Trusted in Claude Code, or in the chat (folder_trust.rs).
+                let trusted = nekko_harness::TrustedFolders::read(&profile);
+                nekko_harness::leave_out_folder_settings(&cwd, &add_dirs, config_dir.as_deref(), &trusted)
             })
             .await
             .unwrap_or(true)

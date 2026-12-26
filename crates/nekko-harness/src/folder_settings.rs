@@ -3,19 +3,22 @@
 //! In a terminal, Claude Code asks "do you trust this folder?" before it uses
 //! a project's settings. With `-p`, how Nekko runs it, that question is
 //! skipped, so hooks, MCP servers and helper commands a repository ships would
-//! start with the first message. Nekko asks nothing of its own: it follows the
-//! answer the user already gave Claude Code. A folder without one, whose files
+//! start with the first message. Nekko follows the answer the user already gave
+//! Claude Code, or the one they gave in the chat ([`review`] is what it shows
+//! them, [`Trusted`] where it is kept). A folder without either, whose files
 //! name programs or widen what runs without asking, is launched on the user's
 //! own settings only ([`crate::LaunchSpec::own_settings_only`]).
 //!
 //! From Claude Code's `.claude.json` this reads the folders marked trusted and
-//! nothing else, never its credentials.
+//! nothing else, never its credentials, and never writes to it. An answer given
+//! in Nekko holds in Nekko only, for one repository (or one folder outside
+//! any), never for the folders below it.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// What the chat says when a folder's settings were left out.
-pub const LEFT_OUT: &str = "This folder has its own Claude Code settings (hooks, MCP servers, permissions or skills that can run commands). Claude Code has not been told to trust the folder, so they were left out. To use them, run `claude` in the folder once and accept its trust question.";
+pub const LEFT_OUT: &str = "This folder has its own Claude Code settings (hooks, MCP servers, permissions or skills that can run commands). The folder is not trusted yet, so they were left out. To use them, trust the folder in this chat on the computer it runs on, or run `claude` in the folder once and accept its trust question.";
 
 /// The most files looked at under a folder's `.claude`; past it, the folder
 /// counts as declaring something.
@@ -54,11 +57,86 @@ const HARMLESS: &[&str] = &[
 
 /// Whether this launch must leave the folders' own Claude Code settings out.
 /// Worked out for every launch, so a pull that adds a hook is noticed.
-pub fn leave_out(cwd: &Path, add_dirs: &[PathBuf], config_dir: Option<&Path>) -> bool {
+/// `trusted` is what the user trusted in Nekko.
+pub fn leave_out(cwd: &Path, add_dirs: &[PathBuf], config_dir: Option<&Path>, trusted: &Trusted) -> bool {
+    !review(cwd, add_dirs, config_dir, trusted).is_empty()
+}
+
+/// A folder nobody has trusted yet, and the files in it that could run programs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Untrusted {
+    /// What trusting it names: its repository, or the folder itself outside one.
+    pub folder: PathBuf,
+    /// The files and folders that declare something, as full paths.
+    pub files: Vec<PathBuf>,
+}
+
+/// The folders of a launch whose settings are left out until they are trusted.
+pub fn review(cwd: &Path, add_dirs: &[PathBuf], config_dir: Option<&Path>, trusted: &Trusted) -> Vec<Untrusted> {
     let home = home();
     let trust = Trust::read(config_dir, home.as_deref());
-    (declares(cwd, home.as_deref()) && !trust.covers(cwd))
-        || add_dirs.iter().any(|d| dot_claude_runs(&d.join(".claude")) && !trust.covers(d))
+    let mut out: Vec<Untrusted> = Vec::new();
+    let mut add = |dir: &Path, files: Vec<PathBuf>| {
+        if files.is_empty() || trust.covers(dir) || trusted.covers(dir) {
+            return;
+        }
+        let folder = trust_folder(dir);
+        match out.iter_mut().find(|u| u.folder == folder) {
+            Some(u) => u.files.extend(files.into_iter().filter(|f| !u.files.contains(f)).collect::<Vec<_>>()),
+            None => out.push(Untrusted { folder, files }),
+        }
+    };
+    add(cwd, declaring(cwd, home.as_deref()));
+    for dir in add_dirs {
+        add(dir, dot_claude_files(&dir.join(".claude")));
+    }
+    out
+}
+
+/// What trusting `dir` in Nekko names: the main checkout of its repository,
+/// so every worktree shares one answer, or `dir` itself outside a repository.
+fn trust_folder(dir: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    main_checkout(&real).or_else(|| repo_root(&real).map(Path::to_path_buf)).unwrap_or(real)
+}
+
+/// The folders the user trusted in Nekko, in one profile's `trusted-folders.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trusted(Vec<String>);
+
+impl Trusted {
+    pub const FILE: &str = "trusted-folders.json";
+
+    /// The list in `dir`, a profile's folder. Anything unreadable trusts nothing.
+    pub fn read(dir: &Path) -> Self {
+        let saved = std::fs::read(dir.join(Self::FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        Self(saved.unwrap_or_default())
+    }
+
+    pub fn folders(&self) -> &[String] {
+        &self.0
+    }
+
+    /// Trust `folder` (one [`review`] named) or stop trusting it, and save.
+    pub fn set(&mut self, dir: &Path, folder: &Path, on: bool) -> std::io::Result<()> {
+        let name = key(folder);
+        let mut next = self.0.clone();
+        next.retain(|f| *f != name);
+        if on {
+            next.push(name);
+        }
+        // Whole or not at all: a torn list would read as nothing trusted.
+        let tmp = dir.join(format!("{}.tmp", Self::FILE));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&next)?)?;
+        std::fs::rename(&tmp, dir.join(Self::FILE))?;
+        self.0 = next;
+        Ok(())
+    }
+
+    /// Exactly the repository or folder that was trusted, never one inside it.
+    fn covers(&self, dir: &Path) -> bool {
+        !self.0.is_empty() && self.0.contains(&key(&trust_folder(dir)))
+    }
 }
 
 fn home() -> Option<PathBuf> {
@@ -141,22 +219,25 @@ fn repo_root(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|a| a.join(".git").symlink_metadata().is_ok())
 }
 
-/// Whether anything Claude Code would read for a chat in `cwd` runs a program
-/// or widens what runs without asking: `.claude` up to the repository's root,
-/// and `.mcp.json` in every folder above. The user's home folder is their own.
-fn declares(cwd: &Path, home: Option<&Path>) -> bool {
+/// The files Claude Code would read for a chat in `cwd` that run a program or
+/// widen what runs without asking: `.claude` up to the repository's root, and
+/// `.mcp.json` in every folder above. The user's home folder is their own.
+fn declaring(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     let cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let home = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
     let root = repo_root(&cwd).unwrap_or(&cwd);
-    cwd.ancestors().take_while(|a| Some(*a) != home.as_deref()).any(|a| {
-        mcp_servers(&a.join(".mcp.json"))
-            || (a.starts_with(root) && {
-                let dot = a.join(".claude");
-                settings_run(&dot.join("settings.json"))
-                    || settings_run(&dot.join("settings.local.json"))
-                    || dot_claude_runs(&dot)
-            })
-    })
+    let mut files = Vec::new();
+    for a in cwd.ancestors().take_while(|a| Some(*a) != home.as_deref()) {
+        files.extend(Some(a.join(".mcp.json")).filter(|f| mcp_servers(f)));
+        if a.starts_with(root) {
+            let dot = a.join(".claude");
+            files.extend(
+                ["settings.json", "settings.local.json"].map(|f| dot.join(f)).into_iter().filter(|f| settings_run(f)),
+            );
+            files.extend(dot_claude_files(&dot));
+        }
+    }
+    files
 }
 
 /// A JSON file: `None` when there is none, `Err` when it cannot be read.
@@ -208,11 +289,15 @@ fn mcp_servers(path: &Path) -> bool {
     }
 }
 
-/// Whether a skill, command or agent in this `.claude` names hooks or MCP
-/// servers in its header: those run once it is used, with no question.
-fn dot_claude_runs(dot: &Path) -> bool {
+/// The folders of this `.claude` where a skill, command or agent names hooks or
+/// MCP servers in its header: those run once it is used, with no question.
+fn dot_claude_files(dot: &Path) -> Vec<PathBuf> {
     let mut left = MAX_FILES;
-    ["skills", "commands", "agents"].iter().any(|d| headers_run(&dot.join(d), MAX_DEPTH, &mut left))
+    ["skills", "commands", "agents"]
+        .map(|d| dot.join(d))
+        .into_iter()
+        .filter(|d| headers_run(d, MAX_DEPTH, &mut left))
+        .collect()
 }
 
 fn headers_run(dir: &Path, depth: usize, left: &mut usize) -> bool {
@@ -289,7 +374,11 @@ mod tests {
         }
 
         fn left_out(&self, cwd: &str) -> bool {
-            leave_out(&self.0.join(cwd), &[], Some(&self.0.join("config")))
+            leave_out(&self.0.join(cwd), &[], Some(&self.0.join("config")), &Trusted::read(&self.0))
+        }
+
+        fn review(&self, cwd: &str) -> Vec<Untrusted> {
+            review(&self.0.join(cwd), &[], Some(&self.0.join("config")), &Trusted::read(&self.0))
         }
     }
 
@@ -375,7 +464,7 @@ mod tests {
             assert!(d.left_out("repo"), "{file}");
             // Another folder of the chat offers its skills too.
             let (cwd, config) = (d.0.join("config"), d.0.join("config"));
-            assert!(leave_out(&cwd, &[d.0.join("repo")], Some(&config)), "{file}");
+            assert!(leave_out(&cwd, &[d.0.join("repo")], Some(&config), &Trusted::default()), "{file}");
             std::fs::remove_file(d.0.join(&path)).unwrap();
         }
     }
@@ -412,5 +501,43 @@ mod tests {
         d.write("other/.claude/settings.json", HOOK);
         d.write("other/.git", &format!("gitdir: {}\n", d.0.join("repo/.git/worktrees/wt").display()));
         assert!(d.left_out("other"));
+    }
+
+    #[test]
+    fn a_folder_trusted_in_nekko_is_that_repository_and_nothing_inside_it() {
+        let d = Dir::new("nekko-trust");
+        d.write("repo/.claude/settings.json", HOOK);
+        d.write("repo/.mcp.json", r#"{"mcpServers":{"s":{"command":"x"}}}"#);
+        d.write("repo/a/file", "");
+        // The review names the repository and every file that declares something.
+        let found = d.review("repo/a");
+        assert_eq!(
+            found,
+            [Untrusted {
+                folder: d.0.join("repo"),
+                files: vec![d.0.join("repo/.mcp.json"), d.0.join("repo/.claude/settings.json")],
+            }]
+        );
+        let mut trusted = Trusted::read(&d.0);
+        trusted.set(&d.0, &found[0].folder, true).unwrap();
+        assert!(!d.left_out("repo"));
+        assert!(!d.left_out("repo/a"));
+        // Another repository inside the trusted one has its own answer.
+        d.write("repo/inner/.git/HEAD", "");
+        d.write("repo/inner/.claude/settings.json", HOOK);
+        assert!(d.left_out("repo/inner"));
+        // A linked worktree is the same repository.
+        d.write("wt/.claude/settings.json", HOOK);
+        d.write("repo/.git/worktrees/wt/commondir", "../..\n");
+        d.write("repo/.git/worktrees/wt/gitdir", &format!("{}\n", d.0.join("wt/.git").display()));
+        d.write("wt/.git", &format!("gitdir: {}\n", d.0.join("repo/.git/worktrees/wt").display()));
+        assert!(!d.left_out("wt"));
+        // Twice is once, and taking it back leaves the settings out again.
+        trusted.set(&d.0, &found[0].folder, true).unwrap();
+        assert_eq!(Trusted::read(&d.0).folders().len(), 1);
+        trusted.set(&d.0, &found[0].folder, false).unwrap();
+        assert!(d.left_out("repo"));
+        d.write(Trusted::FILE, "{ broken");
+        assert!(d.left_out("repo"));
     }
 }
