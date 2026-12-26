@@ -14,7 +14,7 @@ frames (`{type:'c', cid, data}`) and the agent unicasts back (`{type:'d', cid,
 data}`), so no device ever receives another's traffic. The agent can `kick` a
 cid (revocation). Device auth itself is end-to-end (the HELLO handshake rides
 the ciphertext); the relay just enforces the room key, frame-size caps, a
-per-connection rate limit, and client/room limits. Full user-facing guide,
+per-connection rate limit, 600 connections a minute per address, and client/room limits. Full user-facing guide,
 including self-hosting (Docker / Compose / Coolify / Fly): [docs/REMOTE.md](../../docs/REMOTE.md).
 
 ```bash

@@ -144,6 +144,26 @@ describe('a relay on two machines', () => {
     expect(await failed.json()).toEqual({ online: false });
   });
 
+  it('refuses an address that dials too often, and only that one', async () => {
+    const { app } = buildRelay({ allowUnauthenticated: true, behindFly: true, limits: { dialsPerMin: 2 } });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as AddressInfo).port;
+    const answer = async (ip: string) => {
+      const s = dial(port, '127.0.0.1');
+      s.write(`GET ${room('r1', 'agent')} HTTP/1.1\r\nhost: x\r\nfly-client-ip: ${ip}\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-key: ${'a'.repeat(22)}==\r\nsec-websocket-version: 13\r\n\r\n`);
+      const [first] = await once(s, 'data');
+      const status = String(first).split(' ')[1];
+      if (status === '429') await once(s, 'end');
+      s.destroy();
+      return status;
+    };
+    try {
+      expect([await answer('1.1.1.1'), await answer('1.1.1.1'), await answer('1.1.1.1'), await answer('2.2.2.2')]).toEqual(['101', '101', '429', '101']);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('ends the socket it handed over', async () => {
     const [us, tokyo] = [await machine('us'), await machine('tokyo')];
     await linked(us, tokyo);

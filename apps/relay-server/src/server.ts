@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import {
   CARD_LEVELS,
@@ -119,6 +120,8 @@ export interface RelayLimits {
   maxClientsPerRoom: number;
   /** Max rooms held in memory. */
   maxRooms: number;
+  /** Max `/relay` connections one address may open a minute. High: an office shares one, and all of it reconnects after a restart. */
+  dialsPerMin: number;
   /** Token bucket: sustained frames/second per connection. */
   ratePerSec: number;
   /** Token bucket: burst capacity per connection. */
@@ -129,6 +132,7 @@ export const DEFAULT_LIMITS: RelayLimits = {
   maxFrameBytes: 32 * 1024 * 1024,
   maxClientsPerRoom: 16,
   maxRooms: 10_000,
+  dialsPerMin: 600,
   ratePerSec: 40,
   rateBurst: 400,
 };
@@ -234,6 +238,8 @@ function allow(b: Bucket, limits: RelayLimits): boolean {
 
 export interface RelayOptions {
   limits?: Partial<RelayLimits>;
+  /** Fly's proxy is in front, so its `fly-client-ip` can be trusted. */
+  behindFly?: boolean;
   /**
    * Managed-hosting gate: when set, agents must connect with `&access=<token>`
    * and the relay authorizes enrollment via `POST <authzUrl>` with a bearer
@@ -441,6 +447,12 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
 
   const app = Fastify();
   app.register(websocket, { options: { maxPayload: limits.maxFrameBytes } });
+  // Nothing else ends a socket that asked to upgrade and got a plain answer.
+  app.addHook('onSend', async (req, reply) => {
+    if (!req.headers.upgrade) return;
+    reply.header('connection', 'close');
+    reply.raw.once('finish', () => req.raw.socket.end());
+  });
 
   // Liveness: a half-open socket (a sleeping laptop, a dropped network) never closes by itself.
   const pingMs = opts.liveness?.pingMs ?? PING_MS;
@@ -499,17 +511,18 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     const r = rooms.get(code);
     const id = peers.home(code, r?.keyHash ? { agent: r.agent !== null } : null);
     if (!id) return;
-    reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`);
-    if (req.headers.upgrade) {
-      // Nothing else ends a socket that asked to upgrade and didn't.
-      reply.raw.once('finish', () => req.raw.socket.end());
-      reply.header('connection', 'close');
-    }
-    return reply.send();
+    return reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`).send();
   };
 
-  app.register(async () => {
-    app.get('/relay', { websocket: true, preValidation: toRoomsMachine }, async (socket: any, req) => {
+  app.register(async (scope) => {
+    // Each dial with an unknown token asks the Cloud API about it.
+    // shortcut: on Fly an IPv6 address counts alone, group by /64 if someone rotates through theirs.
+    await scope.register(rateLimit, {
+      max: limits.dialsPerMin,
+      timeWindow: 60_000,
+      ...(opts.behindFly && { keyGenerator: (req: FastifyRequest) => String(req.headers['fly-client-ip'] ?? req.ip) }),
+    });
+    scope.get('/relay', { websocket: true, preValidation: toRoomsMachine }, async (socket: any, req) => {
       watch(socket);
       const q = req.query as Record<string, string>;
       const code = q.room;

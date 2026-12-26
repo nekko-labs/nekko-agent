@@ -14,7 +14,7 @@ async function main() {
   // Nekko Cloud Relay (decision 0116): the public half of the Cloud API's ticket signing key.
   const ticketText = brandEnv('RELAY_TICKET_KEY');
   const ticketKey = ticketText ? parseTicketKey(ticketText) : undefined;
-  const { app, peers } = buildRelay({ peers: peersFromEnv(process.env, PORT, brandEnv('RELAY_PEER_SECRET')), authzUrl, allowUnauthenticated, ticketKey, presenceSecret: brandEnv('RELAY_PRESENCE_SECRET') || undefined });
+  const { app, peers } = buildRelay({ behindFly: !!process.env.FLY_APP_NAME, peers: peersFromEnv(process.env, PORT, brandEnv('RELAY_PEER_SECRET')), authzUrl, allowUnauthenticated, ticketKey, presenceSecret: brandEnv('RELAY_PRESENCE_SECRET') || undefined });
   // Learn what the other machines hold before taking connections.
   await peers?.start();
   await app.listen({ port: PORT, host: HOST });
