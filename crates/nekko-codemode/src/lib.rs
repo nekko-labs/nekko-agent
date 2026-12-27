@@ -51,8 +51,14 @@ pub const DIRECT: &[&str] = &[
     "todos",
 ];
 
-/// Above this many estimated tokens, `run_code`'s index lists names only.
+/// Above this many estimated tokens, `run_code`'s index lists names only,
+/// except for [`CORE`].
 const INDEX_BUDGET: u64 = 1_200;
+
+/// The tools nearly every task needs. The index always shows how to call them:
+/// with many MCP servers connected it falls back to names, and a small model
+/// then guesses the fields instead of calling `search_tools`.
+pub(crate) const CORE: &[&str] = &["read_file", "write_file", "edit_file", "glob", "grep", "list_dir", "bash"];
 
 /// `estimateTokens`: about four UTF-16 code units a token.
 pub fn tokens(text: &str) -> u64 {
@@ -92,16 +98,12 @@ pub fn specs(wrapped: &[Value]) -> [Value; 2] {
             "limit": { "type": "integer", "description": "Most tools to return. Default 8." },
         } },
     });
-    let examples = ["read_file", "write_file", "bash"]
-        .into_iter()
-        .filter(|n| wrapped.iter().any(|t| name(t) == *n))
-        .filter_map(run::input_example)
-        .collect::<Vec<_>>();
-    let examples = if examples.is_empty() { String::new() } else { format!(" Examples: `{}`.", examples.join("`, `")) };
+    let examples = run::examples(wrapped);
+    let examples = if examples.is_empty() { String::new() } else { format!(" Examples: {examples}.") };
     let run = json!({
         "name": RUN_CODE,
         "description": format!(
-            "Run a plain JavaScript async function body: use `await` and `return` directly, with no Markdown fences, TypeScript annotations, or imports. This is QuickJS, not Node.js: no `require`, `fs`, `process`, or direct filesystem or network access. Use `search_tools` for the exact input fields. Call `await tools.<name>({{ field: value }})` with one object of named fields, never positional arguments or a bare command string.{examples} Each tool returns a string (JSON.parse it when it is JSON) or throws a ToolError (including on non-zero exit). Wrap independent calls in try/catch; the error has `.output`, `.tool`, and `.exitCode` (when known). Calls run one at a time and are approved and guarded like direct calls. Return only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. `setTimeout` runs its callback when the script is waiting and `clearTimeout` cancels it (`setInterval` is not available). Tools:\n{}",
+            "Run a plain JavaScript async function body: use `await` and `return` directly, with no Markdown fences, TypeScript annotations, or imports. This is QuickJS, not Node.js: no `require`, `fs`, `process`, or direct filesystem or network access. Use `search_tools` for the exact input fields. Call `await tools.<name>({{ field: value }})` with one object of named fields.{examples} Each tool returns a string (JSON.parse it when it is JSON) or throws a ToolError (including on non-zero exit). Wrap independent calls in try/catch; the error has `.output`, `.tool`, and `.exitCode` (when known). Calls run one at a time and are approved and guarded like direct calls. Return only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. `setTimeout` runs its callback when the script is waiting and `clearTimeout` cancels it (`setInterval` is not available). Tools:\n{}",
             index(wrapped)
         ),
         "parameters": { "type": "object", "required": ["code"], "properties": {
@@ -111,14 +113,20 @@ pub fn specs(wrapped: &[Value]) -> [Value; 2] {
     [search, run]
 }
 
-/// One line a tool, with its first sentence while that stays small.
+/// One line a tool: the core ones with their fields, the rest with their first
+/// sentence while that stays small.
 fn index(wrapped: &[Value]) -> String {
-    let full: Vec<String> = wrapped.iter().map(|t| format!("- {}: {}", name(t), decl::summary(t, 100))).collect();
-    let full = full.join("\n");
-    if tokens(&full) <= INDEX_BUDGET {
-        return full;
+    let (core, rest): (Vec<&Value>, Vec<&Value>) = wrapped.iter().partition(|t| CORE.contains(&name(t)));
+    let mut lines: Vec<String> =
+        core.iter().map(|t| format!("- {}: {}", decl::signature(t), decl::summary(t, 100))).collect();
+    let full: Vec<String> = rest.iter().map(|t| format!("- {}: {}", name(t), decl::summary(t, 100))).collect();
+    if tokens(&full.join("\n")) <= INDEX_BUDGET {
+        lines.extend(full);
+    } else {
+        let names = rest.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
+        lines.push(format!("More tools, whose fields `search_tools` gives: {names}"));
     }
-    wrapped.iter().map(name).collect::<Vec<_>>().join(", ")
+    lines.join("\n")
 }
 
 /// `search_tools`: the declarations of the best matches for `query`.
@@ -257,7 +265,7 @@ mod tests {
             offered.iter().map(name).collect::<Vec<_>>(),
             ["search_tools", "run_code", "update_plan", "ask_user"]
         );
-        assert!(offered[1]["description"].as_str().unwrap().contains("- read_file: Read a file."));
+        assert!(offered[1]["description"].as_str().unwrap().contains("- tools.read_file({ path }): Read a file."));
         assert_eq!(offer(vec![json!({ "name": "ask_user" })], &[]).len(), 1);
         // The user's notes are one call away, not behind `search_tools` (#4094).
         let (direct, _) = split(vec![json!({ "name": "recall_memory" }), tool("grep", "Search.")]);
@@ -279,12 +287,15 @@ mod tests {
 
     #[test]
     fn a_long_index_lists_names_only() {
-        let many: Vec<Value> =
+        let mut many: Vec<Value> =
             (0..300).map(|i| tool(&format!("mcp__gh__tool_{i}"), "Does a thing on GitHub. More words.")).collect();
+        many.insert(150, tool("read_file", "Read a file."));
         let [_, run] = specs(&many);
         let d = run["description"].as_str().unwrap();
         assert!(d.contains("mcp__gh__tool_0, mcp__gh__tool_1"));
         assert!(!d.contains("Does a thing"));
+        // However many servers are connected, the core tools keep their fields.
+        assert!(d.contains("- tools.read_file({ path }): Read a file."));
     }
 
     #[test]

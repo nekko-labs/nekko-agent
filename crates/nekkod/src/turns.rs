@@ -4742,12 +4742,12 @@ impl TurnTools {
     /// makes comes back here to run as `<id>.<n>` through [`Self::guarded`],
     /// so approvals, guardrails, hooks and the unattended policy see it as
     /// they would a direct call. Stop interrupts the script.
-    async fn run_code(&self, code: &CodeMode, id: &str, input: &Value) -> Value {
+    async fn run_code(&self, code: &Arc<CodeMode>, id: &str, input: &Value) -> Value {
         type Ask = (String, Value, std::sync::mpsc::Sender<(String, bool)>);
         let Some(source) = input.get("code").and_then(Value::as_str).map(str::to_string) else {
             return error(id, "run_code needs `code`: the body of an async function.");
         };
-        let names: Vec<String> = code.wrapped.iter().map(|t| turn::catalog::name(t).to_string()).collect();
+        let mode = code.clone();
         let (tx, mut rx) = mpsc::unbounded_channel::<Ask>();
         let cancel = self.shared.cancel.clone();
         let script = tokio::task::spawn_blocking(move || {
@@ -4760,7 +4760,7 @@ impl TurnTools {
                 answer.recv().unwrap_or_else(|_| ended())
             });
             let limits = nekko_codemode::Limits::default();
-            nekko_codemode::run::run(&source, &names, &limits, Box::new(move || cancel.is_cancelled()), host)
+            nekko_codemode::run::run(&source, &mode.wrapped, &limits, Box::new(move || cancel.is_cancelled()), host)
         });
         let mut n = 0;
         while let Some((name, input, back)) = rx.recv().await {

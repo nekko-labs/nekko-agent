@@ -48,9 +48,9 @@ Sandbox chats always use the tool list. Their few tools already run in the conta
   }): Promise<string>;
   ```
 
-- **`run_code`** runs JavaScript as the body of an async function. `await tools.<name>(input)` calls a tool and returns its output as a string, and a failed tool throws a `ToolError` the script can catch. `return` sets what the model sees, alongside anything sent to `console.log`. Its description lists the available tools, one line each.
+- **`run_code`** runs JavaScript as the body of an async function. `await tools.<name>(input)` calls a tool and returns its output as a string, and a failed tool throws a `ToolError` the script can catch. `return` sets what the model sees, alongside anything sent to `console.log`. Its description lists the available tools, one line each. The file, search and shell tools always show their field names there; when many MCP servers are connected, the other tools are listed by name only and `search_tools` gives their fields.
 
-When the model calls a tool, it passes one JSON-serializable object with named fields. For example:
+The model is asked to pass one JSON-serializable object with named fields. For example:
 
 ```js
 const text = await tools.read_file({ path: 'notes.txt' });
@@ -58,7 +58,11 @@ await tools.write_file({ path: 'copy.txt', content: text });
 return await tools.bash({ command: 'echo done' });
 ```
 
-A tool without required fields can be called without an argument. The signatures from `search_tools` are a reference, not TypeScript to paste into the script. `run_code` takes plain JavaScript without Markdown fences or imports. It does not support Node.js APIs like `require('fs')`. A bare command is not a script; use the enabled shell tool with its `command` field instead. Invalid argument shapes are rejected before the call reaches the host.
+Small models often write plain arguments instead, as in `tools.read_file('notes.txt')`, `tools.write_file('copy.txt', text)` or `tools.grep('TODO', { path: 'src' })`. Those work too: each plain argument fills the tool's next required field, in order, when its type matches. Your chat checks and approves the resulting named call, exactly as if the model had written it that way. An argument that does not fit is refused with the right call shown, never dropped.
+
+A script that calls tools but forgets to `return` or log anything gets back what those tools returned, cut at 8,000 characters.
+
+A tool without required fields can be called without an argument. The signatures from `search_tools` are a reference, not TypeScript to paste into the script. `run_code` takes plain JavaScript without Markdown fences or imports. It does not support Node.js APIs like `require('fs')`. A bare command is not a script and is never run as one; the error shows how to pass it to the shell tool. Invalid argument shapes are rejected before the call reaches the host.
 
 If the script cannot be parsed, no part of it runs. The failed `run_code` result tells the model where the parser got stuck when a line is available, gives targeted hints for unexpected `)` and `:`, and asks the model to send a corrected call on its next normal step. The sandbox does not edit or rerun the script itself. Runtime errors do not get that retry instruction: earlier tool calls might already have run.
 
