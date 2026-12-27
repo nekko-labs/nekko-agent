@@ -3,6 +3,27 @@ import XCTest
 @testable import NekkoProtocol
 
 final class ChatListLayoutTests: XCTestCase {
+    func testSnapshotUsesCurrentActivityAndDoesNotDuplicateNeedsYou() throws {
+        let list = try chats("""
+        [{"id":"a","title":"One"},{"id":"b","title":"Two","lastReplyText":"Here is the answer"}]
+        """)
+        let activity: [String: Activity] = ["a": .running, "b": .needsYou]
+        let project = ChatListSnapshot(list, activity: activity, groupBy: .project, query: "", texts: [:])
+        XCTAssertEqual(project.filtered.map { $0.id }, ["a", "b"])
+        XCTAssertEqual(project.needsYou.map { $0.id }, ["b"])
+        XCTAssertEqual(project.activity["a"], .running)
+        let status = ChatListSnapshot(list, activity: activity, groupBy: .status, query: "", texts: [:])
+        XCTAssertTrue(status.needsYou.isEmpty)
+        XCTAssertEqual(status.activity["b"], .needsYou)
+        let search = ChatListSnapshot(list, activity: activity, groupBy: .project, query: "answer", texts: [:])
+        XCTAssertTrue(search.needsYou.isEmpty)
+        XCTAssertEqual(search.filtered.map { $0.id }, ["b"])
+        XCTAssertTrue(try XCTUnwrap(search.snippets["b"]).contains("answer"))
+        let next = ChatListSnapshot(list, activity: ["a": .needsYou], groupBy: .project, query: "", texts: [:])
+        XCTAssertEqual(next.needsYou.map { $0.id }, ["a"])
+        XCTAssertNil(next.activity["b"])
+    }
+
     func testGroupDisclosureDefaultsAndSearch() {
         let project = ChatSection(key: "project", name: "Project", chats: [], activeCount: 0, archivedCount: 0)
         XCTAssertFalse(project.isOpen(opened: [], searching: false))

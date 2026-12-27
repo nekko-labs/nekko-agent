@@ -53,11 +53,17 @@ struct ChatsView: View {
     private var phoneBar: Bool { UIDevice.current.userInterfaceIdiom == .phone && selection == nil }
 
     var body: some View {
+        // Resolve the combined list once per render. Keep these reads observable
+        // so updates from a running agent reach the list on the next render.
+        let summaries = listSummaries
+        let list = ChatListSnapshot(summaries, activity: listActivity, groupBy: view.groupBy,
+                                    query: query, texts: query.isEmpty ? [:] : store.finderTexts)
+        let sections = sections(for: list)
         Group {
             if let selection {
-                List(selection: selection) { rows.listRowSeparator(.hidden).listSectionSeparator(.hidden) }
+                List(selection: selection) { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             } else {
-                List { rows.listRowSeparator(.hidden).listSectionSeparator(.hidden) }
+                List { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
         // Agents gives way as the bar opens into the composer, and comes back as it minimizes.
@@ -82,16 +88,16 @@ struct ChatsView: View {
             await store.refreshFleet()
         }
         // The rows' PR states: looked up as chats name PRs or move on, and every few minutes.
-        .task(id: rowPrsKey) { await store.loadRowPrs(listSummaries) }
+        .task(id: rowPrsKey(summaries)) { await store.loadRowPrs(summaries) }
         // What the chats said, from each chat's computer, only while someone searches (#3448).
-        .task(id: finderKey) {
+        .task(id: finderKey(summaries)) {
             guard !query.isEmpty else { return }
-            await store.loadFinderTexts(listSummaries)
+            await store.loadFinderTexts(summaries)
         }
         // The desktop calls them agents; so does the side panel (2026-12-07).
         .navigationTitle("Agents")
         .toolbar {
-            RootMascot(working: listActivity.values.contains(.running), pull: pull)
+            RootMascot(working: list.activity.values.contains(.running), pull: pull)
             ToolbarItem(placement: .topBarLeading) {
                 ZStack {
                     ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() })
@@ -127,7 +133,7 @@ struct ChatsView: View {
         .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel, paused: !onScreen))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .overlay(alignment: .top) { if store.summariesLoading && summaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if phoneBar && !searching && !morph.mounted {
                 // The slim bar: the closed composer. An unsent message waits in it.
@@ -212,7 +218,7 @@ struct ChatsView: View {
         return Self.newDraft(in: store.drafts, query: query)
     }
 
-    @ViewBuilder private var rows: some View {
+    @ViewBuilder private func rows(_ list: ChatListSnapshot, sections: [ChatSection], empty: Bool) -> some View {
             let draft = visibleNewDraft
             if computersInView {
                 // Every paired computer and its connection, in one slim row; a problem opens to its fix.
@@ -226,7 +232,7 @@ struct ChatsView: View {
                     .listRowSeparator(.hidden).listRowBackground(Color.clear)
                     .accessibilityIdentifier("chats.savedList")
             }
-            if listSummaries.isEmpty && store.summariesLoaded && !store.summariesLoading, filter == nil || filter == store.activeId, let e = store.lastError {
+            if empty && store.summariesLoaded && !store.summariesLoading, filter == nil || filter == store.activeId, let e = store.lastError {
                 // A list that failed to load is not an empty one.
                 VStack(spacing: 10) {
                     Label("Couldn’t load the chats", systemImage: "exclamationmark.triangle")
@@ -239,7 +245,7 @@ struct ChatsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
                 .listRowBackground(Color.clear)
-            } else if draft == nil && listSummaries.isEmpty && scopeLoaded && !store.summariesLoading {
+            } else if draft == nil && empty && scopeLoaded && !store.summariesLoading {
                 // Not ContentUnavailableView: its fixed layout clips at large text sizes.
                 VStack(spacing: 10) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(palette.inkSoft)
@@ -269,7 +275,7 @@ struct ChatsView: View {
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("chats.newDraft")
             }
-            if draft == nil && !query.isEmpty && filtered.isEmpty {
+            if draft == nil && !query.isEmpty && list.filtered.isEmpty {
                 Text("No chats match “\(query)”.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity).padding(.vertical, 24).listRowBackground(Color.clear)
             }
@@ -281,14 +287,14 @@ struct ChatsView: View {
                 }
             }
             // Status groups lead with their own Needs you group.
-            if !needsYou.isEmpty && query.isEmpty && view.groupBy != .status {
-                Section { ForEach(needsYou) { row($0) } } header: { GroupHeading("Needs you", count: "\(needsYou.count)") }
+            if !list.needsYou.isEmpty {
+                Section { ForEach(list.needsYou) { row($0, list: list) } } header: { GroupHeading("Needs you", count: "\(list.needsYou.count)") }
             }
-            ForEach(query.isEmpty || !filtered.isEmpty ? sections : []) { g in
+            ForEach(query.isEmpty || !list.filtered.isEmpty ? sections : []) { g in
                 Section {
-                    if g.isOpen(opened: opened, searching: !query.isEmpty) { sectionRows(g) }
+                    if g.isOpen(opened: opened, searching: !query.isEmpty) { sectionRows(g, list: list) }
                 } header: {
-                    if g.key != ChatGroup.general && g.key != "all" { sectionHeading(g) }
+                    if g.key != ChatGroup.general && g.key != "all" { sectionHeading(g, activity: list.activity, sections: sections) }
                 }.listSectionSeparator(.hidden)
             }
             // The computer's Monitors (FD-5): hardware, running chats, what needs you, the next automations.
@@ -304,13 +310,13 @@ struct ChatsView: View {
     }
 
     /// A group's chats: the recent few unless it was expanded or a search is on, then Show more / Show fewer.
-    @ViewBuilder private func sectionRows(_ g: ChatSection) -> some View {
-        let split = ChatSections.split(g, activity: listActivity, now: nowMs)
+    @ViewBuilder private func sectionRows(_ g: ChatSection, list: ChatListSnapshot) -> some View {
+        let split = ChatSections.split(g, activity: list.activity, now: nowMs)
         let all = !query.isEmpty || expanded.contains(g.key)
         if g.chats.isEmpty {
             Text("No active agents").font(.footnote).foregroundStyle(palette.inkFaint).listRowBackground(Color.clear)
         }
-        ForEach(all ? g.chats : split.shown) { row($0) }
+        ForEach(all ? g.chats : split.shown) { row($0, list: list) }
         if query.isEmpty && split.hidden > 0 {
             Button {
                 withAnimation { flip(&expanded, g.key) }
@@ -326,9 +332,9 @@ struct ChatsView: View {
     }
 
     /// A group's heading: tap to fold it, and on project groups, drag it to a new place.
-    @ViewBuilder private func sectionHeading(_ g: ChatSection) -> some View {
+    @ViewBuilder private func sectionHeading(_ g: ChatSection, activity: [String: Activity], sections: [ChatSection]) -> some View {
         let open = g.isOpen(opened: opened, searching: !query.isEmpty)
-        let live = g.key == "status:watching" ? g.watchingCount > 0 : ["status:building", "status:verifying"].contains(g.key) && g.headerActivity(listActivity) == .running
+        let live = g.key == "status:watching" ? g.watchingCount > 0 : ["status:building", "status:verifying"].contains(g.key) && g.headerActivity(activity) == .running
             && g.chats.contains { confirmed($0) }
         let heading = Button {
             // Search reveals matching rows temporarily, without changing the saved choice.
@@ -560,8 +566,8 @@ struct ChatsView: View {
         return reduceMotion
     }
 
-    private var sections: [ChatSection] {
-        ChatSections.make(filtered, folders: listFolders, view: view, activity: listActivity,
+    private func sections(for list: ChatListSnapshot) -> [ChatSection] {
+        ChatSections.make(list.filtered, folders: listFolders, view: view, activity: list.activity,
                           groupOrder: app.prefs.groupOrder[groupOrderKey] ?? [],
                           sources: placesInView.map { ChatSource(id: $0.id, name: $0.name) },
                           sourceOf: { placeId(of: $0) }, now: nowMs)
@@ -576,18 +582,8 @@ struct ChatsView: View {
         dropTarget = nil
     }
 
-    /// Every word of the search, in the title, first prompt or last reply, archived chats too, and
-    /// in what the chats said once their computer sends it (#3448).
-    private var hits: [ChatHit] { FinderSearch.hits(listSummaries, query, texts: store.finderTexts) }
-    private var filtered: [SessionSummary] { hits.map(\.chat) }
-    /// The line that matched, for a chat found beyond its title.
-    private var snippets: [String: String] {
-        guard !query.isEmpty else { return [:] }
-        return Dictionary(hits.compactMap { h in h.snippet.map { (h.chat.id, $0) } }, uniquingKeysWith: { a, _ in a })
-    }
-
     /// Changes when the search starts or stops, or a listed chat moves on.
-    private var finderKey: String {
+    private func finderKey(_ listSummaries: [SessionSummary]) -> String {
         query.isEmpty ? "" : listSummaries.map { "\($0.id):\($0.updatedAt)" }.joined(separator: ",")
     }
 
@@ -653,7 +649,7 @@ struct ChatsView: View {
 
     /// The row's state: the events', else the list's own word that a turn runs (one that began
     /// while this phone was away), so a chat under Building never wears the Done check.
-    private func rowActivity(_ s: SessionSummary) -> Activity? { listActivity[s.id] ?? (s.running ? .running : nil) }
+    private func rowActivity(_ s: SessionSummary, in list: ChatListSnapshot) -> Activity? { list.activity[s.id] ?? (s.running ? .running : nil) }
 
     /// Its computer has said so since it connected; otherwise the row shows the last known state.
     private func confirmed(_ s: SessionSummary) -> Bool { PhoneProviders.isPhoneChat(s.id) || store.confirms(owner(s)) }
@@ -724,10 +720,8 @@ struct ChatsView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var needsYou: [SessionSummary] { listSummaries.filter { listActivity[$0.id] == .needsYou } }
-
     /// Changes when a row's PRs may have: a chat naming PRs moved on, a computer came online, or the five-minute mark passed.
-    private var rowPrsKey: String {
+    private func rowPrsKey(_ listSummaries: [SessionSummary]) -> String {
         let chats = listSummaries.filter { !$0.prUrls.isEmpty }.map { "\($0.id):\($0.updatedAt):\($0.prUrls.count)" }
         let tick = nowMs / ComputersStore.rowPrsFresh
         return chats.joined(separator: ",") + "|\(store.conn)|\(store.peers.values.filter { $0.conn == .online }.count)|\(tick)"
@@ -743,11 +737,11 @@ struct ChatsView: View {
     /// A chat, then one row for each sub-agent it spawned, as the desktop sidebar lists them.
     /// A Done chat's sub-agents start folded (the desktop's `collapseDoneSubagents`); the
     /// "N sub-agents" line under any chat that has them shows or hides them.
-    @ViewBuilder private func row(_ s: SessionSummary) -> some View {
+    @ViewBuilder private func row(_ s: SessionSummary, list: ChatListSnapshot) -> some View {
         let kids = subagents(of: s)
-        let done = ChatSections.statusKey(listActivity[s.id], chat: s) == "status:done"
+        let done = ChatSections.statusKey(list.activity[s.id], chat: s) == "status:done"
         let hidden = subagentFolds.hidden(s.id, done: done)
-        chatRow(s, hasSubagents: !kids.isEmpty && !hidden)
+        chatRow(s, list: list, hasSubagents: !kids.isEmpty && !hidden)
         if !kids.isEmpty {
             SubagentFoldRow(count: kids.count, open: !hidden) {
                 withAnimation { subagentFolds.toggle(s.id, done: done) }
@@ -757,33 +751,33 @@ struct ChatsView: View {
             .listRowBackground(Color.clear)
             if !hidden {
                 ForEach(Array(kids.enumerated()), id: \.element.id) { i, kid in
-                    subagentRow(kid, last: i == kids.count - 1)
+                    subagentRow(kid, list: list, last: i == kids.count - 1)
                 }
             }
         }
     }
 
     /// A sub-agent: opens its own chat, on the computer its parent runs on.
-    private func subagentRow(_ kid: SessionSummary, last: Bool) -> some View {
+    private func subagentRow(_ kid: SessionSummary, list: ChatListSnapshot, last: Bool) -> some View {
         NavigationLink(value: Route.chat(kid.id)) {
-            ChatSubagentRow(summary: kid, activity: rowActivity(kid), confirmed: confirmed(kid), last: last,
+            ChatSubagentRow(summary: kid, activity: rowActivity(kid, in: list), confirmed: confirmed(kid), last: last,
                         providerKind: providerKind(of: kid), showModel: view.showModel)
         }
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-        .listRowBackground(RowBackground(needsYou: listActivity[kid.id] == .needsYou,
+        .listRowBackground(RowBackground(needsYou: list.activity[kid.id] == .needsYou,
                                          selected: selection.map { $0.wrappedValue == .chat(kid.id) } ?? (highlighted == kid.id)))
         .accessibilityIdentifier("chats.subagent")
     }
 
     /// A chat on any computer in view. Opening one on another computer makes that
     /// computer active (`ChatView`), over the link the phone already holds to it.
-    private func chatRow(_ s: SessionSummary, hasSubagents: Bool) -> some View {
+    private func chatRow(_ s: SessionSummary, list: ChatListSnapshot, hasSubagents: Bool) -> some View {
         let on = owner(s)
-        let snippet = snippets[s.id]
+        let snippet = list.snippets[s.id]
         return NavigationLink(value: Route.chat(s.id)) {
             VStack(alignment: .leading, spacing: 4) {
-                ChatRow(summary: s, activity: rowActivity(s), confirmed: confirmed(s), waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
+                ChatRow(summary: s, activity: rowActivity(s, in: list), confirmed: confirmed(s), waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
                         place: showsComputer ? place(of: s) : nil, showPlaceIcon: view.showComputerIcons,
                         prs: view.showPullRequests ? store.rowPrs[s.id] ?? [] : [], providerKind: providerKind(of: s),
                         showModel: view.showModel, showContext: view.showContext, showUpdated: view.showUpdated,
@@ -801,7 +795,7 @@ struct ChatsView: View {
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: hasSubagents ? 0 : 6, trailing: 16))
-        .listRowBackground(RowBackground(needsYou: listActivity[s.id] == .needsYou,
+        .listRowBackground(RowBackground(needsYou: list.activity[s.id] == .needsYou,
                                          selected: selection.map { $0.wrappedValue == .chat(s.id) } ?? (highlighted == s.id)))
         .accessibilityIdentifier("chats.row")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -818,9 +812,9 @@ struct ChatsView: View {
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }
             Button { pin(s) } label: { Label(s.pinned ? "Unpin" : "Pin", systemImage: "pin") }
-            if Watchers.canCancel(s, activity: listActivity[s.id]) {
+            if Watchers.canCancel(s, activity: list.activity[s.id]) {
                 Button { watchersOf = s } label: { Label("Cancel watchers…", systemImage: "eye.slash") }
-                if Watchers.canMarkDone(s, activity: listActivity[s.id]) {
+                if Watchers.canMarkDone(s, activity: list.activity[s.id]) {
                     Button { act { try await store.cancelWatches(of: s.id, on: owner(s)) } } label: { Label("Mark as done", systemImage: "checkmark") }
                 }
             }
