@@ -3,7 +3,7 @@ import UIKit
 
 /// The chat glow's movement (phone-chat-northern-lights-glow-design-v2.html, B2): a curtain of light that melts
 /// from one of five scenes into the next, in a new order every turn, and never loops.
-/// The same maths as Android's `Curtain.kt`; both are tested against the design's own values.
+/// Scene order and hue follow Android. On iPhone the light billows in two dimensions.
 enum Curtain {
     /// The light is worked out on this coarse grid and stretched over the glow, so a frame costs about 900 points.
     static let columns = 53, rows = 17
@@ -67,7 +67,8 @@ enum Curtain {
     static func light(u: Double, d: Double, after t: Double, seed: Int, mix q: Mix) -> (share: Double, second: Double) {
         let z = Double(seed) * 13.7
         let w = u + q.warp * (noise(d * 2.2 + z, t * 0.13) - 0.5) * 2 + q.warp * 0.6 * (noise(d * 4.5 + u * 1.5, t * 0.17 + z) - 0.5)
-        let folds = wide(w * 2.3 + t * 0.035 + z, t * 0.075) * 0.65 + wide(w * 4.2 - t * 0.05 + z + 40, t * 0.1) * 0.35
+        // Sample depth as well as width so the light breaks into clouds rather than columns.
+        let folds = wide(w * 2.3 + t * 0.035 + z, t * 0.075 + d * 2.1) * 0.65 + wide(w * 4.2 - t * 0.05 + z + 40, t * 0.1 - d * 3.6) * 0.35
         var f = lerp(0.55, folds, min(1, q.fold + 0.15))
         if q.arc > 0 {
             let off = u - 0.5 - 0.3 * (noise(t * 0.05, z) - 0.5)
@@ -78,8 +79,8 @@ enum Curtain {
         f = clamp(f * (1 - 0.65 * q.sweep) + bump * q.sweep * 0.9)
         let reach = 0.52 + 0.55 * f + q.tall
         var share = (1 - ease((d / reach - 0.3) / 0.7)) * (0.36 + 0.64 * f)
-        let beam = wide(w * 11 + t * 0.06 + z + 80, t * 0.2) * 0.6 + wide(w * 5.5 - t * 0.04 + z + 120, t * 0.14) * 0.4
-        share *= 1 - q.ray + q.ray * (0.15 + 0.95 * beam)
+        let cloud = wide(w * 3.2 + t * 0.06 + z + 80, t * 0.2 + d * 2.8) * 0.6 + wide(w * 5.2 - t * 0.04 + z + 120, t * 0.14 - d * 4.4) * 0.4
+        share *= 1 - q.ray + q.ray * (0.15 + 0.95 * cloud)
         let hue = wide(w * 1.7 - t * 0.03 + z + 200, t * 0.06 + d * 0.5)
         return (min(1, share * (1.22 + 0.35 * q.ray)), 0.5 * ease(hue * 0.8 + d * 0.4))
     }
