@@ -53,6 +53,22 @@ struct LibraryShelfView<Header: View>: View {
                     .padding(.top, 8)
                     .padding(.bottom, 20)
                 }
+                // Only the files fade. The system draws its large title inside the scroll view too.
+                .mask {
+                    if groups.count > 1 {
+                        GeometryReader { geo in
+                            let top = max(0, -geo.frame(in: .named("library.shelf")).minY)
+                            VStack(spacing: 0) {
+                                Color.clear.frame(height: top)
+                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 20)
+                                Color.black
+                            }
+                        }
+                    } else {
+                        Color.black
+                    }
+                }
             }
             .coordinateSpace(.named("library.shelf"))
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -107,7 +123,6 @@ struct LibraryShelfView<Header: View>: View {
             }
         }
         .padding(.vertical, 2)
-        .background(palette.paper.opacity(0.94))
     }
 
     /// The lit chip follows the group at the top as the page scrolls.
@@ -335,8 +350,8 @@ private struct LibraryCardPicture: View {
         .clipped()
         .animation(.easeOut(duration: 0.16), value: image == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width = $0 }
-        // Again once the file is here: a card can be on screen before its file has synced.
-        .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)") {
+        // A thumbnail can arrive separately without changing the file or its modification date.
+        .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)|\(url != nil)") {
             guard image == nil, width > 0 else { return }
             let box = CGSize(width: width, height: height)
             let loaded = await LibraryPictures.shared.load(entry, synced: url, file: file, key: Self.key(entry, height), box: box, scale: scale)
