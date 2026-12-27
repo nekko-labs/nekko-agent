@@ -22,7 +22,7 @@ pub fn continue_nudge(step: &str) -> String {
 }
 
 /// Ask for a real tool call, not execution of any code printed in the reply.
-pub(crate) const PROMISE_NUDGE: &str = "Continue the user's requested work now. No tool was called in this turn. Make an available tool call in this response instead of describing it or printing tool syntax. Stay within the original request and permissions. If you are blocked or the work is finished, say so plainly.";
+pub(crate) const PROMISE_NUDGE: &str = "Continue the user's requested work now. No tool was called in this turn, so nothing printed in your reply has run and no file has changed. Make an available tool call in this response instead of describing it or printing tool syntax. Stay within the original request and permissions. If you are blocked or the work is finished, say so plainly.";
 
 /// A tool list limited to built-in workspace reads cannot do the requested
 /// work. Other tools still go through their normal permission checks.
@@ -41,14 +41,14 @@ pub(crate) fn stopped_at_promise(history: &[Value], reply: &str) -> bool {
         m["role"] == "tool"
             || (m["role"] == "assistant" && m["toolCalls"].as_array().is_some_and(|calls| !calls.is_empty()))
     }) && history[user]["content"].as_str().is_some_and(requests_action)
-        && promises_action(reply)
+        && (promises_action(reply) || printed_the_work(reply))
 }
 
 // Opt in on a clear imperative rather than inferring permission from a topic
 // or a question. Generic verbs such as "write" also need a tool-shaped target
 // ("write a poem" is normally an answer, "write it to ANSWER.txt" isn't).
 fn requests_action(text: &str) -> bool {
-    let prose = prose(text);
+    let prose = without_named_file_limits(&prose(text));
     if contains_any(
         &prose,
         &[
@@ -104,11 +104,34 @@ fn requests_action(text: &str) -> bool {
     })
 }
 
-fn promises_action(text: &str) -> bool {
-    let prose = prose(text);
-    if contains_any(&prose, HAND_BACK)
+/// "Fix the bug. Do not change test.js" limits the work to other files; it
+/// does not ask for no work. Drops such sentences when they name a file.
+fn without_named_file_limits(prose: &str) -> String {
+    let limits = ["do not change ", "don't change ", "do not edit ", "don't edit ", "do not modify ", "don't modify "];
+    let names_a_file = |target: &str| {
+        let target = target.trim_end_matches(['.', '!', ';']);
+        let name = target.trim_matches('`');
+        !name.contains(char::is_whitespace)
+            && name.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
+    };
+    clauses(prose)
+        .filter(|c| !limits.iter().any(|l| clause_head(c).strip_prefix(l).is_some_and(names_a_file)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The reply shows a script, a command or a call in a code block. With no tool
+/// used in the turn none of it ran, even when the reply says the work is done.
+fn printed_the_work(text: &str) -> bool {
+    let fenced = text.lines().any(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~"));
+    fenced && !text.trim_end().ends_with('?') && !hands_back(&prose(text))
+}
+
+/// The reply refuses, is blocked, or leaves the next move to the user.
+fn hands_back(prose: &str) -> bool {
+    contains_any(prose, HAND_BACK)
         || contains_any(
-            &prose,
+            prose,
             &[
                 "i can't",
                 "i cannot",
@@ -140,12 +163,16 @@ fn promises_action(text: &str) -> bool {
                 "blocked",
                 "should i",
                 "shall i",
-                "all done",
-                "already done",
-                "i've completed",
-                "i have completed",
-                "no changes needed",
             ],
+        )
+}
+
+fn promises_action(text: &str) -> bool {
+    let prose = prose(text);
+    if hands_back(&prose)
+        || contains_any(
+            &prose,
+            &["all done", "already done", "i've completed", "i have completed", "no changes needed"],
         )
     {
         return false;
@@ -381,6 +408,43 @@ mod tests {
             "Update `src/app.js` after my approval.",
             "Show me how to make the edit.\n> Edit `src/app.js`.",
             "What does this mean?\n```\nEdit `src/app.js`.\n```",
+        ] {
+            assert!(!requests_action(prompt), "{prompt}");
+        }
+    }
+
+    /// Replies Gemma 4 E4B gave in the benchmark: the work printed, not done.
+    #[test]
+    fn printed_work_is_not_taken_as_done() {
+        for reply in [
+            "I will read `data/orders.csv`.\n\n```javascript\nconst fs = require('fs');\n```\n\nI have created `report.json`.",
+            "```bash\nnode test.js\n```\n\nThe implementation of `slugify` is complete and verified by `node test.js`.",
+            "I will implement it.\n\n```json\n{ \"tool_call\": { \"name\": \"read_file\" } }\n```",
+        ] {
+            assert!(printed_the_work(reply), "{reply}");
+        }
+        for reply in [
+            "The function is `checkQuota`.",
+            "I cannot edit files here. Use this:\n```js\nx();\n```",
+            "You can change it yourself:\n```js\nx();\n```",
+            "```js\nx();\n```\nShall I apply it?",
+        ] {
+            assert!(!printed_the_work(reply), "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_limit_on_one_file_is_still_a_request_for_work() {
+        for prompt in [
+            "The tests in test.js are failing. Fix src/stats.js so that `node test.js` passes. Do not change test.js.",
+            "Implement `slugify` in src/slugify.js. Don't edit `test.js`.",
+        ] {
+            assert!(requests_action(prompt), "{prompt}");
+        }
+        for prompt in [
+            "Explain the bug in src/stats.js. Do not change test.js.",
+            "Fix the plan in your head. Do not change any files.",
+            "Fix it on paper. Do not change src/stats.js or anything else.",
         ] {
             assert!(!requests_action(prompt), "{prompt}");
         }

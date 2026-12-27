@@ -84,7 +84,7 @@ const UNRETURNED_MAX: usize = 8_000;
 const NO_RETURN: &str = "(no return value)";
 
 // Keep these in step with the definitions in nekko-tools/src/spec.rs.
-fn input_example(name: &str) -> Option<&'static str> {
+pub(super) fn input_example(name: &str) -> Option<&'static str> {
     Some(match name {
         "read_file" => "await tools.read_file({ path: 'notes.txt' })",
         "write_file" => "await tools.write_file({ path: 'notes.txt', content: 'hello' })",
