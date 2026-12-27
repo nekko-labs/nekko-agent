@@ -886,7 +886,8 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 {
                     continues += 1;
                     carry_on = Some(continue_nudge(&step));
-                } else if !recovered_promise
+                } else if continues < MAX_CONTINUES
+                    && !recovered_promise
                     && !self.no_retry
                     && !self.opts.resume
                     && !self.toolless
