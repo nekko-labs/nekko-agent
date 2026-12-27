@@ -91,7 +91,7 @@ tokio-tungstenite.workspace = true
 url = "2.5"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Registry"] }
 windows = { version = "0.62.2", features = ["Graphics_Imaging", "Storage_Streams"] }
 
 # The .exe's icon and version information (windows/nekkod.rc): the name Task Manager shows.

@@ -15,6 +15,18 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5974 Nekko Cloud sync: a pulled page saves the state once (2026-12-27)
+Area: engine, sync
+Result: improvement
+Conditions: Windows 11 desktop (32 threads), release build, 3 pages of 200 chats (10 KB of text each) from a stub Nekko Cloud on loopback, into a computer that already knew 21,000 records (`state.json` 7.2 MB). After: two runs; before: one run of the same build with the hold switched off. `cargo test -p nekko-cloud --release --lib pull_speed -- --ignored --nocapture`.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Time per page | 4,947 ms | 249 and 266 ms |
+| Saves of `state.json`, 3 pages | 1,206 | 3 |
+
+Why: the state is one file for the whole account, and it was written after each record and again as the cursor moved. A page's records are now applied with the saves held, then saved once. In the case that led here (0.12.1018, first launch after an update, an 8.8 MB state), 72 pages took 267 s with a median 482 ms of that per page spent waiting for the server; the fix has not been timed on that account.
+
 ### #5956 iPhone: Agents and New chat over 4,500 chats (2026-12-27)
 Area: iPhone app, main thread
 Result: improvement

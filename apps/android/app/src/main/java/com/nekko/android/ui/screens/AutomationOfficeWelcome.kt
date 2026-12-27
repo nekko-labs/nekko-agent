@@ -62,7 +62,7 @@ private val jobs = listOf(
 )
 
 @Composable
-internal fun AutomationOfficeWelcome(pausedNote: String?, onDismiss: () -> Unit) {
+internal fun AutomationOfficeWelcome(pausedNote: String?, onDismiss: () -> Unit, onSetup: (String) -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val duration = scope.coroutineContext[MotionDurationScale]
@@ -73,11 +73,9 @@ internal fun AutomationOfficeWelcome(pausedNote: String?, onDismiss: () -> Unit)
     }
     val still = duration?.scaleFactor == 0f || !ValueAnimator.areAnimatorsEnabled() || !foreground
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
-    // Setup text is intentionally not persisted, sent to a computer, or attached to an automation.
-    var request by remember { mutableStateOf<String?>(null) }
     val title = stringResource(selected?.let { jobs[it].title } ?: R.string.office_welcome)
     val starter = selected?.let { stringResource(jobs[it].request) }.orEmpty()
-    BackHandler(selected != null && request == null) { selected = null }
+    BackHandler(selected != null) { selected = null }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("automations.office")) {
         val artHeight = if (selected == null) (maxHeight * .49f).coerceIn(120.dp, 330.dp)
@@ -121,18 +119,17 @@ internal fun AutomationOfficeWelcome(pausedNote: String?, onDismiss: () -> Unit)
             } else {
                 key(index) { OfficeFlow(jobs[index], still, Modifier.padding(top = 4.dp)) }
             }
-            Button(onClick = { request = starter }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+            Button(onClick = { onSetup(starter) }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
                 Text(stringResource(if (index == null) R.string.office_make_first else R.string.office_start_example))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (index != null) {
-                    TextButton(onClick = { request = "" }) { Text(stringResource(R.string.office_start_own)) }
+                    TextButton(onClick = { onSetup("") }) { Text(stringResource(R.string.office_start_own)) }
                 }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.office_not_now)) }
             }
         }
     }
-    request?.let { initial -> OfficeSetupRequest(initial) { request = null } }
 }
 
 @Composable
@@ -193,8 +190,7 @@ private fun OfficeFlow(job: Job, still: Boolean, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun OfficeSetupRequest(initial: String, onClose: () -> Unit) {
-    var draft by remember { mutableStateOf(initial) }
+internal fun OfficeSetupRequest(draft: String, onEdit: (String) -> Unit, onClose: () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val title = stringResource(R.string.office_setup_title)
@@ -205,7 +201,7 @@ private fun OfficeSetupRequest(initial: String, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.office_setup_help))
-                OutlinedTextField(draft, { draft = it; copied = false }, Modifier.fillMaxWidth().testTag("automations.request"),
+                OutlinedTextField(draft, { onEdit(it); copied = false }, Modifier.fillMaxWidth().testTag("automations.request"),
                     label = { Text(stringResource(R.string.office_request_label)) }, minLines = 3, maxLines = 5)
             }
         },

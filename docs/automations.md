@@ -46,6 +46,10 @@ asked for one). The exceptions are **Diagnose failed CI**, which keeps one comme
 PR (see [Diagnose failed CI](git-runner.md#diagnose-failed-ci)), and **Review new PRs with a
 skill**, below.
 
+## Keep an Android setup request open
+
+Refreshing Automations or rotating your phone keeps your open request for the same paired computer. Closing the request, leaving Automations, switching computers, or restarting the app discards the draft. Use **Copy request** if you want to keep the text.
+
 ## Review new PRs with a skill
 
 Runs a skill on every new pull request in a repo and keeps its verdict in one comment on the PR.

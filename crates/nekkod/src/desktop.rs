@@ -18,6 +18,7 @@ use crate::cli_install::{self, AppPaths};
 use crate::config::NativeConfig;
 use crate::local_relay::LocalRelay;
 use crate::mdns::NetworkVisibility;
+use crate::network_ask::{self, NetworkAsk};
 use crate::routes::Ctx;
 use crate::webhook_listener::WebhookListener;
 use serde_json::{Map, Value, json};
@@ -39,6 +40,8 @@ pub const CHANNELS: &[&str] = &[
     "networkVisibility:status",
     "networkVisibility:start",
     "networkVisibility:stop",
+    "networkAsk:status",
+    "networkAsk:answer",
 ];
 
 pub struct Desktop {
@@ -50,6 +53,7 @@ pub struct Desktop {
     relay: Arc<LocalRelay>,
     visibility: Arc<NetworkVisibility>,
     webhooks: Arc<WebhookListener>,
+    ask: Arc<NetworkAsk>,
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -128,7 +132,8 @@ impl Desktop {
                 data_dir.display()
             ));
         }
-        Arc::new(Self { app, link_dir, api: ApiServer::default(), relay, visibility, webhooks: Arc::default() })
+        let ask = NetworkAsk::for_this_computer(machine.join(network_ask::FILE), app.exe.clone());
+        Arc::new(Self { app, link_dir, api: ApiServer::default(), relay, visibility, webhooks: Arc::default(), ask })
     }
 
     /// Startup, in the old desktop backend's order: the webhook listener; the local API
@@ -138,6 +143,10 @@ impl Desktop {
     /// network listing, back on if they were switched on.
     pub async fn start(self: &Arc<Self>, ctx: &Ctx) {
         self.webhooks.manage(ctx.clone());
+        let (ask, hub) = (self.ask.clone(), ctx.hub.clone());
+        nekko_net::ask::on_change(move || {
+            hub.publish(network_ask::EVENT, ask.status(), false);
+        });
         // "Start Server on Nekko Launch" off: the server stays down for this
         // launch, written as `enabled: false` so every reader agrees.
         let s = api_settings(ctx).await;
@@ -285,6 +294,20 @@ impl Desktop {
             "networkVisibility:status" => Ok(self.visibility.status()),
             "networkVisibility:start" => Ok(self.visibility.start().await),
             "networkVisibility:stop" => Ok(self.visibility.stop().await),
+            "networkAsk:status" => Ok(self.ask.status()),
+            "networkAsk:answer" => {
+                if args.first() == Some(&Value::Bool(true)) {
+                    let opened = self.ask.go_on();
+                    self.connections_changed(ctx).await;
+                    if opened.iter().any(|id| id == "model-server-lan") && ctx.server.model.is_running() {
+                        ctx.server.model.reconfigure().await;
+                    }
+                } else {
+                    self.ask.later();
+                }
+                ctx.hub.publish(network_ask::EVENT, self.ask.status(), false);
+                Ok(self.ask.status())
+            }
             other => Err(format!("{other} is not a desktop channel")),
         }
     }

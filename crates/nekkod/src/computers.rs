@@ -1466,8 +1466,12 @@ impl Computers {
         if !nekko_net::allowed("network-visibility") {
             return Err(nekko_net::blocked_message("network-visibility"));
         }
+        // Nothing found while the app says why the system is about to ask; looking again after that works.
+        if nekko_net::ask::wait_for_ok("network-visibility") {
+            return Ok(json!([]));
+        }
         let own = lock(&self.lobby).as_ref().map(|l| l.id.clone());
-        let found = crate::mdns::browse(Duration::from_millis(1500)).await;
+        let found = crate::mdns::browse(Duration::from_millis(1500)).await?;
         Ok(Value::Array(found.into_iter().filter(|f| f["lobby"].as_str() != own.as_deref()).collect()))
     }
 
