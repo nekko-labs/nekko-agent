@@ -439,4 +439,11 @@
     <string name="watch_mark_done">Marquer comme terminé</string>
     <string name="watch_cancel_named">Annuler %1$s</string>
     <string name="watch_nothing">Rien à annuler ici. Si le chat apparaît toujours en surveillance, mettez à jour Nekko Agent sur votre ordinateur.</string>
+    <string name="chat_secure_run_notice">Remplissez ceci sur l’ordinateur où s’exécute cette discussion.</string>
+    <string name="chat_secure_run_hypergate">%1$s depuis Hypergate</string>
+    <string name="chat_secure_run_worked">Ça a fonctionné.</string>
+    <string name="chat_secure_run_failed">Échec.</string>
+    <string name="chat_secure_run_failed_code">Échec avec le code de sortie %1$d.</string>
+    <string name="chat_secure_run_skipped">La commande a été ignorée.</string>
+    <string name="chat_secure_run_stopped">La commande a été arrêtée.</string>
 </resources>

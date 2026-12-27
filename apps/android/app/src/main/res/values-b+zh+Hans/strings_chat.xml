@@ -439,4 +439,11 @@
     <string name="watch_mark_done">标记为完成</string>
     <string name="watch_cancel_named">取消%1$s</string>
     <string name="watch_nothing">没有可取消的监视。如果聊天仍显示为正在监视，请更新电脑上的 Nekko Agent。</string>
+    <string name="chat_secure_run_notice">请在运行此聊天的电脑上填写。</string>
+    <string name="chat_secure_run_hypergate">来自 Hypergate 的 %1$s</string>
+    <string name="chat_secure_run_worked">已成功。</string>
+    <string name="chat_secure_run_failed">已失败。</string>
+    <string name="chat_secure_run_failed_code">已失败，退出代码为 %1$d。</string>
+    <string name="chat_secure_run_skipped">已跳过。</string>
+    <string name="chat_secure_run_stopped">已停止。</string>
 </resources>

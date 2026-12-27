@@ -113,6 +113,7 @@ import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Block
 import com.nekko.protocol.Purpose
 import com.nekko.protocol.ReplyTopics
+import com.nekko.protocol.SecureRun
 import com.nekko.protocol.PurposeRun
 import com.nekko.protocol.TurnStrategy
 import com.nekko.android.chat.TurnSteps
@@ -809,7 +810,13 @@ private fun ChatScreenContent(
                                             val fork = forkAction(block)
                                             // In a pane a message can be dragged into the other pane's message box.
                                             // A reply's links to files and loopback pages open previews from the computer (AN-35).
-                                            CompositionLocalProvider(LocalChatPreviews provides previews) {
+                                            // What was said after a reply ends its secure-run card; nothing runs from an archived chat.
+                                            val said = remember(block, chat.blocks, chat.takesSecureRuns, archivedAt) {
+                                                if (chat.takesSecureRuns && archivedAt == null && block is Block.Assistant && !block.streaming && "secure-run" in block.text.lowercase()) {
+                                                    SecureRun.saidAfter(chat.blocks, block.id)
+                                                } else null
+                                            }
+                                            CompositionLocalProvider(LocalChatPreviews provides previews, com.nekko.android.ui.chat.LocalSecureRunReplies provides said) {
                                                 val reasoning = (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
                                                 val pad = shortFirstRow == run.item.first

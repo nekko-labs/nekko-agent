@@ -449,4 +449,11 @@
     <string name="watch_mark_done">Mark as done</string>
     <string name="watch_cancel_named">Cancel %1$s</string>
     <string name="watch_nothing">Nothing to cancel here. If the chat still shows as Watching, update Nekko Agent on your computer.</string>
+    <string name="chat_secure_run_notice">Fill this in on the computer this chat runs on.</string>
+    <string name="chat_secure_run_hypergate">%1$s from Hypergate</string>
+    <string name="chat_secure_run_worked">It worked.</string>
+    <string name="chat_secure_run_failed">It failed.</string>
+    <string name="chat_secure_run_failed_code">It failed with exit code %1$d.</string>
+    <string name="chat_secure_run_skipped">It was skipped.</string>
+    <string name="chat_secure_run_stopped">It was stopped.</string>
 </resources>

@@ -439,4 +439,11 @@
     <string name="watch_mark_done">完了にする</string>
     <string name="watch_cancel_named">%1$sをキャンセル</string>
     <string name="watch_nothing">キャンセルするものはありません。チャットがまだ監視中と表示される場合は、コンピューターのNekko Agentを更新してください。</string>
+    <string name="chat_secure_run_notice">このチャットを実行しているコンピュータで入力してください。</string>
+    <string name="chat_secure_run_hypergate">Hypergate の %1$s</string>
+    <string name="chat_secure_run_worked">成功しました。</string>
+    <string name="chat_secure_run_failed">失敗しました。</string>
+    <string name="chat_secure_run_failed_code">終了コード %1$d で失敗しました。</string>
+    <string name="chat_secure_run_skipped">スキップされました。</string>
+    <string name="chat_secure_run_stopped">停止されました。</string>
 </resources>

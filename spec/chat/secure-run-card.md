@@ -5,7 +5,7 @@ area: chat
 
 # Secure run card: fill in a key and run one command, without the agent seeing it
 
-`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Tested with stand-in programs, in a hidden window, and against Claude and one local model. Not yet seen in a packaged app or on Windows. Hypergate keys and saving built 2026-12-27, tested against a stand-in Hypergate. Move to Trash and the phone notice are planned]`
+`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Keys in Hypergate and saving built 2026-12-27 (#5964). Tested in a hidden window, against Claude and one local model, and in a packaged Mac build with a real GitHub key from Hypergate. Saving to a real Hypergate and Windows are not tested yet. Move to Trash is planned]` `[iPhone and Android: the notice built 2026-12-27 (#5931, #5932)]`
 
 Design: nekko-brain `nekko-designs/secure-run-card-design.html`. Decision: [0198](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0198-run-one-command-with-keys-from-a-card-in-the-reply.md). Related: [Secrets in chat](secrets-in-chat.md), [Reply choices](reply-choices.md), [Run suggested commands](run-suggested-commands-in-a-terminal.md).
 
@@ -143,11 +143,27 @@ A `use` line names a key the person already keeps in Hypergate, so nothing has t
 | --- | --- |
 | Nekko's own agents, Claude Code, agent apps over ACP, on the desktop and Local Web UI | Yes |
 | A computer you are controlling from another one | Shows the block and says to fill it in on the computer the chat runs on |
-| Phones | `[planned]` The same notice. A code block until then ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931), [#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) |
+| iPhone and Android | The same notice, then how it ended ([On a phone](#on-a-phone)) |
 | Sandbox chats | No. The command would run outside the sandbox |
 | Shared, archived, imported and sub-agent chats | A code block |
 
 The rule that teaches the block goes where the `choices` rule goes (see [How each provider learns the block](reply-choices.md#how-each-provider-learns-the-block)). It must fit on one line with no `"` or `%`, because Claude Code's note is passed as a command argument on Windows. It is `SECURE_RUN_RULE` in `crates/nekko-context/src/prompt.rs`, about 295 tokens (about 395 before 2026-12-27), in the large and medium prompts and left out of the small one.
+
+## On a phone
+
+A finished block shows its title, the label of each file, secret and ID it asks for, the command, and "Fill this in on the computer this chat runs on." A `use` line shows as "github from Hypergate". There is nothing to type, run or skip, so no value is ever entered on the phone. The lines after `input` are not shown.
+
+- **How it ended:** a later message from the person that reads `Ran:`, `Skipped:` or `Stopped:` with the same title replaces the request with "It worked", "It failed with exit code 1", "It was skipped" or "It was stopped". A failure gives way to what a later try says. An earlier message never marks a later block with the same title.
+- **A code block instead:** while the reply is still arriving, when the block has no title, `run` line or anything to ask for, and in sandbox, archived and sub-agent chats.
+- The phone reads the block only to show it. It does not repeat the engine's checks, so a block the computer refuses can still show as a card on the phone. The computer gives the reason.
+
+## Tried in a packaged app
+
+2026-12-27, an ad-hoc signed Mac build run hidden with its own profile, a stand-in model and the real Hypergate. The key was `use github`, plus a freshly made Ed25519 key file.
+
+- `gh api user` worked and named the account. `gh auth token`, which prints the key, showed `[secret GH_TOKEN]`. `openssl pkey`, which prints the key file, showed `[secret KEY]`.
+- Neither value was in the 92 files the run left (chats, audit log, app log, model requests), and the temporary folder was empty. The model was sent only the `Ran:` lines.
+- Not covered: Touch ID, saving to the vault, a signed release build.
 
 ## Tried with real models
 
@@ -185,4 +201,3 @@ The rule that teaches the block goes where the `choices` rule goes (see [How eac
 ## Next
 
 1. Move to Trash.
-2. The iPhone and Android notice.
