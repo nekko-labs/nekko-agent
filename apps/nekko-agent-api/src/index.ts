@@ -1,3 +1,4 @@
+import { orgLimitsFromEnv } from "./orgs.js";
 import { purgeInstallReceipts } from "./plugin-installs.js";
 import { retryAuthDeletions } from "./account.js";
 import { sweepClosedAccounts } from "./account-management.js";
@@ -57,9 +58,15 @@ const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
 const port = Number(process.env.PORT ?? 4320);
 // Of two machines, one leads (leader.ts). Losing the lease ends the process: Fly starts it again as the standby.
-const leader = leaderFromEnv(process.env, db, port, () => {
-  console.error("another machine leads now; restarting as the standby");
-  process.exit(1);
+const leader = leaderFromEnv(process.env, db, port, {
+  onLost: () => {
+    console.error("another machine leads now; restarting as the standby");
+    process.exit(1);
+  },
+  onWanted: () => {
+    console.error("a machine in the main region is ready to lead; restarting as the standby");
+    void shutdown(1);
+  },
 });
 /** A scheduled job, run only by the machine that leads. */
 const every = (ms: number, job: () => unknown) => {
@@ -316,7 +323,7 @@ const androidPasskeyOrigins = parseList(process.env.PASSKEY_ANDROID_CERT_SHA256)
 });
 const passkeyOrigins = [...(parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins), ...androidPasskeyOrigins];
 const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: passkeyOrigins } : undefined;
-const app = buildServer({ leader, hostedShares: process.env.NEKKO_HOSTED_SHARES === "1", connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
+const app = buildServer({ leader, hostedShares: process.env.NEKKO_HOSTED_SHARES === "1", connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, orgLimits: orgLimitsFromEnv(), allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const runStartupJobs = async () => {
   for (const job of startupJobs) await job();
 };
@@ -328,11 +335,13 @@ await app.listen({ host: leader ? "::" : "0.0.0.0", port });
 if (startWatchdog(port)) console.log("watchdog: on");
 if (!leader) void runStartupJobs();
 
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.once(signal, async () => {
-    await leader?.release().catch(failed("giving up the lease"));
-    await app.close();
-    await db.close();
-    process.exit(0);
-  });
+/** Fly starts this machine again after any code but 0. */
+async function shutdown(code: number): Promise<void> {
+  // An open socket can hold the server; the other machine leads as soon as the lease is given up.
+  setTimeout(() => process.exit(code), 5_000).unref();
+  await leader?.release().catch(failed("giving up the lease"));
+  await app.close();
+  await db.close();
+  process.exit(code);
 }
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void shutdown(0));

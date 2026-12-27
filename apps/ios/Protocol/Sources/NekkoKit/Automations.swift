@@ -149,6 +149,22 @@ public final class FleetUsageModel {
         self.phone = phone
     }
 
+    private struct Snapshot: Codable {
+        let summary: UsageSummary
+        let plans: [UsagePlace.Plan]
+        let date: Date
+    }
+
+    static func snapshotKey(_ id: String) -> String { "usage.v1." + id }
+
+    private func restored(id: String, name: String) -> UsagePlace? {
+        guard let raw = store.store.get(Self.snapshotKey(id)),
+              let saved = try? JSONDecoder().decode(Snapshot.self, from: Data(raw.utf8)) else { return nil }
+        var place = UsagePlace(id: id, kind: .computer, name: name, online: false, summary: saved.summary, plans: saved.plans)
+        place.lastReadAt = saved.date
+        return place
+    }
+
     /// The All places total.
     public var total: UsageTotals { UsageTotals(places) }
     public var isEmpty: Bool { places.allSatisfy(\.isEmpty) }
@@ -174,14 +190,20 @@ public final class FleetUsageModel {
             }
             for await (id, result) in group { read[id] = result }
         }
-        var out: [UsagePlace] = computers.map { c in
+        var out: [UsagePlace] = store.computers.map { c in
             switch read[c.id] {
-            case .success(let place)?:
+            case .success(var place)?:
+                let date = Date()
+                place.lastReadAt = date
+                if let summary = place.summary,
+                   let data = try? JSONEncoder().encode(Snapshot(summary: summary, plans: place.plans, date: date)) {
+                    store.store.set(Self.snapshotKey(c.id), String(decoding: data, as: UTF8.self))
+                }
                 return place
             case .failure(let error)?:
-                return Self.stale(last[c.id], id: c.id, name: c.name, error: store.readable(error).localizedDescription)
+                return Self.stale(last[c.id] ?? restored(id: c.id, name: c.name), id: c.id, name: c.name, error: store.readable(error).localizedDescription)
             case nil:
-                return Self.stale(last[c.id], id: c.id, name: c.name, error: nil)
+                return Self.stale(last[c.id] ?? restored(id: c.id, name: c.name), id: c.id, name: c.name, error: nil)
             }
         }
         if let phone, phone.isSetUp || !phone.usage.isEmpty {
@@ -203,7 +225,11 @@ public final class FleetUsageModel {
     nonisolated static func read(_ r: RemoteConnection, id: String, name: String) async throws -> UsagePlace {
         async let summaryRaw = r.call(Channels.usageSummary)
         async let providersRaw = r.call(Channels.providersList)
-        let summary = UsageSummary.from(try await summaryRaw)
+        let raw = try await summaryRaw
+        guard raw.long("totalInput") != nil, raw.long("totalOutput") != nil,
+              let summary = UsageSummary.from(raw) else {
+            throw RelayError("Usage is unavailable.", fromComputer: true)
+        }
         // Without the providers list there are no plans to show, but the summary still stands.
         let providers = PublicProvider.list(try? await providersRaw).filter(\.enabled)
         var found: [String: ProviderLimits] = [:]

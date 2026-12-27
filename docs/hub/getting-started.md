@@ -53,6 +53,16 @@ The first time it opens, Nekko says hi. Clicking **Let’s go** agrees to the Te
 
 macOS builds are signed and notarized, so they open normally. Windows installers are signed by Nekko Labs LLC. If SmartScreen still shows "Windows protected your PC", choose **More info**, check that the publisher says Nekko Labs LLC, then choose **Run anyway**.
 
+### Only need the terminal?
+
+Install the command line tool and MCP server from npm, without the desktop app:
+
+```bash
+npm install --global nekko-agent
+```
+
+[Install from npm](/docs/npm) has the supported computers and the setup for Claude Code, Codex and Cursor.
+
 ## A new ChatGPT model is missing
 
 The ChatGPT connection lists models returned by your signed-in account's Codex catalog, not every model announced for the OpenAI API. OpenAI can filter that catalog by your plan, rollout and the client version Nekko reports. Keep Nekko updated; installing a newer Codex CLI separately does not update Nekko's catalog request. After updating and restarting Nekko, reopen the model picker. During normal use, successful catalogs can be cached for up to five minutes.
@@ -260,7 +270,7 @@ For an identified subagent, **Open ↗** beside its activity row opens the child
 
 **A suggested next message.** After a reply, the empty box on iPhone and Android may show the message you are likely to send next, under a faint **Suggested** line. Tap **Use** to put it in the box (it is not sent until you tap Send), or tap the box to write your own.
 
-**Follow a plan on your phone.** On iPhone and Android, the folded plan above the message box shows one timeline stop per step. Swipe sideways for longer plans. Tap a stop to jump to that step and its details, or tap the plan header to open the whole plan. Use the sliders next to the plan to show just the timeline, keep the current step's title, start with the full plan, or hide it.
+**Follow a plan on your phone.** On iPhone and Android, the plan is the last line of the chat, after what the agent is doing and its reply. Folded, it shows the word **Plan** and one short line per step, green for each step that is done. Tap it to unfold every step beneath it, with a check for done steps and a ring for the rest; tap again to fold it. In Settings, **Plan display** lets you start with it unfolded, start folded (the default) or hide it.
 
 Pick what subagents run on in Settings › Agents › **Subagent model**. **Lighter model**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Prefer cloud** never leaves the chat's provider; **Prefer local** uses a local model when one is strong enough. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included. In a Fusion chat, the model selector's Fusion column has the same Cloud or Local choice under **Subagents**.
 

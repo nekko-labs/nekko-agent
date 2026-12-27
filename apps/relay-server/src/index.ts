@@ -2,6 +2,7 @@ import { brandEnv } from '@nekko-agent/shared';
 import { buildRelay } from './server.js';
 import { peersFromEnv } from './peers.js';
 import { parseTicketKey } from './ticket.js';
+import { startWatchdog } from './watchdog.js';
 
 export { buildRelay, controlFrame, DEFAULT_LIMITS } from './server.js';
 
@@ -18,6 +19,7 @@ async function main() {
   // Learn what the other machines hold before taking connections.
   await peers?.start();
   await app.listen({ port: PORT, host: HOST });
+  startWatchdog();
   console.log(`\n🐾 Nekko Agent relay listening on ws://${HOST}:${PORT}/relay`);
   console.log(`   access: ${authzUrl ? `gated (agents authorized via ${authzUrl})` : allowUnauthenticated ? 'WARNING: unauthenticated agent enrollment explicitly enabled' : 'agent enrollment disabled (set NEKKO_RELAY_ALLOW_UNAUTHENTICATED=1 only for trusted deployments)'}`);
   console.log(`   Nekko Cloud Relay tickets: ${ticketKey ? 'checked (account channel on /account)' : 'off (set NEKKO_RELAY_TICKET_KEY)'}`);

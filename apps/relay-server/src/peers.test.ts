@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
-import { connect as dial, type AddressInfo } from 'node:net';
+import { connect as dial, createServer as listen, type AddressInfo, type Socket } from 'node:net';
 import { once } from 'node:events';
 import type { PushSender } from './push.js';
 import { peersFromEnv } from './peers.js';
@@ -189,6 +189,22 @@ describe('a relay on two machines', () => {
     const phone = await open(near.url + room('r1', 'client'));
     await phone.has({ type: 'agent-online' });
     expect(near.hops).toEqual(['tokyo', 'tokyo']);
+  });
+
+  it('keeps one socket at most to a machine that is frozen', async () => {
+    const open = new Set<Socket>();
+    let dials = 0;
+    // Accepts and never answers, as the kernel does for a stopped process.
+    const frozen = listen((s) => {
+      dials++;
+      open.add(s.on('close', () => open.delete(s)).on('error', () => {}).resume());
+    });
+    await new Promise<void>((r) => frozen.listen(0, '127.0.0.1', r));
+    machines.set('frozen', (frozen.address() as AddressInfo).port);
+    cleanup.push(() => { machines.delete('frozen'); for (const s of open) s.destroy(); frozen.close(); });
+    await machine('tokyo');
+    await until(() => dials >= 4);
+    await until(() => open.size <= 1);
   });
 
   it('a machine that starts late knows the rooms before it takes a connection', async () => {

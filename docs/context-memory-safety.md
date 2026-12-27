@@ -78,7 +78,9 @@ When a setup step is one command that needs a key, a key file or a few IDs, the 
 
 Nekko starts that one program on this computer with what you entered. The agent hears only "Ran: … It worked", or that it failed. If it fails, your values stay for 15 minutes so you can fix one and press **Try again**. **Share output** puts the output in your message, with the values hidden, for you to read before you send it.
 
-Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The card isn't available in sandbox chats, and the phone apps show it as plain text.
+If the key is already in Hypergate, the card can use it and you type nothing. The first time, press **Allow** and approve it in Hypergate; that approval covers later cards too. If Hypergate doesn't have the key, **Add it** takes you there. When you type a key on the card instead, tick **Save to Hypergate if it works** to keep it for next time. Otherwise Nekko forgets it.
+
+Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The card isn't available in sandbox chats. The phone apps show what it asks for and how it ended, but you fill it in on the computer the chat runs on.
 
 ## Does Nekko Agent protect against prompt injection?
 

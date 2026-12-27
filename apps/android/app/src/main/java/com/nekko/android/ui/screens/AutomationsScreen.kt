@@ -322,6 +322,23 @@ internal fun UsagePlacesList(
                         },
                         style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
                     )
+                    if (!place.online) place.readAt?.let { stamp ->
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(stamp)), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                    }
+                    place.summary?.spending?.let { m ->
+                        Sub(m.month + " · UTC")
+                        Line(stringResource(R.string.usage_paid), money.format(m.reported + m.estimated + (m.peers ?: 0.0)))
+                        m.peers?.let { Line(stringResource(R.string.usage_peers), money.format(it)) }
+                        Line(stringResource(R.string.usage_reported), money.format(m.reported))
+                        Line(stringResource(R.string.usage_estimated), money.format(m.estimated))
+                        m.limit?.let { Line(stringResource(R.string.usage_cap), money.format(it)) }
+                        m.alert?.let { Text(stringResource(R.string.usage_threshold, it), style = MaterialTheme.typography.bodyMedium, color = p.warning) }
+                        if ((m.unpriced ?: 0L) > 0L) Text(stringResource(R.string.usage_unpriced))
+                        Sub(stringResource(R.string.usage_savings))
+                        Line(stringResource(R.string.usage_cache), money.format(m.cache))
+                        Line(stringResource(R.string.usage_code), money.format(m.code))
+                        Line(stringResource(R.string.usage_power), m.power?.let { money.format(it) } ?: stringResource(R.string.usage_unknown_power))
+                    }
                     // The place's total first, as the one-computer screen had it.
                     place.summary?.let { Line(stringResource(R.string.settings_tokens), compact(it.totalTokens)) }
                     // Subscriptions first: each plan with its limits, then the models that bill to a plan.

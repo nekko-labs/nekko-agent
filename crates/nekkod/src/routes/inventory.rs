@@ -31,6 +31,9 @@ pub enum Level {
 
 /// Channels only the person reaches.
 pub const PERSON: &[&str] = &[
+    "billing:connect",
+    "billing:disconnect",
+    "billing:read",
     "apiServer:newToken",
     "apiServer:revokeToken",
     "apiServer:save",
@@ -230,6 +233,7 @@ pub const PROFILE: &[&str] = &[
     "chat:secureRun",
     "chat:secureRunCard",
     "chat:secureRunEnd",
+    "chat:secureRunKey",
     "chat:secureRunState",
     "chat:running",
     "chat:send",
@@ -451,6 +455,7 @@ pub const PROFILE: &[&str] = &[
     "session:images",
     "session:nextWatch",
     "session:page",
+    "session:toolOutput",
     "session:photo",
     "session:setAttachments",
     "session:setComposerDraft",

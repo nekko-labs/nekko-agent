@@ -29,6 +29,9 @@ export interface ToolResult {
    */
   images?: string[];
   isError?: boolean;
+  /** `output` was cut to load a chat of another computer; `outputChars` is its whole length. Never stored. */
+  truncated?: boolean;
+  outputChars?: number;
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
@@ -1157,6 +1160,8 @@ export interface Session {
    * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
    */
   omittedMessages?: number;
+  /** The older messages can be read a page at a time (`session:page`). Never stored. */
+  earlierPages?: boolean;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
@@ -1451,6 +1456,8 @@ export interface SecureRunCard {
   input?: string;
   /** Fields the command gets as environment variables. */
   env: string[];
+  /** Keys Hypergate holds for it, by service or credential id. */
+  uses?: string[];
   /** Where a web tool sends the values. */
   host?: string;
 }
@@ -1464,9 +1471,26 @@ export interface SecureRunState {
   output?: string;
   /** Values a failed run left for another try, by field: never the value. */
   kept?: Record<string, { fileName?: string | null; bytes: number }>;
+  /** Values are on their way to Hypergate, which may be asking for Touch ID. */
+  saving?: boolean;
+  /** What became of each value the person asked Hypergate to keep. */
+  saved?: { label: string; error?: string | null }[];
 }
 
-export type SecureRunView = { refused: string } | { card: SecureRunCard; run: SecureRunState };
+/** A key the card takes from Hypergate. `ask`: stored, not allowed for Nekko Agent yet. */
+export interface SecureRunKey {
+  use: string;
+  name: string;
+  state: 'ready' | 'ask' | 'missing' | 'several' | 'stopped' | 'unpaired';
+}
+
+export type SecureRunView = { refused: string } | {
+  card: SecureRunCard;
+  run: SecureRunState;
+  keys?: SecureRunKey[];
+  /** Secret fields Hypergate could keep. */
+  canSave?: string[];
+};
 
 export type SecureRunValue = { text: string } | { base64: string; fileName: string };
 

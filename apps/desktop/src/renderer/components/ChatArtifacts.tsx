@@ -195,7 +195,7 @@ export function DocumentCard({ artifact, sessionId }: { artifact: ChatArtifact; 
   React.useEffect(() => {
     if (sandbox || !near) return;
     let active = true;
-    void window.nekko.readFile(path).then(
+    void window.nekko.readFile(path, { kept: true }).then(
       (file) => { if (active) setRead({ path, ...(file.binary ? {} : { content: file.content.slice(0, 24_000) }) }); },
       () => { if (active) setRead({ path, note: tx('Could not read the file') }); });
     return () => { active = false; };
@@ -272,7 +272,7 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
   React.useEffect(() => {
     if (sandbox || !near || !still) return;
     let active = true;
-    void window.nekko.readFile(path).then(file => {
+    void window.nekko.readFile(path, { kept: true }).then(file => {
       if (active) setThumb({ path, ...htmlThumbnail(file) });
     }).catch(() => { if (active) setThumb({ path, note: tx('Could not read the page') }); });
     return () => { active = false; };

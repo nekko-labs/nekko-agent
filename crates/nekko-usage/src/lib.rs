@@ -8,6 +8,7 @@
 //! comes out as the TS host would write it. Held to the TS functions by a
 //! frozen golden set (`tests/golden`).
 
+pub mod budget;
 pub mod date;
 pub mod limits;
 pub mod pricing;

@@ -235,9 +235,53 @@ struct MarkdownToolbar<Collapsed: View>: View {
 final class ComposerKeyboard {
     static let shared = ComposerKeyboard()
     private(set) var editing: ObjectIdentifier?
+    /// Where the bar riding on the keyboard starts, in window points; nil while no message box with one is focused.
+    private(set) var barTop: CGFloat?
+    @ObservationIgnored private weak var bar: UIView?
 
-    func began(_ tv: UITextView) { editing = ObjectIdentifier(tv) }
-    func ended(_ tv: UITextView) { if editing == ObjectIdentifier(tv) { editing = nil } }
+    init() {
+        for name in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settled() }
+            }
+        }
+    }
+
+    func began(_ tv: UITextView) {
+        editing = ObjectIdentifier(tv)
+        bar = tv.inputAccessoryView
+    }
+    func ended(_ tv: UITextView) {
+        guard editing == ObjectIdentifier(tv) else { return }
+        editing = nil
+        bar = nil
+        barTop = nil
+    }
+
+    /// The keyboard is in place: where its bar really is.
+    private func settled() {
+        guard let bar, bar.window != nil else { return }
+        let top = bar.convert(bar.bounds, to: nil).minY
+        if barTop != top { barTop = top }
+    }
+}
+
+extension View {
+    /// Keep this above the bar on the keyboard. Once the photo or file picker has closed, SwiftUI's keyboard inset can
+    /// leave the bar out, and what rests on the inset ends up behind it (#5956). This makes up what is missing.
+    func clearsKeyboardBar() -> some View { modifier(ClearsKeyboardBar()) }
+}
+
+private struct ClearsKeyboardBar: ViewModifier {
+    func body(content: Content) -> some View {
+        // The reader is as tall as the room SwiftUI leaves, whatever the content does in it.
+        GeometryReader { room in
+            let short = max(0, room.frame(in: .global).maxY - (ComposerKeyboard.shared.barTop ?? .infinity))
+            content
+                .frame(width: room.size.width, height: max(0, room.size.height - short), alignment: .bottom)
+                .animation(.easeOut(duration: 0.2), value: short)
+        }
+    }
 }
 
 /// What rides on top of the keyboard while the message box is focused (#2450): the

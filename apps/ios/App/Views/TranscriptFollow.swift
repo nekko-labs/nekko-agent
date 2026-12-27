@@ -79,7 +79,12 @@ struct TranscriptFollow: ViewModifier {
                         transaction.disablesAnimations = true
                         // Use the measured scroll-content edge, not a lazy sentinel whose
                         // estimated position can move backward as rows are realised.
-                        withTransaction(transaction) { position.scrollTo(edge: .bottom) }
+                        withTransaction(transaction) {
+                            // A chat that fits has no end to scroll to. Asking for the bottom edge anyway left the
+                            // scroll position, and the positions the accessibility tree reports from it, a row's
+                            // height past what is drawn, so Retry on a new response was reported under the header (#2965).
+                            if new.end > 0 { position.scrollTo(edge: .bottom) } else { position.scrollTo(y: 0) }
+                        }
                     } else if new.distance <= 24 {
                         atBottom = true
                     }

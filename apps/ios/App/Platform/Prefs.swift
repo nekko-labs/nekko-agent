@@ -4,13 +4,12 @@ import NekkoProtocol
 import Observation
 
 enum PlanDisplay: String, CaseIterable, Identifiable {
-    case full, balanced, one, hidden
+    case full, balanced, hidden
     var id: Self { self }
     var label: String {
         switch self {
-        case .full: String(localized: "Show full plan")
-        case .balanced: String(localized: "Timeline and current step (default)")
-        case .one: String(localized: "Timeline only")
+        case .full: String(localized: "Unfolded")
+        case .balanced: String(localized: "Folded (default)")
         case .hidden: String(localized: "Hide entirely")
         }
     }

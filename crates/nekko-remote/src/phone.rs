@@ -1208,6 +1208,30 @@ pub fn message_page(session: Value, before: Option<&str>, limit: Option<f64>) ->
     Ok(Value::Object(chat))
 }
 
+/// `session:toolOutput(sessionId, messageId, offset)`: the output of one tool
+/// result from `offset` (UTF-16 units, as the window counts), at most
+/// [`OUTPUT_PART`] of it, and how long it is whole. For a message that arrived
+/// `truncated` because it was too big for a page. `Null` when the chat has no
+/// such result.
+pub fn tool_output(session: &Value, message: &str, offset: usize) -> Value {
+    let all = session.get("messages").and_then(Value::as_array).into_iter().flatten();
+    let found = all.filter(|m| m.get("id").and_then(Value::as_str) == Some(message));
+    let Some(output) = found.filter_map(|m| m.pointer("/toolResult/output")?.as_str()).next() else {
+        return Value::Null;
+    };
+    let units: Vec<u16> = output.encode_utf16().collect();
+    let mut end = units.len().min(offset.saturating_add(OUTPUT_PART));
+    // Never half a surrogate pair: the next part starts with it.
+    if end < units.len() && (0xDC00..0xE000).contains(&units[end]) && end > offset {
+        end -= 1;
+    }
+    let text = units.get(offset..end).map(String::from_utf16_lossy).unwrap_or_default();
+    json!({ "text": text, "next": end.max(offset), "total": units.len() })
+}
+
+/// The most of a tool's output one `session:toolOutput` reply carries.
+const OUTPUT_PART: usize = 500_000;
+
 /// How the error of a page asked for before a message the chat no longer has starts.
 pub const MESSAGE_GONE: &str = "message-gone";
 
@@ -1562,7 +1586,18 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
+    /// [`Self::answer`], with a chat in the reply to a computer's change (a
+    /// setting, a queued message) cut as `session:get` cuts it: the change is
+    /// what was asked for, not the whole transcript.
     async fn call(&self, who: PhoneCall, channel: String, args: Value) -> Result<Value, String> {
+        let computer = self.devices.device(&who.device_id).is_some_and(|d| d.computer);
+        let read = matches!(channel.as_str(), "session:get" | "session:page");
+        let reply = self.answer(who, channel, args).await?;
+        let chat = reply.get("id").is_some() && reply.get("messages").is_some_and(Value::is_array);
+        Ok(if computer && chat && !read { computer_session_view(reply) } else { reply })
+    }
+
+    async fn answer(&self, who: PhoneCall, channel: String, args: Value) -> Result<Value, String> {
         if channel == policy().key_channel {
             return self.register_key(&who, &channel, &args);
         }
@@ -3554,6 +3589,47 @@ mod tests {
             let page =
                 page_view(json!({ "id": "s1", "messages": [{ "id": "m" }, long], "omittedMessages": 0 }), usize::MAX);
             assert_eq!((page["messages"].as_array().unwrap().len(), &page["omittedMessages"]), (1, &json!(1)));
+        }
+
+        #[test]
+        fn a_long_tool_output_is_read_in_parts() {
+            let output = format!("{}\u{1F600}{}", "a".repeat(OUTPUT_PART - 1), "b".repeat(700_000));
+            let chat = json!({ "messages": [{ "id": "u" }, { "id": "t", "toolResult": { "output": output } }] });
+            let (mut read, mut offset) = (String::new(), 0);
+            loop {
+                let part = tool_output(&chat, "t", offset);
+                read += part["text"].as_str().unwrap();
+                offset = part["next"].as_u64().unwrap() as usize;
+                if offset as u64 == part["total"] {
+                    break;
+                }
+            }
+            assert!(read == output, "the parts join to the whole, an emoji on the boundary included");
+            assert_eq!(tool_output(&chat, "t", usize::MAX)["text"], "");
+            assert_eq!(tool_output(&chat, "u", 0), Value::Null);
+            assert_eq!(tool_output(&Value::Null, "t", 0), Value::Null);
+            let (_, _, phone) = with_device(PHONE);
+            assert!(ask(&phone, "session:toolOutput", json!(["s1", "t", 0])).unwrap_err().contains("channel-denied"));
+            let (_, _, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "session:toolOutput", json!(["s1", "t", 0])).is_ok());
+        }
+
+        #[test]
+        fn a_change_answers_a_computer_with_the_chat_cut_as_a_read_is() {
+            let messages: Vec<Value> = (0..400).map(|i| json!({ "id": format!("m{i}"), "turnContext": "x" })).collect();
+            let chat = json!({ "id": "s1", "messages": messages });
+            let devices = Arc::new(MemDevices::default());
+            devices.devices.lock().unwrap().insert("d1".into(), COMPUTER);
+            let host: Dispatcher = Arc::new(move |_, _| Box::pin(std::future::ready(Ok(chat.clone()))));
+            let gated = gate(host, devices);
+            for (channel, args) in [("session:truncate", json!(["s1", "m1"])), ("chat:dequeue", json!(["s1", 0]))] {
+                let reply = ask(&gated, channel, args).unwrap();
+                assert_eq!(
+                    (reply["messages"].as_array().unwrap().len(), &reply["omittedMessages"]),
+                    (300, &json!(100))
+                );
+                assert!(reply["messages"][0].get("turnContext").is_none());
+            }
         }
 
         #[test]

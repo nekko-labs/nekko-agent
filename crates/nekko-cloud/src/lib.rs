@@ -200,6 +200,8 @@ struct Live {
     runner_orgs: Option<(String, std::time::Instant, Vec<Value>)>,
     /// How sharing with each org is going.
     shares: BTreeMap<String, orgs::ShareLive>,
+    /// Each org's computers as last opened, so a refresh opens only what changed.
+    fleet_opened: BTreeMap<String, orgs::OpenedFleet>,
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
@@ -254,7 +256,13 @@ pub struct Cloud {
     /// Asked before a sign-in is kept: the daemon refuses an account another
     /// profile on this computer already uses ([`Cloud::set_account_guard`]).
     account_guard: std::sync::OnceLock<AccountGuard>,
+    /// Finds this computer's own copy of a file a chat showed, once the file is gone
+    /// ([`Cloud::set_kept_files`]).
+    kept_files: std::sync::OnceLock<KeptFiles>,
 }
+
+/// The kept copy of a path nothing is at any more, or None.
+pub type KeptFiles = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 /// Asked with the account id a sign-in is about to keep. `Err` refuses it
 /// with a message the user reads; `Ok` holds a claim until the sign-in is
@@ -352,12 +360,25 @@ impl Cloud {
             full_read: Mutex::default(),
             app_token_cache: github_app::new_cache(),
             account_guard: std::sync::OnceLock::new(),
+            kept_files: std::sync::OnceLock::new(),
         })
     }
 
     /// What every sign-in asks before it is kept (see [`AccountGuard`]). Set once.
     pub fn set_account_guard(&self, guard: AccountGuard) {
         let _ = self.account_guard.set(guard);
+    }
+
+    /// Where a file a chat showed is once its own path is gone (nekkod's kept_files.rs). While there
+    /// is such a copy, the file stays in Nekko Cloud: the chat still shows it everywhere. Set once.
+    pub fn set_kept_files(&self, find: KeptFiles) {
+        let _ = self.kept_files.set(find);
+    }
+
+    /// Where to read `path` from: itself, or its kept copy.
+    fn on_disk(&self, path: &str) -> PathBuf {
+        let gone = std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        gone.then(|| self.kept_files.get()?(path)).flatten().unwrap_or_else(|| PathBuf::from(path))
     }
 
     /// The account this computer is signed in to here: its id while a token is
@@ -1285,6 +1306,7 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.fleet_opened.clear();
             live.account_computers.clear();
             live.reach_read_at = None;
         }
@@ -2894,7 +2916,7 @@ impl Cloud {
     }
 
     /// Push the Library files that are new or changed here, and a tombstone for each synced
-    /// one gone from disk (#2748). Files are read a request at a time, never all at once. A file
+    /// one gone from disk (#2748) that no chat keeps a copy of. Files are read a request at a time, never all at once. A file
     /// over `MAX_FILE_BYTES` or that can't be read is skipped and says why; a full plan stops
     /// the Library push without failing the sync. True when a conflict needs another pass.
     async fn push_library(&self, token: &str) -> Result<bool, String> {
@@ -2932,7 +2954,7 @@ impl Cloud {
             st.library_files.keys().chain(st.library.iter().filter(|(_, k)| !k.deleted).map(|(p, _)| p)).collect();
         for path in paths {
             let synced = st.library.get(path).filter(|k| !k.deleted);
-            match std::fs::metadata(path) {
+            match std::fs::metadata(self.on_disk(path)) {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     gone_from_list.push(path.clone());
                     if synced.is_some() {
@@ -3048,7 +3070,7 @@ impl Cloud {
                     }
                     Work::File { path, size, modified } => {
                         let Some(f) = st.library_files.get(&path) else { continue };
-                        let Ok(data) = std::fs::read(&path) else {
+                        let Ok(data) = std::fs::read(self.on_disk(&path)) else {
                             skipped.insert(path, "unreadable");
                             continue;
                         };

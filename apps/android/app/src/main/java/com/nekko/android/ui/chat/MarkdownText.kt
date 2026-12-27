@@ -118,6 +118,7 @@ import com.nekko.protocol.MarkdownParser
 import com.nekko.protocol.MarkdownTable
 import com.nekko.protocol.MermaidRules
 import com.nekko.protocol.ReplyTopics
+import com.nekko.protocol.SecureRun
 import com.nekko.protocol.Topic
 import com.nekko.protocol.TopicLine
 import com.nekko.protocol.TopicSection
@@ -252,7 +253,11 @@ private fun BlockContent(block: MarkdownBlock, style: MarkdownStyle, previews: C
     when (block) {
         is MarkdownBlock.Code ->
             if (MermaidRules.isMermaid(block.language)) MermaidBlock(block.body, block.closed, style)
-            else CodeBlock(block.language, block.body, style)
+            else {
+                val said = LocalSecureRunReplies.current
+                val run = remember(block, said != null) { if (said != null && block.closed && SecureRun.isFence(block.language)) SecureRun.parse(block.body) else null }
+                if (run != null && said != null) SecureRunCard(run, said) else CodeBlock(block.language, block.body, style)
+            }
         is MarkdownBlock.Heading -> ReplyText(
             inline(block.text, style, previews, cards), block.text,
             style = when {

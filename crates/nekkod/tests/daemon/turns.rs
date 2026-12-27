@@ -881,6 +881,156 @@ async fn a_secure_run_card_hands_its_values_to_one_program_only() {
     assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
 }
 
+/// Keys from Hypergate, against a stand-in for it: a key Nekko may use reaches
+/// one program and is hidden in what it prints, one it may not use is asked
+/// for, and a ticked value is stored only after the command worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_takes_and_saves_keys_in_hypergate() {
+    use axum::Json;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post as route_post};
+    const HELD: &str = "gho_held-0123456789";
+    const TYPED: &str = "sk_typed-0123456789";
+    type Log = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+    let (saved, asked) = (Log::default(), Log::default());
+    let bearer = |h: &HeaderMap| h["authorization"].to_str().unwrap().to_string();
+    let (saves, asks) = (saved.clone(), asked.clone());
+    let gate = axum::Router::new()
+        .route("/api/gateway", get(|| async { Json(json!({ "url": "http://x/mcp", "token": "gateway" })) }))
+        .route(
+            "/api/credentials/guides",
+            get(|| async { Json(json!([{ "service": "stripe", "name": "Stripe secret key", "kind": "api-key", "envVar": "STRIPE_SECRET_KEY" }])) }),
+        )
+        .route(
+            "/mcp",
+            route_post(move |h: HeaderMap, Json(m): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let answer = match m["params"]["name"].as_str().unwrap() {
+                    "hypergate__credentials_list" => json!([
+                        { "id": "github-token", "name": "GitHub token", "service": "github", "envVar": "GH_TOKEN", "allowed": true },
+                        { "id": "fly-token", "name": "Fly token", "service": "fly", "envVar": "FLY_API_TOKEN", "allowed": false },
+                    ]),
+                    _ => {
+                        asks.lock().unwrap().push(m["params"]["arguments"].clone());
+                        json!({ "filed": true, "url": "http://localhost:7777/#credentials/fly-token/request" })
+                    }
+                };
+                Json(json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": answer.to_string() }] } }))
+            }),
+        )
+        .route(
+            "/api/credentials/resolve",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let program = b["program"].as_str().unwrap_or_default().to_string();
+                if b["ids"] != json!(["github-token"]) || !program.ends_with("/printenv") {
+                    return (StatusCode::FORBIDDEN, Json(json!({ "error": "not permitted" })));
+                }
+                (StatusCode::OK, Json(json!({ "env": { "GH_TOKEN": HELD }, "used": ["github-token"] })))
+            }),
+        )
+        .route(
+            "/api/credentials",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer gateway");
+                saves.lock().unwrap().push(b);
+                Json(json!({ "id": "new" }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gate_port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+
+    // Models ask for a held key a second time; the card does not.
+    let held = "Show it\nsecret GH_TOKEN: GitHub token\nuse github\nrun printenv GH_TOKEN";
+    let ask = "Deploy\nuse fly\nuse vercel\nrun printenv FLY_API_TOKEN";
+    let refused = "Read it\nuse github\nrun cat /dev/null";
+    let keep = "Check it\nsecret STRIPE_SECRET_KEY: Stripe key\nrun printenv STRIPE_SECRET_KEY";
+    let fails = "Look\nsecret OTHER_KEY: Other key\nrun cat /nonexistent-nekko";
+    let reply = [held, ask, refused, keep, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_keys", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run_keys", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_keys", "a1", body])).await;
+            if s["status"] != "running" && s["saving"] != true {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+    let states = async |body: &str| {
+        let (_, v) = call("chat:secureRunCard", json!(["s_keys", "a1", body])).await;
+        (v["keys"].as_array().unwrap().iter().map(|k| k["state"].clone()).collect::<Vec<_>>(), v["canSave"].clone())
+    };
+
+    // Not connected to Hypergate: the card says so and nothing runs.
+    assert_eq!(states(held).await.0, ["unpaired"]);
+    assert_ne!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let entry = json!({ "id": "hypergate", "name": "Hypergate", "command": "", "args": [], "enabled": true, "token": "agent", "url": format!("http://127.0.0.1:{gate_port}/mcp") });
+    let (status, _) = call("settings:update", json!([{ "mcpServers": [entry] }])).await;
+    assert_eq!(status, 200);
+
+    assert_eq!(states(held).await.0, ["ready"]);
+    let (_, view) = call("chat:secureRunCard", json!(["s_keys", "a1", held])).await;
+    assert_eq!((&view["card"]["fields"], &view["card"]["env"]), (&json!([]), &json!([])));
+    assert_eq!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let done = settled(held).await;
+    assert_eq!(
+        (done["status"].as_str(), done["output"].as_str()),
+        (Some("worked"), Some("[secret GH_TOKEN]")),
+        "{done}"
+    );
+
+    // One it may not use, and one Hypergate doesn't have, are asked for by name.
+    assert_eq!(states(ask).await.0, ["ask", "missing"]);
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", ask, {}])).await;
+    assert!(error.to_string().contains("Fly token isn't ready"), "{error}");
+    let (_, hash) = call("chat:secureRunKey", json!(["s_keys", "a1", ask, "fly"])).await;
+    assert_eq!(hash, "#credentials/fly-token/request");
+    call("chat:secureRunKey", json!(["s_keys", "a1", ask, "vercel"])).await;
+    assert_ne!(call("chat:secureRunKey", json!(["s_keys", "a1", ask, "github"])).await.0, 200, "not on this card");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!((&asked[0]["id"], &asked[1]["service"]), (&json!("fly-token"), &json!("vercel")));
+
+    // Hypergate's own refusal (lockdown, a program the key isn't for) leaves the card open.
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", refused, {}])).await;
+    assert!(error.to_string().contains("Hypergate refused"), "{error}");
+    assert_eq!(settled(refused).await["status"], "open");
+
+    // Saving waits for a run that worked, and only the ticked field goes.
+    assert_eq!(states(fails).await.1, json!(["OTHER_KEY"]));
+    call("chat:secureRun", json!(["s_keys", "a1", fails, { "OTHER_KEY": { "text": TYPED } }, ["OTHER_KEY"]])).await;
+    assert_eq!(settled(fails).await["status"], "failed");
+    assert!(saved.lock().unwrap().is_empty());
+    call(
+        "chat:secureRun",
+        json!(["s_keys", "a1", keep, { "STRIPE_SECRET_KEY": { "text": TYPED } }, ["STRIPE_SECRET_KEY"]]),
+    )
+    .await;
+    let kept = settled(keep).await;
+    assert_eq!(
+        (kept["status"].as_str(), &kept["saved"]),
+        (Some("worked"), &json!([{ "label": "Stripe key", "error": null }]))
+    );
+    let saved = saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!((&saved[0]["service"], &saved[0]["value"]), (&json!("stripe"), &json!(TYPED)));
+
+    // Hypergate closed: the card says so, and nothing is kept on disk.
+    server.abort();
+    let _ = server.await;
+    let trail = call("audit:read", json!(["s_keys"])).await.1.to_string();
+    assert!(trail.contains("github") && !trail.contains(HELD) && !trail.contains(TYPED), "{trail}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({
@@ -1278,8 +1428,20 @@ async fn a_daemon_turn_writes_its_own_usage_and_reply_lines() {
     // `origin` (#2494): a turn the person sent; no `parentSessionId` for a chat of its own.
     assert_eq!(
         keys,
-        ["ts", "providerId", "modelId", "inputTokens", "outputTokens", "sessionId", "auth", "local", "origin"]
+        [
+            "ts",
+            "providerId",
+            "modelId",
+            "inputTokens",
+            "outputTokens",
+            "sessionId",
+            "auth",
+            "providerKind",
+            "local",
+            "origin"
+        ]
     );
+    assert_eq!(lines[0]["providerKind"], "openai-compat");
     assert_eq!(lines[0]["origin"], "user");
     assert_eq!(lines[0]["inputTokens"], 10);
     assert_eq!(lines[0]["outputTokens"], 3);
@@ -2725,4 +2887,149 @@ async fn measure_local_chat_requests() {
         std::fs::write(out.join(format!("{id}.json")), serde_json::to_string_pretty(&request).unwrap()).unwrap();
     }
     mcp_server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paid_admission_stops_before_the_provider_and_resumes_after_clearing() {
+    let rig = turn_rig(
+        "paid-admission",
+        json!({
+            "id":"s_budget", "title":"Named", "workspaceId":"w1", "messages":[], "createdAt":1, "updatedAt":1
+        }),
+    );
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    let opts = json!({"sessionId":"s_budget","providerId":"p1","modelId":"synthetic","text":"hello"});
+    let settings = json!({
+        "providers":[{"id":"p1","kind":"openai-compat","label":"Scripted","enabled":true,"auth":"apikey",
+           "baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}],
+        "workspaces":[{"id":"w1","name":"project","path":rig.workspace.to_string_lossy()}],
+        "monthlyBudgetUsd":0,"budgetAction":"stopPaid"
+    });
+    write_settings(&rig, settings).await;
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until_turn_end_heard(&rig.events, "s_budget").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let events = rig.events.lock().unwrap().clone();
+    assert!(
+        events.iter().any(|e| e["type"] == "error"
+            && e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached"))),
+        "{events:?}"
+    );
+    let (status, body) = post(rig.d.port, "settings:update", json!([{"monthlyBudgetUsd":null}]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    assert_eq!(saved_session(&rig, "s_budget")["messages"].as_array().unwrap().last().unwrap()["content"], "allowed");
+}
+
+/// Run against the local dev API with DEV_CODE=123456 and example.com allowed.
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a loopback Nekko Cloud dev server (NEKKO_CLOUD_ITEST_URL)"]
+async fn paired_daemons_enforce_peer_spend_before_contacting_the_model() {
+    let url = std::env::var("NEKKO_CLOUD_ITEST_URL").unwrap();
+    let port = url.strip_prefix("http://127.0.0.1:").unwrap().parse::<u16>().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let rig = |id: &str| {
+        turn_rig_env(
+            id,
+            json!({"id":id,"title":"Named","workspaceId":"w1","messages":[],"createdAt":1,"updatedAt":1}),
+            json!({}),
+            &[("NEKKO_CLOUD_URL", Some(&base))],
+        )
+    };
+    let desk = rig("s_budget_desk");
+    let laptop = rig("s_budget_laptop");
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    async fn call(rig: &TurnRig, channel: &str, args: Value) -> Value {
+        let (status, body) = post(rig.d.port, channel, args, Some(TOKEN)).await;
+        assert_eq!(status, 200, "{channel}");
+        body
+    }
+    let email = format!("budget-{}@example.com", std::process::id());
+    for r in [&desk, &laptop] {
+        write_settings(r,json!({"syncSpendingLimits":true,"shareMonthlySpend":true,
+            "workspaces":[{"id":"w1","name":"project","path":r.workspace.to_string_lossy()}],
+            "providers":[{"id":"p1","kind":"openai-compat","enabled":true,"label":"Scripted","auth":"apikey","baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}]})).await;
+        call(r, "cloud:sendCode", json!([email])).await;
+        assert_eq!(call(r, "cloud:verifyCode", json!([email, "123456"])).await["signedIn"], true);
+    }
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":5,"budgetAction":"stopPaid"}])).await;
+    let row = json!({"ts":nekko_js::now_ms(),"providerId":"p1","providerKind":"openai-compat","modelId":"synthetic","auth":"apikey","costUsd":5,"inputTokens":10,"outputTokens":1});
+    std::fs::write(desk.data.join("usage.jsonl"), row.to_string()).unwrap();
+    let sync = call(&desk, "sync:turnOn", json!([])).await;
+    let recovery = sync["recoveryKey"].as_str().unwrap();
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:restore", json!([recovery])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    let summary = call(&laptop, "usage:summary", json!([])).await;
+    assert_eq!(summary["spending"]["peerUsd"], 5.0);
+    assert_eq!(summary["spending"]["alertPercent"], 100);
+    let opts = json!({"sessionId":"s_budget_laptop","providerId":"p1","modelId":"synthetic","text":"hello"});
+    call(&laptop, "chat:send", json!([opts])).await;
+    until_turn_end_heard(&laptop.events, "s_budget_laptop").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert!(
+        laptop
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached")))
+    );
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":null}])).await;
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    call(&laptop, "chat:send", json!([opts])).await;
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+}
+
+/// A reply shows a screenshot from a git worktree, and the worktree is removed after the merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
+    let rig = turn_rig(
+        "kept-files",
+        json!({ "id": "s_kept", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+    );
+    let made = tempfile::tempdir().unwrap();
+    let shots = made.path().join("wt/.shots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let base = shots.to_string_lossy().replace('\\', "/");
+    std::fs::write(shots.join("report.md"), "# Kept").unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    std::fs::write(shots.join("after.svg"), svg).unwrap();
+    let model =
+        scripted_model(vec![say_text(&format!("![After]({base}/after.svg) and [Report]({base}/report.md)"))]).await;
+    let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    turn_record(&rig, "t_kept", "s_kept").await;
+    let read = |channel: &'static str, args: Value| {
+        let port = rig.d.port;
+        async move { post(port, channel, args, Some(TOKEN)).await.1 }
+    };
+    let (report, image) = (format!("{base}/report.md"), format!("{base}/after.svg"));
+    // The copy is made as the turn ends, off the turn itself.
+    let folder = rig.data.join("reply-files/s_kept");
+    for _ in 0..200 {
+        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    std::fs::remove_dir_all(made.path().join("wt")).unwrap();
+
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "# Kept", "the card");
+    assert_eq!(read("file:read", json!([image, { "kept": true }])).await["content"], svg);
+    assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
+    assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
+    assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
+    let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;
+    assert_eq!((&found["source"], &found["readOnly"]), (&json!("kept"), &json!(true)), "the file pane: {found}");
+
+    read("session:delete", json!(["s_kept"])).await;
+    assert!(!folder.exists(), "the copies go with the chat");
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
 }

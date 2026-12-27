@@ -1,4 +1,5 @@
 import type { Session, SessionSummary } from '@nekko-agent/shared';
+import { isRemoteChat, readNewest } from './chatPages.js';
 
 /**
  * Transcripts of the chats opened most recently, kept in memory so opening one
@@ -71,9 +72,9 @@ export function dropCachedSession(id: string): void {
   totalBytes -= prev.bytes;
 }
 
-/** Fetch a transcript from the host and cache it. */
+/** Fetch a transcript from the host and cache it. One on another computer: its newest page, joined to the older ones held. */
 export async function loadSession(id: string): Promise<Session | null> {
-  const s = await window.nekko.getSession(id);
+  const s = isRemoteChat(id) ? await readNewest(id, cache.get(id)?.session ?? null) : await window.nekko.getSession(id);
   if (s) putCachedSession(s);
   else dropCachedSession(id);
   return s;
@@ -104,7 +105,7 @@ export function withSummaryFields(session: Session, summary: SessionSummary): Se
     if (!sameValue(next[key], value)) { next[key] = value; changed = true; }
   }
   for (const key of Object.keys(session)) {
-    if (key === 'messages' || key === 'omittedMessages' || SUMMARY_ONLY.has(key) || key in summary) continue;
+    if (key === 'messages' || key === 'omittedMessages' || key === 'earlierPages' || SUMMARY_ONLY.has(key) || key in summary) continue;
     delete next[key];
     changed = true;
   }

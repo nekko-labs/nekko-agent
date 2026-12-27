@@ -829,22 +829,19 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     if (!msgBody) return reply.code(400).send({ error: "empty-body" });
     const subject = typeof body.subject === "string" ? body.subject.trim() : "Re: your feedback";
 
-    // Send reply email from support@nekkoagent.com
-    if (opts.mailer) {
-      const textBody = msgBody;
-      const htmlBody = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,sans-serif;color:#000">
+    // Goes out from the mailer's own address; answers reach hello@nekkoagent.com.
+    if (!opts.mailer) return reply.code(503).send({ error: "email-not-configured" });
+    const htmlBody = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,sans-serif;color:#000">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
 <p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
 ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
 <p style="color:#52525e;font-size:12px;margin-top:32px">Nekko Labs LLC</p>
 </div></body></html>`;
-      await opts.mailer({
-        to: String(body.to),
-        subject,
-        text: textBody,
-        html: htmlBody,
-        headers: {},
-      }).catch(() => {});
+    try {
+      await opts.mailer({ to: String(body.to), subject, text: msgBody, html: htmlBody, headers: {} });
+    } catch (e) {
+      req.log.error({ err: e }, "feedback reply email failed");
+      return reply.code(502).send({ error: "email-failed" });
     }
 
     // Store reply metadata (no body stored - privacy)

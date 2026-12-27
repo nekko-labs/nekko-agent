@@ -10,6 +10,7 @@
 //! person skips or stops it, the chat is deleted, or [`KEEP`] passes after a
 //! failure. They are in no event, log, audit entry, chat file or model request.
 
+use crate::hypergate::Vault;
 use crate::routes::Ctx;
 use base64::Engine as _;
 use nekko_tools::Cancel;
@@ -20,7 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-pub const CHANNELS: &[&str] = &["chat:secureRunCard", "chat:secureRunState", "chat:secureRun", "chat:secureRunEnd"];
+pub const CHANNELS: &[&str] =
+    &["chat:secureRunCard", "chat:secureRunState", "chat:secureRun", "chat:secureRunEnd", "chat:secureRunKey"];
 
 /// How long values are kept after a failure, so the person can try again.
 const KEEP: Duration = Duration::from_secs(15 * 60);
@@ -67,6 +69,10 @@ struct Run {
     cancel: Cancel,
     /// The outcome has been handed to one window to send.
     told: bool,
+    /// Values the person asked to keep are on their way to Hypergate.
+    saving: bool,
+    /// What became of them: `{ label, error? }`.
+    saved: Vec<Value>,
 }
 
 /// A card: its chat, message and block text.
@@ -107,7 +113,15 @@ impl SecureRuns {
             "exitCode": r.exit_code,
             "output": r.output,
             "kept": kept,
+            "saving": r.saving,
+            "saved": r.saved,
         })
+    }
+
+    fn set_saved(&self, key: &Key, attempt: u64, saved: Vec<Value>) {
+        if let Some(r) = self.lock().get_mut(key).filter(|r| r.attempt == attempt) {
+            (r.saving, r.saved) = (false, saved);
+        }
     }
 
     /// Take a card to run, with `new` values over the kept ones.
@@ -139,7 +153,7 @@ impl SecureRuns {
     }
 
     /// Settle attempt `attempt`. False when the card was forgotten meanwhile.
-    fn finish(&self, key: &Key, attempt: u64, outcome: block::Outcome) -> bool {
+    fn finish(&self, key: &Key, attempt: u64, outcome: block::Outcome, saving: bool) -> bool {
         let mut runs = self.lock();
         let Some(r) = runs.get_mut(key).filter(|r| r.attempt == attempt) else { return false };
         r.status = match (outcome.stopped, outcome.ok) {
@@ -150,6 +164,7 @@ impl SecureRuns {
         r.ended_at = Some(nekko_js::now_ms());
         r.exit_code = outcome.exit_code;
         r.output = outcome.output;
+        r.saving = saving;
         if r.status.over() {
             r.given.clear();
         }
@@ -207,6 +222,7 @@ struct Place {
     cwd: PathBuf,
     writable: Vec<PathBuf>,
     audit: Option<PathBuf>,
+    vault: Option<Vault>,
 }
 
 /// Find the block in the saved chat and read it, or say why it can't run.
@@ -258,7 +274,7 @@ fn find(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>), String> {
             .or(says("Stopped", ".").then_some(Status::Stopped))
     });
     let audit = (!set("incognito")).then(|| stores.scope.dir().to_path_buf());
-    Ok((card, Place { cwd, writable, audit }, ended))
+    Ok((card, Place { cwd, writable, audit, vault: Vault::of(&settings) }, ended))
 }
 
 async fn find_blocking(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>, PathBuf), String> {
@@ -271,6 +287,70 @@ async fn find_blocking(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Stat
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Where a `use` line's key stands: `ready`, `ask` (stored, not allowed for
+/// Nekko), `missing`, `several`, `stopped` or `unpaired`.
+#[derive(Debug, PartialEq)]
+struct HeldKey {
+    name: String,
+    state: &'static str,
+    id: Option<String>,
+    /// The variable it fills.
+    var: Option<String>,
+}
+
+/// Match a `use` line to a stored key: by id, or by service.
+fn held(wanted: &str, rows: &[Value]) -> HeldKey {
+    let of = |field: &str| rows.iter().filter(|r| r[field].as_str() == Some(wanted)).collect::<Vec<_>>();
+    let mut found = of("id");
+    if found.is_empty() {
+        found = of("service");
+    }
+    // Among several accounts, one that Nekko may already use is the answer.
+    let allowed: Vec<_> = found.iter().copied().filter(|r| r["allowed"] == true).collect();
+    if allowed.len() == 1 {
+        found = allowed;
+    }
+    let mut var = None;
+    let (name, state, id) = match found.as_slice() {
+        [] => (wanted, "missing", None),
+        [r] => {
+            let state = if r["allowed"] == true { "ready" } else { "ask" };
+            var = r["envVar"].as_str().map(str::to_string);
+            (r["name"].as_str().unwrap_or(wanted), state, r["id"].as_str().map(str::to_string))
+        }
+        _ => (wanted, "several", None),
+    };
+    HeldKey { name: name.to_string(), state, id, var }
+}
+
+/// Every `use` line's key, and the secret fields Hypergate could keep. A field
+/// that only asks again for what one of those keys fills leaves the card.
+async fn keys(card: &mut Card, vault: Option<&Vault>) -> (Vec<HeldKey>, Vec<String>) {
+    let all = |state| card.uses.iter().map(|u| HeldKey { name: u.clone(), state, id: None, var: None }).collect();
+    let secret = |f: &&block::Field| f.kind == Kind::Secret && env_name(&f.name);
+    if card.uses.is_empty() && !card.fields.iter().any(|f| secret(&f)) {
+        return (Vec::new(), Vec::new());
+    }
+    let Some(vault) = vault else { return (all("unpaired"), Vec::new()) };
+    match vault.keys().await {
+        None => (all("stopped"), Vec::new()),
+        Some(Err(_)) => (all("unpaired"), Vec::new()),
+        Some(Ok(rows)) => {
+            let stored = |f: &&block::Field| rows.iter().any(|r| r["envVar"].as_str() == Some(&f.name));
+            let new = card.fields.iter().filter(|f| secret(f) && !stored(f)).map(|f| f.name.clone()).collect();
+            let held: Vec<HeldKey> = card.uses.iter().map(|u| held(u, &rows)).collect();
+            card.drop_env_fields(|name| held.iter().any(|k| k.var.as_deref() == Some(name)));
+            (held, new)
+        }
+    }
+}
+
+/// What Hypergate takes as a variable's name.
+fn env_name(n: &str) -> bool {
+    n.starts_with(|c: char| c.is_ascii_uppercase())
+        && n.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// `{ NAME: { text } | { base64, fileName } }`
@@ -307,23 +387,65 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         }
         "chat:secureRunCard" => match find_blocking(ctx, &key).await {
             Err(reason) => Ok(json!({ "refused": reason })),
-            Ok((card, _, ended, _)) => {
+            Ok((mut card, place, ended, _)) => {
                 let mut run = runs.state(&key);
                 if let Some(e) = ended.filter(|_| run["status"] == "open") {
                     run = json!({ "status": e.name() });
                 }
-                Ok(json!({ "card": card, "run": run }))
+                let (held, can_save) = match run["status"].as_str() {
+                    Some("open" | "failed") => keys(&mut card, place.vault.as_ref()).await,
+                    _ => Default::default(),
+                };
+                let held: Vec<Value> = held
+                    .iter()
+                    .zip(&card.uses)
+                    .map(|(k, u)| json!({ "use": u, "name": k.name, "state": k.state }))
+                    .collect();
+                Ok(json!({ "card": card, "run": run, "keys": held, "canSave": can_save }))
             }
         },
+        // Ask for a key the card needs. Answers where in Hypergate's manager to go.
+        "chat:secureRunKey" => {
+            let (card, place, ..) = find_blocking(ctx, &key).await?;
+            let wanted = card.uses.iter().find(|u| *u == s(3)).ok_or("This card doesn't use that key.")?;
+            let vault = place.vault.as_ref().ok_or("Connect Hypergate on the Connectors page first.")?;
+            let rows = vault.keys().await.ok_or("Hypergate is not running.")??;
+            let what = match held(wanted, &rows) {
+                HeldKey { state: "ready", .. } => return Ok(Value::Null),
+                HeldKey { id: Some(id), .. } => json!({ "id": id }),
+                HeldKey { state: "several", .. } => return Ok(json!("#credentials")),
+                _ => json!({ "service": wanted }),
+            };
+            Ok(json!(vault.ask(what, &format!("For a command in a chat: {}", card.title)).await?))
+        }
         "chat:secureRun" => {
-            let (card, place, ended, program) = find_blocking(ctx, &key).await?;
+            let (mut card, place, ended, program) = find_blocking(ctx, &key).await?;
             if ended.is_some() {
                 return Err("This card is finished. The agent has to write a new one.".into());
+            }
+            // Before the card is taken: a key that isn't ready leaves it as it was.
+            let mut ids = Vec::new();
+            if !card.uses.is_empty() {
+                let (held, _) = keys(&mut card, place.vault.as_ref()).await;
+                for k in held {
+                    ids.push(
+                        k.id.filter(|_| k.state == "ready").ok_or(format!("{} isn't ready in Hypergate.", k.name))?,
+                    );
+                }
             }
             let new = values(&card, args.get(3).unwrap_or(&Value::Null))?;
             let (attempt, given, cancel) = runs.start(&key, &card, new)?;
             let ready = temp_dir(&ctx.machine_dir).and_then(|dir| Ok((block::plan(&card, &given, dir.path())?, dir)));
+            let save = to_save(&card, &given, args.get(4));
             drop(given);
+            let ready = match (ready, place.vault.as_ref()) {
+                (Ok((mut plan, dir)), Some(vault)) if !ids.is_empty() => vault
+                    .resolve(&ids, &program, plan.args())
+                    .await
+                    .and_then(|vars| plan.add_keys(vars))
+                    .map(|()| (plan, dir)),
+                (r, _) => r,
+            };
             let (plan, dir) = match ready {
                 Ok(r) => r,
                 Err(e) => {
@@ -340,7 +462,17 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                     crate::audit::record(audit, &at.0, audit_event(&card, &outcome));
                 }
                 let failed = !outcome.ok && !outcome.stopped;
-                if turns.secure_runs.finish(&at, attempt, outcome) && failed {
+                let save = if outcome.ok { save } else { Vec::new() };
+                let known = turns.secure_runs.finish(&at, attempt, outcome, !save.is_empty());
+                if let (Some(vault), false) = (&place.vault, save.is_empty()) {
+                    let mut saved = Vec::new();
+                    for (name, label, value) in save {
+                        let done = vault.save(&name, &label, &value).await;
+                        saved.push(json!({ "label": label, "error": done.err() }));
+                    }
+                    turns.secure_runs.set_saved(&at, attempt, saved);
+                }
+                if known && failed {
                     tokio::time::sleep(KEEP).await;
                     turns.secure_runs.expire(&at, attempt);
                 }
@@ -351,6 +483,19 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
 }
 
+/// The secret fields ticked **Save to Hypergate**, as name, label and value.
+fn to_save(card: &Card, given: &HashMap<String, Given>, ticked: Option<&Value>) -> Vec<(String, String, String)> {
+    let ticked = ticked.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    card.fields
+        .iter()
+        .filter(|f| f.kind == Kind::Secret && env_name(&f.name) && ticked.iter().any(|t| t.as_str() == Some(&f.name)))
+        .filter_map(|f| {
+            let value = String::from_utf8(given.get(&f.name)?.bytes.clone()).ok()?;
+            Some((f.name.clone(), f.label.clone(), value))
+        })
+        .collect()
+}
+
 /// What ran, with its blanks, and how it ended. Never a value or the output.
 fn audit_event(card: &Card, o: &block::Outcome) -> Value {
     json!({
@@ -358,6 +503,7 @@ fn audit_event(card: &Card, o: &block::Outcome) -> Value {
         "title": card.title,
         "command": card.command,
         "fields": card.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        "keys": card.uses,
         "exitCode": o.exit_code,
         "stopped": o.stopped,
     })
@@ -406,7 +552,7 @@ mod tests {
         let (n, g, _) = runs.start(&key(), &card(), given(&[("A", "1"), ("B", "wrong"), ("C", "x")])).unwrap();
         assert_eq!(g.len(), 2, "a value for no field is dropped");
         assert!(runs.start(&key(), &card(), HashMap::new()).is_err(), "one run at a time");
-        assert!(runs.finish(&key(), n, outcome(false, false)));
+        assert!(runs.finish(&key(), n, outcome(false, false), false));
         let state = runs.state(&key());
         assert_eq!((state["status"].as_str(), state["kept"]["B"]["bytes"].as_u64()), (Some("failed"), Some(5)));
         assert!(!state.to_string().contains("wrong"), "{state}");
@@ -414,7 +560,7 @@ mod tests {
         let (n, g, _) = runs.start(&key(), &card(), given(&[("B", "right")])).unwrap();
         assert_eq!((g["A"].bytes.as_slice(), g["B"].bytes.as_slice()), (&b"1"[..], &b"right"[..]));
         // A timer from the first attempt leaves the second alone.
-        runs.finish(&key(), n, outcome(false, false));
+        runs.finish(&key(), n, outcome(false, false), false);
         runs.expire(&key(), n - 1);
         assert_eq!(runs.lock()[&key()].given.len(), 2);
         runs.expire(&key(), n);
@@ -426,7 +572,7 @@ mod tests {
         let runs = SecureRuns::default();
         let (n, ..) = runs.start(&key(), &card(), given(&[("A", "1"), ("B", "2")])).unwrap();
         assert!(!runs.end(&key(), "skip"), "a running card can't be skipped");
-        runs.finish(&key(), n, outcome(true, false));
+        runs.finish(&key(), n, outcome(true, false), false);
         assert!(runs.lock()[&key()].given.is_empty());
         assert!(runs.end(&key(), "tell") && !runs.end(&key(), "tell"));
         assert!(runs.start(&key(), &card(), given(&[("A", "1")])).is_err());
@@ -434,16 +580,32 @@ mod tests {
     }
 
     #[test]
+    fn a_use_line_finds_its_key_by_id_or_service() {
+        let row = |id: &str, service: &str, allowed: bool| json!({ "id": id, "name": id.to_uppercase(), "service": service, "allowed": allowed });
+        let rows = [row("gh-work", "github", false), row("gh-home", "github", true), row("fly-io", "fly", false)];
+        let state = |u: &str| {
+            let k = held(u, &rows);
+            (k.state, k.id)
+        };
+        assert_eq!(state("github"), ("ready", Some("gh-home".into())), "the one Nekko may use");
+        assert_eq!(state("gh-work"), ("ask", Some("gh-work".into())), "an id means that key");
+        assert_eq!(state("fly"), ("ask", Some("fly-io".into())));
+        assert_eq!(state("stripe"), ("missing", None));
+        let two = [row("a", "npm", false), row("b", "npm", false)];
+        assert_eq!(held("npm", &two).state, "several");
+    }
+
+    #[test]
     fn stop_and_a_deleted_chat_end_the_run() {
         let runs = SecureRuns::default();
         let (n, _, cancel) = runs.start(&key(), &card(), given(&[("A", "1"), ("B", "2")])).unwrap();
         assert!(runs.end(&key(), "stop") && cancel.is_cancelled());
-        runs.finish(&key(), n, outcome(false, true));
+        runs.finish(&key(), n, outcome(false, true), false);
         assert_eq!(runs.state(&key())["status"], "stopped");
         let other: Key = ("d".into(), "m".into(), "b".into());
         let (n, _, cancel) = runs.start(&other, &card(), given(&[("A", "1"), ("B", "2")])).unwrap();
         runs.forget("d");
-        assert!(cancel.is_cancelled() && !runs.finish(&other, n, outcome(true, false)));
+        assert!(cancel.is_cancelled() && !runs.finish(&other, n, outcome(true, false), false));
         assert_eq!(runs.state(&other)["status"], "open");
     }
 }

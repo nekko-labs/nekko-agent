@@ -13,11 +13,13 @@ public struct URLSessionTransport: WsTransport {
 
     public init(pingInterval: TimeInterval = 25) { self.pingInterval = pingInterval }
 
-    public func open(url: URL, handlers: WsHandlers) throws -> WsConnection {
+    public func open(url: URL, handlers: WsHandlers) throws -> WsConnection { try open(url: url, protocols: [], handlers: handlers) }
+
+    public func open(url: URL, protocols: [String], handlers: WsHandlers) throws -> WsConnection {
         guard let scheme = url.scheme?.lowercased(), scheme == "ws" || scheme == "wss" else {
             throw RelayError("Relay address must start with ws:// or wss://")
         }
-        return URLSessionConnection(url: url, handlers: handlers, pingInterval: pingInterval)
+        return URLSessionConnection(url: url, protocols: protocols, handlers: handlers, pingInterval: pingInterval)
     }
 
     /// The close reason for a failed socket. A name that doesn't resolve gets
@@ -34,6 +36,7 @@ public struct URLSessionTransport: WsTransport {
 
 final class URLSessionConnection: NSObject, WsConnection, URLSessionWebSocketDelegate, @unchecked Sendable {
     private let url: URL
+    private let protocols: [String]
     private let handlers: WsHandlers
     private let pingInterval: TimeInterval
     private let lock = NSLock()
@@ -45,8 +48,9 @@ final class URLSessionConnection: NSObject, WsConnection, URLSessionWebSocketDel
     /// A ping was sent and its pong hasn't come back yet (under `lock`).
     private var pingOutstanding = false
 
-    init(url: URL, handlers: WsHandlers, pingInterval: TimeInterval) {
+    init(url: URL, protocols: [String], handlers: WsHandlers, pingInterval: TimeInterval) {
         self.url = url
+        self.protocols = protocols
         self.handlers = handlers
         self.pingInterval = pingInterval
     }
@@ -62,7 +66,7 @@ final class URLSessionConnection: NSObject, WsConnection, URLSessionWebSocketDel
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         let s = URLSession(configuration: config, delegate: self, delegateQueue: q)
-        let t = s.webSocketTask(with: url)
+        let t = protocols.isEmpty ? s.webSocketTask(with: url) : s.webSocketTask(with: url, protocols: protocols)
         t.maximumMessageSize = 48 * 1024 * 1024 // above the relay's 32 MB frame (apps/relay-server)
         lock.lock()
         session = s

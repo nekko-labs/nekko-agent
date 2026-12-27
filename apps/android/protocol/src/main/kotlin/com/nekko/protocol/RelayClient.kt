@@ -265,6 +265,8 @@ class RelayClient(
 ) {
     private val lock = Any()
     private var conn: WsConnection? = null
+    @Volatile var sessionPages = false
+        private set
     private var welcomed = false
     /** This connection's key, from the exchange the last genuine challenge started. Null while there is none. */
     private var session: ByteArray? = null
@@ -836,6 +838,7 @@ class RelayClient(
             "welcome" -> {
                 synchronized(lock) {
                     if (conn !== c) return
+                    sessionPages = frame["features"].arr()?.contains(JsonPrimitive(Channels.SESSION_PAGE)) == true
                     welcomed = true
                     relaySaidOffline = false
                     retry = 0

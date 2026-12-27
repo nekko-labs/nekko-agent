@@ -101,7 +101,7 @@ export function describeEvent(e: AuditEvent): AuditLine {
     }
     case 'secure_run': {
       const end = e.stopped ? 'You stopped' : e.exitCode === 0 ? 'You ran' : 'You ran, and it failed:';
-      return { text: `${end} ${e.command}`, detail: `with ${e.fields.join(', ')}, which the agent didn't see`, tone: e.stopped || e.exitCode !== 0 ? 'warn' : 'good' };
+      return { text: `${end} ${e.command}`, detail: `with ${[...e.fields, ...(e.keys ?? []).map((k) => `${k} from Hypergate`)].join(', ')}, which the agent didn't see`, tone: e.stopped || e.exitCode !== 0 ? 'warn' : 'good' };
     }
   }
 }
