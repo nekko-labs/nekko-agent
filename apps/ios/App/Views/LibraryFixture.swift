@@ -105,7 +105,16 @@ struct LibraryFixture: View {
                                      kind: s.kind, chat: s.chat, modifiedAt: 1_795_000_000_000 - Double(i) * 86_400_000,
                                      size: Int64(s.body.utf8.count), thumbOnly: s.thumbOnly, hasThumb: !bare, fileName: s.name))
         }
-        if args.contains("-uiTestLibraryMany") {
+        // Many versions of two local designs, with no desktop thumbnails. Only the visible cards need pictures.
+        if bare, args.contains("-uiTestLibraryMany") {
+            for i in 2..<5691 {
+                let sample = Self.bare[i % 2]
+                made.append(LibraryEntry(id: "fx-version-(i)", deviceId: "dev-studio", device: "Studio Mac",
+                                         path: "/Users/ada/v(i)/(sample.name)", title: "(sample.title) v(i)", kind: "design", chat: "",
+                                         modifiedAt: 1_794_000_000_000 - Double(i) * 60_000, size: Int64(sample.body.utf8.count),
+                                         thumbOnly: false, hasThumb: false, fileName: sample.name))
+            }
+        } else if args.contains("-uiTestLibraryMany") {
             let titles: [(String, String, Int)] = [("design", "Pricing page", 40), ("doc", "Interview notes", 26), ("web", "Launch page", 8),
                                                    ("diagram", "Data model", 5), ("data", "Signups by week", 4), ("image", "Harbour", 15)]
             for (kind, title, count) in titles {

@@ -85,6 +85,17 @@ final class LibraryTests: XCTestCase {
         attach(app, "library-pictures-2")
     }
 
+    func testDesignsOnALargeShelfWithoutComputerPictures() {
+        let app = launch(theme: "dark", "-uiTestLibraryNoThumbs", "-uiTestLibraryMany")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
+        waitForPictures(app, ["Checkout design", "Checkout design v2", "Checkout design v4"])
+        attach(app, "large-shelf")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        attach(app, "large-scrolled")
+        XCTAssertTrue(app.buttons["library.chip.design"].isHittable)
+    }
+
     private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {
         for title in titles {
             let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { [weak self] _, _ in
