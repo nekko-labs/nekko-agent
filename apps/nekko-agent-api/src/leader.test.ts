@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -23,10 +24,10 @@ afterEach(async () => {
   await db.close();
 });
 
-async function machine(self: string, over: { db?: Db; leaseMs?: number } = {}) {
-  const seen = { led: 0, lost: 0 };
+async function machine(self: string, over: { db?: Db; leaseMs?: number; main?: boolean } = {}) {
+  const seen = { led: 0, lost: 0, wanted: 0 };
   const leader = new Leader(over.db ?? db, {
-    self, leaseMs: over.leaseMs ?? 5_000, renewMs: 30, onLost: () => { seen.lost++; },
+    self, leaseMs: over.leaseMs ?? 5_000, renewMs: 30, onLost: () => { seen.lost++; }, onWanted: () => { seen.wanted++; }, main: over.main, steadyMs: 100,
     address: (m) => ({ host: "127.0.0.1", port: ports.get(m) ?? 1 }),
   });
   await leader.start(() => { seen.led++; });
@@ -100,6 +101,10 @@ it("takes over at once when the leader stops, and after the lease when it vanish
   await until(() => b.leader.elsewhere() === "gone");
   const during = await fetch(`${b.url}/who`);
   expect([during.status, during.headers.get("retry-after")]).toEqual([503, "2"]);
+  // Fly's proxy tries its own route to it, once.
+  expect(during.headers.get("fly-replay")).toBe("instance=gone;timeout=5s;fallback=force_self");
+  const back = await fetch(`${b.url}/who`, { headers: { "fly-replay-failed": "instance=gone" } });
+  expect([back.status, back.headers.get("fly-replay")]).toEqual([503, null]);
   await until(() => b.leader.leading());
   expect((await fetch(`${b.url}/who`)).status).toBe(200);
 });
@@ -126,7 +131,46 @@ it("with the database away, jobs stop when the lease lapses and requests are sti
   await until(() => a.leader.leading());
 });
 
+it("gives the work back to the main region once a machine there is steady, and only then", async () => {
+  const far = await machine("far");
+  const other = await machine("other");
+  await new Promise((r) => setTimeout(r, 250));
+  expect(far.seen.wanted).toBe(0);
+  const near = await machine("near", { main: true });
+  await until(() => far.seen.wanted > 0);
+  expect(near.leader.leading()).toBe(false);
+  await far.stop();
+  // Either may take it first; it ends up near.
+  await until(() => near.leader.leading() || other.seen.wanted > 0);
+  if (!near.leader.leading()) await other.stop();
+  await until(() => near.leader.leading());
+  await new Promise((r) => setTimeout(r, 250));
+  expect([near.seen.wanted, near.seen.lost, far.seen.wanted]).toEqual([0, 0, 1]);
+});
+
+it("does not start until it knows who leads", async () => {
+  await machine("a");
+  let away = true, up = false;
+  const flaky: Db = { ...db, query: (t, p) => away ? Promise.reject(new Error("away")) : db.query(t, p) };
+  const b = machine("b", { db: flaky }).then((m) => { up = true; return m; });
+  await new Promise((r) => setTimeout(r, 150));
+  expect(up).toBe(false);
+  away = false;
+  expect((await b).leader.elsewhere()).toBe("a");
+});
+
+it("does not send a request again that the leader may have run", async () => {
+  await machine("a");
+  const b = await machine("b");
+  const broken = createServer((s) => s.once("data", () => s.destroy()));
+  await new Promise<void>((r) => broken.listen(0, "127.0.0.1", r));
+  stops.push(async () => broken.close());
+  ports.set("a", (broken.address() as { port: number }).port);
+  const r = await fetch(`${b.url}/echo`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
+  expect([r.status, r.headers.get("fly-replay")]).toEqual([503, null]);
+});
+
 it("is only for Fly", () => {
-  expect(leaderFromEnv({}, db, 1, () => {})).toBeUndefined();
-  expect(leaderFromEnv({ FLY_MACHINE_ID: "m", FLY_APP_NAME: "api" }, db, 8080, () => {})!.address("n")).toEqual({ host: "n.vm.api.internal", port: 8080 });
+  expect(leaderFromEnv({}, db, 1, { onLost: () => {} })).toBeUndefined();
+  expect(leaderFromEnv({ FLY_MACHINE_ID: "m", FLY_APP_NAME: "api" }, db, 8080, { onLost: () => {} })!.address("n")).toEqual({ host: "n.vm.api.internal", port: 8080 });
 });
