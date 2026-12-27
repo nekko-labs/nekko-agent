@@ -1193,12 +1193,19 @@ struct BlockView: View {
         return context
     }
 
+    /// What ends this reply's secure-run card. Nothing runs from an archived chat, so there the block stays code.
+    private func secureRunReplies(_ chat: ChatModel, _ text: String, streaming: Bool) -> [String]? {
+        guard !streaming, text.localizedCaseInsensitiveContains("secure-run"), !chat.readOnly || chat.savedAt != nil else { return nil }
+        return chat.session?.saidAfter(chat.savedMessageId(block.id))
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
                 .environment(\.replyChoices, choices(chat, text, streaming: streaming))
+                .environment(\.secureRunReplies, secureRunReplies(chat, text, streaming: streaming))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)

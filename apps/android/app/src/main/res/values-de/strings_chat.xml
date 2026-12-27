@@ -439,4 +439,11 @@
     <string name="watch_mark_done">Als fertig markieren</string>
     <string name="watch_cancel_named">%1$s abbrechen</string>
     <string name="watch_nothing">Hier gibt es nichts abzubrechen. Wird der Chat weiter unter „Beobachtet“ angezeigt, aktualisiere Nekko Agent auf deinem Computer.</string>
+    <string name="chat_secure_run_notice">Fülle das auf dem Computer aus, auf dem dieser Chat läuft.</string>
+    <string name="chat_secure_run_hypergate">%1$s aus Hypergate</string>
+    <string name="chat_secure_run_worked">Es hat funktioniert.</string>
+    <string name="chat_secure_run_failed">Es ist fehlgeschlagen.</string>
+    <string name="chat_secure_run_failed_code">Es ist mit Exit-Code %1$d fehlgeschlagen.</string>
+    <string name="chat_secure_run_skipped">Es wurde übersprungen.</string>
+    <string name="chat_secure_run_stopped">Es wurde gestoppt.</string>
 </resources>

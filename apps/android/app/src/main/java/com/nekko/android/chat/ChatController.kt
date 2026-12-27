@@ -149,6 +149,8 @@ data class ChatUi(
     val savedAt: Long? = null,
     /** The computer is out of reach and what is sent waits on the phone: says so under the box, without blocking it. */
     val sendsLater: String? = null,
+    /** The computer may run a reply's `secure-run` card: not in a sandbox or from a sub-agent's own transcript. */
+    val takesSecureRuns: Boolean = false,
     /** A typed follow-up can run here or in a sub-agent: only while the computer can say delegation will run. */
     val offersSubagent: Boolean = false,
     val context: ContextUsage? = null,
@@ -1195,6 +1197,7 @@ class ChatController(
                 blocked = blocked,
                 sendsLater = sendsLater,
                 offersSubagent = blocked == null && sendsLater == null && state.session?.canOfferSubagent(env.strategy) == true,
+                takesSecureRuns = state.session?.let { it.parentSessionId == null && it.executionMode != "sandbox" } == true,
                 savedAt = state.savedAt,
                 queued = state.session?.queue ?: emptyList(),
                 queuedPrompts = state.session?.queued ?: emptyList(),

@@ -439,4 +439,11 @@
     <string name="watch_mark_done">Marcar como terminado</string>
     <string name="watch_cancel_named">Cancelar %1$s</string>
     <string name="watch_nothing">No hay nada que cancelar. Si el chat sigue apareciendo como Observando, actualiza Nekko Agent en tu ordenador.</string>
+    <string name="chat_secure_run_notice">Rellena esto en la computadora donde se ejecuta este chat.</string>
+    <string name="chat_secure_run_hypergate">%1$s de Hypergate</string>
+    <string name="chat_secure_run_worked">Funcionó.</string>
+    <string name="chat_secure_run_failed">Falló.</string>
+    <string name="chat_secure_run_failed_code">Falló con el código de salida %1$d.</string>
+    <string name="chat_secure_run_skipped">Se omitió.</string>
+    <string name="chat_secure_run_stopped">Se detuvo.</string>
 </resources>
