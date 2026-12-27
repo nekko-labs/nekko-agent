@@ -42,6 +42,7 @@ import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
+import { NetworkAskDialog } from './components/NetworkAskDialog.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
@@ -445,6 +446,7 @@ export function App() {
       <ErrorBoundary label={msg('Updates')}><UpdateBanner /></ErrorBoundary>
       {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
       <ErrorBoundary label={msg('Updates offer')}><UpdatesDialog /></ErrorBoundary>
+      <ErrorBoundary label={msg('Network access')}><NetworkAskDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Notices')}><AppNotices /></ErrorBoundary>
       <ErrorBoundary label={msg('Pairing')}><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

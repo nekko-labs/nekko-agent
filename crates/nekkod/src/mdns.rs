@@ -595,6 +595,7 @@ impl NetworkVisibility {
             !live.on()
         };
         if off {
+            nekko_net::ask::unwant("network-visibility");
             self.hush();
         } else {
             self.refresh().await;
@@ -679,6 +680,7 @@ impl NetworkVisibility {
             live.enabled = false;
         }
         self.save(false);
+        nekko_net::ask::unwant("network-visibility");
         self.close();
         lock(&self.live).error = None;
         self.status()
@@ -746,6 +748,10 @@ impl NetworkVisibility {
             return;
         }
         if lock(&self.live).socket.is_none() {
+            if nekko_net::ask::wait_for_ok("network-visibility") {
+                lock(&self.live).error = None;
+                return;
+            }
             let lan = next.addresses.clone();
             match tokio::task::spawn_blocking(move || open_multicast(&lan)).await {
                 Ok(Ok(socket)) => {

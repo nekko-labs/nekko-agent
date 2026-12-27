@@ -131,3 +131,13 @@ export interface NetworkVisibilityStatus {
   /** Why it isn't advertising, in words for the settings card. */
   error?: string;
 }
+
+/** A feature that listens beyond this computer, which can make Windows ask about network access. */
+export type NetworkAskListener = 'local-relay' | 'network-visibility' | 'api-server-lan' | 'model-server-lan';
+
+/** Features held back until the person has read why Windows is about to ask (`networkAsk:status`). */
+export interface NetworkAskStatus {
+  waiting: NetworkAskListener[];
+  /** Those of them put off with Not now. */
+  later: NetworkAskListener[];
+}
