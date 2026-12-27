@@ -54,6 +54,17 @@ struct LibraryShelfView<Header: View>: View {
                     .padding(.bottom, 20)
                 }
             }
+            // Fade the files, not the backdrop or the system's large title. A filled background on the
+            // top inset extends up through the navigation bar and paints over that title.
+            .mask {
+                VStack(spacing: 0) {
+                    if groups.count > 1 {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 20)
+                    }
+                    Color.black
+                }
+            }
             .coordinateSpace(.named("library.shelf"))
             .safeAreaInset(edge: .top, spacing: 0) {
                 if groups.count > 1 { chips(proxy) }
@@ -107,7 +118,6 @@ struct LibraryShelfView<Header: View>: View {
             }
         }
         .padding(.vertical, 2)
-        .background(palette.paper.opacity(0.94))
     }
 
     /// The lit chip follows the group at the top as the page scrolls.
@@ -335,8 +345,8 @@ private struct LibraryCardPicture: View {
         .clipped()
         .animation(.easeOut(duration: 0.16), value: image == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width = $0 }
-        // Again once the file is here: a card can be on screen before its file has synced.
-        .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)") {
+        // A thumbnail can arrive separately without changing the file or its modification date.
+        .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)|\(url != nil)") {
             guard image == nil, width > 0 else { return }
             let box = CGSize(width: width, height: height)
             let loaded = await LibraryPictures.shared.load(entry, synced: url, file: file, key: Self.key(entry, height), box: box, scale: scale)
