@@ -93,7 +93,11 @@ final class LibraryTests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.3)
         attach(app, "large-scrolled")
-        XCTAssertTrue(app.buttons["library.chip.design"].isHittable)
+        let designs = app.buttons["library.chip.design"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: designs)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        designs.tap()
+        XCTAssertTrue(any(app, "library.group.design").waitForExistence(timeout: 5))
     }
 
     private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {

@@ -53,16 +53,21 @@ struct LibraryShelfView<Header: View>: View {
                     .padding(.top, 8)
                     .padding(.bottom, 20)
                 }
-            }
-            // Fade the files, not the backdrop or the system's large title. A filled background on the
-            // top inset extends up through the navigation bar and paints over that title.
-            .mask {
-                VStack(spacing: 0) {
+                // Only the files fade. The system draws its large title inside the scroll view too.
+                .mask {
                     if groups.count > 1 {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 20)
+                        GeometryReader { geo in
+                            let top = max(0, -geo.frame(in: .named("library.shelf")).minY)
+                            VStack(spacing: 0) {
+                                Color.clear.frame(height: top)
+                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 20)
+                                Color.black
+                            }
+                        }
+                    } else {
+                        Color.black
                     }
-                    Color.black
                 }
             }
             .coordinateSpace(.named("library.shelf"))
