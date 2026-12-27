@@ -565,6 +565,10 @@ function makeWebClient(): NekkoApi {
     networkVisibilityStatus: async () => webVisibility,
     networkVisibilityStart: async () => webVisibility,
     networkVisibilityStop: async () => webVisibility,
+    // The question comes up on the computer's own screen, so only its window explains it.
+    networkAskStatus: async () => ({ waiting: [], later: [] }),
+    networkAskAnswer: async () => ({ waiting: [], later: [] }),
+    onNetworkAsk: () => () => {},
     // Settings → Security over the Local Web UI's socket (SK-5): the same channels as the desktop.
     // In a browser WebAuthn runs in this page, bound to its own host: it needs a secure context.
     webAuthnCeremony: async (request) => {

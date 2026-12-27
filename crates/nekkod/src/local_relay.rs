@@ -371,6 +371,7 @@ impl LocalRelay {
             s.error = None;
             self.save(false, s.port, s.lan);
         }
+        nekko_net::ask::unwant("local-relay");
         self.kill().await;
         self.status()
     }
@@ -426,6 +427,10 @@ impl LocalRelay {
             lock(&self.state).error = Some(NO_TAILSCALE.into());
             return;
         };
+        if nekko_net::ask::wait_for_ok("local-relay") {
+            lock(&self.state).error = None;
+            return;
+        }
         let name = magic_dns_name().await;
         lock(&self.state).name = name;
         let error = self.launch(&ip, lan).await;

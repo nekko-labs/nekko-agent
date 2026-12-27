@@ -20,6 +20,7 @@ import { ServiceLoadState } from '../ServiceLoadState.js';
 import { ErrorBoundary } from '../ErrorBoundary.js';
 import { Shown } from '../ModeViews.js';
 import { tx, useTexts } from '../../texts.js';
+import { NetworkAskNote, useNetworkAsk } from '../../networkAsk.js';
 
 /**
  * The engine Nekko Agent runs itself, and the models it serves.
@@ -58,6 +59,7 @@ export function EngineSection({
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [busy, setBusy] = useState<'starting' | 'stopping' | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
+  const waitsForNetwork = useNetworkAsk((s) => s.waiting.includes('model-server-lan'));
   // Open by default: what is in memory (or that nothing is) is the first thing this panel answers.
   const [serverOpen, setServerOpen] = useState(true);
   const logRef = useRef<HTMLElement>(null);
@@ -354,7 +356,8 @@ export function EngineSection({
 
             {install.binPath && <EngineUpdateStatus download={runtimeDownload} onChanged={refresh} />}
 
-            {status.settings.bind === 'lan' && running && (
+            {status.settings.bind === 'lan' && running && <NetworkAskNote id="model-server-lan" />}
+            {status.settings.bind === 'lan' && running && !waitsForNetwork && (
               <p className="mt-2 text-xs" style={{ color: 'var(--warning)' }}>
                 Reachable from your whole network on port {status.settings.port}
                 {status.settings.apiKey ? ', and a key is required.' : '. No key is set, so anything on it can use your models.'}

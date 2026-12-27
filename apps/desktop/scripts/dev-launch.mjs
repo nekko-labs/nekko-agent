@@ -59,7 +59,7 @@ export function prepareMacBundle() {
     }
     if (spawnSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', join(bundle, 'Contents/Resources/Nekko Agent.icns')]).status !== 0) throw Error('Could not build development icon');
     const plist = join(bundle, 'Contents/Info.plist');
-    for (const [key, value] of Object.entries({ CFBundleName: 'Nekko Agent', CFBundleDisplayName: 'Nekko Agent', CFBundleIdentifier: 'com.nekkoagent.desktop.dev', CFBundleIconFile: 'Nekko Agent.icns', NSMicrophoneUsageDescription: 'Nekko Agent uses the microphone for dictation.', NSCameraUsageDescription: 'Nekko Agent uses the camera only when you choose to share it.' })) {
+    for (const [key, value] of Object.entries({ CFBundleName: 'Nekko Agent', CFBundleDisplayName: 'Nekko Agent', CFBundleIdentifier: 'com.nekkoagent.desktop.dev', CFBundleIconFile: 'Nekko Agent.icns', NSMicrophoneUsageDescription: 'Nekko Agent uses the microphone for dictation.', NSCameraUsageDescription: 'Nekko Agent uses the camera only when you choose to share it.', NSLocalNetworkUsageDescription: 'Nekko Agent finds your phones and computers on the same network, and reaches the models and servers you run there.' })) {
       const result = spawnSync('/usr/libexec/PlistBuddy', ['-c', `Set :${key} ${value}`, plist]);
       if (result.status !== 0 && spawnSync('/usr/libexec/PlistBuddy', ['-c', `Add :${key} string ${value}`, plist]).status !== 0) throw new Error('Could not set development bundle identity: ' + key);
     }

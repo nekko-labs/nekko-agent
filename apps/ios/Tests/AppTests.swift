@@ -197,11 +197,11 @@ final class PaletteTests: XCTestCase {
         XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
     }
 
-    /// Taken from the design's own code; Android's `ChatGlowTest` holds the same values.
+    /// Cloud brightness is iPhone-specific; hue and ordering still match the B2 design.
     func testTheCurtainMovesAsTheDesignDoes() {
         let values: [(seed: Int, t: Double, u: Double, d: Double, share: Double, second: Double)] = [
-            (1, 3, 0.1, 0.1, 1, 0.01901), (1, 15, 0.5, 0.3, 0.83151, 0.01993), (7, 29, 0.8, 0.2, 0.7759, 0.39441),
-            (7, 44.5, 0.25, 0.5, 0.98612, 0.49384), (42, 70, 0.6, 0, 1, 0.22995), (42, 100, 0.9, 0.4, 0.34595, 0.09535)]
+            (1, 3, 0.1, 0.1, 0.78756, 0.01901), (1, 15, 0.5, 0.3, 0.77460, 0.01993), (7, 29, 0.8, 0.2, 0.80873, 0.39441),
+            (7, 44.5, 0.25, 0.5, 0.66862, 0.49384), (42, 70, 0.6, 0, 1, 0.22995), (42, 100, 0.9, 0.4, 0.35630, 0.09535)]
         for v in values {
             let l = Curtain.light(u: v.u, d: v.d, after: v.t, seed: v.seed, mix: Curtain.mix(after: v.t, seed: v.seed))
             XCTAssertEqual(l.share, v.share, accuracy: 0.0001, "share at \(v.t) s")

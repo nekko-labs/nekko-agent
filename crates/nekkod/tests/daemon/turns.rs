@@ -1044,8 +1044,9 @@ async fn a_secure_run_card_takes_and_saves_keys_in_hypergate() {
             "/api/credentials/resolve",
             route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
                 assert_eq!(bearer(&h), "Bearer agent");
-                let program = b["program"].as_str().unwrap_or_default().to_string();
-                if b["ids"] != json!(["github-token"]) || !program.ends_with("/printenv") {
+                // On Windows the resolved program is `...\printenv.exe`.
+                let program = std::path::Path::new(b["program"].as_str().unwrap_or_default()).file_stem();
+                if b["ids"] != json!(["github-token"]) || program != Some("printenv".as_ref()) {
                     return (StatusCode::FORBIDDEN, Json(json!({ "error": "not permitted" })));
                 }
                 (StatusCode::OK, Json(json!({ "env": { "GH_TOKEN": HELD }, "used": ["github-token"] })))

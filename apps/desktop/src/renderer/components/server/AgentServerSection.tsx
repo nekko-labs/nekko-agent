@@ -20,6 +20,7 @@ import { CheckIcon, ChevronIcon, CopyIcon, TerminalIcon } from '../../icons.js';
 import { SettingsIcon } from '../../gentleface-icons.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { tx, useTexts } from '../../texts.js';
+import { NetworkAskNote, useNetworkAsk } from '../../networkAsk.js';
 
 /**
  * The agent server, in Settings > Connectors and tools: Nekko Agent as something other
@@ -43,6 +44,7 @@ export function AgentServerSection() {
   const pushToast = useStore((s) => s.pushToast);
   const [status, setStatus] = useState<ApiServerStatus | null>(null);
   const [open, setOpen] = useState(false);
+  const waitsForNetwork = useNetworkAsk((s) => s.waiting.includes('api-server-lan'));
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -113,7 +115,8 @@ export function AgentServerSection() {
         </div>
       )}
       {status.error && <p className="mt-(--q-inline) text-xs text-danger-text">{status.error}</p>}
-      {settings.bind === 'lan' && running && (
+      {settings.bind !== 'local' && running && <NetworkAskNote id="api-server-lan" />}
+      {settings.bind === 'lan' && running && !waitsForNetwork && (
         <p className="mt-(--q-inline) text-xs text-warning-text">
           Reachable from your whole network on port {settings.port}. Anything with the token can run the agent,
           including its shell and file tools.

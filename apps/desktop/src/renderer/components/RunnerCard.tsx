@@ -38,6 +38,7 @@ import { HoverTip } from './HoverTip.js';
 import { ChevronIcon, SleepIcon } from '../icons.js';
 import { SettingsIcon } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
+import { NetworkAskNote } from '../networkAsk.js';
 
 const TONE: Record<RunnerState, StatusTone> = {
   off: 'neutral', waiting: 'warning', ready: 'success', running: 'running', draining: 'warning', cleaning: 'info', error: 'danger',
@@ -558,6 +559,7 @@ export function RunnerCard({ view: given, now, image = null, compact = false, on
         {image && settingUp && <ImageRow image={image} onSetup={onSetup} />}
         {missingTools.length > 0 && <MissingToolsRow tools={missingTools} onAddTools={onAddTools} />}
         <SizeNoticeRow view={view} beginReply={beginReply} />
+        {config.settings.enabled && <NetworkAskNote id="runner-router" className="" />}
         {savedVm && <p className="text-xs text-ink-soft" data-saved-vm>{savedVm}</p>}
         {reasons.length > 0 && (
           <ul className="text-xs text-ink-soft" data-runner-reasons>

@@ -99,6 +99,7 @@ mod model_server;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;
+mod network_ask;
 mod notebook;
 mod oauth;
 mod openvoice_pack;
@@ -578,6 +579,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     let machine = Arc::new(nekko_machine::Machine::new(Some(machine_dir.dir().to_path_buf()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
     let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone(), engine.server.clone()));
+    // Before the runners: it holds what would make the system ask about network access.
+    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &machine_dir));
     #[cfg(unix)]
     let runners = runner::Runners::start(
         machine_dir.dir().to_path_buf(),
@@ -593,7 +596,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // and its CI runners' coarse state. Each profile's account hears its name and
     // models; how to reach this computer and its runners (this computer's, behind
     // the legacy profile's remote access gate) only the legacy profile's.
-    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &machine_dir));
     let host: profile_cloud::HostOf = {
         let (app_version, store, library, remote, desktop) = (
             cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
