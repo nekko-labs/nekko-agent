@@ -19,6 +19,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+pub mod ask;
+
 /// Every connection id. The Settings list (`packages/shared/src/connections.ts`)
 /// names each one; a test checks the two lists match.
 pub const IDS: &[&str] = &[

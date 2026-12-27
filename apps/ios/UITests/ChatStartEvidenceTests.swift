@@ -6,6 +6,13 @@ import XCTest
 final class ChatStartEvidenceTests: XCTestCase {
     private let typed = "Plan a quiet weekend in Kyoto"
 
+    func testNewChatGlow() {
+        let app = launch(["-uiTestNewChat", "-uiTestReusableNewChat", "-uiTestChatStart", "-uiTestReduceMotion", "-theme", "nekko-plum"])
+        XCTAssertTrue(app.textViews["newChat.prompt"].waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "new-chat-glow")
+    }
+
     func testTheFirstMessageLandsAtTheTop() { start([], name: "chat-start") }
 
     func testReduceMotionEndsInTheSamePlace() { start(["-uiTestReduceMotion"], name: "chat-start-reduced") }

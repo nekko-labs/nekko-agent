@@ -636,11 +636,15 @@ pub const LAN_NEEDS_KEY: &str = "Set an API key before making the engine reachab
 pub fn serve_config(s: &Value) -> Result<Value, String> {
     // Settings > Connections can keep the server on this computer.
     let lan = s.get("bind").and_then(Value::as_str) == Some("lan") && nekko_net::allowed("model-server-lan");
+    if !lan {
+        nekko_net::ask::unwant("model-server-lan");
+    }
     let key = s.get("apiKey").and_then(Value::as_str).map(nekko_js::trim).filter(|k| !k.is_empty());
     if lan && key.is_none() {
         return Err(LAN_NEEDS_KEY.to_string());
     }
-    let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
+    // This computer only until the person has said to go on to Windows' question.
+    let host = if lan && !nekko_net::ask::wait_for_ok("model-server-lan") { "0.0.0.0" } else { "127.0.0.1" };
     let mut cfg = Map::new();
     cfg.insert("port".into(), s.get("port").cloned().unwrap_or(Value::Null));
     cfg.insert("host".into(), json!(host));

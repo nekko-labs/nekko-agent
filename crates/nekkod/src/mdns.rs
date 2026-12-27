@@ -484,18 +484,25 @@ pub fn answers_for(ad: &Advertisement, questions: &[Question]) -> Vec<Record> {
 /// One PTR question from a throwaway port, so responders answer us directly
 /// (legacy unicast, RFC 6762 §6.7), then whatever arrives within `wait`.
 /// shortcut: asks on the default route's interface only, and the tailnet has no multicast; add per-interface sends if a multi-homed computer misses one.
-pub async fn browse(wait: Duration) -> Vec<Value> {
-    let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await else { return Vec::new() };
+pub async fn browse(wait: Duration) -> Result<Vec<Value>, String> {
+    let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await else { return Ok(Vec::new()) };
     let ask = Packet {
         questions: vec![Question { name: SERVICE_TYPE.into(), kind: TYPE_PTR, unicast: true }],
         ..Packet::default()
     };
-    if socket.send_to(&encode_packet(&ask), SocketAddrV4::new(MDNS_GROUP, MDNS_PORT)).await.is_err() {
-        return Vec::new();
+    let end = tokio::time::Instant::now() + wait;
+    while let Err(e) = socket.send_to(&encode_packet(&ask), SocketAddrV4::new(MDNS_GROUP, MDNS_PORT)).await {
+        if !refused_by_macos(&e) {
+            return Ok(Vec::new());
+        }
+        // Its question may still be on screen.
+        if tokio::time::Instant::now() >= end {
+            return Err(REFUSED.into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let mut found: Vec<Value> = Vec::new();
     let mut buf = vec![0u8; 9000];
-    let end = tokio::time::Instant::now() + wait;
     while let Ok(Ok((n, _))) = tokio::time::timeout_at(end, socket.recv_from(&mut buf)).await {
         for txt in lobbies(&buf[..n]) {
             if !found.iter().any(|f| f["lobby"] == txt["lobby"]) {
@@ -503,7 +510,7 @@ pub async fn browse(wait: Duration) -> Vec<Value> {
             }
         }
     }
-    found
+    Ok(found)
 }
 
 /// The lobbies a response names, from its TXT records.
@@ -566,6 +573,8 @@ struct Live {
     current: Option<(u64, Advertisement)>,
     error: Option<String>,
     watching: bool,
+    /// macOS refused the last announcement (Local Network is off, or not answered yet).
+    refused: bool,
     /// A pairing lobby to name: advertised while it is open, even with the switch off.
     lobby: Option<(String, String)>,
 }
@@ -595,6 +604,7 @@ impl NetworkVisibility {
             !live.on()
         };
         if off {
+            nekko_net::ask::unwant("network-visibility");
             self.hush();
         } else {
             self.refresh().await;
@@ -625,7 +635,7 @@ impl NetworkVisibility {
 
     pub fn status(&self) -> Value {
         let live = lock(&self.live);
-        let ad = live.socket.as_ref().and(live.current.as_ref()).map(|(_, a)| a);
+        let ad = live.socket.as_ref().filter(|_| !live.refused).and(live.current.as_ref()).map(|(_, a)| a);
         let mut out = serde_json::Map::new();
         out.insert("available".into(), json!(true));
         out.insert("enabled".into(), json!(live.enabled));
@@ -641,6 +651,8 @@ impl NetworkVisibility {
             && let Some(e) = &live.error
         {
             out.insert("error".into(), json!(e));
+        } else if live.refused {
+            out.insert("error".into(), json!(REFUSED));
         }
         Value::Object(out)
     }
@@ -679,6 +691,7 @@ impl NetworkVisibility {
             live.enabled = false;
         }
         self.save(false);
+        nekko_net::ask::unwant("network-visibility");
         self.close();
         lock(&self.live).error = None;
         self.status()
@@ -746,6 +759,10 @@ impl NetworkVisibility {
             return;
         }
         if lock(&self.live).socket.is_none() {
+            if nekko_net::ask::wait_for_ok("network-visibility") {
+                lock(&self.live).error = None;
+                return;
+            }
             let lan = next.addresses.clone();
             match tokio::task::spawn_blocking(move || open_multicast(&lan)).await {
                 Ok(Ok(socket)) => {
@@ -796,17 +813,24 @@ impl NetworkVisibility {
         }
     }
 
-    /// RFC 6762 §8.3: at least two unsolicited responses, a second apart.
+    /// RFC 6762 §8.3: at least two unsolicited responses, a second apart. While macOS refuses them
+    /// (it does until the person answers its question), try again until it lets one through.
     fn announce(self: &Arc<Self>, socket: Arc<UdpSocket>, g: u64) {
         let Some(ad) = self.current_if(&socket, g) else { return };
-        send(&socket, records_for(&ad, 1));
+        let mut refused = send(&socket, records_for(&ad, 1));
+        lock(&self.live).refused = refused;
         let me = Arc::downgrade(self);
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            if let Some(me) = me.upgrade()
-                && let Some(ad) = me.current_if(&socket, g)
-            {
-                send(&socket, records_for(&ad, 1));
+            loop {
+                let again = refused;
+                tokio::time::sleep(Duration::from_secs(if again { 5 } else { 1 })).await;
+                let Some(me) = me.upgrade() else { return };
+                let Some(ad) = me.current_if(&socket, g) else { return };
+                refused = send(&socket, records_for(&ad, 1));
+                lock(&me.live).refused = refused;
+                if !again && !refused {
+                    return;
+                }
             }
         });
     }
@@ -882,10 +906,21 @@ impl NetworkVisibility {
     }
 }
 
-fn send(socket: &UdpSocket, answers: Vec<Record>) {
+/// Sends to everyone listening; true when macOS refused it.
+fn send(socket: &UdpSocket, answers: Vec<Record>) -> bool {
     // A send can fail while an interface goes away; the next refresh retries.
     let packet = encode_packet(&Packet { response: true, answers, ..Packet::default() });
-    let _ = socket.try_send_to(&packet, SocketAddr::V4(SocketAddrV4::new(MDNS_GROUP, MDNS_PORT)));
+    socket
+        .try_send_to(&packet, SocketAddr::V4(SocketAddrV4::new(MDNS_GROUP, MDNS_PORT)))
+        .is_err_and(|e| refused_by_macos(&e))
+}
+
+/// What Settings and the nearby search say when macOS keeps the app off the local network.
+pub const REFUSED: &str = "macOS is keeping Nekko Agent off your local network. Turn it on in System Settings › Privacy & Security › Local Network.";
+
+/// Without Local Network, macOS answers "no route to host" for an address right here.
+fn refused_by_macos(e: &std::io::Error) -> bool {
+    cfg!(target_os = "macos") && e.kind() == std::io::ErrorKind::HostUnreachable
 }
 
 #[cfg(test)]

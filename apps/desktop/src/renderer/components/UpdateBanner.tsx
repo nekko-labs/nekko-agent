@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppInfo, UpdateInfo } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
+import { networkAskDue, useNetworkAsk } from '../networkAsk.js';
 import { lineOf, markShown, openWhatsNew } from '../whatsNew.js';
 import { GfCloseIcon } from '../gentleface-icons.js';
 import { tx, useTexts } from '../texts.js';
@@ -382,6 +383,7 @@ export function UpdateBanner() {
   const updater = useUpdater();
   const [busy, setBusy] = useState(false);
   const [dismissedFirstRun, setDismissedFirstRun] = useState(false);
+  const networkAsk = useNetworkAsk(networkAskDue);
   const { app: info, info: update } = updater;
 
   if (!info) return null;
@@ -391,9 +393,9 @@ export function UpdateBanner() {
   const openNotes = () => window.nekko.openPath(notesUrl);
 
   // First-run prompt (desktop only, the Local Web UI just refreshes). It comes after setup, not during it,
-  // and after setup's Nekko Cloud pop-up if that is still to be answered, so two prompts never stack.
+  // and after setup's Nekko Cloud pop-up and the network one if they are still to be answered, so two prompts never stack.
   const showFirstRun =
-    isDesktop && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun && !onboardingOpen && settings.onboarding?.cloudOffer !== 'pending';
+    isDesktop && !networkAsk && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun && !onboardingOpen && settings.onboarding?.cloudOffer !== 'pending';
 
   const enableAuto = async () => {
     setBusy(true);

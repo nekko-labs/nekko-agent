@@ -314,9 +314,9 @@ function navSettings() {
   }
 
   // ---- Windows install help: once a Windows installer download starts, show what Windows
-  //      will ask next, right under the button that was clicked. The installer is not
-  //      signed yet, so Edge and SmartScreen warn on first download and first run.
-  //      Turn this off once signed builds have built up reputation and the warnings stop.
+  //      will ask next, right under the button that was clicked. The installer is signed, but
+  //      Edge and SmartScreen warn until a release has built up reputation.
+  //      Turn this off once the warnings stop.
   const INSTALL_HELP = true;
   const HELP_VIDEOS = {
     run: {

@@ -7,11 +7,11 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch and Android welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
-- Designs: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-experience-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-automations-design.html). The look of the welcome is being drawn again, so take only this file's rules for it.
+- Designs: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-experience-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-automations-design.html). The approved [office welcome](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-welcome-options-design-v2.html) replaces the train in the earlier designs.
 - The page's place in the sidebar and its icon are #5802 and #5830.
 
 ## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
@@ -31,7 +31,7 @@ area: automation
 
 ## The first visit: the welcome
 
-Its look is not decided. Whatever it looks like:
+The office shows Nekko and his crew working on five examples:
 
 - Shown once, on the first visit, before the start page. Someone who already has automations sees the one-list page after the update instead (see The list).
 - It explains three things: Nekko does the job without you, it runs at a time or when something happens, and it tells you what matters.
@@ -41,6 +41,15 @@ Its look is not decided. Whatever it looks like:
 - With Reduce Motion it is one finished, still picture that says the same. It never blocks: the way in works from the first frame.
 - The examples are a real list to a screen reader and a keyboard, and the picture has one description.
 - It uses made-up data, reads nothing of yours and needs no network.
+
+### Android office welcome (#5838)
+
+**Status: implemented for Android; not shipped.** iPhone is tracked separately within #5838. Saving on the phone is outside this change and remains #5832.
+
+- Open **Automations** after the computer successfully returns no scheduled tasks or workflows. Loading, errors, and populated lists do not show the office or change their existing controls.
+- Tap a room or one of the five named example controls, or swipe across the illustration. The room zooms in, the runners return to their desks, and the example plays through its steps top to bottom, including parallel checks, retries and a wait for approval. Reduced motion shows the still office and completed steps. The example data is fictional and the preview does not run a job.
+- **Not now** remembers dismissal on this device, not on the computer or account. **Show examples** in the empty list reopens it without clearing that preference.
+- **Start with this one** fills an editable setup request. **Make my first one** and **Start with my own** open the same request blank. Only **Copy request** puts it on the Android clipboard to take to the computer. Opening or editing it never sends, saves, or turns on an automation, and closing it discards the local text.
 
 ## Setting one up
 
@@ -135,6 +144,11 @@ iPhone and Android have the same features, each in its own platform's style.
 - **Away from the computer:** the phone shows what it last knew and says so. A change waits and is sent when the computer is back. If both changed, the newer one is shown and the other is kept.
 
 **What a phone may change `[proposed, waiting for Philip]`.** Today a paired computer lets a phone list automations and run one, and refuses making, changing, stopping and deleting. The proposal: one yes on the computer for each phone, asked the first time that phone turns on or changes an automation. The Change switch must be on too, and each change carries the signed proof phones already use. The yes is listed with that phone in Settings and can be taken back there. Turning one off or pausing never waits for it. The computer does the checking, not the phone's screen. Until this is confirmed the computer keeps refusing.
+
+### Android setup request lifetime (#5838)
+
+- Refreshing Automations or rotating Android keeps the open request and its exact text for the same paired computer. The list can reload independently of the request.
+- Closing or dismissing the request, leaving Automations, switching computers, or restarting the app discards the in-memory draft. Returning to a computer does not restore it. Nothing is written to storage or sent to the computer; **Copy request** is still the only action that writes to the clipboard.
 
 ## Privacy and safety
 
