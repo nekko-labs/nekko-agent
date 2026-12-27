@@ -54,10 +54,12 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
 - A block needs at least one `file`, `secret` or `use` line. A command that needs nothing secret belongs in an ordinary code block.
 - A variable that changes what a program loads or runs (`PATH`, `NODE_OPTIONS`, `DYLD_*` and similar) can't be a field's name.
 
-Three slips have only one possible meaning, so the engine reads them as meant. The card always shows the command and input it will really use:
+Five slips have only one possible meaning, so the engine reads them as meant. The card always shows the command and input it will really use:
 
 - A command with no `run` in front, when no line starts with `run`.
 - `gh secret set` with one value and no input: the value becomes its input.
+- `NAME={{NAME}}` as the input of `gh secret set NAME` or `wrangler secret put NAME`: the `NAME=` is left out, since it would be saved with the value.
+- `input {{NAME}}` on one line: the input starts there.
 - `fly secrets import` with a key file outside three double quotes: the quotes are added. Without them the import fails and prints a line of the key.
 
 A block that breaks a rule shows as an ordinary code block with the reason under it. Where the card is not drawn, the block still reads as a list of what is needed and the command to run.
@@ -145,7 +147,7 @@ A `use` line names a key the person already keeps in Hypergate, so nothing has t
 | Sandbox chats | No. The command would run outside the sandbox |
 | Shared, archived, imported and sub-agent chats | A code block |
 
-The rule that teaches the block goes where the `choices` rule goes (see [How each provider learns the block](reply-choices.md#how-each-provider-learns-the-block)). It must fit on one line with no `"` or `%`, because Claude Code's note is passed as a command argument on Windows. It is `SECURE_RUN_RULE` in `crates/nekko-context/src/prompt.rs`, about 280 tokens (about 400 before 2026-12-27), in the large and medium prompts and left out of the small one.
+The rule that teaches the block goes where the `choices` rule goes (see [How each provider learns the block](reply-choices.md#how-each-provider-learns-the-block)). It must fit on one line with no `"` or `%`, because Claude Code's note is passed as a command argument on Windows. It is `SECURE_RUN_RULE` in `crates/nekko-context/src/prompt.rs`, about 295 tokens (about 395 before 2026-12-27), in the large and medium prompts and left out of the small one.
 
 ## Tried with real models
 
@@ -153,15 +155,14 @@ The rule that teaches the block goes where the `choices` rule goes (see [How eac
 
 | Model | Setup replies that gave a card that runs | Card where none was needed |
 | --- | --- | --- |
-| Claude Opus | 22 of 24 | 0 of 9 |
-| Claude Sonnet | 23 of 24 | 0 of 9 |
-| Claude Haiku | 22 of 24 | 0 of 9 |
-| Qwen3.8 27B (Q4), local, thinking off | QWEN | QNEG |
+| Claude Opus | 24 of 24 | 0 of 9 |
+| Claude Sonnet | 24 of 24 | 0 of 9 |
+| Claude Haiku | 24 of 24 | 0 of 9 |
+| Qwen3.8 27B (Q4), local, thinking off, 2 runs each | 8 of 16 | 0 of 6 |
 
-- Every Claude card that ran had the right command.
-- The refused cards put a key in the command's arguments (one Sonnet, one Haiku with `gh --body`). The other three gave no card: one Haiku reply, and two Opus ones where the test ran out of time or the model went looking for the file, which the test gives it no tools for.
-- The long rule scored 35 of 36 on four of these tasks, so the two totals are not directly comparable.
-- An even shorter rule (990 characters instead of 1,121) put keys in the command's arguments more often and was dropped.
+- Every Claude card had the right command.
+- The local model often puts a key in the command, which the card refuses, or shows no card. It writes a slightly wrong command in about half of the cards that run. The long rule gave it 7 of 16 on the same tasks.
+- Two shorter wordings did worse and were dropped. 990 characters: 63 of 72 on Claude, with keys in the command more often. 1,121 characters: 66 of 72 on Claude and 3 of 16 on the local model. The shipped one is 1,179 characters.
 - No hosted model outside Claude was tried.
 
 ## Limits

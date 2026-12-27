@@ -176,6 +176,11 @@ pub fn parse(body: &str) -> Result<Card, String> {
             Some(("input", _)) => {
                 input = Some(lines.by_ref().collect::<Vec<_>>().join("\n"));
             }
+            // `input {{KEY}}` on one line: the value starts right there.
+            _ if command.is_some() && line.starts_with("input ") && line.contains("{{") => {
+                let first = line["input ".len()..].trim_start();
+                input = Some(std::iter::once(first).chain(lines.by_ref()).collect::<Vec<_>>().join("\n"));
+            }
             _ if !says_run && command.is_none() && !(fields.is_empty() && uses.is_empty()) => {
                 command = Some(line.to_string());
             }
@@ -223,6 +228,7 @@ pub fn parse(body: &str) -> Result<Card, String> {
     }
     let input = input.filter(|t| !t.trim().is_empty()).or_else(|| only_input(&argv, &fields, &placed));
     let input = input.map(|t| if imports_to_fly(&argv) { quote_files(&t, &fields) } else { t });
+    let input = input.map(|t| only_value(&argv, t));
     for blank in input.as_deref().map(blanks).unwrap_or_default() {
         if find(&blank.name).is_none() {
             return Err(format!("The input uses {}, which the block doesn't ask for.", blank.name));
@@ -286,6 +292,21 @@ fn only_input(argv: &[String], fields: &[Field], placed: &[String]) -> Option<St
 fn imports_to_fly(argv: &[String]) -> bool {
     matches!(program_name(&argv[0]).as_str(), "fly" | "flyctl")
         && argv.get(1..3).is_some_and(|a| a == ["secrets", "import"])
+}
+
+/// These save their whole input as the secret named in the command, so a
+/// `NAME=` in front of the value would be saved with it.
+fn only_value(argv: &[String], input: String) -> String {
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let name = match argv[..] {
+        ["gh" | "wrangler", "secret", "set" | "put", name, ..] => name,
+        _ => return input,
+    };
+    let value = input.trim().strip_prefix(name).and_then(|r| r.strip_prefix('='));
+    match value.filter(|v| v.starts_with("{{") && v.ends_with("}}")) {
+        Some(v) => v.to_string(),
+        None => input,
+    }
 }
 
 /// fly reads one line per secret unless the value sits in three double quotes;
@@ -1271,6 +1292,13 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
         let c = parse("Add it\nsecret KEY: k\ngh secret set KEY --repo a/b").unwrap();
         assert_eq!((c.command.as_str(), c.input.as_deref()), ("gh secret set KEY --repo a/b", Some("{{KEY}}")));
         assert!(c.env.is_empty());
+        let c = parse("Add it\nsecret KEY: k\nrun wrangler secret put KEY\ninput {{KEY}}\nand more").unwrap();
+        assert_eq!(c.input.as_deref(), Some("{{KEY}}\nand more"));
+        let c = parse("Add it\nsecret KEY: k\nrun gh secret set KEY --repo a/b\ninput\nKEY={{KEY}}").unwrap();
+        assert_eq!(c.input.as_deref(), Some("{{KEY}}"));
+        let c = parse("Add it\nsecret KEY: k\nrun gh secret set -f -\ninput\nKEY={{KEY}}").unwrap();
+        assert_eq!(c.input.as_deref(), Some("KEY={{KEY}}"));
+        assert!(parse("Add it\nsecret KEY: k\nrun gh a\ninput the key").unwrap_err().contains("not part of"));
         // The text of a `run` line is the only command there is, when there is one.
         assert!(parse("Add it\nsecret KEY: k\ngh auth status\nrun gh a").unwrap_err().contains("not part of"));
         for (wrote, reads) in [
