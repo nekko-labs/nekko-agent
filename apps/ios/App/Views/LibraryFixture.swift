@@ -109,8 +109,8 @@ struct LibraryFixture: View {
         if bare, args.contains("-uiTestLibraryMany") {
             for i in 2..<5691 {
                 let sample = Self.bare[i % 2]
-                made.append(LibraryEntry(id: "fx-version-(i)", deviceId: "dev-studio", device: "Studio Mac",
-                                         path: "/Users/ada/v(i)/(sample.name)", title: "(sample.title) v(i)", kind: "design", chat: "",
+                made.append(LibraryEntry(id: "fx-version-\(i)", deviceId: "dev-studio", device: "Studio Mac",
+                                         path: "/Users/ada/v\(i)/\(sample.name)", title: "\(sample.title) v\(i)", kind: "design", chat: "",
                                          modifiedAt: 1_794_000_000_000 - Double(i) * 60_000, size: Int64(sample.body.utf8.count),
                                          thumbOnly: false, hasThumb: false, fileName: sample.name))
             }
