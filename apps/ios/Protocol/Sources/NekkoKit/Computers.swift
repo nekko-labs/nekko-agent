@@ -199,14 +199,14 @@ public final class ComputersStore {
     // MARK: State (read by views)
 
     public private(set) var ready = false
-    public internal(set) var computers: [Computer] = []
-    public private(set) var activeId: String?
-    public private(set) var conn: RelayState = .idle
+    public internal(set) var computers: [Computer] = [] { didSet { fleetMemo = FleetMemo() } }
+    public private(set) var activeId: String? { didSet { fleetMemo = FleetMemo() } }
+    public private(set) var conn: RelayState = .idle { didSet { fleetMemo = FleetMemo() } }
     public private(set) var connDetail: String?
     public private(set) var denied: DenyReason?
-    public private(set) var summaries: [SessionSummary] = []
+    public private(set) var summaries: [SessionSummary] = [] { didSet { fleetMemo = FleetMemo() } }
     /// Each chat's sub-agents (`SessionSummary.subagents`), by the parent's id.
-    public private(set) var subagents: [String: [SessionSummary]] = [:]
+    public private(set) var subagents: [String: [SessionSummary]] = [:] { didSet { fleetMemo = FleetMemo() } }
     public private(set) var summariesLoading = false
     /// The list has been read (or failed to) since connecting: before that an
     /// empty list means "not loaded yet", not "no chats".
@@ -218,7 +218,7 @@ public final class ComputersStore {
     /// Every time the settings are read, changed or dropped (`VoiceListsModel` follows them).
     @ObservationIgnored var onSettings: ((PcSettings) -> Void)?
     public private(set) var workspaces: [WorkspaceFolder] = []
-    public internal(set) var activity: [String: Activity] = [:]
+    public internal(set) var activity: [String: Activity] = [:] { didSet { fleetMemo.activity = nil } }
     /// Per-computer pending-input authority; nil counts are intentionally unknown.
     public internal(set) var attention: [String: AttentionState] = [:]
     /// All computer events for system notifications, separate from active-chat subscribers.
@@ -296,7 +296,9 @@ public final class ComputersStore {
     public private(set) var pendingSignOuts: [String] = []
     /// Every paired computer other than the active one, kept connected beside it
     /// (2026-11-04): its state, its chats and which of them run or need you.
-    public internal(set) var peers: [String: Peer] = [:]
+    public internal(set) var peers: [String: Peer] = [:] { didSet { fleetMemo = FleetMemo() } }
+    /// What the views read of every computer together, worked out once per change of the lists above (`Fleet.swift`).
+    @ObservationIgnored var fleetMemo = FleetMemo()
     /// Keep a link open to every paired computer, not only the active one.
     public let stayConnected: Bool
     @ObservationIgnored var links: [String: PeerLink] = [:]
@@ -2155,6 +2157,43 @@ extension ComputersStore {
         ])
         activity = ["input": .needsYou]
         if step < 2 { activity["moving"] = .running }
+    }
+
+    /// In-memory evidence for New chat over a long list (#5956): three computers with `each` chats, three Claude
+    /// accounts and a ChatGPT one, and recent chats on several of them. Nothing connects or is saved.
+    public func seedManyChatsFixture(each: Int) {
+        seedParityFixture()
+        computers = [("one", "Studio Mac"), ("two", "MacBook"), ("three", "Linux PC")].map {
+            Computer(id: $0.0, name: $0.1, relayUrl: "ws://127.0.0.1:1", pairedAt: 0)
+        }
+        activeId = "one"
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let used = [("acme", "claude-opus-5-6"), ("chatgpt", "gpt-6.3-astra"), ("northwind", "claude-opus-5-6"), ("personal", "claude-sonnet-5-6")]
+        func chats(_ computer: String) -> [SessionSummary] {
+            SessionSummary.visible(.array((0..<each).map { i in
+                let (provider, model) = used[i % used.count]
+                return ["id": .string("\(computer)-\(i)"), "title": .string("Chat \(i) on \(computer)"), "exchangeCount": 2,
+                        "updatedAt": .int(now - Int64(i) * 600_000), "providerId": .string(provider), "modelId": .string(model),
+                        "firstUserText": "Look at this", "lastReplyText": "Done"]
+            }))
+        }
+        summaries = chats("one")
+        activity = [:]
+        for id in ["two", "three"] {
+            listReads[id] = .fresh
+            peers[id] = Peer(conn: .online, summaries: chats(id), loaded: true)
+        }
+        func account(_ scope: String, _ name: String, _ plan: String) -> JSONValue {
+            ["signedIn": true, "email": "alex@example.test", "scope": .string(scope), "name": .string(name), "plan": .string(plan)]
+        }
+        let levels: JSONValue = ["levels": [["effort": "low"], ["effort": "medium"], ["effort": "high"], ["effort": "xhigh"], ["effort": "max"]], "default": "medium"]
+        let claude: JSONValue = [["id": "claude-opus-5-6", "name": "Claude Opus 5.6", "effort": levels], ["id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6", "effort": levels]]
+        seedModelsForUITest(providers: [
+            ["id": "acme", "kind": "claude-code", "label": "Claude subscription", "enabled": true, "account": account("organization", "Acme Works", "team")],
+            ["id": "northwind", "kind": "claude-code", "label": "Claude subscription · 2", "enabled": true, "account": account("organization", "Northwind", "team")],
+            ["id": "personal", "kind": "claude-code", "label": "Claude subscription · 3", "enabled": true, "account": account("personal", "Personal", "pro")],
+            ["id": "chatgpt", "kind": "chatgpt", "label": "ChatGPT (subscription)", "enabled": true],
+        ], models: ["acme": claude, "northwind": claude, "personal": claude, "chatgpt": [["id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "effort": levels]]])
     }
 
     /// In-memory evidence for the search inside messages (#3448): two chats and, unless

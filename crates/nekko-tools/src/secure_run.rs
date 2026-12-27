@@ -77,6 +77,9 @@ pub struct Card {
     pub input: Option<String>,
     /// Fields the command gets as environment variables.
     pub env: Vec<String>,
+    /// Keys Hypergate holds, by service or credential id. It names their variables.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<String>,
     /// Where a web tool sends the values.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
@@ -88,6 +91,13 @@ impl Card {
     /// The program as the block names it, for [`resolve_program`].
     pub fn program_path(&self) -> &str {
         &self.argv[0]
+    }
+
+    /// Forget fields that are only a variable, where something else fills it.
+    pub fn drop_env_fields(&mut self, filled: impl Fn(&str) -> bool) {
+        let env = std::mem::take(&mut self.env);
+        self.fields.retain(|f| !(env.contains(&f.name) && filled(&f.name)));
+        self.env = env.into_iter().filter(|n| !filled(n)).collect();
     }
 }
 
@@ -127,6 +137,9 @@ pub fn parse(body: &str) -> Result<Card, String> {
     if body.chars().any(hides) {
         return Err("The block has hidden characters, so what it shows may not be what it runs.".into());
     }
+    // A command written without the word `run` is still the one command, as
+    // long as no other line claims to be it.
+    let says_run = body.split('\n').any(|l| keyword(l.trim()).is_some_and(|(k, _)| k == "run"));
     let mut lines = body.split('\n');
     let title = lines.next().unwrap_or_default().trim().to_string();
     if title.is_empty() || keyword(&title).is_some() {
@@ -136,6 +149,7 @@ pub fn parse(body: &str) -> Result<Card, String> {
         return Err("The first line is too long.".into());
     }
     let mut fields: Vec<Field> = Vec::new();
+    let mut uses: Vec<String> = Vec::new();
     let mut command: Option<String> = None;
     let mut input: Option<String> = None;
     while let Some(line) = lines.next() {
@@ -147,22 +161,37 @@ pub fn parse(body: &str) -> Result<Card, String> {
             Some(("file", rest)) => fields.push(field(Kind::File, rest, &fields)?),
             Some(("secret", rest)) => fields.push(field(Kind::Secret, rest, &fields)?),
             Some(("text", rest)) => fields.push(field(Kind::Text, rest, &fields)?),
-            Some(("use", _)) => {
-                return Err("This card can't use a key from Hypergate yet. Ask for the key as a secret field.".into());
+            Some(("use", rest)) => {
+                let key = rest.trim();
+                if !valid_key(key) {
+                    return Err(format!("{key:?} isn't the name of a Hypergate key. Use a service, such as github."));
+                }
+                if uses.iter().any(|u| u == key) {
+                    return Err(format!("The block uses {key} twice."));
+                }
+                uses.push(key.to_string());
             }
             Some(("run", rest)) if command.is_none() => command = Some(rest.trim().to_string()),
             Some(("run", _)) => return Err("A card runs one command, and this block has two.".into()),
             Some(("input", _)) => {
                 input = Some(lines.by_ref().collect::<Vec<_>>().join("\n"));
             }
+            // `input {{KEY}}` on one line: the value starts right there.
+            _ if command.is_some() && line.starts_with("input ") && line.contains("{{") => {
+                let first = line["input ".len()..].trim_start();
+                input = Some(std::iter::once(first).chain(lines.by_ref()).collect::<Vec<_>>().join("\n"));
+            }
+            _ if !says_run && command.is_none() && !(fields.is_empty() && uses.is_empty()) => {
+                command = Some(line.to_string());
+            }
             _ => return Err(format!("This line is not part of a secure-run block: {line}")),
         }
     }
     let command = command.filter(|c| !c.is_empty()).ok_or("The block has no command to run.")?;
-    if fields.is_empty() {
-        return Err("The block asks for nothing, so the command doesn't need a card.".into());
+    if uses.is_empty() && fields.iter().all(|f| f.kind == Kind::Text) {
+        return Err("The block asks for nothing secret, so the command doesn't need a card.".into());
     }
-    if fields.len() > MAX_FIELDS {
+    if fields.len() + uses.len() > MAX_FIELDS {
         return Err(format!("A card takes at most {MAX_FIELDS} fields."));
     }
     let argv = split(&command)?;
@@ -197,7 +226,9 @@ pub fn parse(body: &str) -> Result<Card, String> {
     if !blanks(&argv[0]).is_empty() {
         return Err("The program to run can't come from a field.".into());
     }
-    let input = input.filter(|t| !t.trim().is_empty());
+    let input = input.filter(|t| !t.trim().is_empty()).or_else(|| only_input(&argv, &fields, &placed));
+    let input = input.map(|t| if imports_to_fly(&argv) { quote_files(&t, &fields) } else { t });
+    let input = input.map(|t| only_value(&argv, t));
     for blank in input.as_deref().map(blanks).unwrap_or_default() {
         if find(&blank.name).is_none() {
             return Err(format!("The input uses {}, which the block doesn't ask for.", blank.name));
@@ -225,23 +256,15 @@ pub fn parse(body: &str) -> Result<Card, String> {
             return Err("gh secret set reads the secret from its input, and this block gives it none.".into());
         }
     }
-    // fly reads one line per secret unless the value sits in triple quotes.
-    if matches!(program.as_str(), "fly" | "flyctl")
-        && argv.get(1..3).is_some_and(|a| a == ["secrets", "import"])
-        && let Some(input) = &input
-        && let Some(f) = fields.iter().find(|f| {
-            f.kind == Kind::File
-                && !input.contains(&format!("\"\"\"{{{{{}}}}}\"\"\"", f.name))
-                && blanks(input).iter().any(|b| b.name == f.name)
-        })
-    {
-        return Err(format!("fly secrets import needs three double quotes on each side of {}.", f.name));
+    // Hypergate gives a key as a variable, and curl reads none.
+    if program == "curl" && !uses.is_empty() {
+        return Err("curl can't take a key from Hypergate. Use the service's own command line tool.".into());
     }
     let host = match program.as_str() {
         "curl" => Some(curl_host(&argv[1..], input.as_deref())?),
         _ => None,
     };
-    Ok(Card { title, fields, command, program, input, env, host, argv })
+    Ok(Card { title, fields, command, program, input, env, uses, host, argv })
 }
 
 /// A line's keyword and the rest of it.
@@ -255,6 +278,56 @@ fn keyword(line: &str) -> Option<(&str, &str)> {
         "file" | "secret" | "text" if !rest.contains(':') => None,
         _ => Some((word, rest)),
     }
+}
+
+/// `gh secret set` reads the value from its input. A block with one value and
+/// no input can only mean that one.
+fn only_input(argv: &[String], fields: &[Field], placed: &[String]) -> Option<String> {
+    let sets = program_name(&argv[0]) == "gh" && argv.get(1..3).is_some_and(|a| a == ["secret", "set"]);
+    let mut free = fields.iter().filter(|f| f.kind != Kind::Text && !placed.contains(&f.name));
+    let one = free.next().filter(|_| sets && free.next().is_none())?;
+    Some(format!("{{{{{}}}}}", one.name))
+}
+
+fn imports_to_fly(argv: &[String]) -> bool {
+    matches!(program_name(&argv[0]).as_str(), "fly" | "flyctl")
+        && argv.get(1..3).is_some_and(|a| a == ["secrets", "import"])
+}
+
+/// These save their whole input as the secret named in the command, so a
+/// `NAME=` in front of the value would be saved with it.
+fn only_value(argv: &[String], input: String) -> String {
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let name = match argv[..] {
+        ["gh" | "wrangler", "secret", "set" | "put", name, ..] => name,
+        _ => return input,
+    };
+    let value = input.trim().strip_prefix(name).and_then(|r| r.strip_prefix('='));
+    match value.filter(|v| v.starts_with("{{") && v.ends_with("}}")) {
+        Some(v) => v.to_string(),
+        None => input,
+    }
+}
+
+/// fly reads one line per secret unless the value sits in three double quotes;
+/// without them it fails and prints a line of the key.
+fn quote_files(input: &str, fields: &[Field]) -> String {
+    let line = |l: &str| {
+        let Some((name, value)) = l.split_once('=') else { return l.to_string() };
+        let inner = value.trim().trim_matches(['"', '\'']);
+        let file = matches!(blanks(inner).as_slice(), [b] if b.range == (0..inner.len())
+            && fields.iter().any(|f| f.kind == Kind::File && f.name == b.name));
+        if file { format!("{name}=\"\"\"{inner}\"\"\"") } else { l.to_string() }
+    };
+    input.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// A Hypergate service or credential id: `github`, `fly-io-api-token`.
+fn valid_key(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// `NAME: label from FIELD pattern https://link`
@@ -691,6 +764,7 @@ const CURL_VALUES: &[&str] = &[
     "write-out",
 ];
 const CURL_SHORT: &[(char, &str)] = &[
+    ('o', "output"),
     ('s', "silent"),
     ('S', "show-error"),
     ('f', "fail"),
@@ -724,7 +798,7 @@ fn curl_host(args: &[String], input: Option<&str>) -> Result<String, String> {
             if CURL_FLAGS.contains(&name) {
                 return if given.is_some() { Err(unread(arg)) } else { Ok(None) };
             }
-            if !CURL_VALUES.contains(&name) {
+            if name != "output" && !CURL_VALUES.contains(&name) {
                 return Err(unread(arg));
             }
             match given {
@@ -759,6 +833,9 @@ fn curl_host(args: &[String], input: Option<&str>) -> Result<String, String> {
             }
             ("config", Some(v)) if v == "-" => config = true,
             ("config", _) => return Err(unread("a config file")),
+            // Throwing the answer away is fine; writing it to a file is not.
+            ("output", Some(v)) if v == "/dev/null" || v.eq_ignore_ascii_case("nul") => {}
+            ("output", _) => return Err(unread(arg)),
             // It can write to a file, or be read from one.
             ("write-out", Some(v)) if v.starts_with('@') || v.contains("output{") => return Err(unread(arg)),
             _ => {}
@@ -849,6 +926,8 @@ pub struct Given {
     pub bytes: Vec<u8>,
     /// A chosen file's name; only its extension is used.
     pub file_name: Option<String>,
+    /// Where that file is on this computer, when the window could tell.
+    pub path: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Given {
@@ -864,6 +943,28 @@ pub struct Plan {
     env: Vec<(String, String)>,
     input: Option<Vec<u8>>,
     secrets: Secrets,
+}
+
+impl Plan {
+    pub fn args(&self) -> &[String] {
+        &self.args
+    }
+
+    /// Add the variables Hypergate gave for the block's `use` lines, hidden in
+    /// the output like the card's own. A field never replaces one of them.
+    pub fn add_keys(&mut self, vars: Vec<(String, String)>) -> Result<(), String> {
+        for (name, value) in vars {
+            if self.env.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+                return Err(format!("Both the card and Hypergate set {name}."));
+            }
+            // Settings that come with a key, such as npm's config path, are not secret.
+            if !name.to_ascii_lowercase().starts_with("npm_config_") {
+                self.secrets.watch(&name, &value);
+            }
+            self.env.push((name, value));
+        }
+        Ok(())
+    }
 }
 
 /// Put the values where the block says. `dir` is an empty private folder for
@@ -1130,7 +1231,10 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
     }
 
     fn given(pairs: &[(&str, &str)]) -> HashMap<String, Given> {
-        pairs.iter().map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None })).collect()
+        pairs
+            .iter()
+            .map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None, path: None }))
+            .collect()
     }
 
     #[test]
@@ -1163,18 +1267,21 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
             ("run gh auth status", "first line"),
             ("Title\nsecret KEY: k", "no command"),
             ("Title\nrun gh auth status", "asks for nothing"),
+            ("Title\ntext ID: i\nrun gh a {{ID}}", "nothing secret"),
             ("Title\nsecret KEY: k\nrun gh a\nrun gh b", "two"),
             ("Title\nsecret KEY: k\nsecret KEY: k\nrun gh a", "twice"),
             ("Title\nsecret 1KEY: k\nrun gh a", "name"),
             ("Title\nsecret KEY: k\nplease run it\nrun gh a", "not part of"),
-            ("Title\nsecret KEY: k\nuse fly-token\nrun fly a", "Hypergate"),
+            ("Title\nuse Fly token\nrun fly a", "isn't the name"),
+            ("Title\nuse --help\nrun fly a", "isn't the name"),
+            ("Title\nuse fly\nuse fly\nrun fly a", "twice"),
+            ("Title\nuse stripe\nrun curl https://api.stripe.com/v1/balance", "curl can't take"),
             ("Title\nsecret KEY: k\nrun gh a\ninput\n{{OTHER}}", "OTHER"),
             ("Title\nsecret KEY: k\nrun gh a\ninput\n{{KEY.path}}", "only works in the command"),
             ("Title\nsecret KEY: k\nrun gh a --file {{NOPE.path}}", "NOPE"),
             ("Title\nfile KEY: k\ntext ID: i\nrun fly secrets set ID={{ID}}", "never uses it"),
-            ("Title\nsecret KEY: k\nrun gh secret set KEY --repo a/b", "gives it none"),
+            ("Title\nsecret A: k\nsecret B: k\nrun gh secret set KEY --repo a/b", "gives it none"),
             ("Title\nsecret KEY: k\nrun gh secret set KEY --body -\ninput\n{{KEY}}", "Leave --body out"),
-            ("Title\nfile KEY: k\nrun fly secrets import\ninput\nK=\"{{KEY}}\"", "three double quotes"),
             ("Title\nsecret KEY: k\nrun {{KEY.path}}", "can't come from a field"),
             ("Title\u{202e}\nsecret KEY: k\nrun gh a", "hidden characters"),
         ] {
@@ -1183,6 +1290,46 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
         }
         let many: String = (0..9).map(|i| format!("text F{i}: f\n")).collect();
         assert!(parse(&format!("Title\n{many}run gh a")).is_err());
+    }
+
+    #[test]
+    fn a_slip_with_one_meaning_is_read_as_meant_and_shown() {
+        let c = parse("Add it\nsecret KEY: k\ngh secret set KEY --repo a/b").unwrap();
+        assert_eq!((c.command.as_str(), c.input.as_deref()), ("gh secret set KEY --repo a/b", Some("{{KEY}}")));
+        assert!(c.env.is_empty());
+        let c = parse("Add it\nsecret KEY: k\nrun wrangler secret put KEY\ninput {{KEY}}\nand more").unwrap();
+        assert_eq!(c.input.as_deref(), Some("{{KEY}}\nand more"));
+        let c = parse("Add it\nsecret KEY: k\nrun gh secret set KEY --repo a/b\ninput\nKEY={{KEY}}").unwrap();
+        assert_eq!(c.input.as_deref(), Some("{{KEY}}"));
+        let c = parse("Add it\nsecret KEY: k\nrun gh secret set -f -\ninput\nKEY={{KEY}}").unwrap();
+        assert_eq!(c.input.as_deref(), Some("KEY={{KEY}}"));
+        assert!(parse("Add it\nsecret KEY: k\nrun gh a\ninput the key").unwrap_err().contains("not part of"));
+        // The text of a `run` line is the only command there is, when there is one.
+        assert!(parse("Add it\nsecret KEY: k\ngh auth status\nrun gh a").unwrap_err().contains("not part of"));
+        for (wrote, reads) in [
+            ("K={{F}}", "K=\"\"\"{{F}}\"\"\""),
+            ("K='{{F}}'\nID={{ID}}", "K=\"\"\"{{F}}\"\"\"\nID={{ID}}"),
+            ("K=\"\"\"{{F}}\"\"\"", "K=\"\"\"{{F}}\"\"\""),
+        ] {
+            let c = parse(&format!("T\nfile F: f\ntext ID: i\nrun fly secrets import -a {{{{ID}}}}\ninput\n{wrote}"))
+                .unwrap();
+            assert_eq!(c.input.as_deref(), Some(reads));
+        }
+    }
+
+    #[test]
+    fn a_hypergate_key_is_named_and_its_value_is_hidden() {
+        let c = parse("Deploy\nuse fly\nrun fly deploy").unwrap();
+        assert_eq!((c.uses.as_slice(), c.fields.len()), (&["fly".to_string()][..], 0));
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = plan(&c, &HashMap::new(), dir.path()).unwrap();
+        let var = |n: &str, v: &str| (n.to_string(), v.to_string());
+        p.add_keys(vec![var("FLY_API_TOKEN", "fm2_0123456789"), var("NPM_CONFIG_USERCONFIG", "/tmp/npmrc-0123")])
+            .unwrap();
+        assert_eq!(p.secrets.redact("fm2_0123456789 /tmp/npmrc-0123"), "[secret FLY_API_TOKEN] /tmp/npmrc-0123");
+        assert!(p.add_keys(vec![var("fly_api_token", "x")]).unwrap_err().contains("Both"));
+        // A title that starts with the word is still a title.
+        assert_eq!(parse("Deploy\nuse github\nsecret K: k\nrun gh a").unwrap().uses, ["github"]);
     }
 
     #[test]

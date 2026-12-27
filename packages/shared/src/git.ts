@@ -179,8 +179,8 @@ export interface GitSwitchResult extends GitResult {
 export type LocatedFile =
   | {
       found: true;
-      /** Another worktree of the repo (a folder on disk), or git (a read-only copy in the app's cache). */
-      source: 'worktree' | 'git';
+      /** Another worktree of the repo (a folder on disk), git (a read-only copy in the app's cache), or the copy kept when a reply showed the file. */
+      source: 'worktree' | 'git' | 'kept';
       /** Where to open it. */
       path: string;
       /** One line for where the file came from, such as "From origin/main, not in this folder yet". */

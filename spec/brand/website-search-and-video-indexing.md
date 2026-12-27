@@ -23,6 +23,17 @@ area: brand
 - The raw homepage and watch-page JSON-LD agree on the publisher and keep the existing app and video IDs.
 - `node scripts/build-docs.mjs --check` passes with the video entry in the sitemap.
 
+**Finding the npm package (2026-12-25)** `[implemented; search results unverified until the change is live and Google recrawls]`
+
+Someone who searches the web for "npm nekko agent" should reach the npm package or a page that tells them how to install it. On 2026-12-25 Google returned nothing for `site:npmjs.com/package/nekko-agent`, although the package was first published on 2026-10-10. The dash in the name was not the cause: npm's own search listed the package first for "nekko agent" and "nekko-agent". For "nekko-agent npm", Google's top results were the GitHub repository, nekkoagent.com and the docs, and none of them named the package.
+
+- **A page we control answers the search.** `/docs/npm`, "Install Nekko Agent from npm", covers both packages, the supported computers, MCP client setup, updating and removing. It is in the sitemap and `llms.txt`.
+- **Our own pages link to the npm page.** The homepage download section, `/docs`, `/docs/cli`, `/docs/npm`, the root README and `CONTRIBUTING.md` link to it, and the app's JSON-LD lists it in `sameAs`.
+- **The npm listing names the product.** The description opens with "Nekko Agent", the homepage is nekkoagent.com, and the keywords include `nekko` and `nekko-agent`. npm shows these only after the next release.
+- **The package names stay as they are.** `nekko-agent` matches the command, the repository and the search. An alias or a scoped name would split downloads and links between two listings, and would not make Google index either one.
+
+npm decides whether search engines may index a package page. Other maintainers have reported npm sending `X-Robots-Tag: noindex` on theirs. We could not read that header for ours, so whether it applies is unknown.
+
 **Not done here (open)**
 
 - English pages carry no hreflang links to their Japanese versions (only the Japanese pages point back), so Google may ignore the pairing.

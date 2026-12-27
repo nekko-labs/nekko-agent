@@ -881,6 +881,278 @@ async fn a_secure_run_card_hands_its_values_to_one_program_only() {
     assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
 }
 
+/// **Move to Trash** takes only the file the run used, and only while it is
+/// still that file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_moves_only_the_file_it_used_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let trash = dir.path().join("trash");
+    std::fs::create_dir(&trash).unwrap();
+    let same = dir.path().join("AuthKey_1.p8");
+    let changed = dir.path().join("AuthKey_2.p8");
+    let other = dir.path().join("other.p8");
+    for f in [&same, &changed, &other] {
+        std::fs::write(f, "key-0123456789").unwrap();
+    }
+    let block =
+        "Send them\nfile ONE: One\nfile TWO: Two\nfile THREE: Pasted\nrun cat {{ONE.path}} {{TWO.path}} {{THREE.path}}";
+    let fails = "Look\nfile ONE: One\nrun cat /nonexistent-nekko {{ONE.path}}";
+    let reply = [block, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_trash", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig_env("secure_run_trash", session, json!({}), &[("NEKKO_TRASH_DIR", trash.to_str())]);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        until("the run to end", Duration::from_secs(10), || async {
+            let (_, s) = post(port, "chat:secureRunState", json!(["s_trash", "a1", body]), Some(TOKEN)).await;
+            (s["status"] != "running").then_some(s)
+        })
+        .await
+    };
+    let given = |path: Option<&std::path::Path>| {
+        let base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "key-0123456789");
+        json!({ "base64": base64, "fileName": "k.p8", "path": path })
+    };
+
+    // A failure offers nothing: the file is still needed.
+    call("chat:secureRun", json!(["s_trash", "a1", fails, { "ONE": given(Some(&other)) }])).await;
+    let failed = settled(fails).await;
+    assert_eq!((failed["status"].as_str(), &failed["files"]), (Some("failed"), &json!([])), "{failed}");
+    assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", fails, "ONE"])).await.0, 200);
+
+    let values = json!({ "ONE": given(Some(&same)), "TWO": given(Some(&changed)), "THREE": given(None) });
+    call("chat:secureRun", json!(["s_trash", "a1", block, values])).await;
+    let done = settled(block).await;
+    assert_eq!(done["status"], "worked", "{done}");
+    let fields: Vec<_> = done["files"].as_array().unwrap().iter().map(|f| f["field"].as_str().unwrap()).collect();
+    assert_eq!(fields, ["ONE", "TWO"], "a pasted key has no file");
+    assert!(same.exists(), "nothing moves by itself");
+
+    std::fs::write(&changed, "key-9876543210").unwrap();
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "TWO"])).await;
+    assert!(after["files"][1]["error"].as_str().unwrap().contains("has changed"), "{after}");
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "ONE"])).await;
+    assert_eq!((&after["files"][0]["trashed"], &after["files"][1]["trashed"]), (&json!(true), &json!(false)));
+    assert!(!same.exists() && trash.join("AuthKey_1.p8").exists());
+    assert!(changed.exists() && other.exists());
+    // Once, and only a field of this card.
+    for field in ["ONE", "THREE", "/etc/hosts"] {
+        assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", block, field])).await.0, 200, "{field}");
+    }
+}
+
+/// A reply whose card can't run goes back to the agent with the reason, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_secure_run_card_is_sent_back_to_the_agent_once() {
+    let bad = "Here:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv {{TOKEN}}\n```";
+    let good = "Fixed:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv TOKEN\n```";
+    let sent = async |name: &str, replies: [&str; 3]| {
+        let session = json!({
+            "id": "s_fix", "title": "Named", "titleAuto": false, "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        });
+        let rig = turn_rig(name, session);
+        let model = scripted_model(replies.map(say_text).to_vec()).await;
+        let provider = json!({ "id": "mock", "kind": "openai-compat", "label": "Mock", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) });
+        write_settings(&rig, json!({ "providers": [provider], "defaultChatMode": "yolo", "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }] })).await;
+        let opts = json!({ "sessionId": "s_fix", "providerId": "mock", "modelId": "m", "text": "Check my token" });
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        until("the first reply", Duration::from_secs(20), || async {
+            (saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len() >= 2).then_some(())
+        })
+        .await;
+        // Long enough for a message that should not come.
+        let mut last = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let now = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len();
+            if now == last {
+                break;
+            }
+            last = now;
+        }
+        let messages = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().clone();
+        let id = messages.last().unwrap()["id"].clone();
+        let users: Vec<String> = messages
+            .iter()
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].as_str().unwrap().to_string())
+            .collect();
+        let body = messages.last().unwrap()["content"].as_str().unwrap().split("```").nth(1).unwrap();
+        let body = body.strip_prefix("secure-run\n").unwrap().trim_end().to_string();
+        let (_, view) = post(rig.d.port, "chat:secureRunCard", json!(["s_fix", id, body]), Some(TOKEN)).await;
+        (users, view)
+    };
+
+    let (users, view) = sent("secure_run_fix", [bad, good, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(users[1].starts_with("The secure run card can't run: TOKEN is part of the command itself"), "{}", users[1]);
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
+
+    // Wrong again: it stops there, and the person may still ask.
+    let (users, view) = sent("secure_run_fix_twice", [bad, bad, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(view["fix"].as_str().unwrap().contains("Write the whole card again"), "{view}");
+
+    // A good card is left alone.
+    let (users, _) = sent("secure_run_fix_none", [good, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+}
+
+/// Keys from Hypergate, against a stand-in for it: a key Nekko may use reaches
+/// one program and is hidden in what it prints, one it may not use is asked
+/// for, and a ticked value is stored only after the command worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_takes_and_saves_keys_in_hypergate() {
+    use axum::Json;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post as route_post};
+    const HELD: &str = "gho_held-0123456789";
+    const TYPED: &str = "sk_typed-0123456789";
+    type Log = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+    let (saved, asked) = (Log::default(), Log::default());
+    let bearer = |h: &HeaderMap| h["authorization"].to_str().unwrap().to_string();
+    let (saves, asks) = (saved.clone(), asked.clone());
+    let gate = axum::Router::new()
+        .route("/api/gateway", get(|| async { Json(json!({ "url": "http://x/mcp", "token": "gateway" })) }))
+        .route(
+            "/api/credentials/guides",
+            get(|| async { Json(json!([{ "service": "stripe", "name": "Stripe secret key", "kind": "api-key", "envVar": "STRIPE_SECRET_KEY" }])) }),
+        )
+        .route(
+            "/mcp",
+            route_post(move |h: HeaderMap, Json(m): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let answer = match m["params"]["name"].as_str().unwrap() {
+                    "hypergate__credentials_list" => json!([
+                        { "id": "github-token", "name": "GitHub token", "service": "github", "envVar": "GH_TOKEN", "allowed": true },
+                        { "id": "fly-token", "name": "Fly token", "service": "fly", "envVar": "FLY_API_TOKEN", "allowed": false },
+                    ]),
+                    _ => {
+                        asks.lock().unwrap().push(m["params"]["arguments"].clone());
+                        json!({ "filed": true, "url": "http://localhost:7777/#credentials/fly-token/request" })
+                    }
+                };
+                Json(json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": answer.to_string() }] } }))
+            }),
+        )
+        .route(
+            "/api/credentials/resolve",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let program = b["program"].as_str().unwrap_or_default().to_string();
+                if b["ids"] != json!(["github-token"]) || !program.ends_with("/printenv") {
+                    return (StatusCode::FORBIDDEN, Json(json!({ "error": "not permitted" })));
+                }
+                (StatusCode::OK, Json(json!({ "env": { "GH_TOKEN": HELD }, "used": ["github-token"] })))
+            }),
+        )
+        .route(
+            "/api/credentials",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer gateway");
+                saves.lock().unwrap().push(b);
+                Json(json!({ "id": "new" }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gate_port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+
+    // Models ask for a held key a second time; the card does not.
+    let held = "Show it\nsecret GH_TOKEN: GitHub token\nuse github\nrun printenv GH_TOKEN";
+    let ask = "Deploy\nuse fly\nuse vercel\nrun printenv FLY_API_TOKEN";
+    let refused = "Read it\nuse github\nrun cat /dev/null";
+    let keep = "Check it\nsecret STRIPE_SECRET_KEY: Stripe key\nrun printenv STRIPE_SECRET_KEY";
+    let fails = "Look\nsecret OTHER_KEY: Other key\nrun cat /nonexistent-nekko";
+    let reply = [held, ask, refused, keep, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_keys", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run_keys", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_keys", "a1", body])).await;
+            if s["status"] != "running" && s["saving"] != true {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+    let states = async |body: &str| {
+        let (_, v) = call("chat:secureRunCard", json!(["s_keys", "a1", body])).await;
+        (v["keys"].as_array().unwrap().iter().map(|k| k["state"].clone()).collect::<Vec<_>>(), v["canSave"].clone())
+    };
+
+    // Not connected to Hypergate: the card says so and nothing runs.
+    assert_eq!(states(held).await.0, ["unpaired"]);
+    assert_ne!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let entry = json!({ "id": "hypergate", "name": "Hypergate", "command": "", "args": [], "enabled": true, "token": "agent", "url": format!("http://127.0.0.1:{gate_port}/mcp") });
+    let (status, _) = call("settings:update", json!([{ "mcpServers": [entry] }])).await;
+    assert_eq!(status, 200);
+
+    assert_eq!(states(held).await.0, ["ready"]);
+    let (_, view) = call("chat:secureRunCard", json!(["s_keys", "a1", held])).await;
+    assert_eq!((&view["card"]["fields"], &view["card"]["env"]), (&json!([]), &json!([])));
+    assert_eq!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let done = settled(held).await;
+    assert_eq!(
+        (done["status"].as_str(), done["output"].as_str()),
+        (Some("worked"), Some("[secret GH_TOKEN]")),
+        "{done}"
+    );
+
+    // One it may not use, and one Hypergate doesn't have, are asked for by name.
+    assert_eq!(states(ask).await.0, ["ask", "missing"]);
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", ask, {}])).await;
+    assert!(error.to_string().contains("Fly token isn't ready"), "{error}");
+    let (_, hash) = call("chat:secureRunKey", json!(["s_keys", "a1", ask, "fly"])).await;
+    assert_eq!(hash, "#credentials/fly-token/request");
+    call("chat:secureRunKey", json!(["s_keys", "a1", ask, "vercel"])).await;
+    assert_ne!(call("chat:secureRunKey", json!(["s_keys", "a1", ask, "github"])).await.0, 200, "not on this card");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!((&asked[0]["id"], &asked[1]["service"]), (&json!("fly-token"), &json!("vercel")));
+
+    // Hypergate's own refusal (lockdown, a program the key isn't for) leaves the card open.
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", refused, {}])).await;
+    assert!(error.to_string().contains("Hypergate refused"), "{error}");
+    assert_eq!(settled(refused).await["status"], "open");
+
+    // Saving waits for a run that worked, and only the ticked field goes.
+    assert_eq!(states(fails).await.1, json!(["OTHER_KEY"]));
+    call("chat:secureRun", json!(["s_keys", "a1", fails, { "OTHER_KEY": { "text": TYPED } }, ["OTHER_KEY"]])).await;
+    assert_eq!(settled(fails).await["status"], "failed");
+    assert!(saved.lock().unwrap().is_empty());
+    call(
+        "chat:secureRun",
+        json!(["s_keys", "a1", keep, { "STRIPE_SECRET_KEY": { "text": TYPED } }, ["STRIPE_SECRET_KEY"]]),
+    )
+    .await;
+    let kept = settled(keep).await;
+    assert_eq!(
+        (kept["status"].as_str(), &kept["saved"]),
+        (Some("worked"), &json!([{ "label": "Stripe key", "error": null }]))
+    );
+    let saved = saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!((&saved[0]["service"], &saved[0]["value"]), (&json!("stripe"), &json!(TYPED)));
+
+    // Hypergate closed: the card says so, and nothing is kept on disk.
+    server.abort();
+    let _ = server.await;
+    let trail = call("audit:read", json!(["s_keys"])).await.1.to_string();
+    assert!(trail.contains("github") && !trail.contains(HELD) && !trail.contains(TYPED), "{trail}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({
@@ -2834,4 +3106,52 @@ async fn paired_daemons_enforce_peer_spend_before_contacting_the_model() {
     call(&laptop, "sync:now", json!([])).await;
     call(&laptop, "chat:send", json!([opts])).await;
     assert_eq!(model.requests.lock().unwrap().len(), 1);
+}
+
+/// A reply shows a screenshot from a git worktree, and the worktree is removed after the merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
+    let rig = turn_rig(
+        "kept-files",
+        json!({ "id": "s_kept", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+    );
+    let made = tempfile::tempdir().unwrap();
+    let shots = made.path().join("wt/.shots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let base = shots.to_string_lossy().replace('\\', "/");
+    std::fs::write(shots.join("report.md"), "# Kept").unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    std::fs::write(shots.join("after.svg"), svg).unwrap();
+    let model =
+        scripted_model(vec![say_text(&format!("![After]({base}/after.svg) and [Report]({base}/report.md)"))]).await;
+    let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    turn_record(&rig, "t_kept", "s_kept").await;
+    let read = |channel: &'static str, args: Value| {
+        let port = rig.d.port;
+        async move { post(port, channel, args, Some(TOKEN)).await.1 }
+    };
+    let (report, image) = (format!("{base}/report.md"), format!("{base}/after.svg"));
+    // The copy is made as the turn ends, off the turn itself.
+    let folder = rig.data.join("reply-files/s_kept");
+    for _ in 0..200 {
+        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    std::fs::remove_dir_all(made.path().join("wt")).unwrap();
+
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "# Kept", "the card");
+    assert_eq!(read("file:read", json!([image, { "kept": true }])).await["content"], svg);
+    assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
+    assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
+    assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
+    let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;
+    assert_eq!((&found["source"], &found["readOnly"]), (&json!("kept"), &json!(true)), "the file pane: {found}");
+
+    read("session:delete", json!(["s_kept"])).await;
+    assert!(!folder.exists(), "the copies go with the chat");
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
 }

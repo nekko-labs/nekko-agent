@@ -113,8 +113,13 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "artifact:read" => {
             let path = text_arg(args, 1).ok_or("bad-request: the path is missing")?;
             let home = home_dir();
+            let data = ctx.profiles.stores_of(&sid).scope.dir().to_path_buf();
             tokio::task::spawn_blocking(move || {
-                read_artifact(&path, &links, CASE_INSENSITIVE, home.as_deref(), &limits)
+                let read = read_artifact(&path, &links, CASE_INSENSITIVE, home.as_deref(), &limits);
+                match &read {
+                    Err(e) if e.starts_with("not-found:") => read_kept(&path, &links, &data, &limits).unwrap_or(read),
+                    _ => read,
+                }
             })
             .await
             .map_err(|e| format!("failed: {e}"))?
@@ -159,6 +164,19 @@ fn plain(p: &Path) -> String {
 
 fn mtime_ms(meta: &std::fs::Metadata) -> u64 {
     meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The copy kept of a linked file that is gone (kept_files.rs), under the link's own path and name.
+/// Only the file the chat linked, never an asset of its page.
+fn read_kept(path_arg: &str, links: &ChatLinks, data: &Path, limits: &Limits) -> Option<Result<Value, String>> {
+    let path = chat_links::local_path(path_arg, None)?;
+    let Access::Linked(linked) = chat_links::artifact_access(&path, links, CASE_INSENSITIVE)? else { return None };
+    if secret_path(&path) || !LINK_EXT.contains(&chat_links::path_ext(&path).as_str()) {
+        return None;
+    }
+    let copy = crate::kept_files::find(data, &linked)?;
+    let meta = std::fs::metadata(&copy).ok()?;
+    Some(body(&path, &copy, &meta, limits))
 }
 
 /// `artifact:read`: a linked file, or an asset of a linked page, checked again on its real path.
@@ -214,16 +232,21 @@ pub fn read_artifact(
             }
         }
     }
+    body(&path, &real, &meta, limits)
+}
+
+/// The answer for `path`, read from `real`.
+fn body(path: &str, real: &Path, meta: &std::fs::Metadata, limits: &Limits) -> Result<Value, String> {
     let size = meta.len();
-    let ext = chat_links::path_ext(&path);
+    let ext = chat_links::path_ext(path);
     let name = path.rsplit('/').next().unwrap_or_default().to_string();
     let mut out = Map::new();
     out.insert("path".into(), json!(path));
     out.insert("name".into(), json!(name));
     out.insert("mime".into(), json!(mime_of(&ext)));
     out.insert("size".into(), json!(size));
-    out.insert("mtime".into(), json!(mtime_ms(&meta)));
-    let file = std::fs::File::open(&real).map_err(|e| format!("not-found: {e}"))?;
+    out.insert("mtime".into(), json!(mtime_ms(meta)));
+    let file = std::fs::File::open(real).map_err(|e| format!("not-found: {e}"))?;
     if TEXT_EXT.contains(&ext.as_str()) {
         let mut buf = Vec::new();
         file.take(limits.text_bytes as u64 + 1).read_to_end(&mut buf).map_err(|e| format!("failed: {e}"))?;
@@ -254,7 +277,7 @@ pub fn read_artifact(
         return Ok(Value::Object(out));
     }
     let mut buf = Vec::new();
-    let file = std::fs::File::open(&real).map_err(|e| format!("not-found: {e}"))?;
+    let file = std::fs::File::open(real).map_err(|e| format!("not-found: {e}"))?;
     file.take(limits.binary_bytes as u64 + 1).read_to_end(&mut buf).map_err(|e| format!("failed: {e}"))?;
     if buf.len() > limits.binary_bytes {
         out.insert("truncated".into(), json!(true));

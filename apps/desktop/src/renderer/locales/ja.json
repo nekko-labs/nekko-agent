@@ -517,6 +517,7 @@
   "Can view": "閲覧可",
   "Can't run here": "ここでは実行できません",
   "Cancel": "キャンセル",
+  "Cancel the waiting run: {name}": "待機中の実行をキャンセル: {name}",
   "Cancel download": "ダウンロードを中止",
   "Cancel invite": "招待を取り消す",
   "Cancel subscription": "サブスクリプションを解約",

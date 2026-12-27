@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
@@ -46,6 +47,40 @@ final class FleetTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
         try? await Task.sleep(nanoseconds: 30_000_000)
         for _ in 0..<20 { await Task.yield() }
+    }
+
+    /// The combined reads are kept between changes (#5956): a change on any computer still shows, and still tells the view.
+    func testCombinedListIsReadAgainWhenAnyComputersListChanges() async throws {
+        let s = makeStore()
+        s.load()
+        let a = try await s.pair(link("aaaa"))
+        let first = try XCTUnwrap(connections.last)
+        first.online()
+        await settle()
+        let b = try await s.pair(link("bbbb"))
+        connections.last?.online()
+        await settle()
+        XCTAssertEqual(Set(s.chats(on: nil).map(\.id)), ["aaaa1", "aaaa2", "bbbb1", "bbbb2"])
+        XCTAssertNil(s.computerId(ofChat: "aaaa3"))
+        XCTAssertNil(s.activity(on: nil)["aaaa1"])
+
+        // Every answer below is already kept, so only the tie to the lists can tell the view.
+        let told = expectation(description: "each read is told once")
+        told.expectedFulfillmentCount = 3
+        withObservationTracking { _ = s.chats(on: nil) } onChange: { told.fulfill() }
+        withObservationTracking { _ = s.computerId(ofChat: "aaaa1") } onChange: { told.fulfill() }
+        withObservationTracking { _ = s.activity(on: nil) } onChange: { told.fulfill() }
+        first.replies[Channels.sessionsSummaries] = { _ in [["id": "aaaa3", "title": "Three", "updatedAt": 9]] }
+        await s.refreshPeer(a)
+        await fulfillment(of: [told], timeout: 1)
+        XCTAssertEqual(Set(s.chats(on: nil).map(\.id)), ["aaaa3", "bbbb1", "bbbb2"])
+        XCTAssertEqual(s.computerId(ofChat: "aaaa3"), a)
+        XCTAssertNil(s.computerId(ofChat: "aaaa1"))
+        s.activity["bbbb1"] = .running
+        XCTAssertEqual(s.activity(on: nil)["bbbb1"], .running, "the active computer's too")
+        s.connect(a)
+        XCTAssertEqual(s.computerId(ofChat: "aaaa3"), a)
+        XCTAssertEqual(s.computerId(ofChat: "bbbb1"), b)
     }
 
     func testReplyGoesToOriginalInsteadOfActiveComputersSyncedCopy() async throws {

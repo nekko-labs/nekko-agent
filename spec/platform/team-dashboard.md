@@ -159,8 +159,9 @@ characters of message.
 - Status selector.
 - Reply form: staff enters the recipient email (not pre-filled from submission; the
   person's email is not stored in `feedback`), subject, and body. Sent from
-  `support@nekkoagent.com` via Resend. Reply is logged to `feedback_replies`.
-  After reply, status advances to `replied`.
+  `hello@mail.nekkoagent.com` via Resend; answers go to `hello@nekkoagent.com`. Once the
+  email is accepted, the reply is logged to `feedback_replies` and status advances to
+  `replied`. If it fails, staff see an error and nothing is logged.
 
 Acceptance criteria:
 - Screenshot URLs expire in at most 5 minutes; a URL older than 5 minutes returns 403.

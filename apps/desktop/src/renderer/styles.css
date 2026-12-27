@@ -5289,6 +5289,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .secure-run { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; }
 .secure-run-asks { background: var(--attention-soft); }
 .secure-run .quiet-field { background: var(--paper); }
+.secure-run-key { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-top: 16px; font-size: 12px; color: var(--ink-soft); }
 .secure-run-field { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 4px 16px; margin-top: 16px; }
 .secure-run-field > label { padding-top: 5px; }
 @container (max-width: 480px) { .secure-run-field { grid-template-columns: minmax(0, 1fr); } .secure-run-field > label { padding-top: 0; } }

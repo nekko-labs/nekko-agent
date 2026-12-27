@@ -517,6 +517,7 @@
   "Can view": "Darf ansehen",
   "Can't run here": "Läuft hier nicht",
   "Cancel": "Abbrechen",
+  "Cancel the waiting run: {name}": "Wartenden Lauf abbrechen: {name}",
   "Cancel download": "Download abbrechen",
   "Cancel invite": "Einladung zurückziehen",
   "Cancel subscription": "Abo kündigen",

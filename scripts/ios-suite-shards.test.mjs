@@ -71,6 +71,7 @@ test('full fixtures skip exactly the named capture methods without changing sibl
     'GlowAndEffortEvidenceTests/testTheGlowMoves',
     'IconThemeEvidenceTests/testStatusGlyphsEvidence',
     'IconThemeEvidenceTests/testTintAndRowIconsEvidence',
+    'PlanLineEvidenceTests/testPlanFoldedOpenedAndWithTheKeyboard',
     'TranscriptPolishEvidenceTests/testSuggestedFollowUpAcceptance',
     'UsageEvidenceUITests/testMonthlyLimit100Evidence',
     'UsageEvidenceUITests/testMonthlyLimit80Evidence',

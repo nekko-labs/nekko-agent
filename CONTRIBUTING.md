@@ -35,17 +35,20 @@ For a separate task worktree, follow the [isolated typecheck bootstrap](docs/run
 
 **Rule of thumb:** engine behaviour goes in `crates/` (testable with no app at all); the apps are the UI and the transport in front of nekkod.
 
-## Publishing the `npx nekko-agent` package
+## The npm packages
 
-`npm run bundle:web` produces a self-contained package in `apps/local-web-ui/cli-dist/`
-(server + engine bundled by esbuild, plus the built `web/` UI). To release it:
+The release workflow publishes these from a stable tag. [npm publishing](docs/signing.md#npm-publishing)
+covers it, and the one-time first publish of a new package.
 
-```bash
-npm run bundle:web
-cd apps/local-web-ui/cli-dist && npm publish
-```
+| Package | What | Source |
+| --- | --- | --- |
+| [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) | The CLI and MCP server | `apps/cli` |
+| [`nekko-agent-local-web-ui`](https://www.npmjs.com/package/nekko-agent-local-web-ui) | The Local Web UI server | `apps/local-web-ui` |
+| `@nekko-labs/nekkod-*` | The engine for each platform, an optional dependency of both | `crates/nekkod` |
 
-After that, anyone can run the Local Web UI with `npx nekko-agent`.
+A package's description, keywords and README reach npmjs.com only with the next release.
+To inspect the Local Web UI package without publishing it, run `npm run bundle:web` and look in
+`apps/local-web-ui/cli-dist/`.
 
 ## Before you open a PR
 

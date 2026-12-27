@@ -73,6 +73,60 @@ final class LibraryTests: XCTestCase {
         attach(app, "library-thumbnail-only")
     }
 
+    /// Files whose computer sent no thumbnail still show what they look like: each card draws its picture from the
+    /// file. In dark, so a picture on its white page can't be mistaken for the plain tile.
+    func testCardsDrawTheirOwnPicturesWhenTheComputerSentNone() {
+        let app = launch(theme: "dark", "-uiTestLibraryNoThumbs")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15), "the cards")
+        waitForPictures(app, ["Checkout design", "Launch notes"])
+        attach(app, "library-pictures-1")
+        app.buttons["library.chip.data"].tap()
+        waitForPictures(app, ["Site map", "Sign-in flow", "Quarter numbers"])
+        attach(app, "library-pictures-2")
+    }
+
+    func testDesignsOnALargeShelfWithoutComputerPictures() {
+        let app = launch(theme: "dark", "-uiTestLibraryNoThumbs", "-uiTestLibraryMany")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
+        waitForPictures(app, ["Checkout design", "Checkout design v2", "Checkout design v4"])
+        attach(app, "large-shelf")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        attach(app, "large-scrolled")
+        let designs = app.buttons["library.chip.design"]
+        let group = app.buttons["library.group.design"]
+        let chip = designs.frame
+        XCTAssertTrue(app.frame.contains(chip))
+        XCTAssertLessThan(group.frame.midY, chip.minY)
+        // Tap the visible chip without letting XCUI scroll the element into view on our behalf.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: chip.midX, dy: chip.midY)).tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: group)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        XCTAssertGreaterThan(group.frame.midY, designs.frame.maxY)
+        attach(app, "large-returned")
+    }
+
+    private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {
+        for title in titles {
+            let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { [weak self] _, _ in
+                MainActor.assumeIsolated { (self?.lightness(self?.row(app, title)) ?? 0) > 0.6 }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 60), .completed, "\(title) shows its picture")
+        }
+    }
+
+    /// How light the picture half of a card is on average, 0 to 1.
+    private func lightness(_ card: XCUIElement?) -> Double {
+        guard let card, card.exists, let cg = card.screenshot().image.cgImage,
+              let top = cg.cropping(to: CGRect(x: 0, y: 0, width: cg.width, height: cg.height / 2)) else { return 0 }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.interpolationQuality = .medium
+        ctx.draw(top, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / (3 * 255)
+    }
+
     /// The list and a document in dark (the journey above runs in light).
     func testTheListAndADocumentInDark() throws {
         try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")

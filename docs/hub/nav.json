@@ -11,6 +11,12 @@
           "description": "What Nekko Agent is, who makes it, and how to install it or run it from source."
         },
         {
+          "slug": "npm",
+          "title": "Install from npm",
+          "source": "docs/hub/npm.md",
+          "description": "Install the nekko-agent npm package: the Nekko Agent CLI and MCP server for Claude Code, Codex and Cursor, plus the browser app package."
+        },
+        {
           "slug": "features",
           "title": "Features by task",
           "source": "docs/hub/features.md",

@@ -170,7 +170,10 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
             return ["id": "refresh-fixture", "title": "Ship the release", "modelId": "claude-opus-5-5",
                     "updatedAt": 1793800000000, "messages": .array(messages)]
         }
-        let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2
+        // A reload that changes how long the chat is: long to short, or short to long (#5963).
+        let count = launch.contains("-refreshShrinkOnReload") ? (read == 1 ? 30 : 2)
+            : launch.contains("-refreshGrowOnReload") ? (read == 1 ? 2 : 30)
+            : launch.contains("-refreshLongChat") ? 30 : 2
         var messages: [JSONValue] = (1...count).map { i in
             ["id": .string("m-\(i)"), "role": .string(i % 2 == 0 ? "assistant" : "user"),
              "content": .string(i == count ? "You are at the latest message." : "Message \(i): let’s check the refresh at the end of this chat.")]

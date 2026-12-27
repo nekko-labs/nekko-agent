@@ -80,6 +80,7 @@ mod hypergate;
 mod image_turns;
 mod import;
 mod installs;
+mod kept_files;
 mod keys;
 mod layout;
 mod library;

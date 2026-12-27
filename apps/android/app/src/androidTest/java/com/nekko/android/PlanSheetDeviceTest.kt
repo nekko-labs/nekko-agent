@@ -3,7 +3,7 @@ package com.nekko.android
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -43,16 +43,15 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * #2115: the agent's plan as a sheet over the composer. Folded it shows the step being worked,
- * "3 of 4" and its chips (the PR with its CI, the task link); tapped it opens the whole plan, the
- * finished step with a PR open, the others squeezed. Run with `-e nekkoRevision before` on main
- * for the comparison (no assertions there). Screenshots under `evidence/`.
+ * The agent's plan as a line at the end of the chat (`phone-plan-in-chat-design-v2.html`). Folded it is
+ * the word Plan and one line per step; tapped it unfolds the whole list beneath it, and tapped again
+ * it folds. Run with `-e nekkoRevision before` on main for the comparison (no assertions there).
+ * Screenshots under `evidence/`.
  */
 @RunWith(AndroidJUnit4::class)
 class PlanSheetDeviceTest {
@@ -67,32 +66,23 @@ class PlanSheetDeviceTest {
         val vm = ChatViewModel("s1", repo, null, null)
         compose.setContent { NekkoTheme(dark = false) { ChatScreen(vm, onBack = {}) } }
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Import the CSV files", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        if (revision == "after") {
-            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("chat.planFolded")).fetchSemanticsNodes().isNotEmpty() }
-            compose.waitUntil(10_000) { compose.onAllNodes(hasText("#42 · Open · CI passing"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        }
+        if (revision == "after") compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("chat.planRow")).fetchSemanticsNodes().isNotEmpty() }
         settle()
         shot("1-folded")
         if (revision != "after") return
-        compose.onNode(hasTestTag("chat.planFolded")).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planOpen")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasTestTag("chat.planStep.step_2")).assertDoesNotExist()
-        compose.onNode(hasTestTag("chat.planCompleted")).performClick()
-        compose.onNode(hasTestTag("chat.planStep.step_2")).assertExists()
+        // Folded: the row says how many steps are done, and no step title is drawn.
+        compose.onNode(hasTestTag("chat.planRow")).assert(hasContentDescription("Plan, 2 of 4 steps done"))
+        compose.onNode(hasTestTag("chat.planStep.step_1")).assertDoesNotExist()
+        assertEquals(0, compose.onAllNodes(hasText("Check against last month"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNode(hasTestTag("chat.planRow")).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planStep.step_4")).fetchSemanticsNodes().isNotEmpty() }
+        (1..4).forEach { compose.onNode(hasTestTag("chat.planStep.step_$it")).assertExists() }
+        compose.onNode(hasTestTag("chat.planStep.step_1")).assert(hasContentDescription("Read the importer, Done"))
+        compose.onNode(hasTestTag("chat.planStep.step_3")).assert(hasContentDescription("Check against last month, Pending"))
         settle()
         shot("2-open")
-        compose.onNode(hasTestTag("chat.planOpen")).performClick()
-        val stops = (1..4).map { compose.onNode(hasTestTag("chat.planStop.step_$it")) }
-        val bounds = stops.map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
-        assertTrue(bounds.zipWithNext().all { (a, b) -> a.center.x < b.center.x && a.center.y == b.center.y })
-        compose.onNode(hasTestTag("chat.planStop.step_1") and hasContentDescription("Step 1 of 4: Read the importer. Done. Opens this step in the plan")).assertExists()
-        compose.onNode(hasTestTag("chat.planStop.step_4") and hasContentDescription("Step 4 of 4: Ship it. Pending. Opens this step in the plan")).assertExists()
-        compose.onNode(hasTestTag("chat.planStep.step_4")).assertDoesNotExist()
-        stops[1].performClick()
-        compose.onNode(hasTestTag("chat.planStep.step_2")).assertIsDisplayed()
-        compose.onNode(hasTestTag("chat.planStep.step_2").and(hasText("Fix the totals"))).assertExists()
-        // No Build/Verify/Ship words before the titles, as on the desktop (#2843).
-        assertEquals(0, compose.onAllNodes(hasText("Verify"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNode(hasTestTag("chat.planRow")).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planStep.step_1")).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun repo(): ComputersRepository {

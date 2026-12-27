@@ -200,3 +200,23 @@ On iOS and Android, the folded plan shows the desktop-style horizontal timeline 
 Tap the header to open the plan as before, or tap a stop to bring its step into view. Selecting a completed or skipped stop also reveals its row and details in the existing Completed group. Screen readers get the step's position, title, status and action. The unfolded phone layout, notes, and link actions are otherwise unchanged; a timeline stop itself never opens an external link.
 
 The four saved preference values are unchanged: **Show full plan**, **Timeline and current step (default)**, **Timeline only**, and **Hide entirely**. Both folded modes keep progress and action chips; only the default shows the current title and pass. Opening or folding the bar does not change the preference. No new reads, permissions, telemetry or plan-protocol changes. Implemented in both native clients; verification is tracked in the linked PR. Physical phones are not verified.
+
+### The plan is a line at the end of the chat, on phones (2026-12-27, #5950)
+
+Design: nekko-brain `nekko-designs/phone-plan-in-chat-design-v2.html` (commit 590d012). `[implemented on iPhone and Android; supersedes the phone sheet and timeline sections above ("On the iPhone", "Horizontal timeline on phones"); the desktop and Local Web UI keep their sheet]`
+
+**Intent.** The sheet behind the message box ate vertical space, most of all with the keyboard up. On the phones the plan moves into the transcript, where it scrolls with the chat, and shows only what the activity row does not already say.
+
+**Behavior.**
+- The plan is the last item of the transcript, after the activity row and the streaming reply. Nothing about it sits above the message box, and the bottom bar is as tall as without a plan.
+- Folded, it is one row, at least 44pt (48dp) tall: the word "Plan" in `--ink-soft`, then one short rounded line per step filling the rest of the width (3pt tall, 4pt apart, 6pt at the narrowest), then a faint chevron. A done (or skipped) step's line is `--success`; every other step's line is the line/track token. There is no current-step title, no count and no accent "in progress" state: a running step reads as not done. A longer plan only makes the lines shorter.
+- Tapping the row unfolds the whole step list beneath it (200 ms ease-out; reduced motion skips the animation), one step per row in plan order: a check in `--success` for a done step, a ring in `--ink-faint` for every other, and a done step's title in `--ink-soft`. A skipped step's title is struck through. Tapping again folds it. If the reader was at the end of the chat, unfolding and folding keep the chat at its end.
+- When every step is done the row stays at the end of the chat with every line green.
+- The row is a button labelled "Plan, 1 of 3 steps done" with its expanded or collapsed state; each list row reads its title and whether it is done.
+- **Plan display** setting: **Hide entirely** draws no row; **Unfolded** starts with the list open; **Folded (default)** starts folded. Tapping never changes the saved setting. The old saved value "one" (timeline only) reads as Folded.
+- Same plan as before: the chat's `agentPlan`, or Claude Code's own plan rebuilt from its to-do calls, and none when there is none. No new reads, permissions or telemetry; the plan protocol and the desktop are unchanged.
+
+**Dropped from the phones** (the plain list has no place for them): the current-step title and pass label, the progress count, the sliders menu beside the plan (the setting stays in Settings), PR, sub-agent, task-link and file chips on steps, a step's note, finished steps that open and fold on their own and the "Completed (N)" group, tapping a stop to jump to a step, a reported check's bullet (X, warning, sun-burst) and its evidence link, and the sheet's shoulders and rise-in. The chat's PRs and sub-agents are still reachable from the PR chip and the sub-agent rows.
+
+**Verification.** iPhone: `CompactPlanTests` (folded label and state, no step titles folded, whole list in order, running step not done, fold again, the three display settings) and `PlanLineEvidenceTests` (before and after, folded, opened, keyboard up). Android: `PlanSheetDeviceTest` (instrumented). See the PR for what was and was not run.
+

@@ -81,6 +81,45 @@ final class ChatRefreshTests: XCTestCase {
         XCTAssertFalse(app.buttons["Scroll to latest"].exists, "the end is not somewhere to scroll to")
     }
 
+    /// Where the last row is reported in a chat that opens at `rest`: the end of a long one, the top of a short one.
+    private func restingPlace(_ flags: [String]) -> CGRect {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestChatRefresh", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"] + flags
+        app.launch()
+        defer { app.terminate() }
+        let latest = app.staticTexts["You are at the latest message."]
+        XCTAssertTrue(latest.waitForExistence(timeout: 15))
+        return latest.frame
+    }
+
+    /// A chat that goes from long to short on reload, and one that grows past the screen after fitting, end where a
+    /// chat of that length opens: nothing stranded off screen, and the reported place is where the row sits (#5963).
+    func testAChatThatShrinksToFitAndOneThatGrowsPastItEndInPlace() {
+        let short = restingPlace([]), long = restingPlace(["-refreshLongChat"])
+        for (flag, expected) in [("-refreshShrinkOnReload", short), ("-refreshGrowOnReload", long)] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiTestChatRefresh", "-refreshCountReloads", flag, "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
+            app.launch()
+            let latest = app.staticTexts["You are at the latest message."]
+            XCTAssertTrue(latest.waitForExistence(timeout: 15), flag)
+            let mascot = app.buttons["chats.mascot"]
+            XCTAssertTrue(waitValue(mascot, "Idle", timeout: 6), flag)
+            let before = reloads(app)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+            XCTAssertTrue(reloaded(app, after: before), "\(flag): upward bottom overscroll starts reload")
+            XCTAssertTrue(waitValue(mascot, "Idle", timeout: 12), flag)
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(latest.isHittable, "\(flag): the last row is on screen")
+            XCTAssertEqual(latest.frame.maxY, expected.maxY, accuracy: 4, "\(flag): the last row ends where a fresh chat of that length puts it")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "after-reload\(flag)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     func testShortPullDoesNotRefreshAndReducedMotionStillReloads() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestChatRefresh", "-uiTestReduceMotion", "-refreshCountReloads", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]

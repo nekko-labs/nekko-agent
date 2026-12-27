@@ -221,8 +221,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     secureRunCard: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunCard, sessionId, messageId, body),
     secureRunState: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunState, sessionId, messageId, body),
-    secureRun: (sessionId, messageId, body, values) => call(IpcChannels.chatSecureRun, sessionId, messageId, body, values),
+    secureRun: (sessionId, messageId, body, values, save) => call(IpcChannels.chatSecureRun, sessionId, messageId, body, values, save),
     secureRunEnd: (sessionId, messageId, body, how) => call(IpcChannels.chatSecureRunEnd, sessionId, messageId, body, how),
+    secureRunKey: (sessionId, messageId, body, use) => call(IpcChannels.chatSecureRunKey, sessionId, messageId, body, use),
+    secureRunTrash: (sessionId, messageId, body, field) => call(IpcChannels.chatSecureRunTrash, sessionId, messageId, body, field),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
     subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
@@ -311,7 +313,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listAgentItems: () => call(IpcChannels.storageAgentItems),
     removeAgentItem: (item) => call(IpcChannels.storageRemoveAgentItem, item),
 
-    readFile: (path, opts?: { copy: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
+    readFile: (path, opts?: { copy: true } | { kept: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
 
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),
