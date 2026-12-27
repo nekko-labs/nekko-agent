@@ -159,6 +159,15 @@ fn push_batches(sizes: &[usize]) -> Vec<std::ops::Range<usize>> {
     out
 }
 const PULL_PAGE: u32 = 200;
+
+/// How applying one pulled page ended.
+enum PageEnd {
+    Applied,
+    /// It holds a record under a newer key epoch than this device's.
+    NewerEpoch,
+    /// A kind came back on meanwhile and moved the cursor back.
+    Rewound,
+}
 const OAUTH_TTL: Duration = Duration::from_secs(10 * 60);
 
 pub struct Options {
@@ -259,6 +268,9 @@ pub struct Cloud {
     /// Finds this computer's own copy of a file a chat showed, once the file is gone
     /// ([`Cloud::set_kept_files`]).
     kept_files: std::sync::OnceLock<KeptFiles>,
+    /// How many times `state.json` was written.
+    #[cfg(test)]
+    saves: std::sync::atomic::AtomicUsize,
 }
 
 /// The kept copy of a path nothing is at any more, or None.
@@ -268,6 +280,11 @@ pub type KeptFiles = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 /// with a message the user reads; `Ok` holds a claim until the sign-in is
 /// written, so two sign-ins to the same account cannot both pass.
 pub type AccountGuard = Arc<dyn Fn(&str) -> Result<Box<dyn std::any::Any + Send>, String> + Send + Sync>;
+
+thread_local! {
+    /// This thread is inside [`Cloud::saving_once`].
+    static HOLDING_SAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -359,6 +376,8 @@ impl Cloud {
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
             app_token_cache: github_app::new_cache(),
+            #[cfg(test)]
+            saves: Default::default(),
             account_guard: std::sync::OnceLock::new(),
             kept_files: std::sync::OnceLock::new(),
         })
@@ -622,7 +641,36 @@ impl Cloud {
     fn edit(&self, f: impl FnOnce(&mut State)) -> Result<(), String> {
         let mut s = lock(&self.state);
         f(&mut s);
+        if HOLDING_SAVES.get() {
+            return Ok(());
+        }
+        self.save(&s)
+    }
+
+    fn save(&self, s: &State) -> Result<(), String> {
+        #[cfg(test)]
+        self.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         s.save(&self.dir)
+    }
+
+    /// Run `work` with its `edit`s kept in memory, then save once, also when it fails. The whole
+    /// state is one file (megabytes on an account with thousands of chats), so a save per pulled
+    /// record made a page of 200 take seconds. A stop before the save pulls the page again, which
+    /// changes nothing already applied. `work` can't await, so only its own edits are held: one
+    /// from another thread meanwhile saves at once, with everything held so far.
+    fn saving_once<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        struct Hold(bool);
+        impl Drop for Hold {
+            fn drop(&mut self) {
+                HOLDING_SAVES.set(self.0);
+            }
+        }
+        let hold = Hold(HOLDING_SAVES.replace(true));
+        let done = work();
+        drop(hold);
+        let saved = self.save(&lock(&self.state));
+        let done = done?;
+        saved.map(|()| done)
     }
 
     fn token(&self) -> Result<String, String> {
@@ -2130,7 +2178,7 @@ impl Cloud {
     /// (`State::rewinds`) and carries on from there rather than past it.
     async fn pull(&self, token: &str) -> Result<bool, String> {
         let account_id = self.account_id()?;
-        'pages: loop {
+        loop {
             let (since, rewinds) = {
                 let s = lock(&self.state);
                 (s.cursor, s.rewinds)
@@ -2151,23 +2199,28 @@ impl Cloud {
                 })?;
                 Ok(!rewound)
             };
-            for o in &objects {
-                if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
-                    return Ok(false);
+            let page_end = self.saving_once(|| {
+                for o in &objects {
+                    if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
+                        return Ok(PageEnd::NewerEpoch);
+                    }
+                    let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
+                    if !skip {
+                        self.apply(&account_id, o)?;
+                    }
+                    if let Some(seq) = o["seq"].as_u64()
+                        && !advance(seq)?
+                    {
+                        return Ok(PageEnd::Rewound);
+                    }
                 }
-                let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
-                if !skip {
-                    self.apply(&account_id, o)?;
-                }
-                if let Some(seq) = o["seq"].as_u64()
-                    && !advance(seq)?
-                {
-                    continue 'pages;
-                }
-            }
-            let next = page["next"].as_u64().unwrap_or(since);
-            if !advance(next)? {
-                continue 'pages;
+                let next = page["next"].as_u64().unwrap_or(since);
+                Ok(if advance(next)? { PageEnd::Applied } else { PageEnd::Rewound })
+            })?;
+            match page_end {
+                PageEnd::NewerEpoch => return Ok(false),
+                PageEnd::Rewound => continue,
+                PageEnd::Applied => {}
             }
             if page["more"].as_bool() != Some(true) || objects.is_empty() {
                 return Ok(true);
@@ -3225,6 +3278,8 @@ mod compression_tests;
 mod idle_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod pull_saves_tests;
 #[cfg(test)]
 mod relay_ticket_tests;
 
