@@ -883,6 +883,10 @@ private fun ChatScreenContent(
                                             onClose = { vm.closeStarAsk() },
                                         )
                                     }
+                                    // The agent's plan is the last line of the chat, after the activity row and the reply.
+                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
+                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
                                 }
                             }
                         }
@@ -917,7 +921,7 @@ private fun ChatScreenContent(
                 // With no card in the way Nekko stands on the message box, and the quiet lines over it fade for him.
                 val clear = unsent.isEmpty() && vm.shownApproval(chat.approval) == null && vm.shownQuestion(chat.question) == null &&
                     waiting.isEmpty() && archivedAt == null && pane?.tabletop == null
-                if (!clear) androidx.compose.runtime.SideEffect { places.box = null; places.plan = null }
+                if (!clear) androidx.compose.runtime.SideEffect { places.box = null }
                 Column(Modifier.givesWayToNekko(pullUp, clear)) {
                     com.nekko.android.ui.chat.WatcherLines(watches, onCancel = vm::cancelWatch)
                     prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
@@ -989,10 +993,6 @@ private fun ChatScreenContent(
                             Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
                         }
                     }
-                    // The agent's plan, right on the composer's top edge (#2115).
-                    val planUi by vm.plan.collectAsStateWithLifecycle()
-                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                    Box(Modifier.onGloballyPositioned { places.plan = if (clear && it.size.height > 0) it.boundsInRoot().top else null }) { androidx.compose.runtime.key(vm.sessionId) { planUi?.let { com.nekko.android.ui.chat.PlanSheet(it, planMode, vm::setPlanDisplay, showPrs = simple.shown("pr-status", pr = true), onOpenChat = { id -> onOpenChat(id, null) }) } } }
                     // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
                     com.nekko.android.ui.chat.FloatingKeyboardDismiss()
                     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
