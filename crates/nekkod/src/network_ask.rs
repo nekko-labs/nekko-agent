@@ -1,4 +1,4 @@
-//! Say why before Windows asks (spec/platform/windows-network-prompts.md).
+//! Say why before Windows or macOS asks about the network (spec/platform/network-access-prompts.md).
 //!
 //! Windows Firewall asks once for each program that opens a port beyond this computer and has no
 //! rule yet. Two of ours do: the app, which runs the phone relay, and this service. A listener whose
@@ -7,6 +7,10 @@
 //! blocked, nothing is held and the app says nothing.
 //!
 //! Only reads the firewall's rules and switches from the registry. Never adds or changes a rule.
+//!
+//! macOS 15 and later ask once for the whole app (this service counts as the app), and only for
+//! reaching out to the local network: accepting connections never asks (Apple's TN3179). An app
+//! can't read the answer, so a Continue is remembered and nothing is held after it.
 
 use nekko_net::ask;
 use serde_json::{Value, json};
@@ -18,7 +22,18 @@ pub const FILE: &str = "network-ask.json";
 /// Pushed when what is waiting changes; the payload is `networkAsk:status`.
 pub const EVENT: &str = "networkAsk:changed";
 /// Windows adds its rule as it asks, so by now a prompt that was coming has come.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const SETTLE: Duration = Duration::from_secs(30);
+
+/// What can make Windows ask.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const WINDOWS: &[&str] = &["local-relay", "network-visibility", "api-server-lan", "model-server-lan"];
+/// What makes macOS ask.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MACOS: &[&str] = &["network-visibility", "runner-router"];
+/// Stands for the service in `quiet` on macOS, which knows the app by its signature, not its path.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MACOS_APP: &str = "macOS Local Network";
 
 /// Which program opens each listener.
 fn is_apps(id: &str) -> bool {
@@ -32,7 +47,8 @@ type WouldAsk = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 struct Saved {
     /// Listeners the person said Not now to: not brought up again until switched off and on.
     later: Vec<String>,
-    /// Programs Windows never asked about when their port opened (another firewall is in charge).
+    /// Programs never held again: Windows didn't ask when their port opened (another firewall is in
+    /// charge), or macOS has asked.
     quiet: Vec<String>,
 }
 
@@ -41,6 +57,8 @@ pub struct NetworkAsk {
     app: String,
     service: String,
     would_ask: WouldAsk,
+    /// How long after Continue to look whether the system still has no answer.
+    settle: Duration,
     saved: Mutex<Saved>,
 }
 
@@ -49,8 +67,15 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl NetworkAsk {
-    /// Hold what would make Windows ask. Before any listener starts.
-    pub fn new(file: PathBuf, app: String, service: String, would_ask: WouldAsk) -> Arc<Self> {
+    /// Hold the `ids` that would make the system ask. Before any of them starts.
+    fn new(
+        file: PathBuf,
+        app: String,
+        service: String,
+        ids: &[&str],
+        settle: Duration,
+        would_ask: WouldAsk,
+    ) -> Arc<Self> {
         let v: Value =
             std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let list = |k: &str| -> Vec<String> {
@@ -60,17 +85,33 @@ impl NetworkAsk {
         let asks =
             |program: &str| !program.is_empty() && !saved.quiet.iter().any(|q| q == program) && would_ask(program);
         let (for_app, for_service) = (asks(&app), asks(&service));
-        ask::hold(ask::LISTENERS.iter().copied().filter(|id| if is_apps(id) { for_app } else { for_service }));
-        Arc::new(Self { file, app, service, would_ask, saved: Mutex::new(saved) })
+        ask::hold(ids.iter().copied().filter(|id| if is_apps(id) { for_app } else { for_service }));
+        Arc::new(Self { file, app, service, would_ask, settle, saved: Mutex::new(saved) })
     }
 
     /// This computer's: the app that started this service, and the service itself.
-    pub fn for_this_computer(file: PathBuf, app: String) -> Arc<Self> {
-        let service = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        Self::new(file, app, service, Arc::new(firewall::would_ask))
+    #[cfg(target_os = "macos")]
+    pub fn for_this_computer(file: PathBuf, _app: String) -> Arc<Self> {
+        remember_earlier_answer(&file);
+        Self::new(
+            file,
+            String::new(),
+            MACOS_APP.into(),
+            MACOS,
+            Duration::ZERO,
+            Arc::new(|_| local_network::would_ask()),
+        )
     }
 
-    /// `{ waiting, later }`: listeners waiting for an OK, and the ones of those put off with Not now.
+    /// This computer's: the app that started this service, and the service itself.
+    #[cfg(not(target_os = "macos"))]
+    pub fn for_this_computer(file: PathBuf, app: String) -> Arc<Self> {
+        let service = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        Self::new(file, app, service, WINDOWS, SETTLE, Arc::new(firewall::would_ask))
+    }
+
+    /// `{ system, waiting, later }`: which system asks, listeners waiting for an OK, and the ones of
+    /// those put off with Not now.
     pub fn status(&self) -> Value {
         let waiting = ask::wanted();
         let mut saved = lock(&self.saved);
@@ -82,7 +123,7 @@ impl NetworkAsk {
             self.save(&saved);
         }
         let later: Vec<&String> = saved.later.iter().filter(|id| waiting.contains(id)).collect();
-        json!({ "waiting": waiting, "later": later })
+        json!({ "system": std::env::consts::OS, "waiting": waiting, "later": later })
     }
 
     /// Not now: what is waiting stays closed, and isn't brought up again by itself.
@@ -96,11 +137,11 @@ impl NetworkAsk {
         self.save(&saved);
     }
 
-    /// Continue: let the listeners open (the caller starts them), and learn whether Windows asked.
+    /// Continue: let the listeners open (the caller starts them), and learn whether the system asked.
     /// Returns what was waiting.
     pub fn go_on(self: &Arc<Self>) -> Vec<String> {
         let opened = ask::wanted();
-        // Windows asks once for a program, so one OK covers all it opens. The other program's
+        // The system asks once for a program, so one OK covers all it opens. The other program's
         // question was not explained and keeps waiting.
         ask::release(|id| opened.iter().any(|o| is_apps(o) == is_apps(id)));
         {
@@ -108,15 +149,20 @@ impl NetworkAsk {
             saved.later.clear();
             self.save(&saved);
         }
+        if self.settle.is_zero() {
+            self.learn(&opened);
+            return opened;
+        }
         let (me, waited) = (self.clone(), opened.clone());
         tokio::spawn(async move {
-            tokio::time::sleep(SETTLE).await;
+            tokio::time::sleep(me.settle).await;
             let _ = tokio::task::spawn_blocking(move || me.learn(&waited)).await;
         });
         opened
     }
 
-    /// A program whose port opened and that Windows still has no rule for was never asked about.
+    /// A program that opened its ports and that Windows still has no rule for was never asked about;
+    /// one that macOS would ask about is being asked now. Neither is held again.
     fn learn(&self, opened: &[String]) {
         let mut saved = lock(&self.saved);
         for (program, apps) in [(&self.app, true), (&self.service, false)] {
@@ -248,11 +294,50 @@ mod firewall {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod firewall {
-    /// macOS asks through Local Network, which has its own explanation; Linux never asks.
+    /// Linux never asks.
     pub fn would_ask(_program: &str) -> bool {
         false
+    }
+}
+
+/// First run of a version that explains: someone who already had one of these on has answered macOS.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn remember_earlier_answer(file: &std::path::Path) {
+    let Some(dir) = file.parent().filter(|_| !file.exists()) else { return };
+    let visible = std::fs::read_to_string(dir.join("network-visibility.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| v["enabled"] == true);
+    let quiet: &[&str] = if visible || dir.join("runners/runners.json").exists() { &[MACOS_APP] } else { &[] };
+    let _ = std::fs::write(file, json!({ "later": [], "quiet": quiet }).to_string());
+}
+
+/// The `major` of the `ProductVersion` in macOS's SystemVersion.plist.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_major(plist: &str) -> Option<u32> {
+    let after = plist.split_once("<key>ProductVersion</key>")?.1;
+    after.split_once("<string>")?.1.split(['.', '<']).next()?.trim().parse().ok()
+}
+
+#[cfg(target_os = "macos")]
+mod local_network {
+    /// Local Network came to the Mac in macOS 15.
+    pub fn would_ask() -> bool {
+        std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
+            .ok()
+            .and_then(|t| super::macos_major(&t))
+            .is_some_and(|major| major >= 15)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn reads_this_macs_version() {
+            let plist = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").unwrap();
+            assert!(super::super::macos_major(&plist).unwrap() >= 11);
+        }
     }
 }
 
@@ -273,10 +358,16 @@ mod tests {
     /// One test: what is held is the whole process's.
     #[tokio::test]
     async fn holds_until_continue_and_not_now_lasts_until_it_is_switched_off() {
+        let shown = |a: &NetworkAsk| {
+            let mut s = a.status();
+            s.as_object_mut().unwrap().remove("system");
+            s
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(FILE);
         // One program's OK leaves the other's question to be explained when it comes.
-        let both = NetworkAsk::new(file.clone(), "app.exe".into(), "service.exe".into(), Arc::new(|_| true));
+        let both =
+            NetworkAsk::new(file.clone(), "app.exe".into(), "service.exe".into(), WINDOWS, SETTLE, Arc::new(|_| true));
         assert!(ask::wait_for_ok("network-visibility"));
         assert_eq!(both.go_on(), ["network-visibility"]);
         assert!(!ask::held("model-server-lan") && ask::held("local-relay"));
@@ -284,16 +375,18 @@ mod tests {
 
         // Windows knows the service, not the app.
         let would_ask: WouldAsk = Arc::new(|p| p == "app.exe");
-        let new = || NetworkAsk::new(file.clone(), "app.exe".into(), "service.exe".into(), would_ask.clone());
+        let new = || {
+            NetworkAsk::new(file.clone(), "app.exe".into(), "service.exe".into(), WINDOWS, SETTLE, would_ask.clone())
+        };
         let a = new();
         assert!(ask::held("local-relay") && !ask::held("network-visibility"));
-        assert_eq!(a.status(), json!({ "waiting": [], "later": [] }), "held, but nothing wants it");
+        assert_eq!(shown(&a), json!({ "waiting": [], "later": [] }), "held, but nothing wants it");
 
         assert!(ask::wait_for_ok("local-relay"));
-        assert_eq!(a.status(), json!({ "waiting": ["local-relay"], "later": [] }));
+        assert_eq!(shown(&a), json!({ "waiting": ["local-relay"], "later": [] }));
         a.later();
         assert_eq!(
-            new().status(),
+            shown(&new()),
             json!({ "waiting": ["local-relay"], "later": ["local-relay"] }),
             "kept for next time"
         );
@@ -301,12 +394,12 @@ mod tests {
         // At launch another feature starts first: the answer for this one is still kept.
         ask::release(|_| true);
         let a = new();
-        assert_eq!(a.status(), json!({ "waiting": [], "later": [] }));
+        assert_eq!(shown(&a), json!({ "waiting": [], "later": [] }));
         assert!(ask::wait_for_ok("local-relay"));
-        assert_eq!(a.status(), json!({ "waiting": ["local-relay"], "later": ["local-relay"] }));
+        assert_eq!(shown(&a), json!({ "waiting": ["local-relay"], "later": ["local-relay"] }));
 
         ask::unwant("local-relay");
-        assert_eq!(new().status(), json!({ "waiting": [], "later": [] }), "switched off: asked again next time");
+        assert_eq!(shown(&new()), json!({ "waiting": [], "later": [] }), "switched off: asked again next time");
 
         assert!(ask::wait_for_ok("local-relay"));
         let a = new();
@@ -317,5 +410,50 @@ mod tests {
         a.learn(&["local-relay".into()]);
         let _ = new();
         assert!(!ask::held("local-relay"));
+
+        // macOS: only reaching out is held, and one Continue is remembered at once, since macOS
+        // doesn't say what the person answered.
+        let mac = || {
+            NetworkAsk::new(
+                dir.path().join("mac.json"),
+                String::new(),
+                MACOS_APP.into(),
+                MACOS,
+                Duration::ZERO,
+                Arc::new(|_| true),
+            )
+        };
+        let a = mac();
+        assert!(ask::held("network-visibility") && ask::held("runner-router") && !ask::held("local-relay"));
+        assert!(ask::wait_for_ok("runner-router"));
+        assert_eq!(a.go_on(), ["runner-router"]);
+        let _ = mac();
+        assert!(!ask::held("network-visibility") && !ask::held("runner-router"));
+    }
+
+    #[test]
+    fn someone_who_already_answered_macos_is_not_told_again() {
+        let quiet = |f: &std::path::Path| {
+            serde_json::from_str::<Value>(&std::fs::read_to_string(f).unwrap()).unwrap()["quiet"].clone()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        remember_earlier_answer(&file);
+        assert_eq!(quiet(&file), json!([]), "a new install");
+        // Switched on after that first run: still to be explained.
+        std::fs::write(dir.path().join("network-visibility.json"), r#"{"enabled":true}"#).unwrap();
+        remember_earlier_answer(&file);
+        assert_eq!(quiet(&file), json!([]));
+        std::fs::remove_file(&file).unwrap();
+        remember_earlier_answer(&file);
+        assert_eq!(quiet(&file), json!([MACOS_APP]), "on before this version");
+    }
+
+    #[test]
+    fn reads_the_macos_version() {
+        let plist =
+            "<key>ProductName</key>\n<string>macOS</string>\n<key>ProductVersion</key>\n\t<string>15.6.1</string>";
+        assert_eq!(macos_major(plist), Some(15));
+        assert_eq!(macos_major("<plist/>"), None);
     }
 }

@@ -4687,5 +4687,9 @@
   "Lets other devices on your network use your local models.": "让网络中的其他设备使用你的本地模型。",
   "Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.": "选择“允许”即可使用。只需专用网络，除非 Windows 将你的 Wi-Fi 列为公用网络。不允许也不影响其他功能。",
   "Off for now: Windows has to ask about network access first.": "暂时关闭：需要先由 Windows 询问网络访问权限。",
-  "Not started yet: Windows has to ask about network access first.": "尚未启动：需要先由 Windows 询问网络访问权限。"
+  "Not started yet: Windows has to ask about network access first.": "尚未启动：需要先由 Windows 询问网络访问权限。",
+  "macOS will ask about your local network": "macOS 将询问本地网络权限",
+  "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "让 CI 运行器向路由器查询其公网地址，以便阻止作业访问该地址。",
+  "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "选择“允许”即可使用。不允许也不影响其他功能。之后可在“系统设置 › 隐私与安全性 › 本地网络”中更改。",
+  "Off for now: macOS has to ask about your local network first.": "暂时关闭：需要先由 macOS 询问本地网络权限。"
 }

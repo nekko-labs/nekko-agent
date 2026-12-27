@@ -119,7 +119,8 @@ export function ComputersSection() {
   const waitsForNetwork = useNetworkAsk((s) => s.waiting.includes('network-visibility'));
   const lookNearby = async () => {
     setNearby(null);
-    setNearby(await window.nekko.nearbyComputers().catch(() => []));
+    setError(null);
+    setNearby(await window.nekko.nearbyComputers().catch((e) => { setError(String((e as Error)?.message ?? e)); return []; }));
   };
   // Answered: look now, since the search before it found nothing by design.
   const waited = useRef(false);

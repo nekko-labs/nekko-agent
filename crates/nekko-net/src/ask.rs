@@ -1,13 +1,10 @@
-//! Listeners that wait for the person's OK, because opening one makes the operating system ask about
-//! network access (Windows Firewall, once per program it has no rule for). The daemon decides which
-//! ones wait ([`hold`]); each place that opens a port beyond this computer checks [`wait_for_ok`]
-//! first, so the app can say what the access is for before the system asks.
+//! Network use that waits for the person's OK, because it makes the operating system ask about network
+//! access (Windows Firewall, once per program it has no rule for; macOS Local Network, once for the
+//! app). The daemon decides what waits ([`hold`]); each place that would make the system ask checks
+//! [`wait_for_ok`] first, so the app can say what the access is for before the system does.
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-
-/// Listeners that can be held. The API server and the Model Server fall back to this computer only.
-pub const LISTENERS: &[&str] = &["local-relay", "network-visibility", "api-server-lan", "model-server-lan"];
 
 type Notify = std::sync::Arc<dyn Fn() + Send + Sync>;
 

@@ -4,11 +4,13 @@ import type { LocalRelayStatus, NetworkAskListener, NetworkAskStatus } from '@ne
 import { tx, useTexts } from './texts.js';
 
 /**
- * Features that wait because opening them makes Windows ask about network access
- * (spec/platform/windows-network-prompts.md). `NetworkAskDialog` says what the
+ * Features that wait because opening them makes Windows or macOS ask about network access
+ * (spec/platform/network-access-prompts.md). `NetworkAskDialog` says what the
  * access is for first; the settings rows show `NetworkAskNote` until it is answered.
  */
 interface NetworkAsk {
+  /** macOS is the one that asks; otherwise Windows. */
+  mac: boolean;
   waiting: NetworkAskListener[];
   /** Put off with Not now: the window doesn't open for these by itself. */
   later: NetworkAskListener[];
@@ -16,10 +18,10 @@ interface NetworkAsk {
   review: boolean;
 }
 
-export const useNetworkAsk = create<NetworkAsk>(() => ({ waiting: [], later: [], review: false }));
+export const useNetworkAsk = create<NetworkAsk>(() => ({ mac: false, waiting: [], later: [], review: false }));
 
 export const setNetworkAsk = (s: NetworkAskStatus | null | undefined): void =>
-  useNetworkAsk.setState((now) => ({ waiting: s?.waiting ?? [], later: s?.later ?? [], review: now.review && !!s?.waiting?.length }));
+  useNetworkAsk.setState((now) => ({ mac: s?.system === 'macos', waiting: s?.waiting ?? [], later: s?.later ?? [], review: now.review && !!s?.waiting?.length }));
 
 /** Whether the window is due: something waits that was not put off, or a settings row asked for it. */
 export const networkAskDue = (s: NetworkAsk): boolean => s.waiting.length > 0 && (s.review || s.waiting.some((id) => !s.later.includes(id)));
@@ -58,10 +60,11 @@ export async function startLocalRelay(): Promise<LocalRelayStatus> {
 export function NetworkAskNote({ id, className = 'mt-(--q-inline)' }: { id: NetworkAskListener; className?: string }) {
   useTexts();
   const waiting = useNetworkAsk((s) => s.waiting.includes(id));
+  const mac = useNetworkAsk((s) => s.mac);
   if (!waiting) return null;
   return (
     <span data-network-ask-note={id} className={`${className} flex flex-wrap items-center gap-2 text-xs text-warning-text`}>
-      {tx('Off for now: Windows has to ask about network access first.')}
+      {mac ? tx('Off for now: macOS has to ask about your local network first.') : tx('Off for now: Windows has to ask about network access first.')}
       <button type="button" className="btn btn-outline py-0.5 text-xs" onClick={() => useNetworkAsk.setState({ review: true })}>
         {tx('Review')}
       </button>
