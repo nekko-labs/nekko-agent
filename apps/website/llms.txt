@@ -30,6 +30,7 @@
 ## Install and use
 
 - [Download](https://nekkoagent.com/#download): Windows, Apple-silicon macOS and Linux desktop builds. Intel Macs are not supported for local execution.
+- [Install from npm](https://nekkoagent.com/docs/npm): the [nekko-agent](https://www.npmjs.com/package/nekko-agent) package is the CLI and MCP server, `npm install --global nekko-agent`. The [nekko-agent-local-web-ui](https://www.npmjs.com/package/nekko-agent-local-web-ui) package is the browser app.
 - [Getting started](https://nekkoagent.com/docs): install, choose a model and add a project folder.
 - [Walkthrough](https://nekkoagent.com/docs/walkthrough): a picture-by-picture tour.
 - The Local Web UI and Docker edition provide self-hosted access. Local inference can operate without internet after model/runtime downloads; online accounts, tools and remote services need connectivity.
@@ -53,6 +54,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 ### Introduction
 
 - [Getting started](https://nekkoagent.com/docs/index.md): What Nekko Agent is, who makes it, and how to install it or run it from source.
+- [Install from npm](https://nekkoagent.com/docs/npm.md): Install the nekko-agent npm package: the Nekko Agent CLI and MCP server for Claude Code, Codex and Cursor, plus the browser app package.
 - [Features by task](https://nekkoagent.com/docs/features.md): Find Nekko Agent features for local AI coding, file recovery, batch edits, memory, approvals, automation and MCP, with setup guides and limits.
 - [Walkthrough](https://nekkoagent.com/docs/walkthrough.md): A picture-by-picture tour of the app.
 - [What's new](https://nekkoagent.com/docs/whats-new.md): Where to find the highlights of each Nekko Agent release and the full release notes.

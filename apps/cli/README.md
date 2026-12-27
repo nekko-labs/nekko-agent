@@ -1,10 +1,12 @@
 # Nekko Agent CLI and MCP server
 
+`nekko-agent` is the official npm package for [Nekko Agent](https://nekkoagent.com), by Nekko Labs.
+
 **Give your terminal, Claude Code, Codex or Cursor a local AI teammate.** Ask Nekko Agent to trace a bug across files, propose a fix or run tests in a workspace you choose. Use a model on your computer or connect an online provider.
 
 ![Nekko Agent](https://raw.githubusercontent.com/nekko-labs/nekko-agent/main/docs/brand/nekko-banner-1280x640.png)
 
-[Website](https://nekkoagent.com) · [Documentation](https://nekkoagent.com/docs) · [Desktop app](https://github.com/nekko-labs/nekko-agent/releases/latest) · [Source](https://github.com/nekko-labs/nekko-agent)
+[Website](https://nekkoagent.com) · [Install guide](https://nekkoagent.com/docs/npm) · [Documentation](https://nekkoagent.com/docs) · [Desktop app](https://github.com/nekko-labs/nekko-agent/releases/latest) · [Source](https://github.com/nekko-labs/nekko-agent)
 
 Free and open source (MIT). Local models can work offline after setup, without an account. If you choose an online provider, it receives the context you send.
 
