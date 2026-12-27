@@ -1,4 +1,4 @@
-// Synthetic evidence for the window that explains Windows' network question.
+// Synthetic evidence for the window that explains the system's network question.
 // Launched through network-ask-integration.cjs. Hidden, non-focusable, off-screen; clicks are DOM events.
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
@@ -14,6 +14,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.on('window-all-closed', () => {});
 
 const TWO = ['local-relay', 'network-visibility'];
+const MAC = ['network-visibility', 'runner-router'];
 const SERVICE = ['network-visibility', 'api-server-lan', 'model-server-lan'];
 
 app.whenReady().then(async () => {
@@ -37,8 +38,8 @@ app.whenReady().then(async () => {
       const run = (source) => win.webContents.executeJavaScript(source, true);
       for (const theme of ['light', 'dark']) {
         await run(`document.documentElement.dataset.theme='${theme}'`);
-        for (const [name, ids, open] of [['two', TWO, true], ['service', SERVICE, true], ['rows', TWO, false]]) {
-          await run(`integration.show(${JSON.stringify(ids)}, ${open})`);
+        for (const [name, ids, open] of [['two', TWO, true], ['service', SERVICE, true], ['rows', TWO, false], ['mac', MAC, true]]) {
+          await run(`integration.show(${JSON.stringify(ids)}, ${open}, ${name === 'mac'})`);
           await sleep(350);
           const at = `(${name}, ${theme}, ${width})`;
           if (open) {

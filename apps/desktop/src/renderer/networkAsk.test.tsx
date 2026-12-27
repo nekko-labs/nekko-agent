@@ -11,7 +11,7 @@ let host: { waiting: NetworkAskStatus['waiting']; later: NetworkAskStatus['later
 
 beforeEach(() => {
   host = { waiting: [], later: [] };
-  useNetworkAsk.setState({ waiting: [], later: [], review: false });
+  useNetworkAsk.setState({ mac: false, waiting: [], later: [], review: false });
   vi.stubGlobal('window', {
     nekko: {
       localRelayStart: vi.fn(async () => relay(!host.waiting.includes('local-relay'))),
@@ -35,6 +35,12 @@ describe('before Windows asks about network access', () => {
   it('names one row for each question Windows asks, with only what is on', () => {
     expect(networkAskRows(['network-visibility', 'model-server-lan'])).toEqual([{ name: 'Nekko Agent Service', uses: [expect.any(String), expect.any(String)] }]);
     expect(networkAskRows(['local-relay', 'network-visibility']).map((r) => r.name)).toEqual(['Nekko Agent', 'Nekko Agent Service']);
+  });
+
+  it('on a Mac names the app once, since macOS asks once for all of it', () => {
+    expect(networkAskRows(['network-visibility', 'runner-router'], true)).toEqual([{ name: 'Nekko Agent', uses: [expect.any(String), expect.stringContaining('router')] }]);
+    setNetworkAsk({ system: 'macos', waiting: ['runner-router'], later: [] });
+    expect(useNetworkAsk.getState().mac).toBe(true);
   });
 
   it('starts the relay once the person goes on, even after an earlier Not now', async () => {

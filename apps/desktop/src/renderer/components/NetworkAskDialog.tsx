@@ -6,30 +6,32 @@ import { answerNetworkAsk, networkAskDue, setNetworkAsk, useNetworkAsk } from '.
 import { updatesOfferDue } from './onboarding/UpdatesOffer.js';
 import { Modal } from './primitives/Modal.js';
 
-/** The names Windows puts in its question, and what each needs the network for. */
-export function networkAskRows(waiting: readonly NetworkAskListener[]): { name: string; uses: string[] }[] {
+/** The names the system puts in its question, and what each needs the network for. macOS asks once, for the app. */
+export function networkAskRows(waiting: readonly NetworkAskListener[], mac = false): { name: string; uses: string[] }[] {
   const has = (id: NetworkAskListener) => waiting.includes(id);
   return [
     { name: 'Nekko Agent', uses: has('local-relay') ? [tx('Lets your paired phone reach this computer over Wi-Fi or Tailscale.')] : [] },
     {
-      name: 'Nekko Agent Service',
+      name: mac ? 'Nekko Agent' : 'Nekko Agent Service',
       uses: [
         ...(has('network-visibility') ? [tx('Lets your phones and computers on the same network find each other by name.')] : []),
         ...(has('api-server-lan') ? [tx('Lets other devices on your network use the agent server.')] : []),
         ...(has('model-server-lan') ? [tx('Lets other devices on your network use your local models.')] : []),
+        ...(has('runner-router') ? [tx('Lets CI runners ask your router for its public address, so jobs can be kept away from it.')] : []),
       ],
     },
   ].filter((row) => row.uses.length > 0);
 }
 
-export function NetworkAskView({ waiting, busy, onAnswer }: { waiting: readonly NetworkAskListener[]; busy?: boolean; onAnswer: (ok: boolean) => void }) {
+export function NetworkAskView({ waiting, mac = false, busy, onAnswer }: { waiting: readonly NetworkAskListener[]; mac?: boolean; busy?: boolean; onAnswer: (ok: boolean) => void }) {
   useTexts();
   const go = useRef<HTMLButtonElement>(null);
-  const rows = networkAskRows(waiting);
+  const rows = networkAskRows(waiting, mac);
+  const title = mac ? tx('macOS will ask about your local network') : tx('Windows will ask about network access');
   return (
-    <Modal title={tx('Windows will ask about network access')} labelledBy={TITLE_ID} initialFocus={go} closeOnScrimClick={false} onClose={() => onAnswer(false)} className="card mx-4 w-full max-w-md p-6">
+    <Modal title={title} labelledBy={TITLE_ID} initialFocus={go} closeOnScrimClick={false} onClose={() => onAnswer(false)} className="card mx-4 w-full max-w-md p-6">
       <div data-network-ask>
-        <h2 id={TITLE_ID} className="text-lg font-semibold">{tx('Windows will ask about network access')}</h2>
+        <h2 id={TITLE_ID} className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm text-ink-soft">
           {rows.length === 1 ? tx('It asks once, after you continue. This is what it’s for:') : tx('It asks twice, after you continue. This is what each one is for:')}
         </p>
@@ -41,7 +43,9 @@ export function NetworkAskView({ waiting, busy, onAnswer }: { waiting: readonly 
             </div>
           ))}
         </dl>
-        <p className="mt-5 text-sm text-ink-soft">{tx('Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.')}</p>
+        <p className="mt-5 text-sm text-ink-soft">{mac
+          ? tx('Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.')
+          : tx('Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.')}</p>
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className="btn btn-outline" disabled={busy} onClick={() => onAnswer(false)}>{tx('Not now')}</button>
           <button ref={go} type="button" className="btn btn-primary" disabled={busy} onClick={() => onAnswer(true)}>{tx('Continue')}</button>
@@ -54,8 +58,8 @@ export function NetworkAskView({ waiting, busy, onAnswer }: { waiting: readonly 
 const TITLE_ID = 'network-ask-title';
 
 /**
- * Says why before Windows asks (spec/platform/windows-network-prompts.md). Only opens when a feature
- * that is on would make Windows ask, and after setup and its updates pop-up, so prompts never stack.
+ * Says why before Windows or macOS asks (spec/platform/network-access-prompts.md). Only opens when a feature
+ * that is on would make it ask, and after setup and its updates pop-up, so prompts never stack.
  */
 export function NetworkAskDialog() {
   const ask = useNetworkAsk();
@@ -83,5 +87,5 @@ export function NetworkAskDialog() {
       setBusy(false);
     }
   };
-  return <NetworkAskView waiting={ask.waiting} busy={busy} onAnswer={(ok) => void answer(ok)} />;
+  return <NetworkAskView waiting={ask.waiting} mac={ask.mac} busy={busy} onAnswer={(ok) => void answer(ok)} />;
 }

@@ -4687,5 +4687,9 @@
   "Lets other devices on your network use your local models.": "Permite que outros dispositivos da sua rede usem seus modelos locais.",
   "Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.": "Escolha Permitir para usar. Redes privadas bastam, a menos que o Windows trate seu Wi-Fi como público. Sem isso, todo o resto continua funcionando.",
   "Off for now: Windows has to ask about network access first.": "Desativado por enquanto: o Windows precisa perguntar antes sobre o acesso à rede.",
-  "Not started yet: Windows has to ask about network access first.": "Ainda não iniciado: o Windows precisa perguntar antes sobre o acesso à rede."
+  "Not started yet: Windows has to ask about network access first.": "Ainda não iniciado: o Windows precisa perguntar antes sobre o acesso à rede.",
+  "macOS will ask about your local network": "O macOS vai perguntar sobre sua rede local",
+  "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "Permite que os runners de CI perguntem ao seu roteador o endereço público dele, para manter os jobs longe desse endereço.",
+  "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "Escolha Permitir para usar. Sem isso, todo o resto continua funcionando. Você pode mudar depois em Ajustes do Sistema › Privacidade e Segurança › Rede Local.",
+  "Off for now: macOS has to ask about your local network first.": "Desativado por enquanto: o macOS precisa perguntar antes sobre sua rede local."
 }
