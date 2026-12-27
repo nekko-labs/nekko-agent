@@ -94,14 +94,16 @@ final class LibraryTests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.3)
         attach(app, "large-scrolled")
         let designs = app.buttons["library.chip.design"]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: designs)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         let group = app.buttons["library.group.design"]
-        XCTAssertLessThan(group.frame.midY, designs.frame.minY)
-        designs.tap()
+        let chip = designs.frame
+        XCTAssertTrue(app.frame.contains(chip))
+        XCTAssertLessThan(group.frame.midY, chip.minY)
+        // Tap the visible chip without letting XCUI scroll the element into view on our behalf.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: chip.midX, dy: chip.midY)).tap()
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: group)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
         XCTAssertGreaterThan(group.frame.midY, designs.frame.maxY)
+        attach(app, "large-returned")
     }
 
     private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {

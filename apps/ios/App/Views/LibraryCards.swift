@@ -72,13 +72,9 @@ struct LibraryShelfView<Header: View>: View {
             }
             .coordinateSpace(.named("library.shelf"))
             .safeAreaInset(edge: .top, spacing: 0) {
-                if groups.count > 1 { Color.clear.frame(height: 48).allowsHitTesting(false) }
-            }
-            .modifier(Refreshable(refresh: refresh))
-            // A scrolled card can take the tap from a button in the inset. Keep the controls above it.
-            .overlay(alignment: .top) {
                 if groups.count > 1 { chips(proxy) }
             }
+            .modifier(Refreshable(refresh: refresh))
             .onAppear { onProxy?(proxy) }
         }
     }
