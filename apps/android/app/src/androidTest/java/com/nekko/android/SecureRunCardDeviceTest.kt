@@ -132,8 +132,7 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
         var frame: Bitmap? = null
         compose.waitUntil(10_000) {
             val image = automation.takeScreenshot() ?: return@waitUntil false
-            val y = image.height / 3
-            val drawn = (0 until image.width step 3).map { image.getPixel(it, y) }.toSet().size > 4
+            val drawn = (image.height / 8 until image.height / 2 step 7).any { y -> (0 until image.width step 3).map { image.getPixel(it, y) }.toSet().size > 4 }
             if (drawn) frame = image else image.recycle()
             drawn
         }

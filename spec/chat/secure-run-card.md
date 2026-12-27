@@ -5,7 +5,7 @@ area: chat
 
 # Secure run card: fill in a key and run one command, without the agent seeing it
 
-`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Tested with stand-in programs, in a hidden window, and against Claude and one local model. Not yet seen in a packaged app or on Windows. Hypergate keys, Move to Trash and the phone notice are planned]`
+`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Tested with stand-in programs, in a hidden window, and against Claude and one local model. Not yet seen in a packaged app or on Windows. Hypergate keys and Move to Trash are planned]` `[iPhone and Android: the notice built 2026-12-27 (#5931, #5932)]`
 
 Design: nekko-brain `nekko-designs/secure-run-card-design.html`. Decision: [0198](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0198-run-one-command-with-keys-from-a-card-in-the-reply.md). Related: [Secrets in chat](secrets-in-chat.md), [Reply choices](reply-choices.md), [Run suggested commands](run-suggested-commands-in-a-terminal.md).
 
@@ -125,11 +125,19 @@ A refused card shows the reason, with no fields and no Run.
 | --- | --- |
 | Nekko's own agents, Claude Code, agent apps over ACP, on the desktop and Local Web UI | Yes |
 | A computer you are controlling from another one | Shows the block and says to fill it in on the computer the chat runs on |
-| Phones | `[planned]` The same notice. A code block until then ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931), [#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) |
+| iPhone and Android | The same notice, then how it ended ([On a phone](#on-a-phone)) |
 | Sandbox chats | No. The command would run outside the sandbox |
 | Shared, archived, imported and sub-agent chats | A code block |
 
 The rule that teaches the block goes where the `choices` rule goes (see [How each provider learns the block](reply-choices.md#how-each-provider-learns-the-block)). It must fit on one line with no `"` or `%`, because Claude Code's note is passed as a command argument on Windows. It is `SECURE_RUN_RULE` in `crates/nekko-context/src/prompt.rs`, about 400 tokens, in the large and medium prompts and left out of the small one.
+
+## On a phone
+
+A finished block shows its title, the label of each file, secret and ID it asks for, the command, and "Fill this in on the computer this chat runs on." A `use` line shows as "credential-id from Hypergate". There is nothing to type, run or skip, so no value is ever entered on the phone. The lines after `input` are not shown.
+
+- **How it ended:** a later message from the person that reads `Ran:`, `Skipped:` or `Stopped:` with the same title replaces the request with "It worked", "It failed with exit code 1", "It was skipped" or "It was stopped". A failure gives way to what a later try says. An earlier message never marks a later block with the same title.
+- **A code block instead:** while the reply is still arriving, when the block has no title, `run` line or anything to ask for, and in sandbox, archived and sub-agent chats.
+- The phone reads the block only to show it. It does not repeat the engine's checks, so a block the computer refuses can still show as a card on the phone. The computer gives the reason.
 
 ## Tried with real models
 
@@ -166,4 +174,3 @@ The rule that teaches the block goes where the `choices` rule goes (see [How eac
 
 1. `use` and Allow through Hypergate, and **Save to Hypergate**.
 2. Move to Trash.
-3. The iPhone and Android notice.
