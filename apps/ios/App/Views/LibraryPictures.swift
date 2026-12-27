@@ -16,7 +16,7 @@ final class LibraryPictures {
     static let shared = LibraryPictures()
     /// Web pages and diagrams take seconds and the rest an instant, so they wait in lines of their own.
     private let slow = Slots(2), quick = Slots(2)
-    /// Files that gave no picture, so scrolling past them again doesn't try again until the app restarts.
+    /// Skip repeated failures until restart, except for web pages: a WebKit failure may be transient.
     private var none: Set<String> = []
 
     func load(_ entry: LibraryEntry, synced: URL?, file: URL?, key: String, box: CGSize, scale: CGFloat) async -> UIImage? {
@@ -35,6 +35,7 @@ final class LibraryPictures {
             guard let image = await make(source, file: file, box: box, scale: scale) else {
                 // Leaving the app stops a page from drawing, and a file may still be on its way. Neither says anything
                 // about the file, so it may try again.
+                if case .page = source { return nil }
                 if UIApplication.shared.applicationState == .active, FileManager.default.isReadableFile(atPath: file.path) { none.insert(key) }
                 return nil
             }
@@ -223,8 +224,7 @@ private enum PageCamera {
                 config.snapshotWidth = NSNumber(value: Double(box.width))
                 web.takeSnapshot(with: config) { image, _ in done(image) }
             }
-            guard let shot else { return nil }
-            if !blank(shot) { return shot }
+            if let shot, !blank(shot) { return shot }
         }
         return nil
     }

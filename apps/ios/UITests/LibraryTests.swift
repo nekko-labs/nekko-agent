@@ -85,6 +85,27 @@ final class LibraryTests: XCTestCase {
         attach(app, "library-pictures-2")
     }
 
+    func testDesignsOnALargeShelfWithoutComputerPictures() {
+        let app = launch(theme: "dark", "-uiTestLibraryNoThumbs", "-uiTestLibraryMany")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
+        waitForPictures(app, ["Checkout design", "Checkout design v2", "Checkout design v4"])
+        attach(app, "large-shelf")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        attach(app, "large-scrolled")
+        let designs = app.buttons["library.chip.design"]
+        let group = app.buttons["library.group.design"]
+        let chip = designs.frame
+        XCTAssertTrue(app.frame.contains(chip))
+        XCTAssertLessThan(group.frame.midY, chip.minY)
+        // Tap the visible chip without letting XCUI scroll the element into view on our behalf.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: chip.midX, dy: chip.midY)).tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: group)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        XCTAssertGreaterThan(group.frame.midY, designs.frame.maxY)
+        attach(app, "large-returned")
+    }
+
     private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {
         for title in titles {
             let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { [weak self] _, _ in
