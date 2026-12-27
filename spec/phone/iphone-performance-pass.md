@@ -17,3 +17,7 @@ Scrolling a chat, streaming a reply and opening a chat should not hitch, and the
 - Decoded thumbnails are kept in `PhotoThumbnails.shared` (`NekkoKit`), a bounded `NSCache`: 200 images or 24 MB. A photo that cannot be shown (withheld by the computer, unreadable) is remembered too, so it is not decoded again. A row scrolling back into view reads the cache; until a decode finishes the strip shows a plain tile of the same size.
 - The message box's and the on-this-iPhone chat's photo previews use the same cache.
 - Android already did this (`PromptPhotos.kt`: off the main thread, downsampled, 16 MB LRU).
+
+## Returning to Agents from a running chat (#5957)
+
+Back should leave the agent running and the list ready for the next tap, including New chat. Each render uses one current set of summaries and activity for all visible computers and this iPhone. Rows, group headings, search results and the Needs you section share it. Grouping by status already includes Needs you, and search does not add a second list. Nothing is stored between renders or sent to another device for this. Android already shares the list activity. Implemented on iPhone; end-to-end tap latency on a physical phone remains unverified.

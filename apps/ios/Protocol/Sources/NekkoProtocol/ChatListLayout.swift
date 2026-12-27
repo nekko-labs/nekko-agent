@@ -83,6 +83,31 @@ public struct ChatListView: Codable, Equatable, Sendable {
     }
 }
 
+/// One render of Agents. Resolve activity for the whole list once, never inside
+/// a row predicate: combining computers can visit every saved chat (#5957).
+public struct ChatListSnapshot: Sendable {
+    public let activity: [String: Activity]
+    public let filtered: [SessionSummary]
+    public let snippets: [String: String]
+    public let needsYou: [SessionSummary]
+
+    public init(_ chats: [SessionSummary], activity: [String: Activity], groupBy: ChatListView.GroupBy,
+                query: String, texts: [String: FinderChat]) {
+        self.activity = activity
+        if query.isEmpty {
+            filtered = chats
+            snippets = [:]
+            // Status already has its own Needs you group.
+            needsYou = groupBy == .status ? [] : chats.filter { activity[$0.id] == .needsYou }
+        } else {
+            let hits = FinderSearch.hits(chats, query, texts: texts)
+            filtered = hits.map { $0.chat }
+            snippets = Dictionary(hits.compactMap { h in h.snippet.map { (h.chat.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            needsYou = []
+        }
+    }
+}
+
 /// A place chats run, for Group by → Computer: a paired computer, or this iPhone.
 public struct ChatSource: Equatable, Sendable {
     public let id: String

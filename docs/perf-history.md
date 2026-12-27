@@ -89,6 +89,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
+Area: iOS, Agents list
+Result: improvement in one list calculation, not a tap-to-screen measurement
+Conditions: Apple M1 Max, macOS 27.2.1, optimized Swift tests (-enable-testing -DDEBUG for test fixtures). Temporary FleetTests probe against ac909d605: three fake online computers with 500 distinct chats each, one running and one needing attention. Same preloaded summaries, project grouping, no search. ContinuousClock on the main actor, old then new per pair, one warm-up then five pairs; identical results asserted.
+
+| Needs you filter | Before (seconds) | After (seconds) |
+|---|---:|---:|
+| Median | 0.372149625 | 0.000415333 |
+| Worst | 0.440226083 | 0.0004155 |
+
+Why: the old filter called `activity(on: nil)` once per chat. The new list snapshot reads it once, then filters by ID. This excludes SwiftUI, the rest of navigation and the composer. Check Back then New chat on a busy physical phone separately.
+
 ### #5857 One organization of 5,000 people and computers (2026-12-25)
 Area: Nekko Cloud API, renderer
 Result: improvement (heartbeats after a restart), and first numbers at the new limit
