@@ -318,7 +318,7 @@ export function ConnectorAccountWizard({
                 );
               })}
             </div>
-            <Foot left={<span className="text-xs text-ink-faint">GitHub, Slack and others are in Settings › Connectors</span>} />
+            <Foot left={<span className="text-xs text-ink-faint">GitHub, Slack and others are in Settings › Connectors and tools</span>} />
           </>
         )}
 

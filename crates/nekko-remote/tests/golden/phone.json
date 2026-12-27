@@ -2768,8 +2768,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {
@@ -2857,8 +2856,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {
@@ -2986,8 +2984,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {
@@ -3083,8 +3080,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {
@@ -3180,8 +3176,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {
@@ -3309,8 +3304,7 @@
        "incognito": false,
        "mode": "guardrails",
        "models": "local",
-       "offline": true,
-       "toolApproach": "code"
+       "offline": true
       }
      },
      {

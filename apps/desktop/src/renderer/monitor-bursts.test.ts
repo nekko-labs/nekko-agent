@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { IpcChannels, type NekkoApi } from '@nekko-agent/shared';
+import { IpcChannels, type DependencyPreparationRequest, type NekkoApi } from '@nekko-agent/shared';
 import { ensureNekko } from './web-client.js';
 
 const { exposeInMainWorld, engineCall } = vi.hoisted(() => ({ exposeInMainWorld: vi.fn(), engineCall: vi.fn() }));
@@ -36,4 +36,35 @@ it('counts monitor bursts and checks command delivery through both transports', 
       expect(reads).toBe(200);
     }
   }
+});
+
+
+it('sends explicit dependency actions unmodified over the desktop bridge only', async () => {
+  engineCall.mockClear();
+  vi.resetModules();
+
+  await import('../preload/index.js');
+  const desktop: NekkoApi = exposeInMainWorld.mock.calls.find(([name]) => name === 'nekko')![1];
+  const win = {} as { nekko: NekkoApi };
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('location', new URL('https://fixture.invalid/'));
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
+  vi.stubGlobal('WebSocket', class {});
+  ensureNekko();
+  expect(win.nekko.prepareDependencies).toBeUndefined();
+  const scope = { sessionId: 's_sample', workspaceId: 'sample' };
+  const requests: DependencyPreparationRequest[] = [
+    { ...scope, action: 'status' },
+    { ...scope, action: 'run', recipeId: 'setup-reviewed', confirm: true },
+    { ...scope, action: 'cancel', recipeId: 'setup-reviewed' },
+    { ...scope, action: 'storage' },
+    { ...scope, action: 'setBudget', maxBytes: 1024, confirm: true },
+    { ...scope, action: 'clearIdle', confirm: true },
+    { ...scope, action: 'pilotStatus' },
+    { ...scope, action: 'pilot', option: 'warmRust', recipeId: 'pilot-reviewed', confirm: true },
+  ];
+  expect(engineCall).not.toHaveBeenCalled();
+  for (const request of requests) await desktop.prepareDependencies!(request);
+  expect(engineCall.mock.calls).toEqual(requests.map((request) => ['chat:prepareDependencies', [request]]));
 });

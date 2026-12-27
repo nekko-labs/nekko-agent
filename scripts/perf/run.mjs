@@ -199,9 +199,8 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
     return at;
   };
   /**
-   * Clicks an element once it is still under the pointer. The app rail opens
-   * when the pointer reaches it and moves its buttons: on a slow runner the
-   * press landed on one and the release beside it, which is no click.
+   * Clicks an element once it is still under the pointer. Not for the app rail,
+   * which moves its buttons when the pointer reaches it: see pressNav.
    */
   const clickEl = async (selector, text, what) => {
     let at = await find(selector, text);
@@ -214,6 +213,12 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
     }
     if (!at) throw new Error(`could not find ${what ?? `${selector} "${text}"`}`);
     await clickAt(at);
+  };
+  /** Press a button of the app rail without the pointer: the rail opens under one and moves the button away. Setup only, never timed. */
+  const pressNav = async (label) => {
+    const button = `document.querySelector('nav button[aria-label="${label}"]')`;
+    await waitFor(`!!${button}`, `the ${label} nav`);
+    await cdp.evaluate(`${button}.click()`);
   };
 
   /**
@@ -260,7 +265,7 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
   /** Open a seeded chat from the Command Center (setup, not measured). */
   /** `marker` is what the newest reply must contain; '' accepts any (a chat that has grown since seeding). */
   const openChat = async (i, marker = lastMarker(i)) => {
-    await clickEl('nav button[aria-label="Agents"]', null, 'the Command Center nav');
+    await pressNav('Agents');
     const title = chatTitle(i);
     // Setup selects the exact grouped card on Agents; Chat no longer owns this list.
     await waitFor("!!document.querySelector('button[data-sidebar-group]')", 'the Agents sidebar');
@@ -406,7 +411,7 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
     }
   };
 
-  return { cdp, browser, close, waitFor, clickEl, openChat, switchTo, startStream, framePump };
+  return { cdp, browser, close, waitFor, clickEl, pressNav, openChat, switchTo, startStream, framePump };
 }
 
 /**
@@ -633,14 +638,14 @@ async function measureMemory({ appUrl, mock, api, ids }) {
 
   // ---- GPU layers: every visible wall window working at once.
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: CFG.memory.scale, mobile: false });
-  // The 3 x 2 grid is Dynamic with Settings' Fixed grid on; it has no shortcut
+  // The even grid is Dynamic with Settings' Fixed grid on; it has no shortcut
   // or toolbar button. Turn it on there, as a person would, then come back: the
   // wall reads its layout when it mounts. Wait on the wall's own attribute.
-  await app.clickEl('nav button[aria-label="Settings"]', null, 'the Settings nav');
+  await app.pressNav('Settings');
   await app.waitFor(`!!document.getElementById('wall-fixed-grid')`, 'the Fixed grid setting');
   await cdp.evaluate(`(() => { const box = document.getElementById('wall-fixed-grid'); if (!box.checked) box.click(); })()`);
   await app.waitFor(`document.getElementById('wall-fixed-grid').checked`, 'the Fixed grid setting to save');
-  await app.clickEl('nav button[aria-label="Agents"]', null, 'the Agents nav');
+  await app.pressNav('Agents');
   await cdp.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '@', ctrlKey: true, shiftKey: true, bubbles: true }))`);
   await app.waitFor(`document.querySelector('[data-wall-layout]')?.dataset.wallLayout === 'fixed'`, 'the Fixed grid wall layout', 5000);
   const working = ids.slice(0, CFG.memory.working);

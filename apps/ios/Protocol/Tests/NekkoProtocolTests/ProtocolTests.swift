@@ -153,6 +153,10 @@ final class RelayRouteTests: XCTestCase {
         XCTAssertEqual(RelayRoute.of("ws://127.0.0.1:4400"), .loopback)
         XCTAssertEqual(RelayRoute.of("wss://relay.nekkoagent.com"), .internet)
         XCTAssertEqual(RelayRoute.of("wss://evil.ts.net.example.com"), .internet)
+        // An "@" after the host is part of the path, not a user name.
+        XCTAssertEqual(RelayRoute.of("ws://evil.example/@192.168.1.2"), .internet)
+        XCTAssertEqual(RelayRoute.of("ws://evil.example?@192.168.1.2"), .internet)
+        XCTAssertEqual(RelayRoute.of("ws://a@b@192.168.1.2:4400"), .lan)
     }
 
     func testOnlyEncryptedRelaysOnTheOpenInternet() {

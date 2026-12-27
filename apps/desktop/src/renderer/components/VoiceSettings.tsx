@@ -4,7 +4,7 @@ import type { VoiceStatus, VoiceSettings as Preferences } from '@nekko-agent/sha
 import { useStore } from '../store.js';
 import { startVoiceCapture } from '../voiceCapture.js';
 import { engineRows } from '../voiceEngines.js';
-import { StatusDot } from './primitives/index.js';
+import { StatusDot, Toggle } from './primitives/index.js';
 import { SettingsSection } from './SettingsSection.js';
 import { VoiceCommands } from './VoiceCommands.js';
 import { VoiceWords } from './VoiceWords.js';
@@ -102,7 +102,7 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
       <label className="mt-(--q-inline) block text-sm font-medium">{tx('Speech sensitivity')} · {voice.sensitivity ?? 60}<input className="mt-(--q-inline) w-full" type="range" min="0" max="100" value={voice.sensitivity ?? 60} onChange={e => void update({ sensitivity: Number(e.target.value) })} /></label>
       <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('Higher detects quieter speech but may pick up background noise. This does not change model accuracy.')}</p>
       <label className={row}>{tx('End utterance after silence (ms)')}<input className={`${field} max-w-[120px]`} type="number" min="300" max="5000" value={voice.silenceMs ?? 1200} onChange={e => void update({ silenceMs: Number(e.target.value) })} /></label>
-      <label className={row}>{tx('Enable “Nekko…” commands')}<input type="checkbox" className="h-4 w-4 shrink-0" checked={voice.commandsEnabled !== false} onChange={e => void update({ commandsEnabled: e.target.checked })} /></label>
+      <div className={row}>{tx('Enable “Nekko…” commands')}<Toggle label={tx('Enable “Nekko…” commands')} value={voice.commandsEnabled !== false} onChange={v => void update({ commandsEnabled: v })} /></div>
       {status?.engine === 'whisper' && <><label className={row}>{tx('CPU threads')}<input className={`${field} max-w-[120px]`} type="number" min="1" max="8" value={voice.threads ?? 2} onChange={e => void update({ threads: Number(e.target.value) })} /></label>
       <label className={row}>{tx('Unload speech model after idle (seconds)')}<input className={`${field} max-w-[120px]`} type="number" min="10" max="600" value={voice.idleSeconds ?? 60} onChange={e => void update({ idleSeconds: Number(e.target.value) })} /></label>
       </>}

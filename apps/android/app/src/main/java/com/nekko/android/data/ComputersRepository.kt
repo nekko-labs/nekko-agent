@@ -394,6 +394,7 @@ class ComputersRepository(
     }
 
     private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
+        override val sessionPages get() = connection().sessionPages
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
             val c = connection()
             return c.call(channel, *args).also { if (client === c) answered(channel, args) }

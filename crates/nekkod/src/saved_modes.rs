@@ -239,19 +239,47 @@ fn current_differs(key: &str, next: &Value, session: &Value) -> bool {
 /// Whether applying `patch` raises the chat's approvals or changes a guarded option (what the gate's
 /// `mode_raise` asks of `session:setOptions`, judged on what would really change).
 fn needs_proof(patch: &Map<String, Value>, session: &Value, settings: &Value) -> bool {
-    if let Some(next) = patch.get("mode").and_then(Value::as_str) {
-        let current = session
-            .get("mode")
-            .and_then(Value::as_str)
-            .or_else(|| settings.get("defaultChatMode").and_then(Value::as_str));
-        if nekko_remote::phone::raises_mode(Some(next), current) {
-            return true;
-        }
-    }
-    nekko_remote::phone::policy()
-        .guarded_option_keys
-        .iter()
-        .any(|k| patch.get(k).is_some_and(|v| current_differs(k, v, session)))
+    raises(patch, session, settings)
+        || nekko_remote::phone::policy()
+            .guarded_option_keys
+            .iter()
+            .any(|k| patch.get(k).is_some_and(|v| current_differs(k, v, session)))
+}
+
+/// Whether applying `patch` raises the chat's mode (its own, else the default): a step-up from a phone.
+fn raises(patch: &Map<String, Value>, session: &Value, settings: &Value) -> bool {
+    let Some(next) = patch.get("mode").and_then(Value::as_str) else { return false };
+    let current = session.get("mode").and_then(Value::as_str).or_else(|| default_mode(settings));
+    nekko_remote::phone::raises_mode(Some(next), current)
+}
+
+fn default_mode(settings: &Value) -> Option<&str> {
+    settings.get("defaultChatMode").and_then(Value::as_str)
+}
+
+/// Whether an edit lets a chat do more than before: what a new chat starts with (the starred mode's, else the
+/// default) goes up, or the changed mode's own does, for the next person who puts a chat in it.
+/// `from` is the chat's settings as a mode, for the two operations that take them.
+fn edit_raises(op: &Value, settings: &Value, from: Option<&Value>) -> bool {
+    let modes = effective(settings);
+    let mode_of = |id: Option<&str>| {
+        let m = modes.iter().find(|m| id.is_some() && m.get("id").and_then(Value::as_str) == id)?;
+        m["options"].get("mode").and_then(Value::as_str)
+    };
+    let star = settings.get("defaultSavedModeId").and_then(Value::as_str);
+    let new_chat = |id: Option<&str>| mode_of(id).or_else(|| default_mode(settings));
+    let id = op.get("modeId").and_then(Value::as_str);
+    let taken = from.and_then(|o| o.get("mode")).and_then(Value::as_str);
+    let (next, current) = match op.get("kind").and_then(Value::as_str) {
+        Some("star") => (new_chat(id), new_chat(star)),
+        Some("delete") if id == star => (default_mode(settings), new_chat(star)),
+        Some("saveFromChat") if op.get("star") == Some(&Value::Bool(true)) => (taken, new_chat(star)),
+        Some("updateFromChat") => (taken, new_chat(id)),
+        _ => return false,
+    };
+    // An unset default is what `raises_mode` reads for no current mode.
+    let next = next.unwrap_or(nekko_remote::phone::policy().mode_fallback.as_str());
+    nekko_remote::phone::raises_mode(Some(next), current)
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -314,7 +342,7 @@ async fn apply(ctx: &Ctx, args: &[Value]) -> Result<Value, String> {
     }
     let needs = needs_proof(&patch, &session, &settings);
     if opts.get("dryRun") == Some(&Value::Bool(true)) {
-        return Ok(json!({ "needsProof": needs }));
+        return Ok(json!({ "needsProof": needs, "raisesMode": raises(&patch, &session, &settings) }));
     }
     if opts.get("requireProof") == Some(&Value::Bool(true)) && needs && opts.get("proven") != Some(&Value::Bool(true)) {
         return Err("This change needs a signed Change proof.".into());
@@ -381,6 +409,11 @@ async fn edit(ctx: &Ctx, args: &[Value]) -> Result<Value, String> {
         }
         _ => None,
     };
+    if args.get(1).and_then(|o| o.get("dryRun")) == Some(&Value::Bool(true)) {
+        let options =
+            from_chat.as_ref().map(|(session, external)| session_options(session, &settings, *external, None));
+        return Ok(json!({ "raisesMode": edit_raises(op, &settings, options.as_ref()) }));
+    }
     let listed = |id: &str| effective(&settings).iter().any(|m| m.get("id").and_then(Value::as_str) == Some(id));
 
     let error: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
@@ -582,6 +615,39 @@ mod tests {
         // An unset chat mode is the computer's default.
         let unset = json!({ "id": "x" });
         assert!(!needs_proof(&patch(json!({ "mode": "guardrails" })), &unset, &json!({ "defaultChatMode": "yolo" })));
+    }
+
+    #[test]
+    fn only_a_mode_going_up_is_a_raise() {
+        let chat = session(json!({ "mode": "ask", "offline": false }));
+        let patch = |v: Value| v.as_object().unwrap().clone();
+        assert!(raises(&patch(json!({ "mode": "yolo" })), &chat, &json!({})));
+        assert!(!raises(&patch(json!({ "mode": "ask", "offline": true })), &chat, &json!({})), "a proof, no step-up");
+        assert!(!raises(&patch(json!({ "offline": true })), &chat, &json!({})));
+
+        let modes = json!([
+            { "id": "calm", "options": { "mode": "ask" } },
+            { "id": "loose", "options": { "mode": "yolo" } },
+        ]);
+        let with =
+            |star: Value| json!({ "savedModes": modes, "defaultSavedModeId": star, "defaultChatMode": "guardrails" });
+        let (none, calm, loose) = (with(Value::Null), with(json!("calm")), with(json!("loose")));
+        let star = |id: Value| json!({ "kind": "star", "modeId": id });
+        assert!(edit_raises(&star(json!("loose")), &none, None));
+        assert!(!edit_raises(&star(json!("calm")), &none, None));
+        assert!(edit_raises(&star(Value::Null), &calm, None), "back from Ask to the default");
+        assert!(!edit_raises(&star(json!("loose")), &loose, None), "no change");
+        assert!(edit_raises(&json!({ "kind": "delete", "modeId": "calm" }), &calm, None));
+        assert!(!edit_raises(&json!({ "kind": "delete", "modeId": "calm" }), &loose, None));
+        let (yolo, ask) = (json!({ "mode": "yolo" }), json!({ "mode": "ask" }));
+        let save = |star: bool| json!({ "kind": "saveFromChat", "star": star });
+        assert!(edit_raises(&save(true), &none, Some(&yolo)));
+        assert!(!edit_raises(&save(false), &none, Some(&yolo)), "nothing uses it yet");
+        assert!(!edit_raises(&save(true), &none, Some(&ask)));
+        let update = json!({ "kind": "updateFromChat", "modeId": "calm" });
+        assert!(edit_raises(&update, &none, Some(&yolo)));
+        assert!(!edit_raises(&update, &none, Some(&ask)));
+        assert!(!edit_raises(&json!({ "kind": "rename", "modeId": "loose", "name": "B" }), &none, None));
     }
 
     #[test]

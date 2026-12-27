@@ -46,6 +46,9 @@ function describeEdges(nodeId: string, workflow: SkillWorkflow): string[] {
   return notes;
 }
 
+/** The columns of a grid of skill cards, in the Marketplace and in Installed. */
+export const SKILL_GRID = 'repeat(auto-fill, minmax(280px, 1fr))';
+
 /** The workflow graph at card size: scaled down to fit the card, not interactive. */
 export function MiniWorkflow({ workflow }: { workflow: SkillWorkflow }) {
   const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);

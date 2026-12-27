@@ -311,6 +311,31 @@ describe("GET /v1/staff/feedback", () => {
   });
 });
 
+describe("POST /v1/staff/feedback/:id/reply", () => {
+  it("only marks feedback replied when the email went out", async () => {
+    const { token } = await staffUser();
+    const { rows } = await db.query<{ id: string }>("insert into feedback (message) values ('Bug report') returning id", []);
+    const id = rows[0].id;
+    const sent: string[] = [];
+    const reply = (mailer?: (email: { to: string }) => Promise<void>) =>
+      buildServer({ db, allowedOrigins: [], mailer }).inject({
+        method: "POST", url: `/v1/staff/feedback/${id}/reply`, headers: auth(token), payload: { to: "ada@example.com", body: "Fixed" },
+      });
+    const replies = async () => (await db.query("select 1 from feedback_replies where feedback_id = $1", [id])).rows.length;
+    const status = async () => (await db.query<{ status: string }>("select status from feedback_triage where feedback_id = $1", [id])).rows[0]?.status;
+
+    expect((await reply()).statusCode).toBe(503);
+    expect((await reply(async () => { throw new Error("Resend answered 403"); })).statusCode).toBe(502);
+    expect(await replies()).toBe(0);
+    expect(await status()).not.toBe("replied");
+
+    expect((await reply(async (email) => { sent.push(email.to); })).statusCode).toBe(202);
+    expect(sent).toEqual(["ada@example.com"]);
+    expect(await replies()).toBe(1);
+    expect(await status()).toBe("replied");
+  });
+});
+
 describe("PATCH /v1/staff/feedback/:id", () => {
   it("updates feedback status and writes audit entry", async () => {
     const app = server();
@@ -727,5 +752,65 @@ describe("cache-control", () => {
     const { token } = await staffUser();
     const res = await app.inject({ method: "GET", url: "/v1/staff/overview", headers: auth(token) });
     expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Exports, paging and drafts
+// ---------------------------------------------------------------------------
+
+describe("signups CSV cells", () => {
+  it("never start a formula", async () => {
+    const { token } = await staffUser();
+    for (const [i, name] of ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1", "\r=1", "Ada, \"the\" first"].entries()) {
+      await db.query("insert into signups (email, list, status, marketing_opt_in, name) values ($1, 'beta', 'confirmed', true, $2)", [`=${i}@example.com`, name]);
+    }
+    const { body } = await server().inject({ method: "GET", url: "/v1/staff/signups/csv", headers: auth(token) });
+    const rows = body.split("\r\n").slice(1);
+    expect(rows).toHaveLength(7);
+    for (const row of rows) expect(row).toMatch(/^'=\d@example\.com,("?'[=+\-@\t\r]|"Ada, ""the"" first")/);
+  });
+});
+
+describe("list cursors", () => {
+  it("page through rows saved in the same instant, each once", async () => {
+    const { token } = await staffUser();
+    await db.query("insert into signups (email, list, status) select 'p' || n || '@example.com', 'beta', 'confirmed' from generate_series(1, 5) n");
+    const app = server();
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await app.inject({ method: "GET", url: `/v1/staff/signups?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, headers: auth(token) });
+      expect(res.statusCode).toBe(200);
+      seen.push(...res.json().rows.map((r: { email: string }) => r.email));
+      cursor = res.json().nextCursor;
+    } while (cursor && seen.length < 20);
+    expect(seen.sort()).toEqual([1, 2, 3, 4, 5].map((n) => `p${n}@example.com`));
+  });
+
+  it("answer 400 when malformed", async () => {
+    const { token } = await staffUser("admin");
+    const app = server();
+    for (const url of ["signups", "users", "feedback", "outreach/contacts", "newsletters", "audit"]) {
+      const res = await app.inject({ method: "GET", url: `/v1/staff/${url}?cursor=not:a:cursor`, headers: auth(token) });
+      expect(res.statusCode, url).toBe(400);
+    }
+    expect((await app.inject({ method: "GET", url: "/v1/staff/audit?since=soon", headers: auth(token) })).statusCode).toBe(400);
+  });
+});
+
+describe("a newsletter sent while someone edits it", () => {
+  it("keeps the text that was approved", async () => {
+    const { token, userId } = await staffUser();
+    const { rows } = await db.query<{ id: string }>("insert into newsletter_sends (subject, body_md, created_by) values ('Approved', 'Hi', $1) returning id", [userId]);
+    // The send starts between this route's check and its write.
+    const racing: Db = { ...db, query: async (text, params) => {
+      const out = await db.query(text, params);
+      if (text.startsWith("select status from newsletter_sends")) await db.query("update newsletter_sends set status = 'sending' where id = $1", [rows[0].id]);
+      return out as never;
+    } };
+    const res = await server({ db: racing, allowedOrigins: [] }).inject({ method: "PATCH", url: `/v1/staff/newsletters/${rows[0].id}`, headers: auth(token), payload: { subject: "Changed" } });
+    expect(res.statusCode).toBe(409);
+    expect((await db.query("select subject from newsletter_sends")).rows).toEqual([{ subject: "Approved" }]);
   });
 });

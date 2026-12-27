@@ -313,10 +313,13 @@ pub const WIPE_OWNED: &[&str] = &[
     "audit",
     "agent-pictures",
     "linked-files",
+    crate::kept_files::FOLDER,
     "import-staging",
     "scratch",
+    "dependency-cache",
     // Sign-ins, keys and remote access.
     "tokens.json",
+    nekko_harness::TrustedFolders::FILE,
     // A dev build's stand-ins for the OS keystore (keys.rs).
     "settings-keystore.json",
     "tokens-keystore.json",

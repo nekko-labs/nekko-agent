@@ -653,7 +653,9 @@ fn extract_template(dir: &str, entries: &[String], model_file: &str, work_dir: &
 
 /* ------------------------------------------------------ stable-diffusion */
 
-const ROLES: [&str; 7] = ["clip_l", "clip_g", "t5xxl", "vae", "llm", "taesd", "llm_vision"];
+/// The preset keys that name a companion file here. A phone may set none of them
+/// (`presetPathKeys` in nekko-remote's `phone-access.json`).
+pub const ROLES: [&str; 7] = ["clip_l", "clip_g", "t5xxl", "vae", "llm", "taesd", "llm_vision"];
 
 /// `sd-server`'s arguments for one image model (`diffusionArgs`).
 pub fn diffusion_args(

@@ -36,8 +36,7 @@
         "offline": true,
         "incognito": false,
         "disabledTools": [],
-        "models": "local",
-        "toolApproach": "code"
+        "models": "local"
       }
     },
     {
@@ -1607,7 +1606,6 @@
         "incognito": false,
         "disabledTools": [],
         "cloudOnly": false,
-        "toolApproach": "code",
         "savedModeId": "local"
       },
       "idShape": true

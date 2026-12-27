@@ -19,7 +19,7 @@ Why this and not the modes: [decision 0144](https://github.com/nekko-labs/nekko-
   - *Header:* Git checkout chip, Changes, Lines added and removed (new: was part of Detailed's Changes), Agent logs, Agent Monitor. (The Hardware strip left the desktop on 2026-12-06 for the title bar's resource chip; see [Running](running-monitor.md). The phone keeps it.)
   - *Conversation:* Reasoning (inside each group of working steps), Reply stats, Pull request status.
   - *Message box:* none. Since 2026-12-22 the message box has no switches on the desktop (see the section below).
-  - *Elsewhere in the app:* Connected computers, Model and tokens on window cards, CI runners, Model server details, Advanced settings (Settings' Tools group; off, it folds behind *Show advanced settings*, and the Phone and computers page waits for a first computer).
+  - *Elsewhere in the app:* Connected computers, Model and tokens on window cards, CI runners, Model server details. `[updated 2026-12-25, #5880]` Advanced settings is gone: Settings pages are [panels](settings-section-nav.md#pages-of-panels-5880), so nothing there hides behind a switch.
 - **Defaults** are what Simple showed: on for Changes, Agent Monitor, Pull request status and Connected computers (each when it applies); off for everything else. Since 2026-12-21 the desktop has no Approvals or Configurations switch: Configurations is always in the composer and holds approvals (see [chat modes](../chat/chat-modes-and-configurations.md)); phones keep their Approvals switch.
 - **Kept by the engine** since #4335 (2026-12-08), as the `pieces` of the person's customizations document, with a copy in `nekko.pieces` for the first frame; every window follows the engine. A Style plugin that is on can set pieces too: its choices replace the defaults, the person's own stay over them.
 
@@ -33,7 +33,7 @@ Why this and not the modes: [decision 0144](https://github.com/nekko-labs/nekko-
 - **Phones.** Both phone apps keep their own *Message box* section in What shows (`SimpleMode.swift`, `SimpleMode.kt`: model, effort, Always ask, context, run settings), which are the phones' own Simple and Expert items. Not changed here; tracked as a gaps row in [phone/ios-and-android-stay-in-step.md](../phone/ios-and-android-stay-in-step.md) and [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493).
 - **Tests.** Shared catalogue (fixed ignores saved choices, not listed on desktop), What shows (no Message box group, no ringed message box pieces), onboarding levels, the engine-kept choices and the footer's internet switch.
 
-## Settings > Look and layout > What shows
+## Settings > Look and layout > In a chat > What shows
 
 `WhatShowsSettings.tsx`, also inside Customize > Experience. After Working steps.
 
@@ -59,7 +59,7 @@ The first-run **Detail** step keeps its three cards as a preset for the switches
 
 ## Agents wall settings
 
-Settings > Look and layout > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch.
+Settings > Look and layout > Agents page > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch; since 2026-12-25 it is the only grid setting, and the grid sizes itself.
 
 ## Not done
 

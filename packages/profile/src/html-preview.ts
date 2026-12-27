@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, parse, relative } from 'node:path';
@@ -163,6 +163,14 @@ function trimSeparators(path: string): string {
   return path.slice(0, end);
 }
 
+/** The query that asks for a contained page itself, not its holder. */
+const CONTAINED = 'nekko-contained';
+/** Passes messages both ways, so the app talks to the page as if it framed it directly. */
+const HOLDER_SCRIPT = "const f=document.querySelector('iframe');addEventListener('message',e=>{if(e.source===f.contentWindow)parent!==window&&parent.postMessage(e.data,'*');else if(e.source===parent)f.contentWindow.postMessage(e.data,'*')})";
+const HOLDER_POLICY = `default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(HOLDER_SCRIPT).digest('base64')}'; base-uri 'none'; form-action 'none'`;
+const holderPage = (entry: string) =>
+  `<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms allow-modals" src="${entry}?${CONTAINED}"></iframe><script>${HOLDER_SCRIPT}</script>`;
+
 export class HtmlPreviewRefusal extends Error {
   constructor(message: string) {
     super(message);
@@ -172,6 +180,8 @@ export class HtmlPreviewRefusal extends Error {
 
 interface Page {
   folder: string;
+  /** The page's own file name, served inside the holder when contained. */
+  entry: string;
   internet: boolean;
   controls: boolean;
   edit: boolean;
@@ -182,6 +192,12 @@ export interface HtmlPreviewServerOptions {
   host?: string;
   /** Port to listen on. Default: any free one. */
   port?: number;
+  /**
+   * Frame each offline page inside a page of this server that may only show
+   * this server's pages. For a host that can't stop a frame from leaving for
+   * another address (a plain browser): a page's own policy doesn't cover that.
+   */
+  contain?: boolean;
   /** The home folder, refused as a page folder. Default `os.homedir()`. */
   home?: string;
 }
@@ -199,6 +215,8 @@ export interface HtmlPreviewServer {
   close(): Promise<void>;
   /** True when this id is currently in the served-pages set (not yet released or evicted). */
   hasPage(id: string): boolean;
+  /** True while this id is served with the internet allowed. */
+  allowsInternet(id: string): boolean;
 }
 
 const inside = (root: string, target: string) => {
@@ -237,6 +255,7 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     // A page being used is the newest: only the ones nobody asks for fall off the end (#4740).
     pages.delete(id as string);
     pages.set(id as string, page);
+    const query = (req.url ?? '').split('#')[0].split('?')[1] ?? '';
     let parts: string[];
     try {
       parts = rest.map(decodeURIComponent);
@@ -245,6 +264,19 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     }
     // A decoded segment never carries a separator: `..%2F` must not climb out.
     if (parts.some((p) => p === '..' || p === '.' || /[\\/\0]/.test(p))) return fail(400);
+    if (options.contain && !page.internet && parts.length === 1 && parts[0] === page.entry && query !== CONTAINED) {
+      const body = holderPage(encodeURIComponent(page.entry));
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': HOLDER_POLICY,
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Length': Buffer.byteLength(body),
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
     let target = join(page.folder, ...parts);
     let real: string;
     try {
@@ -333,7 +365,7 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
       if (why) throw new HtmlPreviewRefusal(why === 'hidden' ? 'Hidden pages are not served.' : 'That page is not served.');
       const { port } = await listen();
       const id = randomBytes(18).toString('base64url');
-      pages.set(id, { folder, internet: internet === true, controls: controls === true, edit: edit === true });
+      pages.set(id, { folder, entry: basename(real), internet: internet === true, controls: controls === true, edit: edit === true });
       while (pages.size > MAX_SERVED_PAGES) pages.delete(pages.keys().next().value as string);
       return { id, port, path: `/${id}/${encodeURIComponent(basename(real))}` };
     },
@@ -342,6 +374,9 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     },
     hasPage(id) {
       return typeof id === 'string' && pages.has(id);
+    },
+    allowsInternet(id) {
+      return pages.get(id)?.internet === true;
     },
     async close() {
       pages.clear();

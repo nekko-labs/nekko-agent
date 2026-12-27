@@ -129,6 +129,10 @@ pub struct LaunchSpec {
     /// chat): no transcript on disk, and its auto-memory neither read nor
     /// written. Nothing can resume such a session once its process ends.
     pub private: bool,
+    /// Run on the user's own Claude Code settings only, without the folder's
+    /// (`folder_settings`). Its `CLAUDE.md` and rules, which are only text,
+    /// still reach Claude Code.
+    pub own_settings_only: bool,
     /// Text added after Claude Code's own system prompt with its documented
     /// `--append-system-prompt`, where the Claude policy allows it
     /// (`context_note`). Claude Code's prompt is never replaced.
@@ -137,6 +141,10 @@ pub struct LaunchSpec {
 
 /// Claude Code's switch for its auto-memory, set for a private launch.
 const NO_AUTO_MEMORY_ENV: &str = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+
+/// Has Claude Code read `CLAUDE.md` from `--add-dir` folders (2.1.20 on; an
+/// older one goes without the folder's instructions).
+const ADD_DIR_MEMORY_ENV: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
 
 /// The first Claude Code that takes every level Nekko offers on `--effort`
 /// (`xhigh` arrived here). An older one would refuse the turn over the flag.
@@ -183,6 +191,13 @@ pub fn launch_args(spec: &LaunchSpec) -> Vec<String> {
     }
     if let Some(tool) = &spec.permission_prompt_tool {
         a.extend(["--permission-prompt-tool".into(), tool.clone()]);
+    }
+    // The folder's settings, `.mcp.json`, skills and agents go with the
+    // `project` source, and so would its `CLAUDE.md`: naming the folder as an
+    // extra directory brings back that text and nothing that runs.
+    if spec.own_settings_only {
+        a.extend(["--setting-sources".into(), "user".into()]);
+        a.extend(["--add-dir".into(), spec.cwd.to_string_lossy().into_owned()]);
     }
     for dir in &spec.add_dirs {
         a.extend(["--add-dir".into(), dir.to_string_lossy().into_owned()]);
@@ -427,6 +442,9 @@ impl Session {
                 Some(v) => cmd.env(name, v),
                 None => cmd.env_remove(name),
             };
+        }
+        if spec.own_settings_only {
+            cmd.env(ADD_DIR_MEMORY_ENV, "1");
         }
         if spec.private {
             cmd.env(NO_AUTO_MEMORY_ENV, "1");
@@ -1186,8 +1204,20 @@ mod tests {
             config_dir: None,
             env: Vec::new(),
             private: false,
+            own_settings_only: false,
             append_system_prompt: None,
         }
+    }
+
+    #[test]
+    fn leaves_the_folders_settings_out_but_keeps_its_instructions() {
+        let mut s = spec(SessionStart::New("u".into()));
+        assert!(!launch_args(&s).contains(&"--setting-sources".to_string()));
+        s.own_settings_only = true;
+        let a = launch_args(&s);
+        assert!(a.windows(2).any(|w| w == ["--setting-sources", "user"]));
+        assert!(a.windows(2).any(|w| w == ["--add-dir", "."]));
+        assert!(a.windows(2).any(|w| w == ["--add-dir", "D:/other"]));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 Nekko always follows your operating system's reduced-motion preference. If you want a calmer Nekko without changing it for every app, turn on **Reduce motion** in Nekko itself:
 
-- **Desktop:** Settings > Look and layout > **Accessibility** > Reduce motion.
+- **Desktop:** Settings > Look and layout > **Motion and fun** > Reduce motion.
 - **iPhone:** Settings > **Accessibility** > Reduce motion.
 
 | Choice | What it does |

@@ -254,6 +254,22 @@ async fn serves_the_local_api_server_and_its_link_with_no_backend() {
     assert_eq!(channels.into_iter().collect::<Vec<_>>(), vec!["agent:event".to_string()]);
     assert!(text.contains("hello from the cli"), "{text}");
 
+    // With step-up on, what the app would ask a security key for is refused to
+    // a token: nobody is there to confirm. Everything else still answers.
+    let provider = json!([{ "id": "p1", "kind": "openai-compat", "label": "Renamed", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }]);
+    let (s, body) = call(port, "providers:save", provider.clone(), API_TOKEN).await;
+    assert_eq!(s, 200, "{body}");
+    let security = desk.data.join("security.json");
+    let step_up = json!({ "version": 1, "enabled": true, "credentials": [], "totp": { "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "addedAt": 1 } });
+    std::fs::write(&security, step_up.to_string()).unwrap();
+    for (channel, args) in [("providers:save", provider), ("providers:remove", json!(["p1"]))] {
+        let (s, body) = call(port, channel, args, API_TOKEN).await;
+        let error = body["error"].as_str().unwrap_or_default();
+        assert!(s == 500 && error.contains("can only be done in the app"), "{channel}: {s} {body}");
+    }
+    assert_eq!(call(port, "settings:get", json!([]), API_TOKEN).await.0, 200);
+    std::fs::remove_file(&security).unwrap();
+
     // An MCP entry written with no target points at this server (`integrations:target`).
     let (_, target) = post(d.port, "integrations:target", json!([]), Some(TOKEN)).await;
     assert_eq!(target, json!({ "url": format!("http://127.0.0.1:{port}"), "token": API_TOKEN }));

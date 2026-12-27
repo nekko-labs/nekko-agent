@@ -41,9 +41,9 @@ export function cacheTtlMs(kind: ProviderConfig['kind'] | undefined, modelId: st
 /** A lookup from a saved reply's provider id and model to its cache lifetime. */
 export type CacheTtlFor = (providerId: string, modelId: string) => number | undefined;
 
-/** `cacheTtlMs` over the configured providers, honouring the Prompt caching switch. */
-export function cacheTtlLookup(providers: readonly Pick<ProviderConfig, 'id' | 'kind'>[], enabled: boolean): CacheTtlFor {
-  return (providerId, modelId) => enabled ? cacheTtlMs(providers.find((p) => p.id === providerId)?.kind, modelId) : undefined;
+/** `cacheTtlMs` over the configured providers. */
+export function cacheTtlLookup(providers: readonly Pick<ProviderConfig, 'id' | 'kind'>[]): CacheTtlFor {
+  return (providerId, modelId) => cacheTtlMs(providers.find((p) => p.id === providerId)?.kind, modelId);
 }
 
 /** When the reply ending at `messages[i]` made its last model call: its send time plus its wall time. */

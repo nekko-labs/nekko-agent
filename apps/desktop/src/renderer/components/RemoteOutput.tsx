@@ -3,6 +3,8 @@ import type { ChatArtifact } from '../chatArtifacts.js';
 import { useChatPlace } from '../chatPlace.js';
 import { copyRemoteOutput, readRemoteOutput, type RemoteFile } from '../remoteArtifact.js';
 import { onSyncedFiles } from '../syncedCopy.js';
+import { DocumentSheet } from './DocumentSheet.js';
+import { thumbnailKind } from './library/thumbnailCache.js';
 import { tx } from '../texts.js';
 import { useStore } from '../store.js';
 import { isolatedDocument } from './ArtifactPreview.js';
@@ -37,6 +39,7 @@ export function RemoteOutput({ sessionId, path, card }: { sessionId: string; pat
     tabIndex={card ? -1 : 0} className="h-full w-full border-0 bg-white" style={card ? { pointerEvents: 'none', width: 1280, height: 800, transformOrigin: '0 0', transform: 'scale(.25)' } : undefined} />
     : file?.imageDataUrl ? <img className="h-full w-full object-contain" alt={file.name} src={file.imageDataUrl} />
     : file === null ? <p className="p-5 text-sm text-ink-soft" role="status">{unavailable(name, online)}</p>
+    : card && file?.content && thumbnailKind(file.name) === 'document' ? <DocumentSheet path={file.name} content={file.content} note="Preview unavailable." />
     : <pre className="whitespace-pre-wrap break-words p-3 text-xs">{file === undefined ? 'Loading preview…' : file.content ?? 'Preview unavailable.'}{file?.truncated && ' (truncated)'}</pre>;
   if (!card) return <div className="flex h-full flex-col">
     {file?.synced && <p className="shrink-0 px-5 py-2 text-2xs text-ink-soft" data-synced-copy title={new Date(file.synced.modifiedAt).toLocaleString()}>

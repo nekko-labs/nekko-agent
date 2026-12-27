@@ -119,9 +119,9 @@ pub fn allowed(id: &str) -> bool {
 /// The error a blocked connection reports.
 pub fn blocked_message(id: &str) -> String {
     if state().blocked.contains(id) {
-        format!("{id} is switched off in Settings > Connections")
+        format!("{id} is switched off in Settings > Safety > Connections")
     } else {
-        "All connections are off in Settings > Connections".into()
+        "All connections are off in Settings > Safety > Connections".into()
     }
 }
 

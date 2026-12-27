@@ -309,34 +309,11 @@
     <string name="chat_clip_failed">Couldn’t send this video</string>
     <string name="chat_remove_clip">Remove %1$s</string>
     <!-- The agent's plan sheet over the composer (#2115). -->
-    <string name="plan_sheet">Agent plan</string>
-    <string name="plan_open_label">Plan, %1$d of %2$d done. Folds the plan</string>
     <string name="plan_title">Plan</string>
-    <string name="plan_done_of">%1$d of %2$d done</string>
-    <string name="plan_folded_label">Plan, step %1$d of %2$d: %3$s. Shows the whole plan</string>
-    <string name="plan_timeline_step">Step %1$d of %2$d: %3$s. %4$s. Opens this step in the plan</string>
-    <string name="plan_position">%1$d of %2$d</string>
-    <string name="plan_paused">Paused</string>
-    <string name="plan_working">Working</string>
+    <string name="plan_line_label">Plan, %1$d of %2$d steps done</string>
     <string name="plan_done">Done</string>
     <string name="plan_skipped">Skipped</string>
     <string name="plan_pending">Pending</string>
-    <string name="plan_agent_reported">%1$s, agent-reported</string>
-    <string name="plan_open_evidence">%1$s, open evidence</string>
-    <string name="plan_pass">Pass %1$d</string>
-    <string name="plan_pass_label">Pass %1$d: a later check sent the work back here</string>
-    <string name="plan_pr_merged">#%1$s · Merged</string>
-    <string name="plan_pr_closed">#%1$s · Closed</string>
-    <string name="plan_pr_open">Open</string>
-    <string name="plan_pr_draft">Draft</string>
-    <string name="plan_ci_failing">CI failing</string>
-    <string name="plan_ci_passing">CI passing</string>
-    <string name="plan_ci_running">CI running</string>
-    <string name="plan_ci_none">No CI</string>
-    <string name="plan_pr_label">Pull request %1$s</string>
-    <string name="plan_subagent">Sub-agent</string>
-    <string name="plan_subagents">Sub-agents</string>
-    <string name="plan_subagents_label">Sub-agents: %1$d running, %2$d done</string>
     <!-- Answers and approvals kept as messages until the computer takes them (#2497). -->
     <string name="response_waiting">Pending · sends when connected</string>
     <string name="response_sending">Sending…</string>
@@ -449,4 +426,11 @@
     <string name="watch_mark_done">Mark as done</string>
     <string name="watch_cancel_named">Cancel %1$s</string>
     <string name="watch_nothing">Nothing to cancel here. If the chat still shows as Watching, update Nekko Agent on your computer.</string>
+    <string name="chat_secure_run_notice">Fill this in on the computer this chat runs on.</string>
+    <string name="chat_secure_run_hypergate">%1$s from Hypergate</string>
+    <string name="chat_secure_run_worked">It worked.</string>
+    <string name="chat_secure_run_failed">It failed.</string>
+    <string name="chat_secure_run_failed_code">It failed with exit code %1$d.</string>
+    <string name="chat_secure_run_skipped">It was skipped.</string>
+    <string name="chat_secure_run_stopped">It was stopped.</string>
 </resources>

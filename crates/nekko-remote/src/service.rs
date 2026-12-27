@@ -803,6 +803,7 @@ impl RemoteService {
             })
             .collect();
         self.save(&cfg.with("devices", Some(Value::Array(devices.clone()))))?;
+        self.forget_hello_key(device_id.as_str().unwrap_or_default());
         drop(_io);
         if let (Some(h), Some(id)) = (self.handle(), device_id.as_str()) {
             h.kick_device(id);
@@ -1012,6 +1013,15 @@ impl RemoteService {
         match std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
             Some(Value::Object(m)) => m,
             _ => serde_json::Map::new(),
+        }
+    }
+
+    /// A revoked device comes back only with a new pairing code, which enrolls a fresh key.
+    /// Best effort: the revoked mark in `remote.json` is what turns it away.
+    fn forget_hello_key(&self, id: &str) {
+        let mut keys = self.load_hello_keys();
+        if keys.remove(id).is_some() {
+            let _ = write_json_atomic(&self.hello_keys_file(), &Value::Object(keys));
         }
     }
 
@@ -1245,6 +1255,7 @@ impl RemoteService {
             })
             .collect();
         self.save(&cfg.with("devices", Some(Value::Array(devices))))?;
+        self.forget_hello_key(id);
         drop(_io);
         if let Some(h) = self.handle() {
             h.kick_device(id);

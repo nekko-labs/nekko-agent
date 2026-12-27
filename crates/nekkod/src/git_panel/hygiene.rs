@@ -280,9 +280,12 @@ fn check_one_repo(
     let repo_name = repo_name_from_remote(remote_url.trim(), path);
     let provider = provider_from_remote(remote_url.trim());
 
-    // Fetch to prune deleted remote branches (non-fatal).
-    let _ =
-        crate::worktrees::run("git", &["fetch", "--prune", "--quiet", "origin"], path, None, Duration::from_secs(30));
+    // Fetch to prune deleted remote branches (non-fatal). Nobody asked for it, so a
+    // repository that names a program to reach its remote with is not fetched.
+    if !nekko_tools::git_safe::fetch_runs_programs(path) {
+        let args = ["fetch", "--prune", "--quiet", "--no-recurse-submodules", "origin"];
+        let _ = crate::worktrees::run("git", &args, path, None, Duration::from_secs(30));
+    }
 
     let local_branches: Vec<String> =
         crate::worktrees::git(path, &["for-each-ref", "--format=%(refname:short)", "refs/heads/"])

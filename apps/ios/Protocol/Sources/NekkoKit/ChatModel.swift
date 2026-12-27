@@ -141,6 +141,47 @@ public final class ChatModel {
     /// hasn't answered since it opened), when that copy was saved; nil once
     /// the computer has sent the chat (OF-5, OF-6).
     public private(set) var savedAt: Int64?
+    public private(set) var paged = false
+    public private(set) var loadingEarlier = false
+    public private(set) var earlierFailed = false
+
+    // Never join across a gap, or splice a saved (photo-free) copy into live history.
+    private func joined(_ next: Session) -> Session {
+        guard savedAt == nil, let held = session, held.id == next.id else { return next }
+        let at = next.omittedMessages - held.omittedMessages
+        guard at > 0, at < held.messages.count, held.messages[at].id == next.messages.first?.id else { return next }
+        var result = next
+        result.messages.insert(contentsOf: held.messages.prefix(at), at: 0)
+        result.omittedMessages = held.omittedMessages
+        return result
+    }
+
+    private func older(_ chat: Session, via r: RemoteConnection) async throws -> Session {
+        guard let first = chat.messages.first,
+              let page = Session.from(try await r.call(Channels.sessionPage, [.string(sessionId), .string(first.id), 40])),
+              page.id == chat.id, !page.messages.isEmpty, page.omittedMessages == chat.omittedMessages - page.messages.count
+        else { throw RelayError("The earlier messages changed.") }
+        var result = chat
+        result.messages.insert(contentsOf: page.messages, at: 0)
+        result.omittedMessages = page.omittedMessages
+        return result
+    }
+
+    public func loadEarlier() async {
+        guard paged, savedAt == nil, !loadingEarlier, let held = session, held.omittedMessages > 0,
+              let r = try? store.remote(), r.sessionPages else { return }
+        loadingEarlier = true
+        earlierFailed = false
+        defer { loadingEarlier = false }
+        do {
+            let result = try await older(held, via: r)
+            guard !Task.isCancelled, (try? store.remote()) === r, session == held else { return }
+            session = result
+        } catch {
+            earlierFailed = true
+            if error.localizedDescription.contains("message-gone") { await reload() }
+        }
+    }
     /// The saved copy on screen was read while a turn ran.
     private var savedRunning = false
     /// When the computer last sent this chat, and whether that was on its present connection.
@@ -321,7 +362,8 @@ public final class ChatModel {
         let cardChangesBefore = cardChanges
         do {
             let r = try store.remote()
-            async let raw = r.call(Channels.sessionGet, [.string(sessionId)])
+            let pages = r.sessionPages
+            async let raw = r.call(pages ? Channels.sessionPage : Channels.sessionGet, [.string(sessionId)])
             async let pendingRaw = orNil { try await r.call(Channels.chatPending) }
             let (s, p) = (try await raw, await pendingRaw)
             // Alongside the rest of the read, and part of it: awaiting a reload awaits these too.
@@ -329,7 +371,7 @@ public final class ChatModel {
             // Between turns only: while one runs the live estimate covers it, and the
             // computer is busy with the reply (done, send and session_meta all re-read).
             async let contextRead: Void = loadContext(unless: turn.running)
-            guard let session = Session.from(s) else {
+            guard var session = Session.from(s) else {
                 loadError = "This chat was deleted on your computer."
                 store.transcripts.remove(sessionId)
                 if savedAt != nil {
@@ -338,6 +380,18 @@ public final class ChatModel {
                 }
                 return
             }
+            if pages, paged, savedAt == nil, let held = self.session, !held.messages.isEmpty {
+                while session.omittedMessages >= held.omittedMessages + held.messages.count,
+                      (1..<300).contains(session.messages.count), !Task.isCancelled {
+                    guard let more = try? await older(session, via: r) else { break }
+                    session = more
+                }
+            }
+            guard !Task.isCancelled, (try? store.remote()) === r else { return }
+            let newest = session
+            if pages { session = joined(session) }
+            paged = pages
+            earlierFailed = false
             let mine = PendingInput.map(p)[sessionId]
             let shown = blocks
             // Before the session that shows it: the notice says "with changes" from its first frame.
@@ -366,7 +420,7 @@ public final class ChatModel {
             }
             t.running = t.running || mine != nil
             turn = t
-            store.transcripts.save(session, running: t.running)
+            store.transcripts.save(newest, running: t.running)
             // Keep the ids of what was on screen when the saved transcript replaces the live one.
             let carried = Transcript.carriedIds(shown: shown, next: Transcript.mergeLive(saved: savedBlocks, live: turn.blocks))
             if !carried.isEmpty { shownIds.merge(carried) { a, _ in a } }
@@ -638,7 +692,7 @@ public final class ChatModel {
                 let raw = try await callWithId(r, Channels.chatQueue, id) { cid in
                     [.string(self.sessionId), queuePrompt(text: text, skill: skill, images: images, clientMessageId: cid)]
                 }
-                if let s = Session.from(raw) { session = s }
+                if let s = Session.from(raw) { session = joined(s) }
                 // Listed (confirmed by the didSet), or a computer too old to list it: done either way.
                 outbox.drop(id)
             } catch let e as RelayError where e.fromComputer {

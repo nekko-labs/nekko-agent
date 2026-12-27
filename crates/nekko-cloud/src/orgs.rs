@@ -137,11 +137,43 @@ fn keyring_name(org_id: &str, key_id: u32) -> String {
 /// the highest revision of this device's descriptor opened before (a lower one
 /// is a rollback); `trusted` is this account's record of its own devices.
 pub(crate) struct OpenRow {
-    pub desc: Descriptor,
+    pub desc: Arc<Descriptor>,
     pub revision: u64,
     pub verified: bool,
 }
 
+/// Computers already opened for one org, so a refresh opens only what changed.
+/// Good for one org key; memory only.
+#[derive(Default, Clone)]
+pub(crate) struct OpenedFleet {
+    key_id: u32,
+    /// By device id: the revision, whose it is, and the opened descriptor.
+    rows: BTreeMap<String, (u64, String, Arc<Descriptor>)>,
+}
+
+/// Rows and members asked for at once, and computers named for their descriptors.
+const PAGE: usize = 1000;
+const NAMED: usize = 200;
+/// Past this a server that never ends its pages is given up on.
+const MAX_PAGES: usize = 200;
+
+/// Whether `row` is a computer that hasn't been opened yet and came without its descriptor.
+fn needs_descriptor(row: &Value, opened: &OpenedFleet, org_key_id: u32) -> bool {
+    row["descriptor"].is_null() && opened.held(row, org_key_id).is_none()
+}
+
+impl OpenedFleet {
+    fn held(&self, row: &Value, org_key_id: u32) -> Option<Arc<Descriptor>> {
+        let (revision, user, desc) = self.rows.get(row["deviceId"].as_str()?)?;
+        let same = self.key_id == org_key_id
+            && row["orgKeyId"].as_u64() == Some(u64::from(org_key_id))
+            && row["revision"].as_u64() == Some(*revision)
+            && row["userId"].as_str() == Some(user);
+        same.then(|| desc.clone())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn open_row(
     ring: &Keyring,
     org_id: &str,
@@ -150,6 +182,7 @@ pub(crate) fn open_row(
     seen: u64,
     my_account: &str,
     trusted: Option<&AccountRecord>,
+    opened: &OpenedFleet,
 ) -> Option<OpenRow> {
     let device_id = row["deviceId"].as_str().filter(|d| valid_uuid(d))?;
     let user_id = row["userId"].as_str()?;
@@ -157,17 +190,37 @@ pub(crate) fn open_row(
     if row["orgKeyId"].as_u64() != Some(u64::from(org_key_id)) || revision < seen {
         return None;
     }
+    let desc = match opened.held(row, org_key_id) {
+        Some(desc) => desc,
+        None => Arc::new(open_sealed(ring, org_id, org_key_id, row, device_id, user_id, revision)?),
+    };
+    let verified = is_verified(&desc, user_id, my_account, trusted);
+    Some(OpenRow { desc, revision, verified })
+}
+
+fn open_sealed(
+    ring: &Keyring,
+    org_id: &str,
+    org_key_id: u32,
+    row: &Value,
+    device_id: &str,
+    user_id: &str,
+    revision: u64,
+) -> Option<Descriptor> {
     let plain = open_descriptor(ring, org_id, org_key_id, device_id, revision, row["descriptor"].as_str()?).ok()?;
     let desc = Descriptor::parse(&plain)?;
     // The descriptor must say what the row says: whose it is and which device.
     if desc.device_id != device_id || desc.account_id != user_id {
         return None;
     }
+    Some(desc)
+}
+
+fn is_verified(desc: &Descriptor, user_id: &str, my_account: &str, trusted: Option<&AccountRecord>) -> bool {
     // Stated limit: any holder of the org key can author a descriptor. For this
     // account's own computers the host key can be checked against the account
     // record, which only a holder of the account keys can write.
-    let verified = user_id == my_account && trusted.is_some_and(|r| r.lists(device_id, &desc.host_key));
-    Some(OpenRow { desc, revision, verified })
+    user_id == my_account && trusted.is_some_and(|r| r.lists(&desc.device_id, &desc.host_key))
 }
 
 /// The `orgs` summary on `cloud:status`: local only, from the last list.
@@ -339,11 +392,14 @@ impl Cloud {
             s.fleet.remove(org_id);
             s.fleet_seen.retain(|k, _| !k.starts_with(&prefix));
         });
-        lock(&self.live).shares.remove(org_id);
+        let mut live = lock(&self.live);
+        live.shares.remove(org_id);
+        live.fleet_opened.remove(org_id);
     }
 
     /// Delete every org keyring from the vault (the account keys are going).
     pub(crate) fn forget_org_keys(&self) {
+        lock(&self.live).fleet_opened.clear();
         let held: Vec<(String, u32)> =
             lock(&self.state).org_keys.iter().map(|(id, o)| (id.clone(), o.key_id)).collect();
         for (id, top) in held {
@@ -569,7 +625,7 @@ impl Cloud {
     /// devices of the account pick the key up from the account's store.
     pub(crate) async fn rotate_org_key(&self, token: &str, org_id: &str) -> Result<(), String> {
         self.org_unlocked(token).await?;
-        let org = self.api.get(token, &format!("/v1/orgs/{org_id}")).await.map_err(org_error)?;
+        let org = self.api.get(token, &format!("/v1/orgs/{org_id}?limit=1")).await.map_err(org_error)?;
         if !matches!(org["role"].as_str(), Some("owner" | "admin")) {
             return Ok(());
         }
@@ -656,13 +712,37 @@ impl Cloud {
         }))
     }
 
+    /// An organization with all its members, read in pages. A server from before
+    /// pages answers with everyone at once and no `nextMember`.
+    async fn read_org(&self, token: &str, org_id: &str) -> Result<Value, HttpError> {
+        let mut org = self.api.get(token, &format!("/v1/orgs/{org_id}?limit={PAGE}")).await?;
+        let mut next = org["nextMember"].as_str().map(String::from);
+        if next.is_none() {
+            return Ok(org);
+        }
+        let mut members = org["members"].as_array().cloned().unwrap_or_default();
+        for _ in 0..MAX_PAGES {
+            let Some(after) = next.take().filter(|id| valid_uuid(id)) else { break };
+            let page = self.api.get(token, &format!("/v1/orgs/{org_id}/members?limit={PAGE}&after={after}")).await?;
+            members.extend(page["members"].as_array().cloned().unwrap_or_default());
+            next = page["next"].as_str().filter(|n| **n > *after).map(String::from);
+        }
+        // Pages come in id order; people are shown in the order they joined.
+        members.sort_by(|a, b| {
+            let of = |m: &Value| (m["addedAt"].as_str().map(String::from), m["userId"].as_str().map(String::from));
+            of(a).cmp(&of(b))
+        });
+        org["members"] = json!(members);
+        Ok(org)
+    }
+
     async fn org_get(&self, org_id: &str) -> Result<Value, String> {
         let token = self.token()?;
-        let org = self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.map_err(org_error)?;
+        let org = self.read_org(&token, org_id).await.map_err(org_error)?;
         // Make or fetch the key when this device can; the org still shows without it.
         let _ = self.ensure_org_key(&token, &org).await;
         let org = if org["keyId"] == json!(0) && self.has_org_key(org_id, 1) {
-            self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.map_err(org_error)?
+            self.read_org(&token, org_id).await.map_err(org_error)?
         } else {
             org
         };
@@ -943,7 +1023,7 @@ impl Cloud {
         let token = self.token()?;
         self.need_plan()?;
         self.org_unlocked(&token).await?;
-        let org = self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.map_err(org_error)?;
+        let org = self.api.get(&token, &format!("/v1/orgs/{org_id}?limit=1")).await.map_err(org_error)?;
         if !self.ensure_org_key(&token, &org).await? {
             return Err(NO_KEY.into());
         }
@@ -1058,6 +1138,69 @@ impl Cloud {
         self.fleet_read(org_id, true).await
     }
 
+    /// Every computer of an org, in pages and without descriptors, with the org's key number.
+    /// A server from before pages answers with descriptors, at once and with no `next`.
+    async fn fleet_rows(&self, token: &str, org_id: &str) -> Result<(u32, Vec<Value>), HttpError> {
+        let key_of = |v: &Value| v["orgKeyId"].as_u64().and_then(|k| u32::try_from(k).ok()).unwrap_or(0);
+        let mut res = self.api.get(token, &format!("/v1/orgs/{org_id}/fleet?limit={PAGE}")).await?;
+        let mut key_id = key_of(&res);
+        let mut rows = Vec::new();
+        for _ in 0..MAX_PAGES {
+            rows.extend(res["computers"].as_array().cloned().unwrap_or_default());
+            let Some(after) = res["next"].as_str().filter(|n| valid_uuid(n)).map(String::from) else { break };
+            res = self.api.get(token, &format!("/v1/orgs/{org_id}/fleet?limit={PAGE}&after={after}")).await?;
+            if key_of(&res) != key_id {
+                // The key moved on while reading: what was read before is hidden now.
+                key_id = key_of(&res);
+                rows.clear();
+            }
+            if res["next"].as_str().is_some_and(|n| *n <= *after) {
+                res["next"] = Value::Null;
+            }
+        }
+        Ok((key_id, rows))
+    }
+
+    /// Put the descriptors into the rows that need one. A computer that left meanwhile is dropped.
+    async fn fetch_descriptors(
+        &self,
+        token: &str,
+        org_id: &str,
+        org_key_id: u32,
+        opened: &OpenedFleet,
+        rows: &mut Vec<Value>,
+    ) -> Result<(), HttpError> {
+        let wanted: Vec<String> = rows
+            .iter()
+            .filter(|r| needs_descriptor(r, opened, org_key_id))
+            .filter_map(|r| r["deviceId"].as_str().filter(|d| valid_uuid(d)).map(String::from))
+            .collect();
+        let mut full: BTreeMap<String, Value> = BTreeMap::new();
+        for ids in wanted.chunks(NAMED) {
+            let res = self.api.get(token, &format!("/v1/orgs/{org_id}/fleet?devices={}", ids.join(","))).await?;
+            for row in res["computers"].as_array().into_iter().flatten() {
+                if let Some(id) = row["deviceId"].as_str() {
+                    full.insert(id.to_string(), row.clone());
+                }
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let asked: std::collections::BTreeSet<String> = wanted.into_iter().collect();
+        rows.retain_mut(|row| {
+            let Some(id) = row["deviceId"].as_str().filter(|id| asked.contains(*id)) else { return true };
+            match full.remove(id) {
+                Some(found) => {
+                    *row = found;
+                    true
+                }
+                None => false,
+            }
+        });
+        Ok(())
+    }
+
     /// `owners`: also read the organization's members, to name who published each computer.
     async fn fleet_read(&self, org_id: &str, owners: bool) -> Result<Value, String> {
         let token = self.token()?;
@@ -1065,15 +1208,14 @@ impl Cloud {
         if let Err(err) = self.org_unlocked(&token).await {
             return Ok(soft(0, false, 0, err));
         }
-        let res = match self.api.get(&token, &format!("/v1/orgs/{org_id}/fleet")).await {
-            Ok(v) => v,
-            Err(err) => {
-                let held = self.held_org_key(org_id).map_or(0, |(k, _)| k);
-                return Ok(soft(held, held >= 1, 0, org_error(err)));
-            }
+        let failed = |err: HttpError| {
+            let held = self.held_org_key(org_id).map_or(0, |(k, _)| k);
+            Ok(soft(held, held >= 1, 0, org_error(err)))
         };
-        let org_key_id = res["orgKeyId"].as_u64().and_then(|k| u32::try_from(k).ok()).unwrap_or(0);
-        let rows = res["computers"].as_array().cloned().unwrap_or_default();
+        let (org_key_id, mut rows) = match self.fleet_rows(&token, org_id).await {
+            Ok(read) => read,
+            Err(err) => return failed(err),
+        };
         if org_key_id >= 1 && !self.has_org_key(org_id, org_key_id) {
             self.collect_org_keys(&token, &[json!({ "id": org_id, "keyId": org_key_id })]).await;
         }
@@ -1081,8 +1223,14 @@ impl Cloud {
         let Some(ring) = ring else {
             return Ok(soft(org_key_id, false, rows.len(), NO_KEY.into()));
         };
-        // Who published a computer, for the people other than you (best effort).
-        let org = if owners { self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.ok() } else { None };
+        // One look at what is open already: another read may replace it meanwhile.
+        let before = lock(&self.live).fleet_opened.get(org_id).cloned().unwrap_or_default();
+        if let Err(err) = self.fetch_descriptors(&token, org_id, org_key_id, &before, &mut rows).await {
+            return failed(err);
+        }
+        // Who published a computer is on its row; a server from before that needs the members read (best effort).
+        let unnamed = owners && rows.iter().any(|r| r["email"].is_null());
+        let org = if unnamed { self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.ok() } else { None };
         let emails: BTreeMap<String, String> = org
             .and_then(|o| o["members"].as_array().cloned())
             .unwrap_or_default()
@@ -1094,17 +1242,30 @@ impl Cloud {
         let mut computers = Vec::new();
         let mut targets = Vec::new();
         let mut rejected = 0;
+        let mut opened = OpenedFleet { key_id: org_key_id, rows: BTreeMap::new() };
+        let seen: BTreeMap<String, u64> = {
+            let prefix = format!("{org_id}/");
+            let s = lock(&self.state);
+            s.fleet_seen
+                .range(prefix.clone()..)
+                .take_while(|(k, _)| k.starts_with(&prefix))
+                .map(|(k, v)| (k.clone(), *v))
+                .collect()
+        };
+        let mut newer: Vec<(String, u64)> = Vec::new();
         for row in &rows {
             let seen_key = format!("{org_id}/{}", row["deviceId"].as_str().unwrap_or(""));
-            let seen = lock(&self.state).fleet_seen.get(&seen_key).copied().unwrap_or(0);
-            let Some(open) = open_row(&ring, org_id, org_key_id, row, seen, &me, trusted.as_ref()) else {
+            let floor = seen.get(&seen_key).copied().unwrap_or(0);
+            let Some(open) = open_row(&ring, org_id, org_key_id, row, floor, &me, trusted.as_ref(), &before) else {
                 rejected += 1;
                 continue;
             };
-            let _ = self.edit(|s| {
-                let e = s.fleet_seen.entry(seen_key).or_insert(0);
-                *e = (*e).max(open.revision);
-            });
+            if open.revision > floor {
+                newer.push((seen_key, open.revision));
+            }
+            opened
+                .rows
+                .insert(open.desc.device_id.clone(), (open.revision, open.desc.account_id.clone(), open.desc.clone()));
             let d = &open.desc;
             let mut c = json!({
                 "deviceId": d.device_id,
@@ -1132,16 +1293,26 @@ impl Cloud {
                 targets.push(t);
             }
             if d.account_id != me
-                && let Some(email) = emails.get(&d.account_id)
+                && let Some(email) = row["email"].as_str().or_else(|| emails.get(&d.account_id).map(String::as_str))
             {
                 c["ownerEmail"] = json!(email);
             }
             computers.push(c);
         }
+        // Saved once, and only when a computer published something new.
+        if !newer.is_empty() {
+            let _ = self.edit(|s| {
+                for (key, revision) in newer {
+                    let e = s.fleet_seen.entry(key).or_insert(0);
+                    *e = (*e).max(revision);
+                }
+            });
+        }
         {
             // Only what this list says is reachable now: a computer gone from it is gone here too.
             let mut live = lock(&self.live);
             let prefix = crate::fleet_link::target_key(org_id, "");
+            live.fleet_opened.insert(org_id.to_string(), opened);
             live.fleet_targets.retain(|k, _| !k.starts_with(&prefix));
             for t in targets {
                 live.fleet_targets.insert(crate::fleet_link::target_key(org_id, &t.device_id), t);
@@ -1208,23 +1379,23 @@ mod tests {
     fn an_own_account_computer_is_verified_only_against_the_account_record() {
         let ring = Keyring::generate();
         let r = row(&ring, 1, 3, ME, &facts(ME));
-        let ok = open_row(&ring, ORG, 1, &r, 0, ME, Some(&record(HOST))).unwrap();
+        let ok = open_row(&ring, ORG, 1, &r, 0, ME, Some(&record(HOST)), &OpenedFleet::default()).unwrap();
         assert!(ok.verified);
         assert_eq!((ok.revision, ok.desc.name.as_str()), (3, "Desk"));
         // A different host key in the account record, or no record, is shown but not verified.
-        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, Some(&record("OTHER"))).unwrap().verified);
-        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, None).unwrap().verified);
+        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, Some(&record("OTHER")), &OpenedFleet::default()).unwrap().verified);
+        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, None, &OpenedFleet::default()).unwrap().verified);
         // Another member's computer is never verified, even if the host key looks listed.
         let theirs = "b2222222-2b3d-4e5f-8a6b-9c0d1e2f3a4b";
         let r = row(&ring, 1, 3, theirs, &facts(theirs));
-        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, Some(&record(HOST))).unwrap().verified);
+        assert!(!open_row(&ring, ORG, 1, &r, 0, ME, Some(&record(HOST)), &OpenedFleet::default()).unwrap().verified);
     }
 
     #[test]
     fn rows_that_were_tampered_replayed_or_moved_are_dropped() {
         let ring = Keyring::generate();
         let good = row(&ring, 1, 3, ME, &facts(ME));
-        let open = |r: &Value, seen: u64| open_row(&ring, ORG, 1, r, seen, ME, None);
+        let open = |r: &Value, seen: u64| open_row(&ring, ORG, 1, r, seen, ME, None, &OpenedFleet::default());
         assert!(open(&good, 3).is_some(), "the same revision again is fine");
         // Rollback: the API shows a revision below one already seen.
         assert!(open(&good, 4).is_none());
@@ -1238,9 +1409,16 @@ mod tests {
             r[k] = v;
             assert!(open(&r, 0).is_none(), "{k}");
         }
-        assert!(open_row(&ring, "1b7c2d4e-6f1a-4c3b-9d8e-5a4f3e2d1c0b", 1, &good, 0, ME, None).is_none(), "wrong org");
-        assert!(open_row(&ring, ORG, 2, &good, 0, ME, None).is_none(), "wrong epoch");
-        assert!(open_row(&Keyring::generate(), ORG, 1, &good, 0, ME, None).is_none(), "wrong key");
+        assert!(
+            open_row(&ring, "1b7c2d4e-6f1a-4c3b-9d8e-5a4f3e2d1c0b", 1, &good, 0, ME, None, &OpenedFleet::default())
+                .is_none(),
+            "wrong org"
+        );
+        assert!(open_row(&ring, ORG, 2, &good, 0, ME, None, &OpenedFleet::default()).is_none(), "wrong epoch");
+        assert!(
+            open_row(&Keyring::generate(), ORG, 1, &good, 0, ME, None, &OpenedFleet::default()).is_none(),
+            "wrong key"
+        );
         // A flipped byte in the blob.
         let mut r = good.clone();
         let mut raw = nekko_sync::b64_decode(r["descriptor"].as_str().unwrap()).unwrap();
@@ -1260,12 +1438,12 @@ mod tests {
         let ring = Keyring::generate();
         // The row says it is mine; the descriptor, sealed with the org key, names another account.
         let r = row(&ring, 1, 1, ME, &facts("b2222222-2b3d-4e5f-8a6b-9c0d1e2f3a4b"));
-        assert!(open_row(&ring, ORG, 1, &r, 0, ME, None).is_none());
+        assert!(open_row(&ring, ORG, 1, &r, 0, ME, None, &OpenedFleet::default()).is_none());
         // The descriptor names another device than its row.
         let mut f = facts(ME);
         f.device_id = "8e1f0a9c-2b3d-4e5f-8a6b-9c0d1e2f3a4b".into();
         let r = row(&ring, 1, 1, ME, &f);
-        assert!(open_row(&ring, ORG, 1, &r, 0, ME, None).is_none());
+        assert!(open_row(&ring, ORG, 1, &r, 0, ME, None, &OpenedFleet::default()).is_none());
     }
 
     #[test]
@@ -1300,5 +1478,135 @@ mod tests {
         assert_eq!(org_error(err(403, "needs-synced-device")), LOCKED);
         assert!(org_error(err(403, "orgs-not-available")).contains("aren't available"));
         assert_eq!(org_error(err(500, "boom")), "boom");
+    }
+
+    fn device(n: usize) -> String {
+        format!("{n:08x}-0000-4000-8000-000000000000")
+    }
+
+    /// A stand-in Nekko Cloud holding `n` computers and people of one org. `paged: false`
+    /// answers as a server from before pages. Returns its address and the requests it got.
+    async fn org_server(n: usize, paged: bool) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let log = seen.clone();
+        let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+            let log = log.clone();
+            async move {
+                let uri = req.uri().clone();
+                log.lock().unwrap().push(uri.to_string());
+                let query: BTreeMap<String, String> = uri
+                    .query()
+                    .unwrap_or("")
+                    .split('&')
+                    .filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+                    .collect();
+                let from = query.get("after").map_or(0, |a| (0..n).find(|i| device(*i) == *a).unwrap() + 1);
+                // Smaller pages than asked for, as a server may answer.
+                let to = if paged { n.min(from + 10) } else { n };
+                let next = if to < n { json!(device(to - 1)) } else { Value::Null };
+                let row = |i: usize, full: bool| {
+                    let mut r = json!({ "deviceId": device(i), "userId": ME, "orgKeyId": 1, "revision": 1 });
+                    if full {
+                        r["descriptor"] = json!("sealed");
+                    }
+                    r
+                };
+                let member = |i: usize| json!({ "userId": device(i), "addedAt": format!("2026-01-01T00:{:02}:00Z", 59 - i) });
+                let path = uri.path();
+                let mut out = if let Some(ids) = query.get("devices") {
+                    // The last computer left between the page and this read.
+                    let rows: Vec<Value> =
+                        (0..n - 1).filter(|i| ids.split(',').any(|d| d == device(*i))).map(|i| row(i, true)).collect();
+                    json!({ "orgKeyId": 1, "computers": rows })
+                } else if path.ends_with("/fleet") {
+                    json!({ "orgKeyId": 1, "computers": (from..to).map(|i| row(i, !paged)).collect::<Vec<_>>(), "next": next })
+                } else if path.ends_with("/members") {
+                    json!({ "members": (from..to).map(member).collect::<Vec<_>>(), "next": next })
+                } else {
+                    json!({ "id": ORG, "members": (from..to).map(member).collect::<Vec<_>>(), "nextMember": next })
+                };
+                if !paged {
+                    out.as_object_mut().unwrap().retain(|k, _| k != "next" && k != "nextMember");
+                }
+                axum::Json(out)
+            }
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, seen)
+    }
+
+    fn cloud(dir: &std::path::Path, api_url: String) -> Arc<Cloud> {
+        Cloud::new(crate::Options {
+            dir: dir.join("cloud"),
+            api_url,
+            device_label: "Test PC".into(),
+            sessions: Arc::new(nekko_store::SessionStore::new(dir)),
+            vault: Box::new(crate::vault::FileVault::new(dir.join("secrets.json"))),
+            publish: Arc::new(|_| {}),
+            busy: Arc::new(|_| false),
+        })
+    }
+
+    fn ids(rows: &[Value], key: &str) -> Vec<String> {
+        rows.iter().map(|r| r[key].as_str().unwrap().to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_large_org_is_read_in_pages_and_only_new_computers_are_opened() {
+        let (url, seen) = org_server(35, true).await;
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = cloud(dir.path(), url);
+        let (key, mut rows) = cloud.fleet_rows("t", ORG).await.unwrap();
+        assert_eq!((key, ids(&rows, "deviceId")), (1, (0..35).map(device).collect()));
+        assert_eq!(seen.lock().unwrap().len(), 4);
+
+        // Two are open already; the rest are asked for by name, and one of those has left.
+        let desc = Arc::new(Descriptor::parse(&facts(ME).plaintext("2026-11-11T10:00:00Z", None)).unwrap());
+        let opened =
+            OpenedFleet { key_id: 1, rows: (0..2).map(|i| (device(i), (1, ME.to_string(), desc.clone()))).collect() };
+        cloud.fetch_descriptors("t", ORG, 1, &opened, &mut rows).await.unwrap();
+        assert_eq!(rows.len(), 34);
+        assert_eq!(rows.iter().filter(|r| r["descriptor"].is_null()).count(), 2);
+        let asked = seen.lock().unwrap().last().unwrap().clone();
+        assert!(asked.contains(&device(2)) && !asked.contains(&device(1)), "{asked}");
+
+        // Everyone, once, in the order they joined.
+        let org = cloud.read_org("t", ORG).await.unwrap();
+        assert_eq!(ids(org["members"].as_array().unwrap(), "userId"), (0..35).rev().map(device).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn a_server_from_before_pages_still_answers_everything() {
+        let (url, seen) = org_server(35, false).await;
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = cloud(dir.path(), url);
+        let (_, mut rows) = cloud.fleet_rows("t", ORG).await.unwrap();
+        cloud.fetch_descriptors("t", ORG, 1, &OpenedFleet::default(), &mut rows).await.unwrap();
+        assert_eq!(rows.len(), 35);
+        assert_eq!(cloud.read_org("t", ORG).await.unwrap()["members"].as_array().unwrap().len(), 35);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_opened_computer_is_reused_only_while_nothing_about_it_changed() {
+        let ring = Keyring::generate();
+        let r = row(&ring, 1, 3, ME, &facts(ME));
+        let first = open_row(&ring, ORG, 1, &r, 0, ME, None, &OpenedFleet::default()).unwrap();
+        let opened = OpenedFleet { key_id: 1, rows: [(DEV.to_string(), (3, ME.to_string(), first.desc))].into() };
+        let mut brief = r.clone();
+        brief.as_object_mut().unwrap().remove("descriptor");
+        let open = |row: &Value, seen: u64| open_row(&ring, ORG, 1, row, seen, ME, Some(&record(HOST)), &opened);
+        assert!(open(&brief, 3).unwrap().verified, "checked against the record again, not remembered");
+        assert!(open(&brief, 4).is_none(), "a rollback is still refused");
+        for (field, value) in
+            [("revision", json!(4)), ("userId", json!("b2222222-2b3d-4e5f-8a6b-9c0d1e2f3a4b")), ("orgKeyId", json!(2))]
+        {
+            let mut changed = brief.clone();
+            changed[field] = value;
+            assert!(open(&changed, 0).is_none(), "{field}");
+        }
+        assert!(open_row(&ring, ORG, 2, &brief, 0, ME, None, &opened).is_none(), "another key");
     }
 }

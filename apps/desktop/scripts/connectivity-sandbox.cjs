@@ -25,10 +25,9 @@ app.whenReady().then(async () => {
       await sleep(1600);
       await run(`layoutFixture.store.getState().setView('settings')`);
       await sleep(1000);
-      await run(`[...document.querySelectorAll('h2')].find(h => h.textContent === 'Agent loop')?.scrollIntoView({block:'start'})`);
       await capture(`settings-off-${width}`);
       const present = await run(`!!document.querySelector('[aria-label="Automatically resume after internet restoration"]')`);
-      check(`settings rendered (${width})`, await run(`document.body.textContent.includes('Agent loop')`));
+      check(`settings rendered (${width})`, await run(`document.body.textContent.includes('Automatically resume after internet restoration')`));
       if (present) {
         check(`default off (${width})`, await run(`document.querySelector('[aria-label="Automatically resume after internet restoration"]').getAttribute('aria-checked') === 'false'`));
         await run(`document.querySelector('[aria-label="Automatically resume after internet restoration"]').click()`);

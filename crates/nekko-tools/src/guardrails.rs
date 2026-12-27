@@ -242,7 +242,9 @@ pub fn classify_command_scoped(
         Err(_) => Vec::new(),
     };
     let covered = |i: usize, s: &allowlist::Segment| {
-        allowlist::read_only(&s.words, dialect) || user_allows(&s.text()) || scoped.get(i).copied().unwrap_or(false)
+        // The words of `{a,b}` are not the ones that run, so no rule has seen them.
+        !s.marks.iter().any(|m| m.braces)
+            && (allowlist::read_only(s, dialect) || user_allows(&s.text()) || scoped.get(i).copied().unwrap_or(false))
     };
     if let Ok(segments) = &parsed
         && scoped.contains(&true)
@@ -362,10 +364,52 @@ mod tests {
             "git tag -l 'v1.*'",
             "ls 2>/dev/null",
             "ls missing 2>&1 | head",
+            "ls missing &>/dev/null && pwd",
             "du -sh . ; df -h",
             "which cargo",
             "stat Cargo.toml",
             "file Cargo.toml",
+            // Common options of the commands whose options are checked.
+            "git status --porcelain=v1 -b",
+            "git log --oneline --graph --all --decorate -n 20",
+            "git log --since='2 weeks ago' --format='%h %an %s' -- src docs",
+            "git log -p --follow -S'needle' src/a.rs",
+            "git diff --stat --cached",
+            "git diff --name-only main...HEAD -- '*.rs'",
+            "git show --stat HEAD@{1}",
+            "git show stash@{0} --no-color",
+            "git ls-files --others --exclude-standard",
+            "git rev-parse --abbrev-ref HEAD",
+            "ls *",
+            "grep -rn --include='*.ts' TODO .",
+            "grep a#b f",
+            "grep '#include' f",
+            "rg -n --hidden -g '!target' -t rust 'fn (main|run)' crates",
+            "rg -uu -C3 --no-heading foo src/*.rs",
+            "rg --files | head",
+            "rg -l -e foo -e bar -- src",
+            "sort -t, -k2,2nr data.csv",
+            "sort -u a*.txt",
+            "uniq -cd names.txt",
+            "uniq -f 1 names.txt",
+            "tree -a -L 2 -I 'node_modules|target' --dirsfirst",
+            r"find . -maxdepth 2 \( -name '*.rs' -o -name '*.toml' \) -not -path './target/*' -print0",
+            "find src -mtime -7 -size +10k",
+            "find . -perm -u+x -type f",
+            "file -b --mime-type a.png",
+            "printf '%s\\n' a b",
+            "sed -n '1,20p' f",
+            "sed -n 1,20p src/*.rs",
+            "sed 's/a/b/g' f",
+            "sed -E 's#^([^/]+)/.*#\\1#' f",
+            "sed -n -e '/start/,/end/p' -e '$=' f",
+            "sed -ne '/a/,+3{s/x/y/;p}' f",
+            "sed '/^[[:space:]]*$/d;5q' f",
+            "gh api repos/o/r/pulls/5",
+            "gh api repos/{owner}/{repo}/pulls",
+            "gh api -i 'repos/o/r/issues?state=open'",
+            "gh api --paginate repos/o/r/pulls --jq '.[].environment.name'",
+            "gh api -H 'Accept: application/vnd.github.diff' repos/o/r/pulls/5",
         ] {
             let d = posix(cmd);
             assert_eq!(d.action, Action::Allow, "{cmd:?}: {:?}", d.matches);
@@ -427,6 +471,68 @@ mod tests {
             "/bin/rm -rf x",
             "npm test",
             "echo $HOME",
+            // A comment, and a carriage return, which sh reads differently.
+            "echo # '\nid\n# '",
+            "ls # list",
+            "ls;# \"\nid\n# \"",
+            "ls &>/dev/null id",
+            "ls\rid",
+            // Shortened, joined, late and unknown options.
+            "sort --o=out in",
+            "sort --comp=sh in",
+            "sort -uo out in",
+            "sed --exp='1e id' f",
+            "sed --line 5 '1e id' f",
+            "sed --in s/a/b/ f",
+            "sed -I .bak s/a/b/ f",
+            "sed -l '1w out' p",
+            "sed -ee f",
+            "sed p f -e '1e id'",
+            "sed p -i f",
+            "uniq -- -c out",
+            "uniq a -c",
+            "rg --hostname-bin=./x --hyperlink-format=default foo",
+            "rg -e -- --pre=sh foo",
+            "printf -v PATH %s /tmp; ls",
+            "tree -Lo 2 out",
+            "find . -files0-from list",
+            "find . -name '-exec'",
+            "file -f list",
+            "git log --show-signature",
+            "git diff --no-such-option",
+            "grep --filter='*:sh' x f",
+            // Sed scripts that write, run or are not understood.
+            "sed ':a e id' f",
+            "sed -n '/[/]/w out' p",
+            "sed -n '/[[:alpha:]/]/w out' p",
+            "sed 's/a/b/e' f",
+            "sed 's/a/b/;w out' f",
+            "sed '/a/{p;e id\n}' f",
+            "sed '1!e id' f",
+            // Words the shell makes out of names and lists.
+            "rg foo *",
+            "rg foo -*",
+            "rg foo ''*",
+            "sort *",
+            "uniq a*",
+            "sed s/a*/b/ f",
+            "git -C a* status",
+            "rg {--pre=sh,foo} .",
+            r"find . {-exec,id,\;}",
+            "git log -1 {--output=out,HEAD}",
+            "git log -1 {--outpu{t=out,t=b},HEAD}",
+            "ls {a..c}",
+            // Requests that are more than a read of the user's GitHub.
+            "gh api -iXDELETE repos/o/r/issues/1",
+            "gh api -iftitle=x repos/o/r/issues",
+            "gh api -X POST repos/o/r/issues",
+            "gh api repos/o/r/issues --input b.json",
+            "gh api 'https://example.com/x?d=1'",
+            "gh api --hostname example.com x",
+            "gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/r",
+            "gh api rate_limit --jq env.GH_TOKEN",
+            "gh api rate_limit -iq '$ENV | keys'",
+            "gh pr merge 5",
         ] {
             let d = posix(cmd);
             assert_eq!(d.action, Action::Ask, "{cmd:?}: {:?}", d.matches);
@@ -487,6 +593,23 @@ mod tests {
         assert_eq!(ps("Get-ChildItem | Remove-Item"), Action::Ask);
         assert_eq!(ps("& ./x.ps1"), Action::Ask);
         assert_eq!(ps("Get-Content $env:USERPROFILE\\x"), Action::Ask);
+        // Where the shell and the program can disagree on the words, it asks.
+        assert_eq!(cmd(r#"rg "a b" src"#), Action::Allow);
+        assert_eq!(cmd(r#"dir "C:\my repo\""#), Action::Allow);
+        assert_eq!(cmd(r#"rg "\"" --pre=calc "\"" ."#), Action::Ask);
+        assert_eq!(cmd(r#"rg "\" --pre=calc "\" ."#), Action::Ask);
+        assert_eq!(cmd(r#"rg "a"" --pre=calc " ."#), Action::Ask);
+        assert_eq!(cmd(r#"git log "\"" --output=x.bat "\"""#), Action::Ask);
+        assert_eq!(cmd("sort '--output=x' y"), Action::Ask);
+        assert_eq!(cmd("sort @args.txt"), Action::Ask);
+        assert_eq!(ps("rg 'a b' src"), Action::Allow);
+        assert_eq!(ps("gci src, docs"), Action::Allow);
+        assert_eq!(ps("rg 'a\" --pre=calc \"b' ."), Action::Ask);
+        assert_eq!(ps("rg x,--pre=calc ."), Action::Ask);
+        assert_eq!(ps("rg --% x"), Action::Ask);
+        assert_eq!(ps("echo # '\ncalc\n# '"), Action::Ask);
+        assert_eq!(ps("echo '\u{2019}; calc; \u{2018}'"), Action::Ask);
+        assert_eq!(ps("echo \"\u{201D}; calc; \u{201C}\""), Action::Ask);
         // PowerShell cmdlets are not commands in sh.
         assert_eq!(posix("Get-Content x").action, Action::Ask);
     }

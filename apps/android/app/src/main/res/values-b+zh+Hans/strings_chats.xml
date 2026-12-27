@@ -274,4 +274,7 @@
     <!-- New chat as a composer (#2459). -->
     <string name="chats_photo_unreadable">无法读取该图片。</string>
     <string name="chats_choose_model">选择模型</string>
+    <string name="chats_load_earlier">加载更早的消息</string>
+    <string name="chats_loading_earlier">正在加载更早的消息…</string>
+    <string name="chats_retry_earlier">重试</string>
 </resources>

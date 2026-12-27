@@ -32,6 +32,24 @@ on macOS with disposable concurrency, ownership and eviction fixtures and an
 offline Cargo build. Linux runtime verification and full-workspace performance
 measurements remain open. See the [usage guide](../../docs/build-storage.md).
 
+## Managed dependency-cache storage
+
+Daemon foundation implemented; not wired to setup, settings, or a user-facing
+cleanup action. An authorized local cache namespace can account for logical
+bytes, estimated allocated bytes, and outstanding writer reservations without
+listing other scopes or disclosing volume free space. An optional write must
+fit the namespace budget and pass a disk reserve check. Over-budget or
+age-based cleanup may reclaim only idle slots the daemon created; it never
+adopts unmanaged stores. Cleanup and admission refuse unsafe links, substituted
+paths, and ambiguous ownership. Interrupted slots stay unavailable until their
+previous users have stopped and the daemon can safely discard them.
+
+Acceptance before enabling: retain leases through worker and descendant exit,
+verify bounded growth, preserve neighboring domains and unmanaged files under
+pressure, and keep unsupported or interrupted caches unavailable. Usage for
+active slots is a baseline plus reservations, not a live size or a filesystem
+quota. See the [daemon integration contract](../../docs/build-storage.md#managed-dependency-cache-storage).
+
 ## Opt-in storage budgets and growth checks (#4883)
 
 Developers can measure explicitly named local roots, set per-root logical byte
@@ -62,6 +80,19 @@ The local snapshot store is age-, count- and size-bounded and never cleaned in
 the background. No new default install behavior, lifecycle support, shared
 writable dependency directory, or cloud cache. Linux reflink verification is
 pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).
+
+## Verified Node snapshots for managed worktrees
+
+An experimental daemon adapter is available for integration, not enabled in
+setup. The pilot is for trusted, explicitly opted-in worktrees in the same
+project, using a locked public npm install with scripts disabled. It restores
+one independently writable dependency tree only after checking the stored and
+staged trees, including file contents, permissions and checkout-local links.
+Existing installs are never replaced. An unsupported layout, unavailable
+store or failed verification leaves the checkout unmodified; an already
+approved local install is a separate operation. Reuse grants no network,
+script, native build or runtime permissions. Read-only work should not call
+it. See the [daemon integration contract](../../docs/build-storage.md#verified-node-snapshot-adapter).
 
 ## Deferred Git checkout experiment (#4882)
 

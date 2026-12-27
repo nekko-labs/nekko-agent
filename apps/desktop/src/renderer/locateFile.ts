@@ -64,7 +64,8 @@ export async function locateMovedFile(path: string, listDir: ListDir): Promise<s
 /**
  * The whole chain for a file that is not where a link says (#4465). In order:
  * the folder listings above, then the engine's `repo:locate` (the repo's other
- * worktrees, then git as last fetched, copied read-only into the app's cache).
+ * worktrees, then git as last fetched, copied read-only into the app's cache,
+ * then the copy kept when a reply showed the file).
  * It runs when a link is opened or a read has already failed, never on a render.
  * Only a found file is remembered for the run; "nowhere" is asked again after a minute.
  */
@@ -79,7 +80,7 @@ export interface FoundFile {
   /** Copies out of git are never written to. */
   readOnly: boolean;
   /** A listing hit may repoint the window; a worktree or git copy opens in place and says where it is from. */
-  source: 'listing' | 'worktree' | 'git';
+  source: 'listing' | 'worktree' | 'git' | 'kept';
 }
 
 export interface NotFound {

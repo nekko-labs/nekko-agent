@@ -145,7 +145,7 @@ async fn orchestrate_spawn_honors_live_fusion_across_two_providers() {
             {"id":LEAD, "kind":"anthropic", "enabled":true, "apiKey":"fixture-only", "baseUrl":format!("http://127.0.0.1:{lead_port}")},
             {"id":WORKER, "kind":"openai-compat", "enabled":true, "baseUrl":format!("http://127.0.0.1:{worker_port}/v1")}
         ],
-        "promptCaching":false, "updates":{"modelLists":false, "skills":false},
+        "updates":{"modelLists":false, "skills":false},
         "orchestration":{"delegationRoute":{"providerId":WORKER, "modelId":WORKER_MODEL}},
         "fusion":{"modelTiers":{(format!("{LEAD}::{LEAD_MODEL}")):"large", (format!("{WORKER}::{WORKER_MODEL}")):"small"}},
         "promptProfiles":{"modelInstructions":{
@@ -241,7 +241,8 @@ async fn orchestrate_spawn_honors_live_fusion_across_two_providers() {
 
     for (_, lead) in rows.iter().filter(|(route, _)| *route == "messages") {
         assert_eq!(lead["model"], LEAD_MODEL);
-        let system = lead["system"].as_str().unwrap();
+        // Caching marks the system prompt, so it is sent as text blocks.
+        let system: String = lead["system"].as_array().unwrap().iter().filter_map(|b| b["text"].as_str()).collect();
         assert!(system.contains("Orchestrate coordinator:") && !system.contains(TASK), "{system}");
         assert_eq!(system.matches(LEAD_OVERLAY).count(), 1);
         assert_eq!(lead.to_string().matches(LEAD_OVERLAY).count(), 1);

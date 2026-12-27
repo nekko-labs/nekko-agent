@@ -10,7 +10,8 @@
 //! - gone from that computer: `{ "v": 1, "deleted": true, "deletedAt": ms, "deviceId", "path" }`
 //!
 //! A file stays synced when Library stops listing it (a chat archived, a
-//! filter); only a file gone from disk is deleted from Nekko Cloud, and Nekko
+//! filter); only a file gone from disk that no chat keeps a copy of
+//! (`Cloud::set_kept_files`) is deleted from Nekko Cloud, and Nekko
 //! Cloud keeps its last revision for 30 days.
 
 use crate::state::{LibraryFile, RemoteFile};

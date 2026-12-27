@@ -187,7 +187,9 @@ impl Git {
         if self.git_missing.load(Ordering::SeqCst) {
             return not_a_repo(workspace_id);
         }
-        let res = run(&self.git, &["status", "--porcelain=v2", "--branch"], TIMEOUT, Some(path), 4 * 1024 * 1024).await;
+        // Not into submodules: git would run each one's own filters to compare its files.
+        let args = ["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"];
+        let res = run(&self.git, &args, TIMEOUT, Some(path), 4 * 1024 * 1024).await;
         if res.missing {
             // A folder that is gone fails the spawn the same way; only a
             // missing binary should stop all further reads.

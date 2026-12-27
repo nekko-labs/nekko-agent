@@ -1,3 +1,4 @@
+import { orgLimitsFromEnv } from "../orgs.js";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { parseList } from "../auth.js";
@@ -55,6 +56,7 @@ const app = buildServer({
   fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1",
   // Organizations are always on locally; NEKKO_ORGS_ALLOWED_EMAILS can still narrow them.
   orgsEnabled: true,
+  orgLimits: orgLimitsFromEnv(),
   orgsAllowedEmails: (process.env.NEKKO_ORGS_ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
   // Invite-only gate, to try the apps' message: NEKKO_ACCOUNTS_ALLOWED_DOMAINS=nekkolabs.com
   accountsAllowedDomains: parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_DOMAINS),
@@ -70,6 +72,8 @@ const app = buildServer({
   teamDashboard: { adminEmails: admins },
   logger: false,
   hypergateBridge: { host: new URL(base).host, baseUrl: base, oauthSecret: "dev" },
+  // The console below runs its own scripts and styles.
+  ...(process.env.DEV_WEB_CONSOLE === "1" ? { pagePolicy: "frame-ancestors 'none'" } : {}),
   // Tests sign several devices in from one address.
   syncRateLimit: { max: 100_000, windowMs: 60_000 },
   authRateLimit: { max: 10_000, windowMs: 60_000 },

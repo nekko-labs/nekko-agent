@@ -10,8 +10,14 @@ import Observation
 public protocol OfflineFiles: AnyObject {
     func load(_ computerId: String, _ name: String) -> JSONValue?
     func save(_ computerId: String, _ name: String, _ value: JSONValue)
+    /// The same, without holding up the caller: written in order, before any later save, load or remove.
+    func saveSoon(_ computerId: String, _ name: String, _ value: JSONValue)
     /// Forget: every file of this computer.
     func remove(_ computerId: String)
+}
+
+public extension OfflineFiles {
+    func saveSoon(_ computerId: String, _ name: String, _ value: JSONValue) { save(computerId, name, value) }
 }
 
 /// What a composer holds before it is sent: a chat's, or New chat's (which
@@ -281,10 +287,11 @@ public final class DraftStore {
     }
 
     private func write(_ drafts: [String: Draft], for computerId: String) {
-        files?.save(computerId, Self.file, .object([
-            "v": .int(Self.version),
-            "drafts": .object(drafts.mapValues(\.json)),
-        ]))
+        files?.save(computerId, Self.file, Self.saved(drafts))
+    }
+
+    private static func saved(_ drafts: [String: Draft]) -> JSONValue {
+        .object(["v": .int(version), "drafts": .object(drafts.mapValues(\.json))])
     }
 
     private func scheduleSave() {
@@ -292,8 +299,10 @@ public final class DraftStore {
         let delay = debounce
         saveTask = Task { @MainActor [weak self] in
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
-            guard !Task.isCancelled else { return }
-            self?.flush()
+            guard !Task.isCancelled, let self else { return }
+            self.saveTask = nil
+            // A pause in typing: every draft's photos are in this file, so typing must not wait for it (#5956).
+            if let computerId = self.computerId { self.files?.saveSoon(computerId, Self.file, Self.saved(self.drafts)) }
         }
     }
 }

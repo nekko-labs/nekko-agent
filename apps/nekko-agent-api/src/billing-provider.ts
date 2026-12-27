@@ -301,6 +301,16 @@ export interface BillingProvider {
   registerRoutes(app: FastifyInstance, db: Db, features: Features, publicUrl: string, sink?: LifecycleSink): void;
 }
 
+/**
+ * Refuses the simulated provider beside a live Stripe key: it hands out plans
+ * without charging, so on a service that takes real payments it is a mistake.
+ */
+export function refuseSimulatedWithLiveStripe(env: NodeJS.ProcessEnv): void {
+  if (env.NEKKO_BILLING_PROVIDER === "simulated" && /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY?.trim() ?? "")) {
+    throw new Error("NEKKO_BILLING_PROVIDER=simulated is set together with a live Stripe key. Unset one of them.");
+  }
+}
+
 /** What the StripeProvider exposes beyond the base interface. */
 export interface StripeLikeProvider extends BillingProvider {
   /** Delete the Stripe customer record (cancels subscriptions). Used by deleteAccount. */

@@ -47,6 +47,11 @@ function fetched(name: string, level: 'mod' | 'full', contents: Record<string, s
   };
 }
 
+/** The Marketplace opens on Nekko Labs' skills; everyone else's are under GitHub. */
+const openSide = async (host: HTMLElement, side: string) => {
+  await act(async () => { [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === side)!.click(); });
+};
+
 async function mountMarketplace(install = vi.fn(async () => ({ ok: true, installed: [] }))) {
   const fetchRemoteSkill = vi.fn(async (req: { name: string }) =>
     req.name === 'runner' ? fetched('runner', 'full', { 'run.py': 'print("hi")\n' }) : fetched('notes', 'mod', { 'reference.md': '# Ref\n' }),
@@ -83,6 +88,7 @@ async function mountMarketplace(install = vi.fn(async () => ({ ok: true, install
     root!.render(<SkillsSection />);
   });
   await act(async () => {});
+  await openSide(host, 'GitHub');
   return { host, install };
 }
 

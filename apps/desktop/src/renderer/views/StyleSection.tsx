@@ -11,9 +11,8 @@ type Props = { settings: AppSettings; update: (patch: Partial<AppSettings>) => v
 const FONTS_DOCS = 'https://nekkoagent.com/docs/fonts-and-text';
 
 /**
- * Settings > Style: text size, the two font families and a preview of both at
- * the current size. The defaults are the
- * design system's fonts (Geist, Geist Mono); a font file dropped in the
+ * Settings > Look and layout > Theme and text: text size and the two font
+ * families. The page itself is the preview. The defaults are the design system's fonts (Geist, Geist Mono); a font file dropped in the
  * fonts folder shows up in both lists after Reload. An empty string saves
  * "default", since a patch cannot carry `undefined`.
  */
@@ -45,14 +44,6 @@ export function StyleSection({ settings, update }: Props) {
     <SettingRow title={tx('Code font')} htmlFor="style-font-mono"
       detail={<span style={{ fontFamily: 'var(--font-mono)' }}>{'const nekko = () => "meow"; // 0O 1lI'}</span>}
       control={fontSelect('style-font-mono', settings.fontMono, (v) => update({ fontMono: v }), 'Geist Mono', 'ui-monospace')} />
-    {/* The page is already at the chosen size, so the preview needs no zoom of its own. */}
-    <div className="mt-(--q-group) overflow-hidden" role="group" aria-label={tx('Text preview')} data-text-size-preview>
-      <p className="quiet-group-label">Preview at {textScaleOf(settings.textScale)}%</p>
-      <p className="mt-(--q-inline) font-semibold">{tx('Fix the failing test')}</p>
-      <p className="text-sm">{tx('Nekko found the problem and is writing the fix now.')}</p>
-      <p className="mt-(--q-tight) text-xs text-ink-soft">{tx('Two files changed, a few seconds ago')}</p>
-      <code className="mt-(--q-tight) block text-xs">{'const nekko = () => "meow";'}</code>
-    </div>
     <div className="mt-(--q-group)">
       <div className="text-sm font-medium">{tx('Add your own fonts')}</div>
       <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('Drop .ttf, .otf, .woff or .woff2 files into your fonts folder, then press Reload. Each file appears in the lists above under its file name.')}</p>

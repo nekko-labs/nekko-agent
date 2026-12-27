@@ -9,7 +9,7 @@ area: platform
 
 **User intent:** see every inbound and outbound connection Nekko Agent makes, switch them all off at once or one by one, and read how often each one talks to the network to debug it ([#1034](https://github.com/nekko-labs/nekko-agent/issues/1034)).
 
-- **Settings > Connections** is its own item in the Settings nav, between Safety and Tools. It lists every connection besides the UI talking to its own engine, in three groups:
+- **Settings > Safety > Connections** is a panel at the end of the Safety page (its own page until 2026-12-25). It lists every connection besides the UI talking to its own engine, in three groups:
   - **In the background:** app updates, provider model lists, Nekko Cloud, phone relay, plan and limit checks, connectors, decision models, usage and crash reports, GitHub pull requests, Telegram.
   - **Incoming:** API server, model server on your network, relay on this computer, Visible on this network, workflow webhooks.
   - **When you or an agent asks:** cloud model providers, provider sign-in, models and runtimes, skill sources, web tools, MCP servers, the in-app browser, Send feedback, resource queue.

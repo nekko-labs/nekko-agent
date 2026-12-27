@@ -9,7 +9,7 @@ import { AgentPanelControls } from './AgentPanelControls.js';
 const noop = () => {};
 const styles = stylesheet('styles.css');
 const layouts = stylesheet('components/commandWallLayouts.css');
-const two = { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' as const, cols: 2, rows: 1 } };
+const two = { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' as const } };
 
 describe('agent panel controls', () => {
   it('is an icon-only button that explains itself in a hover tooltip instead of growing a label', () => {

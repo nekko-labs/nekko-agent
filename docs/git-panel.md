@@ -13,7 +13,13 @@ On desktop and in the Local Web UI, open **Settings → Git** (not **Tools**) to
 
 Expand **Worktrees** to see the linked checkouts for your projects. The list starts collapsed and loads and refreshes only while expanded. Use **Refresh** to check for changes now. Worktree cleanup still works the same way.
 
-Settings no longer has a per-project setup form. Setup commands you already saved still run in new chat worktrees. To copy ignored local files into a new worktree, list them in `.worktreeinclude` at the repository root; it still works as before.
+Settings no longer has a per-project setup form. Setup commands you already saved still run in new legacy chat worktrees; the managed pilot waits for explicit preparation. To copy ignored local files into a new worktree, list them in `.worktreeinclude` at the repository root; it still works as before.
+
+### External placement pilot
+
+New checkouts for an opted-in repository group can live beside the primary checkout on the same volume, instead of beneath its Git directory. This prevents Node from finding missing dependencies in the primary checkout’s parent-search chain. If Nekko finds a dependency directory in the destination’s ancestors or cannot verify the checkout, it stops rather than switching to a shared checkout. Check the reported location before retrying. After an interrupted checkout, keep unfamiliar files and inspect the path with Git; don’t delete an unknown directory just to retry.
+
+The pilot does not move existing worktrees or change their recovery. Managed cleanup removes only verified checkouts and keeps their branches. Managed `.worktreeinclude` inputs must be regular files or directories, not links or dependency installs. Placement is not a sandbox and does not grant cache reuse. See [Projects and dependencies](hub/projects-and-dependencies.md#how-managed-worktrees-are-prepared) for how the pilot checks placement and runs setup.
 
 ## Connect a Git host
 

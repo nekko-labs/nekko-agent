@@ -291,6 +291,51 @@ fn authorized(headers: &HeaderMap, key: &str) -> bool {
     bearer.is_some_and(eq) || api_key.is_some_and(eq)
 }
 
+/// Whether a browser could be sending this for a web page the user has open.
+/// Without a key the server answers whoever reaches the port, and a page
+/// reaches it two ways: under a name of its own that it points at this
+/// computer (`Host`), or by posting to it directly (`Origin`). Programs send
+/// no `Origin`, and installed apps and extensions have their own schemes.
+fn from_a_web_page(headers: &HeaderMap, config: &ServeConfig) -> bool {
+    let text = |name| headers.get(name).map(|v: &HeaderValue| v.to_str().unwrap_or("null").to_ascii_lowercase());
+    if text(header::HOST).is_some_and(|h| !local_name(&h) && !is_address(&h)) {
+        return true;
+    }
+    let Some(origin) = text(header::ORIGIN) else { return false };
+    if config.cors_origins.iter().any(|o| o == "*" || o.eq_ignore_ascii_case(&origin)) {
+        return false;
+    }
+    match origin.split_once("://") {
+        Some(("http" | "https", host)) => !local_name(host),
+        Some(_) => false,
+        None => true,
+    }
+}
+
+/// `host[:port]` without its port.
+fn host_name(host: &str) -> &str {
+    match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    }
+}
+
+/// A name that is this computer: loopback, or what a container calls its host.
+fn local_name(host: &str) -> bool {
+    let name = host_name(host);
+    name == "localhost"
+        || name.ends_with(".localhost")
+        || name == "host.docker.internal"
+        || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+}
+
+/// An address is what was dialed: only a name can be pointed elsewhere.
+fn is_address(host: &str) -> bool {
+    host_name(host).parse::<std::net::IpAddr>().is_ok()
+}
+
+const WEB_PAGE: &str = "This request came from a web page the model server does not know. Add its address to the allowed origins, or set an API key.";
+
 const INFERENCE: &[&str] = &["chat/completions", "completions", "embeddings", "rerank", "infill", "images/generations"];
 
 async fn handle(State(s): State<Shared>, req: Request) -> Response {
@@ -313,7 +358,11 @@ async fn route(s: Shared, req: Request) -> Response {
         return axum::Json(json!({ "status": "ok", "service": "nekko-agent-engine", "models": s.supervisor.len() }))
             .into_response();
     }
-    if let Some(key) = s.config.api_key.as_deref().filter(|k| !k.is_empty())
+    let key = s.config.api_key.as_deref().filter(|k| !k.is_empty());
+    if key.is_none() && from_a_web_page(req.headers(), &s.config) {
+        return error(StatusCode::FORBIDDEN, WEB_PAGE);
+    }
+    if let Some(key) = key
         && !authorized(req.headers(), key)
     {
         // The compat routes answer in their own API's error shape, which is what its SDK reads.

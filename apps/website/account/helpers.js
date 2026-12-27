@@ -140,3 +140,18 @@ export function formatTaxRate(rate) {
   if (rate == null) return '';
   return (rate * 100).toFixed(0) + '%';
 }
+
+/**
+ * An invoice's address if it is one we open: on Nekko Cloud itself (`base`),
+ * our own domain or the payment provider's. Null for anything else.
+ */
+export function invoiceUrl(url, base) {
+  try {
+    const u = new URL(url);
+    if (u.origin === new URL(base).origin) return u.href;
+    const ours = u.hostname === 'nekko-agent-api.fly.dev' || u.hostname.endsWith('.nekkoagent.com');
+    return u.protocol === 'https:' && (ours || ['invoice.stripe.com', 'pay.stripe.com'].includes(u.hostname)) ? u.href : null;
+  } catch {
+    return null;
+  }
+}

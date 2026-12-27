@@ -20,4 +20,12 @@ export const SHARED_TEXTS: readonly string[] = [
   ...WORKING_STEPS.flatMap((s) => [s.label, s.detail]),
   ...[...ORCHESTRATION_CHOICES, ...SUBAGENT_MODEL_CHOICES, ...FUSION_APPROACHES].flatMap((c) => [c.label, c.description]),
   ...Object.keys(TONES),
+  // Returned by the daemon's repository project and dependency controls.
+  'No computer or tool setup currently enforces a separate project security domain.',
+  'This dependency pilot is not available for the current checkout and permissions.',
+  'Scoped dependency cache storage is unavailable.',
+  'Saved dependency setup changed. Review the current recipe before proceeding.',
+  'The dependency pilot recipe changed. Review the current options before confirming.',
+  'A selected folder changed. Reopen project setup and choose its folders again.',
+  'A selected folder already belongs to a repository project.',
 ];

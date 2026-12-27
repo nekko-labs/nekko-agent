@@ -126,6 +126,10 @@ For loopback testing, generate design tokens with the website build, then start 
     yet. `DELETE /v1/orgs/:orgId/invites/:inviteId` (204). `POST /v1/orgs/invites/:inviteId/accept`
     -> `Org` (the account's email must match; otherwise 404; 410 `invite-expired`;
     invites last 14 days).
+  - Members in pages: `GET /v1/orgs/:orgId?limit=` answers the first page and `nextMember`;
+    `GET /v1/orgs/:orgId/members?limit=&after=` -> `{members, next}`, in user-id order. `limit` is
+    1 to 1,000 and `after` a user id; anything else is 400 `bad-page`. Without `limit` everyone is
+    returned.
   - `DELETE /v1/orgs/:orgId/members/:userId`: owner removes anyone, admin removes
     members, anyone removes themself. 409 `last-owner`. Deletes that user's org
     computers and answers `{rotateKey: true}` (the server holds no key, so a
@@ -134,7 +138,11 @@ For loopback testing, generate design tokens with the website build, then start 
     current + 1 (409 `org-key-epoch` with `currentKeyId`); owner/admin on an unlocked
     device; answers `{keyId}`. Older-epoch computers stay stored but are hidden
     until republished.
-  - Org fleet: `GET /v1/orgs/:orgId/fleet` -> `{orgKeyId, computers}`;
+  - Org fleet: `GET /v1/orgs/:orgId/fleet?limit=&after=` -> `{orgKeyId, computers, next}`, in
+    device-id order, each with its owner's `email` and without `descriptor`;
+    `GET .../fleet?devices=<id>,<id>` (up to 200) -> those rows with descriptors, so an app opens
+    only the ones it hasn't seen at that revision. With neither, as apps from before pages ask:
+    the first 100 with descriptors, the caller's own first;
     `PUT /v1/orgs/:orgId/fleet/self {orgKeyId, revision, descriptor}` (Pro/Enterprise; 201
     first time, 200 after; 400 `bad-descriptor`, 409 `org-key-epoch` / `revision` /
     `fleet-full`); `POST .../fleet/self/heartbeat` (409 `publish-required`);
@@ -142,8 +150,11 @@ For loopback testing, generate design tokens with the website build, then start 
     publish and heartbeat need org membership **and** an unlocked device (403
     `needs-synced-device`), like the account fleet. A computer is listed only for the
     org's current key, from a current member's unrevoked device with a live,
-    proven token. 90-second presence lease. Limits: 100 members and 100 computers
-    per org, 20 orgs per user.
+    proven token. 90-second presence lease. Limits: 5,000 members (open invites
+    count) and 5,000 computers per org, 20 orgs per user. `NEKKO_ORG_MAX_MEMBERS` and
+    `NEKKO_ORG_MAX_COMPUTERS` (1 to 100,000) change the first two for a deployment.
+    Heartbeats have a rate limit of their own, per address: three a minute for each computer an
+    org may hold. `npm run probe:orgs` load-tests one org of 5,000.
 - `GET /v1/auth/config`, `POST /v1/auth/session`, `GET /v1/auth/me`,
   `DELETE /v1/auth/session`: sign-in.
   `GET /v1/auth/me` also answers `account.staff` (a Nekko team account) and
@@ -276,7 +287,8 @@ await sendTransactional(db, mailer, {
 Request log lines hold method, path (never the query string), status and
 timing: no client IP, port or host, so the tokens in confirm and unsubscribe
 links stay out of Fly's logs (`LOG_SERIALIZERS` in `src/server.ts`). Rate
-limits count IPs in memory only.
+limits count IPs in memory only (`src/client-ip.ts`): on Fly the address comes from
+`Fly-Client-IP`, and an IPv6 /64 counts as one client.
 
 With `ALERT_EMAIL` set (and `RESEND_API_KEY`), a 5xx answer or a failed
 background job emails that address, at most once per 15 minutes, naming only
@@ -540,7 +552,8 @@ fly secrets set DATABASE_URL='<Neon pooled connection string, sslmode=require>'
 fly deploy --ha=false
 ```
 
-`--ha=false` keeps it to one machine (Fly makes two by default). Neon's project
+`--ha=false` keeps the first deploy to one machine (Fly makes two by default); add the
+second on purpose, see "Two machines". Neon's project
 should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 
 ### From GitHub Actions
@@ -642,7 +655,7 @@ understate Neon's).
 The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
 `min_machines_running = 1`): the machine sweeps run on timers in this process.
 
-Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+Fly's health check (`GET /healthz` every 10s) only takes a failing machine out
 of routing. It never restarts it, and the restart policy (`on-failure`) fires
 only when the process exits. On 2026-11-30 the process wedged near its heap cap:
 pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
@@ -660,11 +673,41 @@ probe fills the request log.
 To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
 and `fly machine status <id> -d` lists the exit in its events.
 
+## Two machines
+
+Live editing rooms, fleet presence and the Hypergate bridge live in one process's
+memory, and the scheduled jobs must run once. So with two machines one leads and the
+other stands by (`src/leader.ts`):
+
+- The leader holds a 30 s lease in Postgres (`api_leader`), renewed every 5 s.
+- The standby passes every request but `/healthz` to the leader over Fly's private
+  network, and hands sockets over with `fly-replay`.
+- When the leader stops, it gives the lease up and the standby takes over within
+  about 5 s. When it dies, the standby takes over once the lease lapses, within
+  about 35 s. Until then callers get a 503 with `retry-after: 2`.
+- After a deploy or an outage the standby may lead. A machine in the primary region asks for the
+  work back once it has run for a minute, so there is a second hand-over of a few seconds.
+- A machine takes no requests until it knows who leads. A standby that can't connect to
+  the leader asks Fly's proxy to take the request there instead.
+- A leader that finds another machine leading exits, and Fly starts it as the standby.
+
+This is for uptime. It adds no capacity, and it does not help when the database is down.
+One machine alone always leads, so nothing changes until a second is added:
+
+```bash
+fly machine clone <id> --region sjc -a nekko-agent-api
+```
+
+Everything a request does is a round trip to Neon in `us-east-1`, so a standby
+that takes over far from it answers more slowly until the first region is back.
+
+To see who leads: `select * from api_leader`.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
 the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 512 MB
 machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and the shared IPv4
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
-about $3.20/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
+about $3.20/month plus bandwidth, and a standby ("Two machines") costs about the same again. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.

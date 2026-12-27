@@ -7,7 +7,8 @@ import type { Db } from "./db.js";
 import { MAX_DESCRIPTOR_BYTES } from "./fleet.js";
 import { migrate } from "./migrate.js";
 import { Presence } from "./presence.js";
-import { MAX_ORG_COMPUTERS, MAX_ORG_MEMBERS, MAX_ORGS_PER_USER } from "./orgs.js";
+import { DEFAULT_ORG_LIMIT, MAX_NAMED, MAX_ORGS_PER_USER, orgLimitsFromEnv, UNPAGED_COMPUTERS } from "./orgs.js";
+import { RelayPresence } from "./relay-presence.js";
 import { buildServer } from "./server.js";
 import { pgliteDb } from "./test-db.js";
 
@@ -19,11 +20,13 @@ let db: Db;
 let app: ReturnType<typeof buildServer>;
 /** The presence clock: tests move it instead of editing seen_at. */
 let skew = 0;
+/** Small enough to fill in a test. */
+const LIMIT = 100;
 beforeEach(async () => {
   db = pgliteDb(new PGlite());
   await migrate(db, undefined, { lock: false });
   skew = 0;
-  app = buildServer({ db, allowedOrigins: [], orgsEnabled: true, presence: new Presence(() => Date.now() + skew) });
+  app = buildServer({ db, allowedOrigins: [], orgsEnabled: true, orgLimits: { members: LIMIT, computers: LIMIT }, presence: new Presence(() => Date.now() + skew) });
 });
 afterEach(async () => { await app.close(); await db.close(); });
 
@@ -41,7 +44,7 @@ async function device(token: string) {
 interface Account { user: string; email: string; token: string; id: string }
 /** A signed-in, unlocked account: a device holding epoch 1 and proof of it. */
 async function account(plan = "pro", email = `${b64(8)}@example.com`): Promise<Account> {
-  const { rows } = await db.query<{ id: string }>("insert into users (email, plan) values ($1, $2) returning id", [email, plan]);
+  const { rows } = await db.query<{ id: string }>("insert into users (email, plan, email_verified) values ($1, $2, true) returning id", [email, plan]);
   const token = await issueToken(db, rows[0].id);
   // A free account cannot register a sync device, so it stays signed in only.
   if (plan === "free") return { user: rows[0].id, email, token, id: "" };
@@ -298,7 +301,7 @@ describe("organizations: invites", () => {
     await db.query(
       `with u as (insert into users (email) select 'fill' || n || '@example.com' from generate_series(1, $2::int) n returning id)
        insert into org_members (org_id, user_id, role) select $1, id, 'member' from u`,
-      [orgId, MAX_ORG_MEMBERS - 2],
+      [orgId, LIMIT - 2],
     );
     expect((await call(owner.token, "POST", `/v1/orgs/${orgId}/invites`, { email: "last@example.com" })).statusCode).toBe(201);
     expect((await call(owner.token, "POST", `/v1/orgs/${orgId}/invites`, { email: "over@example.com" })).json()).toEqual({ error: "org-full" });
@@ -607,7 +610,7 @@ describe("organizations: computers", () => {
          select $1, decode('04' || lpad(to_hex(n), 128, '0'), 'hex'), 'fixture' from generate_series(1, $3::int) n returning id)
        insert into org_fleet_computers (org_id, device_id, user_id, org_key_id, revision, descriptor)
          select $2, id, $1, 1, 1, $4 from d`,
-      [a.user, orgId, MAX_ORG_COMPUTERS, Buffer.from(sealed(), "base64url")],
+      [a.user, orgId, LIMIT, Buffer.from(sealed(), "base64url")],
     );
     expect((await publish(a.token, orgId)).json()).toEqual({ error: "fleet-full" });
   });
@@ -699,5 +702,158 @@ describe("organizations: limits", () => {
       expect((await limited.inject({ method: "GET", url: "/v1/orgs" })).statusCode).toBe(401);
       expect((await limited.inject({ method: "GET", url: "/v1/orgs" })).statusCode).toBe(429);
     } finally { await limited.close(); }
+  });
+});
+
+describe("organizations: many people and computers (#5857)", () => {
+  /** `n` computers of `n` other members, each with a live, proven device, as a real one leaves them. */
+  async function crowd(orgId: string, n: number): Promise<string[]> {
+    const { rows } = await db.query<{ id: string }>(
+      `with u as (insert into users (email, plan) select 'crowd' || n || '@example.com', 'pro' from generate_series(1, $2::int) n returning id, email),
+            m as (insert into org_members (org_id, user_id, role) select $1, id, 'member' from u),
+            k as (insert into sync_keyrings (user_id, key_id, recovery_wrap, proof_hash) select u.id, 1, r.recovery_wrap, r.proof_hash from u, (select recovery_wrap, proof_hash from sync_keyrings limit 1) r returning user_id),
+            d as (insert into sync_devices (user_id, public_key, label) select k.user_id, decode('04' || md5(k.user_id::text) || md5('b' || k.user_id::text) || md5('c' || k.user_id::text) || md5('d' || k.user_id::text), 'hex'), 'fixture' from k returning id, user_id),
+            t as (insert into api_tokens (user_id, token_hash, device_id, sync_proven_key_id) select user_id, decode(md5(id::text) || md5('t' || id::text), 'hex'), id, 1 from d returning id, user_id, device_id),
+            w as (insert into sync_key_wraps (user_id, device_id, key_id, wrap) select d.user_id, d.id, 1, r.wrap from d, (select wrap from sync_key_wraps limit 1) r)
+       insert into org_fleet_computers (org_id, device_id, user_id, token_id, org_key_id, revision, descriptor, seen_at)
+         select $1, t.device_id, t.user_id, t.id, 1, 1, $3, now() - interval '1 day' from t returning device_id as id`,
+      [orgId, n, Buffer.from(sealed(), "base64url")],
+    );
+    return rows.map((r) => r.id).sort();
+  }
+  const read = async (token: string, url: string) => { const r = await call(token, "GET", url); expect(r.statusCode).toBe(200); return r.json(); };
+
+  it("reads the limits of a deployment, and keeps the default for nonsense", () => {
+    expect(orgLimitsFromEnv({})).toEqual({ members: DEFAULT_ORG_LIMIT, computers: DEFAULT_ORG_LIMIT });
+    expect(orgLimitsFromEnv({ NEKKO_ORG_MAX_MEMBERS: "250", NEKKO_ORG_MAX_COMPUTERS: "20000" })).toEqual({ members: 250, computers: 20000 });
+    for (const v of ["0", "-1", "1e3", "many", "999999", ""]) expect(orgLimitsFromEnv({ NEKKO_ORG_MAX_MEMBERS: v }).members).toBe(DEFAULT_ORG_LIMIT);
+  });
+
+  it("pages through every computer once, without descriptors, then names the ones to open", async () => {
+    const a = await account();
+    const orgId = await createOrg(a);
+    await publish(a.token, orgId);
+    const all = [...await crowd(orgId, 25), a.id].sort();
+    const seen: string[] = [];
+    let after = "", pages = 0;
+    do {
+      const page = await read(a.token, `/v1/orgs/${orgId}/fleet?limit=10${after && `&after=${after}`}`);
+      expect(page.computers.every((c: Record<string, unknown>) => !("descriptor" in c) && typeof c.email === "string" && c.revision === 1)).toBe(true);
+      seen.push(...page.computers.map((c: { deviceId: string }) => c.deviceId));
+      after = page.next ?? ""; pages++;
+    } while (after);
+    expect(seen).toEqual(all);
+    expect(pages).toBe(3);
+    const two = await read(a.token, `/v1/orgs/${orgId}/fleet?devices=${all[3]},${all[9]}`);
+    expect(two.computers.map((c: { deviceId: string }) => c.deviceId)).toEqual([all[3], all[9]]);
+    expect(two.computers.every((c: { descriptor: string }) => c.descriptor.length > 300)).toBe(true);
+    // A computer that leaves between pages neither repeats nor hides another.
+    const first = await read(a.token, `/v1/orgs/${orgId}/fleet?limit=10`);
+    await db.query("delete from org_fleet_computers where device_id = $1", [first.next]);
+    expect((await read(a.token, `/v1/orgs/${orgId}/fleet?limit=10&after=${first.next}`)).computers[0].deviceId).toBe(all[10]);
+  });
+
+  it("gives an app from before pages its own computers first, with descriptors", async () => {
+    const a = await account();
+    const orgId = await createOrg(a);
+    await publish(a.token, orgId);
+    await crowd(orgId, UNPAGED_COMPUTERS + 20);
+    const old = await read(a.token, `/v1/orgs/${orgId}/fleet`);
+    expect(old.computers).toHaveLength(UNPAGED_COMPUTERS);
+    expect(old.computers[0]).toMatchObject({ deviceId: a.id, you: true });
+    expect(old.computers.every((c: { descriptor?: string }) => !!c.descriptor)).toBe(true);
+    expect(old).not.toHaveProperty("next");
+    expect((await read(a.token, `/v1/orgs/${orgId}`)).members).toHaveLength(UNPAGED_COMPUTERS + 21);
+  });
+
+  it("pages through every member once", async () => {
+    const a = await account();
+    const orgId = await createOrg(a);
+    await crowd(orgId, 25);
+    const first = await read(a.token, `/v1/orgs/${orgId}?limit=10`);
+    const seen = first.members.map((m: { userId: string }) => m.userId);
+    for (let next = first.nextMember; next;) {
+      const page = await read(a.token, `/v1/orgs/${orgId}/members?limit=10&after=${next}`);
+      seen.push(...page.members.map((m: { userId: string }) => m.userId));
+      next = page.next;
+    }
+    expect(seen).toHaveLength(26);
+    expect(new Set(seen).size).toBe(26);
+  });
+
+  it("refuses bad pages, and keeps pages from people outside the org", async () => {
+    const a = await account(), b = await account();
+    const orgId = await createOrg(a);
+    for (const q of ["limit=0", "limit=x", "limit=-5", "limit=10&after=x", "after=" + a.id, "devices=x", "devices=", `devices=${a.id}&limit=5`, `devices=${Array(MAX_NAMED + 1).fill(a.id).join(",")}`]) {
+      expect((await call(a.token, "GET", `/v1/orgs/${orgId}/fleet?${q}`)).statusCode, q).toBe(400);
+    }
+    for (const path of ["?limit=5", "/members?limit=5", "/fleet?limit=5", `/fleet?devices=${a.id}`]) expect((await call(b.token, "GET", `/v1/orgs/${orgId}${path}`)).statusCode).toBe(404);
+    expect((await call(await bareToken(a), "GET", `/v1/orgs/${orgId}/fleet?limit=5`)).statusCode).toBe(403);
+  });
+
+  it("a hidden computer stays hidden when it is asked for by name", async () => {
+    const a = await account();
+    const orgId = await createOrg(a);
+    await publish(a.token, orgId);
+    await call(a.token, "DELETE", `/v1/orgs/${orgId}/fleet/self`);
+    expect((await read(a.token, `/v1/orgs/${orgId}/fleet?devices=${a.id}`)).computers).toEqual([]);
+  });
+
+  it("lets a building full of computers beat from one address", async () => {
+    await app.close();
+    app = buildServer({ db, allowedOrigins: [], orgsEnabled: true, syncRateLimit: { max: 40, windowMs: 60_000 }, presence: new Presence() });
+    const a = await account();
+    const orgId = await createOrg(a);
+    await publish(a.token, orgId);
+    for (let i = 0; i < 60; i++) expect((await call(a.token, "POST", `/v1/orgs/${orgId}/fleet/self/heartbeat`)).statusCode).toBe(200);
+    // Everything else keeps the usual allowance.
+    let last = 200;
+    for (let i = 0; i < 60; i++) last = (await call(a.token, "GET", "/v1/orgs")).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("asks a relay that is down once, however many accounts there are", async () => {
+    let asked = 0;
+    const relay = new RelayPresence({ url: "https://relay.example.com", secret: "s", fetch: async () => { asked++; throw new Error("down"); } });
+    const online = await relay.lookup(Array.from({ length: 3000 }, () => randomUUID()));
+    expect(online("x", "y")).toBe(false);
+    expect(asked).toBeLessThanOrEqual(8);
+  });
+});
+
+describe("invites and who made or gets them", () => {
+  it("show and accept only for an account whose address is proven", async () => {
+    const owner = await account();
+    const orgId = await createOrg(owner);
+    const boss = await account("free");
+    await db.query("update users set email_verified = false where id = $1", [boss.user]);
+    const id = await invite(owner, orgId, boss, "admin");
+    expect((await call(boss.token, "GET", "/v1/orgs")).json().invites).toEqual([]);
+    expect((await call(boss.token, "POST", `/v1/orgs/invites/${id}/accept`)).statusCode).toBe(404);
+    await db.query("update users set email_verified = true where id = $1", [boss.user]);
+    expect((await call(boss.token, "POST", `/v1/orgs/invites/${id}/accept`)).json().role).toBe("admin");
+  });
+
+  it("end with the membership of whoever made them", async () => {
+    const [owner, admin, friend, other] = [await account(), await account("free"), await account("free"), await account("free")];
+    const orgId = await createOrg(owner);
+    expect((await call(admin.token, "POST", `/v1/orgs/invites/${await invite(owner, orgId, admin, "admin")}/accept`)).statusCode).toBe(200);
+    const theirs = await invite(admin, orgId, friend, "admin");
+    const kept = await invite(owner, orgId, other);
+    expect((await call(owner.token, "DELETE", `/v1/orgs/${orgId}/members/${admin.user}`)).statusCode).toBe(200);
+    expect((await call(friend.token, "POST", `/v1/orgs/invites/${theirs}/accept`)).statusCode).toBe(404);
+    expect((await call(other.token, "POST", `/v1/orgs/invites/${kept}/accept`)).statusCode).toBe(200);
+  });
+
+  it("take the same lock however the org id is written", async () => {
+    const owner = await account();
+    const orgId = await createOrg(owner);
+    const locks: unknown[] = [];
+    const watched: Db = { ...db, transaction: (fn) => db.transaction((tx) => fn({ ...tx, query: (text, params) => { if (text.includes("advisory")) locks.push(params?.[0]); return tx.query(text, params); } })) };
+    const spy = buildServer({ db: watched, allowedOrigins: [], orgsEnabled: true });
+    const res = await spy.inject({ method: "PATCH", url: `/v1/orgs/${orgId.toUpperCase()}`, headers: { authorization: `Bearer ${owner.token}` }, payload: { name: "Renamed" } });
+    await spy.close();
+    expect(res.json().name).toBe("Renamed");
+    expect(locks).toContain(`org:${orgId}`);
   });
 });

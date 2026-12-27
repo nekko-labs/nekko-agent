@@ -24,10 +24,12 @@
 //
 // Flags: --label <name> (output folder, default the preset), --harness <sha>,
 // --runtime <simulator runtime id> (default iOS 27.2), --only before|after,
-// --keep (leave the worktrees for inspection). See docs/runbooks/visual-evidence.md.
+// --keep (leave the worktrees and the .xcresult for inspection). Build output never outlives
+// a run, and Ctrl-C or a kill still cleans up. See docs/runbooks/visual-evidence.md.
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -167,13 +169,41 @@ function readableNames(dir) {
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
+let stopped; // the signal that ended this run, if any
+let running; // the build or test step to stop with it
+
+function stop(signal) {
+  // A second signal means the step ignored the first.
+  running?.kill(stopped ? 'SIGKILL' : 'SIGINT');
+  stopped ??= signal;
+}
+
 function run(cmd, args, { cwd, log, env } = {}) {
   return new Promise((resolve, reject) => {
+    if (stopped) throw new Error(`stopped by ${stopped}`);
     const out = log ? fs.openSync(log, 'a') : 'inherit';
     const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', out, out] });
+    running = child;
     child.on('error', reject);
-    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args[0]} exited ${code}${log ? `; see ${log}` : ''}`))));
+    child.on('exit', code => {
+      running = undefined;
+      if (stopped) reject(new Error(`stopped by ${stopped}`));
+      else if (code === 0) resolve();
+      else reject(new Error(`${cmd} ${args[0]} exited ${code}${log ? `; see ${log}` : ''}`));
+    });
   });
+}
+
+/** Replaces a full-resolution simulator recording with a 720p H.264 copy; keeps the original if that fails. */
+function shrinkVideo(file) {
+  const small = `${file}.small.mp4`;
+  try {
+    execFileSync('avconvert', ['--source', file, '--preset', 'Preset1280x720', '--output', small, '--replace'], { stdio: 'ignore' });
+    if (fs.statSync(small).size < fs.statSync(file).size) fs.renameSync(small, file);
+  } catch (error) {
+    console.error(`could not compress ${file}, keeping the original: ${error.message}`);
+  }
+  fs.rmSync(small, { force: true });
 }
 
 function deviceTypeFor(runtime) {
@@ -195,6 +225,7 @@ async function capture(opts, revision, repo) {
   if (fs.existsSync(tree)) git(repo, 'worktree', 'remove', '--force', tree);
   git(repo, 'worktree', 'add', '--detach', tree, ref);
   const log = path.join(out, 'build.log');
+  const result = path.join(out, 'evidence.xcresult');
   let device;
   try {
     for (const overlay of opts.overlays) {
@@ -234,14 +265,17 @@ async function capture(opts, revision, repo) {
     await run('xcrun', ['simctl', 'ui', device, 'appearance', 'light'], { log });
     await run('xcrun', ['simctl', 'status_bar', device, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100'], { log });
     const video = opts.video && spawn('xcrun', ['simctl', 'io', device, 'recordVideo', '--codec=h264', path.join(out, opts.video)], { stdio: 'ignore' });
+    // Listen from the start: Ctrl-C in a terminal ends the recorder before the test step returns.
+    const recorded = video && new Promise(resolve => video.on('exit', resolve).on('error', resolve));
     const env = opts.baselineEnv ? { [opts.baselineEnv]: revision === 'before' ? '1' : '0' } : {};
     console.log(`${revision}: testing`);
     try {
-      await run('xcodebuild', [...common, '-resultBundlePath', path.join(out, 'evidence.xcresult'), 'test-without-building', ...testArgs(opts, revision)], { cwd: ios, log, env });
+      await run('xcodebuild', [...common, '-resultBundlePath', result, 'test-without-building', ...testArgs(opts, revision)], { cwd: ios, log, env });
     } finally {
       if (video) {
         video.kill('SIGINT');
-        await new Promise(resolve => video.on('exit', resolve));
+        await recorded;
+        if (!stopped) shrinkVideo(path.join(out, opts.video));
       }
     }
   } finally {
@@ -249,16 +283,19 @@ async function capture(opts, revision, repo) {
       try { execFileSync('xcrun', ['simctl', 'shutdown', device], { stdio: 'ignore' }); } catch {}
       try { execFileSync('xcrun', ['simctl', 'delete', device], { stdio: 'ignore' }); } catch {}
     }
-    const result = path.join(out, 'evidence.xcresult');
-    if (fs.existsSync(result)) {
+    // Gigabytes of rebuildable output, so it goes even with --keep.
+    for (const build of ['DerivedData', 'Protocol/.build']) fs.rmSync(path.join(tree, 'apps/ios', build), { recursive: true, force: true, maxRetries: 3 });
+    if (!opts.keep) git(repo, 'worktree', 'remove', '--force', tree);
+    if (!stopped && fs.existsSync(result)) {
       const shots = path.join(out, 'shots');
       execFileSync('xcrun', ['xcresulttool', 'export', 'attachments', '--path', result, '--output-path', shots], { stdio: 'ignore' });
       readableNames(shots);
     }
-    if (!opts.keep) git(repo, 'worktree', 'remove', '--force', tree);
   }
   const shots = fs.existsSync(path.join(out, 'shots')) ? fs.readdirSync(path.join(out, 'shots')).filter(f => f.endsWith('.png')).length : 0;
   if (!shots) throw new Error(`${revision}: the test passed but attached no screenshots`);
+  // Only a passing run gets here: a failed one keeps its bundle for diagnosis.
+  if (!opts.keep) fs.rmSync(result, { recursive: true, force: true });
   console.log(`${revision}: ${shots} screenshot(s) in ${path.relative(repo, out)}/shots`);
 }
 
@@ -275,9 +312,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(2);
   }
   const repo = git(path.dirname(fileURLToPath(import.meta.url)), 'rev-parse', '--show-toplevel');
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
   let failed = false;
   // One revision at a time: two Xcode builds at once starve a laptop and any CI runner VM on it.
   for (const revision of opts.revisions) {
+    if (stopped) break;
     try {
       await capture(opts, revision, repo);
     } catch (error) {
@@ -285,5 +324,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error(`${revision}: ${error.message}`);
     }
   }
-  process.exit(failed ? 1 : 0);
+  process.exit(stopped ? 128 + os.constants.signals[stopped] : failed ? 1 : 0);
 }

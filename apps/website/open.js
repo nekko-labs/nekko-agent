@@ -12,7 +12,8 @@
 (function () {
   'use strict';
 
-  var ABSOLUTE = /^(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\[^\\/])/;
+  var ABSOLUTE = /^(?:\/(?![\\/])|[A-Za-z]:[\\/]|\\\\[^\\/])/;
+  var DEVICE = /^\\\\(?:[?.][\\/]|[^\\/]*@)/;
   /** How long the check shows, and how long to wait for the app before offering the download. */
   var pace = { step: 350, appWait: 4000 };
 
@@ -21,7 +22,7 @@
     var params = new URLSearchParams(String(hash || '').replace(/^#/, ''));
     var path = params.get('path');
     if (!path || path.length > 4096 || path.indexOf('\0') !== -1) return null;
-    if (!ABSOLUTE.test(path)) return null;
+    if (!ABSOLUTE.test(path) || DEVICE.test(path)) return null;
     if (path.split(/[\\/]/).indexOf('..') !== -1) return null;
     return path;
   }

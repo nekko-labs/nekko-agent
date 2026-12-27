@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5956 iPhone: Agents and New chat over 4,500 chats (2026-12-27)
+Area: iPhone app, main thread
+Result: improvement
+Conditions: Apple Silicon Mac under heavy other load, Release build of the Swift package, three synthetic computers with 1,500 chats each, medians. Not measured on an iPhone, where each number is larger. `NEKKO_COST=1 swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --filter NewChatCostTests` in `apps/ios/Protocol`.
+
+| Work, each time it is asked for | Before | After |
+|---|---:|---:|
+| Finding the chats that need you (once per redraw of Agents; this part landed first in #5961) | 3,600 ms | 0.8 ms |
+| Every chat's computer (each grouping by computer) | 1,174 ms | 0.4 ms |
+| Grouping by computer | 1,245 ms | 3.6 ms |
+| Every computer's chats as one list | 3.3 ms | under 0.001 ms |
+| Every computer's activity | 0.76 ms | under 0.001 ms |
+
+Why: Agents stays under the open composer and redraws when any chat on any computer changes. For each chat it rebuilt the state of every chat, so the time grew with the square of the list and typing waited for it. #5961 stopped that for the chats that need you; looking up each chat's computer did the same and is fixed here. "Before" is the app without either change. The combined list, activity and each chat's computer are now worked out once per change. The groups (3 to 13 ms) and a provider's model list (29 ms for 400 models, on each effort step) are also kept until something in them changes. Saving a draft with two photos (9 ms) moved off the main thread.
+
 ### #5856 Fleet's map with 2,401 computers (2026-12-25)
 Area: renderer
 Result: new surface, first measurement
@@ -26,6 +41,17 @@ Conditions: Apple Silicon Mac, hidden Electron window with software rendering, 1
 | Fit, all in view | 2,401 | 2.3 ms | 2.5 ms |
 
 Why: each kind, state and size is drawn once and stamped, and only what is in view is drawn. Answers from computers are collected for 50 ms, so a large fleet's arrival doesn't redraw the page once per computer.
+
+### #5789 follow-up. Speed contract: press the app rail's buttons without the pointer (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Linux x64, headless Chromium, `--quick --only memory`, the browser's GPU process paused for 700 ms as Settings is pressed.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that timed out waiting for the Fixed grid setting | 2 of 19 | 0 of 10 |
+
+Why: the rail opens under the pointer and moves Settings 44 px down, away from it, so the rail closes again. A button measured while the rail is closed looks still, and the press can still land on the page. Waiting for the pointer to be over the button did not fix it either (1 failure in 26 runs). The harness now calls the button's own click. These presses are setup, never timed.
 
 ### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
 Area: perf harness
@@ -77,6 +103,119 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
+Area: iOS, Agents list
+Result: improvement in one list calculation, not a tap-to-screen measurement
+Conditions: Apple M1 Max, macOS 27.2.1, optimized Swift tests (-enable-testing -DDEBUG for test fixtures). Temporary FleetTests probe against ac909d605: three fake online computers with 500 distinct chats each, one running and one needing attention. Same preloaded summaries, project grouping, no search. ContinuousClock on the main actor, old then new per pair, one warm-up then five pairs; identical results asserted.
+
+| Needs you filter | Before (seconds) | After (seconds) |
+|---|---:|---:|
+| Median | 0.372149625 | 0.000415333 |
+| Worst | 0.440226083 | 0.0004155 |
+
+Why: the old filter called `activity(on: nil)` once per chat. The new list snapshot reads it once, then filters by ID. This excludes SwiftUI, the rest of navigation and the composer. Check Back then New chat on a busy physical phone separately.
+
+### #5857 One organization of 5,000 people and computers (2026-12-25)
+Area: Nekko Cloud API, renderer
+Result: improvement (heartbeats after a restart), and first numbers at the new limit
+Conditions: Apple M1 Max, macOS, Node 26.8.1, `npm run probe:orgs`: the real API on loopback over in-memory Postgres (PGlite) in the same process, 5,000 members with one computer each, every computer beating once per 30 s, the whole Computers list read every 5 s. Before: 2 runs; after: 3 runs. Not production Postgres: no network round trips, one statement at a time.
+
+| Metric | Before | After |
+|---|---|---|
+| First beat of each computer, median | 12.0, 7.3 ms | 6.3, 6.1, 6.0 ms |
+| First beat of each computer, p99 | 1,638, 558 ms | 125, 148, 100 ms |
+| First beat of each computer, worst | 4,138, 927 ms | 423, 422, 389 ms |
+| Later beats, p99 | 95, 84 ms | 72, 70, 142 ms |
+| Whole list (5 pages, 1.24 MB) during first beats, median | 725, 605 ms | 483, 468, 461 ms |
+
+Why: a beat with the full checks took the organization's exclusive lock and about eight round trips, so computers coming back after a restart went through one at a time. It now shares the lock and checks everything in one statement. Later beats don't touch the database, before or after; their numbers vary with the list reads. Settings (hidden window, 1200 and 390 px wide): finding one computer among 5,000 took 15 and 5 ms, showing 100 more rows 35 and 34 ms (one sample each).
+
+### #5906 Cold chat paint with dependency controls (2026-12-26)
+Area: renderer, cold chat switch
+Result: the original run missed the 48 ms gate. Both matched head samples passed and fell within the base range.
+Conditions: Linux, AMD EPYC 7763 (4 threads), Chrome/159.0.8154.58. The original p95 attempts at `3711edd20` were 48.7, 51.3 and 54.1 ms. The same runner then alternated unprofiled attempts in the order below.
+
+| Cold frame paint (ms) | Base 1 | Head 1 | Head 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| p50 | 35.7 | 35.7 | 36.7 | 36.7 |
+| p95 | 49.7 | 47.5 | 46.8 | 46.2 |
+
+The unchanged base also missed once. The two pairs do not establish a consistent regression or a speedup. Keep the gate unchanged and track the variation in [#712](https://github.com/nekko-labs/nekko-agent/issues/712). [CI report and matched comparison](https://github.com/nekko-labs/nekko-agent/actions/runs/51830084349/job/160237026717).
+
+### #5906 Confirmed dependency pilots through the local daemon (2026-12-26)
+Area: worktree dependency preparation
+Result: npm seed/restore correctness repaired; no performance benefit established
+Conditions: Apple M1 Max, macOS 27.2.1, local APFS, debug daemon, installed
+Homebrew Node 26.8.1/npm 11.19.0 and an empty scoped cache. Node fixture: one
+local workspace and no public tarballs. Rust fixture: two local crates,
+Rust/Cargo 1.96.0, Xcode 27.3, and previously tested sccache 0.23.0. Times are
+request samples after checkout creation (two npm samples and one per Rust
+condition), not a matched benchmark.
+
+| Confirmed request | Outcome / wall time |
+|---|---|
+| npm seed at `2e92035cf` | HTTP 400 at sandboxed Node startup; no successful sample |
+| npm seed after fix | `seeded`, 1.769937833 s / 1.767785875 s |
+| npm restore after seed | `restored`, 979.952417 ms / 935.399334 ms |
+| Rust warm, cold | `compiled`, 5.463312000 s |
+| Rust warm, repeat | `compiled`, 5.434021500 s |
+
+The npm fix lets the loader open the system root directory itself and uses
+an empty OpenSSL config rather than a host config. A second reproduced failure
+came from npm renaming a temp entry while the daemon counted the stage; the
+live check now tolerates that race and rechecks strictly after the process exits.
+Restore resolved the local workspace without running lifecycle scripts or
+advancing saved setup readiness.
+The Rust repeat retained a second compiler cache artifact and the route did not
+report a hit count. These are smoke timings, not a comparison with scoped warm
+npm or Rust without a wrapper. No public tarball or native npm package, actual
+project workload, cross-checkout reuse, or time-to-first-passing-test benefit
+was verified. Both pilots remain off by default.
+
+### Verified Node snapshot adapter versus scoped warm npm (2026-12-26)
+Area: worktree dependency preparation
+Result: regression on the measured fixture; leave the experimental adapter off
+Conditions: Apple M1 Max, macOS 27.2.1, same local APFS volume, Rust release
+optimization, Node 26.8.1 (ABI 147), npm 11.19.0. One synthetic fixture with 128
+locally generated cached tarballs, one literal workspace and one incompatible
+optional package. Nine fresh destinations per method, sequentially alternating
+which method went first. No host cache or network. The warm comparison was
+`npm ci --offline --ignore-scripts` with the same npm flags and scoped cache.
+Restore time includes eligibility, both integrity walks, clone and activation;
+first probe adds a fresh Node process resolving the installed package and the
+local workspace. The lifecycle and native build canaries did not run.
+
+| Metric, ms | Scoped warm npm | Verified APFS restore |
+|---|---:|---:|
+| Dependency files, median | 1,113.64 | 2,778.15 |
+| Dependency files, slowest (nearest-rank p95, n=9) | 1,292.98 | 2,899.43 |
+| First passing probe, median | 1,163.35 | 2,824.19 |
+| First passing probe, slowest (nearest-rank p95, n=9) | 1,339.47 | 2,946.93 |
+| Failures | 0 of 9 | 0 of 9 |
+
+Dependency-file samples (ms): warm npm `1159.62, 1125.37, 1109.87, 1113.64,
+1078.22, 1121.53, 1292.98, 1108.85, 1094.38`; verified restore `2795.75, 2899.43,
+2737.20, 2784.07, 2778.15, 2733.29, 2831.64, 2751.15, 2725.15`. Seed publication
+cost 4,720.51 ms once and recorded 76,473,968 logical bytes with metadata
+allowance; it is not included in hit timing or a measurement of disk allocation.
+The whole restore copies less by using APFS clones, but verifies every file
+before and after cloning. This fixture shows no latency benefit from that trade.
+Checkout creation, contention, physical storage, and actual project builds were
+not measured. Reproduce with the `verified_restore_vs_warm_npm` test described
+in the [integration contract](build-storage.md#verified-node-snapshot-adapter).
+### Local Rust compiler warming fixture (2026-12-26)
+Area: daemon build setup
+Result: cache hit, but slower on the fixture; leave disabled
+Conditions: arm64 macOS 27.2.1, APFS, Rust/Cargo 1.96.0, Xcode 27.3, sccache 0.23.0. One matched two-crate fixture with non-incremental compilation for the dependency only. One sequential sample per condition via the exact new module in a focused test harness, while a separate local daemon test binary was compiling. Includes approval, metadata, temporary target setup and teardown, and optional server startup and stats. Compiles tests without running them.
+
+| Condition | Wall time | Rust cache hits |
+|---|---:|---:|
+| No wrapper | 980.965542 ms | n/a |
+| Cold prewarm | 1.554995167 s | 0 |
+| Foreground compile after prewarm | 1.499688167 s | 1 |
+
+An otherwise identical compile under another trust scope missed. Cache startup and the continuing need to compile/link the main test mean this small run did not demonstrate a speedup, even before charging for the warm job. This is not a first-passing-test, repeat-edit, or four-chat load benchmark; cross-checkout hits, toolchain/target/feature variations, aggregate disk pressure and crash recovery are unverified. Reproduce with the `optional_sccache_reuses_only_eligible_artifacts_and_not_another_scope` daemon test and a trusted `NEKKO_RUST_WARM_SCCACHE` path.
 
 ### #5844 Run twelve iPhone capture recipes only on demand (2026-12-25)
 Area: CI runner
@@ -2859,6 +2998,11 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
+- iPhone Library cards draw their own pictures (#5926): when a file's computer sent no picture, the phone makes one from the synced file, two web pages or diagrams and two others at a time, only for cards on screen, then keeps it as a small JPEG beside the file. A web page costs the most: a hidden 1440-wide web view for about a second, 28 s at the longest for one that is stuck. Unit tests check what is drawn for each kind of file; scroll frame times, memory and battery on a phone with a real account's Library are not measured.
+
+- Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 
 - Phones and an offline computer (#5746): perceived-latency change, nothing timed on a device. The case: Philip opened a chat on his iPhone with his MacBook offline and it took about 15 s to sync. The wait was the handshake timeout (`handshakeTimeout`, 15 s), which calls sat out even after the relay had said `agent-offline`, plus up to 4 s per LAN or tailnet dial that hangs while the computer sleeps. Now the relay's offline word ends the wait, and the phone asks the hosted relay (`/room-presence`) while dialing direct addresses and moves to it when the computer is away. Unit tests (iPhone NekkoProtocol, Android protocol) check that a call fails within 1 s instead of the 10 s wait they configure, and that an offline answer moves to the relay without dialing the tailnet. Not measured: time from tapping a chat to its saved copy and *offline* on a real iPhone and Android phone against the deployed relay, before and after.
 

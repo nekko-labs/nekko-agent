@@ -18,11 +18,11 @@ import { useStore } from '../../store.js';
 import { Badge, StatusDot, Toggle } from '../primitives/index.js';
 import { CheckIcon, ChevronIcon, CopyIcon, TerminalIcon } from '../../icons.js';
 import { SettingsIcon } from '../../gentleface-icons.js';
-import { SettingRow } from '../SettingsSection.js';
+import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { tx, useTexts } from '../../texts.js';
 
 /**
- * The agent server, in Settings > Server: Nekko Agent as something other
+ * The agent server, in Settings > Connectors and tools: Nekko Agent as something other
  * programs can drive.
  *
  * Three answers to "how do I get at this from outside the window", building
@@ -55,7 +55,7 @@ export function AgentServerSection() {
     return () => clearInterval(t);
   }, [refresh]);
 
-  if (!status) return null;
+  if (!status) return <p className="text-xs text-ink-faint">{tx('Checking…')}</p>;
 
   const { settings, running } = status;
   // The web and self-hosted editions are already serving this page, so there is
@@ -83,30 +83,26 @@ export function AgentServerSection() {
   const word = busy ? tx('Working…') : running ? tx('Running') : tx('Stopped');
 
   return (
-    <section id="agent-server" aria-labelledby="agent-server-heading" className="settings-section min-w-0" data-agent-server>
-      {/* The switch reads `running` (is it listening) but flips `enabled`
-          (should it be), which is the setting the backend acts on. */}
-      <div className="flex min-w-0 items-start gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 id="agent-server-heading" className="text-base font-semibold">{tx('Agent server')}</h2>
-          <p className="mt-(--q-tight) text-xs text-ink-faint">
-            {tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[0]}<span className="font-mono">nekko-agent</span>{tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[1]}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2" data-agent-server-status>
-          <StatusDot tone={busy ? 'warning' : running ? 'success' : 'neutral'} />
-          <span className="text-sm text-ink-soft">{canToggle ? word : tx('Serving this page')}</span>
-          {canToggle && (
-            <Toggle
-              value={running}
-              onChange={() => void save({ enabled: !settings.enabled })}
-              disabled={busy}
-              label={running ? tx('Stop the agent server') : tx('Start the agent server')}
-            />
-          )}
-        </div>
-      </div>
-
+    <SettingsSection
+      id="agent-server"
+      data-agent-server
+      title={tx('Agent server')}
+      help={<>{tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[0]}<span className="font-mono">nekko-agent</span>{tx('Lets the {cli} CLI, scripts and other agents (over MCP) drive this app.').split('{cli}')[1]}</>}
+      // The switch reads `running` (is it listening) but flips `enabled`
+      // (should it be), which is the setting the backend acts on.
+      actions={<div className="flex shrink-0 items-center gap-2" data-agent-server-status>
+        <StatusDot tone={busy ? 'warning' : running ? 'success' : 'neutral'} />
+        <span className="text-sm text-ink-soft">{canToggle ? word : tx('Serving this page')}</span>
+        {canToggle && (
+          <Toggle
+            value={running}
+            onChange={() => void save({ enabled: !settings.enabled })}
+            disabled={busy}
+            label={running ? tx('Stop the agent server') : tx('Start the agent server')}
+          />
+        )}
+      </div>}
+    >
       {running && (
         <div className="mt-(--q-inline) flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <CopyPill value={`${url}/api`} title={tx('Copy the address other tools should point at')} />
@@ -177,7 +173,7 @@ export function AgentServerSection() {
           )}
         </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 

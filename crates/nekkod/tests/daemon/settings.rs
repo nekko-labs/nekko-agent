@@ -510,7 +510,7 @@ async fn a_phone_applies_and_edits_saved_modes_through_the_daemon() {
     // A dry run says what a proof would be needed for, and writes nothing: Ask to Guardrails raises.
     let (_, dry) =
         post(d.port, "savedModes:apply", json!(["s_empty", "fusion", { "dryRun": true }]), Some(TOKEN)).await;
-    assert_eq!(dry, json!({ "needsProof": true }));
+    assert_eq!(dry, json!({ "needsProof": true, "raisesMode": true }));
     let (_, chat_now) = post(d.port, "session:get", json!(["s_empty"]), Some(TOKEN)).await;
     assert!(chat_now.get("savedModeId").is_none());
     // The gate's own flag: a mode that needs a proof is refused when none was verified, and runs when one was.
@@ -537,7 +537,7 @@ async fn a_phone_applies_and_edits_saved_modes_through_the_daemon() {
     // The same mode again changes no guarded option and raises nothing: no proof.
     let (_, dry) =
         post(d.port, "savedModes:apply", json!(["s_empty", "fusion", { "dryRun": true }]), Some(TOKEN)).await;
-    assert_eq!(dry, json!({ "needsProof": false }));
+    assert_eq!(dry, json!({ "needsProof": false, "raisesMode": false }));
 
     // Sandbox is not entered from here: everything else applies and the reply says so.
     let (_, sandbox) = post(d.port, "savedModes:apply", json!(["s_empty", "risky-business"]), Some(TOKEN)).await;
@@ -560,6 +560,12 @@ async fn a_phone_applies_and_edits_saved_modes_through_the_daemon() {
         let (status, _) = post(d.port, "savedModes:apply", bad, Some(TOKEN)).await;
         assert_ne!(status, 200);
     }
+
+    // An edit's dry run says whether it raises a mode, and writes nothing.
+    let star = json!([{ "kind": "star", "modeId": "fusion" }, { "dryRun": true }]);
+    let (_, dry) = post(d.port, "savedModes:edit", star, Some(TOKEN)).await;
+    assert_eq!(dry, json!({ "raisesMode": false }), "Guardrails is the default already");
+    assert!(on_disk().get("defaultSavedModeId").is_none());
 
     // The first edit while no list is saved stores the starters with the change.
     assert!(on_disk().get("savedModes").is_none());

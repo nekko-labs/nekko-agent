@@ -1,5 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance } from "fastify";
+import { clientIp } from "./client-ip.js";
 
 /**
  * The token exchange for connectors whose OAuth app needs a client secret (Atlassian). The desktop calls
@@ -28,7 +29,7 @@ const text = (v: unknown, max: number): v is string => typeof v === "string" && 
 export async function registerConnectorOAuth(app: FastifyInstance, opts: ConnectorOAuthOptions = {}): Promise<void> {
   const limit = opts.rateLimit ?? { max: 30, windowMs: 60_000 };
   const doFetch = opts.fetch ?? fetch;
-  await app.register(rateLimit, { global: false });
+  await app.register(rateLimit, { global: false, keyGenerator: clientIp });
 
   // logLevel silent: the request log would record the IP, and nothing here is worth a line.
   app.post("/v1/connector-oauth/atlassian/token", { logLevel: "silent", config: { rateLimit: { max: limit.max, timeWindow: limit.windowMs } } }, async (req, reply) => {

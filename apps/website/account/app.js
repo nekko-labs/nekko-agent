@@ -10,7 +10,7 @@ import {el, action, row, feedback, clearFeedback, successMsg} from './ui.js';
 import {renderTrialStart} from './trial-start.js';
 import {startRequest, shouldOpenTrialStart} from './trial-helpers.js';
 import {
-  formatMoney, formatDate, daysUntil, intervalLabel, intervalPer,
+  invoiceUrl, formatMoney, formatDate, daysUntil, intervalLabel, intervalPer,
   planDetailLine, derivePlanState, testMethodLabel, formatTaxRate,
 } from './helpers.js';
 
@@ -627,7 +627,9 @@ async function showInvoices(root, active) {
       viewBtn.disabled = true;
       try {
         const {url} = await api('/v1/billing/invoices/' + inv.id + '/link', 'POST');
-        window.open(url, '_blank', 'noopener,noreferrer');
+        const link = invoiceUrl(url, getBase());
+        if (!link) throw new Error('Could not open invoice.');
+        window.open(link, '_blank', 'noopener,noreferrer');
       } catch (e) {
         feedback(root, e.message);
       } finally {

@@ -7,7 +7,8 @@
 //! This only checks the request's shape and narrows what the computer
 //! returns. The daemon (`crates/nekkod/src/saved_modes.rs`) applies a mode to
 //! the chat, edits the list under the settings lock and decides whether an
-//! apply needs a signed Change proof; the gate asks it (`dryRun`) and tells it
+//! apply needs a signed Change proof and whether an apply or edit raises a
+//! mode, which also takes a step-up; the gate asks it (`dryRun`) and tells it
 //! whether a proof was verified (`proven`).
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
@@ -119,7 +120,12 @@ pub fn apply_args(args: &[Value], proven: bool) -> Vec<Value> {
     vec![args[0].clone(), args[1].clone(), json!({ "requireProof": true, "proven": proven })]
 }
 
-/// The dry run the gate asks first: does this apply need a signed Change proof?
+/// The dry run the gate asks before an edit: does it raise what a new chat, or the mode it changes, may do?
+pub fn dry_run_edit(args: &[Value]) -> Vec<Value> {
+    vec![args[0].clone(), json!({ "dryRun": true })]
+}
+
+/// The dry run the gate asks first: does this apply need a signed Change proof, and does it raise the chat's mode?
 pub fn dry_run_args(args: &[Value]) -> Vec<Value> {
     vec![args[0].clone(), args[1].clone(), json!({ "requireProof": true, "dryRun": true })]
 }

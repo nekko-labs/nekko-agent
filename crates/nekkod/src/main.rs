@@ -23,6 +23,9 @@ mod auto_continue;
 mod automation;
 mod awake;
 mod background;
+mod billing;
+mod dependency_manager;
+mod energy;
 
 mod boot;
 mod builds;
@@ -48,6 +51,16 @@ mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
+// Built and tested independently; admission integration is opt-in and separate.
+#[allow(dead_code)]
+mod dependency_snapshots;
+// The authenticated dependency approval and foreground policy wire up this pilot separately.
+#[allow(dead_code)]
+mod dependency_warm;
+// The scoped setup caller lands separately.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
+mod dependency_storage;
 mod desktop;
 mod dlp;
 mod downloads;
@@ -57,6 +70,7 @@ mod feedback;
 mod fleet;
 mod fleet_alerts;
 mod fleet_setup;
+mod folder_trust;
 mod gcp;
 mod harness;
 mod heic;
@@ -66,6 +80,7 @@ mod hypergate;
 mod image_turns;
 mod import;
 mod installs;
+mod kept_files;
 mod keys;
 mod layout;
 mod library;
@@ -115,6 +130,7 @@ mod processes;
 mod procgroup;
 mod profile_cloud;
 mod profiles;
+mod projects;
 mod prompt_profile;
 mod providers;
 mod remote;
@@ -136,6 +152,7 @@ mod runtimes;
 mod sandbox;
 mod saved_chats;
 mod saved_modes;
+mod secure_run;
 mod security;
 mod servers;
 mod service_management;
@@ -256,6 +273,7 @@ fn main() -> std::process::ExitCode {
         let run = procgroup::run_dir(&machine_dir);
         procgroup::reap_leftovers(&run);
         procgroup::track(&run);
+        secure_run::sweep(&machine_dir);
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
@@ -339,6 +357,7 @@ fn open_stores(
     );
     // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
+    let _ = accounts.cloud.set(Arc::downgrade(&cloud));
     // Its connected computers: their keys in its namespace, their Model Servers in its settings.
     let computers = computers::Computers::of_scope(machine, &scope, hub.clone(), settings.clone());
     Arc::new(profiles::ProfileStores {
@@ -899,6 +918,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 procgroup::hard_exit("shutdown took too long");
             });
             let _ = drain_tx.send(());
+            after.turns.dependency_setup.pilots.shutdown().await;
             if tokio::time::timeout(DRAIN, &mut serve).await.is_err() {
                 eprintln!("nekkod: open connections did not close; shutting down anyway");
             }

@@ -6,10 +6,11 @@ import { createHtmlPreviewServer, HtmlPreviewRefusal, probeLoopbackLink, type Ht
  * a port of their own beside the UI (never on the UI's origin, which would
  * hand a page's scripts the API), at the host name the browser used to reach
  * the UI. Requests reach here through `/api/:channel`, behind the same token
- * and origin checks as every engine call.
+ * and origin checks as every engine call. A browser can't stop a frame from
+ * leaving for another address, so the server holds each offline page itself.
  */
 export function localHtmlPreview(options: HtmlPreviewServerOptions) {
-  const server = createHtmlPreviewServer(options);
+  const server = createHtmlPreviewServer({ ...options, contain: true });
   return {
     async call(channel: string, args: unknown[], hostHeader: string | undefined): Promise<HtmlPreviewServed | null> {
       if (channel === HTML_PREVIEW_CHANNELS.release) {

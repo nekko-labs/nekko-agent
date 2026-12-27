@@ -26,7 +26,7 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
     setOpenError('');
     if (sandbox || !target) return;
     let active = true;
-    const read = vector ? window.nekko.readFile(target) : window.nekko.readImageThumbnail?.(target);
+    const read = vector ? window.nekko.readFile(target, { kept: true }) : window.nekko.readImageThumbnail?.(target);
     if (read) void read.then(file => {
       const data = localImageData(target, file);
       const missing = !file.binary && !file.truncated && !file.imageDataUrl && !file.content;
@@ -48,7 +48,7 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
     setOpening(true);
     setOpenError('');
     try {
-      const original = localImageData(target, await window.nekko.readFile(target));
+      const original = localImageData(target, await window.nekko.readFile(target, { kept: true }));
       if (!request.signal.aborted) {
         if (original) chat.open([{ src: original, alt: title }], 0);
         else setOpenError(tx('Original unavailable in the photo viewer'));

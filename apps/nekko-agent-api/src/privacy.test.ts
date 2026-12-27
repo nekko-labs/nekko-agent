@@ -17,6 +17,7 @@ let driver: MemoryDriver;
 beforeEach(async () => {
   db = pgliteDb(new PGlite());
   await migrate(db, undefined, { lock: false });
+  await db.query("insert into feature_flags (key, state) values ('cloud-machines', 'on')");
   driver = new MemoryDriver();
 });
 afterEach(() => db.close());

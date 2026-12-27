@@ -12,7 +12,9 @@ const LIBRARY_OPEN = 'nekko-agent://library/open';
 const MAX_PATH = 4096;
 
 /** A rooted path: `/home/me/a.html`, `C:\\Users\\me\\a.html` or `\\\\server\\share\\a.html`. */
-const ABSOLUTE = /^(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\[^\\/])/;
+const ABSOLUTE = /^(?:\/(?![\\/])|[A-Za-z]:[\\/]|\\\\[^\\/])/;
+/** A Windows device path (`\\\\?\\`, `\\\\.\\`), or a server named with a port or login: never one we copied. */
+const DEVICE = /^\\\\(?:[?.][\\/]|[^\\/]*@)/;
 
 /** The website page that hands a Library link to the app (apps/website/open.html). */
 export const SITE_OPEN = 'https://nekkoagent.com/open';
@@ -64,8 +66,17 @@ export function parseArtifactLink(url: string): string | null {
   if (parsed.pathname.replace(/\/+$/, '') !== '/open') return null;
   const path = parsed.searchParams.get('path');
   if (!path || path.length > MAX_PATH || path.includes('\0')) return null;
-  if (!ABSOLUTE.test(path)) return null;
+  if (!ABSOLUTE.test(path) || DEVICE.test(path)) return null;
   // A path that climbs out of where it starts is never one we copied.
   if (path.split(/[\\/]/).includes('..')) return null;
   return path;
+}
+
+/**
+ * The computer a `\\\\server\\share` path is on, or null for a path on this one.
+ * Windows signs in to that computer as soon as anything touches the path, so a
+ * link to one asks first.
+ */
+export function pathServer(path: string): string | null {
+  return /^\\\\([^\\/]+)/.exec(path)?.[1] ?? null;
 }

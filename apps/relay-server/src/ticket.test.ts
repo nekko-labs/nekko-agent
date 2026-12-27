@@ -155,6 +155,20 @@ describe('the account channel', () => {
     expect((await t.closed).code).toBe(4003);
   });
 
+  it('takes no large frame before the ticket, and does after', async () => {
+    const { url } = await start();
+    const big = { type: 'auth', access: 'x'.repeat(200_000) };
+    const stranger = await open(`${url}/account`);
+    stranger.send(big);
+    expect((await stranger.closed).code).toBe(1006);
+    const s = await open(`${url}/account`);
+    s.send({ type: 'auth', access: ticket({ scope: 'account' }), kind: 'computer' });
+    expect((await s.next()).type).toBe('ready');
+    s.send(big);
+    s.send({ type: 'access', access: 'nope' });
+    expect(await s.next()).toEqual({ type: 'access-denied' });
+  });
+
   it("tells an account's devices who is online, as they come and go", async () => {
     const { url, accounts } = await start();
     const mac = await join(url, { dev: 'mac' }, 'computer');

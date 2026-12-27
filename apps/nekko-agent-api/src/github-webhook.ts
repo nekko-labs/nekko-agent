@@ -167,6 +167,15 @@ export function registerWebhook(
     // Parse the body as a raw Buffer so we can HMAC the original bytes.
     scope.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
+    // A delivery counts as seen only once it was answered with success, so one
+    // that failed can be redelivered. Handling one twice is harmless: the
+    // request row is unique per repo and comment.
+    scope.addHook("onSend", async (req, reply) => {
+      const delivery = String(req.headers["x-github-delivery"] ?? "");
+      if (reply.statusCode !== 200 || !DELIVERY_RE.test(delivery)) return;
+      await db.query("insert into github_webhook_deliveries (delivery_id) values ($1) on conflict do nothing", [delivery]);
+    });
+
     scope.post("/hooks/github", {
       // 256 KB hard cap per the spec; Fastify's bodyLimit applies before the handler.
       bodyLimit: WEBHOOK_BODY_LIMIT,
@@ -183,13 +192,8 @@ export function registerWebhook(
     if (!DELIVERY_RE.test(delivery)) {
       return reply.code(400).send({ error: "missing-delivery-id" });
     }
-    try {
-      await db.query(
-        "insert into github_webhook_deliveries (delivery_id) values ($1)",
-        [delivery],
-      );
-    } catch {
-      // Duplicate delivery: already processed.
+    const { rows: seen } = await db.query("select 1 from github_webhook_deliveries where delivery_id = $1", [delivery]);
+    if (seen.length) {
       return reply.code(200).send({ ok: true, skipped: "duplicate" });
     }
 
@@ -280,7 +284,9 @@ export function registerWebhook(
           issueNumber,
           fetcher,
         );
+        // GitHub did not say: treat it as a fork, so none of its code is checked out.
         if (prDetails) Object.assign(requestPayload, prDetails);
+        else requestPayload.isFork = true;
       } catch (e) {
         req.log.warn({ err: e }, "webhook: could not fetch PR details; treating as fork");
         requestPayload.isFork = true;
@@ -333,7 +339,7 @@ async function fetchPrDetails(
   prNumber: number,
   fetcher: FetchFn,
 ): Promise<PrDetails | undefined> {
-  const token = await makeInstallationToken(appConfig, installationId, {
+  const token = await makeInstallationToken(appConfig, installationId, repo, {
     pull_requests: "read",
     metadata: "read",
   }, fetcher);

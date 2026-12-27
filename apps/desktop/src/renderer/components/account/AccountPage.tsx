@@ -5,7 +5,7 @@ import { useStore } from '../../store.js';
 import { activeProfile, profilesEnabled } from '../../profiles.js';
 import { fleetGate } from '../../fleet.js';
 import { cloudApi } from '../../cloudApiHelper.js';
-import { ArchiveIcon, ChevronIcon, CloudIcon, GlobeIcon, ShieldIcon, StarIcon, UserIcon, WandIcon } from '../../icons.js';
+import { ArchiveIcon, CloudIcon, GlobeIcon, ShieldIcon, StarIcon, UserIcon, WandIcon } from '../../icons.js';
 import { GfServerIcon } from '../../gentleface-icons.js';
 import { ErrorBoundary } from '../ErrorBoundary.js';
 import { StatusDot } from '../primitives/index.js';
@@ -23,7 +23,9 @@ import { TeamSwitches } from '../cloud/PlanAndBilling.js';
 import { SyncSettings } from '../cloud/SyncSettings.js';
 import { orgGate } from '../cloud/orgModel.js';
 import { useCloudStatus } from '../cloud/useCloudStatus.js';
-import { goToAccountPanel, toggleAccountPanel, useAccountPanels, type AccountPanel } from './accountPanels.js';
+import { SettingsPanel, useSettingsPanelOpen } from '../SettingsPanel.js';
+import { goToSettingsPanel } from '../settingsPanels.js';
+import { useFleetGlance } from './fleetGlance.js';
 import { planWord, syncGlance } from './cloudGlance.js';
 import { CloudInvite } from './CloudInvite.js';
 import { FleetOnOwnServer } from './FleetOnOwnServer.js';
@@ -41,30 +43,6 @@ export function planLine(status: CloudStatus | null, billing: BillingGlance | nu
   if (billing?.status === 'trialing' && billing.trialEndsAt) return tx('Trial, ends {date}', { date: shortDate(billing.trialEndsAt) });
   if (billing?.status === 'active' && billing.currentPeriodEnd) return tx(billing.cancelAtPeriodEnd ? msg('{plan}, ends {date}') : msg('{plan}, renews {date}'), { plan, date: shortDate(billing.currentPeriodEnd) });
   return plan;
-}
-
-function Panel({ id, title, line, attention = false, Icon, shown, forced, children }: {
-  id: AccountPanel; title: string; line?: string; attention?: boolean; Icon: (p: { className?: string }) => React.JSX.Element;
-  shown: boolean;
-  /** Settings search shows everything at once. */
-  forced: boolean;
-  children: React.ReactNode;
-}) {
-  const open = shown || forced;
-  return (
-    <section id={`settings-${id}`} className="account-fold" data-account-panel={id}>
-      <h3>
-        <button type="button" aria-expanded={open} aria-controls={`settings-${id}-body`} onClick={() => toggleAccountPanel(id, shown)}>
-          <Icon className="h-4 w-4 shrink-0 text-ink-soft" />
-          <span className="font-semibold">{title}</span>
-          {line && <span className={`ml-auto min-w-0 truncate text-xs font-normal ${attention ? 'text-warning-text' : 'text-ink-faint'}`}>{line}</span>}
-          <ChevronIcon className={`account-fold-chevron ${line ? '' : 'ml-auto'}`} />
-        </button>
-      </h3>
-      {/* Always mounted, only hidden: links and search find what is inside. */}
-      <div id={`settings-${id}-body`} className="account-fold-body" hidden={!open}>{children}</div>
-    </section>
-  );
 }
 
 function PlanIncludes({ status }: { status: CloudStatus }) {
@@ -85,10 +63,10 @@ function PlanIncludes({ status }: { status: CloudStatus }) {
  * for each thing that belongs to you: plan, sync, fleet, server, profiles,
  * storage, privacy and helping the team.
  */
-export function AccountPage({ settings, update, active, searching, goTo }: {
+export function AccountPage({ settings, update, active, goTo }: {
   settings: AppSettings; update: (patch: Partial<AppSettings>) => unknown;
   /** This page is the one on screen. */
-  active: boolean; searching: boolean; goTo: (page: string) => void;
+  active: boolean; goTo: (page: string) => void;
 }) {
   useTexts();
   const [status, setStatus] = useCloudStatus(true);
@@ -99,7 +77,9 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
   const [pendingCode, setPendingCode] = useState<PendingCode | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const { open: chosen, fleet } = useAccountPanels();
+  const { fleet } = useFleetGlance();
+  const serverOpen = useSettingsPanelOpen('hosting');
+  const storageOpen = useSettingsPanelOpen('storage');
   const sessions = useStore((s) => s.sessions);
   const hasFleet = useStore((s) => s.hasFleet);
   const computers = useStore((s) => s.computers);
@@ -120,25 +100,22 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
     setSignIn(create ? 'welcome' : 'account');
   };
   const sells = !!status?.account?.features?.billing;
-  const seePlans = signedIn && sells ? () => goToAccountPanel('plan') : undefined;
+  const seePlans = signedIn && sells ? () => goToSettingsPanel('plan') : undefined;
   const invite = {
-    signedIn, onStart: signedIn ? seePlans : () => startSignIn(true), onSignIn: () => startSignIn(false), onOwnServer: () => goToAccountPanel('hosting'),
+    signedIn, onStart: signedIn ? seePlans : () => startSignIn(true), onSignIn: () => startSignIn(false), onOwnServer: () => goToSettingsPanel('hosting'),
   };
 
   const syncs = signedIn && status!.sync.phase !== 'needs-plan';
   const gate = orgGate(status);
   const ownFleet = fleetGate(status, computers) === 'ready';
-  // Someone with nothing set up sees what Sync is for before they go looking.
-  const open = chosen ?? (status && !signedIn ? ['cloud'] : []);
   const mine = useMemo(() => sessions.filter((s) => !s.parentSessionId), [sessions]);
   const firstChatAt = useMemo(() => mine.reduce<number | undefined>((t, s) => (s.createdAt && (t === undefined || s.createdAt < t) ? s.createdAt : t), undefined), [mine]);
 
   const sync = syncGlance(status);
   const usage = status?.sync.usage;
-  const panel = (id: AccountPanel) => ({ id, shown: (open as AccountPanel[]).includes(id), forced: searching });
   const name = profile?.displayName || settings.userName?.trim() || '';
   const editName = () => {
-    goToAccountPanel('data');
+    goToSettingsPanel('data');
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-testid="account-name-edit"]')?.click());
   };
 
@@ -153,57 +130,58 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
       <ErrorBoundary label={msg('Milestones')}><Milestones cloud={status} active={active} /></ErrorBoundary>
 
       {signedIn && status && (
-        <Panel {...panel('plan')} title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
+        <SettingsPanel id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
           <PlanIncludes status={status} />
           {sells && <ErrorBoundary label={msg('Plan and billing')}><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
           {/* Decision 0092: how Nekko staff turn billing features on (team accounts only). */}
           {status.account?.plan === 'team' && <TeamSwitches />}
-        </Panel>
+        </SettingsPanel>
       )}
 
-      <Panel {...panel('cloud')} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
+      {/* Someone with nothing set up sees what Sync is for before they go looking. */}
+      <SettingsPanel id="cloud" openByDefault={!!status && !signedIn} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
         <ErrorBoundary label={msg('Sync')}>{syncs ? <SyncSettings /> : <CloudInvite kind="sync" {...invite} />}</ErrorBoundary>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel {...panel('fleet')} title={tx('Fleet')} Icon={GfServerIcon} line={fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off')}>
+      <SettingsPanel id="fleet" title={tx('Fleet')} Icon={GfServerIcon} line={fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off')}>
         <ErrorBoundary label={msg('Fleet')}>
           {gate !== 'signed-out' && gate !== 'needs-plan' ? <OrganizationSettings />
             : ownFleet ? <FleetOnOwnServer settings={settings} update={update} />
               : <CloudInvite kind="fleet" {...invite} />}
         </ErrorBoundary>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel {...panel('hosting')} title={tx('Server')} line={hostingLine(remote, status)} Icon={GlobeIcon}>
+      <SettingsPanel id="hosting" title={tx('Server')} line={hostingLine(remote, status)} Icon={GlobeIcon}>
         <ErrorBoundary label={msg('Server')}>
-          <ServerPanel cloud={status} remote={remote} setRemote={setRemote} open={active && panel('hosting').shown} onSignIn={() => startSignIn(!hasBeenWelcomed())} onSeePlans={seePlans} />
+          <ServerPanel cloud={status} remote={remote} setRemote={setRemote} open={active && serverOpen} onSignIn={() => startSignIn(!hasBeenWelcomed())} onSeePlans={seePlans} />
         </ErrorBoundary>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel {...panel('profile')} title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
+      <SettingsPanel id="profile" title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
         <ErrorBoundary label={msg('Profiles')}><ProfilesSection /></ErrorBoundary>
         <AboutYouSection settings={settings} update={update} />
-      </Panel>
+      </SettingsPanel>
 
-      <Panel {...panel('storage')} title={tx('Storage')} line={usage && usage.limit > 0 ? tx('{n} of {total}', { n: formatBytes(usage.bytes + (usage.parts?.shares ?? 0), true), total: formatBytes(usage.limit, true) }) : tx('This computer')} Icon={ArchiveIcon}>
+      <SettingsPanel id="storage" title={tx('Storage')} line={usage && usage.limit > 0 ? tx('{n} of {total}', { n: formatBytes(usage.bytes + (usage.parts?.shares ?? 0), true), total: formatBytes(usage.limit, true) }) : tx('This computer')} Icon={ArchiveIcon}>
         <ErrorBoundary label={msg('Storage')}>
-          <StorageSettings active={active && panel('storage').shown} goTo={goTo} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} />
+          <StorageSettings active={active && storageOpen} goTo={goTo} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} />
         </ErrorBoundary>
-      </Panel>
+      </SettingsPanel>
 
       {signedIn && status && (
-        <Panel {...panel('data')} title={tx('Privacy and data')} Icon={ShieldIcon}>
+        <SettingsPanel id="data" title={tx('Privacy and data')} Icon={ShieldIcon}>
           <ErrorBoundary label={msg('Account')}>
             <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
             <AccountDataSection />
             <AccountCloseSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} />
           </ErrorBoundary>
-        </Panel>
+        </SettingsPanel>
       )}
 
-      <Panel {...panel('support')} title={tx('Help out the Nekko team')} Icon={WandIcon}>
+      <SettingsPanel id="support" title={tx('Help out the Nekko team')} Icon={WandIcon}>
         <ErrorBoundary label={msg('Usage reports')}><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
         <ErrorBoundary label={msg('GitHub support')}><GitHubStarSupport /></ErrorBoundary>
-      </Panel>
+      </SettingsPanel>
 
       {signIn && <CloudSignIn start={signIn} status={status} pending={pendingCode} onPending={setPendingCode} onClose={() => setSignIn(null)} />}
     </div>

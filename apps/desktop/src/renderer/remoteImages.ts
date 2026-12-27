@@ -21,24 +21,89 @@ export function remoteImageUrl(src: string): string | null {
   }
 }
 
+type EvidenceMessage = {
+  role: string;
+  content?: string;
+  toolCalls?: ReadonlyArray<{ id: string; name: string; input?: unknown }>;
+  toolResult?: { toolCallId?: string; output?: string };
+};
+
+/** Tools whose output is text from outside this computer (crates/nekkod/src/taint.rs `is_source`). */
+function isSource(name: string | undefined): boolean {
+  return name === 'fetch_url' || name === 'web_search' || name === 'browser' || !!name?.startsWith('mcp__');
+}
+
+/** Starts the message a watch wakes a chat with: the model wrote its prompt, not the user (crates/nekkod/src/watches.rs). */
+const WAKE_MARK = '[Agent watch ';
+
+/** Every string in a tool call's input. */
+function words(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  return value && typeof value === 'object' ? Object.values(value).flatMap(words) : [];
+}
+
+/** The address as the browser parses it, or as written. */
+const parsed = (url: string): string => (URL.canParse(url) ? new URL(url).href : url);
+
 /**
- * Text a chat has actually seen from outside the model: tool results (search
- * results, fetched pages, browser output) and the user's own messages. A
- * remote image whose URL appears here loads by itself. One the model wrote
- * out of nowhere waits for a click: a URL invented by the model (or by a page
- * that injected instructions) can carry chat data in its query string, and
- * loading it would send that data to whoever owns the host.
+ * One spelling for text a tool may hand back escaped for JSON, HTML or a URL. Only for comparing:
+ * it joins addresses that differ, which leaves the picture waiting for a click. Same rule as taint.rs `fold`.
  */
-export function remoteImageEvidence(messages: ReadonlyArray<{ role: string; content?: string; toolResult?: { output?: string } }>): string {
+function fold(text: string): string {
+  return text.replace(/\\u0026|&amp;|&#38;|&#x26;/gi, '&')
+    .replace(/(?:%[0-9a-f]{2})+/gi, (run) => new TextDecoder().decode(Uint8Array.from(run.slice(1).split('%'), (h) => parseInt(h, 16))))
+    .replace(/[\\/]+/g, '/').toLowerCase();
+}
+
+/** `text` without the punctuation that closes a sentence or a link around it. A loop: a pattern is slow on a long run of it. */
+function trimEnd(text: string): string {
+  let end = text.length;
+  while (end && '.,;:!?)]}*\\'.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
+/** `output` without the addresses the call's own input carried: a search page repeats its query, an error its address. */
+function withoutRepeats(output: string, input: unknown): string {
+  const given = words(input);
+  if (!given.length || !/https?:/i.test(output)) return output;
+  const bare = given.flatMap((w) => w.split(/[\s"'<>`|()]+/)).map((w) => trimEnd(w).replace(/^[^/]*:\/\//, ''))
+    .filter((w) => /[./]/.test(w));
+  const own = fold([...given, ...bare.map((w) => parsed(`https://${w}`))].join('\n'));
+  const repeats = (address: string) => [address, parsed(address)].some((form) => {
+    const needle = fold(form).replace(/^https?:\//, '').replace(/\/$/, '');
+    for (let at = own.indexOf(needle); needle && at >= 0; at = own.indexOf(needle, at + 1)) {
+      if (/^[.,;:!?)\]}*/]*(?:[\s"'<>`|]|$)/.test(own.slice(at + needle.length))) return true;
+    }
+    return false;
+  });
+  return output.replace(/https?:(?:\\?\/){2}(?:(?!https?:)[^\s"'<>`|])+/gi, (address) => {
+    const url = trimEnd(address);
+    return repeats(url) ? address.slice(url.length) : address;
+  });
+}
+
+/**
+ * Text a chat has actually seen from outside the model: what its web and MCP
+ * tools returned, and the user's own messages. A remote image whose URL
+ * appears here loads by itself. One the model wrote out of nowhere waits for a
+ * click: a URL invented by the model (or by a page that injected instructions)
+ * can carry chat data in its query string, and loading it would send that data
+ * to whoever owns the host. Output of a command or a file is not evidence: the
+ * model can have written it itself.
+ */
+export function remoteImageEvidence(messages: ReadonlyArray<EvidenceMessage>): string {
   const parts: string[] = [];
+  const calls = new Map<string, { name: string; input?: unknown }>();
   for (const m of messages) {
-    if (m.toolResult?.output) {
-      const output = m.toolResult.output;
+    for (const c of m.toolCalls ?? []) calls.set(c.id, c);
+    const call = calls.get(m.toolResult?.toolCallId ?? '');
+    if (m.toolResult?.output && isSource(call?.name)) {
+      const output = withoutRepeats(m.toolResult.output, call?.input);
       parts.push(output);
       // JSON embedded in page data often escapes query separators.
       if (/\\u0026/i.test(output)) parts.push(output.replace(/\\u0026/gi, '&'));
     }
-    if ((m.role === 'tool' || m.role === 'user') && m.content) parts.push(m.content);
+    if (m.role === 'user' && m.content && !m.content.startsWith(WAKE_MARK)) parts.push(m.content);
   }
   return parts.join('\n');
 }

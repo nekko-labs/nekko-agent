@@ -1771,14 +1771,14 @@
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "old_string not found in file. Re-read the same path with read_file (use start_line and end_line to narrow the read; use grep with an unchanged fragment to locate it if needed). Retry with a non-empty old_string that matches exactly once. Preserve indentation and line endings; omit any read_file line-number prefixes.",
             "isError": true
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "old_string not found in file. Possible LF/CRLF line-ending mismatch (use \\r\\n for CRLF). Re-read the same path with read_file (start_line=1, end_line=3). Retry with a non-empty old_string that matches exactly once. Preserve indentation and line endings; omit any read_file line-number prefixes.",
             "isError": true
           },
           "approvals": []
@@ -1813,7 +1813,7 @@
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "old_string not found in file. Re-read the same path with read_file (use start_line and end_line to narrow the read; use grep with an unchanged fragment to locate it if needed). Retry with a non-empty old_string that matches exactly once. Preserve indentation and line endings; omit any read_file line-number prefixes.",
             "isError": true
           },
           "approvals": []
@@ -1841,7 +1841,7 @@
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "old_string not found in file. Re-read the same path with read_file (use start_line and end_line to narrow the read; use grep with an unchanged fragment to locate it if needed). Retry with a non-empty old_string that matches exactly once. Preserve indentation and line endings; omit any read_file line-number prefixes.",
             "isError": true
           },
           "approvals": []
@@ -3872,7 +3872,7 @@
         },
         {
           "result": {
-            "output": "old_string not found in file.",
+            "output": "old_string not found in file. Re-read the same path with read_file (use start_line and end_line to narrow the read; use grep with an unchanged fragment to locate it if needed). Retry with a non-empty old_string that matches exactly once. Preserve indentation and line endings; omit any read_file line-number prefixes.",
             "isError": true
           },
           "approvals": [

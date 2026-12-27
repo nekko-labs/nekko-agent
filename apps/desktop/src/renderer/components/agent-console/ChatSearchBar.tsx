@@ -74,7 +74,7 @@ function rowRanges(row: HTMLElement, pattern: RegExp): Range[] {
   return out;
 }
 
-export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQuery = '' }: {
+export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQuery = '', onQuery, more }: {
   rows: readonly TranscriptRow[];
   /** The transcript's scroller, found from the pane. */
   scrollRoot: () => HTMLElement | null;
@@ -82,6 +82,10 @@ export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQu
   onClose: () => void;
   /** Text to search for at once (a chat opened from a Search chats message match). */
   initialQuery?: string;
+  /** What is being searched for, so the chat can load messages it does not hold yet. */
+  onQuery?: (query: string) => void;
+  /** Older messages are still loading, so the count may grow. */
+  more?: boolean;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [current, setCurrent] = useState(-1);
@@ -100,10 +104,26 @@ export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
+  useEffect(() => { onQuery?.(query); return () => onQuery?.(''); }, [query, onQuery]);
+
+  // Older messages loaded above: stay on the match the reader is at.
+  const shown = useRef<typeof active>(null);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    if (!was || (matches[current]?.rowKey === was.rowKey && matches[current]?.nth === was.nth)) return;
+    const at = matches.findIndex((m) => m.rowKey === was.rowKey && m.nth === was.nth);
+    if (at >= 0) setCurrent(at);
+    // Only when the matches change, not when the reader steps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matches]);
+  useLayoutEffect(() => { shown.current = active; }, [active]);
+
   // Keep the index in range as the chat changes under an open search.
   useEffect(() => {
     if (current >= total) setCurrent(total ? total - 1 : -1);
-  }, [current, total]);
+    // The first match turned up in messages loaded after the search began.
+    else if (current < 0) setCurrent(startMatch(matches));
+  }, [current, total, matches]);
 
   /**
    * Draw every rendered match and the current one on top. Returns the current
@@ -189,7 +209,7 @@ export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQu
         spellCheck={false}
       />
       <span className="chat-search-count tabular-nums" aria-live="polite" data-chat-search-count>
-        {!pattern ? '' : total === 0 ? 'No results' : `${current + 1} of ${total}`}
+        {!pattern ? '' : total === 0 ? (more ? 'Searching…' : 'No results') : `${current + 1} of ${total}${more ? '+' : ''}`}
       </span>
       <button type="button" className="chat-search-btn" onClick={() => step(-1)} disabled={!total} title="Previous match (Shift+Enter)" aria-label="Previous match">
         <ChevronUpIcon className="h-4 w-4" />

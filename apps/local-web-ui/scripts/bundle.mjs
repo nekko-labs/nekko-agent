@@ -83,10 +83,10 @@ const pkg = {
   // Local Web UI, a different artifact, so it publishes under its own name.
   name: 'nekko-agent-local-web-ui',
   version,
-  description: 'AI help on your computer: the self-hosted Local Web UI plus CLI/MCP. Run with `npx nekko-agent-local-web-ui`.',
+  description: 'Nekko Agent in your browser: the self-hosted Local Web UI plus CLI and MCP server. Run with `npx nekko-agent-local-web-ui`.',
   homepage: 'https://nekkoagent.com',
   repository: { type: 'git', url: 'git+https://github.com/nekko-labs/nekko-agent.git', directory: 'apps/local-web-ui' },
-  keywords: ['local-ai', 'self-hosted', 'mcp-server', 'coding-agent'],
+  keywords: ['nekko', 'nekko-agent', 'local-ai', 'local-llm', 'self-hosted', 'mcp-server', 'ai-agent', 'coding-agent'],
   license: 'MIT',
   type: 'module',
   bin: { 'nekko-agent-local-web-ui': 'index.mjs' },

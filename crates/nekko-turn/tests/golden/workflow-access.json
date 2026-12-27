@@ -4246,6 +4246,452 @@
    "verdict": {
     "ok": true
    }
+  },
+  {
+   "command": "gh pr view 12 --json title,body --jq .title",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh pr view https://github.com/o/r/pull/12",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh pr diff 12 -R o/r",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh pr view feat/a/b",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh repo view github.com/o/r",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh api -i repos/o/r/pulls/5",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh api --paginate repos/{owner}/{repo}/pulls -q '.[].title'",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh api -H 'Accept: application/vnd.github.diff' repos/o/r/pulls/5",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh api repos/o/r --jq .environment",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "gh api -iXPUT repos/o/r/pulls/7/merge",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api -iftitle=x repos/o/r/issues",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/r",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api --hostname example.com x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api --no-such x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api rate_limit --jq env.GH_TOKEN",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh pr view 12 --json title -q env",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh option not allowed"
+   }
+  },
+  {
+   "command": "gh api https://example.com/x?d=1",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh may only read from github.com"
+   }
+  },
+  {
+   "command": "gh pr view https://example.com/o/r/pull/1",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh may only read from github.com"
+   }
+  },
+  {
+   "command": "gh pr diff 12 --repo=example.com/o/r",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh may only read from github.com"
+   }
+  },
+  {
+   "command": "gh repo view example.com/o/r",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh may only read from github.com"
+   }
+  },
+  {
+   "command": "gh pr view *",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh and git may not use wildcards or braces that could add an option"
+   }
+  },
+  {
+   "command": "gh pr view {1,2}",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh and git may not use wildcards or braces that could add an option"
+   }
+  },
+  {
+   "command": "git log --oneline -20 -- 'src/*.rs'",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git diff --stat HEAD~1 -- src/*.rs",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git show HEAD@{1}",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git diff --text",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git fetch origin main",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git fetch origin pull/7/head:pr-7",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git fetch origin +refs/heads/*:refs/remotes/origin/*",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": true
+   }
+  },
+  {
+   "command": "git fetch --upload-pac='x' .",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git fetch --upl=x origin",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git log --outp=x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git diff --ext-diff",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git show --textconv",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git log 'a --output=x b'",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git option not allowed"
+   }
+  },
+  {
+   "command": "git fetch https://example.com/x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git may only fetch from a named remote"
+   }
+  },
+  {
+   "command": "git fetch ../other",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git may only fetch from a named remote"
+   }
+  },
+  {
+   "command": "git fetch example.com:x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git may only fetch from a named remote"
+   }
+  },
+  {
+   "command": "git fetch ext::x",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "git may only fetch from a named remote"
+   }
+  },
+  {
+   "command": "git log -1 {--output=out,HEAD}",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh and git may not use wildcards or braces that could add an option"
+   }
+  },
+  {
+   "command": "git log *",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh and git may not use wildcards or braces that could add an option"
+   }
+  },
+  {
+   "command": "git diff -*",
+   "allowed": [
+    "Bash(gh:*)",
+    "Bash(git:*)"
+   ],
+   "verdict": {
+    "ok": false,
+    "reason": "gh and git may not use wildcards or braces that could add an option"
+   }
   }
  ],
  "disabled": [

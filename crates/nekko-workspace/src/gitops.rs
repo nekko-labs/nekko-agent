@@ -117,9 +117,7 @@ pub async fn exec(bin: &str, dir: &str, args: &[&str], env: &[(&str, &str)], tim
         // An SSH passphrase or host-key question would wait for a terminal.
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
+    cmd.envs(crate::proc::guard(bin, dir, args, env).await);
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;

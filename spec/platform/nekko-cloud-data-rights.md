@@ -89,10 +89,12 @@ Decision: [0150](https://github.com/nekko-labs/nekko-brain/blob/main/products/ne
   `closing: { deleteAt }` so the app can offer to reopen.
 - **200** with a new token and the account object. **400** if not closing.
 
-After the grace period, an hourly job (`sweepClosedAccounts`) hard-deletes
-the user: destroys cloud machines, deletes the user row (cascades to tokens,
-sync data, machine rows), puts the email hash on the suppression list, then
-deletes the Supabase Auth user. Invoices are retained for tax law (GDPR
+After the grace period, an hourly job (`sweepClosedAccounts`) deletes the
+account through the same `deleteAccount` as `DELETE /v1/account`, orgs it alone
+owns included. If billing or a cloud machine can't be stopped, the account
+stays, `ALERT_EMAIL` is told and the next run tries again. Reopening before the
+row is deleted wins. Either way of deleting also removes the name and address
+kept from opening shared files. Invoices are retained for tax law (GDPR
 Art. 17(3)(b)); the invoice `user_id` column becomes NULL (migration 0025,
 `ON DELETE SET NULL`).
 

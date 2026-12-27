@@ -546,7 +546,7 @@ function Inline({ text }: { text: string }) {
 const compact = formatCount;
 
 /** "3 months ago", for the is-this-maintained question. */
-function ago(ms: number): string {
+export function ago(ms: number): string {
   const days = Math.floor((Date.now() - ms) / 86_400_000);
   if (days <= 0) return tx('today');
   if (days === 1) return tx('yesterday');

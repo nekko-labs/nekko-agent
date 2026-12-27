@@ -57,7 +57,9 @@ public enum RelayRoute: Equatable, Sendable {
     public static func host(_ url: String) -> String {
         var s = url.trimmingCharacters(in: .whitespaces)
         if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
-        if let at = s.firstIndex(of: "@") { s = String(s[s.index(after: at)...]) }
+        // Only an "@" before the path ends a user name: one later in the URL is not a host.
+        let authority = s.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        if let at = authority.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }
         if s.hasPrefix("[") {
             guard let end = s.firstIndex(of: "]") else { return "" }
             return String(s[s.index(after: s.startIndex)..<end]).lowercased()

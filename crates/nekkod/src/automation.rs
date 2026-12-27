@@ -374,6 +374,10 @@ impl WorkflowHost for Engine {
         let (cmd, cwd) = (cmd.to_string(), cwd.to_string());
         Box::pin(async move {
             use nekko_tools::{BashLimits, CommandRunner, Failure, RunRequest, ShellRunner};
+            if crate::dependency_manager::reserved_cwd(&cwd) {
+                return ShellResult { stdout: String::new(), stderr: String::new(), error: Some(
+                    "Standalone workflow shells have no managed dependency launch path. Use a managed chat step instead.".into()), killed: false };
+            }
             let cancel = nekko_tools::Cancel::new();
             // The step's own timeout, by cancelling: the shell's result then
             // says it was stopped, which is how a timeout is told apart.

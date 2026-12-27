@@ -211,6 +211,7 @@ impl OpenAiCompatProvider {
             }
         };
         let mut parser = ChatParser::new(DecodeClock::new(self.io.clock.clone()));
+        parser.openrouter = self.config.kind == ProviderKind::Openrouter;
         let mut sse = SseParser::default();
         while let Some(bytes) = sink.read(&mut res).await? {
             let batch = sse.feed(&bytes);
@@ -751,6 +752,7 @@ struct PartialCall {
 
 /// Turns `/chat/completions` stream events into chunks.
 pub(crate) struct ChatParser {
+    openrouter: bool,
     /// By `index`, in first-seen order (a JS `Map`).
     calls: Vec<(String, PartialCall)>,
     /// `include_usage` puts the usage event after the last content event, so
@@ -760,7 +762,7 @@ pub(crate) struct ChatParser {
 
 impl ChatParser {
     pub(crate) fn new(decode: DecodeClock) -> Self {
-        Self { calls: Vec::new(), decode }
+        Self { calls: Vec::new(), decode, openrouter: false }
     }
 
     pub(crate) fn event(&mut self, data: &str) -> Vec<ProviderChunk> {
@@ -794,6 +796,10 @@ impl ChatParser {
             let (input_tokens, cache_read_tokens, cache_write_tokens) =
                 super::prompt_caching::usage(usage, "prompt_tokens");
             out.push(ProviderChunk::Usage {
+                cost_usd: usage
+                    .get("cost")
+                    .and_then(Value::as_f64)
+                    .filter(|c| self.openrouter && c.is_finite() && *c >= 0.0),
                 input_tokens,
                 cache_read_tokens,
                 cache_write_tokens,
@@ -846,6 +852,23 @@ impl ChatParser {
 #[cfg(test)]
 mod finish_reason_tests {
     use super::*;
+
+    #[test]
+    fn only_openrouter_reports_nonnegative_costs() {
+        for (openrouter, value, expected) in [
+            (true, json!(0.014), Some(0.014)),
+            (true, json!(0), Some(0.0)),
+            (true, json!(-1), None),
+            (true, Value::Null, None),
+            (false, json!(1), None),
+        ] {
+            let mut parser = ChatParser::new(DecodeClock::new(Io::default().clock));
+            parser.openrouter = openrouter;
+            let chunks = parser.event(&json!({"usage":{"cost":value}}).to_string());
+            let [ProviderChunk::Usage { cost_usd, .. }] = chunks.as_slice() else { panic!() };
+            assert_eq!(*cost_usd, expected);
+        }
+    }
 
     #[test]
     fn only_exact_length_marks_an_output_limit_and_discards_unfinished_calls() {

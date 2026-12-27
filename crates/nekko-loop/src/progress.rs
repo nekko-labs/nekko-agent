@@ -1,7 +1,5 @@
-//! Tool-loop detection (`packages/core/src/agent/progress.ts`): trips when the
-//! same call keeps coming back with the same result, or one tool keeps failing
-//! in a row. Mirror any change in the TS file; the golden runs hold both to the
-//! same behavior.
+//! Tool-loop detection: trips when a call keeps returning the same result, a
+//! tool keeps failing, or consecutive calls to a tool hit the same failure.
 
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -36,10 +34,13 @@ pub struct LoopDetector {
     recent: VecDeque<String>,
     streak_tool: String,
     streak: usize,
+    last_failure: Option<(String, bool)>,
+    repeated_failure: bool,
 }
 
 impl LoopDetector {
-    /// Record one finished call; `Some(reason)` when the run looks stuck.
+    /// Record one finished call; `Some(reason)` when an existing safeguard trips.
+    /// Check `failure_strategy` after recording the whole batch of results.
     pub fn push(&mut self, call: &Value, result: &Value) -> Option<String> {
         let name = call.get("name").and_then(Value::as_str).unwrap_or("");
         let is_error = result.get("isError") == Some(&Value::Bool(true));
@@ -50,6 +51,16 @@ impl LoopDetector {
         while self.recent.len() > LOOP_WINDOW {
             self.recent.pop_front();
         }
+
+        let failure = is_error.then(|| failure_signature(name, result, output)).flatten();
+        let same_failure = failure.is_some_and(|(text, syntax)| {
+            name == self.streak_tool
+                && self.last_failure.as_ref().is_some_and(|(last, was_syntax)| text == last && syntax == *was_syntax)
+        });
+        if !same_failure {
+            self.last_failure = failure.map(|(text, syntax)| (text.to_string(), syntax));
+        }
+        self.repeated_failure = same_failure;
 
         if is_error && name == self.streak_tool {
             self.streak += 1;
@@ -71,12 +82,87 @@ impl LoopDetector {
         None
     }
 
+    /// Two adjacent failures are enough to ask for a different strategy. Use
+    /// the latest result so a recovery later in the same batch isn't nudged.
+    pub(crate) fn failure_strategy(&self) -> Option<(String, String)> {
+        if !self.repeated_failure {
+            return None;
+        }
+        let reason = format!("{} returned the same error on consecutive calls", self.streak_tool);
+        let next = if self.last_failure.as_ref().is_some_and(|(_, syntax)| *syntax) {
+            "Look up the exact tool signature with `search_tools`, then start with one minimal call in a plain JavaScript async body: no Markdown fences, TypeScript types or imports."
+        } else {
+            "Check the tool's documented inputs against the error, then test one smaller step or use a different enabled tool if it is allowed for the task."
+        };
+        let prompt = format!(
+            "Change strategy: {reason}. Do not retry the same approach with small argument edits. {next} If no permitted approach remains, stop calling tools and explain the blocker."
+        );
+        Some((reason, prompt))
+    }
+
     /// Forget the window, so a nudged model gets a clean slate.
     pub fn reset(&mut self) {
-        self.recent.clear();
-        self.streak_tool.clear();
-        self.streak = 0;
+        *self = Self::default();
     }
+}
+
+fn failure_signature<'a>(name: &str, result: &Value, output: &'a str) -> Option<(&'a str, bool)> {
+    let output = output.trim();
+    let first = output.lines().next()?.trim();
+    if name.is_empty() || first.is_empty() || result.get("otherProfile").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    // The tool protocol has no general status for these outcomes. Match the
+    // host's control messages, including their Err/Code mode wrappers, without
+    // treating ordinary errors such as "connection refused" as user refusals.
+    let control = first.to_ascii_lowercase();
+    let control = control.strip_prefix("error:").unwrap_or(&control).trim_start();
+    let control = control.strip_prefix("toolerror:").unwrap_or(control).trim_start();
+    if matches!(
+        control.trim_end_matches('.'),
+        "aborted"
+            | "this operation was aborted"
+            | "stopped"
+            | "cancelled"
+            | "canceled"
+            | "denied"
+            | "refused"
+            | "watch registration not approved"
+            | "sandbox action not approved"
+            | "the turn ended before this call ran"
+            | "this tool is disabled or unavailable for this chat"
+    ) || [
+        "approval required",
+        "approval denied",
+        "user denied",
+        "user declined",
+        "user refused",
+        "blocked by guardrail",
+        "blocked by hook",
+        "blocked by a hook",
+        "denied: unattended automation run",
+        "interrupted: stopped by user",
+    ]
+    .iter()
+    .any(|prefix| control.starts_with(prefix))
+        || [
+            "not approved by user",
+            "was not approved, so nothing was",
+            "cancelled by user",
+            "canceled by user",
+            "outside what this chat may use",
+            "outside this chat's folders, and access was not allowed",
+            "outside the workspace folders. add the folder or switch sandbox mode",
+        ]
+        .iter()
+        .any(|message| control.contains(message))
+    {
+        return None;
+    }
+    // Code Mode keeps the parser message on the first line and reports the
+    // source location separately. Never collapse unrelated multiline errors.
+    let syntax = name == "run_code" && first.starts_with("Error: JavaScript syntax error: ");
+    Some((if syntax { first } else { output }, syntax))
 }
 
 #[cfg(test)]
@@ -95,6 +181,68 @@ mod tests {
         assert_eq!(d.push(&c, &json!({ "output": "1 failing" })), None);
         assert_eq!(d.push(&c, &json!({ "output": "1 failing" })), None);
         assert!(d.push(&c, &json!({ "output": "1 failing" })).unwrap().contains("same input"));
+    }
+
+    #[test]
+    fn repeated_failure_ignores_input_but_not_an_intervening_result() {
+        let mut d = LoopDetector::default();
+        let a = json!({ "name": "bash", "input": { "command": "first" } });
+        let b = json!({ "name": "bash", "input": { "command": "second" } });
+        let failure = json!({ "isError": true, "output": "connection refused" });
+        let different_tool = json!({ "name": "other" });
+        for (call, intervening) in [
+            (&a, json!({ "output": "connection refused" })),
+            (&a, json!({ "isError": true, "output": "connection timed out" })),
+            (&different_tool, failure.clone()),
+        ] {
+            d.reset();
+            assert_eq!(d.push(&a, &failure), None);
+            assert!(d.failure_strategy().is_none());
+            assert_eq!(d.push(call, &intervening), None);
+            assert_eq!(d.push(&b, &failure), None);
+            assert!(d.failure_strategy().is_none());
+            assert_eq!(d.push(&a, &failure), None);
+            let (reason, prompt) = d.failure_strategy().unwrap();
+            assert!(reason.contains("bash returned the same error"));
+            assert!(prompt.contains("one smaller step"));
+            assert!(!prompt.contains("connection refused"));
+        }
+        d.reset();
+        d.push(&a, &failure);
+        assert!(d.failure_strategy().is_none());
+    }
+
+    #[test]
+    fn only_code_mode_parser_feedback_ignores_later_lines() {
+        let mut d = LoopDetector::default();
+        let a = json!({ "name": "run_code", "input": { "code": "try 1" } });
+        let b = json!({ "name": "run_code", "input": { "code": "try 2" } });
+        let failure = |line| json!({ "isError": true, "output": format!("Error: invalid input\n{line}") });
+        d.push(&a, &failure("missing a path"));
+        d.push(&b, &failure("missing a command"));
+        assert!(d.failure_strategy().is_none());
+    }
+
+    #[test]
+    fn approval_refusal_and_cancellation_do_not_trigger_the_strategy_prompt() {
+        for output in [
+            "Approval required.",
+            "Command not approved by user.",
+            "Error: ToolError: Call not approved by user.",
+            "Blocked by guardrail (protected path).",
+            "Blocked by hook policy: no writes.",
+            "Denied: unattended automation run (bash: disabled)",
+            "Stopped.",
+            "Error: This operation was aborted",
+            "Cancelled by user.",
+        ] {
+            let mut d = LoopDetector::default();
+            for i in 0..3 {
+                let call = json!({ "name": "run_code", "input": { "code": format!("try {i}") } });
+                assert_eq!(d.push(&call, &json!({ "isError": true, "output": output })), None);
+                assert!(d.failure_strategy().is_none(), "{output}");
+            }
+        }
     }
 
     #[test]

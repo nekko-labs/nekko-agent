@@ -8,7 +8,7 @@
  */
 
 import type { MarketplaceSkill } from './skills-market.js';
-import { remoteToMarketSkill, matchRemoteSkill, type SkillSourceListing } from './skill-sources.js';
+import { NEKKO_LABS_OWNER, remoteToMarketSkill, matchRemoteSkill, type SkillSourceListing } from './skill-sources.js';
 import type { RankedSkillRepo, RankingPeriod, SkillRanking } from './skill-ranking.js';
 import { parseSkillMarkdown } from './skill-markdown.js';
 
@@ -104,7 +104,7 @@ function skillCard(skill: MarketplaceSkill): MarketCard {
 function shelfCard(listing: SkillSourceListing): MarketCard {
   const repo = listing.source.repo;
   const owner = repo.split('/')[0] ?? repo;
-  const official = owner.toLowerCase() === 'nekko-labs';
+  const official = owner.toLowerCase() === NEKKO_LABS_OWNER;
   return {
     key: `shelf:${repo.toLowerCase()}`,
     kind: 'collection',
@@ -131,11 +131,15 @@ export function cardMatches(card: MarketCard, query: string): boolean {
   return !!card.listing && card.listing.skills.some((r) => matchRemoteSkill(r, query));
 }
 
+/** Whether Nekko Labs publishes what a card shows. */
+export const isNekkoCard = (card: MarketCard): boolean => card.label === 'Nekko Labs';
+
 /**
  * The grid: skills installed from outside the catalog first, then the built-in
  * catalog, then one card per GitHub shelf (a shelf with one skill shows that
- * skill; a shelf not loaded yet shows as a collection). Empty shelves are left
- * out. A skill appears once.
+ * skill; a shelf not loaded yet shows as a collection). Nekko Labs' own shelf
+ * gives a card for each of its skills. Empty shelves are left out. A skill
+ * appears once.
  */
 export function buildMarketCards(input: BuildCardsInput): MarketCard[] {
   const seen = new Set<string>();
@@ -155,9 +159,9 @@ export function buildMarketCards(input: BuildCardsInput): MarketCard[] {
   for (const l of input.listings) {
     // A loaded shelf (or a default shelf) that holds no skills is left out; one that could not be read still shows.
     if ((l.state === 'live' || l.state === 'index') && l.skills.length === 0) continue;
-    if (l.skills.length === 1 && l.state !== 'none') {
-      const r = l.skills[0]!;
-      add(skillCard(input.resolve(r.id) ?? remoteToMarketSkill(r)), r.id);
+    const ours = l.source.repo.toLowerCase().startsWith(`${NEKKO_LABS_OWNER}/`);
+    if (l.state !== 'none' && l.skills.length > 0 && (ours || l.skills.length === 1)) {
+      for (const r of l.skills) add(skillCard(input.resolve(r.id) ?? remoteToMarketSkill(r)), r.id);
     } else {
       add(shelfCard(l));
     }

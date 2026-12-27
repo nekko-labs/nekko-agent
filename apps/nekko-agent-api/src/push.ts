@@ -167,6 +167,17 @@ function hkdfExpand(prk: Buffer, info: Buffer, length: number): Buffer {
   return Buffer.concat(blocks).slice(0, length);
 }
 
+/** The push services browsers use (Chrome and Edge on Android, Firefox, Safari, Edge on Windows). */
+const PUSH_HOSTS = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
+
+/** Whether an endpoint is a browser push service over https; a subscription is client input, so nothing else is fetched. */
+export function isPushEndpoint(endpoint: string): boolean {
+  if (!URL.canParse(endpoint)) return false;
+  const { protocol, hostname, port, username, password } = new URL(endpoint);
+  if (protocol !== "https:" || port || username || password) return false;
+  return PUSH_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+}
+
 /** Sends one push notification to one endpoint. Throws on network errors; returns false on 404/410 (subscription gone). */
 async function sendPushRaw(
   endpoint: string,
@@ -175,12 +186,15 @@ async function sendPushRaw(
   payload: object,
   vapid: VapidConfig,
 ): Promise<boolean> {
+  if (!isPushEndpoint(endpoint)) throw new Error("not a known push service");
   const plaintext = Buffer.from(JSON.stringify(payload));
   const { body } = await encryptPayload(plaintext, p256dh, authKey);
   const jwt = await vapidJwt(endpoint, vapid);
   const authorization = `vapid t=${jwt},k=${vapid.publicKey}`;
   const res = await fetch(endpoint, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "content-type": "application/octet-stream",
       "content-encoding": "aes128gcm",

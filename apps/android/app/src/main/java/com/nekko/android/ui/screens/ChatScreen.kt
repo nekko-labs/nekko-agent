@@ -113,6 +113,7 @@ import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Block
 import com.nekko.protocol.Purpose
 import com.nekko.protocol.ReplyTopics
+import com.nekko.protocol.SecureRun
 import com.nekko.protocol.PurposeRun
 import com.nekko.protocol.TurnStrategy
 import com.nekko.android.chat.TurnSteps
@@ -294,6 +295,12 @@ private fun ChatScreenContent(
     }
     val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.ready)
+    val failedEarlier = androidx.compose.runtime.rememberUpdatedState(chat.earlierFailed)
+    LaunchedEffect(list, chat.paged) {
+        if (chat.paged) androidx.compose.runtime.snapshotFlow {
+            follow.awayFromEnd && list.firstVisibleItemIndex <= 1
+        }.collect { near -> if (near && !failedEarlier.value) vm.loadEarlier() }
+    }
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
@@ -458,6 +465,35 @@ private fun ChatScreenContent(
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
     val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
         transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
+    }
+    // LazyColumn normally follows the first visible key. At the very top that
+    // key belongs to the loading button, which disappears when the page arrives.
+    var earlierAnchor by remember(list) { mutableStateOf<Pair<Any, Int>?>(null) }
+    var shortFirstRow by remember(list) { mutableStateOf<String?>(null) }
+    val omitted = chat.omittedMessages
+    LaunchedEffect(list, omitted, chat.paged) {
+        val anchor = earlierAnchor
+        earlierAnchor = null
+        if (chat.paged && anchor != null) {
+            val index = rows.indexOfFirst { rowKey(it) == anchor.first }
+            val header = if (omitted > 0) 1 else 0
+            // A single short reply must occupy at least the removed button's height.
+            if (header == 0 && index == 1) {
+                shortFirstRow = rowKey(rows.first())
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            if (index >= 0) list.scrollToItem(index + header, -anchor.second)
+        }
+        if (chat.paged && omitted > 0) {
+            // The old collector can still run after the next chat state arrives.
+            // Only track the layout belonging to this page, not its replacement.
+            androidx.compose.runtime.snapshotFlow { list.layoutInfo.visibleItemsInfo }.collect { visible ->
+                val first = visible.firstOrNull() ?: return@collect
+                if (first.key == "omitted:$omitted") {
+                    earlierAnchor = visible.getOrNull(1)?.let { it.key to it.offset }
+                } else if (first.index > 0) earlierAnchor = null
+            }
+        }
     }
     // How each reply reads in its turn: a note, something left for you, or the reply (spec/chat/thinking-and-replies.md).
     val voices = remember(keyed, chat.running) { keyed.map { it.first }.zip(ReplyTopics.voices(chat.blocks, chat.running, transcript::midTurnVoice)).toMap() }
@@ -738,8 +774,16 @@ private fun ChatScreenContent(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
-                                item(key = "omitted") {
-                                    Text(
+                                item(key = "omitted:${chat.omittedMessages}") {
+                                    if (chat.paged) {
+                                        TextButton(onClick = vm::loadEarlier, enabled = !chat.loadingEarlier, modifier = Modifier.fillMaxWidth()) {
+                                            Text(stringResource(when {
+                                                chat.loadingEarlier -> R.string.chats_loading_earlier
+                                                chat.earlierFailed -> R.string.chats_retry_earlier
+                                                else -> R.string.chats_load_earlier
+                                            }))
+                                        }
+                                    } else Text(
                                         if (chat.omittedMessages == 1) stringResource(R.string.chats_omitted_one)
                                         else stringResource(R.string.chats_omitted_other, chat.omittedMessages),
                                         style = MaterialTheme.typography.bodySmall,
@@ -766,10 +810,22 @@ private fun ChatScreenContent(
                                             val fork = forkAction(block)
                                             // In a pane a message can be dragged into the other pane's message box.
                                             // A reply's links to files and loopback pages open previews from the computer (AN-35).
-                                            CompositionLocalProvider(LocalChatPreviews provides previews) {
+                                            // What was said after a reply ends its secure-run card; nothing runs from an archived chat.
+                                            val said = remember(block, chat.blocks, chat.takesSecureRuns, archivedAt) {
+                                                if (chat.takesSecureRuns && archivedAt == null && block is Block.Assistant && !block.streaming && "secure-run" in block.text.lowercase()) {
+                                                    SecureRun.saidAfter(chat.blocks, block.id)
+                                                } else null
+                                            }
+                                            CompositionLocalProvider(LocalChatPreviews provides previews, com.nekko.android.ui.chat.LocalSecureRunReplies provides said) {
                                                 val reasoning = (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
-                                                if (pane == null) BlockView(block, fork, voice, reasoning) else Box(Modifier.messageDragSource(block, vm.sessionId)) { BlockView(block, fork, voice, reasoning) }
+                                                val pad = shortFirstRow == run.item.first
+                                                if (pane == null && !pad) BlockView(block, fork, voice, reasoning) else {
+                                                    val source = if (pane == null) Modifier else Modifier.messageDragSource(block, vm.sessionId)
+                                                    Box(if (pad) source.heightIn(min = 48.dp) else source) {
+                                                        BlockView(block, fork, voice, reasoning)
+                                                    }
+                                                }
                                             }
                                         }
                                         run is PurposeRun.Group -> {
@@ -827,6 +883,10 @@ private fun ChatScreenContent(
                                             onClose = { vm.closeStarAsk() },
                                         )
                                     }
+                                    // The agent's plan is the last line of the chat, after the activity row and the reply.
+                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
+                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
                                 }
                             }
                         }
@@ -861,7 +921,7 @@ private fun ChatScreenContent(
                 // With no card in the way Nekko stands on the message box, and the quiet lines over it fade for him.
                 val clear = unsent.isEmpty() && vm.shownApproval(chat.approval) == null && vm.shownQuestion(chat.question) == null &&
                     waiting.isEmpty() && archivedAt == null && pane?.tabletop == null
-                if (!clear) androidx.compose.runtime.SideEffect { places.box = null; places.plan = null }
+                if (!clear) androidx.compose.runtime.SideEffect { places.box = null }
                 Column(Modifier.givesWayToNekko(pullUp, clear)) {
                     com.nekko.android.ui.chat.WatcherLines(watches, onCancel = vm::cancelWatch)
                     prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
@@ -933,10 +993,6 @@ private fun ChatScreenContent(
                             Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
                         }
                     }
-                    // The agent's plan, right on the composer's top edge (#2115).
-                    val planUi by vm.plan.collectAsStateWithLifecycle()
-                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                    Box(Modifier.onGloballyPositioned { places.plan = if (clear && it.size.height > 0) it.boundsInRoot().top else null }) { androidx.compose.runtime.key(vm.sessionId) { planUi?.let { com.nekko.android.ui.chat.PlanSheet(it, planMode, vm::setPlanDisplay, showPrs = simple.shown("pr-status", pr = true), onOpenChat = { id -> onOpenChat(id, null) }) } } }
                     // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
                     com.nekko.android.ui.chat.FloatingKeyboardDismiss()
                     val suggestion by vm.suggestion.collectAsStateWithLifecycle()

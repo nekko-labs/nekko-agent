@@ -3,6 +3,7 @@ import {
   buildMarketCards,
   collectionFacts,
   gainedFor,
+  isNekkoCard,
   skillFileFacts,
   skillMarkdownFacts,
   trustLabel,
@@ -87,6 +88,14 @@ describe('buildMarketCards', () => {
     expect(collections.map((c) => c.repo)).toEqual(['o/r']);
     expect(collections[0]!.description).toContain('2 skills');
     expect(cards.some((c) => c.kind === 'skill' && c.title === 'solo')).toBe(true);
+  });
+
+  it("gives each of Nekko Labs' skills a card of its own, and tells them from the rest", () => {
+    const mine = (name: string) => ({ ...remote(name), id: `gh-nl-${name}`, repo: 'nekko-labs/vaizer' });
+    const ours = { ...shelf([mine('a'), mine('b')]), source: { repo: 'nekko-labs/vaizer' } };
+    const cards = buildMarketCards({ ...base, catalog: [], listings: [ours, shelf([remote('c'), remote('d')])] });
+    expect(cards.map((c) => c.kind)).toEqual(['skill', 'skill', 'collection']);
+    expect(cards.map(isNekkoCard)).toEqual([true, true, false]);
   });
 
   it('shows a shelf that is not loaded yet as a collection, and leaves out an empty loaded shelf', () => {

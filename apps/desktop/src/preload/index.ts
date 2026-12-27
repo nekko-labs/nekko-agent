@@ -75,6 +75,7 @@ const bus = {
 
 const api: NekkoApi = {
   ...engineCalls(inv),
+  prepareDependencies: (request) => inv(IpcChannels.chatPrepareDependencies, request),
   getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
   updateSettings: (patch, expectedPrompts, scope) =>
     inv(
@@ -250,6 +251,8 @@ const api: NekkoApi = {
   acpApps: () => inv(IpcChannels.acpApps),
   acpSignIn: (appId) => inv(IpcChannels.acpSignIn, appId),
   getClaudeCodeStatus: (providerId, account) => inv(IpcChannels.claudeCodeStatus, providerId, account),
+  claudeFolderTrust: (sessionId) => inv(IpcChannels.claudeFolderTrust, sessionId),
+  claudeTrustFolder: (sessionId, folder, on) => inv(IpcChannels.claudeTrustFolder, sessionId, folder, on),
   detectHypergate: (port?: number) => inv(IpcChannels.mcpHypergate, port),
   connectHypergate: (port?: number) => inv(IpcChannels.mcpHypergateConnect, port),
   checkHypergate: (port?: number) => inv(IpcChannels.mcpHypergateCheck, port),

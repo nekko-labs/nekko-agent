@@ -222,7 +222,6 @@ async fn run(
             model: model.clone(),
             session_id: session_id.clone(),
             max_output_tokens: v::compaction_sizes(window).1,
-            prompt_caching: settings.get("promptCaching") != Some(&json!(false)),
             ctx: ctx.clone(),
             job: job.clone(),
         };
@@ -239,13 +238,18 @@ async fn run(
         return Err("Compaction cancelled.".into());
     }
 
-    let marker = v::compaction_result(
+    let mut marker = v::compaction_result(
         &messages,
         &plan,
         &format!("compact_{}", nekko_js::uuid()),
         &summary,
         json!(nekko_js::now_ms()),
     );
+    // A new chat starts from the summary alone: it must still know that what was
+    // summed up includes outside text (decision 0054).
+    if crate::taint::Taint::of_chat(&session, None, ctx.profiles.stores_of(&session_id).scope.dir()).tainted() {
+        marker["untrusted"] = json!(true);
+    }
     let target_new = lock(&job.progress).get("target") == Some(&json!("new"));
     let (st, id, before) = (store.clone(), session_id.clone(), session.clone());
     tokio::task::spawn_blocking(move || land(&st, &id, &before, &plan, &marker, target_new))
@@ -303,7 +307,6 @@ struct SummaryCalls {
     model: String,
     session_id: String,
     max_output_tokens: u64,
-    prompt_caching: bool,
     ctx: Ctx,
     job: Arc<Job>,
 }
@@ -339,7 +342,7 @@ impl SummaryCalls {
             // default effort spends minutes per chunk.
             effort: Some(EffortLevel::Low),
             think: Some(false),
-            prompt_caching: Some(self.prompt_caching),
+            prompt_caching: Some(true),
             max_output_tokens: Some(self.max_output_tokens),
             signal: Some(self.job.abort.signal()),
             ..Default::default()

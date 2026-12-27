@@ -391,8 +391,7 @@
      "offline": true,
      "incognito": false,
      "disabledTools": [],
-     "models": "local",
-     "toolApproach": "code"
+     "models": "local"
     }
    },
    {
@@ -1146,6 +1145,7 @@
   "clip_g",
   "clip_l",
   "llm",
+  "llm_vision",
   "t5xxl",
   "taesd",
   "vae"
@@ -1343,7 +1343,8 @@
    "model:cancel",
    "model:next",
    "session:getComposerDraft",
-   "session:images"
+   "session:images",
+   "session:toolOutput"
   ],
   "agent": [
    "attachment:import",

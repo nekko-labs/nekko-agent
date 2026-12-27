@@ -14,6 +14,12 @@ describe('Connectivity notices', () => {
     expect(html).not.toContain('<button');
     expect(renderToStaticMarkup(<ConnectivityNotices notices={[]} />)).toBe('');
   });
+  it('says a folder’s settings were left out on its own, not as internet news', () => {
+    const left: ConnectivityNotice = { id: 'claude_folder_settings', createdAt: 1, kind: 'folderSettings', content: 'They were left out.' };
+    const html = renderToStaticMarkup(<ConnectivityNotices notices={[left]} />);
+    expect(html).toContain('They were left out.');
+    expect(html).not.toContain('Internet connectivity');
+  });
   it('deduplicates persisted/live incognito notices, orders timestamps and bounds history', () => {
     expect(mergeConnectivityNotices([notice('a', 2)], [notice('a', 2), notice('b', 1)]).map(n => n.id)).toEqual(['b', 'a']);
     const many = Array.from({ length: 105 }, (_, i) => notice(String(i), i));

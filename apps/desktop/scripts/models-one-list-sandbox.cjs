@@ -81,6 +81,24 @@ app.whenReady().then(async () => {
       await capture('search-light', 1280, 1000, 'light');
       await capture('search-narrow-dark', 390, 1000, 'dark');
       await check('No page overflow at 390 px', 'document.querySelector(".models-workspace").scrollWidth === document.querySelector(".models-workspace").clientWidth');
+      if (await run(`!!document.querySelector('[data-catalog-sort]')`)) {
+        const sort = value => run(`(() => { const el = document.querySelector('[data-catalog-sort]'); el.value = ${js(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const first = text => `document.querySelector('[data-model-family-row=new]')?.textContent.includes(${js(text)})`;
+        await check('Best match is the default order', `document.querySelector('[data-catalog-sort]').value === 'best'`);
+        await sort('newest');
+        await check('Newest leads with the release added today', first('added today'));
+        await capture('sort-newest-dark', 1280, 1000, 'dark');
+        await sort('downloads');
+        await check('Most downloads leads with the most downloaded', first('1.7M downloads'));
+        await capture('sort-downloads-dark', 1280, 1000, 'dark');
+        await capture('sort-downloads-narrow-dark', 390, 1000, 'dark');
+        await check('No page overflow with a sort at 390 px', 'document.querySelector(".models-workspace").scrollWidth === document.querySelector(".models-workspace").clientWidth');
+        await type('input[aria-label="Search models"]', 'nothing here');
+        await check('A sort that finds nothing can still be changed', `!document.querySelector('[data-model-family-row=new]') && !!document.querySelector('[data-catalog-sort]')`);
+        await type('input[aria-label="Search models"]', 'qwen 4');
+        await sort('best');
+        await check('Best match comes back without the figure', `!!document.querySelector('[data-model-family-row=new]') && !/added today|M downloads/.test(document.querySelector('[data-models-list]').innerText)`);
+      }
       if (await run(`!!document.querySelector('[aria-label="Model source"]')`)) {
         const choose = value => run(`(() => { const el = document.querySelector('[aria-label="Model source"]'); el.value = ${js(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         for (const [id, url] of Object.entries({ docker: 'https://hub.docker.com/u/ai', modelscope: 'https://modelscope.cn/models', kaggle: 'https://www.kaggle.com/models' })) {

@@ -103,7 +103,8 @@ pub async fn fetch_prs(_ctx: &crate::routes::Ctx, settings: &Value, kind: &str) 
 
 /// Fetch all repos the user can access (owned + member).
 async fn fetch_all_repos(http: &reqwest::Client, site: &str, token: &str, kind: &str) -> Result<Vec<String>, String> {
-    let url = format!("{site}/api/v1/repos/search?limit=50&token={}", encode_token_param(token));
+    // The token goes in the header only: a URL ends up in server and proxy logs.
+    let url = format!("{site}/api/v1/repos/search?limit=50");
     let res = nekko_net::send(
         kind,
         http.get(&url).header("Authorization", format!("token {token}")).header("User-Agent", "nekko-agent"),
@@ -306,12 +307,6 @@ fn capitalize(s: &str) -> String {
         None => String::new(),
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
     }
-}
-
-/// URL-encode a token for use in a query param (safe characters only; avoids
-/// logging the token in a URL that might appear in an error message).
-fn encode_token_param(token: &str) -> String {
-    nekko_connectors::js::encode_uri_component(token)
 }
 
 #[cfg(test)]

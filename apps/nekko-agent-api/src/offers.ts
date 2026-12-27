@@ -155,8 +155,9 @@ export interface Applied {
   offer?: Offer;
 }
 
-/** Free days for a checkout with this code applied: the longest of the standard trial, the offer's and the referral's. */
-export function appliedTrialDays(a: Applied | undefined, s: BillingSettings): number {
+/** Free days for a checkout with this code applied: the longest of the standard trial, the offer's and the referral's. None once the customer has subscribed before. */
+export function appliedTrialDays(a: Applied | undefined, s: BillingSettings, trialUsed = false): number {
+  if (trialUsed) return 0;
   return Math.max(s.trialDays, a?.kind === "referral" ? s.referral.referredTrialDays : 0, a?.offer?.trialDays ?? 0);
 }
 
@@ -167,6 +168,8 @@ export interface CheckoutInput {
   successUrl: string;
   cancelUrl: string;
   applied?: Applied;
+  /** The customer already had a subscription, so this one starts without a trial. */
+  trialUsed?: boolean;
 }
 
 /**
@@ -176,7 +179,7 @@ export interface CheckoutInput {
  */
 export function checkoutForm(i: CheckoutInput, s: BillingSettings): Record<string, string> {
   const a = i.applied;
-  const days = appliedTrialDays(a, s);
+  const days = appliedTrialDays(a, s, i.trialUsed);
   const form: Record<string, string> = {
     mode: "subscription",
     customer: i.customer,

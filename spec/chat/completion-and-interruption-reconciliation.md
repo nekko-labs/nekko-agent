@@ -8,6 +8,14 @@ split-from: SPEC.md (2026-10-22)
 
 Implemented and verified with 1,124 desktop tests, typecheck, and 80 isolated renderer assertions plus matched completion screenshots: an explicit successful terminal record (`turnStats.stop: complete`) takes precedence over unmatched historical tool bookkeeping when inferring a persisted interruption. An explicit interrupted marker still wins, and unresolved tool calls without successful terminal evidence remain recoverable. A transient inferred interruption banner clears when the completed transcript arrives; provider errors and user-requested stops are not silently cleared. No transcript or private app data is rewritten. Acceptance: completed and genuinely interrupted fixture cases, delayed transcript reconciliation, and isolated light/dark wide/narrow evidence. The exact triggering transcript in the reported screenshot was not accessible in the workspace sandbox.
 
+## A promise to act is not a finished reply (#3981) `[implemented; native-loop tests; live model recovery unverified]`
+
+When a user clearly asks the native agent to do tool-backed work, a reply that stops after promising a concrete action without making a tool call can get **one** follow-up, even without a plan. For example, printing a file-edit call in a code block is not the same as calling the tool. A tool attempt in the current user turn counts even if it failed; older turns do not count.
+
+- Existing continuation for an announced open plan step still takes precedence and keeps its own bounds. The new fallback does not kick in after a continuation unless the loop's existing guards allow it.
+- The fallback looks for an explicit action request and a pending promise in the reply. It leaves advice, read-only requests, explicit no-action instructions, questions, completed answers, refusals and permission hand-backs alone. It does not apply to single-shot, no-retry or tool-free runs, or to resumed replies, and does not override Stop or output limits.
+- The follow-up is sent to the configured model, not added as a user message to the saved transcript. It never executes printed code or widens tool permissions. Detection errs on the side of missing ambiguous promises rather than taking unsolicited action.
+
 ## Failed replies keep their recovery after a restart `[implemented; daemon and renderer tests; not tried against a real provider limit or in a packaged app]`
 
 A reply can fail between steps, for example when the account runs out of usage right after a tool finishes. The transcript then looks finished: no `interrupted` marker, no unanswered tool call. The error only ever reached open windows as an event, so closing the app lost the failure notice along with Retry and Delete last message, and the user had no way to tell the reply never finished.

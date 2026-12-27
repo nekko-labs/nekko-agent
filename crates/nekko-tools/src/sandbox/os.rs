@@ -59,6 +59,31 @@ pub enum HiddenKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Confinement {
     hidden: Vec<Hidden>,
+    managed: Option<ManagedShell>,
+}
+
+/// Extra confinement for a managed dependency command. Unlike profile hiding,
+/// this must never fall back to an unwrapped shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagedShell {
+    checkout: String,
+    cache_base: String,
+    private: String,
+}
+
+impl ManagedShell {
+    pub fn new(checkout: &str, cache_base: &str, private: &str) -> Result<Self, String> {
+        let safe = |p: &str| p.starts_with('/') && p != "/" && !p.chars().any(char::is_control);
+        if ![checkout, cache_base, private].into_iter().all(safe)
+            || !inside(cache_base, private)
+            || inside(checkout, cache_base)
+            || inside(cache_base, checkout)
+            || checkout == cache_base
+        {
+            return Err("Invalid managed dependency shell paths.".into());
+        }
+        Ok(Self { checkout: checkout.into(), cache_base: cache_base.into(), private: private.into() })
+    }
 }
 
 impl Confinement {
@@ -102,11 +127,19 @@ impl Confinement {
                 hidden.push(h.clone());
             }
         }
-        Self { hidden }
+        Self { hidden, managed: None }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.hidden.is_empty()
+        self.hidden.is_empty() && self.managed.is_none()
+    }
+
+    pub fn with_managed_shell(mut self, managed: ManagedShell) -> Result<Self, String> {
+        if !cfg!(target_os = "macos") || !matches!(support(), Support::Seatbelt) {
+            return Err("Managed dependency shell confinement is unavailable.".into());
+        }
+        self.managed = Some(managed);
+        Ok(self)
     }
 
     pub fn hidden(&self) -> &[Hidden] {
@@ -216,6 +249,15 @@ pub fn seatbelt_profile(c: &Confinement) -> String {
             }
         }
         p.push_str(")\n");
+    }
+    if let Some(m) = &c.managed {
+        let checkout = sbpl_string(&m.checkout);
+        let base = sbpl_string(&m.cache_base);
+        let private = sbpl_string(&m.private);
+        p.push_str(&format!(
+            "(deny network*)\n(deny file-read* (require-all (subpath {base}) (require-not (subpath {private}))))\n\
+             (deny file-write* (require-all (require-not (subpath {checkout})) (require-not (subpath {private})) (require-not (literal \"/dev/null\"))))\n"
+        ));
     }
     p
 }
@@ -367,6 +409,13 @@ pub fn wrapper(c: &Confinement) -> Option<Wrapper> {
 /// The command that starts `shell` for a chat, confined from `c` when this
 /// machine can. The caller adds the shell's own arguments.
 pub fn shell_command(shell: &str, c: Option<&Confinement>) -> tokio::process::Command {
+    if let Some(c) = c.filter(|c| c.managed.is_some()) {
+        // Validation has already confirmed this runner. Even if the binary is
+        // now unavailable, spawning this path fails instead of running on host.
+        let mut cmd = tokio::process::Command::new("/usr/bin/sandbox-exec");
+        cmd.args(["-p", &seatbelt_profile(c), shell]).env_clear();
+        return cmd;
+    }
     match c.and_then(wrapper) {
         Some(w) => {
             let mut cmd = tokio::process::Command::new(&w.program);

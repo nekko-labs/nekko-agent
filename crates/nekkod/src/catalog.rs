@@ -70,7 +70,7 @@ pub async fn route(
 ) -> Result<Value, String> {
     let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
     match channel {
-        "engine:catalog" => Ok(Value::Array(catalog.catalog(arg(0), arg(1)).await)),
+        "engine:catalog" => Ok(Value::Array(catalog.catalog(arg(0), arg(1), arg(2)).await)),
         "engine:catalogModel" => Ok(with_stock(catalog.model(&nekko_js::display(arg(0))).await)),
         "engine:catalogDetail" => {
             let id = nekko_js::display(arg(0));

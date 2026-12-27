@@ -60,8 +60,8 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   document.documentElement.dataset.theme = 'dark';
   const root = createRoot(document.getElementById('root')!);
   root.render(React.createElement(UpdateProvider, null, React.createElement(App)));
-  // Settings > Account's panels, for account-page-sandbox.cjs (absent in an older source).
-  const panels = await import('../src/renderer/components/account/accountPanels').then((m) => m.useAccountPanels, () => undefined);
+  // The Settings panels, for account-page-sandbox.cjs (absent in an older source).
+  const panels = await import('../src/renderer/components/settingsPanels').then((m) => m.useSettingsPanels, () => undefined);
   (window as any).layoutFixture = { panels, store: useStore, records, bridge, settings, putCachedSession, emitAgent, emitCloud, showSubagentPanel: async () => {
     const { AgentSidebar } = await import('../src/renderer/views/WorkspacesView');
     root.render(React.createElement('div', { style: { height: '100vh', position: 'relative', display: 'flex' } },

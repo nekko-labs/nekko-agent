@@ -35,7 +35,7 @@ If an app says it needs you to sign in, open it in a terminal, sign in there, an
 ## Approvals, folders and terminals
 
 - **Approvals.** When the app asks permission to run a command or change a file, the request appears in Nekko's approval bar and follows the chat's mode (Ask, Guardrails, YOLO, Plan), the same as for Claude Code. Nekko only ever allows or refuses that one request; it never grants "always allow" for you. Whether an app asks at all is the app's own setting: some allow their own edits by default and never ask.
-- **Folders.** The app can read and write files through Nekko only inside the chat's folders. Changing git configuration is refused.
+- **Folders.** The app can read and write files through Nekko only inside the chat's folders. Changing git configuration is refused, and changing a file other programs run commands from (a shell profile, a folder's hooks) asks first.
 - **Terminals.** Commands the app runs through Nekko run in a Nekko terminal listed for the chat, so you can see them. A finished terminal stays in the panel.
 
 ## Scheduled and automatic runs

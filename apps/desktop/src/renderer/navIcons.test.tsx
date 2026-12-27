@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ArtifactsColorIcon, AutomationsColorIcon, ModelsColorIcon } from './navIcons.js';
+import { ArtifactsColorIcon, AutomationsColorIcon, ModelsColorIcon, PluginsColorIcon } from './navIcons.js';
 import { AutomationsIcon } from './automationsIcon.js';
 
 // Hash the joined path data so recoloring cannot accidentally redraw upstream geometry.
@@ -16,6 +16,8 @@ for (const { label, Icon, glyph, paths, hash, fills } of [
     hash: 'f68a912f1b5cbd4f50e8d687ed31b20c54e615b3f783b32568b021ff049e5b2b', fills: ['#0ea5e9', '#38bdf8', '#fbbf24'] },
   { label: 'Models', Icon: ModelsColorIcon, glyph: 'brain-circuit', paths: 1,
     hash: '7e3277ea8b49e859f3caec60698731e75e0586234d54d1dd237151ccb5bd7a7e', fills: ['#8b5cf6'] },
+  { label: 'Plugins', Icon: PluginsColorIcon, glyph: 'puzzle', paths: 1,
+    hash: '5bac891fc00fd348f185d1b97c8aaeb2cc295a2eb7127756e26b70bb5c36c029', fills: ['#3b82f6'] },
 ]) {
   describe(label + ' navigation icon', () => {
     it('uses the exact Gentleface solid-round geometry at rail size in its existing palette', () => {

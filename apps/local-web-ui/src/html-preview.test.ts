@@ -34,6 +34,15 @@ describe('Local Web UI html preview', () => {
     expect((await fetch(served!.url.replace('localhost', '127.0.0.1'))).status).toBe(404);
   });
 
+  it('holds an offline page in a frame that can not leave the preview server', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, [page(), {}], 'localhost:1440');
+    const policy = (await fetch(served!.url.replace('localhost', '127.0.0.1'))).headers.get('content-security-policy');
+    expect(policy).toContain("frame-src 'self';");
+    expect(policy).toContain("default-src 'none'");
+  });
+
   it('keeps an IPv6 host in brackets and refuses without one', async () => {
     const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
     previews.push(preview);

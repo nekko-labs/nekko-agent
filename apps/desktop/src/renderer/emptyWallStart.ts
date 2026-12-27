@@ -35,9 +35,8 @@ export function shouldStartFromEmptyWall(opts: {
 
 /**
  * A newly opened second window's layout: the mode of the window that opened
- * it, and in Dynamic the default two panes side by side rather than the
- * opener's grid size.
+ * it, and in Dynamic free-form panes even when the opener shows a Fixed grid.
  */
 export function newScreenLayout(layout: WallLayout, mode: WallLayoutMode): WallLayout {
-  return { ...layout, mode, cols: 2, rows: 1, fixedGrid: false };
+  return { ...layout, mode, fixedGrid: false };
 }

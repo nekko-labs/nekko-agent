@@ -426,8 +426,8 @@ export function ChatControls({
   /** The message being written, for Privacy Shield's preview. */
   draft?: string;
   isCloudModel: boolean;
-  /** The chat's model, for the effort rungs it offers. */
-  modelId?: string;
+  /** The chat's resolved model. Null means the composer has no model selected. */
+  modelId?: string | null;
   /** The provider that will run the chat: its own, else the saved default or the first connected one. */
   providerId?: string | null;
   onChange: (s: Session | null) => void;

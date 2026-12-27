@@ -80,6 +80,10 @@ fn enroll_key(dir: &tempfile::TempDir, id: &str) {
     std::fs::write(dir.path().join("remote-hello-keys.json"), Value::Object(keys).to_string()).unwrap();
 }
 
+fn hello_keys(dir: &tempfile::TempDir) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.path().join("remote-hello-keys.json")).unwrap()).unwrap()
+}
+
 fn saved(dir: &tempfile::TempDir) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.path().join("remote.json")).unwrap()).unwrap()
 }
@@ -278,12 +282,23 @@ fn recorded() -> (tempfile::TempDir, Arc<RemoteService>, Arc<Mutex<Vec<String>>>
 #[test]
 fn signing_out_from_the_phone_revokes_and_kicks_it() {
     let (dir, svc, said) = recorded();
+    enroll_key(&dir, "phone-1");
     svc.sign_out("phone-1").unwrap();
+    assert_eq!(hello_keys(&dir), json!({}), "its key goes with it");
     let d = &saved(&dir)["devices"][0];
     assert_eq!(d["revoked"], json!(true));
     assert_eq!(d["signedOutAt"].as_f64(), Some(NOW));
     assert_eq!(*said.lock().unwrap(), ["connect", "kick phone-1"]);
     assert!(svc.device("phone-1").is_none(), "denied as revoked from now on");
+}
+
+#[test]
+fn a_revoked_devices_key_goes_and_the_others_stay() {
+    let (dir, svc, _) = recorded();
+    let keys = json!({ "phone-1": "one", "phone-9": "nine" });
+    std::fs::write(dir.path().join("remote-hello-keys.json"), keys.to_string()).unwrap();
+    svc.revoke(&json!("phone-1")).unwrap();
+    assert_eq!(hello_keys(&dir), json!({ "phone-9": "nine" }));
 }
 
 #[test]

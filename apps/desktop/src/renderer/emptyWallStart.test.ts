@@ -22,9 +22,9 @@ describe('empty wall new-chat screen', () => {
   });
 
   it('opens a second window in its opener\'s mode, Dynamic at two panes', () => {
-    const layout = { mode: 'grid' as const, cols: 3, rows: 2, fixedGrid: true };
-    expect(newScreenLayout(layout, 'focus')).toEqual({ mode: 'focus', cols: 2, rows: 1, fixedGrid: false });
-    expect(newScreenLayout(layout, 'grid')).toEqual({ mode: 'grid', cols: 2, rows: 1, fixedGrid: false });
+    const layout = { mode: 'grid' as const, fixedGrid: true };
+    expect(newScreenLayout(layout, 'focus')).toEqual({ mode: 'focus', fixedGrid: false });
+    expect(newScreenLayout(layout, 'grid')).toEqual({ mode: 'grid', fixedGrid: false });
   });
 
   it('starts on a loaded, empty wall independently of provider discovery', () => {

@@ -7,7 +7,8 @@ import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
 import { InvalidSession, type SupabaseIdentity } from "./supabase.js";
 import { pgliteDb } from "./test-db.js";
-import { purgeLibraryHistory } from "./shares.js";
+import { emailHash } from "./retention.js";
+import { MAX_INVITE_EMAILS_PER_DAY, purgeLibraryHistory } from "./shares.js";
 
 // Opening an invite without a Nekko Cloud account (decision 0177): choose an account or a one-time look.
 
@@ -218,5 +219,71 @@ describe("POST /v1/s/:id/open", () => {
     const res = await bare.inject({ method: "POST", url: "/v1/s/AAAAAAAAAAAAAAAAAAAAAA/open", payload: { accessToken: "a|b@c.co" } });
     expect(res.statusCode).toBe(503);
     await bare.close();
+  });
+});
+
+describe("invite emails", () => {
+  let sent: string[];
+  let fail: boolean;
+  beforeEach(async () => {
+    await app.close();
+    sent = [];
+    fail = false;
+    app = buildServer({ db, allowedOrigins: [], mailer: async (e) => { if (fail) throw new Error("refused"); sent.push(e.to); } });
+  });
+  const invite = (owner: string, id: string, emails: string[], extra: object = {}) =>
+    call(owner, "PUT", `/v1/shares/${id}/people`, { people: emails.map((email) => ({ email })), notify: { link: `https://nekkoagent.com/s/${id}#k=x`, title: "README.md", ...extra } });
+
+  it("go to an address once a day per share, however often it is removed and added again", async () => {
+    const { id, owner } = await restrictedShare([]);
+    expect((await invite(owner, id, ["dan@client.com"])).json().emailed).toBe(1);
+    await invite(owner, id, []);
+    const again = (await invite(owner, id, ["dan@client.com"])).json();
+    expect(again.emailed).toBe(0);
+    expect(again.people).toHaveLength(1);
+    expect(sent).toEqual(["dan@client.com"]);
+    await db.query("update share_invite_emails set sent_at = now() - interval '25 hours'");
+    await invite(owner, id, []);
+    expect((await invite(owner, id, ["dan@client.com"])).json().emailed).toBe(1);
+    await purgeLibraryHistory(db);
+    expect((await db.query("select 1 from share_invite_emails")).rows).toHaveLength(1);
+  });
+
+  it("never go to an address that opted out, which is still added", async () => {
+    const { id, owner } = await restrictedShare([]);
+    await db.query("insert into email_suppressions (email_hash) values ($1)", [emailHash("dan@client.com")]);
+    const res = (await invite(owner, id, ["Dan@Client.com"])).json();
+    expect([res.emailed, res.people.length, sent.length]).toEqual([0, 1, 0]);
+  });
+
+  it("stop at the account's daily limit, also across shares and after one is deleted", async () => {
+    const { id, owner } = await restrictedShare([]);
+    const many = Array.from({ length: MAX_INVITE_EMAILS_PER_DAY + 5 }, (_, i) => `p${i}@client.com`);
+    const res = (await invite(owner, id, many)).json();
+    expect([res.emailed, res.people.length]).toEqual([MAX_INVITE_EMAILS_PER_DAY, many.length]);
+    await app.inject({ method: "DELETE", url: `/v1/shares/${id}?forever=1`, headers: { authorization: `Bearer ${owner}` } });
+    const next = (await call(owner, "POST", "/v1/shares", { blob: randomBytes(200).toString("base64url") })).json().id as string;
+    expect((await invite(owner, next, ["dan@client.com"])).json().emailed).toBe(0);
+  });
+
+  it("that never went out don't count", async () => {
+    const { id, owner } = await restrictedShare([]);
+    fail = true;
+    expect((await invite(owner, id, ["dan@client.com"])).json().emailed).toBe(0);
+    fail = false;
+    await invite(owner, id, []);
+    expect((await invite(owner, id, ["dan@client.com"])).json().emailed).toBe(1);
+  });
+
+  it("carry no web address but the share's own link", async () => {
+    const { id, owner } = await restrictedShare([]);
+    for (const bad of [{ note: "Pay at https://example.com/pay" }, { note: "see www.example.com" }, { note: "go to example.com now" }, { title: "Open https://example.com" }, { title: "example.com/pay" }]) {
+      const res = await invite(owner, id, ["dan@client.com"], bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+      expect(res.json().message).toMatch(/web address/);
+    }
+    expect((await call(owner, "GET", `/v1/shares/${id}`)).json().people).toEqual([]);
+    // File names and ordinary sentences are fine.
+    expect((await invite(owner, id, ["dan@client.com"], { title: "notes v1.2.md", note: "Draft, e.g. for Monday.Thanks" })).json().emailed).toBe(1);
   });
 });

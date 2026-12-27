@@ -167,6 +167,121 @@ export function tokenizeCommand(command: string): string[] | null {
   return words;
 }
 
+/**
+ * An unquoted wildcard or `{a,b}` the shell could turn into an option that is
+ * not in the command as written.
+ */
+function gluesOptions(command: string): boolean {
+  let quote: string | null = null;
+  let word = '';
+  let brace = false;
+  const chars = [...command];
+  for (const [i, ch] of chars.entries()) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ' ' || ch === '\t') {
+      word = '';
+      brace = false;
+    } else if ('*?['.includes(ch) && (word === '' || word.startsWith('-'))) {
+      return true;
+    } else if (brace && (ch === ',' || (ch === '.' && chars[i + 1] === '.'))) {
+      return true;
+    } else {
+      brace ||= ch === '{';
+      word += ch;
+    }
+  }
+  return false;
+}
+
+/**
+ * The command split at every blank, quotes dropped. `cmd.exe` does not group
+ * words with `'`, so an option may hide in one.
+ */
+function plainPieces(command: string): string[] {
+  return command.replace(/["']/g, '').split(/[ \t]/).filter(Boolean);
+}
+
+const GIT_REFUSED = ['--output', '--upload-pack', '--exec', '--receive-pack', '--ext-diff', '--textconv'];
+
+/**
+ * An option that writes a file or runs a program, shortened or not (git
+ * accepts any clear beginning of a name). `--text` is an option of its own.
+ */
+function gitOptionViolation(words: readonly string[]): boolean {
+  return words.some((w) => {
+    const name = w.split('=')[0];
+    return name.length > 2 && name !== '--text' && GIT_REFUSED.some((r) => name.startsWith(r) || r.startsWith(name));
+  });
+}
+
+/** A remote's name or a refspec, not an address: no scheme, no `host:path`, no path on this computer. */
+function fetchesFromRemote(word: string): boolean {
+  if (word.includes('::') || word.includes('://') || word.includes('@') || /^[./~]/.test(word)) return false;
+  const colon = word.indexOf(':');
+  return colon < 0 || /^(refs\/|pull\/|$)/.test(word.slice(0, colon).replace(/^\++/, ''));
+}
+
+/** A jq filter that names the environment. */
+function readsEnvironment(filter: string): boolean {
+  return filter.split(/[^A-Za-z0-9_.]/).some((w) => /^(env|ENV)(\.|$)/.test(w));
+}
+
+/** `HOST/OWNER/REPO` or an address, for a host that is not github.com. */
+function otherHost(repo: string): boolean {
+  const scheme = repo.indexOf('://');
+  if (scheme < 0 && !repo.includes('@') && repo.split('/').length <= 2) return false;
+  return !(scheme < 0 ? repo : repo.slice(scheme + 3)).startsWith('github.com/');
+}
+
+/**
+ * For `gh pr view|diff|checks`, `gh repo view` and `gh api`: another host, an
+ * environment read or, for `api`, an option not known to only read.
+ */
+function ghOptionViolation(words: readonly string[]): string | null {
+  const HOST = 'gh may only read from github.com';
+  const OPTION = 'gh option not allowed';
+  const api = words[1] === 'api';
+  const repoView = words[1] === 'repo';
+  let i = api ? 2 : 3;
+  while (i < words.length) {
+    const w = words[i++];
+    let name: string;
+    let attached: string | undefined;
+    if (w.startsWith('--')) {
+      const eq = w.indexOf('=');
+      name = eq < 0 ? w.slice(2) : w.slice(2, eq);
+      attached = eq < 0 ? undefined : w.slice(eq + 1);
+    } else if (w.length > 1 && w.startsWith('-')) {
+      // A cluster: letters without a value, then maybe one with it.
+      const [c, ...rest] = [...w.slice(1).replace(api ? /^i+/ : /^[cw]+/, '')];
+      if (c === undefined) continue;
+      name = c;
+      attached = rest.join('').replace(/^=/, '') || undefined;
+    } else {
+      if (api ? w.includes('://') : (repoView || w.includes('://')) && otherHost(w)) return HOST;
+      continue;
+    }
+    if (api && ['include', 'paginate', 'slurp', 'silent'].includes(name) && attached === undefined) continue;
+    const value = attached ?? words[i] ?? '';
+    if ((name === 'q' || name === 'jq') && readsEnvironment(value)) return OPTION;
+    if (!api) {
+      if ((name === 'R' || name === 'repo') && otherHost(value)) return HOST;
+      continue;
+    }
+    const reads = ['q', 'jq', 't', 'template', 'cache', 'p', 'preview'].includes(name)
+      // Any other method was refused before.
+      || ((name === 'X' || name === 'method') && value.toLowerCase() === 'get')
+      || ((name === 'H' || name === 'header') && value.toLowerCase().startsWith('accept:'));
+    if (!reads) return OPTION;
+    if (attached === undefined) i++;
+  }
+  return null;
+}
+
 const GIT_READ = new Set(['diff', 'log', 'show', 'status', 'rev-parse', 'fetch']);
 
 /** Why a `gh` or `git` command is not a read, or null when it is one (or is neither). */
@@ -174,8 +289,8 @@ export function readOnlyViolation(words: readonly string[]): string | null {
   const bin = words[0]?.split('/').pop();
   if (bin === 'gh') {
     const [, group, sub] = words;
-    if (group === 'pr' && ['view', 'diff', 'checks'].includes(sub ?? '')) return null;
-    if (group === 'repo' && sub === 'view') return null;
+    if (group === 'pr' && ['view', 'diff', 'checks'].includes(sub ?? '')) return ghOptionViolation(words);
+    if (group === 'repo' && sub === 'view') return ghOptionViolation(words);
     if (group === 'api') {
       for (let i = 2; i < words.length; i++) {
         const w = words[i];
@@ -186,14 +301,16 @@ export function readOnlyViolation(words: readonly string[]): string | null {
         if (method !== undefined && method.toUpperCase() !== 'GET') return 'gh api may only GET';
         if (['-f', '-F', '--field', '--raw-field', '--input'].includes(w) || /^(-f|-F).|^--(field|raw-field|input)=/.test(w)) return 'gh api may not send fields or input';
       }
-      return null;
+      return ghOptionViolation(words);
     }
     return 'gh is limited to pr view|diff|checks, repo view and api GETs';
   }
   if (bin === 'git') {
     const sub = words[1];
     if (!sub || !GIT_READ.has(sub)) return 'git is limited to diff, log, show, status, rev-parse and fetch';
-    if (words.some((w) => /^--(output|upload-pack|exec|receive-pack)/.test(w))) return 'git option not allowed';
+    if (gitOptionViolation(words)) return 'git option not allowed';
+    // Git also takes an address where it expects a remote's name.
+    if (sub === 'fetch' && !words.slice(2).filter((w) => !w.startsWith('-')).every(fetchesFromRemote)) return 'git may only fetch from a named remote';
     return null;
   }
   return null;
@@ -205,6 +322,11 @@ export function commandAllowed(command: string, allowed: readonly string[] | und
   if (!words || words.length === 0) return { ok: false, reason: 'only a single plain command can match the allowlist (no chaining, substitution or redirection)' };
   const violation = readOnlyViolation(words);
   if (violation) return { ok: false, reason: violation };
+  const bin = words[0].split('/').pop();
+  if (bin === 'gh' || bin === 'git') {
+    if (gluesOptions(command)) return { ok: false, reason: 'gh and git may not use wildcards or braces that could add an option' };
+    if (bin === 'git' && gitOptionViolation(plainPieces(command))) return { ok: false, reason: 'git option not allowed' };
+  }
   for (const entry of allowed ?? []) {
     const p = parseAllowed(entry);
     if (!p || p.tool !== 'bash') continue;

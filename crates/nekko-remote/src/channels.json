@@ -288,6 +288,7 @@
  "session:setOptions",
  "session:setSupportingWorkspaces",
  "session:setWorkspace",
+ "session:toolOutput",
  "session:truncate",
  "session:watches",
  "sessions:clear",

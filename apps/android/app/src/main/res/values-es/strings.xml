@@ -13,12 +13,9 @@
     <string name="chats_showcontext">Ventana de contexto</string>
     <string name="chats_showpullrequests">Pull requests</string>
     <string name="plan_display">Vista del plan</string>
-    <string name="plan_display_configure">Configurar la vista del plan</string>
-    <string name="plan_display_full">Mostrar el plan completo</string>
-    <string name="plan_display_balanced">Cronología y paso actual (predeterminado)</string>
-    <string name="plan_display_one">Solo cronología</string>
+    <string name="plan_display_full">Desplegado</string>
+    <string name="plan_display_balanced">Plegado (predeterminado)</string>
     <string name="plan_display_hidden">Ocultar por completo</string>
-    <string name="plan_completed_group">Completados (%1$d)</string>
     <string name="effort_recommended">%1$s (recomendado)</string>
     <string name="chat_open_markdown_image">Abrir vista previa de la imagen</string>
     <string name="chat_open_markdown_preview">Abrir vista previa</string>

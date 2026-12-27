@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
 
 /**
@@ -79,7 +80,7 @@ export function registerPluginInstalls(app: FastifyInstance, db: Db, opts: Plugi
 
   // logLevel silent: Fastify's request log would otherwise record the sender's IP.
   app.post("/v1/plugins/installs", { bodyLimit: 1024, logLevel: "silent" }, async (req, reply) => {
-    if (over(req.ip)) return reply.code(429).send({ error: "rate-limited" });
+    if (over(clientIp(req))) return reply.code(429).send({ error: "rate-limited" });
     const { id, receipt } = (req.body ?? {}) as { id?: unknown; receipt?: unknown };
     if (typeof id !== "string" || id.length > 128 || !PLUGIN_ID.test(id) || typeof receipt !== "string" || !UUID.test(receipt)) {
       return reply.code(400).send({ error: "bad-install" });

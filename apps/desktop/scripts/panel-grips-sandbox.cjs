@@ -65,7 +65,7 @@ app.whenReady().then(async () => {
     tip.webContents.on('did-fail-load', (_e, code, desc, url) => report.errors.push(`companion load ${code} ${desc} ${url.slice(0, 80)}`));
     // Loaded from a file: a data: URL with a '#' colour in it is cut at the
     // '#' by the page loader here, while the app encodes the whole page.
-    fs.writeFileSync(path.join(runDir, 'companion.html'), companionHtml(true, true, true));
+    fs.writeFileSync(path.join(runDir, 'companion.html'), companionHtml(true, true));
     await tip.loadFile(path.join(runDir, 'companion.html'));
     await sleep(500);
     report.facts.tip = await tip.webContents.executeJavaScript(`({ scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight, overflows: document.documentElement.scrollHeight > document.documentElement.clientHeight, links: [...document.querySelectorAll('a')].map(a => ({ text: a.textContent, h: Math.round(a.getBoundingClientRect().height) })), close: !!document.querySelector('[aria-label="Dismiss"]') })`, true);
