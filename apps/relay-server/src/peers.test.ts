@@ -191,7 +191,7 @@ describe('a relay on two machines', () => {
     expect(near.hops).toEqual(['tokyo', 'tokyo']);
   });
 
-  it('keeps one socket at most to a machine that is frozen', async () => {
+  it('does not pile up sockets to a machine that is frozen', async () => {
     const open = new Set<Socket>();
     let dials = 0;
     // Accepts and never answers, as the kernel does for a stopped process.
@@ -203,8 +203,10 @@ describe('a relay on two machines', () => {
     machines.set('frozen', (frozen.address() as AddressInfo).port);
     cleanup.push(() => { machines.delete('frozen'); for (const s of open) s.destroy(); frozen.close(); });
     await machine('tokyo');
-    await until(() => dials >= 4);
-    await until(() => open.size <= 1);
+    // Node opens a spare connection after each one it gives up on, so two or three are open at any moment.
+    // Sockets that were never closed would be about half of all the dials.
+    await until(() => dials >= 20);
+    expect(open.size).toBeLessThanOrEqual(4);
   });
 
   it('a machine that starts late knows the rooms before it takes a connection', async () => {

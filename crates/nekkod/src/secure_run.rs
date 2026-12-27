@@ -16,13 +16,20 @@ use base64::Engine as _;
 use nekko_tools::Cancel;
 use nekko_tools::secure_run::{self as block, Card, Given, Kind};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-pub const CHANNELS: &[&str] =
-    &["chat:secureRunCard", "chat:secureRunState", "chat:secureRun", "chat:secureRunEnd", "chat:secureRunKey"];
+pub const CHANNELS: &[&str] = &[
+    "chat:secureRunCard",
+    "chat:secureRunState",
+    "chat:secureRun",
+    "chat:secureRunEnd",
+    "chat:secureRunKey",
+    "chat:secureRunTrash",
+];
 
 /// How long values are kept after a failure, so the person can try again.
 const KEEP: Duration = Duration::from_secs(15 * 60);
@@ -73,6 +80,44 @@ struct Run {
     saving: bool,
     /// What became of them: `{ label, error? }`.
     saved: Vec<Value>,
+    /// The key files a run that worked used, offered for the Trash.
+    files: Vec<KeyFile>,
+}
+
+/// A file the person chose, remembered by what was in it: only that same file
+/// may go to the Trash.
+#[derive(Clone)]
+struct KeyFile {
+    field: String,
+    path: PathBuf,
+    sha256: [u8; 32],
+    /// `None` until **Move to Trash**, then how it went.
+    trashed: Option<Result<(), String>>,
+}
+
+impl KeyFile {
+    fn move_to_trash(&self) -> Result<(), String> {
+        let meta = std::fs::symlink_metadata(&self.path).map_err(|_| "It isn't there any more.")?;
+        if !meta.is_file() {
+            return Err("It isn't a plain file, so it was left where it is.".into());
+        }
+        // The length first: a file that grew is not worth reading.
+        let same = meta.len() <= block::MAX_VALUE as u64
+            && std::fs::read(&self.path)
+                .map_err(|_| "Nekko can't read that folder.")
+                .map(|b| <[u8; 32]>::from(Sha256::digest(b)) == self.sha256)?;
+        if !same {
+            return Err("It has changed since the run, so it was left where it is.".into());
+        }
+        // Tests never touch the real Trash.
+        if cfg!(debug_assertions)
+            && let Some(dir) = std::env::var_os("NEKKO_TRASH_DIR")
+        {
+            let to = Path::new(&dir).join(self.path.file_name().unwrap_or_default());
+            return std::fs::rename(&self.path, to).map_err(|e| e.to_string());
+        }
+        nekko_native::trash::move_to_trash(&self.path)
+    }
 }
 
 /// A card: its chat, message and block text.
@@ -115,7 +160,27 @@ impl SecureRuns {
             "kept": kept,
             "saving": r.saving,
             "saved": r.saved,
+            "files": r.files.iter().map(|f| json!({
+                "field": f.field,
+                "fileName": f.path.file_name().map(|n| n.to_string_lossy()),
+                "trashed": matches!(f.trashed, Some(Ok(()))),
+                "error": f.trashed.as_ref().and_then(|t| t.as_ref().err()),
+            })).collect::<Vec<_>>(),
         })
+    }
+
+    /// The key file of `field`, unless it is in the Trash already.
+    fn file(&self, key: &Key, field: &str) -> Option<KeyFile> {
+        let runs = self.lock();
+        let f = runs.get(key)?.files.iter().find(|f| f.field == field)?;
+        (!matches!(f.trashed, Some(Ok(())))).then(|| f.clone())
+    }
+
+    fn set_trashed(&self, key: &Key, field: &str, done: Result<(), String>) {
+        let mut runs = self.lock();
+        if let Some(f) = runs.get_mut(key).and_then(|r| r.files.iter_mut().find(|f| f.field == field)) {
+            f.trashed = Some(done);
+        }
     }
 
     fn set_saved(&self, key: &Key, attempt: u64, saved: Vec<Value>) {
@@ -165,6 +230,20 @@ impl SecureRuns {
         r.exit_code = outcome.exit_code;
         r.output = outcome.output;
         r.saving = saving;
+        if r.status == Status::Worked {
+            let files = r.given.iter().filter_map(|(n, g)| {
+                Some(KeyFile {
+                    field: n.clone(),
+                    path: g.path.clone()?,
+                    sha256: Sha256::digest(&g.bytes).into(),
+                    trashed: None,
+                })
+            });
+            r.files = files.collect();
+            r.files.sort_by(|a, b| a.path.cmp(&b.path));
+            // One file can fill two fields.
+            r.files.dedup_by(|a, b| a.path == b.path);
+        }
         if r.status.over() {
             r.given.clear();
         }
@@ -225,9 +304,9 @@ struct Place {
     vault: Option<Vault>,
 }
 
-/// Find the block in the saved chat and read it, or say why it can't run.
-fn find(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>), String> {
-    let (chat_id, message_id, body) = key;
+/// Where a reply is: the chat's messages, its place among them, and where its
+/// commands run. Or why nothing runs from it, whatever its blocks say.
+fn look(ctx: &Ctx, chat_id: &str, message_id: Option<&str>) -> Result<(Vec<Value>, usize, Place), String> {
     let stores = ctx.profiles.stores_of(chat_id);
     let chat = stores.sessions.get(chat_id).ok_or("This chat can't be found.")?;
     let set = |k: &str| nekko_js::truthy(chat.get(k));
@@ -237,16 +316,11 @@ fn find(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>), String> {
     if set("archivedAt") || set("imported") || set("parentSessionId") {
         return Err("Nothing runs from this chat.".into());
     }
-    let messages = chat.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let text = |m: &Value| m.get("content").and_then(Value::as_str).unwrap_or_default().to_string();
-    let role = |m: &Value, r: &str| m.get("role").and_then(Value::as_str) == Some(r);
+    let messages = chat.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
     let at = messages
         .iter()
-        .position(|m| m.get("id").and_then(Value::as_str) == Some(message_id) && role(m, "assistant"))
+        .rposition(|m| role(m, "assistant") && message_id.is_none_or(|id| m["id"].as_str() == Some(id)))
         .ok_or("This reply isn't saved yet.")?;
-    let reply = text(&messages[at]);
-    let saved = block::blocks(&reply).into_iter().find(|b| block::normal(b) == *body);
-    let card = block::parse(saved.ok_or("This block isn't in the saved reply.")?)?;
 
     let settings = stores.settings.store.get();
     let folders = crate::worktrees::chat_access_workspaces(Some(&chat), &settings);
@@ -264,29 +338,80 @@ fn find(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>), String> {
     if cfg!(unix) {
         writable.extend(["/tmp", "/var/tmp"].map(PathBuf::from));
     }
+    let audit = (!set("incognito")).then(|| stores.scope.dir().to_path_buf());
+    Ok((messages, at, Place { cwd, writable, audit, vault: Vault::of(&settings) }))
+}
+
+fn text(m: &Value) -> &str {
+    m.get("content").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn role(m: &Value, r: &str) -> bool {
+    m.get("role").and_then(Value::as_str) == Some(r)
+}
+
+/// Read a block and find its program, or say what the agent got wrong.
+fn read(body: &str, place: &Place) -> Result<(Card, PathBuf), String> {
+    let card = block::parse(body)?;
+    let path = std::env::var("PATH").unwrap_or_default();
+    let program = block::resolve_program(card.program_path(), &path, &place.writable)?;
+    Ok((card, program))
+}
+
+/// How a message that sends a refused card back begins.
+const FIX: &str = "The secure run card can't run:";
+
+fn fix_message(reasons: &[String]) -> String {
+    format!(
+        "{FIX} {}\nWrite the whole card again with that fixed. If the command needs no key, give it without a card.",
+        reasons.join(" ")
+    )
+}
+
+/// What to tell the agent about reply `message_id`'s refused cards, while the
+/// person has said nothing since. `None` where nothing is wrong with a card.
+fn fix(ctx: &Ctx, chat_id: &str, message_id: Option<&str>) -> Option<(String, bool)> {
+    let (messages, at, place) = look(ctx, chat_id, message_id).ok()?;
+    if messages[at + 1..].iter().any(|m| role(m, "user")) {
+        return None;
+    }
+    let read: Vec<_> = block::blocks(text(&messages[at])).into_iter().map(|b| read(b, &place)).collect();
+    let good = read.iter().any(Result::is_ok);
+    let reasons: Vec<String> = read.into_iter().filter_map(Result::err).collect();
+    let again = messages[..at].iter().rev().find(|m| role(m, "user")).is_some_and(|m| text(m).starts_with(FIX));
+    (!reasons.is_empty()).then(|| (fix_message(&reasons), !good && !again))
+}
+
+/// The message Nekko sends by itself when a reply ends with cards that can't
+/// run: once, so an agent that can't get it right doesn't go round in circles,
+/// and never beside a card the person can use.
+pub async fn fix_by_itself(ctx: &Ctx, chat_id: &str) -> Option<String> {
+    let (ctx, id) = (ctx.clone(), chat_id.to_string());
+    let found = tokio::task::spawn_blocking(move || fix(&ctx, &id, None)).await.ok()??;
+    found.1.then_some(found.0)
+}
+
+/// Find the block in the saved chat and read it, or say why it can't run.
+fn find(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>, PathBuf), String> {
+    let (chat_id, message_id, body) = key;
+    let (messages, at, place) = look(ctx, chat_id, Some(message_id))?;
+    let saved = block::blocks(text(&messages[at])).into_iter().find(|b| block::normal(b) == *body);
+    let (card, program) = read(saved.ok_or("This block isn't in the saved reply.")?, &place)?;
     // A card that ended before a restart left its message in the chat.
     let ended = messages[at + 1..].iter().filter(|m| role(m, "user")).find_map(|m| {
-        let first = text(m).lines().next().unwrap_or_default().to_string();
+        let first = text(m).lines().next().unwrap_or_default();
         let says = |s: &str, end: &str| first == format!("{s}: {}{end}", card.title);
         says("Ran", ". It worked.")
             .then_some(Status::Worked)
             .or(says("Skipped", ".").then_some(Status::Skipped))
             .or(says("Stopped", ".").then_some(Status::Stopped))
     });
-    let audit = (!set("incognito")).then(|| stores.scope.dir().to_path_buf());
-    Ok((card, Place { cwd, writable, audit, vault: Vault::of(&settings) }, ended))
+    Ok((card, place, ended, program))
 }
 
 async fn find_blocking(ctx: &Ctx, key: &Key) -> Result<(Card, Place, Option<Status>, PathBuf), String> {
     let (ctx, key) = (ctx.clone(), key.clone());
-    tokio::task::spawn_blocking(move || {
-        let (card, place, ended) = find(&ctx, &key)?;
-        let path = std::env::var("PATH").unwrap_or_default();
-        let program = block::resolve_program(card.program_path(), &path, &place.writable)?;
-        Ok((card, place, ended, program))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || find(&ctx, &key)).await.map_err(|e| e.to_string())?
 }
 
 /// Where a `use` line's key stands: `ready`, `ask` (stored, not allowed for
@@ -366,7 +491,8 @@ fn values(card: &Card, given: &Value) -> Result<HashMap<String, Given>, String> 
             _ => return Err(format!("{} could not be read.", f.label)),
         };
         let file_name = v.get("fileName").and_then(Value::as_str).map(|n| n.chars().take(200).collect());
-        out.insert(f.name.clone(), Given { bytes, file_name });
+        let path = v.get("path").and_then(Value::as_str).map(PathBuf::from).filter(|p| p.is_absolute());
+        out.insert(f.name.clone(), Given { bytes, file_name, path });
     }
     Ok(out)
 }
@@ -386,7 +512,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             Ok(json!(runs.end(&key, how)))
         }
         "chat:secureRunCard" => match find_blocking(ctx, &key).await {
-            Err(reason) => Ok(json!({ "refused": reason })),
+            Err(reason) => {
+                let (ctx, chat, message) = (ctx.clone(), key.0.clone(), key.1.clone());
+                let fix = tokio::task::spawn_blocking(move || fix(&ctx, &chat, Some(&message))).await.ok().flatten();
+                Ok(json!({ "refused": reason, "fix": fix.map(|f| f.0) }))
+            }
             Ok((mut card, place, ended, _)) => {
                 let mut run = runs.state(&key);
                 if let Some(e) = ended.filter(|_| run["status"] == "open") {
@@ -404,6 +534,14 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 Ok(json!({ "card": card, "run": run, "keys": held, "canSave": can_save }))
             }
         },
+        // Only a file this card used, and only while it is still that file.
+        "chat:secureRunTrash" => {
+            let field = s(3).to_string();
+            let file = runs.file(&key, &field).ok_or("This card has no such file.")?;
+            let done = tokio::task::spawn_blocking(move || file.move_to_trash()).await.map_err(|e| e.to_string())?;
+            runs.set_trashed(&key, &field, done);
+            Ok(runs.state(&key))
+        }
         // Ask for a key the card needs. Answers where in Hypergate's manager to go.
         "chat:secureRunKey" => {
             let (card, place, ..) = find_blocking(ctx, &key).await?;
@@ -539,7 +677,10 @@ mod tests {
     }
 
     fn given(pairs: &[(&str, &str)]) -> HashMap<String, Given> {
-        pairs.iter().map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None })).collect()
+        pairs
+            .iter()
+            .map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None, path: None }))
+            .collect()
     }
 
     fn outcome(ok: bool, stopped: bool) -> block::Outcome {

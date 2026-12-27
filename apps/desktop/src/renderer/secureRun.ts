@@ -18,7 +18,7 @@ export const MAX_VALUE_BYTES = 64 * 1024;
 /** A value on the card, before Run. */
 export interface Draft {
   text?: string;
-  file?: { name: string; base64: string; note: string };
+  file?: { name: string; base64: string; note: string; path?: string };
 }
 
 /**
@@ -52,7 +52,7 @@ export const filled = (d: Draft | undefined): boolean => !!d?.file || !!d?.text?
 export function toSend(values: Record<string, Draft>): Record<string, SecureRunValue> {
   const out: Record<string, SecureRunValue> = {};
   for (const [name, d] of Object.entries(values)) {
-    if (d.file) out[name] = { base64: d.file.base64, fileName: d.file.name };
+    if (d.file) out[name] = { base64: d.file.base64, fileName: d.file.name, ...(d.file.path ? { path: d.file.path } : {}) };
     else if (d.text?.trim()) out[name] = { text: d.text };
   }
   return out;

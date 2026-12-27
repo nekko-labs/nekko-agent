@@ -926,6 +926,8 @@ pub struct Given {
     pub bytes: Vec<u8>,
     /// A chosen file's name; only its extension is used.
     pub file_name: Option<String>,
+    /// Where that file is on this computer, when the window could tell.
+    pub path: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Given {
@@ -1229,7 +1231,10 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
     }
 
     fn given(pairs: &[(&str, &str)]) -> HashMap<String, Given> {
-        pairs.iter().map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None })).collect()
+        pairs
+            .iter()
+            .map(|(n, v)| (n.to_string(), Given { bytes: v.as_bytes().to_vec(), file_name: None, path: None }))
+            .collect()
     }
 
     #[test]

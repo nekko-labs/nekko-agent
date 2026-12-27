@@ -44,6 +44,8 @@ const api = {
   secureRunEnd: vi.fn(async () => true),
   secureRunKey: vi.fn(async (): Promise<string | null> => '#credentials/fly-token/request'),
   startHypergate: vi.fn(async () => null),
+  secureRunTrash: vi.fn(async () => state),
+  pathForFile: vi.fn(() => '/Users/me/Downloads/AuthKey_7K2Q9XM4RT.p8'),
 };
 
 beforeEach(() => {
@@ -115,7 +117,7 @@ describe('a reply\'s secure-run block', () => {
     await fill();
     await click('[data-secure-run-go]');
     expect(api.secureRun).toHaveBeenCalledWith('s1', 'a1', BODY, {
-      KEY: { base64: btoa(KEY), fileName: 'AuthKey_7K2Q9XM4RT.p8' }, ID: { text: '7K2Q9XM4RT' }, TOKEN: { text: 'tok-1234' },
+      KEY: { base64: btoa(KEY), fileName: 'AuthKey_7K2Q9XM4RT.p8', path: '/Users/me/Downloads/AuthKey_7K2Q9XM4RT.p8' }, ID: { text: '7K2Q9XM4RT' }, TOKEN: { text: 'tok-1234' },
     }, []);
     expect(readDraft(cardKey('s1', 'a1', BODY))).toEqual({ ID: { text: '7K2Q9XM4RT' } });
     expect(q('[data-secure-run="running"]')).not.toBeNull();
@@ -168,6 +170,32 @@ describe('a reply\'s secure-run block', () => {
     expect(q('[data-secure-run="refused"]').textContent).toBe('bash can run anything.');
     expect(q('[data-code-block]').textContent).toContain('fly secrets import');
     expect(host.querySelector('[data-secure-run-go]')).toBeNull();
+  });
+
+  it('offers to tell the agent why only when nothing else has told it', async () => {
+    view = { refused: 'KEY is part of the command itself.', fix: "The secure run card can't run: KEY is part of the command itself." };
+    await mount();
+    expect(host.querySelector('[data-secure-run-fix]')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    await settle();
+    await click('[data-secure-run-fix]');
+    expect(send.mock.calls).toEqual([["The secure run card can't run: KEY is part of the command itself."]]);
+    expect(host.querySelector('[data-secure-run-fix]')).toBeNull();
+    expect(q('[data-secure-run="refused"]').textContent).toBe('KEY is part of the command itself.');
+  });
+
+  it('moves a key file to the Trash when asked, after a run that worked', async () => {
+    const file = { field: 'KEY', fileName: 'AuthKey_7K2Q9XM4RT.p8', trashed: false };
+    view = { card: CARD as never, run: { status: 'worked', startedAt: 1, endedAt: 2, files: [file] } };
+    await mount();
+    expect(q('[data-secure-run-trash="offer"]').textContent).toContain('AuthKey_7K2Q9XM4RT.p8');
+    state = { status: 'worked', files: [{ ...file, error: 'It has changed since the run, so it was left where it is.' }] };
+    await click('[data-secure-run-trash] button');
+    expect(api.secureRunTrash).toHaveBeenCalledWith('s1', 'a1', BODY, 'KEY');
+    expect(q('[data-secure-run-trash]').textContent).toContain('It has changed since the run');
+    state = { status: 'worked', files: [{ ...file, trashed: true }] };
+    await click('[data-secure-run-trash] button');
+    expect(q('[data-secure-run-trash="done"]').textContent).toBe('AuthKey_7K2Q9XM4RT.p8 is in the Trash.');
   });
 
   it('stays code where nothing can run', async () => {
