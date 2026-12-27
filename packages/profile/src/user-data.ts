@@ -113,6 +113,15 @@ function browserMoves(source: string, target: string, skipSource?: string): Move
   });
 }
 
+/** Rename one entry. Windows refuses while any program has it open; say which, and that nothing is lost. */
+function moveEntry(from: string, to: string): void {
+  try { renameSync(from, to); }
+  catch (e) {
+    if (!LOCKED_CODES.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+    throw new Error(`${basename(from)} in ${dirname(from)} is in use by another program or cannot be changed, so it could not be moved. Close every Nekko Agent window and try again; the move resumes where it stopped and nothing was overwritten.`, { cause: e });
+  }
+}
+
 export function migrateUserData(source: string, destination: string, desktopProfile?: string): void {
   const from = resolve(source), to = resolve(destination);
   const nestedLegacy = from.endsWith(`${sep}.nekko`) && to === join(from, 'nekko-agent');
@@ -171,7 +180,7 @@ export function migrateUserData(source: string, destination: string, desktopProf
   // reading or exporting any secrets. Resume keeps the scope saved on the first run.
   saveJournal('moving');
   if (!scopeEntry) writeJsonAtomic(scopePath, scope);
-  for (const move of ownMoves) renameSync(move.from, move.to);
+  for (const move of ownMoves) moveEntry(move.from, move.to);
   if (browser.length) mkdirSync(profileTarget, { recursive: true, mode: 0o700 });
   // The destination has no settings yet, so browser files already there were
   // written by a launch that had nothing to show (the app creates them before
@@ -181,14 +190,13 @@ export function migrateUserData(source: string, destination: string, desktopProf
   for (const move of browser) {
     if (entryAt(move.to)) {
       mkdirSync(aside, { recursive: true, mode: 0o700 });
-      try { renameSync(move.to, join(aside, basename(move.to))); }
+      try { moveEntry(move.to, join(aside, basename(move.to))); }
       catch (e) {
         if (readdirSync(aside).length === 0) rmdirSync(aside);
-        if (!LOCKED_CODES.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
-        throw new Error(`${basename(move.to)} in ${profileTarget} is in use by another program, so it could not be set aside. Close every Nekko Agent window and try again; the move resumes where it stopped and nothing was overwritten.`);
+        throw e;
       }
     }
-    renameSync(move.from, move.to);
+    moveEntry(move.from, move.to);
   }
   saveJournal('references');
   const profilePaths = nestedLegacy
@@ -215,7 +223,7 @@ export function migrateUserData(source: string, destination: string, desktopProf
     if (!existsSync(move.from)) continue;
     if (existsSync(move.to)) throw new Error('A typed model folder already exists. Migration stopped without overwriting it.');
     mkdirSync(dirname(move.to), { recursive: true, mode: 0o700 });
-    renameSync(move.from, move.to);
+    moveEntry(move.from, move.to);
   }
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
