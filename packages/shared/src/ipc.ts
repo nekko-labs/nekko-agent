@@ -1725,6 +1725,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** `kept`: the copy kept when a reply showed the file, once the file itself is gone. For a card in a chat. */
+  readFile(path: string, opts: { kept: true }): Promise<FileContent>;
   readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;

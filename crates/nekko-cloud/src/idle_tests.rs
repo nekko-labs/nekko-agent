@@ -260,6 +260,32 @@ async fn a_file_a_reply_made_is_sent_at_once_and_keeps_what_the_app_said_of_it()
     let _ = cloud.note_files(vec![made("From the reply")]).await;
     assert_eq!(lock(&cloud.state).library_files[&path].title, "From the app");
 
+    // The original goes, the chat's copy doesn't: the file stays listed and is not deleted there.
+    let copy = dir.path().join("kept.html");
+    std::fs::copy(&path, &copy).unwrap();
+    let original = std::fs::metadata(&path).unwrap().modified().unwrap();
+    std::fs::File::options().write(true).open(&copy).unwrap().set_modified(original).unwrap();
+    let find = copy.clone();
+    cloud.set_kept_files(Arc::new(move |_| find.is_file().then(|| find.clone())));
+    std::fs::remove_file(&path).unwrap();
+    // As a push the service accepted leaves it.
+    let at = original.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
+    let key_id = cloud.key_id();
+    let sent = LibrarySynced { modified_at: at, size: 11, key_id, digest: "d".into(), ..Default::default() };
+    let _ = cloud.edit(|s| {
+        s.library.insert(path.clone(), sent);
+    });
+    let pushes = calls.get("/v1/sync/push");
+    cloud.push_library("nk_token").await.unwrap();
+    assert!(lock(&cloud.state).library_files.contains_key(&path));
+    assert!(!lock(&cloud.state).library[&path].deleted);
+    assert_eq!(calls.get("/v1/sync/push"), pushes, "the same file is not sent again");
+    // The chat is deleted, and its copy with it.
+    std::fs::remove_file(&copy).unwrap();
+    let _ = cloud.push_library("nk_token").await;
+    assert!(calls.get("/v1/sync/push") > pushes, "and now it is deleted there");
+    assert!(!lock(&cloud.state).library_files.contains_key(&path));
+
     // Library sync off on this computer: nothing is listed and nothing is asked.
     let _ = cloud.edit(|s| {
         s.library_files.clear();

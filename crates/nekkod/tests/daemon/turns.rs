@@ -2835,3 +2835,51 @@ async fn paired_daemons_enforce_peer_spend_before_contacting_the_model() {
     call(&laptop, "chat:send", json!([opts])).await;
     assert_eq!(model.requests.lock().unwrap().len(), 1);
 }
+
+/// A reply shows a screenshot from a git worktree, and the worktree is removed after the merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
+    let rig = turn_rig(
+        "kept-files",
+        json!({ "id": "s_kept", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+    );
+    let made = tempfile::tempdir().unwrap();
+    let shots = made.path().join("wt/.shots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let base = shots.to_string_lossy().replace('\\', "/");
+    std::fs::write(shots.join("report.md"), "# Kept").unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    std::fs::write(shots.join("after.svg"), svg).unwrap();
+    let model =
+        scripted_model(vec![say_text(&format!("![After]({base}/after.svg) and [Report]({base}/report.md)"))]).await;
+    let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    turn_record(&rig, "t_kept", "s_kept").await;
+    let read = |channel: &'static str, args: Value| {
+        let port = rig.d.port;
+        async move { post(port, channel, args, Some(TOKEN)).await.1 }
+    };
+    let (report, image) = (format!("{base}/report.md"), format!("{base}/after.svg"));
+    // The copy is made as the turn ends, off the turn itself.
+    let folder = rig.data.join("reply-files/s_kept");
+    for _ in 0..200 {
+        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    std::fs::remove_dir_all(made.path().join("wt")).unwrap();
+
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "# Kept", "the card");
+    assert_eq!(read("file:read", json!([image, { "kept": true }])).await["content"], svg);
+    assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
+    assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
+    assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
+    let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;
+    assert_eq!((&found["source"], &found["readOnly"]), (&json!("kept"), &json!(true)), "the file pane: {found}");
+
+    read("session:delete", json!(["s_kept"])).await;
+    assert!(!folder.exists(), "the copies go with the chat");
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
+}

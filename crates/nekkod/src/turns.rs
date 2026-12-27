@@ -1631,10 +1631,16 @@ impl Turns {
         // can open them while this one sleeps (made_files.rs).
         {
             let (store, cloud, id) = (store.clone(), stores.cloud.clone(), session_id.clone());
+            let data = stores.scope.dir().to_path_buf();
             let base = spec.pointer("/facts/workspaces/0/path").and_then(Value::as_str).map(|p| p.replace('\\', "/"));
             tokio::spawn(async move {
                 let files = tokio::task::spawn_blocking(move || {
                     let session = store.get(&id)?;
+                    // Kept here first: the original may go at any time (kept_files.rs).
+                    if crate::made_files::keeps(&session) {
+                        let shown = crate::made_files::shown(&session, base.as_deref());
+                        crate::kept_files::keep(&data, &id, shown.into_iter().map(|(link, f)| (link, f.path)));
+                    }
                     Some(crate::made_files::of_turn(&session, base.as_deref()))
                 });
                 if let Some(files) = files.await.ok().flatten().filter(|f| !f.is_empty()) {

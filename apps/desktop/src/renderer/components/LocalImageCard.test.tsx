@@ -35,7 +35,7 @@ describe('local image cards', () => {
     expect(out).toContain('max-w-[768px]');
     expect(readFile).not.toHaveBeenCalled();
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith('/a.svg');
+    expect(readFile).toHaveBeenCalledWith('/a.svg', { kept: true });
     expect(hooks.set).toHaveBeenCalledWith({ target: '/a.svg', data: 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E', error: '' });
   });
   it('offers a design image Open in Library beside Open source, and only a design', () => {

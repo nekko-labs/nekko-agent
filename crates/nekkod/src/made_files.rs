@@ -105,29 +105,43 @@ fn on_disk(path: &str, base: Option<&str>) -> Option<String> {
     found
 }
 
-/// The files this turn's replies link that are on disk, as Library lists them.
+/// Whether this computer keeps its own copy of what the chat shows (kept_files.rs): not for an
+/// incognito chat, which leaves nothing behind, nor for a copy of another computer's chat.
+pub fn keeps(session: &Value) -> bool {
+    !nekko_js::truthy(session.get("incognito")) && nekko_cloud::records::home_of(session).is_none()
+}
+
+/// The files this turn's replies link that are on disk, as Library lists them, for Nekko Cloud.
 pub fn of_turn(session: &Value, base: Option<&str>) -> Vec<LibraryFile> {
-    if !eligible(session) {
-        return Vec::new();
-    }
+    if eligible(session) { linked(session, base) } else { Vec::new() }
+}
+
+/// The same files whoever may have them.
+fn linked(session: &Value, base: Option<&str>) -> Vec<LibraryFile> {
+    shown(session, base).into_iter().map(|(_, file)| file).collect()
+}
+
+/// Each file with the path its link reads as, which is another one when the file was found one project down.
+pub fn shown(session: &Value, base: Option<&str>) -> Vec<(String, LibraryFile)> {
     let chat: String = session.get("title").and_then(Value::as_str).unwrap_or("").chars().take(300).collect();
-    let mut out: Vec<LibraryFile> = Vec::new();
+    let mut out: Vec<(String, LibraryFile)> = Vec::new();
     for text in last_replies(session) {
         for linked in chat_links::message_links(text, base).artifacts {
             let Some(kind) = kind_of(&linked) else { continue };
             let Some(path) = on_disk(&linked, base) else { continue };
             // A link's target counts too: a harmless name may point at a secret.
             let real = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-            if secret_path(&path) || real.is_empty() || secret_path(&real) || out.iter().any(|f| f.path == path) {
+            if secret_path(&path) || real.is_empty() || secret_path(&real) || out.iter().any(|(_, f)| f.path == path) {
                 continue;
             }
-            out.push(LibraryFile {
+            let file = LibraryFile {
                 title: title_of(&path),
                 kind: kind.into(),
                 chat: chat.clone(),
                 path,
                 thumbnail_data: String::new(),
-            });
+            };
+            out.push((linked, file));
         }
     }
     out
@@ -200,6 +214,7 @@ mod tests {
             let mut private = c.clone();
             private[key] = value;
             assert!(of_turn(&private, Some(&base)).is_empty(), "{key}");
+            assert_eq!(keeps(&private), matches!(key, "syncOff" | "offline"), "{key}: a copy that stays here");
         }
     }
 }
