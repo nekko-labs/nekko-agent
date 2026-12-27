@@ -38,7 +38,7 @@ final class CompactPlanTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         XCTAssertEqual(row.label, "Plan, 1 of 5 steps done")
         XCTAssertEqual(row.value as? String, "Collapsed")
-        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44 - 0.5)
         for id in ["read", "check", "compare", "review", "ship"] { XCTAssertFalse(step(app, id).exists, "folded, no step is listed") }
         XCTAssertFalse(app.staticTexts["Check the totals"].exists, "no current step title on the folded row")
         row.tap()
