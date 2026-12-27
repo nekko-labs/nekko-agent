@@ -433,7 +433,7 @@ fun NekkoNavHost(
                 LicensesScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.AUTOMATIONS) {
-                AutomationsScreen(repo = repo, onBack = { nav.popBackStack() })
+                AutomationsScreen(repo = repo, prefs = phonePrefs, onBack = { nav.popBackStack() })
             }
             composable(Routes.PULL_REQUESTS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
