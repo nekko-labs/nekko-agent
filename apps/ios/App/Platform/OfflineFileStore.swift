@@ -12,6 +12,8 @@ import NekkoProtocol
 @MainActor
 final class OfflineFileStore: OfflineFiles {
     private let dir: URL
+    /// Where `saveSoon` writes. Everything else waits for it, so the files change in the order they were asked to.
+    private let io = BackgroundIO(label: "nekko.offline-files")
 
     init(fileManager: FileManager = .default) {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -19,14 +21,25 @@ final class OfflineFileStore: OfflineFiles {
     }
 
     func load(_ computerId: String, _ name: String) -> JSONValue? {
+        io.waitUntilIdle()
         guard let data = try? Data(contentsOf: file(computerId, name)) else { return nil }
         return try? JSONValue.parse(data)
     }
 
     func save(_ computerId: String, _ name: String, _ value: JSONValue) {
+        io.waitUntilIdle()
+        Self.write(value, to: file(computerId, name))
+    }
+
+    func saveSoon(_ computerId: String, _ name: String, _ value: JSONValue) {
+        let url = file(computerId, name)
+        io.run { Self.write(value, to: url) }
+    }
+
+    private nonisolated static func write(_ value: JSONValue, to file: URL) {
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            var url = file(computerId, name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var url = file
             try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
@@ -37,6 +50,7 @@ final class OfflineFileStore: OfflineFiles {
     }
 
     func remove(_ computerId: String) {
+        io.waitUntilIdle()
         let prefix = safe(computerId) + "."
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         for n in names where n.hasPrefix(prefix) {
@@ -46,6 +60,7 @@ final class OfflineFileStore: OfflineFiles {
 
     /// Forget everything: no draft or waiting prompt stays behind.
     func removeAll() {
+        io.waitUntilIdle()
         try? FileManager.default.removeItem(at: dir)
     }
 
