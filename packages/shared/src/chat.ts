@@ -1456,6 +1456,8 @@ export interface SecureRunCard {
   input?: string;
   /** Fields the command gets as environment variables. */
   env: string[];
+  /** Keys Hypergate holds for it, by service or credential id. */
+  uses?: string[];
   /** Where a web tool sends the values. */
   host?: string;
 }
@@ -1469,11 +1471,35 @@ export interface SecureRunState {
   output?: string;
   /** Values a failed run left for another try, by field: never the value. */
   kept?: Record<string, { fileName?: string | null; bytes: number }>;
+  /** Values are on their way to Hypergate, which may be asking for Touch ID. */
+  saving?: boolean;
+  /** What became of each value the person asked Hypergate to keep. */
+  saved?: { label: string; error?: string | null }[];
+  /** The files a run that worked used, which can go to the Trash. */
+  files?: { field: string; fileName?: string | null; trashed: boolean; error?: string | null }[];
 }
 
-export type SecureRunView = { refused: string } | { card: SecureRunCard; run: SecureRunState };
+/** A key the card takes from Hypergate. `ask`: stored, not allowed for Nekko Agent yet. */
+export interface SecureRunKey {
+  use: string;
+  name: string;
+  state: 'ready' | 'ask' | 'missing' | 'several' | 'stopped' | 'unpaired';
+}
 
-export type SecureRunValue = { text: string } | { base64: string; fileName: string };
+export type SecureRunView = {
+  refused: string;
+  /** What to tell the agent, while the block is the agent's to fix and the person has said nothing since. */
+  fix?: string | null;
+} | {
+  card: SecureRunCard;
+  run: SecureRunState;
+  keys?: SecureRunKey[];
+  /** Secret fields Hypergate could keep. */
+  canSave?: string[];
+};
+
+/** `path`: where the chosen file is on this computer, when the window can tell. */
+export type SecureRunValue = { text: string } | { base64: string; fileName: string; path?: string };
 
 /** A secret's request tool, as the transcript shows it. */
 export const REQUEST_SECRET_TOOL = 'request_secret';

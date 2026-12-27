@@ -13,6 +13,7 @@ import UIKit
 struct LibraryFirstVisit: View {
     let entries: [LibraryEntry]
     let thumbnailURL: (LibraryEntry) -> URL?
+    let fileURL: (LibraryEntry) -> URL?
     var writingTogether = false
     var close: (_ skipped: Bool) -> Void
     @Environment(\.reduceMotion) private var reduceMotion
@@ -21,7 +22,7 @@ struct LibraryFirstVisit: View {
     var body: some View {
         ZStack {
             if touring {
-                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, writingTogether: writingTogether, finish: { close(false) }, skip: { close(true) })
+                LibraryTourView(entries: entries, thumbnailURL: thumbnailURL, fileURL: fileURL, writingTogether: writingTogether, finish: { close(false) }, skip: { close(true) })
                     .transition(.opacity)
             } else {
                 LibraryWelcome(start: {
@@ -41,6 +42,7 @@ enum LibraryTourStage {
 struct LibraryTourView: View {
     let entries: [LibraryEntry]
     let thumbnailURL: (LibraryEntry) -> URL?
+    let fileURL: (LibraryEntry) -> URL?
     var finish: () -> Void
     var skip: () -> Void
     @Environment(\.palette) private var palette
@@ -68,9 +70,10 @@ struct LibraryTourView: View {
     @State private var page = ExamplePage()
     @State private var pageScroller = Scroller()
 
-    init(entries: [LibraryEntry], thumbnailURL: @escaping (LibraryEntry) -> URL?, writingTogether: Bool, finish: @escaping () -> Void, skip: @escaping () -> Void) {
+    init(entries: [LibraryEntry], thumbnailURL: @escaping (LibraryEntry) -> URL?, fileURL: @escaping (LibraryEntry) -> URL?, writingTogether: Bool, finish: @escaping () -> Void, skip: @escaping () -> Void) {
         self.entries = entries
         self.thumbnailURL = thumbnailURL
+        self.fileURL = fileURL
         self.finish = finish
         self.skip = skip
         _position = State(initialValue: LibraryTour.Position(steps: LibraryTour.steps(writingTogether: writingTogether)))
@@ -160,7 +163,7 @@ struct LibraryTourView: View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
                 stageHeader
-                LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, open: { _ in },
+                LibraryShelfView(groups: groups, built: $built, thumbnailURL: thumbnailURL, fileURL: fileURL, open: { _ in },
                                  onProxy: { scroller.proxy = $0 }) { EmptyView() }
             }
             .background(palette.paper)

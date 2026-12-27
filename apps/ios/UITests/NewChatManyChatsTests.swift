@@ -1,0 +1,88 @@
+import XCTest
+
+/// New chat over three computers' long lists (#5956): the composer stays above the keyboard's bar as the message
+/// grows under a photo, and the model picker marks the pick in Recent and keeps its account in view.
+@MainActor
+final class NewChatManyChatsTests: XCTestCase {
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestManyChats", ProcessInfo.processInfo.environment["NEKKO_MANY_CHATS"] ?? "1500", "-uiTestReset", "YES",
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        return app
+    }
+
+    func testComposerStaysAboveTheKeyboardBar() {
+        let app = launch()
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        bar.tap()
+        let prompt = app.input("newChat.prompt")
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        let hide = app.buttons["composer.hideKeyboard"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 10))
+        for part in ["The left side of the slider is cut off, ", "and picking a recent model does not mark it there, ",
+                     "only under its provider. There is also a delay when typing here, ", "and the row under this box is hidden by the keyboard."] {
+            prompt.typeText(part)
+            check(app, hide)
+        }
+        // Closing the photo picker used to leave the bar out of the keyboard's room.
+        app.buttons["newChat.add"].tap()
+        let photos = app.buttons["newChat.photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        photos.tap()
+        Thread.sleep(forTimeInterval: 3)
+        app.swipeDown(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1)
+        if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
+        Thread.sleep(forTimeInterval: 1)
+        if !hide.exists { prompt.tap() }
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "new-chat-after-photos")
+        check(app, hide)
+    }
+
+    private func check(_ app: XCUIApplication, _ hide: XCUIElement) {
+        Thread.sleep(forTimeInterval: 0.6)
+        let row = app.buttons["newChat.configurations"].frame
+        XCTAssertLessThanOrEqual(row.maxY, hide.frame.minY + 2, "the row under the message box is behind the keyboard's bar")
+    }
+
+    func testPickedModelIsMarkedInRecentAndItsAccountIsInView() {
+        let app = launch()
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        bar.tap()
+        let model = app.buttons["newChat.model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        app.buttons["composer.hideKeyboard"].tap()
+        model.tap()
+        let slider = app.descendants(matching: .any)["modelPicker.accounts"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        attach(app, "model-picker-opened")
+        let recent = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Acme Works' AND label CONTAINS 'claude-opus-5-6'")).firstMatch
+        XCTAssertTrue(recent.exists)
+        recent.tap()
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "model-picker-recent-picked")
+        XCTAssertTrue(recent.isSelected, "the pick is marked in Recent")
+        let side = slider.buttons["Acme Works · Team"]
+        XCTAssertTrue(side.isSelected)
+        XCTAssertGreaterThanOrEqual(side.frame.minX, 16, "the picked account's side is cut off")
+        XCTAssertLessThanOrEqual(side.frame.maxX, app.frame.maxX - 16)
+
+        // Looking at a third account, then picking from Recent: the slider goes to the pick's account.
+        slider.buttons["Northwind · Team"].tap()
+        recent.tap()
+        XCTAssertTrue(recent.isSelected)
+        XCTAssertTrue(side.isSelected, "the slider follows a pick from Recent")
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

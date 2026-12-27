@@ -25,6 +25,7 @@ app.whenReady().then(async () => {
   const run = s => win.webContents.executeJavaScript(s, true);
   const check = async (name, expression) => { const value = await run(expression); report.checks.push({ name, value }); if (!baseline && !value) throw Error(name); };
   const frames = [];
+  const keyFrames = [];
   const shot = async name => { win.webContents.invalidate(); await win.capturePage(undefined, { stayHidden: true }); await sleep(120); const png = (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG(); fs.writeFileSync(path.join(out, name + '.png'), png); report.captures.push(name + '.png'); return png; };
   const cdp = async (method, params) => { if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3'); return win.webContents.debugger.sendCommand(method, params); };
   const point = async selector => run(`(() => { const e = document.querySelector(${js(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
@@ -52,10 +53,14 @@ app.whenReady().then(async () => {
       const at = `${width}-${theme}`;
       const film = width === 1100 && theme === 'dark';
       const frame = async () => { if (film) frames.push(await shot(`frame-${frames.length}`)); };
+      const keyFrame = async () => { if (film) keyFrames.push(await shot(`frame-key-${keyFrames.length}`)); };
       win.setContentSize(width, 900);
       await load(theme, 'push');
       await shot(`push-1-open-${at}`);
-      if (baseline) continue;
+      if (baseline) {
+        for (const [card, name] of [['stripe', 'stripe-save'], ['deploy', 'deploy-1-needs'], ['refused', 'refused-1-ask']]) { await load(theme, card); await shot(`${name}-${at}`); }
+        continue;
+      }
       await frame();
       await check(`the card is a form ${at}`, state('open'));
       await check(`Run waits for the values ${at}`, `document.querySelector('[data-secure-run-go]').disabled`);
@@ -95,13 +100,38 @@ app.whenReady().then(async () => {
       await sleep(200);
       await click('[data-secure-run-go]');
       await sleep(300);
-      await run(`secureRunFixture.finish({ status: 'worked', output: 'Secrets are staged for the first deployment' })`);
+      await run(`secureRunFixture.finish({ status: 'worked', output: 'Secrets are staged for the first deployment', files: [{ field: 'APNS_KEY_P8', fileName: 'AuthKey_7K2Q9XM4RT.p8', trashed: false }] })`);
       await sleep(1200);
       await check(`it worked ${at}`, state('worked'));
       await check(`the agent hears one line ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].includes('Ran: Set up iPhone push notifications. It worked.')`);
       await check(`no trace of the key ${at}`, `!document.body.innerHTML.includes('ZmFrZWtl')`);
+      await check(`the engine was told where the file is ${at}`, `secureRunFixture.given[0].APNS_KEY_P8.path === '/Users/me/Downloads/AuthKey_7K2Q9XM4RT.p8'`);
+      await check(`nothing is moved without a click ${at}`, `secureRunFixture.trashed.length === 0 && !!document.querySelector('[data-secure-run-trash="offer"] button')`);
       await shot(`push-6-worked-${at}`);
       await frame();
+      await run(`secureRunFixture.trashAnswer = { error: 'It has changed since the run, so it was left where it is.' }`);
+      await click('[data-secure-run-trash] button');
+      await sleep(200);
+      await check(`a file left alone says why ${at}`, `document.querySelector('[data-secure-run-trash="offer"]').innerText.includes('It has changed since the run')`);
+      await shot(`push-7-not-moved-${at}`);
+      await run(`secureRunFixture.trashAnswer = { trashed: true, error: null }`);
+      await click('[data-secure-run-trash] button');
+      await sleep(200);
+      await check(`the file is in the Trash ${at}`, `document.querySelector('[data-secure-run-trash="done"]').innerText.includes('is in the Trash.') && !document.querySelector('[data-secure-run-trash] button')`);
+      await check(`trash rows fit ${at}`, fits);
+      await shot(`push-8-trashed-${at}`);
+      await frame();
+      await load(theme, 'refused');
+      await check(`a refused card gives the reason ${at}`, `document.querySelector('[data-secure-run="refused"]').innerText.includes('part of the command itself') && !document.querySelector('[data-secure-run-fix]')`);
+      await sleep(3000);
+      await shot(`refused-1-ask-${at}`);
+      await check(`refused card fits ${at}`, fits);
+      await click('[data-secure-run-fix]');
+      await check(`the agent hears why ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].startsWith("The secure run card can't run: OPENAI_API_KEY is part of")`);
+      await check(`it is asked once ${at}`, `!document.querySelector('[data-secure-run-fix]')`);
+      await load(theme, 'fixed');
+      await shot(`refused-2-fixed-${at}`);
+      await check(`the next card can be filled in ${at}`, `${state('open')} && !!document.querySelector('[data-secure-run="refused"]')`);
       await load(theme, 'stripe');
       await click('[data-secure-run] input');
       await cdp('Input.insertText', { text: VALUE });
@@ -110,13 +140,39 @@ app.whenReady().then(async () => {
       await check(`the host is named ${at}`, `document.querySelector('[data-secure-run-host]').innerText.includes('api.stripe.com')`);
       await check(`a typed secret is masked ${at}`, `document.querySelector('[data-secure-run] input').type === 'password' && !document.body.innerText.includes(${js(VALUE)})`);
       await check(`secret card fits ${at}`, fits);
+      await check(`saving is off until ticked ${at}`, `!document.querySelector('[data-secure-run-save]').checked`);
+      await click('[data-secure-run-save]');
+      await shot(`stripe-save-${at}`);
+      await keyFrame();
+      await click('[data-secure-run-go]');
+      await sleep(300);
+      await check(`the tick reaches the engine ${at}`, `JSON.stringify(secureRunFixture.saves) === '[["STRIPE_KEY"]]'`);
+      await run(`secureRunFixture.finish({ status: 'worked', output: '{ "object": "balance" }', saved: [{ label: 'Stripe secret key' }] })`);
+      await sleep(1000);
+      await shot(`stripe-saved-${at}`);
+      await keyFrame();
+      await check(`it says the key was saved ${at}`, `document.querySelector('[data-secure-run-saved]').innerText.includes('was saved to Hypergate')`);
+      await load(theme, 'deploy');
+      await shot(`deploy-1-needs-${at}`);
+      await keyFrame();
+      await check(`a key that is not allowed keeps Run off ${at}`, `document.querySelector('[data-secure-run-go]').disabled`);
+      await check(`key rows fit ${at}`, fits);
+      await click('[data-secure-run-key="ask"] button');
+      await check(`Allow asks for that key ${at}`, `secureRunFixture.asked.join() === 'fly'`);
+      await run(`secureRunFixture.keys = secureRunFixture.keys.map(k => ({ ...k, state: 'ready' }))`);
+      await sleep(3400);
+      await check(`Run turns on once it is allowed ${at}`, `!document.querySelector('[data-secure-run-go]').disabled && !document.querySelector('[data-secure-run-key="ask"]')`);
+      await shot(`deploy-2-ready-${at}`);
+      await keyFrame();
     }
     if (frames.length) {
       require('./evidence-gif.cjs')(path.join(out, 'secure-run-card.gif'), frames, 120);
       report.captures.push('secure-run-card.gif');
+      require('./evidence-gif.cjs')(path.join(out, 'secure-run-hypergate.gif'), keyFrames, 200);
+      report.captures.push('secure-run-hypergate.gif');
     }
   } catch (e) { report.errors.push(String(e.stack || e)); }
-  for (const f of fs.readdirSync(out)) if (/^frame-\d\.png$/.test(f)) fs.rmSync(path.join(out, f));
+  for (const f of fs.readdirSync(out)) if (/^frame-(key-)?\d+\.png$/.test(f)) fs.rmSync(path.join(out, f));
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ checks: report.checks.length, failed: report.checks.filter(c => !c.value).map(c => c.name), errors: report.errors }, null, 2));
   app.exit(report.errors.length ? 1 : 0);

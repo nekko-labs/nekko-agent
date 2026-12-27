@@ -82,6 +82,9 @@ which rooms and account devices they hold.
 - **Machines tell each other** room codes, whether a computer is connected, opaque account and device
   ids, how many chats wait on an answer and a hash of each iPhone's push token. Never a frame of a chat.
 
+- **A machine that freezes** fails its health check, so new connections go to another one, and
+  after about a minute it kills itself (`src/watchdog.ts`) so its computers dial again.
+
 Set `NEKKO_RELAY_PEER_SECRET` (32 characters or more, the same on every machine) and
 `NEKKO_RELAY_HOST=::` before adding the second machine. Without the secret, or off Fly, a relay
 runs alone: do not run two that way.

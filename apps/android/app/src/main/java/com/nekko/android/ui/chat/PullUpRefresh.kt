@@ -389,10 +389,9 @@ class PullUpRefreshState(private val density: Float, private val atEnd: () -> Bo
 /** Where the page ends and what he stands on, in root pixels. */
 class PagePlaces {
     var page by mutableStateOf(Rect.Zero)
-    /** The top of the message box, and of the plan on it; null when a card, or a fold's hinge, keeps him at the page's own end. */
+    /** The top of the message box; null when a card, or a fold's hinge, keeps him at the page's own end. */
     var box by mutableStateOf<Float?>(null)
-    var plan by mutableStateOf<Float?>(null)
-    val ledge: Float get() = max(page.bottom, plan ?: box ?: page.bottom)
+    val ledge: Float get() = max(page.bottom, box ?: page.bottom)
 }
 
 /** The page he lifts: what is in it moves up, and never over the title. */

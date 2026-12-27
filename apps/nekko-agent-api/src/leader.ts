@@ -12,8 +12,12 @@ import type { Db } from "./db.js";
  */
 export const LEASE_MS = 30_000;
 const RENEW_MS = 5_000;
+/** How long a machine in the main region runs before it asks to lead, so one that keeps crashing never does. */
+const STEADY_MS = 60_000;
 /** Set on a request one machine passed to the other, so it is never passed on twice. */
 const PASSED = "x-nekko-passed-by";
+/** Longest wait for a connection to the leader; between regions one takes well under 0.2 s. */
+const CONNECT_MS = 500;
 
 export interface LeaderOptions {
   /** This machine's id. */
@@ -24,6 +28,11 @@ export interface LeaderOptions {
   renewMs?: number;
   /** Another machine took the lease. This one's sockets and memory are now stale: stop, and start again as the standby. */
   onLost: () => void;
+  /** In the region next to the database, where it should lead when it can. */
+  main?: boolean;
+  steadyMs?: number;
+  /** A machine in the main region is ready and this one isn't there: give the lease up and start again as the standby. Called once. */
+  onWanted?: () => void;
 }
 
 export class Leader {
@@ -35,14 +44,23 @@ export class Leader {
   private asking: Promise<void> | null = null;
   private stopped = false;
   private first?: () => void;
+  private started = 0;
+  private wanted = false;
 
   constructor(private readonly db: Db, private readonly opts: LeaderOptions) {}
 
-  /** Asks for the lease now, then keeps asking. `onLead` runs once, when this machine first leads. */
+  /** Resolves once it is known who leads: before that this machine must answer nobody. Then keeps asking. `onLead` runs once, when this machine first leads. */
   async start(onLead: () => void): Promise<void> {
     this.first = onLead;
-    await this.claim();
-    this.timer = setInterval(() => void this.claim(), this.opts.renewMs ?? RENEW_MS);
+    this.started = performance.now();
+    const every = this.opts.renewMs ?? RENEW_MS;
+    for (;;) {
+      await this.claim();
+      if (this.machine !== null || this.stopped) break;
+      await new Promise((r) => setTimeout(r, every));
+    }
+    if (this.stopped) return;
+    this.timer = setInterval(() => void this.claim(), every);
     this.timer.unref();
   }
 
@@ -81,13 +99,14 @@ export class Leader {
   private async ask(): Promise<void> {
     const lease = this.opts.leaseMs ?? LEASE_MS;
     const asked = performance.now();
-    const { rows } = await this.db.query<{ machine: string }>(
+    const { rows } = await this.db.query<{ machine: string; wanted: string | null }>(
       `with mine as (
          insert into api_leader (id, machine, until) values (1, $1, now() + $2 * interval '1 millisecond')
-         on conflict (id) do update set machine = excluded.machine, until = excluded.until
+         on conflict (id) do update set machine = excluded.machine, until = excluded.until,
+             wanted = case when api_leader.machine = excluded.machine then api_leader.wanted end
            where api_leader.machine = excluded.machine or api_leader.until <= now()
-         returning machine)
-       select machine from mine union all select machine from api_leader where not exists (select 1 from mine)`,
+         returning machine, wanted)
+       select machine, wanted from mine union all select machine, wanted from api_leader where not exists (select 1 from mine)`,
       [this.opts.self, lease],
     );
     const before = this.machine;
@@ -96,9 +115,16 @@ export class Leader {
       this.heldUntil = asked + lease;
       this.first?.();
       this.first = undefined;
+      if (rows[0]?.wanted && !this.opts.main && !this.wanted) {
+        this.wanted = true;
+        this.opts.onWanted?.();
+      }
     } else {
       this.heldUntil = 0;
       if (before === this.opts.self) this.opts.onLost();
+      else if (this.opts.main && !rows[0]?.wanted && performance.now() - this.started > (this.opts.steadyMs ?? STEADY_MS)) {
+        await this.db.query("update api_leader set wanted = $1 where machine <> $1", [this.opts.self]);
+      }
     }
   }
 }
@@ -110,7 +136,7 @@ export function passToLeader(app: FastifyInstance, leader: Leader): void {
     if (!to || req.url.split("?")[0] === "/healthz") return;
     const busy = JSON.stringify({ error: "unavailable" });
     // The lease moved while this was on its way: the caller tries again.
-    if (req.headers[PASSED] || req.headers["fly-replay-src"]) return reply.code(503).header("retry-after", "2").type("application/json").send(busy);
+    if (req.headers[PASSED] || req.headers["fly-replay-src"] || req.headers["fly-replay-failed"]) return reply.code(503).header("retry-after", "2").type("application/json").send(busy);
     // A socket is handed over by Fly's proxy, which replays the request before it upgrades.
     if (req.headers.upgrade) {
       // Nothing else ends a socket that asked to upgrade and didn't.
@@ -125,8 +151,17 @@ export function passToLeader(app: FastifyInstance, leader: Leader): void {
       res.pipe(out);
       res.on("error", () => out.destroy());
     });
+    let connected = false;
+    up.on("socket", (s) => {
+      if (!s.connecting) return void (connected = true);
+      const slow = setTimeout(() => up.destroy(new Error("no connection to the leader")), CONNECT_MS);
+      s.once("connect", () => { connected = true; }).once("connect", () => clearTimeout(slow)).once("close", () => clearTimeout(slow));
+    });
     up.on("error", () => {
       if (out.headersSent) return out.destroy();
+      // This machine's own route to the leader may be the broken part, and Fly's proxy has another.
+      // Only when nothing was sent, so nothing runs twice.
+      if (!connected) out.setHeader("fly-replay", `instance=${to};timeout=5s;fallback=force_self`);
       out.writeHead(503, { "content-type": "application/json", "retry-after": "2" }).end(busy);
       // It may be gone: take over as soon as its lease allows.
       void leader.claim();
@@ -138,8 +173,8 @@ export function passToLeader(app: FastifyInstance, leader: Leader): void {
 }
 
 /** On Fly, one leader among the app's machines; undefined elsewhere, where the only process does everything. */
-export function leaderFromEnv(env: NodeJS.ProcessEnv, db: Db, port: number, onLost: () => void): Leader | undefined {
-  const { FLY_MACHINE_ID: self, FLY_APP_NAME: app } = env;
+export function leaderFromEnv(env: NodeJS.ProcessEnv, db: Db, port: number, on: Pick<LeaderOptions, "onLost" | "onWanted">): Leader | undefined {
+  const { FLY_MACHINE_ID: self, FLY_APP_NAME: app, FLY_REGION: region, PRIMARY_REGION: primary } = env;
   if (!self || !app) return undefined;
-  return new Leader(db, { self, address: (machine) => ({ host: `${machine}.vm.${app}.internal`, port }), onLost });
+  return new Leader(db, { self, address: (machine) => ({ host: `${machine}.vm.${app}.internal`, port }), main: !!region && region === primary, ...on });
 }

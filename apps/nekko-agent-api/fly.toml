@@ -61,7 +61,7 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
   [[http_service.checks]]
     method = "GET"
     path = "/healthz"
-    interval = "30s"
+    interval = "10s"
     timeout = "5s"
     grace_period = "10s"
 

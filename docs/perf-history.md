@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5956 iPhone: Agents and New chat over 4,500 chats (2026-12-27)
+Area: iPhone app, main thread
+Result: improvement
+Conditions: Apple Silicon Mac under heavy other load, Release build of the Swift package, three synthetic computers with 1,500 chats each, medians. Not measured on an iPhone, where each number is larger. `NEKKO_COST=1 swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --filter NewChatCostTests` in `apps/ios/Protocol`.
+
+| Work, each time it is asked for | Before | After |
+|---|---:|---:|
+| Finding the chats that need you (once per redraw of Agents; this part landed first in #5961) | 3,600 ms | 0.8 ms |
+| Every chat's computer (each grouping by computer) | 1,174 ms | 0.4 ms |
+| Grouping by computer | 1,245 ms | 3.6 ms |
+| Every computer's chats as one list | 3.3 ms | under 0.001 ms |
+| Every computer's activity | 0.76 ms | under 0.001 ms |
+
+Why: Agents stays under the open composer and redraws when any chat on any computer changes. For each chat it rebuilt the state of every chat, so the time grew with the square of the list and typing waited for it. #5961 stopped that for the chats that need you; looking up each chat's computer did the same and is fixed here. "Before" is the app without either change. The combined list, activity and each chat's computer are now worked out once per change. The groups (3 to 13 ms) and a provider's model list (29 ms for 400 models, on each effort step) are also kept until something in them changes. Saving a draft with two photos (9 ms) moved off the main thread.
+
 ### #5856 Fleet's map with 2,401 computers (2026-12-25)
 Area: renderer
 Result: new surface, first measurement
@@ -88,6 +103,18 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
+Area: iOS, Agents list
+Result: improvement in one list calculation, not a tap-to-screen measurement
+Conditions: Apple M1 Max, macOS 27.2.1, optimized Swift tests (-enable-testing -DDEBUG for test fixtures). Temporary FleetTests probe against ac909d605: three fake online computers with 500 distinct chats each, one running and one needing attention. Same preloaded summaries, project grouping, no search. ContinuousClock on the main actor, old then new per pair, one warm-up then five pairs; identical results asserted.
+
+| Needs you filter | Before (seconds) | After (seconds) |
+|---|---:|---:|
+| Median | 0.372149625 | 0.000415333 |
+| Worst | 0.440226083 | 0.0004155 |
+
+Why: the old filter called `activity(on: nil)` once per chat. The new list snapshot reads it once, then filters by ID. This excludes SwiftUI, the rest of navigation and the composer. Check Back then New chat on a busy physical phone separately.
 
 ### #5857 One organization of 5,000 people and computers (2026-12-25)
 Area: Nekko Cloud API, renderer
@@ -2973,6 +3000,7 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 ## Unmeasured
 
 - Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
+- iPhone Library cards draw their own pictures (#5926): when a file's computer sent no picture, the phone makes one from the synced file, two web pages or diagrams and two others at a time, only for cards on screen, then keeps it as a small JPEG beside the file. A web page costs the most: a hidden 1440-wide web view for about a second, 28 s at the longest for one that is stuck. Unit tests check what is drawn for each kind of file; scroll frame times, memory and battery on a phone with a real account's Library are not measured.
 
 - Internal dependency pilots: explicit, default-off requests for verified npm snapshots and local Rust warming. Module-level checks exercise behavior and denial, not a speed comparison. Still unmeasured: first passing workload versus scoped warm npm or no wrapper, repeat edits, and four-chat foreground contention.
 

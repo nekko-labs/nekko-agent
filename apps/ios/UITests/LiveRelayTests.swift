@@ -740,8 +740,8 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "the monitor stays in Simple while a local model runs")
     }
 
-    /// The plan sheet (#1474): the agent's `update_plan` shows behind the
-    /// composer folded to the step being worked, and opens to the whole plan.
+    /// The plan line: the agent's `update_plan` shows as a line at the end of the chat
+    /// (the word Plan and a line per step), and opens to the whole list.
     func testPlanSheetBehindTheComposer() throws {
         guard let raw = ProcessInfo.processInfo.environment["NEKKO_ITEST_LINK"], let link = URL(string: raw) else {
             throw XCTSkip("set NEKKO_ITEST_LINK (apps/ios/scripts/itest-stack.sh)")
@@ -770,42 +770,23 @@ final class LiveRelayTests: XCTestCase {
         app.buttons["Start"].tap()
         XCTAssertTrue(app.staticTexts["Hello from your computer."].firstMatch.waitForExistence(timeout: computerWait), "the reply after the plan streamed in")
 
-        let folded = app.buttons["chat.planFolded"]
-        XCTAssertTrue(folded.waitForExistence(timeout: busyWait), "the plan shows behind the composer")
-        XCTAssertTrue(folded.label.contains("Draw the plan sheet"), "the folded header names the step being worked")
-        XCTAssertTrue(folded.label.contains("2 of 4"), "the folded header gives the step's position")
-        XCTAssertTrue(app.staticTexts["NEK-412"].exists, "the chat's task link, from the first step, says what the work is for")
+        let row = app.buttons["chat.planRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: busyWait), "the plan is a line at the end of the chat")
+        XCTAssertTrue(row.label.hasPrefix("Plan, ") && row.label.hasSuffix(" of 4 steps done"), "the row says how many steps are done")
+        XCTAssertFalse(app.staticTexts["Draw the plan sheet"].exists, "folded, no step title shows")
         settle()
         attach(app, "plan-1-folded")
 
-        folded.tap()
-        XCTAssertTrue(app.buttons["chat.planOpen"].waitForExistence(timeout: 10), "tapping it opens the whole plan")
-        XCTAssertTrue(app.staticTexts["Open a pull request"].exists, "every step shows")
-        XCTAssertTrue(app.staticTexts["Tucked behind the composer"].exists, "the step being worked shows its note")
-        app.descendants(matching: .any)["chat.planCompleted"].firstMatch.tap()
-        // The finished first step has no results for the user (a task link says what the work is for),
-        // so it starts squeezed to its title; a tap opens its note and task link.
-        XCTAssertFalse(app.staticTexts["Found the message box"].exists, "a finished step without results is squeezed")
-        // A reported check is a mark on the step's bullet (the desktop's), never a chip beside it.
-        XCTAssertTrue(app.descendants(matching: .any)["Verified on macOS, agent-reported"].firstMatch.exists, "a passed check marks its bullet")
-        XCTAssertTrue(app.descendants(matching: .any)["Check failed, agent-reported"].firstMatch.exists, "a failed check marks its bullet")
-        XCTAssertFalse(app.staticTexts["Verified on macOS"].exists, "no verification chip")
-        XCTAssertFalse(app.staticTexts["Check failed"].exists, "no verification chip")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Open a pull request"].waitForExistence(timeout: 10), "tapping it opens every step")
+        XCTAssertTrue(app.staticTexts["Draw the plan sheet"].exists, "the step being worked is in the list")
+        XCTAssertTrue(app.staticTexts["Read the composer code"].exists, "so is the finished one")
         settle()
         attach(app, "plan-2-open")
-        // Its title, not the row's centre: open, the centre is the task link's chip.
-        let first = app.staticTexts["Read the composer code"].firstMatch
-        first.tap()
-        XCTAssertTrue(app.staticTexts["Found the message box"].waitForExistence(timeout: 5), "tapping a finished step opens it")
-        XCTAssertTrue(app.staticTexts["NEK-412"].exists, "the task link sits on the first step")
-        settle()
-        attach(app, "plan-3-step-open")
         auditAccessibility(app, "plan-open")
-        first.tap()
-        XCTAssertTrue(waitGone(app.staticTexts["Found the message box"], 5), "a second tap folds it again")
 
-        app.buttons["chat.planOpen"].tap()
-        XCTAssertTrue(folded.waitForExistence(timeout: 10), "the header folds it again")
+        row.tap()
+        XCTAssertTrue(waitGone(app.staticTexts["Open a pull request"], 5), "a second tap folds it again")
     }
 
     func testPairFromADeepLink() throws {

@@ -294,6 +294,9 @@ struct ChatView: View {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
                     StoppedReplyRow(chat: chat)
+                    // The agent's plan is the last thing in the chat, after the activity row and the reply.
+                    PlanLine(chat: chat, didChange: { if atBottom { settleAtEnd(proxy) } })
+                        .id(chat.session?.id)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
@@ -1193,12 +1196,19 @@ struct BlockView: View {
         return context
     }
 
+    /// What ends this reply's secure-run card. Nothing runs from an archived chat, so there the block stays code.
+    private func secureRunReplies(_ chat: ChatModel, _ text: String, streaming: Bool) -> [String]? {
+        guard !streaming, text.localizedCaseInsensitiveContains("secure-run"), !chat.readOnly || chat.savedAt != nil else { return nil }
+        return chat.session?.saidAfter(chat.savedMessageId(block.id))
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
                 .environment(\.replyChoices, choices(chat, text, streaming: streaming))
+                .environment(\.secureRunReplies, secureRunReplies(chat, text, streaming: streaming))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
@@ -1671,10 +1681,6 @@ struct Composer: View {
                               detail: chat.running ? String(localized: "Still listening: what you say waits in the message box") : dictation.status)
             } else if dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
-            // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
-            if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
-                PlanSheet(chat: chat).id(chat.session?.id).padding(.bottom, -(PlanSheet.tuck + 6))
-            }
             // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
             // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
             if talk.open {

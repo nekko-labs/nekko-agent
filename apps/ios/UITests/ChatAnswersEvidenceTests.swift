@@ -1,6 +1,6 @@
 import XCTest
 
-/// A chat whose last reply stopped says why and carries on, and a reply's choices can be ticked and sent (#5412).
+/// A chat whose last reply stopped says why and carries on, and a reply's choices can be ticked and sent (#5412). A command that needs a key says to fill it in on the computer (#5931).
 /// In-memory fixtures only; the before shots come from the same launch arguments on the base revision.
 @MainActor
 final class ChatAnswersEvidenceTests: XCTestCase {
@@ -80,6 +80,42 @@ final class ChatAnswersEvidenceTests: XCTestCase {
             XCTAssertTrue(sent.label.contains("1. Delete the old migration scripts in `db/legacy/`"))
             XCTAssertTrue(sent.label.contains("Note: After the release"))
             attach(app, "choices-sent-\(theme)")
+            app.terminate()
+        }
+    }
+
+    /// A command that needs a key: what it asks for, the command, and nothing to type or run.
+    func testSecureRun() {
+        for theme in uiTestThemes {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSecureRun"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let notice = app.staticTexts["secureRun.notice"]
+            let found = notice.waitForExistence(timeout: 5)
+            attach(app, "secure-run-\(theme)")
+            guard requireControl(found, "secure run card", theme: theme) else { app.terminate(); continue }
+            XCTAssertEqual(notice.label, "Fill this in on the computer this chat runs on.")
+            for words in ["Set up iPhone push notifications", "Push key from Apple (.p8)", "Key ID (10 characters)", "Team ID (10 characters)", "fly-io-api-token from Hypergate"] {
+                XCTAssertTrue(app.staticTexts[words].exists, words)
+            }
+            XCTAssertEqual(app.staticTexts["secureRun.command"].label, "fly secrets import -a nekko-agent-relay")
+            let card = app.descendants(matching: .any)["secureRun"].firstMatch
+            XCTAssertEqual(card.descendants(matching: .button).count, 0, "nothing to run")
+            XCTAssertEqual(card.descendants(matching: .textField).count + card.descendants(matching: .secureTextField).count, 0, "nothing to type")
+            app.terminate()
+        }
+    }
+
+    /// Once the computer's message says how it went, the card says that instead.
+    func testSecureRunEnded() {
+        for theme in uiTestThemes {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSecureRun", "-uiTestSecureRunEnded"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let ends = app.staticTexts.matching(identifier: "secureRun.outcome")
+            let found = ends.firstMatch.waitForExistence(timeout: 5)
+            attach(app, "secure-run-ended-\(theme)")
+            guard requireControl(found, "secure run outcome", theme: theme) else { app.terminate(); continue }
+            XCTAssertEqual(ends.allElementsBoundByIndex.map(\.label), ["It failed with exit code 1.", "It worked.", "It was skipped."])
+            XCTAssertFalse(app.staticTexts["secureRun.notice"].exists)
             app.terminate()
         }
     }

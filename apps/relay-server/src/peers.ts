@@ -121,6 +121,10 @@ export class Peers {
       if (l.ws && now - l.heard > this.beatMs * 3) this.lose(id, l, l.ws);
       if (l.lostAt && now - l.lostAt >= (this.opts.graceMs ?? 10_000)) {
         this.links.delete(id);
+        // It may be mid-redial: left open, it would deliver everything twice once that machine wakes.
+        const ws = l.ws;
+        l.ws = null;
+        ws?.close();
         for (const [acct, devs] of l.accounts) for (const [dev, kind] of devs) this.on.device(acct, dev, kind, false);
       }
     }

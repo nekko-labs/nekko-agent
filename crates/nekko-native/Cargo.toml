@@ -28,10 +28,10 @@ yaml-rust2 = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The microphone's privacy setting, read the way Electron reads it (Windows.Devices.Enumeration).
-windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation"] }
+windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }

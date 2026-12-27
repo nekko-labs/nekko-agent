@@ -655,7 +655,7 @@ understate Neon's).
 The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
 `min_machines_running = 1`): the machine sweeps run on timers in this process.
 
-Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+Fly's health check (`GET /healthz` every 10s) only takes a failing machine out
 of routing. It never restarts it, and the restart policy (`on-failure`) fires
 only when the process exits. On 2026-11-30 the process wedged near its heap cap:
 pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
@@ -685,6 +685,10 @@ other stands by (`src/leader.ts`):
 - When the leader stops, it gives the lease up and the standby takes over within
   about 5 s. When it dies, the standby takes over once the lease lapses, within
   about 35 s. Until then callers get a 503 with `retry-after: 2`.
+- After a deploy or an outage the standby may lead. A machine in the primary region asks for the
+  work back once it has run for a minute, so there is a second hand-over of a few seconds.
+- A machine takes no requests until it knows who leads. A standby that can't connect to
+  the leader asks Fly's proxy to take the request there instead.
 - A leader that finds another machine leading exits, and Fly starts it as the standby.
 
 This is for uptime. It adds no capacity, and it does not help when the database is down.

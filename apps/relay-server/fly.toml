@@ -37,6 +37,15 @@ primary_region = "nrt"
     type = "connections"
     soft_limit = 2000
 
+  # Takes a frozen machine out of routing, so people reach another one. It never
+  # restarts it; src/watchdog.ts does, after about a minute.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "512mb"

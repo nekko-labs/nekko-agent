@@ -124,6 +124,8 @@ When an image session has no saved image parameters, sending refuses explicitly 
 
 ### The agent's plan over the composer (#2115, 2026-11-16)
 
+`[superseded 2026-12-27 by a plan line at the end of the chat, see [the plan on phones](../chat/plan-sheet-on-the-composer.md#the-plan-is-a-line-at-the-end-of-the-chat-on-phones-2026-12-27-5950) (#5950); the sheet below no longer exists on Android]`
+
 `[implemented; JVM tests (AgentPlanTest, the iPhone's PlanTests: the chat's plan, unsafe evidence, no plan outside Claude Code or without plan calls, Claude Code's own plan from TodoWrite and Task calls, task links, chips on the step active at the time, the step that starts open, paused); emulator-verified (PlanSheetDeviceTest), not on a physical phone]`
 
 The iPhone's plan sheet (PlanSheet.swift, the desktop's `PlanSheet.tsx`) on Android.

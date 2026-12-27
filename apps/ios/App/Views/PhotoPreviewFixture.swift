@@ -105,7 +105,8 @@ private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unch
 
     /// `-uiTestStoppedReply`: a chat whose last reply hit the plan's limit, as it opens later.
     /// `-uiTestStoppedByPerson`: one whose last reply the person stopped. `-uiTestChoices`: one
-    /// whose last reply offers choices. The computer's own shapes (`turnFailure`, a ```choices fence).
+    /// whose last reply offers choices. `-uiTestSecureRun`: one that asks for a key on the computer, and with
+    /// `-uiTestSecureRunEnded` cards that ended before it. The computer's own shapes (`turnFailure`, the fences).
     private static let opening: [String: JSONValue] = {
         let args = ProcessInfo.processInfo.arguments
         let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -138,6 +139,35 @@ private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unch
             - Add a test for **long** drafts
             ```
             """)]
+        }
+        if args.contains("-uiTestSecureRun") {
+            let push = """
+            The relay is missing Apple's push key, so iPhones get no notifications.
+
+            ```secure-run
+            Set up iPhone push notifications
+            file APNS_KEY_P8: Push key from Apple (.p8) https://developer.apple.com/account/resources/authkeys/list
+            text APNS_KEY_ID: Key ID (10 characters) from APNS_KEY_P8 AuthKey_*.p8
+            text APNS_TEAM_ID: Team ID (10 characters)
+            use fly-io-api-token
+            run fly secrets import -a nekko-agent-relay
+            input
+            APNS_KEY_P8=\"\"\"{{APNS_KEY_P8}}\"\"\"
+            APNS_KEY_ID={{APNS_KEY_ID}}
+            APNS_TEAM_ID={{APNS_TEAM_ID}}
+            ```
+            """
+            let ended: [(String, String)] = [
+                ("Set up push notifications for the iPhone app", push),
+                ("Ran: Set up iPhone push notifications. It failed with exit code 1.", "The app name was wrong. Try it again:\n\n```secure-run\nSet up the push relay\nsecret TOKEN: Relay token\nrun fly secrets import -a relay\n```"),
+                ("Ran: Set up the push relay. It worked.", "Push is on. This checks that your Stripe key works:\n\n```secure-run\nCheck the Stripe key\nsecret STRIPE_KEY: Secret key\nrun curl https://api.stripe.com/v1/balance --config -\ninput\noauth2-bearer = {{STRIPE_KEY}}\n```"),
+                ("Skipped: Check the Stripe key.", "Skipped. Nothing else needs a key."),
+            ]
+            guard args.contains("-uiTestSecureRunEnded") else { return ["messages": turn(ended[0].0, push)] }
+            return ["messages": .array(ended.enumerated().flatMap { i, t -> [JSONValue] in
+                [["id": .string("u\(i + 1)"), "role": "user", "content": .string(t.0), "createdAt": .int(now - Int64(600_000 - i * 60_000))],
+                 ["id": .string("a\(i + 1)"), "role": "assistant", "content": .string(t.1), "createdAt": .int(now - Int64(570_000 - i * 60_000))]]
+            })]
         }
         return [:]
     }()
