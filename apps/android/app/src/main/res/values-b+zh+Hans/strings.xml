@@ -13,12 +13,9 @@
     <string name="chats_showcontext">上下文窗口</string>
     <string name="chats_showpullrequests">拉取请求</string>
     <string name="plan_display">计划显示</string>
-    <string name="plan_display_configure">设置计划显示方式</string>
-    <string name="plan_display_full">显示完整计划</string>
-    <string name="plan_display_balanced">时间线和当前步骤（默认）</string>
-    <string name="plan_display_one">仅时间线</string>
+    <string name="plan_display_full">展开</string>
+    <string name="plan_display_balanced">折叠（默认）</string>
     <string name="plan_display_hidden">完全隐藏</string>
-    <string name="plan_completed_group">已完成（%1$d）</string>
     <string name="effort_recommended">%1$s（推荐）</string>
     <string name="chat_open_markdown_image">打开图片预览</string>
     <string name="chat_open_markdown_preview">打开预览</string>

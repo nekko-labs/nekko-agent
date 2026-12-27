@@ -294,6 +294,9 @@ struct ChatView: View {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
                     StoppedReplyRow(chat: chat)
+                    // The agent's plan is the last thing in the chat, after the activity row and the reply.
+                    PlanLine(chat: chat, didChange: { if atBottom { settleAtEnd(proxy) } })
+                        .id(chat.session?.id)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
@@ -1671,10 +1674,6 @@ struct Composer: View {
                               detail: chat.running ? String(localized: "Still listening: what you say waits in the message box") : dictation.status)
             } else if dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
-            // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
-            if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
-                PlanSheet(chat: chat).id(chat.session?.id).padding(.bottom, -(PlanSheet.tuck + 6))
-            }
             // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
             // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
             if talk.open {
