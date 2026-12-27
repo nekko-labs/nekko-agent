@@ -82,6 +82,8 @@ pub const PERSON: &[&str] = &[
     "localRelay:stop",
     "logs:list",
     "logs:read",
+    "networkAsk:answer",
+    "networkAsk:status",
     "networkVisibility:start",
     "networkVisibility:status",
     "networkVisibility:stop",

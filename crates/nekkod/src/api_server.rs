@@ -53,6 +53,8 @@ pub const WINDOW_ONLY: &[&str] = &[
     "networkVisibility:status",
     "networkVisibility:start",
     "networkVisibility:stop",
+    "networkAsk:status",
+    "networkAsk:answer",
 ];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -93,6 +95,20 @@ pub fn bind_host(s: &Value) -> String {
         "lan" => "0.0.0.0".into(),
         "custom" => Some(nekko_js::trim(str_of(s, "host"))).filter(|h| !h.is_empty()).unwrap_or("127.0.0.1").into(),
         _ => "127.0.0.1".into(),
+    }
+}
+
+/// Where the server listens now: this computer only while an address beyond it waits for the
+/// person's OK to go on to Windows' question.
+fn listen_host(s: &Value) -> String {
+    let host = bind_host(s);
+    if nekko_net::is_loopback(&host) {
+        nekko_net::ask::unwant("api-server-lan");
+        host
+    } else if nekko_net::ask::wait_for_ok("api-server-lan") {
+        "127.0.0.1".into()
+    } else {
+        host
     }
 }
 
@@ -186,7 +202,8 @@ pub struct ApiServer {
 fn applied_of(s: &Value) -> [Value; 4] {
     [
         s.get("port").cloned().unwrap_or(Value::Null),
-        s.get("bind").cloned().unwrap_or(Value::Null),
+        // Held or not is part of where it listens, so the OK restarts it.
+        json!([s.get("bind"), nekko_net::ask::held("api-server-lan")]),
         s.get("host").cloned().filter(|h| !h.is_null()).unwrap_or(json!("")),
         json!([s.get("token"), s.get("profileId"), s.get("profileTokens")]),
     ]
@@ -263,6 +280,7 @@ impl ApiServer {
         if enabled {
             self.start(ctx, settings).await;
         } else {
+            nekko_net::ask::unwant("api-server-lan");
             lock(&self.live).last_error = None;
         }
     }
@@ -294,7 +312,7 @@ impl ApiServer {
             lock(&self.live).last_error = Some(r.into());
             return;
         }
-        let host = bind_host(settings);
+        let host = listen_host(settings);
         let port = settings.get("port").and_then(Value::as_u64).unwrap_or(PORT_DEFAULT as u64) as u16;
         let listener = match tokio::net::TcpListener::bind((host.as_str(), port)).await {
             Ok(l) => l,

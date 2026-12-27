@@ -336,6 +336,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "security.json",
     "provider-seal.key",
     "network-visibility.json",
+    "network-ask.json",
     "messaging-state.json",
     // Automation.
     "tasks.json",

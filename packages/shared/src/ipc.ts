@@ -701,6 +701,8 @@ export const IpcChannels = {
   networkVisibilityStatus: 'networkVisibility:status',
   networkVisibilityStart: 'networkVisibility:start',
   networkVisibilityStop: 'networkVisibility:stop',
+  networkAskStatus: 'networkAsk:status',
+  networkAskAnswer: 'networkAsk:answer',
 
   appInfo: 'app:info',
   /** SK-2: a single-use step-up challenge; from a phone the daemon's gate answers it (step-up.ts). */
@@ -856,6 +858,8 @@ export const IpcEvents = {
   terminalEvent: 'terminal:event',
   /** A terminal's remote viewers changed (`TerminalViewersEvent`). */
   terminalViewers: 'terminal:viewers',
+  /** What waits for an OK before Windows asks about network access (`NetworkAskStatus`). */
+  networkAskChanged: 'networkAsk:changed',
   changesUpdated: 'changes:updated',
   /** A git change the daemon made (stage, commit, push, switch, PR create) invalidated its cached status of `{ path }`. */
   gitChanged: 'git:changed',
@@ -2196,6 +2200,11 @@ export interface NekkoApi {
   networkVisibilityStatus(): Promise<import('./relay-route.js').NetworkVisibilityStatus>;
   networkVisibilityStart(): Promise<import('./relay-route.js').NetworkVisibilityStatus>;
   networkVisibilityStop(): Promise<import('./relay-route.js').NetworkVisibilityStatus>;
+  /** Features held back until the person has read why Windows is about to ask about network access. Desktop only. */
+  networkAskStatus(): Promise<import('./relay-route.js').NetworkAskStatus>;
+  /** True: go on, so they open and Windows asks. False: not now. */
+  networkAskAnswer(ok: boolean): Promise<import('./relay-route.js').NetworkAskStatus>;
+  onNetworkAsk(cb: (s: import('./relay-route.js').NetworkAskStatus) => void): () => void;
 
   /**
    * Settings → Security (SK-4, SK-5; step-up-desktop.ts). Optional: only the

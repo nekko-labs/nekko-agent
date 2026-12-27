@@ -252,7 +252,7 @@ fn helper() -> Result<PathBuf, String> {
 /// The router is only asked once a runner is configured (`runners_file` exists):
 /// NAT-PMP and the UPnP search are local-network traffic, which on macOS raises
 /// the Local Network prompt, and nobody who never set up a runner should see it
-/// (at launch or during setup). With no runner there is no job to guard. `ok`
+/// (at launch or during setup). The app says why first (`network_ask.rs`). With no runner there is no job to guard. `ok`
 /// (which holds new VMs back) is set only after the first ask, so a job never
 /// starts before the router's public address is known.
 fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>, runners_file: PathBuf) {
@@ -271,7 +271,7 @@ fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>, runners_fil
         }
         let extra = Arc::new(RwLock::new(Vec::new()));
         hostnets::spawn_refresh(host, Duration::from_secs(5), extra.clone());
-        while !runners_file.exists() {
+        while !runners_file.exists() || nekko_net::ask::wait_for_ok("runner-router") {
             tokio::time::sleep(RUNNER_WAIT_EVERY).await;
         }
         let mut asked: Option<(std::net::Ipv4Addr, tokio::time::Instant)> = None;

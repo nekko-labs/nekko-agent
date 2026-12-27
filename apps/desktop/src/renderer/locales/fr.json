@@ -4676,5 +4676,20 @@
   "{label} {percent}%": "{label} {percent} %",
   "No limits reported": "Aucune limite signalée",
   "Organization billing": "Facturation de l’organisation",
-  "Stored in the local keystore. Organization costs are shown separately. Claude reports completed UTC days.": "Stockée dans le trousseau local. Les coûts de l’organisation sont affichés séparément. Claude signale les jours UTC terminés."
+  "Stored in the local keystore. Organization costs are shown separately. Claude reports completed UTC days.": "Stockée dans le trousseau local. Les coûts de l’organisation sont affichés séparément. Claude signale les jours UTC terminés.",
+  "Network access": "Accès réseau",
+  "Windows will ask about network access": "Windows va vous interroger sur l’accès réseau",
+  "It asks once, after you continue. This is what it’s for:": "La question s’affiche une fois, après avoir continué. Voici à quoi elle sert :",
+  "It asks twice, after you continue. This is what each one is for:": "La question s’affiche deux fois, après avoir continué. Voici à quoi sert chacune :",
+  "Lets your paired phone reach this computer over Wi-Fi or Tailscale.": "Permet à votre téléphone associé d’atteindre cet ordinateur par Tailscale ou en Wi-Fi.",
+  "Lets your phones and computers on the same network find each other by name.": "Permet à vos téléphones et ordinateurs du même réseau de se trouver par leur nom.",
+  "Lets other devices on your network use the agent server.": "Permet aux autres appareils de votre réseau d’utiliser le serveur de l’agent.",
+  "Lets other devices on your network use your local models.": "Permet aux autres appareils de votre réseau d’utiliser vos modèles locaux.",
+  "Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.": "Choisissez Autoriser pour l’utiliser. Les réseaux privés suffisent, sauf si Windows classe votre Wi-Fi comme public. Sans cela, tout le reste fonctionne.",
+  "Off for now: Windows has to ask about network access first.": "Désactivé pour l’instant : Windows doit d’abord vous interroger sur l’accès réseau.",
+  "Not started yet: Windows has to ask about network access first.": "Pas encore démarré : Windows doit d’abord vous interroger sur l’accès réseau.",
+  "macOS will ask about your local network": "macOS va vous interroger sur votre réseau local",
+  "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "Permet aux runners CI de demander à votre routeur son adresse publique, pour en tenir les tâches à l’écart.",
+  "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "Choisissez Autoriser pour l’utiliser. Sans cela, tout le reste fonctionne. Vous pourrez changer d’avis dans Réglages Système › Confidentialité et sécurité › Réseau local.",
+  "Off for now: macOS has to ask about your local network first.": "Désactivé pour l’instant : macOS doit d’abord vous interroger sur votre réseau local."
 }
