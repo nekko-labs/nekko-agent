@@ -145,6 +145,11 @@ iPhone and Android have the same features, each in its own platform's style.
 
 **What a phone may change `[proposed, waiting for Philip]`.** Today a paired computer lets a phone list automations and run one, and refuses making, changing, stopping and deleting. The proposal: one yes on the computer for each phone, asked the first time that phone turns on or changes an automation. The Change switch must be on too, and each change carries the signed proof phones already use. The yes is listed with that phone in Settings and can be taken back there. Turning one off or pausing never waits for it. The computer does the checking, not the phone's screen. Until this is confirmed the computer keeps refusing.
 
+### Android setup request lifetime (#5838)
+
+- Refreshing Automations or rotating Android keeps the open request and its exact text for the same paired computer. The list can reload independently of the request.
+- Closing or dismissing the request, leaving Automations, switching computers, or restarting the app discards the in-memory draft. Returning to a computer does not restore it. Nothing is written to storage or sent to the computer; **Copy request** is still the only action that writes to the clipboard.
+
 ## Privacy and safety
 
 - Nothing an automation reads (email, a web page, a pull request, a message) can add a step, widen what may be used, give an OK or turn anything on.

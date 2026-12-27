@@ -37,11 +37,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +54,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekko.android.beyond.AutomationsController
 import com.nekko.android.beyond.AutomationsState
 import com.nekko.android.data.ComputersRepository
@@ -115,6 +118,24 @@ private fun ago(ms: Long): String {
     return DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
+/** Held by the Automations navigation entry through recreation, never saved to disk. */
+internal class OfficeSetupDraft : ViewModel() {
+    private data class Request(val computerId: String, val text: String)
+    private var request by mutableStateOf<Request?>(null)
+
+    fun forComputer(computerId: String?): String? = request?.takeIf { it.computerId == computerId }?.text
+
+    fun update(computerId: String?, text: String) {
+        if (computerId != null) request = Request(computerId, text)
+    }
+
+    fun discardUnlessFor(computerId: String?) {
+        if (request?.computerId != computerId) close()
+    }
+
+    fun close() { request = null }
+}
+
 /**
  * The computer's automations (AN-29, the iPhone's `AutomationsView`): its
  * tasks and workflows, how each last went, and **Run now**. Setting them up
@@ -123,6 +144,11 @@ private fun ago(ms: Long): String {
 @Composable
 fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit) {
     val c by repo.state.collectAsStateWithLifecycle()
+    val draft: OfficeSetupDraft = viewModel()
+    val computerId = c.activeId
+    // After recreation the repository may not know the active computer yet.
+    // Wait for that answer before discarding, but never show another computer's text.
+    SideEffect { if (c.ready) draft.discardUnlessFor(computerId) }
     val scope = rememberCoroutineScope()
     val a = remember(repo, c.activeId) { AutomationsController(repo.caller, { repo.state.value.conn == RelayState.ONLINE }, scope) }
     val s by a.state.collectAsStateWithLifecycle()
@@ -146,10 +172,14 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
         }
     }
     AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, running, onBack,
+        onSetup = { draft.update(computerId, it) },
         onRefresh = { scope.launch { a.load() } },
         onRunTask = { id -> run(id) { a.runTask(id) } },
         onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
     )
+    draft.forComputer(computerId)?.let { text ->
+        OfficeSetupRequest(text, onEdit = { draft.update(computerId, it) }, onClose = draft::close)
+    }
     failed?.let { m ->
         AlertDialog(
             onDismissRequest = { failed = null },
@@ -169,6 +199,7 @@ internal fun AutomationsContent(
     running: String? = null,
     onBack: () -> Unit = {},
     onRefresh: () -> Unit = {},
+    onSetup: (String) -> Unit,
     onRunTask: (String) -> Unit = {},
     onRunWorkflow: (String) -> Unit = {},
 ) {
@@ -176,7 +207,8 @@ internal fun AutomationsContent(
     val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
     var examplesOpen by rememberSaveable { mutableStateOf(false) }
     val eligible = AutomationWelcome.isAvailable(s)
-    LaunchedEffect(eligible) { if (!eligible) examplesOpen = false }
+    val unavailable = s.loaded && !s.loading && !eligible
+    LaunchedEffect(unavailable) { if (unavailable) examplesOpen = false }
     val pausedNote = stringResource(R.string.settings_automations_paused_on, computer)
     val noneYet = stringResource(R.string.settings_no_automations, computer)
     val tasksLabel = stringResource(R.string.settings_tasks)
@@ -186,7 +218,7 @@ internal fun AutomationsContent(
             AutomationOfficeWelcome(pausedNote.takeIf { paused }, onDismiss = {
                 prefs.set(AutomationWelcome.dismissed, true)
                 examplesOpen = false
-            })
+            }, onSetup = onSetup)
             return@Page
         }
         LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {

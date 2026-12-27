@@ -1,11 +1,22 @@
 package com.nekko.android
 
 import android.content.ClipboardManager
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.PhonePrefs
@@ -20,6 +31,7 @@ import com.nekko.protocol.RelayState
 import com.nekko.protocol.RelayStatus
 import com.nekko.protocol.WelcomedDevice
 import com.nekko.protocol.WireJson
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +43,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +55,9 @@ class AutomationOfficeDeviceTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val calls = CopyOnWriteArrayList<String>()
     @Volatile private var result = "empty"
+    @Volatile private var taskListGate: CompletableDeferred<Unit>? = null
+    private lateinit var repo: ComputersRepository
+    private lateinit var studioId: String
     private val prefsStore = object : PrefStore {
         private val values = mutableMapOf<String, String>()
         override fun getString(name: String) = values[name]
@@ -55,7 +71,7 @@ class AutomationOfficeDeviceTest {
     @After fun stop() = scope.cancel()
 
     private fun open() {
-        val repo = ComputersRepository(
+        repo = ComputersRepository(
             store = object : SecureStore {
                 private val values = mutableMapOf<String, String>()
                 override suspend fun get(key: String) = values[key]
@@ -74,6 +90,7 @@ class AutomationOfficeDeviceTest {
                     override fun reconnect() = Unit
                     override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
                         calls += channel
+                        if (channel == Channels.TASKS_LIST) taskListGate?.await()
                         return when (channel) {
                             Channels.TASKS_LIST -> when (result) {
                                 "error" -> throw RelayException("Fixture could not load automations")
@@ -90,15 +107,41 @@ class AutomationOfficeDeviceTest {
             scope = scope, deviceName = { "Pixel" }, deriveKey = { _, _ -> ByteArray(32) },
         )
         runBlocking {
-            val id = repo.pair(testPairing())
-            repo.rename(id, "Studio Mac")
+            studioId = repo.pair(testPairing())
+            repo.rename(studioId, "Studio Mac")
             repo.load()
         }
-        compose.setContent { NekkoTheme(dark = dark.value) { AutomationsScreen(repo, prefs.value, onBack = {}) } }
+        attachContent()
+    }
+
+    private fun attachContent() {
+        compose.activityRule.scenario.onActivity { it.setContent { Content() } }
+    }
+
+    @Composable
+    private fun Content() {
+        NekkoTheme(dark = dark.value) {
+            val nav = rememberNavController()
+            NavHost(nav, startDestination = "home") {
+                composable("home") {
+                    TextButton(onClick = { nav.navigate("automations") }) {
+                        Text("Open Automations")
+                    }
+                }
+                composable("automations") {
+                    AutomationsScreen(repo, prefs.value, onBack = { nav.popBackStack() })
+                }
+            }
+        }
+    }
+
+    private fun enterAutomations() {
+        compose.onNodeWithText("Open Automations").performClick()
     }
 
     @Test fun visitExamplesAndCopyWithoutSending() {
         open()
+        enterAutomations()
         if (InstrumentationRegistry.getArguments().getString("baseline") == "1") {
             awaitText("Studio Mac", substring = true)
             shot("before-light")
@@ -145,6 +188,7 @@ class AutomationOfficeDeviceTest {
     @Test fun populatedAndErrorKeepTheOriginalList() {
         result = "populated"
         open()
+        enterAutomations()
         awaitText("Nightly tests")
         compose.onNodeWithTag("automations.run").assertExists()
         compose.onNodeWithTag("automations.office").assertDoesNotExist()
@@ -154,6 +198,82 @@ class AutomationOfficeDeviceTest {
         compose.onNodeWithTag("automations.office").assertDoesNotExist()
         compose.onNodeWithText("Show examples").assertDoesNotExist()
         compose.onNodeWithText("Nightly tests").assertExists()
+    }
+
+    @Test fun refreshAndRotationKeepTheOpenDraftUntilClose() {
+        open()
+        enterAutomations()
+        awaitText("Welcome to Automations")
+        compose.onNodeWithText("Not now").performScrollTo().performClick()
+        compose.onNodeWithText("Show examples").performClick()
+        compose.onNodeWithContentDescription("Watch a price").performClick()
+        compose.onNodeWithText("Start with this one").performScrollTo().performClick()
+        val request = compose.onNodeWithTag("automations.request")
+        val edit = "Watch only on weekdays.\nKeep this line, too."
+        request.performTextReplacement(edit)
+
+        val pending = CompletableDeferred<Unit>()
+        taskListGate = pending
+        val reads = calls.count { it == Channels.TASKS_LIST }
+        // Invoke the real refresh action while the modal has focus.
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.waitUntil(10_000) { calls.count { it == Channels.TASKS_LIST } > reads }
+        compose.onNodeWithTag("automations.office").assertDoesNotExist()
+        request.assertTextContains(edit)
+        taskListGate = null
+        pending.complete(Unit)
+        awaitText("Welcome to Automations")
+        request.assertTextContains(edit)
+
+        rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+        request.assertTextContains(edit)
+        rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        request.assertTextContains(edit)
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithTag("automations.request").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Watch a price").performClick()
+        compose.onNodeWithText("Start with this one").performScrollTo().performClick()
+        request.assertTextContains(compose.activity.getString(R.string.office_request_1))
+    }
+
+    @Test fun switchingComputersOrLeavingAutomationsDiscardsTheDraft() {
+        open()
+        enterAutomations()
+        awaitText("Welcome to Automations")
+        compose.onNodeWithText("Make my first one").performScrollTo().performClick()
+        val request = compose.onNodeWithTag("automations.request")
+        request.performTextReplacement("For the studio computer only")
+
+        val otherId = runBlocking {
+            repo.pair(testPairing(relayUrl = "wss://other.example.dev").copy(hostKey = "other-fixture-host"))
+        }
+        assertNotEquals(studioId, otherId)
+        request.assertDoesNotExist()
+        runBlocking { repo.connect(studioId) }
+        awaitText("Welcome to Automations")
+        request.assertDoesNotExist()
+        compose.onNodeWithText("Make my first one").performScrollTo().performClick()
+        request.performTextReplacement("Discard this when I leave")
+        // The navigation entry is popped without explicitly closing the modal.
+        compose.onNodeWithContentDescription("Back").performClick()
+        enterAutomations()
+        awaitText("Welcome to Automations")
+        request.assertDoesNotExist()
+        compose.onNodeWithText("Make my first one").performScrollTo().performClick()
+        request.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    }
+
+    private fun rotate(requestedOrientation: Int, expectedOrientation: Int) {
+        val scenario = compose.activityRule.scenario
+        val before = compose.activity
+        scenario.onActivity { it.requestedOrientation = requestedOrientation }
+        compose.waitUntil(10_000) {
+            var recreated = false
+            scenario.onActivity { recreated = it !== before && it.resources.configuration.orientation == expectedOrientation }
+            recreated
+        }
+        attachContent()
+        awaitText("Close")
     }
 
     private fun awaitText(text: String, substring: Boolean = false) {
