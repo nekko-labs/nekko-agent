@@ -2022,13 +2022,18 @@ impl Turns {
         turn::plan::cache_order(&mut tools);
         let code_mode = if !sandbox && !external && approach.code() {
             let (direct, wrapped) = nekko_codemode::split(std::mem::take(&mut tools));
-            tools = nekko_codemode::offer(direct, &wrapped);
+            tools = if small_local {
+                nekko_codemode::offer_with_core(direct, &wrapped)
+            } else {
+                nekko_codemode::offer(direct, &wrapped)
+            };
             turn::plan::cache_order(&mut tools);
             (!wrapped.is_empty()).then(|| {
                 let offered: Vec<Value> = tools
                     .iter()
                     .filter(|t| {
                         matches!(turn::catalog::name(t), nekko_codemode::SEARCH_TOOLS | nekko_codemode::RUN_CODE)
+                            || nekko_codemode::is_core(t)
                     })
                     .cloned()
                     .collect();

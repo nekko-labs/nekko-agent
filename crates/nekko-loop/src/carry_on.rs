@@ -6,8 +6,8 @@
 //! reply, so the work stopped half done. When the chat's plan still has a step
 //! to do and the reply ends by announcing a next move, the loop asks it to
 //! carry on, a limited number of times per reply (decision 0137). A separate
-//! fallback covers clear requests for action that got only a promise, with no
-//! tool use at all in the user turn (#3981).
+//! one-time fallback covers clear requests for action whose reply ends on a
+//! promise (#3981), also after the turn has used tools (#5977).
 
 use serde_json::Value;
 
@@ -24,6 +24,9 @@ pub fn continue_nudge(step: &str) -> String {
 /// Ask for a real tool call, not execution of any code printed in the reply.
 pub(crate) const PROMISE_NUDGE: &str = "Continue the user's requested work now. No tool was called in this turn, so nothing printed in your reply has run and no file has changed. Make an available tool call in this response instead of describing it or printing tool syntax. Stay within the original request and permissions. If you are blocked or the work is finished, say so plainly.";
 
+/// The same, when the turn has already used tools.
+pub(crate) const STEP_NUDGE: &str = "Continue the user's requested work now. Your reply announced a step but made no tool call, so that step has not happened. Make the tool call in this response instead of describing it or printing tool syntax. Stay within the original request and permissions. If you are blocked or the work is finished, say so plainly.";
+
 /// A tool list limited to built-in workspace reads cannot do the requested
 /// work. Other tools still go through their normal permission checks.
 pub(crate) fn has_action_tools(tools: &[Value]) -> bool {
@@ -33,15 +36,23 @@ pub(crate) fn has_action_tools(tools: &[Value]) -> bool {
         .any(|name| !matches!(name, "read_file" | "glob" | "grep" | "list_dir"))
 }
 
-/// Only the last real user message counts. Even failed or pending calls in
-/// this user turn disqualify it; tool use from older turns does not.
-pub(crate) fn stopped_at_promise(history: &[Value], reply: &str) -> bool {
-    let Some(user) = history.iter().rposition(|m| m["role"] == "user") else { return false };
-    !history[user + 1..].iter().any(|m| {
-        m["role"] == "tool"
-            || (m["role"] == "assistant" && m["toolCalls"].as_array().is_some_and(|calls| !calls.is_empty()))
-    }) && history[user]["content"].as_str().is_some_and(requests_action)
-        && (promises_action(reply) || printed_the_work(reply))
+/// The nudge for a reply that stopped on a promise, if it did. Only the last
+/// real user message and what followed it count. A denied or blocked call in
+/// the turn rules it out: asking again would push against the user's answer.
+pub(crate) fn stopped_at_promise(history: &[Value], reply: &str) -> Option<&'static str> {
+    let user = history.iter().rposition(|m| m["role"] == "user")?;
+    if !history[user]["content"].as_str().is_some_and(requests_action) {
+        return None;
+    }
+    let mut results = history[user + 1..].iter().filter(|m| m["role"] == "tool").peekable();
+    if results.peek().is_none() {
+        return (promises_action(reply) || printed_the_work(reply)).then_some(PROMISE_NUDGE);
+    }
+    let refused = results.any(|m| {
+        let output = m["toolResult"]["output"].as_str().unwrap_or_default().to_lowercase();
+        contains_any(&output, &["denied", "blocked"])
+    });
+    (!refused && promises_action(reply)).then_some(STEP_NUDGE)
 }
 
 // Opt in on a clear imperative rather than inferring permission from a topic
@@ -182,6 +193,10 @@ fn promises_action(text: &str) -> bool {
     let Some(last) = clauses(&prose).last().map(clause_head) else { return false };
     if last.ends_with('?') {
         return false;
+    }
+    // "**Next step**: update the export in `lib/api.js`."
+    if let Some(step) = ["next step**: ", "next step:** ", "next step: "].iter().find_map(|p| last.strip_prefix(p)) {
+        return actionable(step, true);
     }
     let last = ["next, ", "first, ", "now, ", "next ", "first ", "now "]
         .iter()
@@ -466,6 +481,19 @@ mod tests {
         ] {
             assert!(!promises_action(reply), "{reply}");
         }
+    }
+
+    /// How Gemma 4 E4B's benchmark replies stopped half done after a tool call.
+    #[test]
+    fn a_named_next_step_is_a_promise() {
+        for reply in [
+            "I have updated the definition.\n\n**Next step**: Update the module export in `lib/api.js`.",
+            "Now I will run `node test.js` to verify the implementation.\n\n```javascript\nawait tools.bash({ command: 'node test.js' });\n```",
+            "I will now use `read_file` to inspect `src/stats.js`.\n\nI will read the content of `src/stats.js` to find the bug.",
+        ] {
+            assert!(promises_action(reply), "{reply}");
+        }
+        assert!(!promises_action("The rename is done.\n\n**Next step**: review the change."));
     }
 
     #[test]

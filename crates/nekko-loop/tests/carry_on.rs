@@ -171,11 +171,12 @@ async fn a_second_promise_does_not_recover_again() {
 }
 
 #[tokio::test]
-async fn a_tool_attempt_even_if_denied_disqualifies_the_current_turn() {
-    for call in ["call", "failed call"] {
-        let (asked, _, _) = run(vec![call, PROMISE], None).await;
-        assert_eq!(asked, [RENAME, RENAME]);
-    }
+async fn a_promise_after_tool_use_recovers_once_unless_a_call_was_denied() {
+    let (asked, _, _) = run(vec!["call", PROMISE, "call", PROMISE, "call"], None).await;
+    assert_eq!(asked.len(), 4);
+    assert!(asked[2].contains("that step has not happened"), "{}", asked[2]);
+    let (asked, _, _) = run(vec!["failed call", PROMISE], None).await;
+    assert_eq!(asked, [RENAME, RENAME]);
 }
 
 #[tokio::test]

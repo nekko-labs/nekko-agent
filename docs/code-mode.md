@@ -23,6 +23,8 @@ Code mode is separate from which tools are on. The **Tools** row still decides t
 
 If you haven't chosen an approach, the daemon gives known small local models, such as Gemma 4 E4B, the direct tool list. They can call a tool without first writing JavaScript. This also applies to small models on a connected computer's Model Server. Larger local models, unrecognized model IDs, and hosted models still default to code mode.
 
+If you turn code mode on for one of those small models, it can still call the everyday file, search and shell tools directly. Everything else, such as your connected MCP tools, stays behind `search_tools` and `run_code`, so a long list of connectors does not fill a small context window.
+
 The default follows the model that actually answers each turn, even when Auto chooses a different one. If you explicitly turn code mode on or off, that choice sticks, including when it comes from a saved mode or your new-chat defaults. Sub-agents inherit an explicit choice; otherwise their own model determines the default. Claude Code and other agent apps run their own tools, so code mode does not apply to them.
 
 The **Local only** starter leaves the tool approach alone, so an explicit choice stays in effect and a chat without one follows its model. A previously saved **Local only** preset that includes Code mode still applies it.

@@ -88,6 +88,26 @@ pub fn offer(direct: Vec<Value>, wrapped: &[Value]) -> Vec<Value> {
     tools
 }
 
+/// The same for a small local model, which also gets [`CORE`] as direct calls:
+/// written as JavaScript, a file's contents need quoting that it often gets
+/// wrong (#5977). Scripts can still call them.
+pub fn offer_with_core(direct: Vec<Value>, wrapped: &[Value]) -> Vec<Value> {
+    let mut tools = offer(direct, wrapped);
+    if let Some(run) = tools.iter_mut().find(|t| name(t) == RUN_CODE) {
+        let description = run["description"].as_str().unwrap_or_default();
+        run["description"] = json!(format!(
+            "For several calls at once, or for a tool that is not in your own list. To read, write or edit one file or run one command, call that tool directly instead. {description}"
+        ));
+    }
+    tools.extend(wrapped.iter().filter(|t| is_core(t)).cloned());
+    tools
+}
+
+/// Whether `t` is one of the tools nearly every task needs.
+pub fn is_core(t: &Value) -> bool {
+    CORE.contains(&name(t))
+}
+
 /// `search_tools` and `run_code`, with `run_code` naming what it can call.
 pub fn specs(wrapped: &[Value]) -> [Value; 2] {
     let search = json!({
@@ -267,6 +287,12 @@ mod tests {
         );
         assert!(offered[1]["description"].as_str().unwrap().contains("- tools.read_file({ path }): Read a file."));
         assert_eq!(offer(vec![json!({ "name": "ask_user" })], &[]).len(), 1);
+        // A small local model also calls the everyday tools directly.
+        let mut many = wrapped.clone();
+        many.push(tool("mcp__x__y", "Other."));
+        let offered = offer_with_core(vec![], &many);
+        assert_eq!(offered.iter().map(name).collect::<Vec<_>>(), ["search_tools", "run_code", "read_file", "grep"]);
+        assert!(offered[1]["description"].as_str().unwrap().contains("- tools.read_file({ path }): Read a file."));
         // The user's notes are one call away, not behind `search_tools` (#4094).
         let (direct, _) = split(vec![json!({ "name": "recall_memory" }), tool("grep", "Search.")]);
         assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["recall_memory"]);
