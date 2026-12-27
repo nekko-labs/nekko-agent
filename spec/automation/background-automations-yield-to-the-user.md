@@ -62,7 +62,8 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 
 **An event during a run waits its turn** `[implemented 2026-12-25, unit-tested; a daemon test covers a sender that hangs up]`. A workflow runs once at a time. Before this change an event that arrived meanwhile was skipped without a trace.
 - It joins the history as a `queued` run and starts when the runs before it end, in the order the events came. Each keeps its own event: two pull requests are two runs, never merged into one.
-- When its turn comes it is judged as of then: the workflow's current steps, the run policy, "Pause all automations", and whether it is still on. If it no longer may start, it ends as cancelled and says why. A queued run can be cancelled.
+- When its turn comes it is judged as of then: the workflow's current steps, the run policy, "Pause all automations", and whether it is still on. If it no longer may start, it ends as cancelled and says why.
+- **Cancel** (`implemented 2026-12-27, renderer-tested`): each waiting run in the workflow's history has a Cancel button. It ends that run alone; the run in progress and the others in line go on. The row says how many wait ("running now · 2 waiting"), and the history lists every waiting run, above the ten newest others.
 - At most 50 wait for one workflow. One more is recorded as a failed run that says it was not started.
 - The line is in memory. A quit writes off what waited, as it does a run in progress ("Interrupted: Nekko Agent stopped before this run could start").
 - A schedule that fires mid-run is still skipped, since it comes round again. A manual or CLI run, and a step that starts another workflow, are still told it is already running.

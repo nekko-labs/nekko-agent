@@ -517,6 +517,7 @@
   "Can view": "可查看",
   "Can't run here": "无法在此运行",
   "Cancel": "取消",
+  "Cancel the waiting run: {name}": "取消等待中的运行：{name}",
   "Cancel download": "取消下载",
   "Cancel invite": "取消邀请",
   "Cancel subscription": "取消订阅",
