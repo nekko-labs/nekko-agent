@@ -11,18 +11,28 @@ struct AutomationsView: View {
     @State private var running: String?
     @State private var failed: String?
 
+    @AppStorage("automation_office_dismissed") private var officeDismissed = false
+    @State private var showExamples = false
+
+    private var canShowOffice: Bool {
+        guard let model else { return false }
+        return model.loaded && !model.loading && model.error == nil && model.isEmpty
+    }
+
     var body: some View {
-        List {
-            if let model {
-                content(model)
+        Group {
+            if canShowOffice && (!officeDismissed || showExamples) {
+                AutomationOfficeWelcome(pausedNote: model?.paused == true ? pausedNote : nil) {
+                    officeDismissed = true
+                    showExamples = false
+                }
+            } else {
+                automationList
             }
         }
-        .listStyle(.insetGrouped)
         .appBackground()
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
-        .overlay { if model?.loaded != true { ProgressView() } }
-        .pawRefreshable { await model?.load() }
         .task {
             if model == nil { model = AutomationsModel(store: store) }
             await model?.load()
@@ -32,17 +42,37 @@ struct AutomationsView: View {
         } message: { Text(failed ?? "") }
     }
 
+    private var automationList: some View {
+        List {
+            if let model { content(model) }
+        }
+        .listStyle(.insetGrouped)
+        .pawRefreshable { await model?.load() }
+        .overlay {
+            if model?.loaded != true || model?.loading == true {
+                ProgressView().accessibilityIdentifier("automations.loading").allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var pausedNote: String {
+        let computer = store.active?.name ?? String(localized: "your computer")
+        return String(localized: "Automations are paused on \(computer). Run now still works.")
+    }
+
     @ViewBuilder private func content(_ model: AutomationsModel) -> some View {
         let computer = store.active?.name ?? "your computer"
         if model.paused {
-            Label("Automations are paused on \(computer). Run now still works.", systemImage: "pause.circle")
+            Label(pausedNote, systemImage: "pause.circle")
                 .font(.footnote).foregroundStyle(palette.warning).listRowBackground(Color.clear)
         }
         if let e = model.error {
             Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
-        } else if model.loaded && model.isEmpty {
+        } else if canShowOffice {
             Text("No automations yet. Set them up on \(computer), and run them from here.")
                 .font(.subheadline).foregroundStyle(palette.inkSoft).listRowBackground(Color.clear)
+            Button("Show examples") { showExamples = true }
+                .foregroundStyle(palette.accent).listRowBackground(Color.clear)
         }
         if !model.tasks.isEmpty {
             Section {

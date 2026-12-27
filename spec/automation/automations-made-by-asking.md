@@ -7,7 +7,7 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch and Android welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch and phone welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
@@ -42,14 +42,14 @@ The office shows Nekko and his crew working on five examples:
 - The examples are a real list to a screen reader and a keyboard, and the picture has one description.
 - It uses made-up data, reads nothing of yours and needs no network.
 
-### Android office welcome (#5838)
+### Phone office welcome (#5838)
 
-**Status: implemented for Android; not shipped.** iPhone is tracked separately within #5838. Saving on the phone is outside this change and remains #5832.
+**Status: implemented for iPhone and Android; not shipped.** Saving on the phone is outside this change and remains #5832.
 
 - Open **Automations** after the computer successfully returns no scheduled tasks or workflows. Loading, errors, and populated lists do not show the office or change their existing controls.
 - Tap a room or one of the five named example controls, or swipe across the illustration. The room zooms in, the runners return to their desks, and the example plays through its steps top to bottom, including parallel checks, retries and a wait for approval. Reduced motion shows the still office and completed steps. The example data is fictional and the preview does not run a job.
 - **Not now** remembers dismissal on this device, not on the computer or account. **Show examples** in the empty list reopens it without clearing that preference.
-- **Start with this one** fills an editable setup request. **Make my first one** and **Start with my own** open the same request blank. Only **Copy request** puts it on the Android clipboard to take to the computer. Opening or editing it never sends, saves, or turns on an automation, and closing it discards the local text.
+- **Start with this one** fills an editable setup request. **Make my first one** and **Start with my own** open the same request blank. Only **Copy request** puts it on the phone clipboard to take to the computer. Opening or editing it never sends, saves, or turns on an automation, and closing it discards the local text.
 
 ## Setting one up
 
