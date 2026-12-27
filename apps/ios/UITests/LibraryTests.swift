@@ -96,8 +96,12 @@ final class LibraryTests: XCTestCase {
         let designs = app.buttons["library.chip.design"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: designs)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let group = app.buttons["library.group.design"]
+        XCTAssertLessThan(group.frame.midY, designs.frame.minY)
         designs.tap()
-        XCTAssertTrue(any(app, "library.group.design").waitForExistence(timeout: 5))
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: group)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        XCTAssertGreaterThan(group.frame.midY, designs.frame.maxY)
     }
 
     private func waitForPictures(_ app: XCUIApplication, _ titles: [String]) {
