@@ -156,7 +156,7 @@ struct ChatView: View {
     /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
     @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
         if blocks <= Self.eagerBlocks {
-            VStack(alignment: .leading, spacing: 12, content: content)
+            VStack(alignment: .leading, spacing: 12, content: content).drawnFrameAnchor()
         } else {
             LazyVStack(alignment: .leading, spacing: 12, content: content)
         }

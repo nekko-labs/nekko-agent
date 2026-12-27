@@ -109,6 +109,29 @@ final class PendingResponsesUITests: XCTestCase {
         checkCalls(app, attempts: 3, accepted: 1)
     }
 
+    /// Retry is reported where it is drawn, and a tap on the drawn button presses it (#5963). XCUITest taps
+    /// the reported place, so a wrong report can pass `retry.tap()` while a finger on the button does nothing.
+    func testRetryIsWhereItIsDrawn() {
+        let app = launch(question: false)
+        defer { app.terminate() }
+        let submit = app.buttons["Allow"], retry = app.buttons["response.retry"]
+        guard require(submit, "The real approval card loads") else { return }
+        XCTAssertTrue(wait { app.staticTexts["securityEvidence.status"].label == "Link: offline" })
+        submit.tap()
+        guard require(retry, "An offline response offers Retry") else { return }
+        let before = reconnects(app)
+        app.buttons["securityEvidence.inspect"].tap()
+        let drawn = app.staticTexts["securityEvidence.drawnRetry"].label
+            .replacingOccurrences(of: "Retry drawn: ", with: "").split(separator: " ").compactMap { Double($0) }
+        guard drawn.count == 4 else { return XCTFail("Retry's drawn place was not read: \(drawn)") }
+        let reported = retry.frame
+        XCTAssertEqual(reported.midY, drawn[1] + drawn[3] / 2, accuracy: 4, "Retry is reported at \(reported) but drawn at \(drawn)")
+        XCTAssertEqual(reported.midX, drawn[0] + drawn[2] / 2, accuracy: 4, "Retry is reported at \(reported) but drawn at \(drawn)")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: drawn[0] + drawn[2] / 2, dy: drawn[1] + drawn[3] / 2)).tap()
+        XCTAssertTrue(wait { self.reconnects(app) > before }, "A tap on the drawn Retry did not press it; reported \(reported), drawn \(drawn)")
+    }
+
     private func submitResponse(_ app: XCUIApplication, question: Bool, submit: XCUIElement) {
         if question {
             let option = app.buttons["Releases"]
