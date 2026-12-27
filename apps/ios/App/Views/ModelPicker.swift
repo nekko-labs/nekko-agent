@@ -226,6 +226,24 @@ struct PickerLimits: View {
 
 // MARK: - A computer's models
 
+/// Each provider's catalog as the picker lists it, worked out again only when the catalog or what stays out changes.
+@MainActor
+private final class ModelCatalogs {
+    private struct CurateInput: Equatable { let models: [ModelInfo]; let local: Bool; let keep: Set<String> }
+    private var folded: [String: LastAnswer<[ModelInfo], [ModelSnapshots.Fold]>] = [:]
+    private var curated: [String: LastAnswer<CurateInput, (featured: [ModelInfo], more: [ModelInfo])>] = [:]
+
+    func folds(_ provider: String, _ models: [ModelInfo]) -> [ModelSnapshots.Fold] {
+        folded[provider, default: .init()].of(models) { ModelSnapshots.fold(models.map(\.id)) }
+    }
+
+    func curated(_ provider: String, _ models: [ModelInfo], local: Bool, keep: Set<String>) -> (featured: [ModelInfo], more: [ModelInfo]) {
+        curated[provider, default: .init()].of(CurateInput(models: models, local: local, keep: keep)) {
+            ModelCuration.curate(models, local: local, keep: keep)
+        }
+    }
+}
+
 /// Every enabled provider's models on the computer, in the desktop picker's order: Recent and Starred, then
 /// Cloud and Local, each provider showing its current models with the rest behind Show N more. A search lists
 /// everything, with tabs to narrow it to the cloud APIs or the local model servers. The foot holds the picked
@@ -247,6 +265,8 @@ struct ModelPicker: View {
     @State private var unfolded: Set<String> = []
     /// Providers whose models are all showing.
     @State private var expanded: Set<String> = []
+    /// Reading a long catalog's names takes a while, and the list redraws as the effort moves (#5956).
+    @State private var catalogs = ModelCatalogs()
 
     var body: some View {
         let recent = recent
@@ -389,9 +409,9 @@ struct ModelPicker: View {
             if query.isEmpty {
                 // Dated snapshots fold under the model they pin; a search lists every id.
                 let byId = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                let folds = ModelSnapshots.fold(shown.map(\.id))
+                let folds = catalogs.folds(g.provider.id, shown)
                 let foldOf = Dictionary(folds.map { ($0.main, $0) }, uniquingKeysWith: { a, _ in a })
-                let curated = ModelCuration.curate(folds.compactMap { byId[$0.main] }, local: local, keep: kept(g.provider.id, folds))
+                let curated = catalogs.curated(g.provider.id, folds.compactMap { byId[$0.main] }, local: local, keep: kept(g.provider.id, folds))
                 let all = expanded.contains(g.provider.id)
                 ForEach((curated.featured + (all ? curated.more : [])).compactMap { foldOf[$0.id] }) { fold in
                     let key = "\(g.provider.id)::\(fold.main)"
@@ -460,7 +480,10 @@ struct ModelPicker: View {
                     .accessibilityIdentifier("modelPicker.accounts")
                 }
                 .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .onAppear { scroll.scrollTo(shown.id) }
+                .clipShape(Capsule())
+                // The account on show stays whole in view, also when the pick moves to it from Recent.
+                .onAppear { scroll.scrollTo(shown.id, anchor: .center) }
+                .onChange(of: shown.id) { _, id in withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(id, anchor: .center) } }
             }
             if let who = shown.provider.accountWhoLine {
                 Text(who).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1).truncationMode(.middle)
@@ -498,6 +521,8 @@ struct ModelPicker: View {
                         // The desktop shows this on hover; a phone has none, so it sits under the name.
                         why: plan.detail, whyId: "modelPicker.planDetail.\(m)",
                         selected: selected.0 == p && selected.1 == m, blocked: plan.blocked) {
+            // The account slider follows the pick, also from Recent after looking at another account.
+            viewing = nil
             pick(p, m)
             if setEffort == nil { dismiss() }
         } trailing: {

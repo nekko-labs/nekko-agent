@@ -136,6 +136,7 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
 - **Open, the composer rests 12 above the keyboard** (or its *Aa* bar); closed, the slim bar keeps its 4. The space grows with the panel. `[implemented 2026-12-26 on both phones: Philip asked for a little space there; it was 4 and read as touching]`
+- **The composer clears the keyboard's *Aa* bar after a photo or file picker closes** `[implemented 2026-12-27, iPhone, #5956; simulator]`. iOS can leave that bar out of the room it reports for the keyboard then, which put the row under the message box behind it. The composer follows where the bar really is.
 
 On iPhone, returning after at least ten minutes away at the Agents list (including a cold relaunch) opens this same composer, with the keyboard ready and the down arrow to minimize. If another screen is open, New chat still opens above it so Back returns to that screen and its draft (#5185).
 

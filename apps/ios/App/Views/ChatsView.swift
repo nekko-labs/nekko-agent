@@ -49,6 +49,7 @@ struct ChatsView: View {
     /// RootView's, so it outlives this list when a large iPhone turns and the list is rebuilt in a pane.
     @Environment(ComposerMorph.self) private var hosted: ComposerMorph?
     @State private var ownMorph = ComposerMorph()
+    @State private var keptSections = LastAnswer<SectionInput, [ChatSection]>()
     private var morph: ComposerMorph { hosted ?? ownMorph }
     private var phoneBar: Bool { UIDevice.current.userInterfaceIdiom == .phone && selection == nil }
 
@@ -66,11 +67,7 @@ struct ChatsView: View {
                 List { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
-        // Agents gives way as the bar opens into the composer, and comes back as it minimizes.
-        .opacity(clamp01(1 - morph.p * 1.25))
-        .offset(y: -10 * clamp01(morph.p))
-        .scaleEffect(1 - 0.02 * clamp01(morph.p))
-        .allowsHitTesting(!morph.mounted)
+        .modifier(GivesWay(morph: morph))
         // Quiet surfaces (docs/design-system.md): flat rows straight on the
         // ground, kept apart by space and type, never a rule, on iPhone and iPad.
         .listStyle(.plain)
@@ -99,16 +96,8 @@ struct ChatsView: View {
         .toolbar {
             RootMascot(working: list.activity.values.contains(.running), pull: pull)
             ToolbarItem(placement: .topBarLeading) {
-                ZStack {
+                MenuOrMinimize(morph: morph, minimize: minimizeComposer) {
                     ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() })
-                        .opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted)
-                    if morph.mounted {
-                        // The way back for anyone not swiping: the down arrow, in the place the menu was.
-                        Button { minimizeComposer() } label: { Image(systemName: "chevron.down").font(.body.weight(.semibold)) }
-                            .opacity(clamp01((morph.p - 0.5) * 2.5))
-                            .accessibilityLabel("Minimize to Agents")
-                            .accessibilityIdentifier("newChat.minimize")
-                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) { NextUpButton().disabled(morph.mounted) }
@@ -566,11 +555,34 @@ struct ChatsView: View {
         return reduceMotion
     }
 
+    /// What the groups are made from. Chats are compared by list, which costs nothing while neither has changed.
+    private struct SectionInput: Equatable {
+        let chats, phoneChats: [SessionSummary]
+        let query: String
+        let texts: [String: FinderChat]
+        let folders: [WorkspaceFolder]
+        let view: ChatListView
+        let activity: [String: Activity]
+        let groupOrder: [String]
+        let sources: [ChatSource]
+        let activeId: String?
+        /// The date groups move on at midnight.
+        let today: Date
+    }
+
+    /// The groups, made again only when something in them changed: sorting every chat on every redraw held up
+    /// the composer over this list (#5956).
     private func sections(for list: ChatListSnapshot) -> [ChatSection] {
-        ChatSections.make(list.filtered, folders: listFolders, view: view, activity: list.activity,
-                          groupOrder: app.prefs.groupOrder[groupOrderKey] ?? [],
-                          sources: placesInView.map { ChatSource(id: $0.id, name: $0.name) },
-                          sourceOf: { placeId(of: $0) }, now: nowMs)
+        let input = SectionInput(chats: computerSummaries, phoneChats: phoneSummaries, query: query, texts: query.isEmpty ? [:] : store.finderTexts,
+                                 folders: listFolders, view: view, activity: list.activity,
+                                 groupOrder: app.prefs.groupOrder[groupOrderKey] ?? [],
+                                 sources: placesInView.map { ChatSource(id: $0.id, name: $0.name) },
+                                 activeId: store.activeId, today: Calendar.current.startOfDay(for: Date()))
+        return keptSections.of(input) {
+            ChatSections.make(list.filtered, folders: input.folders, view: input.view, activity: input.activity,
+                              groupOrder: input.groupOrder, sources: input.sources,
+                              sourceOf: { placeId(of: $0) }, now: nowMs)
+        }
     }
 
     private func flip(_ set: inout Set<String>, _ key: String) {
@@ -611,11 +623,16 @@ struct ChatsView: View {
     private var computerFilter: String? { filter == PhoneProviders.computerId ? nil : filter }
     private var computersInView: Bool { filter != PhoneProviders.computerId && !store.computers.isEmpty }
 
+    private var computerSummaries: [SessionSummary] { computersInView ? store.chats(on: computerFilter) : [] }
+    private var phoneSummaries: [SessionSummary] { phoneInView ? phone.summaries : [] }
     private var listSummaries: [SessionSummary] {
-        (computersInView ? store.chats(on: computerFilter) : []) + (phoneInView ? phone.summaries : [])
+        let onPhone = phoneSummaries
+        return onPhone.isEmpty ? computerSummaries : computerSummaries + onPhone
     }
     private var listActivity: [String: Activity] {
-        (computersInView ? store.activity(on: computerFilter) : [:]).merging(phoneInView ? phone.activity : [:]) { a, _ in a }
+        let theirs = computersInView ? store.activity(on: computerFilter) : [:]
+        let onPhone = phoneInView ? phone.activity : [:]
+        return onPhone.isEmpty ? theirs : theirs.merging(onPhone) { a, _ in a }
     }
     private var listFolders: [WorkspaceFolder] { computersInView ? store.folders(on: computerFilter) : [] }
 
@@ -834,6 +851,45 @@ struct ChatsView: View {
     private func act(_ body: @escaping () async throws -> Void) {
         Task {
             do { try await body() } catch { actionError = error.localizedDescription }
+        }
+    }
+}
+
+/// Agents gives way as the bar opens into the composer, and comes back as it minimizes. It reads the motion here,
+/// so a frame of it redraws this and not the whole list.
+private struct GivesWay: ViewModifier {
+    let morph: ComposerMorph
+
+    func body(content: Content) -> some View {
+        let p = clamp01(morph.p)
+        content
+            .opacity(clamp01(1 - morph.p * 1.25))
+            .offset(y: -10 * p)
+            .scaleEffect(1 - 0.02 * p)
+            .allowsHitTesting(!morph.mounted)
+    }
+}
+
+/// The computer menu, and in its place while the composer is open the way back for anyone not swiping: the down arrow.
+/// Both live in one view that is always in the toolbar. An arrow added as a view of its own never followed the
+/// motion there, and stayed invisible.
+private struct MenuOrMinimize<Menu: View>: View {
+    let morph: ComposerMorph
+    var minimize: () -> Void
+    @ViewBuilder var menu: Menu
+
+    var body: some View {
+        let arrow = clamp01((morph.p - 0.5) * 2.5)
+        ZStack {
+            menu
+                .opacity(clamp01(1 - morph.p * 1.25))
+                .allowsHitTesting(!morph.mounted)
+            if morph.mounted {
+                Button(action: minimize) { Image(systemName: "chevron.down").font(.body.weight(.semibold)) }
+                    .opacity(arrow)
+                    .accessibilityLabel("Minimize to Agents")
+                    .accessibilityIdentifier("newChat.minimize")
+            }
         }
     }
 }
