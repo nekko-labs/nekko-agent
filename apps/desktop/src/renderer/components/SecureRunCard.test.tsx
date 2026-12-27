@@ -8,8 +8,9 @@ import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
 import { ReplyChoicesChat, ReplyChoicesMessage } from './ReplyChoices.js';
 import { cardKey, readDraft, saveDraft } from '../secureRun.js';
 
+const openHypergatePane = vi.hoisted(() => vi.fn());
 vi.mock('../store.js', () => {
-  const state = { openBrowserPane: vi.fn(), hypergate: null, sessions: [], computers: [] };
+  const state = { openHypergatePane, openBrowserPane: vi.fn(), hypergate: null, sessions: [], computers: [] };
   return { useStore: Object.assign((pick: (s: unknown) => unknown) => pick(state), { getState: () => state }) };
 });
 
@@ -41,6 +42,8 @@ const api = {
   secureRunState: vi.fn(async () => state),
   secureRun: vi.fn(async (): Promise<SecureRunState> => ({ status: 'running', startedAt: Date.now() })),
   secureRunEnd: vi.fn(async () => true),
+  secureRunKey: vi.fn(async (): Promise<string | null> => '#credentials/fly-token/request'),
+  startHypergate: vi.fn(async () => null),
 };
 
 beforeEach(() => {
@@ -113,7 +116,7 @@ describe('a reply\'s secure-run block', () => {
     await click('[data-secure-run-go]');
     expect(api.secureRun).toHaveBeenCalledWith('s1', 'a1', BODY, {
       KEY: { base64: btoa(KEY), fileName: 'AuthKey_7K2Q9XM4RT.p8' }, ID: { text: '7K2Q9XM4RT' }, TOKEN: { text: 'tok-1234' },
-    });
+    }, []);
     expect(readDraft(cardKey('s1', 'a1', BODY))).toEqual({ ID: { text: '7K2Q9XM4RT' } });
     expect(q('[data-secure-run="running"]')).not.toBeNull();
     expect(send).not.toHaveBeenCalled();
@@ -145,7 +148,7 @@ describe('a reply\'s secure-run block', () => {
     expect(share).toHaveBeenCalledWith('Ran: Set up push. It failed with exit code 1.\n\n```text\nno such app\n```');
     type(q('[data-secure-run-text="ID"]'), 'fixed');
     await click('[data-secure-run-go]');
-    expect(api.secureRun).toHaveBeenCalledWith('s1', 'a1', BODY, { ID: { text: 'fixed' } });
+    expect(api.secureRun).toHaveBeenCalledWith('s1', 'a1', BODY, { ID: { text: 'fixed' } }, []);
   });
 
   it('Skip tells the agent, and after a failure says it failed', async () => {
@@ -178,5 +181,41 @@ describe('a reply\'s secure-run block', () => {
     await mount({ sessionId: '@other:s1' });
     expect(q('[data-secure-run="away"]')).not.toBeNull();
     expect(api.secureRunCard).not.toHaveBeenCalled();
+  });
+
+  it('waits for a key from Hypergate, asks for it there and turns on when it is allowed', async () => {
+    const card = { ...CARD, fields: [], env: [], uses: ['fly'], input: undefined } as never;
+    view = { card, run: { status: 'open' }, keys: [{ use: 'fly', name: 'Fly token', state: 'ask' }], canSave: [] };
+    await mount();
+    expect(q('[data-secure-run-key="ask"]').textContent).toContain('Needs Fly token from Hypergate');
+    expect(q<HTMLButtonElement>('[data-secure-run-go]').disabled).toBe(true);
+    await click('[data-secure-run-key] button');
+    expect(api.secureRunKey).toHaveBeenCalledWith('s1', 'a1', BODY, 'fly');
+    expect(openHypergatePane).toHaveBeenCalledWith('#credentials/fly-token/request');
+    view = { card, run: { status: 'open' }, keys: [{ use: 'fly', name: 'Fly token', state: 'ready' }], canSave: [] };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    await settle();
+    expect(q('[data-secure-run-key="ready"]').querySelector('button')).toBeNull();
+    await click('[data-secure-run-go]');
+    expect(api.secureRun).toHaveBeenCalledWith('s1', 'a1', BODY, {}, []);
+  });
+
+  it('saves a secret to Hypergate only when ticked, and says what came of it', async () => {
+    view = { card: CARD as never, run: { status: 'open' }, keys: [], canSave: ['TOKEN'] };
+    await mount();
+    await fill();
+    expect(host.querySelectorAll('[data-secure-run-save]').length).toBe(1);
+    expect(q<HTMLInputElement>('[data-secure-run-save="TOKEN"]').checked).toBe(false);
+    await click('[data-secure-run-save="TOKEN"]');
+    state = { status: 'worked', startedAt: 1, endedAt: 2, saving: true };
+    await click('[data-secure-run-go]');
+    expect((api.secureRun.mock.calls as unknown[][])[0]![4]).toEqual(['TOKEN']);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await settle();
+    expect(host.textContent).toContain('Saving to Hypergate');
+    state = { ...state, saving: false, saved: [{ label: 'Token', error: 'You declined.' }] };
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await settle();
+    expect(q('[data-secure-run-saved]').textContent).toBe('Token was not saved to Hypergate. You declined.');
   });
 });

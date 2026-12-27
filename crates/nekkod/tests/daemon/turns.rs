@@ -881,6 +881,156 @@ async fn a_secure_run_card_hands_its_values_to_one_program_only() {
     assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
 }
 
+/// Keys from Hypergate, against a stand-in for it: a key Nekko may use reaches
+/// one program and is hidden in what it prints, one it may not use is asked
+/// for, and a ticked value is stored only after the command worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_takes_and_saves_keys_in_hypergate() {
+    use axum::Json;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post as route_post};
+    const HELD: &str = "gho_held-0123456789";
+    const TYPED: &str = "sk_typed-0123456789";
+    type Log = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+    let (saved, asked) = (Log::default(), Log::default());
+    let bearer = |h: &HeaderMap| h["authorization"].to_str().unwrap().to_string();
+    let (saves, asks) = (saved.clone(), asked.clone());
+    let gate = axum::Router::new()
+        .route("/api/gateway", get(|| async { Json(json!({ "url": "http://x/mcp", "token": "gateway" })) }))
+        .route(
+            "/api/credentials/guides",
+            get(|| async { Json(json!([{ "service": "stripe", "name": "Stripe secret key", "kind": "api-key", "envVar": "STRIPE_SECRET_KEY" }])) }),
+        )
+        .route(
+            "/mcp",
+            route_post(move |h: HeaderMap, Json(m): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let answer = match m["params"]["name"].as_str().unwrap() {
+                    "hypergate__credentials_list" => json!([
+                        { "id": "github-token", "name": "GitHub token", "service": "github", "envVar": "GH_TOKEN", "allowed": true },
+                        { "id": "fly-token", "name": "Fly token", "service": "fly", "envVar": "FLY_API_TOKEN", "allowed": false },
+                    ]),
+                    _ => {
+                        asks.lock().unwrap().push(m["params"]["arguments"].clone());
+                        json!({ "filed": true, "url": "http://localhost:7777/#credentials/fly-token/request" })
+                    }
+                };
+                Json(json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": answer.to_string() }] } }))
+            }),
+        )
+        .route(
+            "/api/credentials/resolve",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let program = b["program"].as_str().unwrap_or_default().to_string();
+                if b["ids"] != json!(["github-token"]) || !program.ends_with("/printenv") {
+                    return (StatusCode::FORBIDDEN, Json(json!({ "error": "not permitted" })));
+                }
+                (StatusCode::OK, Json(json!({ "env": { "GH_TOKEN": HELD }, "used": ["github-token"] })))
+            }),
+        )
+        .route(
+            "/api/credentials",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer gateway");
+                saves.lock().unwrap().push(b);
+                Json(json!({ "id": "new" }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gate_port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+
+    // Models ask for a held key a second time; the card does not.
+    let held = "Show it\nsecret GH_TOKEN: GitHub token\nuse github\nrun printenv GH_TOKEN";
+    let ask = "Deploy\nuse fly\nuse vercel\nrun printenv FLY_API_TOKEN";
+    let refused = "Read it\nuse github\nrun cat /dev/null";
+    let keep = "Check it\nsecret STRIPE_SECRET_KEY: Stripe key\nrun printenv STRIPE_SECRET_KEY";
+    let fails = "Look\nsecret OTHER_KEY: Other key\nrun cat /nonexistent-nekko";
+    let reply = [held, ask, refused, keep, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_keys", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run_keys", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_keys", "a1", body])).await;
+            if s["status"] != "running" && s["saving"] != true {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+    let states = async |body: &str| {
+        let (_, v) = call("chat:secureRunCard", json!(["s_keys", "a1", body])).await;
+        (v["keys"].as_array().unwrap().iter().map(|k| k["state"].clone()).collect::<Vec<_>>(), v["canSave"].clone())
+    };
+
+    // Not connected to Hypergate: the card says so and nothing runs.
+    assert_eq!(states(held).await.0, ["unpaired"]);
+    assert_ne!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let entry = json!({ "id": "hypergate", "name": "Hypergate", "command": "", "args": [], "enabled": true, "token": "agent", "url": format!("http://127.0.0.1:{gate_port}/mcp") });
+    let (status, _) = call("settings:update", json!([{ "mcpServers": [entry] }])).await;
+    assert_eq!(status, 200);
+
+    assert_eq!(states(held).await.0, ["ready"]);
+    let (_, view) = call("chat:secureRunCard", json!(["s_keys", "a1", held])).await;
+    assert_eq!((&view["card"]["fields"], &view["card"]["env"]), (&json!([]), &json!([])));
+    assert_eq!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let done = settled(held).await;
+    assert_eq!(
+        (done["status"].as_str(), done["output"].as_str()),
+        (Some("worked"), Some("[secret GH_TOKEN]")),
+        "{done}"
+    );
+
+    // One it may not use, and one Hypergate doesn't have, are asked for by name.
+    assert_eq!(states(ask).await.0, ["ask", "missing"]);
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", ask, {}])).await;
+    assert!(error.to_string().contains("Fly token isn't ready"), "{error}");
+    let (_, hash) = call("chat:secureRunKey", json!(["s_keys", "a1", ask, "fly"])).await;
+    assert_eq!(hash, "#credentials/fly-token/request");
+    call("chat:secureRunKey", json!(["s_keys", "a1", ask, "vercel"])).await;
+    assert_ne!(call("chat:secureRunKey", json!(["s_keys", "a1", ask, "github"])).await.0, 200, "not on this card");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!((&asked[0]["id"], &asked[1]["service"]), (&json!("fly-token"), &json!("vercel")));
+
+    // Hypergate's own refusal (lockdown, a program the key isn't for) leaves the card open.
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", refused, {}])).await;
+    assert!(error.to_string().contains("Hypergate refused"), "{error}");
+    assert_eq!(settled(refused).await["status"], "open");
+
+    // Saving waits for a run that worked, and only the ticked field goes.
+    assert_eq!(states(fails).await.1, json!(["OTHER_KEY"]));
+    call("chat:secureRun", json!(["s_keys", "a1", fails, { "OTHER_KEY": { "text": TYPED } }, ["OTHER_KEY"]])).await;
+    assert_eq!(settled(fails).await["status"], "failed");
+    assert!(saved.lock().unwrap().is_empty());
+    call(
+        "chat:secureRun",
+        json!(["s_keys", "a1", keep, { "STRIPE_SECRET_KEY": { "text": TYPED } }, ["STRIPE_SECRET_KEY"]]),
+    )
+    .await;
+    let kept = settled(keep).await;
+    assert_eq!(
+        (kept["status"].as_str(), &kept["saved"]),
+        (Some("worked"), &json!([{ "label": "Stripe key", "error": null }]))
+    );
+    let saved = saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!((&saved[0]["service"], &saved[0]["value"]), (&json!("stripe"), &json!(TYPED)));
+
+    // Hypergate closed: the card says so, and nothing is kept on disk.
+    server.abort();
+    let _ = server.await;
+    let trail = call("audit:read", json!(["s_keys"])).await.1.to_string();
+    assert!(trail.contains("github") && !trail.contains(HELD) && !trail.contains(TYPED), "{trail}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({

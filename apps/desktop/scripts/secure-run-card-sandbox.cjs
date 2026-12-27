@@ -110,6 +110,26 @@ app.whenReady().then(async () => {
       await check(`the host is named ${at}`, `document.querySelector('[data-secure-run-host]').innerText.includes('api.stripe.com')`);
       await check(`a typed secret is masked ${at}`, `document.querySelector('[data-secure-run] input').type === 'password' && !document.body.innerText.includes(${js(VALUE)})`);
       await check(`secret card fits ${at}`, fits);
+      await check(`saving is off until ticked ${at}`, `!document.querySelector('[data-secure-run-save]').checked`);
+      await click('[data-secure-run-save]');
+      await shot(`stripe-save-${at}`);
+      await click('[data-secure-run-go]');
+      await sleep(300);
+      await check(`the tick reaches the engine ${at}`, `JSON.stringify(secureRunFixture.saves) === '[["STRIPE_KEY"]]'`);
+      await run(`secureRunFixture.finish({ status: 'worked', output: '{ "object": "balance" }', saved: [{ label: 'Stripe secret key' }] })`);
+      await sleep(1000);
+      await shot(`stripe-saved-${at}`);
+      await check(`it says the key was saved ${at}`, `document.querySelector('[data-secure-run-saved]').innerText.includes('was saved to Hypergate')`);
+      await load(theme, 'deploy');
+      await shot(`deploy-1-needs-${at}`);
+      await check(`a key that is not allowed keeps Run off ${at}`, `document.querySelector('[data-secure-run-go]').disabled`);
+      await check(`key rows fit ${at}`, fits);
+      await click('[data-secure-run-key="ask"] button');
+      await check(`Allow asks for that key ${at}`, `secureRunFixture.asked.join() === 'fly'`);
+      await run(`secureRunFixture.keys = secureRunFixture.keys.map(k => ({ ...k, state: 'ready' }))`);
+      await sleep(3400);
+      await check(`Run turns on once it is allowed ${at}`, `!document.querySelector('[data-secure-run-go]').disabled && !document.querySelector('[data-secure-run-key="ask"]')`);
+      await shot(`deploy-2-ready-${at}`);
     }
     if (frames.length) {
       require('./evidence-gif.cjs')(path.join(out, 'secure-run-card.gif'), frames, 120);
