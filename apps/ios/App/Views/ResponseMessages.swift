@@ -38,6 +38,10 @@ struct ResponseMessageRow: View {
                 if message.unsent && message.status != "sending" {
                     HStack(spacing: 16) {
                         Button("Retry", action: retry).accessibilityIdentifier("response.retry")
+                            #if DEBUG
+                            // The evidence fixture compares where this is drawn with where accessibility reports it (#5963).
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(DrawnFrames.space)) } action: { DrawnFrames.retry = $0 }
+                            #endif
                         Button("Cancel", role: .destructive, action: cancel).accessibilityIdentifier("response.cancel")
                     }
                     .buttonStyle(.plain).font(.footnote)

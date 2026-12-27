@@ -27,6 +27,8 @@ struct TranscriptFollow: ViewModifier {
             /// What `scrollTo(y:)` needs to show the end: it counts from under the top bar, and
             /// `containerSize` is the room between the bars. Zero or less when it all fits.
             let end: CGFloat
+            /// How far the offset is from the top of the content, under the top bar. Zero at rest on a short chat.
+            let scrolled: CGFloat
         }
 
         /// Jump to the measured end without animation: the offset this geometry
@@ -54,7 +56,8 @@ struct TranscriptFollow: ViewModifier {
                     Size(height: geometry.contentSize.height,
                          bar: geometry.contentInsets.bottom,
                          distance: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY,
-                         end: geometry.contentSize.height - geometry.containerSize.height)
+                         end: geometry.contentSize.height - geometry.containerSize.height,
+                         scrolled: geometry.contentOffset.y + geometry.contentInsets.top)
                 } action: { old, new in
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-refreshStream") {
@@ -80,10 +83,13 @@ struct TranscriptFollow: ViewModifier {
                         // Use the measured scroll-content edge, not a lazy sentinel whose
                         // estimated position can move backward as rows are realised.
                         withTransaction(transaction) {
-                            // A chat that fits has no end to scroll to. Asking for the bottom edge anyway left the
-                            // scroll position, and the positions the accessibility tree reports from it, a row's
-                            // height past what is drawn, so Retry on a new response was reported under the header (#2965).
-                            if new.end > 0 { position.scrollTo(edge: .bottom) } else { position.scrollTo(y: 0) }
+                            // A chat that fits has no end to scroll to, and one already at its top has nothing to
+                            // correct: scrolling it anyway, to the bottom edge or to y 0, moved the scroll position,
+                            // and the frames the accessibility tree reports from it, off from what is drawn. Retry
+                            // was reported 205 pt above its button, so XCUITest and VoiceOver pressed one place
+                            // while a finger on the button pressed another (#5963, #2965). Only a chat that shrank
+                            // to fit while scrolled is put back at its top.
+                            if new.end > 0 { position.scrollTo(edge: .bottom) } else if new.scrolled > 1 { position.scrollTo(y: 0) }
                         }
                     } else if new.distance <= 24 {
                         atBottom = true

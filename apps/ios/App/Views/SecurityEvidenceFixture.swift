@@ -18,6 +18,7 @@ struct SecurityEvidenceFixture: View {
     @State private var ready = false
     @State private var callSummary = "Calls: 0; accepted: 0"
     @State private var reconnectSummary = "Reconnects: 0"
+    @State private var drawnRetry = "Retry drawn: none"
 
     /// Both options use only protocols available on the evidence baseline.
     /// -securityEvidenceQuestion YES substitutes a question for the approval.
@@ -56,12 +57,15 @@ struct SecurityEvidenceFixture: View {
                         Button("Inspect calls") {
                             callSummary = connection.summary
                             reconnectSummary = connection.reconnectSummary
+                            let r = DrawnFrames.drawnRetry
+                            drawnRetry = "Retry drawn: \(r.minX) \(r.minY) \(r.width) \(r.height)"
                         }
                             .accessibilityIdentifier("securityEvidence.inspect")
                     }
                     Text("Link: \(store.conn.rawValue)").accessibilityIdentifier("securityEvidence.status")
                     Text(callSummary).accessibilityIdentifier("securityEvidence.calls")
                     Text(reconnectSummary).accessibilityIdentifier("securityEvidence.reconnects")
+                    Text(drawnRetry).accessibilityIdentifier("securityEvidence.drawnRetry")
                 }
                 .font(.caption)
                 .buttonStyle(.plain)
