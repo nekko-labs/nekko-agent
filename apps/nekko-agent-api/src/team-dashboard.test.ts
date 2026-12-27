@@ -311,6 +311,31 @@ describe("GET /v1/staff/feedback", () => {
   });
 });
 
+describe("POST /v1/staff/feedback/:id/reply", () => {
+  it("only marks feedback replied when the email went out", async () => {
+    const { token } = await staffUser();
+    const { rows } = await db.query<{ id: string }>("insert into feedback (message) values ('Bug report') returning id", []);
+    const id = rows[0].id;
+    const sent: string[] = [];
+    const reply = (mailer?: (email: { to: string }) => Promise<void>) =>
+      buildServer({ db, allowedOrigins: [], mailer }).inject({
+        method: "POST", url: `/v1/staff/feedback/${id}/reply`, headers: auth(token), payload: { to: "ada@example.com", body: "Fixed" },
+      });
+    const replies = async () => (await db.query("select 1 from feedback_replies where feedback_id = $1", [id])).rows.length;
+    const status = async () => (await db.query<{ status: string }>("select status from feedback_triage where feedback_id = $1", [id])).rows[0]?.status;
+
+    expect((await reply()).statusCode).toBe(503);
+    expect((await reply(async () => { throw new Error("Resend answered 403"); })).statusCode).toBe(502);
+    expect(await replies()).toBe(0);
+    expect(await status()).not.toBe("replied");
+
+    expect((await reply(async (email) => { sent.push(email.to); })).statusCode).toBe(202);
+    expect(sent).toEqual(["ada@example.com"]);
+    expect(await replies()).toBe(1);
+    expect(await status()).toBe("replied");
+  });
+});
+
 describe("PATCH /v1/staff/feedback/:id", () => {
   it("updates feedback status and writes audit entry", async () => {
     const app = server();

@@ -313,6 +313,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "audit",
     "agent-pictures",
     "linked-files",
+    crate::kept_files::FOLDER,
     "import-staging",
     "scratch",
     "dependency-cache",

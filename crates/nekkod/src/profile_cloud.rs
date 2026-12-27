@@ -149,6 +149,8 @@ pub type HostOf = Arc<dyn Fn(bool) -> nekko_cloud::HostInfo + Send + Sync>;
 pub fn start(ctx: &Ctx, stores: &ProfileStores, host: &HostOf) {
     let cloud = &stores.cloud;
     cloud.set_account_guard(account_guard(Arc::downgrade(&ctx.profiles), Arc::downgrade(cloud)));
+    let data = stores.scope.dir().to_path_buf();
+    cloud.set_kept_files(Arc::new(move |path| crate::kept_files::find(&data, path)));
     // Read from the scope, not the registry: a profile made since the start is
     // started while the registry is being written.
     let legacy = stores.scope.id().is_none() || stores.scope.adopts_legacy();

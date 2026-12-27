@@ -575,6 +575,7 @@ function WorkflowRow({
 }) {
   const live = runs.find((r) => r.status === 'running');
   const last = runs[0];
+  const waiting = runs.filter((r) => r.status === 'queued').length;
   const tone = live ? STATUS_TONE.running : wf.lastStatus ? STATUS_TONE[wf.lastStatus] : undefined;
 
   return (
@@ -619,6 +620,7 @@ function WorkflowRow({
               : wf.nextRunAt
                 ? tx('next {when}', { when: relative(wf.nextRunAt) })
                 : tx('never run')}
+          {waiting > 0 && <span data-runs-waiting>· {tx('{n} waiting', { n: waiting })}</span>}
         </span>
 
         <span className="flex shrink-0 items-center gap-1">
@@ -656,6 +658,9 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
   // A run picked from the history (or a notification) wins over the live one.
   const shownRun = runs.find((r) => r.id === selectedRunId) ?? live ?? runs[0];
   const outcome = shownRun ? runOutcome(shownRun, wf.steps) : {};
+  // Every waiting run is listed, so each can be cancelled; the rest of the history stays at ten.
+  const waiting = runs.filter((r) => r.status === 'queued');
+  const history = [...waiting, ...runs.filter((r) => r.status !== 'queued').slice(0, 10)];
   const openChat = useStore((s) => s.openChatPane);
   const setView = useStore((s) => s.setView);
   const transcript = (sessionId?: string) =>
@@ -766,29 +771,44 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
 
           <div>
             <p className="mb-1 text-xs font-medium text-ink-soft">{tx('History')}</p>
-            <div className="space-y-0.5">
-              {runs.slice(0, 10).map((r) => {
+            <div className={`space-y-0.5 ${history.length > 10 ? 'max-h-96 overflow-y-auto' : ''}`}>
+              {history.map((r) => {
                 const failedAt = runOutcome(r, wf.steps).failed?.name;
                 return (
-                  <button
-                    key={r.id}
-                    className={`flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-(--surface) ${r.id === shownRun.id ? 'bg-(--surface)' : ''}`}
-                    onClick={() => setSelectedRunId(r.id)}
-                    data-run-id={r.id}
-                  >
-                    <StatusDot color={STATUS_TONE[r.status].color} pulse={r.status === 'running'} className="mt-1" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{r.triggerLabel || r.triggerKind}</span>
-                      <span className="block truncate text-2xs text-ink-faint">
-                        {isRunnerRun(r) && <span title={tx('Fired by an external event')}>{tx('runner ·')} </span>}
-                        {tx(STATUS_TONE[r.status].label)}
-                        {r.status !== 'running' && r.status !== 'queued' && ` · ${formatDuration(runDurationMs(r))}`}
-                        {failedAt && ` · ${tx('at {step}', { step: failedAt })}`}
-                        {runPolicyNote(r.lowPriority, r.waitedMs) && <span data-run-policy-note>{` · ${runPolicyNote(r.lowPriority, r.waitedMs)}`}</span>}
+                  <div key={r.id} className="flex items-center gap-1">
+                    <button
+                      className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-(--surface) ${r.id === shownRun.id ? 'bg-(--surface)' : ''}`}
+                      onClick={() => setSelectedRunId(r.id)}
+                      data-run-id={r.id}
+                    >
+                      <StatusDot color={STATUS_TONE[r.status].color} pulse={r.status === 'running'} className="mt-1" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate" title={r.triggerLabel || r.triggerKind}>{r.triggerLabel || r.triggerKind}</span>
+                        <span className="block truncate text-2xs text-ink-faint">
+                          {isRunnerRun(r) && <span title={tx('Fired by an external event')}>{tx('runner ·')} </span>}
+                          {tx(STATUS_TONE[r.status].label)}
+                          {r.status !== 'running' && r.status !== 'queued' && ` · ${formatDuration(runDurationMs(r))}`}
+                          {failedAt && ` · ${tx('at {step}', { step: failedAt })}`}
+                          {runPolicyNote(r.lowPriority, r.waitedMs) && <span data-run-policy-note>{` · ${runPolicyNote(r.lowPriority, r.waitedMs)}`}</span>}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 font-mono text-2xs text-ink-faint">{relative(r.startedAt)}</span>
-                  </button>
+                      <span className="shrink-0 font-mono text-2xs text-ink-faint">{relative(r.startedAt)}</span>
+                    </button>
+                    {r.status === 'queued' && (
+                      <button
+                        className="btn btn-outline shrink-0 px-2! py-0.5! text-2xs"
+                        aria-label={tx('Cancel the waiting run: {name}', { name: r.triggerLabel || r.triggerKind })}
+                        onClick={(e) => {
+                          // This button goes away with the wait; keep the keyboard on the run's row.
+                          (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+                          void window.nekko.cancelWorkflowRun(r.id);
+                        }}
+                        data-cancel-waiting={r.id}
+                      >
+                        {tx('Cancel')}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
               {runs.length === 0 && <p className="text-xs text-ink-faint">{tx('No runs yet.')}</p>}

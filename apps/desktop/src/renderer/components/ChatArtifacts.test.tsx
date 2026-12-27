@@ -60,7 +60,7 @@ describe('HTML rendering card', () => {
     expect(readFile).not.toHaveBeenCalled();
     render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith('C:/demo/pricing/index.html');
+    expect(readFile).toHaveBeenCalledWith('C:/demo/pricing/index.html', { kept: true });
     expect(hooks.set).toHaveBeenCalledWith({ path: page.path, source: '<h1>Hi</h1>' });
   });
 
@@ -131,7 +131,7 @@ describe('HTML rendering card', () => {
     expect(hooks.set).toHaveBeenCalledWith(page.path);
     render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, null, page.path]);
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith(page.path);
+    expect(readFile).toHaveBeenCalledWith(page.path, { kept: true });
     const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, { path: page.path, source: '<p>x</p>' }, null, page.path]);
     expect(out).toContain('sandbox=""');
     expect(out).not.toContain('data-render-live');
@@ -281,7 +281,7 @@ describe('document card', () => {
     expect(readFile).not.toHaveBeenCalled();
     render(<DocumentCard artifact={doc} sessionId="s" />, [true]);
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith(doc.path);
+    expect(readFile).toHaveBeenCalledWith(doc.path, { kept: true });
     expect(hooks.set.mock.calls.at(-1)![0].content).toHaveLength(24_000);
   });
   it('shows the start of the document as text, never as markup', () => {
