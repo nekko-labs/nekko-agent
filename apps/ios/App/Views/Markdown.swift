@@ -149,6 +149,7 @@ struct MarkdownBlockView: View {
     let style: MarkdownStyle
     var richPreviews = false
     @Environment(\.replyChoices) private var replyChoices
+    @Environment(\.secureRunReplies) private var secureRunReplies
 
     var body: some View {
         switch block {
@@ -157,6 +158,8 @@ struct MarkdownBlockView: View {
                 MermaidBlock(source: code, closed: closed, style: style)
             } else if closed, let replyChoices, ReplyChoices.isFence(lang), let choices = ReplyChoices.parse(code) {
                 ReplyChoicesCard(choices: choices, context: replyChoices)
+            } else if closed, let secureRunReplies, SecureRun.isFence(lang), let run = SecureRun.parse(code) {
+                SecureRunCard(run: run, said: secureRunReplies)
             } else {
                 CodeBlock(language: lang, code: code, style: style)
             }
