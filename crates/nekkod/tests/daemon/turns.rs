@@ -881,6 +881,128 @@ async fn a_secure_run_card_hands_its_values_to_one_program_only() {
     assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
 }
 
+/// **Move to Trash** takes only the file the run used, and only while it is
+/// still that file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_moves_only_the_file_it_used_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let trash = dir.path().join("trash");
+    std::fs::create_dir(&trash).unwrap();
+    let same = dir.path().join("AuthKey_1.p8");
+    let changed = dir.path().join("AuthKey_2.p8");
+    let other = dir.path().join("other.p8");
+    for f in [&same, &changed, &other] {
+        std::fs::write(f, "key-0123456789").unwrap();
+    }
+    let block =
+        "Send them\nfile ONE: One\nfile TWO: Two\nfile THREE: Pasted\nrun cat {{ONE.path}} {{TWO.path}} {{THREE.path}}";
+    let fails = "Look\nfile ONE: One\nrun cat /nonexistent-nekko {{ONE.path}}";
+    let reply = [block, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_trash", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig_env("secure_run_trash", session, json!({}), &[("NEKKO_TRASH_DIR", trash.to_str())]);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        until("the run to end", Duration::from_secs(10), || async {
+            let (_, s) = post(port, "chat:secureRunState", json!(["s_trash", "a1", body]), Some(TOKEN)).await;
+            (s["status"] != "running").then_some(s)
+        })
+        .await
+    };
+    let given = |path: Option<&std::path::Path>| {
+        let base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "key-0123456789");
+        json!({ "base64": base64, "fileName": "k.p8", "path": path })
+    };
+
+    // A failure offers nothing: the file is still needed.
+    call("chat:secureRun", json!(["s_trash", "a1", fails, { "ONE": given(Some(&other)) }])).await;
+    let failed = settled(fails).await;
+    assert_eq!((failed["status"].as_str(), &failed["files"]), (Some("failed"), &json!([])), "{failed}");
+    assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", fails, "ONE"])).await.0, 200);
+
+    let values = json!({ "ONE": given(Some(&same)), "TWO": given(Some(&changed)), "THREE": given(None) });
+    call("chat:secureRun", json!(["s_trash", "a1", block, values])).await;
+    let done = settled(block).await;
+    assert_eq!(done["status"], "worked", "{done}");
+    let fields: Vec<_> = done["files"].as_array().unwrap().iter().map(|f| f["field"].as_str().unwrap()).collect();
+    assert_eq!(fields, ["ONE", "TWO"], "a pasted key has no file");
+    assert!(same.exists(), "nothing moves by itself");
+
+    std::fs::write(&changed, "key-9876543210").unwrap();
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "TWO"])).await;
+    assert!(after["files"][1]["error"].as_str().unwrap().contains("has changed"), "{after}");
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "ONE"])).await;
+    assert_eq!((&after["files"][0]["trashed"], &after["files"][1]["trashed"]), (&json!(true), &json!(false)));
+    assert!(!same.exists() && trash.join("AuthKey_1.p8").exists());
+    assert!(changed.exists() && other.exists());
+    // Once, and only a field of this card.
+    for field in ["ONE", "THREE", "/etc/hosts"] {
+        assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", block, field])).await.0, 200, "{field}");
+    }
+}
+
+/// A reply whose card can't run goes back to the agent with the reason, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_secure_run_card_is_sent_back_to_the_agent_once() {
+    let bad = "Here:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv {{TOKEN}}\n```";
+    let good = "Fixed:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv TOKEN\n```";
+    let sent = async |name: &str, replies: [&str; 3]| {
+        let session = json!({
+            "id": "s_fix", "title": "Named", "titleAuto": false, "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        });
+        let rig = turn_rig(name, session);
+        let model = scripted_model(replies.map(say_text).to_vec()).await;
+        let provider = json!({ "id": "mock", "kind": "openai-compat", "label": "Mock", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) });
+        write_settings(&rig, json!({ "providers": [provider], "defaultChatMode": "yolo", "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }] })).await;
+        let opts = json!({ "sessionId": "s_fix", "providerId": "mock", "modelId": "m", "text": "Check my token" });
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        until("the first reply", Duration::from_secs(20), || async {
+            (saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len() >= 2).then_some(())
+        })
+        .await;
+        // Long enough for a message that should not come.
+        let mut last = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let now = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len();
+            if now == last {
+                break;
+            }
+            last = now;
+        }
+        let messages = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().clone();
+        let id = messages.last().unwrap()["id"].clone();
+        let users: Vec<String> = messages
+            .iter()
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].as_str().unwrap().to_string())
+            .collect();
+        let body = messages.last().unwrap()["content"].as_str().unwrap().split("```").nth(1).unwrap();
+        let body = body.strip_prefix("secure-run\n").unwrap().trim_end().to_string();
+        let (_, view) = post(rig.d.port, "chat:secureRunCard", json!(["s_fix", id, body]), Some(TOKEN)).await;
+        (users, view)
+    };
+
+    let (users, view) = sent("secure_run_fix", [bad, good, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(users[1].starts_with("The secure run card can't run: TOKEN is part of the command itself"), "{}", users[1]);
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
+
+    // Wrong again: it stops there, and the person may still ask.
+    let (users, view) = sent("secure_run_fix_twice", [bad, bad, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(view["fix"].as_str().unwrap().contains("Write the whole card again"), "{view}");
+
+    // A good card is left alone.
+    let (users, _) = sent("secure_run_fix_none", [good, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+}
+
 /// Keys from Hypergate, against a stand-in for it: a key Nekko may use reaches
 /// one program and is hidden in what it prints, one it may not use is asked
 /// for, and a ticked value is stored only after the command worked.

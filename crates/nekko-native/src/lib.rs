@@ -13,4 +13,5 @@ pub mod mic;
 pub mod release_key;
 pub mod semver;
 pub mod shell;
+pub mod trash;
 pub mod update;

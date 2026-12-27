@@ -5,7 +5,7 @@ area: chat
 
 # Secure run card: fill in a key and run one command, without the agent seeing it
 
-`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Keys in Hypergate and saving built 2026-12-27 (#5964). Tested in a hidden window, against Claude and one local model, and in a packaged Mac build with a real GitHub key from Hypergate. Saving to a real Hypergate and Windows are not tested yet. Move to Trash is planned]` `[iPhone and Android: the notice built 2026-12-27 (#5931, #5932)]`
+`[desktop and Local Web UI: file, secret and text fields built 2026-12-26 (#5914). Keys in Hypergate and saving built 2026-12-27 (#5964). Move to Trash and sending a refused card back built 2026-12-27 (#5969). Tested in a hidden window, against Claude and one local model, and in a packaged Mac build with a real GitHub key from Hypergate. Windows, and Move to Trash on Linux, are not tested yet]` `[iPhone and Android: the notice built 2026-12-27 (#5931, #5932)]`
 
 Design: nekko-brain `nekko-designs/secure-run-card-design.html`. Decision: [0198](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0198-run-one-command-with-keys-from-a-card-in-the-reply.md). Related: [Secrets in chat](secrets-in-chat.md), [Reply choices](reply-choices.md), [Run suggested commands](run-suggested-commands-in-a-terminal.md).
 
@@ -62,14 +62,14 @@ Five slips have only one possible meaning, so the engine reads them as meant. Th
 - `input {{NAME}}` on one line: the input starts there.
 - `fly secrets import` with a key file outside three double quotes: the quotes are added. Without them the import fails and prints a line of the key.
 
-A block that breaks a rule shows as an ordinary code block with the reason under it. Where the card is not drawn, the block still reads as a list of what is needed and the command to run.
+A block that breaks a rule shows as an ordinary code block with the reason under it, and the agent is told why ([When a card is refused](#when-a-card-is-refused)). Where the card is not drawn, the block still reads as a list of what is needed and the command to run.
 
 ## What the person sees
 
 - **Asks:** the title, the fields, the full command and its input with each blank shown by name. Run is off until every field is filled in.
 - **File:** drop it on the card, use **Choose file**, or paste its text. The card shows its name and how many lines it has, never its contents.
 - **Running:** the elapsed time and **Stop**. The fields lock.
-- **Done:** "It worked" and **Show output**. `[planned]` **Move to Trash** for each file that was chosen.
+- **Done:** "It worked", **Show output**, and **Move to Trash** for each file that was chosen ([Move to Trash](#move-to-trash)).
 - **Failed:** the exit code, the last lines of output, **Try again**, **Share output** and **Skip**. The values are kept for 15 minutes, so the person can fix one field and run it again.
 - **Skipped:** the card locks and says so.
 
@@ -94,7 +94,7 @@ A run that worked, or was stopped (`Stopped:` and the title), sends its line at 
 5. It deletes temporary files when the command ends. Files left by a crash are deleted at the next start.
 6. With a `use` line it asks Hypergate for the key at the moment Run is pressed, for that program and those arguments, and sets it as the environment variable Hypergate names. The value is redacted from the output like anything typed.
 
-Code: `crates/nekko-tools/src/secure_run.rs` (block, refusals, run), `crates/nekkod/src/secure_run.rs` (channels), `crates/nekkod/src/hypergate.rs` (`Vault`), `apps/desktop/src/renderer/components/SecureRunCard.tsx`.
+Code: `crates/nekko-tools/src/secure_run.rs` (block, refusals, run), `crates/nekkod/src/secure_run.rs` (channels, `fix_by_itself`), `crates/nekko-native/src/trash.rs` (Trash), `crates/nekkod/src/hypergate.rs` (`Vault`), `apps/desktop/src/renderer/components/SecureRunCard.tsx`.
 
 ### Commands it refuses
 
@@ -105,6 +105,15 @@ Code: `crates/nekko-tools/src/secure_run.rs` (block, refusals, run), `crates/nek
 - `gh secret set` with `--body`, which would put the value in the command's arguments.
 
 A refused card shows the reason, with no fields and no Run.
+
+### When a card is refused
+
+The agent can't see that its card was refused, so the engine tells it. When a reply ends with a card that can't run, the engine sends the reasons as the next message, with a request to write the whole card again, or to give the command without a card if it needs no key. The message shows in the chat like any other and counts as background usage.
+
+- **Once.** If the next card is refused too, it stops there. The trial below shows why once is enough.
+- **Not sent** when the person stopped the reply, when another card in the same reply works, or when the refusal isn't the agent's to fix (a sandbox, archived or shared chat).
+- **Claude chats on a Claude plan** get no automatic messages (see `unattended_runs` in `claude:capability`).
+- **Ask for a fix** sends the same message by hand. It shows beside the reason after 3 seconds, when nothing has been said since the refused reply. That covers a second refusal and Claude chats on a Claude plan.
 
 `curl` is the only web tool allowed, with one `https` URL and a short list of options: no redirects, proxies, verbose output or saving to a file (`-o /dev/null` is fine). It can't be combined with `use`, because Hypergate's keys arrive as environment variables and curl doesn't read them. The card says which host the values are sent to.
 
@@ -127,6 +136,16 @@ A `use` line names a key the person already keeps in Hypergate, so nothing has t
 - A field that asks for the same thing a ready key already fills is dropped from the card.
 
 **Save to Hypergate if it works** is a checkbox on a `secret` field, off by default. After a run that worked, the engine sends the value to Hypergate, which may ask for Touch ID. The card then says it was saved, or why not. It is offered only while Hypergate answers and holds no key for that variable, so it never replaces one. Hypergate keeps one-line values only, so key files are not offered, and a value with line breaks is reported as not saved. A failed save doesn't change the run's result.
+
+### Move to Trash
+
+A downloaded key often stays in Downloads after it is used. Once the command has worked, the card has a row for each file that was chosen from disk, with **Move to Trash** (**Move to Recycle Bin** on Windows).
+
+- Nothing moves without a click, and the file can be put back from the Trash.
+- Only a file the run used, and only while it is still the same: the engine compares it with what the command was given and leaves a changed, replaced or linked file where it is, with the reason.
+- A pasted key, or a file chosen in the Local Web UI, has no row, because its place on disk isn't known.
+- The offer ends when the app closes. The path is held in memory only and is not in the chat, the log or the audit entry.
+- Linux uses `gio trash`. Without it the card says the file was not moved.
 
 ## Rules
 
@@ -164,6 +183,7 @@ A finished block shows its title, the label of each file, secret and ID it asks 
 - `gh api user` worked and named the account. `gh auth token`, which prints the key, showed `[secret GH_TOKEN]`. `openssl pkey`, which prints the key file, showed `[secret KEY]`.
 - Neither value was in the 92 files the run left (chats, audit log, app log, model requests), and the temporary folder was empty. The model was sent only the `Ran:` lines.
 - Not covered: Touch ID, saving to the vault, a signed release build.
+- Saving was tried the same day from the engine against a separate copy of Hypergate 1.38.21 with lockdown on and a stand-in for the Touch ID prompt. Approved, the key was stored with a note that it came from a chat. Declined, the card said it was not confirmed and nothing was stored.
 
 ## Tried with real models
 
@@ -181,6 +201,17 @@ A finished block shows its title, the label of each file, secret and ID it asks 
 - Two shorter wordings did worse and were dropped. 990 characters: 63 of 72 on Claude, with keys in the command more often. 1,121 characters: 66 of 72 on Claude and 3 of 16 on the local model. The shipped one is 1,179 characters.
 - No hosted model outside Claude was tried.
 
+**Telling the agent why, 2026-12-27.** The same eight tasks, three runs each, on the local model with the refusal sent back as built:
+
+| Corrections allowed | Setup replies that gave a card that runs |
+| --- | --- |
+| None | 9 of 24 |
+| One (as built) | 16 of 24 |
+| Two | 17 of 24 |
+
+- Of the seven cards the first correction gained, four had the right command. Three ran something else, such as `fly auth login` for a restart. The person reading the command is still the check.
+- The other seven replies had no card at all, so there was nothing to refuse. In three of them the model wrote the block with single backticks.
+
 ## Limits
 
 - The person is the check on where a value goes. A command that looks right can still send a key to the wrong account or host.
@@ -194,10 +225,8 @@ A finished block shows its title, the label of each file, secret and ID it asks 
 - In a daemon test, no value appears in any event, the saved chat, the audit log, the temporary folder afterwards or a model request.
 - Changing the command in the renderer's message to the engine has no effect on what runs.
 - Every refused form shows no Run button, and the engine refuses it too when called directly.
+- A refused card is sent back to the agent once, and a good one never is.
+- Move to Trash moves the file the run used, and leaves a changed file, a link and any other path alone.
 - After a failure, Try again works without entering anything twice. After a restart the fields are empty.
 - A Claude Code chat on a Claude plan shows the card from text alone, with no tool call.
 - Real models (Claude Code, one hosted, one local) write a valid block for three setup tasks, and do not use it for commands that need no key. The results go in the PR.
-
-## Next
-
-1. Move to Trash.

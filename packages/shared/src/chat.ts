@@ -1475,6 +1475,8 @@ export interface SecureRunState {
   saving?: boolean;
   /** What became of each value the person asked Hypergate to keep. */
   saved?: { label: string; error?: string | null }[];
+  /** The files a run that worked used, which can go to the Trash. */
+  files?: { field: string; fileName?: string | null; trashed: boolean; error?: string | null }[];
 }
 
 /** A key the card takes from Hypergate. `ask`: stored, not allowed for Nekko Agent yet. */
@@ -1484,7 +1486,11 @@ export interface SecureRunKey {
   state: 'ready' | 'ask' | 'missing' | 'several' | 'stopped' | 'unpaired';
 }
 
-export type SecureRunView = { refused: string } | {
+export type SecureRunView = {
+  refused: string;
+  /** What to tell the agent, while the block is the agent's to fix and the person has said nothing since. */
+  fix?: string | null;
+} | {
   card: SecureRunCard;
   run: SecureRunState;
   keys?: SecureRunKey[];
@@ -1492,7 +1498,8 @@ export type SecureRunView = { refused: string } | {
   canSave?: string[];
 };
 
-export type SecureRunValue = { text: string } | { base64: string; fileName: string };
+/** `path`: where the chosen file is on this computer, when the window can tell. */
+export type SecureRunValue = { text: string } | { base64: string; fileName: string; path?: string };
 
 /** A secret's request tool, as the transcript shows it. */
 export const REQUEST_SECRET_TOOL = 'request_secret';

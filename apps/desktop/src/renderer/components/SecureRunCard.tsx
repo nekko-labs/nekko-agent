@@ -5,6 +5,7 @@ import {
   type Draft,
 } from '../secureRun.js';
 import { useAwayChat } from '../chatPlace.js';
+import { windowChrome } from '../chrome.js';
 import { useStore } from '../store.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { CheckIcon, CloseIcon, DownloadIcon, ExternalIcon } from '../icons.js';
@@ -17,6 +18,7 @@ import { StatusDot } from './primitives/index.js';
 const POLL_MS = 400;
 /** How often a card waiting for a key looks at Hypergate again. */
 const KEYS_MS = 3000;
+const trashName = () => (windowChrome?.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -56,6 +58,22 @@ function LiveCard({ target, messageId, body, code, send }: { target: ChatCodeRun
   const status = run?.status;
   const title = card?.title;
   const setRun = (next: SecureRunState) => setView((v) => (v && 'card' in v ? { ...v, run: next } : v));
+
+  // A block the agent got wrong. The engine may be telling it already, so the
+  // button waits for a second look that still finds nothing said.
+  const fix = view && 'refused' in view ? view.fix : null;
+  const [askFix, setAskFix] = useState(false);
+  useEffect(() => {
+    if (!fix) return;
+    let live = true;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      window.nekko.secureRunCard(sessionId, messageId, body)
+        .then((v) => { if (live) { setView(v); setAskFix('refused' in v && !!v.fix); } })
+        .catch(() => {});
+    }, KEYS_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [fix, sessionId, messageId, body]);
 
   const saving = !!run?.saving;
   const waiting = (status === 'open' || status === 'failed') && !!view && 'card' in view && !!view.keys?.some((k) => k.state !== 'ready');
@@ -99,7 +117,16 @@ function LiveCard({ target, messageId, body, code, send }: { target: ChatCodeRun
 
   if (!view) return <div className="secure-run text-sm text-ink-soft" data-secure-run="loading">{body.trim().split('\n', 1)[0]}</div>;
   if (!card || !run) {
-    return <>{code}<p className="mt-1 text-xs text-ink-soft" data-secure-run="refused">{'refused' in view ? view.refused : ''}</p></>;
+    const refused = 'refused' in view ? view.refused : '';
+    return (
+      <>
+        {code}
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft" data-secure-run="refused">
+          <span className="min-w-0 wrap-break-word">{refused}</span>
+          {fix && askFix && <button type="button" className="btn btn-ghost text-xs" onClick={() => { setView({ refused }); send(fix); }} data-secure-run-fix title="Tell the agent why this can't run">Ask for a fix</button>}
+        </div>
+      </>
+    );
   }
 
   const start = async (values: Record<string, Draft>, save: string[]) => {
@@ -140,8 +167,17 @@ function LiveCard({ target, messageId, body, code, send }: { target: ChatCodeRun
     }
   };
 
+  const trash = async (field: string) => {
+    setError(null);
+    try {
+      setRun(await window.nekko.secureRunTrash(sessionId, messageId, body, field));
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+
   if (status === 'running') return <Running card={card} run={run} onStop={() => void end('stop')} />;
-  if (status === 'worked' || status === 'stopped' || status === 'skipped') return <Ended card={card} run={run} />;
+  if (status === 'worked' || status === 'stopped' || status === 'skipped') return <Ended card={card} run={run} error={error} onTrash={trash} />;
   return <Form key={status} card={card} run={run} keys={('card' in view && view.keys) || []} canSave={('card' in view && view.canSave) || []} onKey={getKey} draftKey={key} error={error} onRun={start} onSkip={() => void end('skip')} onShare={target.share && (() => target.share!(outputMessage(card.title, run)))} />;
 }
 
@@ -185,8 +221,10 @@ function Running({ card, run, onStop }: { card: Card; run: SecureRunState; onSto
   );
 }
 
-function Ended({ card, run }: { card: Card; run: SecureRunState }) {
+function Ended({ card, run, error, onTrash }: { card: Card; run: SecureRunState; error: string | null; onTrash: (field: string) => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
+  const trash = async (field: string) => { setMoving(field); try { await onTrash(field); } finally { setMoving(null); } };
   const worked = run.status === 'worked';
   const took = run.startedAt && run.endedAt ? Math.max(1, Math.round((run.endedAt - run.startedAt) / 1000)) : null;
   return (
@@ -207,6 +245,13 @@ function Ended({ card, run }: { card: Card; run: SecureRunState }) {
           {s.error ? `${s.label} was not saved to Hypergate. ${s.error}` : `${s.label} was saved to Hypergate.`}
         </p>
       ))}
+      {run.files?.map((f) => (
+        <div key={f.field} className="secure-run-key" data-secure-run-trash={f.trashed ? 'done' : 'offer'}>
+          <span className="min-w-0 flex-1 wrap-break-word" role="status">{f.trashed ? `${f.fileName} is in the ${trashName()}.` : f.error ? `${f.fileName} was not moved. ${f.error}` : `${f.fileName} is still on this computer.`}</span>
+          {!f.trashed && <button type="button" className="btn" disabled={moving !== null} onClick={() => void trash(f.field)}>Move to {trashName()}</button>}
+        </div>
+      ))}
+      {error && <p role="alert" className="mt-2 text-xs text-(--danger-text)">{error}</p>}
       {open && run.output && <Output text={run.output} />}
     </div>
   );
@@ -262,10 +307,10 @@ function Form({ card, run, keys, canSave, draftKey, error, onRun, onKey, onSkip,
     if (draft) next[name] = draft; else delete next[name];
     change(next);
   };
-  const setFile = (field: SecureRunField, name: string, bytes: Uint8Array) => {
+  const setFile = (field: SecureRunField, name: string, bytes: Uint8Array, path?: string) => {
     if (!bytes.length) return setFieldError({ name: field.name, text: 'That file is empty.' });
     if (bytes.length > MAX_VALUE_BYTES) return setFieldError({ name: field.name, text: `That file is larger than ${MAX_VALUE_BYTES / 1024} KB.` });
-    const next = { ...values, [field.name]: { file: { name, base64: toBase64(bytes), note: fileNote(bytes) } } };
+    const next = { ...values, [field.name]: { file: { name, base64: toBase64(bytes), note: fileNote(bytes), path } } };
     for (const f of card.fields) {
       const found = f.from?.field === field.name ? fromFileName(f.from.pattern, name) : undefined;
       if (found) next[f.name] = { text: found };
@@ -276,7 +321,7 @@ function Form({ card, run, keys, canSave, draftKey, error, onRun, onKey, onSkip,
     if (!file) return;
     if (file.size > MAX_VALUE_BYTES) return setFieldError({ name: field.name, text: `That file is larger than ${MAX_VALUE_BYTES / 1024} KB.` });
     try {
-      setFile(field, file.name, new Uint8Array(await file.arrayBuffer()));
+      setFile(field, file.name, new Uint8Array(await file.arrayBuffer()), window.nekko.pathForFile(file) || undefined);
     } catch {
       setFieldError({ name: field.name, text: 'That file could not be read.' });
     }

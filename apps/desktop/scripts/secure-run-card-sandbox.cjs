@@ -58,7 +58,7 @@ app.whenReady().then(async () => {
       await load(theme, 'push');
       await shot(`push-1-open-${at}`);
       if (baseline) {
-        for (const [card, name] of [['stripe', 'stripe-save'], ['deploy', 'deploy-1-needs']]) { await load(theme, card); await shot(`${name}-${at}`); }
+        for (const [card, name] of [['stripe', 'stripe-save'], ['deploy', 'deploy-1-needs'], ['refused', 'refused-1-ask']]) { await load(theme, card); await shot(`${name}-${at}`); }
         continue;
       }
       await frame();
@@ -100,13 +100,38 @@ app.whenReady().then(async () => {
       await sleep(200);
       await click('[data-secure-run-go]');
       await sleep(300);
-      await run(`secureRunFixture.finish({ status: 'worked', output: 'Secrets are staged for the first deployment' })`);
+      await run(`secureRunFixture.finish({ status: 'worked', output: 'Secrets are staged for the first deployment', files: [{ field: 'APNS_KEY_P8', fileName: 'AuthKey_7K2Q9XM4RT.p8', trashed: false }] })`);
       await sleep(1200);
       await check(`it worked ${at}`, state('worked'));
       await check(`the agent hears one line ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].includes('Ran: Set up iPhone push notifications. It worked.')`);
       await check(`no trace of the key ${at}`, `!document.body.innerHTML.includes('ZmFrZWtl')`);
+      await check(`the engine was told where the file is ${at}`, `secureRunFixture.given[0].APNS_KEY_P8.path === '/Users/me/Downloads/AuthKey_7K2Q9XM4RT.p8'`);
+      await check(`nothing is moved without a click ${at}`, `secureRunFixture.trashed.length === 0 && !!document.querySelector('[data-secure-run-trash="offer"] button')`);
       await shot(`push-6-worked-${at}`);
       await frame();
+      await run(`secureRunFixture.trashAnswer = { error: 'It has changed since the run, so it was left where it is.' }`);
+      await click('[data-secure-run-trash] button');
+      await sleep(200);
+      await check(`a file left alone says why ${at}`, `document.querySelector('[data-secure-run-trash="offer"]').innerText.includes('It has changed since the run')`);
+      await shot(`push-7-not-moved-${at}`);
+      await run(`secureRunFixture.trashAnswer = { trashed: true, error: null }`);
+      await click('[data-secure-run-trash] button');
+      await sleep(200);
+      await check(`the file is in the Trash ${at}`, `document.querySelector('[data-secure-run-trash="done"]').innerText.includes('is in the Trash.') && !document.querySelector('[data-secure-run-trash] button')`);
+      await check(`trash rows fit ${at}`, fits);
+      await shot(`push-8-trashed-${at}`);
+      await frame();
+      await load(theme, 'refused');
+      await check(`a refused card gives the reason ${at}`, `document.querySelector('[data-secure-run="refused"]').innerText.includes('part of the command itself') && !document.querySelector('[data-secure-run-fix]')`);
+      await sleep(3000);
+      await shot(`refused-1-ask-${at}`);
+      await check(`refused card fits ${at}`, fits);
+      await click('[data-secure-run-fix]');
+      await check(`the agent hears why ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].startsWith("The secure run card can't run: OPENAI_API_KEY is part of")`);
+      await check(`it is asked once ${at}`, `!document.querySelector('[data-secure-run-fix]')`);
+      await load(theme, 'fixed');
+      await shot(`refused-2-fixed-${at}`);
+      await check(`the next card can be filled in ${at}`, `${state('open')} && !!document.querySelector('[data-secure-run="refused"]')`);
       await load(theme, 'stripe');
       await click('[data-secure-run] input');
       await cdp('Input.insertText', { text: VALUE });
@@ -147,7 +172,7 @@ app.whenReady().then(async () => {
       report.captures.push('secure-run-hypergate.gif');
     }
   } catch (e) { report.errors.push(String(e.stack || e)); }
-  for (const f of fs.readdirSync(out)) if (/^frame-(key-)?\d\.png$/.test(f)) fs.rmSync(path.join(out, f));
+  for (const f of fs.readdirSync(out)) if (/^frame-(key-)?\d+\.png$/.test(f)) fs.rmSync(path.join(out, f));
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ checks: report.checks.length, failed: report.checks.filter(c => !c.value).map(c => c.name), errors: report.errors }, null, 2));
   app.exit(report.errors.length ? 1 : 0);

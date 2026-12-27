@@ -41,6 +41,9 @@ pub trait Deps: Send + Sync + 'static {
     /// The window last used for this chat's model.
     fn context_window(&self, provider_id: &str, model_id: &str) -> u64;
     fn compact(&self, id: &str) -> Fut<'_, Result<(), String>>;
+    /// What to tell the agent when its reply's secure run cards can't run and
+    /// this chat may take a message nobody sent (secure_run.rs).
+    fn card_fix<'a>(&'a self, session: &'a Value) -> Fut<'a, Option<String>>;
     /// A user turn on the chat's own provider and model.
     fn send(&self, session: &Value, text: &str) -> Fut<'_, ()>;
     /// Tell the chat what happened, when it could not carry on.
@@ -99,7 +102,7 @@ impl<D: Deps> AutoContinue<D> {
             }
             "done" => {
                 lock(&self.continues).remove(&id);
-                self.run(id, Work::Reply)
+                self.run(id, Work::Reply { stopped: e["aborted"] == true })
             }
             _ => None,
         }
@@ -113,7 +116,7 @@ impl<D: Deps> AutoContinue<D> {
         Some(tokio::spawn(async move {
             match work {
                 Work::Overflow(message) => me.after_overflow(&id, &message).await,
-                Work::Reply => me.after_reply(&id).await,
+                Work::Reply { stopped } => me.after_reply(&id, stopped).await,
             }
             lock(&me.busy).remove(&id);
         }))
@@ -174,8 +177,16 @@ impl<D: Deps> AutoContinue<D> {
         }
     }
 
-    async fn after_reply(&self, id: &str) {
+    async fn after_reply(&self, id: &str, stopped: bool) {
         if !self.settled(id).await {
+            return;
+        }
+        // Every kind of agent, so before the check that leaves external ones alone.
+        if !stopped
+            && let Some(session) = self.deps.session(id).await.filter(|s| eligible(Some(s)))
+            && let Some(text) = self.deps.card_fix(&session).await
+        {
+            self.deps.send(&session, &text).await;
             return;
         }
         let Some(session) = self.compactable(id).await else { return };
@@ -198,7 +209,8 @@ impl<D: Deps> AutoContinue<D> {
 enum Work {
     /// With the error's message.
     Overflow(String),
-    Reply,
+    /// Whether the person stopped it.
+    Reply { stopped: bool },
 }
 
 /// The overflow is the system prompt and tools, not the conversation: the
@@ -247,6 +259,16 @@ impl Deps for Daemon {
     fn compact(&self, id: &str) -> Fut<'_, Result<(), String>> {
         let id = id.to_string();
         Box::pin(async move { crate::routes::route(&self.0, "chat:compact", vec![json!(id)]).await.map(|_| ()) })
+    }
+    fn card_fix<'a>(&'a self, session: &'a Value) -> Fut<'a, Option<String>> {
+        Box::pin(async move {
+            let id = session["id"].as_str()?;
+            let text = crate::secure_run::fix_by_itself(&self.0, id).await?;
+            // A Claude chat on a Claude plan takes no turn nobody started.
+            let args = vec![session["providerId"].clone(), json!("unattended_runs"), json!(id)];
+            let capability = crate::routes::route(&self.0, "claude:capability", args).await.ok();
+            crate::pr_autowatch::wakes_allowed(capability.as_ref()).then_some(text)
+        })
     }
     fn send(&self, session: &Value, text: &str) -> Fut<'_, ()> {
         let opts = json!({
@@ -321,6 +343,9 @@ mod tests {
             lock(&self.log).push(format!("compact {id}"));
             let fails = self.compact_fails.load(Ordering::SeqCst);
             Box::pin(async move { if fails { Err("no summary".into()) } else { Ok(()) } })
+        }
+        fn card_fix<'a>(&'a self, s: &'a Value) -> Fut<'a, Option<String>> {
+            Box::pin(async move { s["cardFix"].as_str().map(str::to_string) })
         }
         fn send(&self, s: &Value, text: &str) -> Fut<'_, ()> {
             lock(&self.log).push(format!("send {} {}", s["id"].as_str().unwrap(), &text[..20]));
@@ -437,6 +462,24 @@ mod tests {
                 .is_none()
         );
         assert!(ac.on_event(&json!({ "type": "text", "sessionId": "s1" })).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_reply_whose_cards_cannot_run_is_told_why_in_any_kind_of_chat() {
+        for provider in ["p1", "cc"] {
+            let (fake, ac) = rig(110);
+            {
+                let mut chat = lock(&fake.session);
+                let chat = chat.as_mut().unwrap();
+                chat["providerId"] = json!(provider);
+                chat["cardFix"] = json!("The secure run card can't run: why");
+            }
+            ac.on_event(&json!({ "type": "done", "sessionId": "s1", "aborted": true })).unwrap().await.unwrap();
+            assert!(!log(&fake).iter().any(|l| l.starts_with("send")), "the person stopped it");
+            lock(&fake.log).clear();
+            ac.on_event(&json!({ "type": "done", "sessionId": "s1" })).unwrap().await.unwrap();
+            assert_eq!(log(&fake), vec!["send s1 The secure run card "]);
+        }
     }
 
     #[tokio::test]
