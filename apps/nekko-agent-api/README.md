@@ -655,7 +655,7 @@ understate Neon's).
 The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
 `min_machines_running = 1`): the machine sweeps run on timers in this process.
 
-Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+Fly's health check (`GET /healthz` every 10s) only takes a failing machine out
 of routing. It never restarts it, and the restart policy (`on-failure`) fires
 only when the process exits. On 2026-11-30 the process wedged near its heap cap:
 pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
