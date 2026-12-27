@@ -235,6 +235,7 @@ pub const PROFILE: &[&str] = &[
     "chat:secureRunEnd",
     "chat:secureRunKey",
     "chat:secureRunState",
+    "chat:secureRunTrash",
     "chat:running",
     "chat:send",
     "chat:sendQueued",

@@ -305,6 +305,7 @@ export const IpcChannels = {
   chatSecureRun: 'chat:secureRun',
   chatSecureRunEnd: 'chat:secureRunEnd',
   chatSecureRunKey: 'chat:secureRunKey',
+  chatSecureRunTrash: 'chat:secureRunTrash',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
   chatSubscriptionLoad: 'chat:subscriptionLoad',
@@ -1519,6 +1520,8 @@ export interface NekkoApi {
   secureRunEnd(sessionId: string, messageId: string, body: string, how: 'stop' | 'skip' | 'tell'): Promise<boolean>;
   /** Ask for a key the card needs. Answers where in Hypergate's manager to go, or null when it is ready. */
   secureRunKey(sessionId: string, messageId: string, body: string, use: string): Promise<string | null>;
+  /** Move the file `field` was filled from to the Trash, if it is still the file the run used. */
+  secureRunTrash(sessionId: string, messageId: string, body: string, field: string): Promise<import('./chat.js').SecureRunState>;
   /**
    * Every session currently waiting on a person, keyed by session id. The board
    * reads this on mount so a question asked while it was closed is still there.

@@ -224,6 +224,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     secureRun: (sessionId, messageId, body, values, save) => call(IpcChannels.chatSecureRun, sessionId, messageId, body, values, save),
     secureRunEnd: (sessionId, messageId, body, how) => call(IpcChannels.chatSecureRunEnd, sessionId, messageId, body, how),
     secureRunKey: (sessionId, messageId, body, use) => call(IpcChannels.chatSecureRunKey, sessionId, messageId, body, use),
+    secureRunTrash: (sessionId, messageId, body, field) => call(IpcChannels.chatSecureRunTrash, sessionId, messageId, body, field),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
     subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
