@@ -78,43 +78,88 @@ struct TimerEntry {
     cancelled: bool,
 }
 
-// The built-ins that must not reach the host with missing or coerced strings.
-// Keep these examples in step with the definitions in nekko-tools/src/spec.rs.
-fn common_input(name: &str) -> Option<(&'static [&'static str], &'static str)> {
+/// Most characters of tool output shown for a script that returned nothing.
+const UNRETURNED_MAX: usize = 8_000;
+
+const NO_RETURN: &str = "(no return value)";
+
+// Keep these in step with the definitions in nekko-tools/src/spec.rs.
+pub(super) fn input_example(name: &str) -> Option<&'static str> {
     Some(match name {
-        "read_file" => (&["path"], "await tools.read_file({ path: 'notes.txt' })"),
-        "write_file" => (&["path", "content"], "await tools.write_file({ path: 'notes.txt', content: 'hello' })"),
-        "bash" => (&["command"], "await tools.bash({ command: 'echo ok' })"),
+        "read_file" => "await tools.read_file({ path: 'notes.txt' })",
+        "write_file" => "await tools.write_file({ path: 'notes.txt', content: 'hello' })",
+        "bash" => "await tools.bash({ command: 'echo ok' })",
         _ => return None,
     })
 }
 
-pub(super) fn input_example(name: &str) -> Option<&'static str> {
-    common_input(name).map(|(_, example)| example)
+/// Example calls for the tools this chat has, each in backticks.
+pub(super) fn examples(tools: &[Value]) -> String {
+    let calls = ["read_file", "write_file", "bash"].into_iter().filter(|n| tools.iter().any(|t| crate::name(t) == *n));
+    calls.filter_map(input_example).map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", ")
 }
 
-fn tool_input(name: &str, argc: u32, input: Option<&str>) -> Result<Value, String> {
-    let invalid = |reason: &str| {
-        let next = match input_example(name) {
-            Some(example) => format!(" Use `{example}`."),
-            None => " Use `search_tools` to look up its named fields.".into(),
-        };
-        format!("Invalid input for {}: {reason}{next}", crate::decl::accessor(name))
-    };
-    if argc > 1 {
-        return Err(invalid("pass one object with named fields, not positional arguments."));
+/// Whether `value` fits a field's plain JSON Schema `type`. A field that does
+/// not say one type fits nothing: only an unambiguous argument is placed.
+fn fits(schema: &Value, value: &Value) -> bool {
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") => value.is_string(),
+        Some("number") => value.is_number(),
+        Some("integer") => value.is_i64() || value.is_u64(),
+        Some("boolean") => value.is_boolean(),
+        Some("array") => value.is_array(),
+        Some("object") => value.is_object(),
+        _ => false,
     }
-    let Some(parsed @ Value::Object(_)) = input.and_then(|input| serde_json::from_str(input).ok()) else {
-        return Err(invalid("pass a JSON-serializable object with named fields, not a string, array, or null."));
+}
+
+/// The named fields of a script's call. Models also write the ordinary
+/// JavaScript forms, `read_file(path)`, `write_file({ path }, content)` and
+/// `grep(pattern, { path })`: plain arguments fill the tool's required fields
+/// in order. Anything that does not fit is refused, never dropped or guessed.
+fn tool_input(tool: &Value, args: Option<&str>) -> Result<Value, String> {
+    let name = crate::name(tool);
+    let schema = tool.get("parameters").or_else(|| tool.get("input_schema")).unwrap_or(&Value::Null);
+    let invalid = |reason: &str| {
+        let example = input_example(name).map_or_else(|| crate::decl::signature(tool), str::to_string);
+        format!("Invalid input for {}: {reason} Use `{example}`.", crate::decl::accessor(name))
     };
-    if let Some((required, _)) = common_input(name) {
+    let Some(Value::Array(args)) = args.and_then(|a| serde_json::from_str(a).ok()) else {
+        return Err(invalid("pass a JSON-serializable object with named fields."));
+    };
+    let mut input = serde_json::Map::new();
+    let mut plain = args;
+    if plain.first().is_some_and(Value::is_object)
+        && let Value::Object(first) = plain.remove(0)
+    {
+        input = first;
+    }
+    let required = crate::decl::required(schema);
+    let mut open = required.iter().filter(|f| !input.contains_key(**f)).copied().collect::<Vec<_>>().into_iter();
+    let count = plain.len();
+    for (i, value) in plain.into_iter().enumerate() {
+        match (open.next(), value) {
+            (Some(field), value) if fits(&schema["properties"][field], &value) => {
+                input.insert(field.to_string(), value);
+            }
+            // The last argument can be an object of further fields.
+            (_, Value::Object(more)) if i + 1 == count && !more.keys().any(|k| input.contains_key(k)) => {
+                input.extend(more);
+            }
+            _ => return Err(invalid("the arguments do not match its fields; pass one object with named fields.")),
+        }
+    }
+    // The built-ins must not reach the host with a missing or coerced field.
+    if crate::CORE.contains(&name) {
         for field in required {
-            if !parsed[*field].is_string() {
-                return Err(invalid(&format!("`{field}` is required and must be a string.")));
+            let kind = &schema["properties"][field];
+            if !input.get(field).is_some_and(|v| fits(kind, v)) {
+                let ty = kind["type"].as_str().unwrap_or("value");
+                return Err(invalid(&format!("`{field}` is required and must be of type {ty}.")));
             }
         }
     }
-    Ok(parsed)
+    Ok(Value::Object(input))
 }
 
 const PRELUDE: &str = r#"
@@ -126,7 +171,6 @@ const PRELUDE: &str = r#"
   const cancel = globalThis.__nekko_cancel_timer;
   delete globalThis.__nekko_cancel_timer;
   const { parse, stringify } = JSON;
-  const isArray = Array.isArray;
   const names = parse(globalThis.__nekko_names);
   delete globalThis.__nekko_names;
   const show = (v) => typeof v === 'string' ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })();
@@ -137,16 +181,10 @@ const PRELUDE: &str = r#"
   const tools = {};
   for (const name of names) {
     tools[name] = async (...args) => {
-      const input = args.length === 0 ? undefined : args[0];
+      while (args.length && args[args.length - 1] === undefined) args.pop();
       let encoded;
-      if (args.length <= 1) {
-        if (input === undefined) {
-          encoded = '{}';
-        } else if (input !== null && typeof input === 'object' && !isArray(input)) {
-          try { encoded = stringify(input); } catch { /* Report invalid input at the bridge. */ }
-        }
-      }
-      const r = parse(call(name, args.length, encoded));
+      try { encoded = stringify(args); } catch { /* Report invalid input at the bridge. */ }
+      const r = parse(call(name, encoded));
       if (r.isError) {
         const e = new Error(r.output);
         e.name = 'ToolError';
@@ -186,12 +224,29 @@ const PRELUDE: &str = r#"
 })();
 "#;
 
-/// Run `code` (the body of an async function) with `tools` bound to `names`.
-pub fn run(code: &str, names: &[String], limits: &Limits, cancelled: Box<dyn Fn() -> bool>, call: Call) -> Outcome {
+/// Run `code` (the body of an async function) with `tools` bound to `specs`.
+pub fn run(code: &str, specs: &[Value], limits: &Limits, cancelled: Box<dyn Fn() -> bool>, call: Call) -> Outcome {
     let calls: Rc<RefCell<Vec<CallRecord>>> = Rc::default();
-    let result = execute(code, names, limits, cancelled, call, calls.clone());
+    // What the calls gave back, kept only as far as it could be shown.
+    let seen: Rc<RefCell<String>> = Rc::default();
+    let kept = seen.clone();
+    let mut call = call;
+    let call: Call = Box::new(move |name, input| {
+        let (output, is_error) = call(name, input);
+        let mut kept = kept.borrow_mut();
+        if nekko_js::len16(&kept) <= UNRETURNED_MAX {
+            let failed = if is_error { " failed" } else { "" };
+            kept.push_str(&format!("\n\n{name}{failed}:\n{}", nekko_js::slice16(&output, UNRETURNED_MAX + 1)));
+        }
+        (output, is_error)
+    });
+    let result = execute(code, specs, limits, cancelled, call, calls.clone());
     let calls = calls.take();
     let (output, is_error) = match result {
+        // A model that forgot `return` would otherwise repeat the same calls.
+        Ok((value, logs)) if value == NO_RETURN && logs.is_empty() && !calls.is_empty() => {
+            (format!("{NO_RETURN} What the tools gave back:{}", cap(&seen.borrow(), UNRETURNED_MAX)), false)
+        }
         Ok((value, logs)) => (join(value, &logs), false),
         Err((message, logs)) => (join(message, &logs), true),
     };
@@ -266,7 +321,7 @@ enum BodyError {
     Other(String),
 }
 
-fn eval_body<'js>(ctx: &Ctx<'js>, mut source: String) -> Result<Promise<'js>, BodyError> {
+fn eval_body<'js>(ctx: &Ctx<'js>, mut source: String, examples: &str) -> Result<Promise<'js>, BodyError> {
     // rquickjs's safe eval API combines these steps. Keep its strict, global
     // eval semantics, but use QuickJS's compile-only flag to separate them.
     let len = source.len();
@@ -294,14 +349,50 @@ fn eval_body<'js>(ctx: &Ctx<'js>, mut source: String) -> Result<Promise<'js>, Bo
     // consumes it, including when execution throws.
     let value = unsafe { qjs::JS_EvalFunction(raw, compiled) };
     if unsafe { qjs::JS_IsException(value) } {
-        return Err(BodyError::Other(script_error(CaughtError::from_error(ctx, Error::Exception))));
+        return Err(BodyError::Other(script_error(CaughtError::from_error(ctx, Error::Exception), examples)));
     }
     // SAFETY: The non-exception result is owned and belongs to this context.
     let value = unsafe { JsValue::from_raw(ctx.clone(), value) };
-    Promise::from_js(ctx, value).catch(ctx).map_err(|error| BodyError::Other(script_error(error)))
+    Promise::from_js(ctx, value).catch(ctx).map_err(|error| BodyError::Other(script_error(error, examples)))
 }
 
-fn script_error(error: CaughtError<'_>) -> String {
+/// What to say to a script that is a shell command: the first word names a
+/// common program and nothing in the script calls a tool.
+fn shell_hint(code: &str, specs: &[Value]) -> Option<&'static str> {
+    let first = code.split_whitespace().next()?;
+    let program = matches!(
+        first,
+        "ls" | "cat"
+            | "cd"
+            | "bash"
+            | "sh"
+            | "node"
+            | "npm"
+            | "npx"
+            | "python"
+            | "python3"
+            | "git"
+            | "grep"
+            | "rg"
+            | "find"
+            | "sed"
+            | "awk"
+            | "head"
+            | "tail"
+            | "echo"
+            | "mkdir"
+            | "cp"
+            | "mv"
+            | "rm"
+            | "touch"
+            | "pwd"
+    );
+    (program && !code.contains("tools.") && specs.iter().any(|t| crate::name(t) == "bash")).then_some(
+        "This looks like a shell command. Shell commands run through the bash tool: `return await tools.bash({ command: 'ls -l' })`.",
+    )
+}
+
+fn script_error(error: CaughtError<'_>, examples: &str) -> String {
     let hint = if let CaughtError::Exception(e) = &error {
         match e.as_object().get::<_, String>("name").as_deref() {
             Ok("ReferenceError")
@@ -321,9 +412,16 @@ fn script_error(error: CaughtError<'_>) -> String {
                     })
                 }) =>
             {
-                Some(
-                    "This is a QuickJS sandbox, not Node.js or a browser. There are no modules (including `require('fs')`), filesystem, or network APIs. Use `search_tools` and `await tools.<name>({ ... })` for enabled tools.",
-                )
+                let calls = if examples.is_empty() {
+                    "Use `search_tools` and `await tools.<name>({ ... })` for enabled tools.".to_string()
+                } else {
+                    format!(
+                        "Files and commands go through the tools instead: {examples}. `search_tools` finds the rest."
+                    )
+                };
+                Some(format!(
+                    "This is a QuickJS sandbox, not Node.js or a browser. There are no modules (including `require('fs')`), filesystem, or network APIs. {calls}",
+                ))
             }
             _ => None,
         }
@@ -338,7 +436,7 @@ fn script_error(error: CaughtError<'_>) -> String {
 
 fn execute(
     code: &str,
-    names: &[String],
+    specs: &[Value],
     limits: &Limits,
     cancelled: Box<dyn Fn() -> bool>,
     call: Call,
@@ -363,23 +461,33 @@ fn execute(
     };
     let call = Rc::new(RefCell::new(call));
     let max_calls = limits.max_calls;
+    let bound = specs.to_vec();
+    let examples = examples(specs);
+    let shell = shell_hint(code, specs);
+    let with_shell = |message: String| match shell {
+        Some(hint) => format!("{message}\n\n{hint}"),
+        None => message,
+    };
     // Timer queue: registered from JS (via __nekko_register_timer) and read
     // by the execution loop below to know when to sleep and fire callbacks.
     let timers: Rc<RefCell<Vec<TimerEntry>>> = Rc::default();
     let setup = ctx.with(|ctx| -> rquickjs::Result<()> {
         let globals = ctx.globals();
         let (records, call) = (records.clone(), call.clone());
-        let host = Function::new(ctx.clone(), move |name: String, argc: u32, input: Option<String>| -> String {
+        let host = Function::new(ctx.clone(), move |name: String, args: Option<String>| -> String {
             if records.borrow().len() >= max_calls {
                 return json!({ "output": format!("This run already made {max_calls} tool calls, the most one run may make. Return what you have."), "isError": true }).to_string();
             }
-            let parsed = match tool_input(&name, argc, input.as_deref()) {
+            // Only the names bound below reach here.
+            let tool = bound.iter().find(|t| crate::name(t) == name).unwrap_or(&Value::Null);
+            let parsed = match tool_input(tool, args.as_deref()) {
                 Ok(parsed) => parsed,
                 Err(output) => return json!({ "output": output, "isError": true }).to_string(),
             };
+            let input_tokens = crate::tokens(&name) + crate::tokens(&parsed.to_string());
             let (output, is_error) = (call.borrow_mut())(&name, parsed);
             records.borrow_mut().push(CallRecord {
-                input_tokens: crate::tokens(&name) + crate::tokens(input.as_deref().unwrap_or_default()),
+                input_tokens,
                 output_tokens: crate::tokens(&output),
                 name,
                 is_error,
@@ -409,7 +517,7 @@ fn execute(
             }
         })?;
         globals.set("__nekko_cancel_timer", cancel_fn)?;
-        globals.set("__nekko_names", Value::from(names.to_vec()).to_string())?;
+        globals.set("__nekko_names", Value::from(specs.iter().map(crate::name).collect::<Vec<_>>()).to_string())?;
         ctx.eval::<(), _>(PRELUDE)
     });
     if let Err(e) = setup {
@@ -439,9 +547,9 @@ fn execute(
     ctx.with(|ctx| -> Run {
         // The model's code is an async function body: `return` is its result.
         let wrapped = format!(
-            "(async () => {{\n{code}\n}})().then((v) => v === undefined ? '(no return value)' : typeof v === 'string' ? v : JSON.stringify(v, null, 2))"
+            "(async () => {{\n{code}\n}})().then((v) => v === undefined ? '{NO_RETURN}' : typeof v === 'string' ? v : JSON.stringify(v, null, 2))"
         );
-        let p = match eval_body(&ctx, wrapped) {
+        let p = match eval_body(&ctx, wrapped, &examples) {
             Ok(p) => p,
             Err(BodyError::Syntax(diagnostic)) => {
                 return fail(if cancelled() {
@@ -449,7 +557,7 @@ fn execute(
                 } else if Instant::now() >= deadline {
                     time_limit()
                 } else {
-                    diagnostic
+                    with_shell(diagnostic)
                 });
             }
             Err(BodyError::Other(message)) => {
@@ -467,8 +575,8 @@ fn execute(
             while ctx.drain_jobs().is_err() {}
             // Check if the main promise settled.
             if let Some(result) = p.result::<JsValue>() {
-                break 'outer result.catch(&ctx).map_err(script_error).map(|v| {
-                    v.as_string().and_then(|s| s.to_string().ok()).unwrap_or_else(|| "(no return value)".into())
+                break 'outer result.catch(&ctx).map_err(|e| script_error(e, &examples)).map(|v| {
+                    v.as_string().and_then(|s| s.to_string().ok()).unwrap_or_else(|| NO_RETURN.into())
                 });
             }
             // Not settled.  Find the earliest non-cancelled pending timer.
@@ -530,6 +638,7 @@ fn execute(
         let logged = ctx.globals().get::<_, Vec<String>>("__nekko_logs").unwrap_or_default();
         match settled {
             Ok(v) => Ok((v, logged)),
+            Err(e) if records.borrow().is_empty() => Err((with_shell(finish_error(e)), logged)),
             Err(e) => Err((finish_error(e), logged)),
         }
     })
@@ -539,8 +648,25 @@ fn execute(
 mod tests {
     use super::*;
 
-    fn names(n: &[&str]) -> Vec<String> {
-        n.iter().map(|s| s.to_string()).collect()
+    /// Tools by name: the built-ins with their real field names, `read` with a
+    /// `path`, anything else without a schema.
+    fn names(n: &[&str]) -> Vec<Value> {
+        let spec = |name: &str| {
+            let (required, optional): (&[&str], &[&str]) = match name {
+                "read" => (&["path"], &[]),
+                "read_file" => (&["path"], &["start_line"]),
+                "write_file" => (&["path", "content"], &[]),
+                "bash" => (&["command"], &["cwd"]),
+                "glob" => (&["pattern"], &["path"]),
+                _ => return json!({ "name": name }),
+            };
+            let fields = required
+                .iter()
+                .chain(optional)
+                .map(|f| (f.to_string(), json!({ "type": if *f == "start_line" { "integer" } else { "string" } })));
+            json!({ "name": name, "parameters": { "type": "object", "required": required, "properties": fields.collect::<serde_json::Map<_, _>>() } })
+        };
+        n.iter().map(|name| spec(name)).collect()
     }
 
     fn host(log: Rc<RefCell<Vec<(String, Value)>>>) -> Call {
@@ -591,16 +717,22 @@ mod tests {
     #[test]
     fn malformed_builtin_calls_are_rejected_before_dispatch() {
         for (code, tool, field) in [
-            ("await tools.read_file('test.txt')", "read_file", "object with named fields"),
+            ("await tools.read_file(42)", "read_file", "do not match its fields"),
+            ("await tools.read_file(null)", "read_file", "do not match its fields"),
+            ("await tools.read_file('a.txt', 'b.txt')", "read_file", "do not match its fields"),
+            ("await tools.read_file({ path: 'a.txt' }, { path: 'b.txt' })", "read_file", "do not match its fields"),
             ("await tools.read_file({ file_path: 'test.txt' })", "read_file", "`path`"),
-            ("await tools.write_file('test.txt', 'hello')", "write_file", "not positional arguments"),
-            ("await tools.write_file({ path: 'test.txt' }, 'hello')", "write_file", "not positional arguments"),
+            ("await tools.write_file('test.txt')", "write_file", "`content`"),
+            (
+                "await tools.write_file({ path: 'test.txt', content: 'a' }, 'b')",
+                "write_file",
+                "do not match its fields",
+            ),
             ("await tools.write_file({ path: 'test.txt' })", "write_file", "`content`"),
             ("await tools.write_file({ path: 'test.txt', content: 42 })", "write_file", "`content`"),
-            ("await tools.bash('node test.js')", "bash", "object with named fields"),
+            ("await tools.bash(['node', 'test.js'])", "bash", "do not match its fields"),
             ("await tools.bash({ args: ['node', 'test.js'] })", "bash", "`command`"),
             ("await tools.bash({ command: ['node', 'test.js'] })", "bash", "`command`"),
-            ("await tools.bash({ command: 'echo ok' }, {})", "bash", "not positional arguments"),
             ("await tools.bash()", "bash", "`command`"),
         ] {
             let out = run(
@@ -621,9 +753,9 @@ mod tests {
     fn invalid_object_input_is_catchable_and_does_not_spend_a_host_call() {
         let (out, calls) = go(
             "const cyclic = {}; cyclic.self = cyclic;
-             for (const input of [[], null, 3, 'text', cyclic, { toJSON: () => undefined }, { toJSON: () => [] }]) {
+             for (const input of [[], null, 3, cyclic, { toJSON: () => undefined }, { toJSON: () => [] }]) {
                try { await tools.read(input); } catch (e) {
-                 if (e.name === 'ToolError' && e.tool === 'read' && e.output.includes('search_tools')) continue;
+                 if (e.name === 'ToolError' && e.tool === 'read' && e.output.includes('tools.read({ path })')) continue;
                  throw e;
                }
                throw new Error('expected invalid input to fail');
@@ -635,6 +767,83 @@ mod tests {
         assert_eq!(out.output, "contents of test.txt");
         assert_eq!(calls, [("read".into(), json!({ "path": "test.txt" }))]);
         assert_eq!(out.calls.len(), 1);
+    }
+
+    /// The calls Gemma 4 E4B wrote in the 15 failed benchmark runs (#3981).
+    #[test]
+    fn plain_arguments_fill_the_required_fields() {
+        let log: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let host_log = log.clone();
+        let out = run(
+            "await tools.bash('node test.js');
+             await tools.write_file('a.js', 'one');
+             await tools.write_file({ path: 'a.js' }, 'two');
+             await tools.glob('**/*.js', { path: 'src' });
+             await tools.read_file('a.js', undefined);
+             return 'done';",
+            &names(&["read_file", "write_file", "bash", "glob"]),
+            &Limits::default(),
+            Box::new(|| false),
+            Box::new(move |name, input| {
+                host_log.borrow_mut().push((name.into(), input));
+                ("ok".into(), false)
+            }),
+        );
+        assert_eq!(out.output, "done");
+        assert_eq!(
+            log.take(),
+            [
+                ("bash".into(), json!({ "command": "node test.js" })),
+                ("write_file".into(), json!({ "path": "a.js", "content": "one" })),
+                ("write_file".into(), json!({ "path": "a.js", "content": "two" })),
+                ("glob".into(), json!({ "pattern": "**/*.js", "path": "src" })),
+                ("read_file".into(), json!({ "path": "a.js" })),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_script_that_returns_nothing_shows_what_its_calls_gave_back() {
+        let (out, _) = go("await tools.list(); try { await tools.boom(); } catch {}", Limits::default());
+        assert!(!out.is_error);
+        assert!(out.output.starts_with("(no return value) What the tools gave back:"), "{}", out.output);
+        assert!(out.output.contains("list:\na.ts\nb.ts\nc.md"), "{}", out.output);
+        assert!(out.output.contains("boom failed:\nno such thing"), "{}", out.output);
+        // A script that returned or logged said what it wanted seen.
+        let (out, _) = go("await tools.list(); console.log('done');", Limits::default());
+        assert_eq!(out.output, "(no return value)\n\nconsole:\ndone");
+        assert_eq!(go("1 + 1;", Limits::default()).0.output, "(no return value)");
+        let out = run(
+            "await tools.list();",
+            &names(&["list"]),
+            &Limits::default(),
+            Box::new(|| false),
+            Box::new(|_, _| ("y".repeat(50_000), false)),
+        );
+        assert!(out.output.contains("output cut at 8000"));
+        assert!(out.output.len() < 8_300, "{}", out.output.len());
+    }
+
+    #[test]
+    fn a_pasted_shell_command_is_pointed_at_bash_and_never_run() {
+        let with = |code: &str, tools: &[&str]| {
+            run(
+                code,
+                &names(tools),
+                &Limits::default(),
+                Box::new(|| false),
+                Box::new(|_, _| panic!("a pasted command reached the host")),
+            )
+        };
+        for code in ["cat data/orders.csv", "ls -R", "bash -c \"cat data/orders.csv\""] {
+            let out = with(code, &["bash"]);
+            assert!(out.is_error);
+            assert!(out.output.contains("looks like a shell command"), "{code}: {}", out.output);
+        }
+        assert!(!with("ls -R", &["read_file"]).output.contains("shell command"));
+        assert!(!with("return typo;", &["bash"]).output.contains("shell command"));
+        let out = with("const fs = require('fs');", &["read_file", "bash"]);
+        assert!(out.output.contains(input_example("read_file").unwrap()), "{}", out.output);
     }
 
     #[test]
@@ -785,7 +994,7 @@ mod tests {
         });
         let out = run(
             "try { await tools.bash({ command: 'x' }); } catch (e) { return JSON.stringify({ exitCode: e.exitCode, output: e.output }); }",
-            &["bash".to_string()],
+            &names(&["bash"]),
             &Limits::default(),
             Box::new(|| false),
             exit_host,
@@ -800,7 +1009,7 @@ mod tests {
         let no_code_host: Call = Box::new(|_, _| ("Command failed: grep\nshowing exit code 2 in stdout".into(), true));
         let out = run(
             "try { await tools.bash({ command: 'x' }); } catch (e) { return JSON.stringify({ hasCode: 'exitCode' in e }); }",
-            &["bash".to_string()],
+            &names(&["bash"]),
             &Limits::default(),
             Box::new(|| false),
             no_code_host,

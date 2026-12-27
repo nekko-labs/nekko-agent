@@ -14,7 +14,7 @@
 
 use crate::budget::{CHECKPOINT_EVERY, Repeats, checkpoint_note};
 use crate::carry_on::{
-    MAX_CONTINUES, PROMISE_NUDGE, announces_next_step, continue_nudge, has_action_tools, stopped_at_promise,
+    MAX_CONTINUES, PROMISE_NUDGE, STEP_NUDGE, announces_next_step, continue_nudge, has_action_tools, stopped_at_promise,
 };
 use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
@@ -791,7 +791,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 for m in steered {
                     if m["role"] == "user" {
                         // New instructions supersede a pending promise nudge.
-                        loop_extra.retain(|m| m["content"] != PROMISE_NUDGE);
+                        loop_extra.retain(|m| m["content"] != PROMISE_NUDGE && m["content"] != STEP_NUDGE);
                     }
                     let message_id = m.get("id").cloned().unwrap_or(Value::Null);
                     self.opts.history.push(m);
@@ -886,15 +886,16 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 {
                     continues += 1;
                     carry_on = Some(continue_nudge(&step));
-                } else if !recovered_promise
+                } else if continues < MAX_CONTINUES
+                    && !recovered_promise
                     && !self.no_retry
                     && !self.opts.resume
                     && !self.toolless
                     && has_action_tools(&self.opts.tools)
-                    && stopped_at_promise(self.opts.history, &turn.text)
+                    && let Some(nudge) = stopped_at_promise(self.opts.history, &turn.text)
                 {
                     recovered_promise = true;
-                    carry_on = Some(PROMISE_NUDGE.to_owned());
+                    carry_on = Some(nudge.to_owned());
                 }
             }
 
