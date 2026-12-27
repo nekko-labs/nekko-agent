@@ -685,6 +685,10 @@ other stands by (`src/leader.ts`):
 - When the leader stops, it gives the lease up and the standby takes over within
   about 5 s. When it dies, the standby takes over once the lease lapses, within
   about 35 s. Until then callers get a 503 with `retry-after: 2`.
+- After a deploy or an outage the standby may lead. A machine in the primary region asks for the
+  work back once it has run for a minute, so there is a second hand-over of a few seconds.
+- A machine takes no requests until it knows who leads. A standby that can't connect to
+  the leader asks Fly's proxy to take the request there instead.
 - A leader that finds another machine leading exits, and Fly starts it as the standby.
 
 This is for uptime. It adds no capacity, and it does not help when the database is down.

@@ -58,9 +58,15 @@ const applied = await migrate(db);
 if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
 const port = Number(process.env.PORT ?? 4320);
 // Of two machines, one leads (leader.ts). Losing the lease ends the process: Fly starts it again as the standby.
-const leader = leaderFromEnv(process.env, db, port, () => {
-  console.error("another machine leads now; restarting as the standby");
-  process.exit(1);
+const leader = leaderFromEnv(process.env, db, port, {
+  onLost: () => {
+    console.error("another machine leads now; restarting as the standby");
+    process.exit(1);
+  },
+  onWanted: () => {
+    console.error("a machine in the main region is ready to lead; restarting as the standby");
+    void shutdown(1);
+  },
 });
 /** A scheduled job, run only by the machine that leads. */
 const every = (ms: number, job: () => unknown) => {
@@ -329,11 +335,13 @@ await app.listen({ host: leader ? "::" : "0.0.0.0", port });
 if (startWatchdog(port)) console.log("watchdog: on");
 if (!leader) void runStartupJobs();
 
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.once(signal, async () => {
-    await leader?.release().catch(failed("giving up the lease"));
-    await app.close();
-    await db.close();
-    process.exit(0);
-  });
+/** Fly starts this machine again after any code but 0. */
+async function shutdown(code: number): Promise<void> {
+  // An open socket can hold the server; the other machine leads as soon as the lease is given up.
+  setTimeout(() => process.exit(code), 5_000).unref();
+  await leader?.release().catch(failed("giving up the lease"));
+  await app.close();
+  await db.close();
+  process.exit(code);
 }
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => void shutdown(0));
