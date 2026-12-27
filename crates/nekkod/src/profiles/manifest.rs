@@ -140,6 +140,7 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "security.json",
     "local-relay.json",
     "network-visibility.json",
+    "network-ask.json",
     "provider-seal.key",
     "project-identity",
     "secrets.json",

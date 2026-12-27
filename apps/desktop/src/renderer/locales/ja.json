@@ -4676,5 +4676,16 @@
   "{label} {percent}%": "{label} {percent}%",
   "No limits reported": "報告された上限はありません",
   "Organization billing": "組織の請求",
-  "Stored in the local keystore. Organization costs are shown separately. Claude reports completed UTC days.": "ローカルのキーストアに保存されます。組織のコストは別に表示されます。Claude は完了した UTC の日を報告します。"
+  "Stored in the local keystore. Organization costs are shown separately. Claude reports completed UTC days.": "ローカルのキーストアに保存されます。組織のコストは別に表示されます。Claude は完了した UTC の日を報告します。",
+  "Network access": "ネットワークアクセス",
+  "Windows will ask about network access": "Windows がネットワークアクセスについて確認します",
+  "It asks once, after you continue. This is what it’s for:": "続けると、確認が 1 回表示されます。用途は次のとおりです。",
+  "It asks twice, after you continue. This is what each one is for:": "続けると、確認が 2 回表示されます。それぞれの用途は次のとおりです。",
+  "Lets your paired phone reach this computer over Wi-Fi or Tailscale.": "ペアリングしたスマートフォンが、Tailscale または Wi-Fi でこのコンピューターに接続できるようにします。",
+  "Lets your phones and computers on the same network find each other by name.": "同じネットワークにあるスマートフォンとコンピューターが、名前でお互いを見つけられるようにします。",
+  "Lets other devices on your network use the agent server.": "ネットワーク上のほかのデバイスがエージェントサーバーを使えるようにします。",
+  "Lets other devices on your network use your local models.": "ネットワーク上のほかのデバイスがローカルモデルを使えるようにします。",
+  "Choose Allow to use this. Private networks are enough, unless Windows lists your Wi-Fi as public. Without it, everything else still works.": "使うには「許可」を選んでください。Windows が Wi-Fi をパブリックとして扱っていなければ、プライベートネットワークだけで十分です。許可しなくても、ほかの機能はすべて使えます。",
+  "Off for now: Windows has to ask about network access first.": "今はオフです。先に Windows がネットワークアクセスを確認する必要があります。",
+  "Not started yet: Windows has to ask about network access first.": "まだ開始していません。先に Windows がネットワークアクセスを確認する必要があります。"
 }
