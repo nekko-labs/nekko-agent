@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.beyond.AutomationsController
+import com.nekko.android.beyond.AutomationsState
 import com.nekko.android.data.ComputersRepository
+import com.nekko.android.data.PhonePrefs
 import com.nekko.android.ui.components.Notice
 import com.nekko.android.ui.components.Tone
 import com.nekko.android.ui.theme.Nekko
@@ -118,20 +121,15 @@ private fun ago(ms: Long): String {
  * and changing them happens on the computer.
  */
 @Composable
-fun AutomationsScreen(repo: ComputersRepository, onBack: () -> Unit) {
-    val p = Nekko.palette
+fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit) {
     val c by repo.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val a = remember { AutomationsController(repo.caller, { repo.state.value.conn == RelayState.ONLINE }, scope) }
+    val a = remember(repo, c.activeId) { AutomationsController(repo.caller, { repo.state.value.conn == RelayState.ONLINE }, scope) }
     val s by a.state.collectAsStateWithLifecycle()
     var running by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     val computer = c.active?.name ?: stringResource(R.string.your_computer)
     val res = LocalResources.current
-    val pausedNote = stringResource(R.string.settings_automations_paused_on, computer)
-    val noneYet = stringResource(R.string.settings_no_automations, computer)
-    val tasksLabel = stringResource(R.string.settings_tasks)
-    val workflowsLabel = stringResource(R.string.settings_workflows)
     LaunchedEffect(a) { a.load() }
     fun run(id: String, call: suspend () -> Unit) {
         running = id
@@ -147,33 +145,11 @@ fun AutomationsScreen(repo: ComputersRepository, onBack: () -> Unit) {
             }
         }
     }
-    Page(stringResource(R.string.settings_automations), onBack, onRefresh = { scope.launch { a.load() } }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (c.pcSettings.automationsPaused) item { Notice(pausedNote, Tone.WARNING) }
-            s.error?.let { item { Notice(it, Tone.DANGER) } }
-            if (s.loaded && s.error == null && s.isEmpty) {
-                item { Text(noneYet, color = p.inkSoft) }
-            }
-            if (s.tasks.isNotEmpty()) {
-                item { Label(tasksLabel) }
-                items(s.tasks, key = { "t:${it.id}" }) { t ->
-                    AutomationRow(
-                        t.title, t.cadence { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) },
-                        taskStatus(t), t.lastResult, t.lastRunAt, started = t.id in s.started, busy = running == t.id,
-                    ) { run(t.id) { a.runTask(t.id) } }
-                }
-            }
-            if (s.workflows.isNotEmpty()) {
-                item { Label(workflowsLabel) }
-                items(s.workflows, key = { "w:${it.id}" }) { w ->
-                    AutomationRow(w.name, w.detail, workflowStatus(w), w.description, w.lastRunAt, started = w.id in s.started, busy = running == w.id) {
-                        run(w.id) { a.runWorkflow(w.id) }
-                    }
-                }
-            }
-            if (!s.loaded) item { CircularProgressIndicator(color = p.accent) }
-        }
-    }
+    AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, running, onBack,
+        onRefresh = { scope.launch { a.load() } },
+        onRunTask = { id -> run(id) { a.runTask(id) } },
+        onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
+    )
     failed?.let { m ->
         AlertDialog(
             onDismissRequest = { failed = null },
@@ -181,6 +157,66 @@ fun AutomationsScreen(repo: ComputersRepository, onBack: () -> Unit) {
             text = { Text(m) },
             confirmButton = { TextButton(onClick = { failed = null }) { Text(stringResource(R.string.settings_ok)) } },
         )
+    }
+}
+
+@Composable
+internal fun AutomationsContent(
+    s: AutomationsState,
+    prefs: PhonePrefs,
+    computer: String,
+    paused: Boolean,
+    running: String? = null,
+    onBack: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onRunTask: (String) -> Unit = {},
+    onRunWorkflow: (String) -> Unit = {},
+) {
+    val p = Nekko.palette
+    val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
+    var examplesOpen by rememberSaveable { mutableStateOf(false) }
+    val eligible = AutomationWelcome.isAvailable(s)
+    LaunchedEffect(eligible) { if (!eligible) examplesOpen = false }
+    val pausedNote = stringResource(R.string.settings_automations_paused_on, computer)
+    val noneYet = stringResource(R.string.settings_no_automations, computer)
+    val tasksLabel = stringResource(R.string.settings_tasks)
+    val workflowsLabel = stringResource(R.string.settings_workflows)
+    Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh) { pad ->
+        if (eligible && (!dismissed || examplesOpen)) {
+            AutomationOfficeWelcome(pausedNote.takeIf { paused }, onDismiss = {
+                prefs.set(AutomationWelcome.dismissed, true)
+                examplesOpen = false
+            })
+            return@Page
+        }
+        LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (paused) item { Notice(pausedNote, Tone.WARNING) }
+            s.error?.let { item { Notice(it, Tone.DANGER) } }
+            if (s.loaded && s.error == null && s.isEmpty) {
+                item { Text(noneYet, color = p.inkSoft) }
+                if (eligible && dismissed) item {
+                    TextButton(onClick = { examplesOpen = true }) { Text(stringResource(R.string.automation_show_examples)) }
+                }
+            }
+            if (s.tasks.isNotEmpty()) {
+                item { Label(tasksLabel) }
+                items(s.tasks, key = { "t:${it.id}" }) { t ->
+                    AutomationRow(
+                        t.title, t.cadence { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) },
+                        taskStatus(t), t.lastResult, t.lastRunAt, started = t.id in s.started, busy = running == t.id,
+                    ) { onRunTask(t.id) }
+                }
+            }
+            if (s.workflows.isNotEmpty()) {
+                item { Label(workflowsLabel) }
+                items(s.workflows, key = { "w:${it.id}" }) { w ->
+                    AutomationRow(w.name, w.detail, workflowStatus(w), w.description, w.lastRunAt, started = w.id in s.started, busy = running == w.id) {
+                        onRunWorkflow(w.id)
+                    }
+                }
+            }
+            if (!s.loaded) item { CircularProgressIndicator(color = p.accent) }
+        }
     }
 }
 

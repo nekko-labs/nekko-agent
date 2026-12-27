@@ -6,6 +6,12 @@ ready-made ones, how you hear about their runs, and how to stop them all at once
 your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
 
+## Explore examples on Android
+
+If your paired computer has no automations, **Automations** shows Nekko's office. Tap a room or an example dot, or swipe the office to see how each job works. The examples do not run anything.
+
+Choose **Start with this one** to edit the example's setup request, then **Copy request** to use it on your computer. Nothing is saved or turned on from this screen. **Not now** dismisses the welcome on this phone; **Show examples** brings it back from the empty list. If the computer already has automations, you go straight to the list.
+
 ## Turn on a ready-made automation
 
 **Automations → New scheduled task** opens on a gallery. If this is your first task, the guide includes a 42-second overview video and a readable transcript: choose an idea, review access, try a manual run, inspect the result, then add a schedule when ready. Watching the video never creates or runs a task. An empty Automations tab shows the same cards.
