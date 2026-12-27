@@ -774,12 +774,20 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
     let args = args.to_vec();
     match channel {
         "file:read" if arg(&args, 1).and_then(|o| o.get("copy")).and_then(Value::as_bool) == Some(true) => {
-            blocking(move || files::read_file_copy(&text(&args, 0))).await?
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_file_copy(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
+        }
+        // A card in a chat shows what the reply showed. Anything else is told the file is gone, so the
+        // file pane looks for where it went (`repo:locate`) before it opens a copy.
+        "file:read" if arg(&args, 1).and_then(|o| o.get("kept")).and_then(Value::as_bool) == Some(true) => {
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_file(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
         }
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
         "file:imageThumbnail" => {
             let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
-            blocking(move || files::read_image_thumbnail(&text(&args, 0))).await?
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_image_thumbnail(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
         }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;
@@ -788,7 +796,21 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "dir:list" => blocking(move || files::list_dir(&text(&args, 0))).await?,
         "repo:locate" => {
             let cache = ws.scope.join(nekko_workspace::locate::CACHE_FOLDER);
-            ws.locator.locate(&cache, arg(&args, 0).unwrap_or(&Value::Null)).await
+            let asked = arg(&args, 0).cloned().unwrap_or(Value::Null);
+            let found = ws.locator.locate(&cache, &asked).await;
+            if found.as_ref().is_ok_and(|f| f.get("found") == Some(&Value::Bool(true))) {
+                return found;
+            }
+            // Nowhere on disk or in git: the copy kept when the reply showed it.
+            let data = ws.scope.dir().to_path_buf();
+            let path = asked.get("path").and_then(Value::as_str).unwrap_or_default().to_string();
+            match blocking(move || crate::kept_files::find(&data, &path)).await? {
+                Some(copy) => Ok(json!({
+                    "found": true, "source": "kept", "path": copy.to_string_lossy().replace('\\', "/"),
+                    "label": "The copy kept with the chat, the original is gone", "readOnly": true,
+                })),
+                None => found,
+            }
         }
         "files:list" | "files:search" | "files:read" | "files:write" => scoped(ctx, channel, args).await,
         "workspace:indexStatus" => Ok(ws.index.status(&text(&args, 0))),

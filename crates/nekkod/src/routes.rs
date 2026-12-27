@@ -1870,13 +1870,14 @@ async fn fork_here(ctx: &Ctx, id: &str, args: &[Value]) -> Result<Value, String>
         .map(|s| s.unwrap_or(Value::Null))
 }
 
-/// A chat's plugin chat data (its file in every plugin's chats folder, #5069) goes
-/// with the chat when it is deleted or turned incognito. A failure is logged, never
+/// A chat's plugin chat data (its file in every plugin's chats folder, #5069) and
+/// the copies of the files it showed (kept_files.rs) go with the chat when it is deleted or turned incognito. A failure is logged, never
 /// a reason to keep the chat.
 fn remove_chat_data(data: &Path, chat: &str) {
     if let Err(e) = nekko_plugins::chat_store::remove_chat_everywhere(data, chat) {
         eprintln!("nekkod: could not remove the plugin chat data of {chat}: {e}");
     }
+    crate::kept_files::forget(data, chat);
 }
 
 /// `deleteAgentLog` for a chat being removed, from a blocking caller.

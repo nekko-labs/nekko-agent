@@ -12,6 +12,20 @@ Implemented candidate, visual review pending: assistant replies expose explicit 
 
 **Where cards sit, and how they look (2026-12-10, #4639)** `[implemented; unit-tested; captured in the hidden isolated fixture, light and dark]`. A card sits in the reply right after the paragraph, or the list, that first names its file, so it reads with the sentence that explains it, instead of in a pile after the whole reply. Each file still gets one card per reply, and a picture the reply draws itself still gets none. A block naming several files puts their cards side by side in the same columns (up to 320 px each). Only the reply's own text gets cards: never reasoning, tool output, or your own message. The Monitors Artifacts list is unchanged. A card is a raised object, like a fold panel: the `--surface` with `--shadow-md`, 16 px corners and no border, lifting to `--shadow-float` on hover. Nothing inside has a border either: the type chip and the Copy link, Open in Library and Open actions are neutral `--surface-2` washes, a page's thumbnail well is `--surface-2` with no rule under it, and plum is left for focus. Image cards follow the same look.
 
+## What a reply showed always opens (#5952)
+
+**Intent** (Philip, 2026-12-27): "we should always be able to see files, no matter the model, the device, or where it ran." A screenshot in a removed git worktree said File not found on every device.
+
+**Acceptance.**
+- As a turn ends, the engine copies each file the reply shows or links (the kinds Library lists, up to 32 MB each) into the profile's `reply-files/<chat>/`. Every model and harness goes through the same turn end. A later turn that shows a changed file replaces the copy.
+- When nothing is at the path any more, chat cards, the photo viewer, Download and another device's read of the link use the copy. While the file exists it is always the file itself that is read.
+- The file pane first looks for where the file went (the main checkout, other worktrees, git), then opens the copy, view only, with "The copy kept with the chat, the original is gone".
+- Nekko Cloud keeps its copy while this one exists, so the account's other devices can open the file with this computer away ([Library on Nekko Cloud](../platform/library-on-nekko-cloud.md#sync-2748)).
+
+**Privacy and limits.** Copies stay on this computer; what goes to Nekko Cloud follows the rules it had. They are deleted with the chat, and when it is turned incognito. An incognito chat, a copy of another computer's chat and secret files are never copied. 2 GB in all per profile, the copies made longest ago go first.
+
+**Status:** implemented in the engine and the desktop renderer; an end-to-end test against the real daemon deletes the folder after the reply and reads it each way. Not covered: files a chat showed before this, a file deleted before its turn ends, a kept page's own images and styles, and relative links from another device while Nekko Cloud sync is off. Two real computers and packaged builds are not checked.
+
 ## Markdown and text cards show the document (#5918)
 
 **Intent.** A report linked beside a design should look like its equal, and say what is in it before it is opened. The two should still be told apart at a glance.
