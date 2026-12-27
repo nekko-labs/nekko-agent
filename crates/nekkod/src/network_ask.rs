@@ -22,9 +22,11 @@ pub const FILE: &str = "network-ask.json";
 /// Pushed when what is waiting changes; the payload is `networkAsk:status`.
 pub const EVENT: &str = "networkAsk:changed";
 /// Windows adds its rule as it asks, so by now a prompt that was coming has come.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const SETTLE: Duration = Duration::from_secs(30);
 
 /// What can make Windows ask.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const WINDOWS: &[&str] = &["local-relay", "network-visibility", "api-server-lan", "model-server-lan"];
 /// What makes macOS ask.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
