@@ -21,6 +21,9 @@
 //! `used` it names the chat that just started on a device, so that chat can
 //! open its Simulator panel.
 //!
+//! `simulators/leases.rs` reserves a device for one chat, and
+//! `simulators/untested.rs` notices a phone screen that changed untested.
+//!
 //! Desktop and Local Web UI only: none of these channels is in the phone's
 //! allowlist. Screenshots are read on demand and never stored.
 
@@ -35,6 +38,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+mod leases;
+mod untested;
+
+pub use leases::{lendable, tool};
+pub use untested::untested;
 
 pub const CHANNELS: &[&str] =
     &["simulators:state", "simulators:shutdown", "simulators:boot", "simulators:open", "simulators:screenshot"];
@@ -54,9 +63,13 @@ const META_TTL: Duration = Duration::from_secs(60);
 const AUTO_SHUTDOWN_MAX_CPU: f64 = 5.0;
 /// `simulatorLimit` when it is unset: one booted simulator per this many
 /// processor cores and per this much memory, whichever allows fewer. A fresh
-/// device used 5 cores a minute after it booted, 1 after three (M1 Max, 2026-11-15).
+/// device used 5 cores a minute after it booted, 1 after three (M1 Max,
+/// 2026-11-15).
 const CORES_EACH: usize = 4;
-const GIB_EACH: f64 = 8.0;
+/// Measured 2026-12-29 on that Mac: an iPhone 17 Pro on iOS 27.2 held 14 GiB
+/// once settled, an Android emulator with 1.5 GB of its own 4 GiB (they often
+/// have 4 GB). Only a Mac runs the first kind, and there both count the same.
+const GIB_EACH: f64 = if cfg!(target_os = "macos") { 16.0 } else { 8.0 };
 /// What is kept of a call's text and output.
 const TEXT_CAP: usize = 16 * 1024;
 
@@ -88,12 +101,38 @@ struct State {
     watching: bool,
     /// Boots let through and when, by chat and command (one command can be asked about twice).
     boots: HashMap<(String, String), u64>,
+    /// Devices reserved for a chat, by device id.
+    leases: HashMap<String, leases::Lease>,
+    /// Chats waiting for a device, first in line first.
+    waiting: VecDeque<leases::Waiter>,
+    /// iOS devices Nekko lent and took back since it started: nobody's until lent again.
+    ended: HashSet<String>,
+    /// Device commands still running, by call id: the top chat and when.
+    calls: HashMap<String, (String, u64)>,
+    /// Phone screens changed and not tested since, by top chat.
+    changed: HashMap<String, untested::Changed>,
+}
+
+impl State {
+    /// How many devices are on their way up that `devices` does not show yet:
+    /// boots let through (other than `except`) and reserved devices starting.
+    fn booting(&mut self, devices: &[Device], except: Option<&(String, String)>, now: u64) -> usize {
+        self.boots.retain(|_, at| now.saturating_sub(*at) < BOOT_WINDOW_MS);
+        let let_through = self.boots.keys().filter(|k| Some(*k) != except).count();
+        // shortcut: any device booted lately settles one, whoever booted it.
+        let arrived =
+            devices.iter().filter(|d| d.up_secs * 1000 < BOOT_WINDOW_MS && !self.leases.contains_key(&d.id)).count();
+        let starting = self.leases.keys().filter(|id| !devices.iter().any(|d| d.id == **id)).count();
+        let_through.saturating_sub(arrived) + starting
+    }
 }
 
 pub struct Simulators {
     state: Mutex<State>,
     /// One `ps` at a time.
     sampling: tokio::sync::Mutex<()>,
+    /// One device lent at a time.
+    lending: tokio::sync::Mutex<()>,
     hub: Hub,
     path: Option<PathBuf>,
     settings: Option<Arc<SettingsStore>>,
@@ -117,6 +156,7 @@ pub fn init(
     let reg = Arc::new(Simulators {
         state: Mutex::new(State { uses, ..State::default() }),
         sampling: tokio::sync::Mutex::new(()),
+        lending: tokio::sync::Mutex::new(()),
         hub,
         path: Some(path),
         settings: Some(settings),
@@ -213,10 +253,10 @@ fn acts_on_simulator(command: &str) -> bool {
 }
 
 /// How many simulators a computer with this processor and memory may have
-/// booted. Never 0, which would mean no limit.
-fn automatic_limit(cores: usize, memory_bytes: f64) -> usize {
-    // Rounded: a 16 GB computer reports a little less than 16.
-    let by_memory = (memory_bytes / f64::from(1 << 30) / GIB_EACH).round() as usize;
+/// booted, at `gib_each`. Never 0, which would mean no limit.
+fn automatic_limit(cores: usize, memory_bytes: f64, gib_each: f64) -> usize {
+    // Rounded down, but a 32 GB computer may report a little less than 32.
+    let by_memory = (memory_bytes / f64::from(1 << 30) / gib_each + 0.1) as usize;
     (cores / CORES_EACH).min(by_memory).max(1)
 }
 
@@ -225,7 +265,7 @@ fn this_computers_limit() -> usize {
     static LIMIT: OnceLock<usize> = OnceLock::new();
     *LIMIT.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        automatic_limit(cores, nekko_machine::probe::memory_now().0)
+        automatic_limit(cores, nekko_machine::probe::memory_now().0, GIB_EACH)
     })
 }
 
@@ -412,6 +452,7 @@ impl Simulators {
         Simulators {
             state: Mutex::new(State::default()),
             sampling: tokio::sync::Mutex::new(()),
+            lending: tokio::sync::Mutex::new(()),
             hub: Hub::new(),
             path: None,
             settings: None,
@@ -494,6 +535,8 @@ impl Simulators {
         let kind = event.get("type").and_then(Value::as_str);
         let now = now_ms();
         let mut fresh = Vec::new();
+        self.note_screens(session_id, event);
+        let root = if kind == Some("tool_call") { self.root(session_id) } else { String::new() };
         let watch = {
             let mut s = lock(&self.state);
             match kind {
@@ -505,6 +548,7 @@ impl Simulators {
                         return;
                     }
                     let call_id = call.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    s.calls.insert(call_id.clone(), (root, now));
                     s.recent.push_back(Recent { session_id: session_id.into(), call_id, at: now, text: text.clone() });
                     while s.recent.len() > 64 {
                         s.recent.pop_front();
@@ -520,6 +564,7 @@ impl Simulators {
                 Some("tool_result") => {
                     let id = event.get("toolCallId").or_else(|| event.pointer("/result/toolCallId"));
                     let Some(id) = id.and_then(Value::as_str).filter(|i| !i.is_empty()) else { return };
+                    s.calls.remove(id);
                     let Some(r) = s.recent.iter_mut().rev().find(|r| r.call_id == id) else { return };
                     // The output can name the device (`simctl create` prints the new UDID).
                     let mut text = std::mem::take(&mut r.text);
@@ -574,7 +619,14 @@ impl Simulators {
         Some(set.map_or_else(this_computers_limit, |n| n as usize)).filter(|n| *n > 0)
     }
 
-    async fn refuse_boot(&self, session_id: &str, command: &str) -> Option<String> {
+    async fn refuse(&self, session_id: &str, command: &str) -> Option<String> {
+        {
+            let root = self.root(session_id);
+            let s = lock(&self.state);
+            if let Some(no) = leases::not_yours(command, &root, &s.leases, &s.ended) {
+                return Some(no);
+            }
+        }
         if !boots_simulator(command) {
             return None;
         }
@@ -582,12 +634,9 @@ impl Simulators {
         let devices = self.sample(Duration::ZERO).await;
         let now = now_ms();
         let mut s = lock(&self.state);
-        s.boots.retain(|_, at| now.saturating_sub(*at) < BOOT_WINDOW_MS);
         let key = (session_id.to_string(), command.to_string());
-        let let_through = s.boots.keys().filter(|k| **k != key).count();
-        // shortcut: any device booted lately settles one, whoever booted it.
-        let arrived = devices.iter().filter(|d| d.up_secs * 1000 < BOOT_WINDOW_MS).count();
-        let no = over_limit(command, session_id, &devices, &s.uses, let_through.saturating_sub(arrived), limit);
+        let booting = s.booting(&devices, Some(&key), now);
+        let no = over_limit(command, session_id, &devices, &s.uses, booting, limit);
         if no.is_none() {
             s.boots.insert(key, now);
         }
@@ -597,7 +646,7 @@ impl Simulators {
     async fn state(&self) -> Value {
         let devices = self.sample(STATE_TTL).await;
         let uses = lock(&self.state).uses.clone();
-        let list: Vec<Value> = devices
+        let mut list: Vec<Value> = devices
             .iter()
             .map(|d| {
                 let mut v = serde_json::to_value(d).unwrap_or(Value::Null);
@@ -608,8 +657,10 @@ impl Simulators {
                 v
             })
             .collect();
+        let waiting = self.show_leases(&mut list);
         json!({
             "devices": list,
+            "waiting": waiting,
             "sampledAt": now_ms(),
             "autoShutdownMinutes": self.auto_shutdown_minutes(),
             "automaticLimit": this_computers_limit(),
@@ -647,18 +698,32 @@ pub fn observe(session_id: &str, event: &Value) {
     }
 }
 
-/// Before an agent's shell command runs: why it may not, when it would boot
-/// more simulators than `simulatorLimit` allows. The agent reads the answer.
-pub async fn refuse_boot(session_id: &str, command: &str) -> Option<String> {
-    registry()?.refuse_boot(session_id, command).await
+/// Before an agent's shell command runs: why it may not, when it reaches a
+/// device reserved for another chat or would boot more simulators than
+/// `simulatorLimit` allows. The agent reads the answer.
+pub async fn refuse(session_id: &str, command: &str) -> Option<String> {
+    registry()?.refuse(session_id, command).await
 }
 
-/// Once a minute, when `simulatorAutoShutdownMinutes` is set: shut down a
-/// device an agent used, that no agent has touched for that long and that is
+/// What to add to the output of one of Nekko's own agents' shell commands: it
+/// saved a picture of a device's screen, which its tools cannot open.
+pub fn unseen(command: &str) -> Option<&'static str> {
+    let c = without_heredoc_text(command).to_ascii_lowercase();
+    let saved = c.contains("simctl io") && c.contains("screenshot") || c.contains("screencap");
+    saved.then_some(
+        "[Nekko] The picture is saved, but you have not seen it. To look at the screen, use the `simulator` tool's \
+         screenshot action (appearance and text_size switch dark mode and the largest text). \
+         Do not report a screen you have not looked at as passed.",
+    )
+}
+
+/// Once a minute: end unused reservations and, when
+/// `simulatorAutoShutdownMinutes` is set, shut down a device an agent used, that no agent has touched for that long and that is
 /// nearly idle. Devices no agent used (one a person booted) are left alone.
 async fn auto_shutdown_loop(reg: Arc<Simulators>) {
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
+        reg.end_unused().await;
         let Some(minutes) = reg.auto_shutdown_minutes() else { continue };
         let devices = reg.sample(STATE_TTL).await;
         let uses = lock(&reg.state).uses.clone();
@@ -666,7 +731,8 @@ async fn auto_shutdown_loop(reg: Arc<Simulators>) {
         let mut stopped = false;
         for d in devices.iter().filter(|d| d.cpu_pct < AUTO_SHUTDOWN_MAX_CPU) {
             let Some(u) = uses.get(&d.id) else { continue };
-            if now.saturating_sub(u.at) < minutes * 60_000 {
+            // A reserved one ends by its own rule (leases.rs).
+            if lock(&reg.state).leases.contains_key(&d.id) || now.saturating_sub(u.at) < minutes * 60_000 {
                 continue;
             }
             match probe::shutdown(d).await {
@@ -736,7 +802,12 @@ pub async fn route(channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
         "simulators:state" => Ok(reg.state().await),
         "simulators:shutdown" => {
-            let d = reg.find(&id_arg(args)?, STATE_TTL).await?;
+            let id = id_arg(args)?;
+            // A reserved device: the person takes it back from its chat.
+            if reg.end(&id).await {
+                return Ok(json!({ "ok": true, "canUndo": false }));
+            }
+            let d = reg.find(&id, STATE_TTL).await?;
             probe::shutdown(&d).await?;
             reg.forget_sample();
             reg.hub.publish("simulators:updated", json!({}), false);

@@ -11,6 +11,11 @@ Nekko's agents and Claude Code are told to try a change to a phone app on a simu
 emulator you have installed, when it affects how the app looks, behaves or performs. They
 ask before installing one. Other agent apps don't get this instruction.
 
+If a reply changed a phone screen and used no simulator or emulator afterwards, it ends with
+**Screen changed, not tested on a device**. **Test it** asks the agent to. Nekko Agent
+notices this itself, for every kind of agent, on a computer that has a simulator or
+emulator for that app. It doesn't see files changed by a shell command.
+
 For a full test, type **/test-app** in the message box and say what to test. The agent uses
 the app as a person would, on iPhone, Android or the web, and reports what passed, what
 failed and what it could not check. It doesn't fix anything unless you ask.
@@ -38,6 +43,24 @@ Open **Running** in the Agent board's monitor dock or click the monitor chip els
   once per simulator; close it and it stays closed until the agent moves to another one.
   A line above the message box ("iPhone is running · 40% CPU · Show") brings it back.
 
+## One device per chat
+
+Nekko's own agents can reserve a simulator, and so can Claude Code where Nekko's tools are
+allowed for its sign-in. No other chat's commands can reach a reserved device.
+
+- The row says **reserved by** and the chat. **Take back** ends the reservation and shuts
+  the device down; the agent is told if it tries to use it again.
+- The agent can look at its device's screen, in dark mode or with the largest text. The
+  picture goes to the chat's model, like any picture you attach.
+- When the computer already runs as many as it allows, chats wait in line under the list.
+- A reservation ends when the agent gives the device back, or after 15 minutes without use
+  (or your Auto shutdown time). Nekko Agent then removes the apps the agent installed,
+  resets the device's settings and shuts it down.
+- iOS devices are ones Nekko Agent makes and keeps for this, named `Nekko-Pool-...`. Your
+  own simulators are never given out. An Android reservation runs a throwaway copy of one of
+  your virtual devices, so nothing the agent does there is kept.
+- Commands inside a script file aren't checked.
+
 ## Stopping one
 
 - **Shut down** stops a simulator. For an iOS simulator, **Undo** boots it again for a
@@ -50,7 +73,7 @@ Open **Running** in the Agent board's monitor dock or click the monitor chip els
   is off by default, and it never stops a simulator you booted yourself.
 - **Most at once** (under the list) is how many simulators may be booted before an agent is
   refused another: automatic (the default), 1, 2, 3, 4 or no limit. Automatic follows your
-  computer: one for every 4 processor cores and 8 GB of memory, whichever allows fewer, and
+  computer: one for every 4 processor cores and 16 GB of memory (8 GB on Windows and Linux), whichever allows fewer, and
   always at least one. The agent is told what is booted and to wait; nothing already booted is shut down. Ones you booted count too, and you can always
   boot more yourself.
 - **Quitting Nekko Agent** shuts down every simulator and emulator an agent used, so

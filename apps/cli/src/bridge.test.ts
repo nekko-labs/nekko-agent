@@ -120,10 +120,10 @@ describe('the picture tools on the bridge', () => {
   });
 
   it('answer with the text and the pictures as MCP image content', async () => {
-    const run = vi.fn(async () => ({ ok: true as const, text: 'Made the picture.', images: ['iVBORw0KGgo='] }));
+    const run = vi.fn(async () => ({ ok: true as const, text: 'Made the picture.', images: ['iVBORw0KGgo=', '/9j/4AAQ'] }));
     const msg = { id: 9, method: 'tools/call', params: { name: 'generate_image', arguments: { prompt: 'a kite' } } };
     const r = (await handleBridgeMessage(msg, [GENERATE_IMAGE_TOOL], run)) as any;
-    expect(r.result).toEqual({ content: [{ type: 'text', text: 'Made the picture.' }, { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }] });
+    expect(r.result).toEqual({ content: [{ type: 'text', text: 'Made the picture.' }, { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }, { type: 'image', data: '/9j/4AAQ', mimeType: 'image/jpeg' }] });
   });
 
   it('carry the pictures from nekkod and drop anything that is not one', async () => {

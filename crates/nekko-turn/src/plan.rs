@@ -34,7 +34,8 @@ pub fn turn_can_ask(session: &Value) -> bool {
 /// `turnTools(input)`: the tools a (non-sandbox) turn offers, in order. `input`
 /// is the TS `TurnToolInput`: `session`, `offline`, `orchestration`,
 /// `allowBrowserControl`, `mcpTools`, `decide`, `noTools`, and the daemon's
-/// own `media` and `video` (this computer has a picture / video model ready).
+/// own `media` and `video` (this computer has a picture / video model ready)
+/// and `simulators` (it can run iOS simulators or Android emulators).
 pub fn turn_tools(input: &Value) -> Vec<Value> {
     let offline = truthy(input, "offline");
     let c = catalog();
@@ -129,6 +130,10 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
     }
+    // Only on a computer that has simulators, so no other chat pays for it.
+    if truthy(input, "simulators") && !training && !disabled.contains(SIMULATOR) {
+        tools.push(simulator_tool());
+    }
     if training {
         tools.push(c.report_experiment.clone());
         tools.push(c.report_artifact.clone());
@@ -180,7 +185,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
 
 /// Tools that come and go with this computer's state (a decision model or a
 /// picture model loaded), the same for every chat at that moment.
-const MACHINE_TOOLS: &[&str] = &["decide", "generate_image", "edit_image", "media_models"];
+const MACHINE_TOOLS: &[&str] = &[SIMULATOR, "decide", "generate_image", "edit_image", "media_models"];
 
 /// How likely a tool is to differ between two chats' requests: 0 never (the
 /// built-in tools and the chat tools every chat gets), 1 with the MCP servers
@@ -224,6 +229,32 @@ pub fn cache_order(tools: &mut [Value]) {
             }
         })
     });
+}
+
+/// The simulator reservation tool's name.
+pub const SIMULATOR: &str = "simulator";
+
+/// `simulator`: one iOS simulator or Android emulator for this chat alone.
+/// `SIMULATOR_TOOL` (apps/cli/src/bridge.ts) is the same tool for Claude Code.
+fn simulator_tool() -> Value {
+    serde_json::json!({
+        "name": SIMULATOR,
+        "description": "Reserve an iOS simulator or Android emulator on this computer for this chat alone, already started. Use it before testing a phone app instead of starting or picking a device yourself. reserve waits its turn when the computer runs as many as it allows, and answers with the id to name in every command. screenshot shows you its screen, in dark mode or with the largest text if you ask: use it to look at each screen you test. release gives the device back, removes your app and shuts it down: call it as soon as you finish testing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["reserve", "screenshot", "release"] },
+                "platform": { "type": "string", "enum": ["ios", "android"], "description": "For reserve." },
+                "model": { "type": "string", "description": "For reserve, optional: a model such as \"iPhone 17 Pro\" or \"iPad Air\". Default: a current iPhone, or any Android device." },
+                "clean": { "type": "boolean", "description": "For reserve, optional: erase the iOS device first. Slower; only when leftovers could change the result." },
+                "appearance": { "type": "string", "enum": ["light", "dark"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "text_size": { "type": "string", "enum": ["normal", "largest"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "id": { "type": "string", "description": "For screenshot and release, optional: which device, by the id reserve gave. Default: all this chat reserved." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        }
+    })
 }
 
 /// The plugin check's name (#4342).

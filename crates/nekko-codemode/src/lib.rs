@@ -49,6 +49,8 @@ pub const DIRECT: &[&str] = &[
     "read_chat",
     // A reminder the person asked for is one call, not a search.
     "todos",
+    // It can wait minutes for a free device, longer than a script may run.
+    "simulator",
 ];
 
 /// Above this many estimated tokens, `run_code`'s index lists names only,
