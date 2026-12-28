@@ -132,11 +132,11 @@ export function App() {
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
   const agentsVisible = !openPage && view === 'command';
-  // Keep one board for a short settings round trip. Activity disconnects its
+  // Keep one board for a short Settings, Models or Library round trip. Activity disconnects its
   // effects (shortcuts, subscriptions and draft sync) while it is hidden.
   const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
   const canPark = !openPage && !onboardingOpen && settingsLoaded &&
-    (view === 'models' || view === 'modelserver' || view === 'settings');
+    (view === 'models' || view === 'modelserver' || view === 'settings' || view === 'artifacts');
   const [parkedKey, setParkedKey] = useState<string | null>(null);
   useEffect(() => {
     if (agentsVisible) { setParkedKey(wallKey); return; }
