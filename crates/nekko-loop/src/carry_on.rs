@@ -48,17 +48,37 @@ pub(crate) fn stopped_at_promise(history: &[Value], reply: &str) -> Option<&'sta
     if results.peek().is_none() {
         return (promises_action(reply) || printed_the_work(reply)).then_some(PROMISE_NUDGE);
     }
-    let refused = results.any(|m| {
-        let output = m["toolResult"]["output"].as_str().unwrap_or_default().to_lowercase();
-        contains_any(&output, &["denied", "blocked"])
-    });
-    (!refused && promises_action(reply)).then_some(STEP_NUDGE)
+    (!results.any(refused) && promises_action(reply)).then_some(STEP_NUDGE)
+}
+
+/// A call the user denied or a rule blocked.
+fn refused(m: &Value) -> bool {
+    is_refusal(m["toolResult"]["output"].as_str().unwrap_or_default())
+}
+
+/// Whether a call's output says that the user denied it or a rule blocked it.
+pub fn is_refusal(output: &str) -> bool {
+    contains_any(&output.to_lowercase(), &["denied", "blocked", "not approved"])
+}
+
+/// Whether a finished reply may be questioned: it asks nothing of the user and
+/// nothing in the turn was refused.
+pub(crate) fn may_ask_again(history: &[Value], reply: &str) -> bool {
+    let start = history.iter().rposition(|m| m["role"] == "user").map_or(0, |i| i + 1);
+    !reply.trim_end().ends_with('?') && !hands_back(&prose(reply)) && !history[start..].iter().any(refused)
+}
+
+/// Sent once when the request names something that does not hold yet.
+pub(crate) fn unfinished_nudge(what: &str) -> String {
+    format!(
+        "{what} If the request still needs work, do it now with a tool call. Stay within the original request and permissions. If it is finished or you are blocked, say so plainly."
+    )
 }
 
 // Opt in on a clear imperative rather than inferring permission from a topic
 // or a question. Generic verbs such as "write" also need a tool-shaped target
 // ("write a poem" is normally an answer, "write it to ANSWER.txt" isn't).
-fn requests_action(text: &str) -> bool {
+pub fn requests_action(text: &str) -> bool {
     let prose = without_named_file_limits(&prose(text));
     if contains_any(
         &prose,
@@ -111,8 +131,41 @@ fn requests_action(text: &str) -> bool {
     }
     clauses(&prose).any(|clause| {
         let clause = clause_head(clause);
-        !clause.ends_with('?') && actionable(clause.strip_prefix("please ").unwrap_or(clause), false)
+        let clause = clause.strip_prefix("please ").unwrap_or(clause);
+        !clause.ends_with('?') && (actionable(clause, false) || changes_a_named_file(clause))
     })
+}
+
+/// "In config/app.json, turn on dark mode": the file first, then the change.
+fn changes_a_named_file(clause: &str) -> bool {
+    let Some((file, rest)) = clause.strip_prefix("in ").and_then(|c| c.split_once(", ")) else { return false };
+    let named = !file.contains(char::is_whitespace)
+        && file
+            .trim_matches('`')
+            .rsplit_once('.')
+            .is_some_and(|(stem, ext)| !stem.is_empty() && ext.starts_with(char::is_alphabetic));
+    let verb = rest.split_whitespace().next().unwrap_or_default();
+    named
+        && matches!(
+            verb,
+            "add"
+                | "change"
+                | "delete"
+                | "fix"
+                | "implement"
+                | "lower"
+                | "make"
+                | "move"
+                | "raise"
+                | "remove"
+                | "rename"
+                | "replace"
+                | "set"
+                | "swap"
+                | "turn"
+                | "update"
+                | "write"
+        )
 }
 
 /// "Fix the bug. Do not change test.js" limits the work to other files; it

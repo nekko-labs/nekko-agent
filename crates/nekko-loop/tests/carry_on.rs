@@ -47,7 +47,7 @@ impl ModelClient for Model {
     }
 }
 
-struct Tools(Option<&'static str>);
+struct Tools(Option<&'static str>, Option<&'static str>);
 
 impl ToolRunner for Tools {
     async fn run(&self, call: &Value) -> Result<Value, String> {
@@ -55,6 +55,9 @@ impl ToolRunner for Tools {
             return Err("denied".into());
         }
         Ok(json!({ "toolCallId": call["id"], "output": "ok" }))
+    }
+    async fn unfinished(&self) -> Option<String> {
+        self.1.map(str::to_string)
     }
     fn open_plan_step(&self) -> Option<String> {
         self.0.map(str::to_string)
@@ -73,6 +76,7 @@ struct Case {
     overflow: bool,
     stop_on_step: bool,
     steer: Option<&'static str>,
+    unfinished: Option<&'static str>,
 }
 
 async fn run_case(
@@ -109,7 +113,7 @@ async fn run_case(
             steering: steering.clone(),
         },
         &model,
-        &Tools(plan),
+        &Tools(plan, case.unfinished),
         &mut |e, _| {
             if e["type"] == "step" {
                 if case.stop_on_step {
@@ -250,4 +254,17 @@ async fn a_reply_gets_at_most_two_continues() {
     let (asked, _, _) = run(vec![ANNOUNCE, "call", ANNOUNCE, "call", ANNOUNCE, "call"], Some("Update index.js")).await;
     assert_eq!(asked.len(), 5);
     assert_eq!(nudges(&asked), 2);
+}
+
+#[tokio::test]
+async fn work_left_unfinished_is_asked_about_twice_at_most_and_never_after_a_question_or_a_no() {
+    let left = || Case { unfinished: Some("report.json does not exist."), ..Case::default() };
+    let (asked, ..) =
+        run_case(vec!["call", "It is done.", "call", "It really is done.", "Done."], None, RENAME, left()).await;
+    assert_eq!(asked.iter().filter(|a| a.starts_with("report.json does not exist.")).count(), 2);
+    assert_eq!(asked.len(), 5);
+    for replies in [vec!["call", "Which name do you want?"], vec!["failed call", "It is done."]] {
+        let (asked, ..) = run_case(replies, None, RENAME, left()).await;
+        assert_eq!(asked.len(), 2, "{asked:?}");
+    }
 }

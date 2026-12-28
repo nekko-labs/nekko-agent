@@ -240,7 +240,14 @@ pub struct ToolContext {
     /// Set for runs a plugin asks for (decision 0033).
     pub plain_env: bool,
     pub launch_policy: Option<LaunchPolicy>,
+    /// Set for a small local model: a write that would leave a file that
+    /// parsed no longer parsing is refused, and a CRLF file keeps its line
+    /// endings.
+    pub syntax: Option<SyntaxCheck>,
 }
+
+/// Why `after` breaks the file at `path`, given what it holds now (`None` for a new file).
+pub type SyntaxCheck = fn(path: &str, before: Option<&str>, after: &str) -> Option<String>;
 
 /// The variables a plain environment keeps.
 pub const PLAIN_ENV: &[&str] = &[
@@ -310,6 +317,7 @@ impl ToolContext {
             harness_dir: None,
             plain_env: false,
             launch_policy: None,
+            syntax: None,
         }
     }
 

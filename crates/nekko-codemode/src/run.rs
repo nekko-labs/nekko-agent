@@ -314,6 +314,25 @@ fn syntax_diagnostic(error: &CaughtError<'_>) -> Option<String> {
     ))
 }
 
+/// Why `source` is not a JavaScript module or script, compiled but never run.
+pub fn syntax_error(source: &str) -> Option<String> {
+    let rt = Runtime::new().ok()?;
+    rt.set_memory_limit(64 * 1024 * 1024);
+    rt.set_max_stack_size(512 * 1024);
+    let ctx = Context::full(&rt).ok()?;
+    ctx.with(|ctx| match rquickjs::Module::declare(ctx.clone(), "file", source).catch(&ctx) {
+        Ok(_) => None,
+        Err(CaughtError::Exception(e)) => {
+            let line = e
+                .stack()
+                .and_then(|s| s.lines().next()?.rsplit("file:").next()?.split(':').next()?.trim().parse::<u32>().ok());
+            let at = line.map(|n| format!(" (line {n})")).unwrap_or_default();
+            Some(format!("{}{at}", e.message().unwrap_or_else(|| "invalid JavaScript".into())))
+        }
+        Err(_) => None,
+    })
+}
+
 // A compile failure is distinct from an exception thrown while starting or
 // awaiting the script. Only the former is safe to report as unexecuted.
 enum BodyError {

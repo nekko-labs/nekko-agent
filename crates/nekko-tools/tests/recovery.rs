@@ -352,3 +352,33 @@ fn persisted_originals_are_owner_only() {
     r.tracker().record_original("saved", &r.file().to_string_lossy()).unwrap();
     assert_eq!(std::fs::metadata(r.0.join("changes/saved.json")).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+/// What a small local model's writes get (`ToolContext::syntax`).
+#[tokio::test]
+async fn a_guarded_write_keeps_crlf_and_never_breaks_the_file() {
+    let r = Rig::new();
+    let mut ctx = r.context(r.tracker(), true);
+    ctx.syntax = Some(|_, _, after| after.contains("BROKEN").then(|| "broken".into()));
+    let read = || std::fs::read_to_string(r.file()).unwrap();
+    std::fs::write(r.file(), "one\r\ntwo\r\nthree\r\n").unwrap();
+    let bad = edit(&ctx, json!({"path":r.file(),"edits":[{"old_string":"two","new_string":"BROKEN"}]})).await;
+    assert!(bad.is_error && bad.output.contains("Nothing was written"), "{}", bad.output);
+    assert_eq!(read(), "one\r\ntwo\r\nthree\r\n");
+    assert!(!r.0.join("changes/saved.json").exists());
+    for input in [
+        json!({"path":r.file(),"edits":[{"old_string":"one\ntwo","new_string":"1\n2"}]}),
+        json!({"path":r.file(),"old_string":"three\n","new_string":"3\n4\n"}),
+    ] {
+        let ok = edit(&ctx, input).await;
+        assert!(!ok.is_error, "{}", ok.output);
+    }
+    assert_eq!(read(), "1\r\n2\r\n3\r\n4\r\n");
+    let write = |text: &str| ToolCall {
+        id: "w".into(),
+        name: "write_file".into(),
+        input: json!({"path":r.file(),"content":text}),
+    };
+    assert!(execute(&write("BROKEN"), &ctx).await.is_error);
+    assert!(!execute(&write("a\nb\n"), &ctx).await.is_error);
+    assert_eq!(read(), "a\r\nb\r\n");
+}

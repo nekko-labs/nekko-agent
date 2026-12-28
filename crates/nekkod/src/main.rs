@@ -164,6 +164,7 @@ mod simulators;
 mod skill_ranking;
 mod skill_shelves;
 mod skill_sources;
+mod small_model;
 mod small_services;
 mod spawn;
 mod speed_snapshot;

@@ -150,6 +150,12 @@ impl OpenAiCompatProvider {
         if let Some(tools) = &req.tools {
             body.insert("tools".into(), tools.iter().map(openai_tool).collect());
         }
+        if let (Some(max), ProviderKind::Llamacpp) = (req.think_max, &self.config.kind) {
+            body.insert("thinking_budget_tokens".into(), json!(max));
+        }
+        if req.must_call && local && req.tools.as_ref().is_some_and(|t| !t.is_empty()) {
+            body.insert("tool_choice".into(), json!("required"));
+        }
         if let (Some(think), true) = (req.think, local) {
             body.insert("chat_template_kwargs".into(), json!({ "enable_thinking": think }));
         }
@@ -544,6 +550,7 @@ const DROPPABLE: &[&str] = &[
     "chat_template_kwargs",
     "tools",
     "tool_choice",
+    "thinking_budget_tokens",
     "parallel_tool_calls",
     "logit_bias",
     "seed",

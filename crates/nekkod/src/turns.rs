@@ -2042,6 +2042,8 @@ impl Turns {
         } else {
             None
         };
+        // Without code mode the help passed no more tasks (docs/perf-history.md, #5987).
+        let helped = small_local && code_mode.is_some();
         // Reuse this snapshot for the harness so the displayed default and the
         // launch setting cannot disagree if settings change before streaming.
         let claude_subagent_model = if claude_code {
@@ -2154,6 +2156,8 @@ impl Turns {
             // The coordinator replaces the legacy delegation hint, which can
             // describe concurrent execution and interpolate routing settings.
             .filter(|t| role.is_none() || turn::catalog::name(t) != "spawn_agent")
+            // Told to plan, a small local model writes the plan out as its reply.
+            .filter(|t| !helped || turn::catalog::name(t) != "update_plan")
             .collect();
         let mut system = turn::turn_system_prompt(&json!({
             "workspaces": workspaces,
@@ -2495,6 +2499,14 @@ impl Turns {
             .chain(code_mode.iter().flat_map(|c| c.wrapped.iter()))
             .map(|t| turn::catalog::name(t).to_string())
             .collect();
+        // Only where the chat has something to do the work with.
+        let assist = (helped && ["write_file", "edit_file", "bash"].iter().any(|n| names.contains(*n)))
+            .then(|| {
+                // A chat whose effort was picked thinks as it was told to.
+                let picked = str_at(facts, "effort").is_some_and(|e| !e.is_empty() && e != "normal");
+                crate::small_model::Assist::new(str_at(opts, "text").unwrap_or_default(), picked)
+            })
+            .flatten();
         let mode = str_at(&lock(&session), "mode")
             .map(str::to_string)
             .or_else(|| shared.default_mode.clone())
@@ -2549,6 +2561,9 @@ impl Turns {
                 });
                 let window = facts.get("contextWindow").and_then(Value::as_f64);
                 ctx.limits = nekko_tools::BashLimits::for_small_context(local, window);
+                if small_local {
+                    ctx.syntax = Some(crate::small_model::syntax_problem);
+                }
                 ctx
             })
         };
@@ -2580,6 +2595,7 @@ impl Turns {
             session: session.clone(),
             names,
             code: code_mode,
+            assist,
             native,
             hooks: facts.get("hookRules").is_some_and(Value::is_array) && !sandbox && !managed,
             managed,
@@ -4320,6 +4336,8 @@ struct TurnTools {
     names: HashSet<String>,
     /// Code mode: the tools `run_code` reaches, and what using it saved.
     code: Option<Arc<CodeMode>>,
+    /// The help a small local model gets with a request for work.
+    assist: Option<crate::small_model::Assist>,
     native: Option<ToolContext>,
     /// Whether tool hooks run here (`facts.hookRules` sent; the rules are
     /// settings.json's, re-read per call), and the folder they run in.
@@ -4647,20 +4665,119 @@ struct CodeMode {
 
 impl ToolRunner for TurnTools {
     async fn run(&self, call: &Value) -> Result<Value, String> {
-        if let Some(code) = &self.code {
-            let id = str_at(call, "id").unwrap_or_default();
-            let input = call.get("input").cloned().unwrap_or(json!({}));
-            match str_at(call, "name") {
-                Some(nekko_codemode::SEARCH_TOOLS) => {
-                    let out = nekko_codemode::search(&code.wrapped, &input);
-                    code.tally.searched(&out);
-                    return Ok(result(id, out));
-                }
-                Some(nekko_codemode::RUN_CODE) => return Ok(self.run_code(code, id, &input).await),
-                _ => {}
+        let mut out = self.run_call(call).await;
+        if let Some(assist) = &self.assist {
+            let failed = out.as_ref().map_or(true, |v| js::truthy(v.get("isError")));
+            let said = out.as_ref().ok().and_then(|v| str_at(v, "output")).unwrap_or_default();
+            assist.called(str_at(call, "name").unwrap_or_default(), !failed || nekko_loop::carry_on::is_refusal(said));
+            // The model ran the named check itself.
+            if str_at(call, "name") == Some("bash")
+                && assist.check.is_some()
+                && call.pointer("/input/command").and_then(Value::as_str).map(js::trim) == assist.check.as_deref()
+                && let Ok(v) = &out
+            {
+                assist.checked("", "", !js::truthy(v.get("isError")));
             }
         }
-        self.guarded(call).await
+        if let Some(assist) = &self.assist
+            && out.as_ref().map_or(true, |v| js::truthy(v.get("isError")))
+        {
+            assist.failed();
+            if let Ok(v) = &mut out
+                && str_at(call, "name") == Some("bash")
+                && call.pointer("/input/command").and_then(Value::as_str).is_some_and(crate::small_model::quoted_script)
+            {
+                let output = str_at(v, "output").unwrap_or_default();
+                v["output"] = json!(format!("{output}\n\n{}", crate::small_model::QUOTED_SCRIPT));
+            }
+            // An edit that missed or was refused as broken: the file as it stands, through its own read.
+            if let Ok(v) = &mut out
+                && str_at(call, "name") == Some("edit_file")
+                && str_at(v, "output").is_some_and(|o| {
+                    ["old_string not found", "no edits applied", "no longer parse"].iter().any(|w| o.contains(w))
+                })
+            {
+                let path = call.pointer("/input/path").unwrap_or(&Value::Null);
+                if let Some(now) = self.file_now(str_at(call, "id").unwrap_or_default(), path).await {
+                    let missed = str_at(v, "output").unwrap_or_default();
+                    // Shown whole, it can be saved whole; the model tends to send the same stale edit again.
+                    let next = if now.contains(crate::small_model::PART) || !self.names.contains("write_file") {
+                        ""
+                    } else {
+                        "\n\nDo not send that edit again: save the whole corrected file with write_file."
+                    };
+                    v["output"] = json!(format!("{missed}{now}{next}"));
+                }
+            }
+        }
+        out
+    }
+
+    fn think(&self) -> Option<bool> {
+        self.assist.as_ref()?.think()
+    }
+
+    fn think_max(&self) -> Option<u32> {
+        // Told not to, the model still thinks at times before a call it has to make.
+        self.think().map(|on| if on { 600 } else { 200 })
+    }
+
+    fn must_call(&self) -> bool {
+        self.assist.as_ref().is_some_and(crate::small_model::Assist::must_call)
+    }
+
+    /// The files the request names (or all of a small folder), read as the
+    /// model would read them, so hooks and the audit trail see each one.
+    async fn prepare(&self, _text: &str) -> Option<String> {
+        use crate::small_model::{START, listed};
+        let (assist, native) = (self.assist.as_ref()?, self.native.as_ref()?);
+        let root = PathBuf::from(native.default_cwd.as_deref()?);
+        if !self.names.contains("read_file") || !self.names.contains("glob") {
+            return None;
+        }
+        let ask =
+            |n: usize, name: &str, input: Value| json!({ "id": format!("ahead.{n}"), "name": name, "input": input });
+        let found = self.guarded(&ask(0, "glob", json!({ "pattern": "**/*" }))).await.ok()?;
+        let listing = if js::truthy(found.get("isError")) { Vec::new() } else { listed(&found) };
+        let size = |f: &str| std::fs::metadata(root.join(f)).ok().filter(|m| m.is_file()).map(|m| m.len());
+        let mut files = Vec::new();
+        for (i, path) in assist.to_read(&listing, size).into_iter().enumerate() {
+            let read = self.guarded(&ask(i + 1, "read_file", json!({ "path": path }))).await.ok()?;
+            if !js::truthy(read.get("isError")) {
+                files.push((path, str_at(&read, "output").unwrap_or_default().replace("\r\n", "\n")));
+            }
+        }
+        let mut ahead = assist.ahead(&listing, &files);
+        if let Some(note) = self.named_check("ahead").await {
+            ahead = Some(ahead.map_or(note.clone(), |a| format!("{a}\n\n{note}")));
+        }
+        Some(ahead.map_or(START.to_string(), |a| format!("{a}\n\n{START}")))
+    }
+
+    async fn after_step(&self, call_id: &str) -> Option<String> {
+        let assist = self.assist.as_ref()?;
+        let path = assist.take_changed()?;
+        let note = self.named_check(call_id).await?;
+        if assist.check_passes() {
+            return Some(note);
+        }
+        let now = self.file_now(call_id, &json!(path)).await.unwrap_or_default();
+        Some(format!("{note}{now}"))
+    }
+
+    async fn unfinished(&self) -> Option<String> {
+        let root = PathBuf::from(self.native.as_ref()?.default_cwd.as_deref()?);
+        let assist = self.assist.as_ref()?;
+        if let Some(what) = assist.unfinished(|f| root.join(f).exists()) {
+            return Some(what);
+        }
+        let mut ask = crate::small_model::REVIEW.to_string();
+        for path in assist.review()? {
+            if let Some(now) = self.file_now("review", &json!(path)).await {
+                ask.push_str(&format!("\n\n{path}{now}"));
+            }
+        }
+        Some(ask)
     }
 
     /// What the user sent mid-turn stays in the queue, where they can still
@@ -4676,6 +4793,56 @@ impl ToolRunner for TurnTools {
     /// The live plan's active step, else its first pending one (#3864).
     fn open_plan_step(&self) -> Option<String> {
         open_plan_step(lock(&self.session).get("agentPlan")?.as_array()?)
+    }
+}
+
+impl TurnTools {
+    /// A file as it stands (the part that matters, when it is long), through its own `read_file`.
+    async fn file_now(&self, call_id: &str, path: &Value) -> Option<String> {
+        if !self.names.contains("read_file") {
+            return None;
+        }
+        let read = json!({ "id": format!("{call_id}.read"), "name": "read_file", "input": { "path": path } });
+        let now = self.guarded(&read).await.ok().filter(|v| !js::truthy(v.get("isError")))?;
+        let text = str_at(&now, "output")?.replace("\r\n", "\n");
+        Some(format!("\n\nThe file is now:\n{}", self.assist.as_ref()?.now(&text)))
+    }
+
+    /// Runs the check the request names, when `bash` would run it with no
+    /// prompt, and says how it ended.
+    async fn named_check(&self, call_id: &str) -> Option<String> {
+        let (assist, native) = (self.assist.as_ref()?, self.native.as_ref()?);
+        let command = assist.check.as_deref().filter(|_| self.names.contains("bash"))?;
+        let mut ctx = native.clone();
+        ctx.mode = serde_json::from_value(json!(self.turns.live_mode(&self.shared).await)).ok()?;
+        if self.shared.unattended.is_on() || self.gated() || !nekko_tools::runs_without_asking(command, &ctx) {
+            return None;
+        }
+        let call = json!({ "id": format!("{call_id}.check"), "name": "bash", "input": { "command": command } });
+        let out = self.guarded(&call).await.ok()?;
+        let failed = js::truthy(out.get("isError"));
+        // Failing before any work is what the request says.
+        if failed && call_id != "ahead" {
+            assist.failed();
+        }
+        Some(assist.checked(command, str_at(&out, "output").unwrap_or_default(), !failed))
+    }
+
+    async fn run_call(&self, call: &Value) -> Result<Value, String> {
+        if let Some(code) = &self.code {
+            let id = str_at(call, "id").unwrap_or_default();
+            let input = call.get("input").cloned().unwrap_or(json!({}));
+            match str_at(call, "name") {
+                Some(nekko_codemode::SEARCH_TOOLS) => {
+                    let out = nekko_codemode::search(&code.wrapped, &input);
+                    code.tally.searched(&out);
+                    return Ok(result(id, out));
+                }
+                Some(nekko_codemode::RUN_CODE) => return Ok(self.run_code(code, id, &input).await),
+                _ => {}
+            }
+        }
+        self.guarded(call).await
     }
 }
 
@@ -5148,7 +5315,14 @@ impl TurnTools {
             if name == "bash" || name == "start_process" {
                 ctx.tool_call_id = Some(call.id.clone());
             }
-            return serde_json::to_value(nekko_tools::execute(&call, &ctx).await).map_err(|e| e.to_string());
+            let out = nekko_tools::execute(&call, &ctx).await;
+            if let Some(assist) = &self.assist
+                && !out.is_error
+                && matches!(name, "write_file" | "edit_file")
+            {
+                assist.changed(call.input.get("path").and_then(Value::as_str).unwrap_or_default());
+            }
+            return serde_json::to_value(out).map_err(|e| e.to_string());
         }
         Err(format!("{name}: no tool runner for it here"))
     }
