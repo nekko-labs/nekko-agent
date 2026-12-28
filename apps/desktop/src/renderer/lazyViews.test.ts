@@ -67,11 +67,11 @@ describe('code splitting of the non-default views', () => {
     expect(mounts).toBe(1);
   });
 
-  it('loads qrcode on demand', () => {
+  it('loads the QR encoder on demand', () => {
     for (const f of ['./components/RemoteAccess.tsx', './components/security/SecuritySettings.tsx', './components/cloud/RecoveryKeyDialog.tsx']) {
       const src = readFileSync(here(f), 'utf8');
-      expect(src, f).not.toMatch(/import QRCode from 'qrcode'/);
-      expect(src, f).toMatch(/import\('qrcode'\)/);
+      expect(src, f).not.toMatch(/^import .*\/qr\.js'/m);
+      expect(src, f).toMatch(/import\('[./]+\/qr\.js'\)/);
     }
   });
 });
