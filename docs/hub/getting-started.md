@@ -125,7 +125,7 @@ For UI work, Nekko is instructed to show the actual before/after screenshots in 
 
 Web searches default to a short answer with sources. Ask for a detailed comparison when you need one. On desktop, expand search activity to see intermediate steps. Photos from results load automatically as you scroll. Open a photo to browse its group at full size.
 
-Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and remote images from sources the chat has not seen still wait for **Load image**. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
+Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. Other unverified images wait for **Load image**. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
 
 ## Make it yours
 

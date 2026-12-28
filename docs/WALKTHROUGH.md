@@ -343,11 +343,10 @@ original in browser**.
 How it stays safe: the chat never loads a web address itself. Nekko fetches the
 picture for it, only from public websites (never this computer or your home
 network), only real image files (PNG, JPEG, GIF, WebP, AVIF) up to 10 MB, and
-without your cookies or logins. A photo loads by itself only when its address came
-from a search, a page or your own message in this chat. If the agent wrote an
-address out of nowhere, the photo shows a **Load image** button naming the site
-it would contact, so a made-up link cannot quietly send anything from your chat
-to someone else's server.
+without your cookies or logins. As you scroll or reopen a chat, nearby photos load automatically
+if their address came from a search, a page or your own message. GitHub attachment
+images and PR screenshots published through pr-media also load this way. Other
+unverified addresses show **Load image** and the site it would contact.
 
 ### Plan and capacity at a glance
 

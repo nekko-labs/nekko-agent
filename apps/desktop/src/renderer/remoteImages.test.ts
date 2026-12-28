@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  imageFileName, imageHost, loadRemoteImage, remoteImageEvidence, remoteImageUrl, setRemoteImageFetcher, urlSeenIn,
+  canAutoLoadChatImage, imageFileName, imageHost, loadRemoteImage, remoteImageEvidence, remoteImageUrl, setRemoteImageFetcher, urlSeenIn,
   REMOTE_IMAGE_CACHE, REMOTE_IMAGE_CONCURRENCY,
 } from './remoteImages.js';
 
@@ -120,5 +120,26 @@ describe('names', () => {
     expect(imageFileName('https://x.com/', 'image/webp')).toBe('nekko-agent-image.webp');
     expect(imageFileName('https://x.com/a%20b..%2F..%2Fevil.png', 'image/png')).toBe('a-b..-..-evil.png');
     expect(imageHost('https://www.hamilex.hayami.co.jp/a.jpg')).toBe('hamilex.hayami.co.jp');
+  });
+});
+
+describe('chat image auto-loading', () => {
+  const shot = 'https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-5984-office-after-example.png';
+  const upload = 'https://github.com/user-attachments/assets/01234567-89ab-cdef-0123-456789abcdef';
+
+  it('recognizes PR screenshots and attachment IDs when reopening without tool history', () => {
+    for (const url of [shot, shot.replace('pr-media-13', 'pr-media'), upload]) {
+      expect(canAutoLoadChatImage('', url)).toBe(true);
+    }
+  });
+
+  it('still requires evidence for other destinations and URL payloads', () => {
+    for (const url of [shot + '?token=private', shot + '#fragment', upload + '/more', shot.replace('https:', 'http:'),
+      shot.replace('github.com', 'github.com.example.org'), shot.replace('github.com', 'github.com@other.example'),
+      shot.replace('pr-media-13', 'v1'), shot.replace('.png', '.svg'), 'https://github.com/org/repo/raw/main/photo.png']) {
+      expect(canAutoLoadChatImage('', url), url).toBe(false);
+    }
+    const photo = 'https://example.org/photo.jpg';
+    expect(canAutoLoadChatImage(photo, photo)).toBe(true);
   });
 });
