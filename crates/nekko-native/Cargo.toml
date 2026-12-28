@@ -28,7 +28,9 @@ yaml-rust2 = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The microphone's privacy setting, read the way Electron reads it (Windows.Devices.Enumeration).
-windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
+# `windows::core::implement` names it in what it generates.
+windows-core = "0.62"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

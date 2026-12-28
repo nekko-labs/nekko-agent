@@ -173,13 +173,13 @@ describe('a reply\'s secure-run block', () => {
   });
 
   it('offers to tell the agent why only when nothing else has told it', async () => {
-    view = { refused: 'KEY is part of the command itself.', fix: "The secure run card can't run: KEY is part of the command itself." };
+    view = { refused: 'KEY is part of the command itself.', fix: "The key form can't run: KEY is part of the command itself." };
     await mount();
     expect(host.querySelector('[data-secure-run-fix]')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     await settle();
     await click('[data-secure-run-fix]');
-    expect(send.mock.calls).toEqual([["The secure run card can't run: KEY is part of the command itself."]]);
+    expect(send.mock.calls).toEqual([["The key form can't run: KEY is part of the command itself."]]);
     expect(host.querySelector('[data-secure-run-fix]')).toBeNull();
     expect(q('[data-secure-run="refused"]').textContent).toBe('KEY is part of the command itself.');
   });

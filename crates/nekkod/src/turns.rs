@@ -4111,6 +4111,14 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
         }
         let mut snapshot = snapshot;
         if str_at(&event, "type") == Some("done") {
+            match &mut snapshot {
+                Some(messages) => crate::secure_run::mend(messages, f.turn_from),
+                None => {
+                    if let Some(Value::Array(messages)) = lock(&f.session).get_mut("messages") {
+                        crate::secure_run::mend(messages, f.turn_from);
+                    }
+                }
+            }
             if let Some(stop) = event.get("stop").filter(|v| js::truthy(Some(v))) {
                 last_stop = Some(stop.clone());
             }
