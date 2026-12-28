@@ -1078,6 +1078,7 @@
   "report_experiment": "agent",
   "report_artifact": "agent",
   "remember": "agent",
+  "simulator": "shell",
   "generate_image": "media",
   "edit_image": "media",
   "media_models": "media",

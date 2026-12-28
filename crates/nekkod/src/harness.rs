@@ -911,6 +911,11 @@ pub fn decide_in(
     if tool == BRIDGE_WATCH_TOOL {
         return Decision::Allow;
     }
+    // Reserving a simulator: as in a Nekko engine chat, only the modes that ask
+    // about every command ask about this.
+    if tool == "mcp__nekko_bridge__simulator" && matches!(mode, "guardrails" | "yolo") {
+        return Decision::Allow;
+    }
     // The picture tools: a local model, nothing sent, nothing written into the
     // project (the picture is kept in Nekko's data folder), pictures to edit
     // read only from the chat's folders. As in a Nekko engine chat, they ask nothing.

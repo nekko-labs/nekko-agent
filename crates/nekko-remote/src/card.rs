@@ -779,6 +779,7 @@ pub fn tool_verb(call: &Value) -> String {
         "spawn_agent" => "Delegate",
         "ask_user" => "Ask",
         "agent_watch" => "Watch",
+        "simulator" => "Simulator",
         other => return other.replace('_', " "),
     }
     .to_string()

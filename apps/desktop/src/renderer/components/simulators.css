@@ -31,6 +31,7 @@
 .simulator-rows { min-width: 0; }
 .monitors-dock .simulator-rows button { border: 0; background: transparent; font-size: var(--text-2xs); }
 .monitors-dock .simulator-rows .simulator-link { padding: 0; color: var(--ink-faint); }
+.monitors-dock .simulator-rows .simulator-waiting-chat { padding: 0; color: var(--ink); font-size: var(--text-xs); }
 .monitors-dock .simulator-rows .simulator-action { padding: 2px 4px; }
 @media (hover: hover) {
   .monitors-dock .simulator-rows .simulator-link:hover { background: transparent; color: var(--ink-soft); }
