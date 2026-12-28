@@ -17,7 +17,8 @@
 // It also stages the disk image's "Install Nekko Agent.app" on that unsigned
 // path (setup-card.cjs); a signed build does that in afterSign.
 //
-// No-op on Windows/Linux.
+// On Windows it signs the program files electron-builder leaves unsigned
+// (sign-windows-files.cjs). No-op on Linux.
 const { execFileSync } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
@@ -25,6 +26,7 @@ const { vmEntitlements } = require('./sign-mac.cjs');
 const { devSigningIdentity } = require('./dev-signing.cjs');
 
 exports.default = async function afterPack(context) {
+  if (context.electronPlatformName === 'win32') await require('./sign-windows-files.cjs').signUnsigned(context);
   if (context.electronPlatformName !== 'darwin') return;
 
   if (process.env.CSC_LINK || process.env.CSC_NAME) {

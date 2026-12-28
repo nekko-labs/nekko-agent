@@ -454,6 +454,15 @@ installer" fails the job unless each one has a `Valid` signature from
 installers (NSIS and the Setup card) and every `.exe` under `win-unpacked`,
 including `resources/bin/nekkod.exe` and `agent-browser.exe`.
 
+The app's other program files are signed too, because the Microsoft Store
+refuses an app with any unsigned one (#6016). Electron's own libraries
+(`ffmpeg.dll`, `vulkan-1.dll` and others) and `pdfium.dll` arrive unsigned, so
+the afterPack hook signs every library that carries no signature
+(`apps/desktop/scripts/sign-windows-files.cjs`); Microsoft's (`msvcp140.dll`,
+`d3dcompiler_47.dll` and others) keep Microsoft's signature. The same release
+step fails if any installed program file is unsigned, or if a library's
+signature is not valid or has no timestamp.
+
 A release from `nekko-labs/nekko-agent` is never unsigned (#4352, decision 0158):
 with no client id, "Validate Windows signing configuration" fails before
 building, and a client id without the rest fails there too. Only a fork, which

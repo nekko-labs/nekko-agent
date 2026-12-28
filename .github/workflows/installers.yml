@@ -13,6 +13,7 @@ on:
       - apps/desktop/electron-builder.yml
       - apps/desktop/build/**
       - apps/desktop/scripts/after-pack.cjs
+      - apps/desktop/scripts/sign-windows-files.cjs
       - apps/desktop/scripts/sign-mac.cjs
       - apps/desktop/scripts/sign-mac-dry-run.cjs
       - apps/desktop/scripts/check-provisioning-profile.cjs
