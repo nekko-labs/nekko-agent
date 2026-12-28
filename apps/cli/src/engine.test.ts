@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { childEnv, DaemonProcess, findNekkod, nekkodPackageName } from './engine.js';
+import { childEnv, DaemonProcess, findNekkod, nekkodPackageName, oldLinuxReason } from './engine.js';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -84,6 +84,14 @@ describe('childEnv', () => {
 });
 
 describe('DaemonProcess', () => {
+  it('says which Linux it needs only where the system is too old', () => {
+    expect(oldLinuxReason('linux', () => '2.31')).toContain('This system has 2.31');
+    expect(oldLinuxReason('linux', () => undefined)).toContain('Alpine');
+    expect(oldLinuxReason('linux', () => '2.35')).toBeNull();
+    expect(oldLinuxReason('linux', () => '3.0')).toBeNull();
+    expect(oldLinuxReason('win32', () => undefined)).toBeNull();
+  });
+
   it('keeps a quiet engine\'s log back, and shows it when the engine stops on its own', async () => {
     const lines: string[] = [];
     // Node stands in for an engine that stops at start: it refuses the engine's flag on stderr.

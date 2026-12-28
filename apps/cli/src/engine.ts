@@ -232,6 +232,7 @@ export class DaemonProcess {
     const startedAt = Date.now();
     const held: string[] = [];
     let crashed = false;
+    let ready = false;
     if (child.stderr) {
       createInterface({ input: child.stderr }).on('line', (line) => {
         if (crashed) this.log(line);
@@ -248,6 +249,7 @@ export class DaemonProcess {
       }
       try {
         const { port } = JSON.parse(line.slice(at + READY.length)) as { port: number };
+        ready = true;
         this.current = { port, token: this.token };
         const waiting = this.waiters;
         this.waiters = [];
@@ -281,6 +283,7 @@ export class DaemonProcess {
         }
         return;
       }
+      const tooOld = ready || code === LOCKED_EXIT ? null : oldLinuxReason();
       const why = spawnError
         ? `could not be started (${spawnError})`
         : code === LOCKED_EXIT
@@ -290,12 +293,12 @@ export class DaemonProcess {
         this.stopping = true;
         for (const w of this.waiters.splice(0)) {
           clearTimeout(w.timer);
-          w.reject(new Error(`nekkod ${why} before it was ready`));
+          w.reject(new Error(tooOld ?? `nekkod ${why} before it was ready`));
         }
         return;
       }
       if (Date.now() - startedAt > HEALTHY_RUN_MS) this.backoff = 500;
-      this.log(`[nekko-agent] nekkod ${why}; restarting in ${this.backoff}ms`);
+      this.log(`[nekko-agent] nekkod ${why}; restarting in ${this.backoff}ms${tooOld ? `. ${tooOld}` : ''}`);
       this.restarts += 1;
       this.restartTimer = setTimeout(() => this.start(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
@@ -353,6 +356,30 @@ export interface StartOptions {
   log?: (line: string) => void;
   /** How long to wait for the daemon to say it is listening. */
   readyMs?: number;
+}
+
+/** The oldest glibc the published engines are built for (scripts/nekkod-linux.sh). */
+const MIN_GLIBC = [2, 35];
+
+/**
+ * Why the engine cannot start on this Linux, or `null`. Asked only once it has
+ * failed: an engine built on the computer itself may run on an older one.
+ */
+export function oldLinuxReason(platform: string = process.platform, glibc = glibcVersion): string | null {
+  if (platform !== 'linux') return null;
+  const needs = `Nekko Agent needs Linux with glibc ${MIN_GLIBC.join('.')} or newer, such as Ubuntu 22.04 or Debian 12.`;
+  const have = glibc();
+  if (!have) return `${needs} This system has none (Alpine uses musl instead).`;
+  const [major, minor] = have.split('.').map(Number);
+  if (major > MIN_GLIBC[0] || (major === MIN_GLIBC[0] && minor >= MIN_GLIBC[1])) return null;
+  return `${needs} This system has ${have}.`;
+}
+
+function glibcVersion(): string | undefined {
+  const report = process.report as NodeJS.ProcessReport & { excludeNetwork?: boolean };
+  // Else it looks up a name for every open connection.
+  report.excludeNetwork = true;
+  return (report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime;
 }
 
 /** Why there is no nekkod to start, said plainly. */

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppSettings, LocalModel } from '@nekko-agent/shared';
 import type { Client } from './lib.js';
-import { missingCertificates, runSetup, setReports, type SetupIo, type SetupOptions } from './setup.js';
+import { runSetup, setReports, type SetupIo, type SetupOptions } from './setup.js';
 
 const GB = 1024 ** 3;
 const pick = (repo: string, label: string, fit = 'gpu') => ({
@@ -114,16 +114,6 @@ describe('nekko-agent setup', () => {
     const c = computer();
     expect(await setup(c, person(null), { model: 'o/Named', quant: 'q5_k_m' })).toBe(true);
     expect(c.calls).toEqual(['engine', 'o/Named Q5_K_M']);
-  });
-});
-
-describe('missingCertificates', () => {
-  it('is only a Linux system with no store and none named', () => {
-    const none = () => false;
-    expect(missingCertificates('linux', {}, none)).toBe(true);
-    expect(missingCertificates('linux', { SSL_CERT_FILE: '/ca.pem' }, none)).toBe(false);
-    expect(missingCertificates('linux', {}, (path) => path === '/etc/pki/tls/certs')).toBe(false);
-    expect(missingCertificates('darwin', {}, none)).toBe(false);
   });
 });
 

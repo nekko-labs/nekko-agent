@@ -12,7 +12,7 @@ Free and open source (MIT). Local models can work offline after setup, without a
 
 ## Start in the terminal
 
-Use Node.js 22.12 or newer. The bundled engine supports Windows x64, Apple silicon and Linux x64 or arm64. Keep npm optional dependencies enabled to install it.
+Use Node.js 22.12 or newer. The bundled engine supports Windows x64, Apple silicon and Linux x64 or arm64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later; not Alpine). To run models in a slim Linux container, also install `libgomp1`. Keep npm optional dependencies enabled to install it.
 
 ```bash
 npm install --global nekko-agent
