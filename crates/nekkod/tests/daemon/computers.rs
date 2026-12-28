@@ -575,8 +575,11 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     assert_eq!(read["providerId"], json!(provider));
 
     let mut stream = ws(laptop.port, &format!("/api/ws?token={TOKEN}"), None).await.unwrap();
+    // As the composer sends it with Auto on: how the model was picked goes along.
+    let route = json!({ "quality": "normal", "fusion": "balanced", "complex": false, "switched": true, "reason": "quick task" });
     let send = json!({
         "sessionId": chat, "providerId": read["providerId"], "modelId": models[0]["id"], "text": "Say hello",
+        "route": route,
     });
     window.call("chat:send", json!([send])).await.unwrap();
     let mut said = String::new();
@@ -602,6 +605,8 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     }
     let after = window.call("session:get", json!([chat])).await.unwrap();
     assert!(after["messages"].to_string().contains("Hello from gomi"), "{after}");
+    let kept = after["messages"].as_array().unwrap().iter().find_map(|m| m["turnStrategy"].get("route"));
+    assert_eq!(kept, Some(&route), "{after}");
 
     // A new chat there, from here.
     let made = window.call("computers:createSession", json!([id])).await.unwrap();
