@@ -827,9 +827,24 @@ pub fn missing_dll_message(what: &str) -> String {
     )
 }
 
+/// The shared library Linux could not find when it tried to start a program:
+/// the program never ran, so its output says nothing about a model.
+pub fn missing_library(output: &str) -> Option<&str> {
+    let rest = output.split_once("error while loading shared libraries: ")?.1;
+    let lib = rest.split([':', '\n', ' ']).next()?;
+    (!lib.is_empty()).then_some(lib)
+}
+
 /// A dead `llama-server`'s last output as a sentence that names the fix (`explainLoadError`).
 pub fn explain_load_error(log: &[String]) -> String {
     let text = log.join("\n");
+    if let Some(lib) = missing_library(&text) {
+        // The one a slim container or minimal install lacks.
+        let how = if lib == "libgomp.so.1" { " (Debian and Ubuntu: apt-get install libgomp1)" } else { "" };
+        return format!(
+            "The engine can't start because this system has no {lib}. Install the package that has it{how}, then try again."
+        );
+    }
     let t = |p: &'static str| -> &'static Regex {
         // Each pattern compiled once, keyed by its text.
         static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<&'static str, &'static Regex>>> =
