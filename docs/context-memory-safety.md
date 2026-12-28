@@ -74,17 +74,17 @@ Limits: secrets are kept in memory for that chat, so restarting the app forgets 
 
 ### A key file and one command
 
-When a setup step is one command that needs a key, a key file or a few IDs, the reply can carry a card instead. It works in Claude Agent chats too. Drop the file on the card or type the values, read the command, and press **Run**. The card shows the whole command and which value goes where, and for `curl` which site it sends them to.
+When a setup step is one command that needs a key, a key file or a few IDs, the reply can carry a key form instead: fields for the values, the command, and a **Run** button. It works in Claude Agent chats too. Drop the file on it or type the values, read the command, and press **Run**. The form shows the whole command and which value goes where, and for `curl` which site it sends them to.
 
 Nekko starts that one program on this computer with what you entered. The agent hears only "Ran: … It worked", or that it failed. If it fails, your values stay for 15 minutes so you can fix one and press **Try again**. **Share output** puts the output in your message, with the values hidden, for you to read before you send it.
 
 After it works, **Move to Trash** clears away a key file you chose, so it doesn't sit in Downloads. Nothing moves unless you click, and a file that has changed since the run is left alone.
 
-If the agent writes a card that isn't safe to run, the card says why and Nekko sends the reason back once so the agent can correct it. In Claude chats on a Claude plan, or if the second card is wrong too, press **Ask for a fix**.
+If the agent writes a form that isn't safe to run, the reply says why and Nekko sends the reason back once so the agent can correct it. In Claude chats on a Claude plan, or if the second form is wrong too, press **Ask for a fix**.
 
-If the key is already in Hypergate, the card can use it and you type nothing. The first time, press **Allow** and approve it in Hypergate; that approval covers later cards too. If Hypergate doesn't have the key, **Add it** takes you there. When you type a key on the card instead, tick **Save to Hypergate if it works** to keep it for next time. Otherwise Nekko forgets it.
+If the key is already in Hypergate, the form can use it and you type nothing. The first time, press **Allow** and approve it in Hypergate; that approval covers later forms too. If Hypergate doesn't have the key, **Add it** takes you there. When you type a key in the form instead, tick **Save to Hypergate if it works** to keep it for next time. Otherwise Nekko forgets it.
 
-Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The card isn't available in sandbox chats. The phone apps show what it asks for and how it ended, but you fill it in on the computer the chat runs on.
+Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The form isn't available in sandbox chats. The phone apps show what it asks for and how it ended, but you fill it in on the computer the chat runs on.
 
 ## Does Nekko Agent protect against prompt injection?
 

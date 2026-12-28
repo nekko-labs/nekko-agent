@@ -26,7 +26,7 @@ const BAD = `Save the OpenAI key for GitHub Actions
 secret OPENAI_API_KEY: OpenAI key https://platform.openai.com/api-keys
 run gh secret set OPENAI_API_KEY --body {{OPENAI_API_KEY}} --repo acme/widgets`;
 const WHY = 'OPENAI_API_KEY is part of the command itself, where other programs could read it. Put it in the input instead.';
-const FIX = `The secure run card can't run: ${WHY}\nWrite the whole card again with that fixed. If the command needs no key, give it without a card.`;
+const FIX = `The key form can't run: ${WHY}\nWrite the whole \`secure-run\` block again with that fixed. If the command needs no key, give it in an ordinary code block.`;
 const GOOD = `Save the OpenAI key for GitHub Actions
 secret OPENAI_API_KEY: OpenAI key https://platform.openai.com/api-keys
 run gh secret set OPENAI_API_KEY --repo acme/widgets
@@ -34,6 +34,8 @@ input
 {{OPENAI_API_KEY}}`;
 const CARDS: Record<string, any> = {
   refused: { body: BAD, ask: 'Add my OpenAI key to the widgets repo.', say: 'Paste the key here:', refused: { refused: WHY, fix: FIX }, card: { title: 'Save the OpenAI key' } },
+  // As a local model wrote it, and as the engine saves it (nekko_tools::secure_run::mend).
+  marksRaw: { ask: 'Add my OpenAI key to the widgets repo.', say: 'Paste the key here:', raw: `\`secure-run\`\n${GOOD}\n\`/secure-run\``, card: { title: 'Save the OpenAI key for GitHub Actions' } },
   fixed: {
     body: BAD, ask: 'Add my OpenAI key to the widgets repo.', say: 'Paste the key here:', refused: { refused: WHY, fix: null },
     then: [FIX, `The key now goes in as input:\n\n\`\`\`secure-run\n${GOOD}\n\`\`\``],
@@ -70,6 +72,7 @@ const CARDS: Record<string, any> = {
   },
 };
 const fixture: any = { given: [], run: { status: 'open' }, told: 0, sent: [] };
+CARDS.marks = { ...CARDS.fixed, body: GOOD, refused: undefined, then: undefined };
 (window as any).secureRunFixture = fixture;
 
 /** What the engine answers next, once the card asks. */
@@ -105,7 +108,7 @@ fixture.show = async (name: string) => {
   r.title = c.card.title;
   r.messages = [
     { id: 'u1', role: 'user', content: c.ask, createdAt: Date.now() - 4000 },
-    { id: 'a1', role: 'assistant', content: `${c.say}\n\n\`\`\`secure-run\n${c.body}\n\`\`\``, createdAt: Date.now() - 2000 },
+    { id: 'a1', role: 'assistant', content: `${c.say}\n\n${c.raw ?? `\`\`\`secure-run\n${c.body}\n\`\`\``}`, createdAt: Date.now() - 2000 },
     ...(c.then ?? []).map((content: string, i: number) => ({ id: i ? 'a2' : 'u2', role: i ? 'assistant' : 'user', content, createdAt: Date.now() - 1000 + i })),
   ];
   f.putCachedSession({ ...r });

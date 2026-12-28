@@ -990,13 +990,19 @@ async fn a_refused_secure_run_card_is_sent_back_to_the_agent_once() {
 
     let (users, view) = sent("secure_run_fix", [bad, good, "extra"]).await;
     assert_eq!(users.len(), 2, "{users:?}");
-    assert!(users[1].starts_with("The secure run card can't run: TOKEN is part of the command itself"), "{}", users[1]);
+    assert!(users[1].starts_with("The key form can't run: TOKEN is part of the command itself"), "{}", users[1]);
     assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
 
     // Wrong again: it stops there, and the person may still ask.
     let (users, view) = sent("secure_run_fix_twice", [bad, bad, "extra"]).await;
     assert_eq!(users.len(), 2, "{users:?}");
-    assert!(view["fix"].as_str().unwrap().contains("Write the whole card again"), "{view}");
+    assert!(view["fix"].as_str().unwrap().contains("Write the whole `secure-run` block again"), "{view}");
+
+    // Wrong marks around a good one are put right in the saved reply, so nothing is sent back.
+    let marks = good.replace("```secure-run", "`secure-run`").replace("```", "`/secure-run`");
+    let (users, view) = sent("secure_run_fix_marks", [&marks, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
 
     // A good card is left alone.
     let (users, _) = sent("secure_run_fix_none", [good, "extra", "extra"]).await;
