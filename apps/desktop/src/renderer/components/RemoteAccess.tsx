@@ -164,9 +164,8 @@ export const PAIRING_QR_SIZE = 232;
  * modules; the two-module margin keeps a white quiet zone in the dark theme.
  */
 export async function pairingQr(link: string): Promise<string> {
-  const { default: QRCode } = await import('qrcode');
-  const svg = await QRCode.toString(link, { type: 'svg', errorCorrectionLevel: 'L', margin: 2, color: { dark: '#000000', light: '#ffffff' } });
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const { qrSvgUrl } = await import('../qr.js');
+  return qrSvgUrl(link, { level: 'L', margin: 2 });
 }
 
 export function RemoteAccess() {

@@ -102,8 +102,8 @@ export function RecoveryKeySteps({ recoveryKey, email, onDone, inWalkthrough = f
 
 /** A one-page recovery kit (HTML, prints well) with the key as text and as a QR code for the phone. */
 async function saveKit(key: string, email: string) {
-  const { default: QRCode } = await import('qrcode');
-  const qr = await QRCode.toDataURL(key, { margin: 1, width: 220, errorCorrectionLevel: 'M' });
+  const { qrSvgUrl } = await import('../../qr.js');
+  const qr = qrSvgUrl(key, { level: 'M', margin: 1 });
   const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Nekko Agent recovery kit</title>
