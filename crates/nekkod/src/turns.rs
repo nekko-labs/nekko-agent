@@ -2022,13 +2022,18 @@ impl Turns {
         turn::plan::cache_order(&mut tools);
         let code_mode = if !sandbox && !external && approach.code() {
             let (direct, wrapped) = nekko_codemode::split(std::mem::take(&mut tools));
-            tools = nekko_codemode::offer(direct, &wrapped);
+            tools = if small_local {
+                nekko_codemode::offer_with_core(direct, &wrapped)
+            } else {
+                nekko_codemode::offer(direct, &wrapped)
+            };
             turn::plan::cache_order(&mut tools);
             (!wrapped.is_empty()).then(|| {
                 let offered: Vec<Value> = tools
                     .iter()
                     .filter(|t| {
                         matches!(turn::catalog::name(t), nekko_codemode::SEARCH_TOOLS | nekko_codemode::RUN_CODE)
+                            || nekko_codemode::is_core(t)
                     })
                     .cloned()
                     .collect();
@@ -4742,12 +4747,12 @@ impl TurnTools {
     /// makes comes back here to run as `<id>.<n>` through [`Self::guarded`],
     /// so approvals, guardrails, hooks and the unattended policy see it as
     /// they would a direct call. Stop interrupts the script.
-    async fn run_code(&self, code: &CodeMode, id: &str, input: &Value) -> Value {
+    async fn run_code(&self, code: &Arc<CodeMode>, id: &str, input: &Value) -> Value {
         type Ask = (String, Value, std::sync::mpsc::Sender<(String, bool)>);
         let Some(source) = input.get("code").and_then(Value::as_str).map(str::to_string) else {
             return error(id, "run_code needs `code`: the body of an async function.");
         };
-        let names: Vec<String> = code.wrapped.iter().map(|t| turn::catalog::name(t).to_string()).collect();
+        let mode = code.clone();
         let (tx, mut rx) = mpsc::unbounded_channel::<Ask>();
         let cancel = self.shared.cancel.clone();
         let script = tokio::task::spawn_blocking(move || {
@@ -4760,7 +4765,7 @@ impl TurnTools {
                 answer.recv().unwrap_or_else(|_| ended())
             });
             let limits = nekko_codemode::Limits::default();
-            nekko_codemode::run::run(&source, &names, &limits, Box::new(move || cancel.is_cancelled()), host)
+            nekko_codemode::run::run(&source, &mode.wrapped, &limits, Box::new(move || cancel.is_cancelled()), host)
         });
         let mut n = 0;
         while let Some((name, input, back)) = rx.recv().await {

@@ -2824,12 +2824,14 @@ async fn a_turn_records_that_code_mode_was_the_default() {
 
 const SMALL_GGUF: &str = "chat/unsloth_gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M";
 
-fn assert_tool_approach(request: &Value, code: bool) {
+/// Code mode takes the file and shell tools off the list, except for a small
+/// local model, which keeps them as direct calls too.
+fn assert_tool_approach(request: &Value, code: bool, small_local: bool) {
     let names = tool_names(request);
     let has = |name: &str| names.iter().any(|n| n == name);
     assert_eq!(
         (has("read_file"), has("bash"), has("search_tools"), has("run_code")),
-        (!code, !code, code, code),
+        (!code || small_local, !code || small_local, code, code),
         "model {} got {names:?}",
         request["model"]
     );
@@ -2882,7 +2884,7 @@ async fn small_local_tool_default_uses_the_admitted_route() {
         let requests = turn_requests(&model);
         assert_eq!(requests.len(), ix + 1, "one request for {id}");
         assert_eq!(requests[ix]["model"], selected);
-        assert_tool_approach(&requests[ix], code);
+        assert_tool_approach(&requests[ix], code, provider == "local" && selected == SMALL_GGUF);
         let saved = saved_session(&rig, id);
         assert_eq!(saved.get("toolApproach").and_then(Value::as_str), explicit);
         let strategy = &saved["messages"][0]["turnStrategy"];
@@ -2910,7 +2912,7 @@ async fn a_small_connected_model_defaults_to_direct_tools() {
     assert_eq!(end["stop"], "complete", "{end}");
     let requests = turn_requests(&model);
     assert_eq!(requests.len(), 1);
-    assert_tool_approach(&requests[0], false);
+    assert_tool_approach(&requests[0], false, true);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2933,7 +2935,7 @@ async fn new_chat_tool_defaults_are_explicit_overrides() {
         assert_eq!(status, 200, "{body}");
         let requests = turn_requests(&model);
         assert_eq!(requests.len(), ix + 1);
-        assert_tool_approach(&requests[ix], code);
+        assert_tool_approach(&requests[ix], code, selected == SMALL_GGUF);
     }
 }
 
@@ -2971,7 +2973,7 @@ async fn small_local_subagents_inherit_the_choice_not_the_default() {
         assert_eq!(requests.len(), (ix + 1) * 3);
         let child_request = &requests[ix * 3 + 1];
         assert_eq!(child_request["model"], SMALL_GGUF);
-        assert_tool_approach(child_request, explicit.is_some());
+        assert_tool_approach(child_request, explicit.is_some(), true);
     }
 }
 

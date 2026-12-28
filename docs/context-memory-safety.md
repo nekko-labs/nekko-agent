@@ -104,7 +104,7 @@ Incognito changes chat persistence and memory behavior. In a Claude Agent chat i
 
 The native loop watches for repeated tool calls and consecutive tool errors. It first asks the model to change approach. If the loop detector trips again, it removes further tool calls and asks for a summary of the work and blocker. Repetitive generated text has a separate runaway-output safeguard. Detection is heuristic: it reduces waste but cannot guarantee useful progress or catch every loop.
 
-If the native agent clearly promises to act on your request but has not called any tool in the current turn, the loop can ask it once to do the work instead of just describing it, even without an open plan. This does not run code printed in the reply or bypass approvals. Questions, read-only requests and requests not to act do not trigger this fallback.
+If the native agent clearly promises to act on your request and stops without the tool call, the loop can ask it once to do the work instead of just describing it, even without an open plan. The same goes for a reply that has used no tool yet and prints a script or a tool call in a code block instead of running it, even when it says the work is done. It does not ask again after a call was denied or blocked. This does not run code printed in the reply or bypass approvals. Questions, read-only requests and requests not to act do not trigger this fallback.
 
 Saved transcripts retain conversation and tool-result history so you can inspect an interrupted run before continuing. A pending approval or question is waiting for your input, not necessarily a failed run. Do not assume a process restart automatically resumes side effects or recreates external tool state.
 

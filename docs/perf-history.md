@@ -15,6 +15,19 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5977 Code mode on a small local model: as many tasks passed, in half the time with many connectors (2026-12-28)
+Area: engine, code mode, local models
+Result: improvement
+Conditions: M1 Max laptop, macOS 27.2, release build, Gemma 4 E4B QAT on the built-in llama.cpp server, one model loaded, memory off. The five nekko-bench agent tasks (`agent_bench.py`), 3 repetitions a round, two rounds per setup except the tool list with 220 tools (one round). The connected tools are a stand-in MCP server whose tools no task needs. A task stops at 600 s.
+
+| Connected tools | Code mode passed | Tool list passed | Code mode, median task | Tool list, median task |
+|---|---:|---:|---:|---:|
+| None | 18 of 30 | 21 of 30 | 61 s | 71 s |
+| 100 | 20 of 30 | 22 of 30 | 73 s | 136 s |
+| 220 | 22 of 30 | 10 of 15 | 90 s | 208 s |
+
+Why: the model wrote its calls in ways the sandbox refused or lost (#5977), and a benchmark run on 2026-12-25 passed 0 of 15 in code mode; that run used an older build and is not a like-for-like "before". Code mode now accepts those calls and, for small local models, offers the file, search and shell tools directly too. The pass rates are too close to call at this sample size, so this is not evidence that code mode solves more tasks. The time comes from the prompt: the tool list sends every connected tool's definition, code mode does not. The model used `run_code` once in the 90 code-mode runs (two that hit the time limit left no transcript) and called the everyday tools directly otherwise, so this measures leaving out the definitions, not writing scripts or using a connected tool. With none connected the mean favoured the tool list (131 s against 112 s), because two code-mode runs hit the time limit. The `implement` task failed in every setup.
+
 ### #5974 Nekko Cloud sync: a pulled page saves the state once (2026-12-27)
 Area: engine, sync
 Result: improvement
