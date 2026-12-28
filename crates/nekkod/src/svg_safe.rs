@@ -131,8 +131,8 @@ pub fn preview_png(svg: &str, max: u32) -> Result<Vec<u8>, String> {
     pixmap.encode_png().map_err(|e| e.to_string())
 }
 
-/// A local picture (PNG) traced to SVG with `vtracer`'s poster preset (a few
-/// flat colours, smooth curves), then made safe like any other SVG. A trace,
+/// A local picture (PNG) traced to SVG ([`crate::trace`]: a few flat colours,
+/// smooth curves), then made safe like any other SVG. A trace,
 /// not a native vector: clean on flat art, heavy on detailed pictures.
 pub fn trace_png(png: &[u8]) -> Result<String, String> {
     let pixmap =
@@ -145,12 +145,7 @@ pub fn trace_png(png: &[u8]) -> Result<String, String> {
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    let image = vtracer::ColorImage { pixels, width: pixmap.width() as usize, height: pixmap.height() as usize };
-    let mut config = vtracer::Config::from_preset(vtracer::Preset::Poster);
-    // Fewer, larger shapes than the preset: specks make a heavy file.
-    config.filter_speckle = 8;
-    let traced = vtracer::convert(image, config)?;
-    sanitize(&traced.to_string())
+    sanitize(&crate::trace::trace(&pixels, pixmap.width() as usize, pixmap.height() as usize)?)
 }
 
 #[cfg(test)]
