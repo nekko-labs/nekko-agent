@@ -5,6 +5,20 @@ emulator. A booted simulator keeps using CPU and memory after the agent's comman
 and it is easy to lose track of. Nekko Agent shows every booted simulator, which chat
 is using it and what it costs, and lets you stop it.
 
+## Testing an app
+
+Nekko's agents and Claude Code are told to try a change to a phone app on a simulator or
+emulator you have installed, when it affects how the app looks, behaves or performs. They
+ask before installing one. Other agent apps don't get this instruction.
+
+For a full test, type **/test-app** in the message box and say what to test. The agent uses
+the app as a person would, on iPhone, Android or the web, and reports what passed, what
+failed and what it could not check. It doesn't fix anything unless you ask.
+
+A simulator runs on your computer's processor. It shows freezes and whether a change
+helped, but not how fast the app will be on a phone, or how it affects the battery. Check
+those on a real one.
+
 ## Where you see them
 
 Open **Running** in the Agent board's monitor dock or click the monitor chip elsewhere.
