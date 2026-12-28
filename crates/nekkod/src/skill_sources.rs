@@ -26,7 +26,7 @@ use nekko_js as js;
 use nekko_workspace::skills::parse_skill_markdown;
 use regress::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -625,14 +625,38 @@ async fn read_tree(gh: &Gh, repo: &str, at: &str, under: &Value) -> Result<Tree,
     let scoped = js::truthy(Some(under));
     let prefix = if scoped { format!("{}/", js::display(under)) } else { String::new() };
     let in_scope = |p: &str| !scoped || under.as_str() == Some(p) || p.starts_with(&prefix);
-    let mut folders: Vec<String> = blobs
+    let found = blobs
         .iter()
         .filter(|p| (**p == "SKILL.md" || p.ends_with("/SKILL.md")) && in_scope(p))
-        .map(|p| strip_skill_md(p).to_string())
-        .collect();
+        .map(|p| strip_skill_md(p).to_string());
+    let mut folders = one_per_skill(repo, found);
     let more = folders.len() > MAX_PER_SOURCE || tree.get("truncated") == Some(&Value::Bool(true));
     folders.truncate(MAX_PER_SOURCE);
     Ok(Tree { folders, files: blobs.into_iter().map(str::to_string).collect(), executables, more })
+}
+
+/// One folder per skill id, in the order first seen. Repositories keep copies of a skill for several
+/// agents (`.claude/skills/x`, `.agents/skills/x`), and copies share an id, so only one can be picked or
+/// installed: a folder outside the hidden directories, else the first.
+fn one_per_skill(repo: &str, found: impl Iterator<Item = String>) -> Vec<String> {
+    let hidden = |f: &str| f.split('/').any(|p| p.starts_with('.'));
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut folders: Vec<String> = Vec::new();
+    for folder in found {
+        match at.entry(remote_skill_id(repo, &folder)) {
+            Entry::Vacant(slot) => {
+                slot.insert(folders.len());
+                folders.push(folder);
+            }
+            Entry::Occupied(slot) => {
+                let kept = &mut folders[*slot.get()];
+                if hidden(kept) && !hidden(&folder) {
+                    *kept = folder;
+                }
+            }
+        }
+    }
+    folders
 }
 
 /// The commit a branch, tag or commit names now; `None` when GitHub doesn't say.
@@ -1372,6 +1396,15 @@ mod tests {
             "{\"ok\":false,\"message\":\"Paste a GitHub URL (github.com/owner/repo/tree/\u{2026}/skill) or owner/repo.\",\"skills\":[]}"
         );
         server.abort();
+    }
+
+    #[test]
+    fn a_skill_copied_for_several_agents_is_listed_once() {
+        let found = [".agents/skills/a", ".agents/skills/b", ".claude/skills/a", "skills/b", "skills/c"];
+        assert_eq!(
+            one_per_skill("o/r", found.iter().map(ToString::to_string)),
+            [".agents/skills/a", "skills/b", "skills/c"]
+        );
     }
 
     #[tokio::test]
