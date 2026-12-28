@@ -207,7 +207,7 @@ export function confirmationBody(list: string, confirm: string, unsubscribe: str
       para("Hi there,"),
       para(copy.line),
       action(copy.button, confirm),
-      para(`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`),
+      para(`The link lasts ${LINK_DAYS} days. ${copy.ignore}`),
       signOff("Thanks,", "The Nekko Agent team"),
     ],
     why: copy.why,
@@ -226,6 +226,16 @@ export async function confirmTokenValid(db: Db, token: string): Promise<boolean>
   return rows.length > 0;
 }
 
+/** Whether a confirm link already did its job, so opening it again says so instead of "expired". */
+export async function alreadyConfirmed(db: Db, token: string): Promise<boolean> {
+  if (!token || token.length > 100) return false;
+  const { rows } = await db.query(
+    "select 1 from signups where confirm_token_hash = $1 and status in ('confirmed', 'invited', 'joined')",
+    [hashToken(token)],
+  );
+  return rows.length > 0;
+}
+
 /** Whether an unsubscribe link belongs to a signup, or was already used. */
 export async function unsubscribeTokenKnown(db: Db, token: string): Promise<boolean> {
   if (!token || token.length > 100) return false;
@@ -236,12 +246,11 @@ export async function unsubscribeTokenKnown(db: Db, token: string): Promise<bool
 
 export interface ConfirmedSignup { id: string; email: string; list: string; unsubscribeToken: string }
 
-/** Uses a confirm token once. Null for an expired, used or unknown token. */
+/** Uses a confirm token once. Null for an expired, used or unknown token. The hash stays, for `alreadyConfirmed`. */
 export async function confirmSignup(db: Db, token: string): Promise<ConfirmedSignup | null> {
   if (!token || token.length > 100) return null;
   const { rows } = await db.query<{ id: string; email: string; list: string; unsubscribe_token: string }>(
-    `update signups set status = 'confirmed', confirmed_at = now(), updated_at = now(),
-       confirm_token_hash = null, confirm_expires_at = null
+    `update signups set status = 'confirmed', confirmed_at = now(), updated_at = now()
      where confirm_token_hash = $1 and confirm_expires_at > now() and status = 'pending'
      returning id, email, list, unsubscribe_token`,
     [hashToken(token)],
@@ -272,10 +281,42 @@ export async function unsubscribe(db: Db, token: string): Promise<boolean> {
 }
 
 /**
- * A page whose one button posts back to `action`. The confirm and unsubscribe
- * links land here instead of acting on open: mail security scanners open every
- * link in a message, and would otherwise confirm signups nobody made or
- * unsubscribe people who never asked.
+ * Presses the page's button once a person is looking at it: a visible tab, not
+ * a prerendered or automated one. The button shows if that takes over 4 seconds.
+ */
+const AUTO_SUBMIT = `(() => {
+  const form = document.querySelector("form"), button = form.querySelector("button");
+  if (navigator.webdriver) return;
+  button.hidden = true;
+  setTimeout(() => { button.hidden = false; }, 4000);
+  let sent = false;
+  const go = () => {
+    if (sent || document.prerendering || document.visibilityState !== "visible") return;
+    sent = true;
+    form.submit();
+  };
+  document.addEventListener("visibilitychange", go);
+  document.addEventListener("prerenderingchange", go);
+  go();
+})();`;
+
+/** The CSP source that lets that one script run, and no other. */
+export const AUTO_SUBMIT_SOURCE = `'sha256-${createHash("sha256").update(AUTO_SUBMIT).digest("base64")}'`;
+
+/**
+ * Where the confirm link lands. It confirms by itself, so the click in the
+ * email is the only one. The link still never acts on a plain request: mail
+ * security scanners open every link in a message, and most don't run the page.
+ * Without scripts, the button does it.
+ */
+export function confirmPage(action: string): string {
+  return page("Confirming your email", `<p>This only takes a moment.</p><form method="post" action="${escape(action)}"><button type="submit">Confirm my email</button></form><script>${AUTO_SUBMIT}</script>`);
+}
+
+/**
+ * A page whose one button posts back to `action`. The unsubscribe link lands
+ * here instead of acting on open: mail security scanners open every link in a
+ * message, and would otherwise unsubscribe people who never asked.
  */
 export function buttonPage(title: string, text: string, action: string, button: string): string {
   return page(title, `<p>${escape(text)}</p><form method="post" action="${escape(action)}"><button type="submit">${escape(button)}</button></form>`);
