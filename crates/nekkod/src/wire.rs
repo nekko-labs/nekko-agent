@@ -140,7 +140,7 @@ async fn harness_tool(State(app): State<App>, headers: HeaderMap, request: Reque
 }
 
 async fn health() -> impl IntoResponse {
-    axum::Json(json!({ "ok": true, "app": "nekkod", "version": env!("CARGO_PKG_VERSION") }))
+    axum::Json(json!({ "ok": true, "app": "nekkod", "version": crate::config::VERSION }))
 }
 
 // An inline image expands to base64 in a transcript. The full transcript is

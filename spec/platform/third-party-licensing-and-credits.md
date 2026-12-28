@@ -33,4 +33,4 @@ Everything Nekko Agent ships that someone else made is used under its license an
 
 - The Docker image's notices list npm packages only, because its build stage has no Rust toolchain.
 - The check does not read Android's Gradle dependencies. That list stays hand-kept in `LicensesScreen.kt`.
-- The `apps/cli` npm package and the `nekkod` npm packages do not carry a notices file yet.
+- The `apps/cli` npm package does not carry a notices file yet. The `nekkod` npm packages carry the licenses of the libraries beside the engine (PDFium, and ONNX Runtime on Linux), not yet those of its crates.

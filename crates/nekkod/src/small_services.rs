@@ -152,6 +152,7 @@ pub fn app_info(facts: &AppFacts) -> Value {
     let version = facts
         .version
         .clone()
+        .or_else(|| option_env!("NEKKO_BUILD_VERSION").map(str::to_string))
         .or_else(source_release)
         .or_else(|| std::env::var("NEKKO_VERSION").ok())
         .unwrap_or_else(|| "0.0.0".into());

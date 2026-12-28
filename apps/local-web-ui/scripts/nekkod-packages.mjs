@@ -31,11 +31,14 @@ export const PLATFORMS = {
 export const packageName = (key) => `@nekko-labs/nekkod-${key}`;
 
 /**
- * Shared libraries loaded from beside the executable: ONNX Runtime's, and on Windows the
+ * Shared libraries loaded from beside the executable: ONNX Runtime's, PDFium, and on Windows the
  * Visual C++ runtime deployed app-local (apps/desktop/scripts/stage-daemon.mjs,
  * scripts/vc-runtime.mjs). Not DirectML.dll: nekkod delay-loads that one on demand.
  */
-const SIDECAR = /^((lib)?onnxruntime[^/\\]*\.(dll|so(\.\d+)*|dylib)|(msvcp140|vcruntime140)(_\w+)?\.dll)$/i;
+const SIDECAR = /^((lib)?(onnxruntime[^/\\]*|pdfium)\.(dll|so(\.\d+)*|dylib)|(msvcp140|vcruntime140)(_\w+)?\.dll)$/i;
+
+/** The licenses those libraries ask to travel with them. */
+const NOTICE = /^(ONNXRUNTIME|PDFIUM)_[A-Z_]+$/;
 
 export function writePackages({ bins, out, version, requireAll = false, log = console.log }) {
   mkdirSync(out, { recursive: true });
@@ -51,10 +54,11 @@ export function writePackages({ bins, out, version, requireAll = false, log = co
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(join(dir, 'bin'), { recursive: true });
     for (const name of readdirSync(src)) {
-      if (name !== p.exe && !SIDECAR.test(name)) continue;
+      const notice = NOTICE.test(name);
+      if (name !== p.exe && !notice && !SIDECAR.test(name)) continue;
       copyFileSync(join(src, name), join(dir, 'bin', name));
       // Artifacts lose their mode bits in transit; npm keeps what the tarball has.
-      chmodSync(join(dir, 'bin', name), 0o755);
+      chmodSync(join(dir, 'bin', name), notice ? 0o644 : 0o755);
     }
     const pkg = {
       name: packageName(key),
