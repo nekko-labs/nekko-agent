@@ -5,6 +5,10 @@ area: agents
 
 # Agents panel: one column, every kind of window as a row
 
+## API runs (#5990)
+
+Implemented for newly created chats: benchmark and other API server runs stay out of personal agent lists, including on phones. The authenticated caller determines origin, not the title or prompt. API clients can still list and resume their runs within the same profile. This is a visibility rule, not access control or deletion. Older chats without origin information remain visible.
+
 ## Following selection (#5408)
 
 Implemented in the desktop and Local Web UI renderer: to keep your place, the highlight slides between visible chat rows without moving their contents. First selection, offscreen jumps and reduced motion use the resting highlight directly. Scrolling stays native; hover uses a flat wash. No new storage or network access. Real-device scroll performance remains unmeasured.
