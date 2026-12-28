@@ -264,6 +264,10 @@ pub const TECHNICAL_DIAGRAM_RULE: &str = "When a diagram explains architecture, 
 /// and send the picks back as `Do these:` and a numbered list (`apps/desktop/src/renderer/replyChoices.ts`).
 pub const CHOICES_RULE: &str = "When you offer several independent options the user might pick a subset of (cleanups, follow-ups, optional steps), put them in a fenced `choices` block: one `- ` item per line, an optional question on the first line, and `- [x]` on any you recommend. The chat shows checkboxes and a note field, and the user's picks come back as their next message (`Do these:` and a numbered list, then any `Note:`). Use one block per reply and only for real options; ordinary lists and task lists stay plain Markdown.";
 
+/// When to test a phone app on a simulator, for Nekko's agents and Claude Code.
+/// One line, with no `"` or `%`: Claude Code's note is a command argument on Windows.
+pub const SIMULATOR_RULE: &str = "When a change affects how a phone app looks, behaves or performs, test it in an iOS simulator (needs a Mac with Xcode) or an Android emulator installed on this computer, without waiting to be asked. Skip this when a unit test proves the change. Use a device no other chat is using, and shut down any you boot. Compare before and after on the same device and data, using a release build for speed. Simulator timings are not phone timings: say so, and ask for a check on a real phone when speed matters. If neither is available, say what was not tested, and ask before installing one.";
+
 /// Teaches the `secure-run` block (nekko-tools `secure_run`), which the chat
 /// draws as a form the person fills in without the agent seeing it. One line,
 /// with no `"` or `%`: Claude Code's note is a command argument on Windows.
@@ -359,6 +363,7 @@ const VERIFY: Section = Section {
             medium: V::Same,
             small: V::Omit,
         },
+        Rule { large: SIMULATOR_RULE, medium: V::Same, small: V::Omit },
         Rule {
             large: "Headless checks do not replace actual desktop-window evidence for visual or desktop-specific behavior. Use the appropriate capture tools and distinguish what was verified from what remains untested.",
             medium: V::Omit,
@@ -639,6 +644,15 @@ mod tests {
         assert!(!SECURE_RUN_RULE.contains(['"', '%', '\n']));
         // The desktop parses exactly these words back (replyChoices.ts).
         assert!(CHOICES_RULE.contains("fenced `choices` block") && CHOICES_RULE.contains("`Do these:`"));
+    }
+
+    #[test]
+    fn large_and_medium_test_phone_apps_on_a_simulator_and_small_does_not() {
+        assert_eq!(intro(PromptProfile::Large).matches(SIMULATOR_RULE).count(), 1);
+        assert_eq!(intro(PromptProfile::Medium).matches(SIMULATOR_RULE).count(), 1);
+        assert_eq!(optimized_intro().matches(SIMULATOR_RULE).count(), 1);
+        assert!(!intro(PromptProfile::Small).contains("simulator"));
+        assert!(!SIMULATOR_RULE.contains(['"', '%', '\n']));
     }
 
     #[test]

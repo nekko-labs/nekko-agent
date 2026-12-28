@@ -1153,7 +1153,7 @@ function showComingSoon(refused) {
       const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
         method: 'POST',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({email: address, list: 'cloud', source: 'account', marketing: newsBox.checked, policyVersion: '2026-12-10'}),
+        body: JSON.stringify({email: address, list: 'cloud', source: 'account', marketing: newsBox.checked, policyVersion: '2026-12-28'}),
       });
       if (!res.ok) throw new Error(String(res.status));
       showCheckEmail(address);

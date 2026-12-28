@@ -65,6 +65,11 @@ app.whenReady().then(async () => {
         await sleep(400);
       }
       await shot(`chip-${theme}`, '[data-shot="chip"]');
+      // The group opened: its rows and the two settings under them.
+      await run(`[...document.querySelectorAll('[data-shot="chip"] button[aria-expanded="false"]')].find(b => b.textContent.includes('Simulators'))?.click()`);
+      await sleep(500);
+      report.checks[`${theme}Limit`] = await run(`[...(document.querySelector('[data-simulator-limit] select')?.options ?? [])].map(o => (o.selected ? '*' : '') + o.textContent)`);
+      await shot(`chip-open-${theme}`, '[data-shot="chip"]');
       // Motion (after only): replay the status line's and the screen's entrance
       // and keep each frame, for a GIF.
       if (!base && theme === 'dark') {

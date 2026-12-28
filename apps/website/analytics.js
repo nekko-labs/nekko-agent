@@ -79,11 +79,15 @@
       if (props[urlKeys[i]]) props[urlKeys[i]] = cleanUrl(props[urlKeys[i]]);
     }
     for (var key in props) {
-      if (/^\$web_vitals_[A-Z0-9]+_event$/.test(key) && props[key] && typeof props[key].url === 'string') {
-        props[key].url = cleanUrl(props[key].url);
+      // $pathname, $session_entry_pathname, and $pageleave's $prev_pageview_pathname.
+      if (/pathname$/.test(key) && typeof props[key] === 'string' && /^\/go\//.test(props[key])) props[key] = '/go';
+      if (/^\$web_vitals_[A-Z0-9]+_event$/.test(key) && props[key]) {
+        // url, navigationURL and its own $current_url.
+        for (var field in props[key]) {
+          if (/^https?:/.test(props[key][field])) props[key][field] = cleanUrl(props[key][field]);
+        }
       }
     }
-    if (typeof props.$pathname === 'string' && /^\/go\//.test(props.$pathname)) props.$pathname = '/go';
     props.$geoip_disable = true;
     props.analytics_consent = 'accepted';
     props.analytics_schema_version = 2;
@@ -128,7 +132,8 @@
       persistence: 'localStorage+cookie',
       person_profiles: 'never',
       capture_pageview: false,
-      capture_pageleave: false,
+      // Closes each visit, so bounce rate and session duration are right.
+      capture_pageleave: true,
       autocapture: false,
       rageclick: false,
       capture_dead_clicks: false,
