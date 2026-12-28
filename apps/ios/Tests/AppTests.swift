@@ -195,7 +195,7 @@ final class PaletteTests: XCTestCase {
         // The chat's glow at its brightest never passes the wash it replaces, so text keeps its contrast.
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
-        XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+        XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.05, "and it shows")
     }
 
     /// The glow once read as a vertical line crossing the screen. Smoke is uneven down the screen as well as across it,

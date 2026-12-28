@@ -249,7 +249,7 @@ struct NewChatView: View {
         }
         .clearsKeyboardBar()
         .coordinateSpace(name: Self.addMenuSpace)
-        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox, openFoot: true) }
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()

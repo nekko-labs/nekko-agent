@@ -31,10 +31,6 @@ enum Smoke {
         var time: Float = 0
         /// 1 at the top of the screen, 0 at the foot.
         var top: Float = 0
-        /// The strength where there may be text, as a share of the full strength.
-        var quiet: Float = 1
-        /// How far from the edge the full strength ends, in points. The quiet one begins 80 further on.
-        var open: Float = 0
 
         mutating func seed(_ seed: Int) { start = SIMD2(Float(seed % 31) * 17, Float(seed / 31 % 31) * 17) }
     }
@@ -43,7 +39,7 @@ enum Smoke {
     static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Look { float4 lead, second; float2 size, start; float time, top, quiet, open; };
+    struct Look { float4 lead, second; float2 size, start; float time, top; };
     struct Spot { float4 at [[position]]; float2 uv; };
     vertex Spot cover(uint i [[vertex_id]]) {
         float2 p = float2(float((i << 1) & 2), float(i & 2));
@@ -77,7 +73,7 @@ enum Smoke {
         float v = cloud(p + 1.9 * r, 4);
         float a = smoothstep(0.27, 0.72, v) * (0.5 + 1.1 * smoothstep(0.32, 0.66, r.x)) + 0.1;
         a *= 1 - smoothstep(0.5, 1.0, deep / look.size.y + 0.35 * (q.x - 0.5));
-        a = (1 - exp(-1.5 * a)) * mix(1.0, look.quiet, smoothstep(look.open, look.open + 80, deep));
+        a = 1 - exp(-1.5 * a);
         // The foot keeps more of its own tone: plum and blue together turn grey.
         float m = smoothstep(0.35, 0.7, q.y) * (look.top > 0.5 ? 0.75 : 0.32);
         return float4(mix(look.lead.rgb, look.second.rgb, m) * a, a);
@@ -178,8 +174,6 @@ struct MovingSmoke: UIViewRepresentable {
     let top: Bool
     let lead: Color
     let second: Color
-    let quiet: Double
-    let open: CGFloat
     let clock: SmokeClock
 
     func makeUIView(context: Context) -> SmokeView { SmokeView(clock: clock) }
@@ -189,8 +183,6 @@ struct MovingSmoke: UIViewRepresentable {
         look.lead = Self.ink(lead, context.environment)
         look.second = Self.ink(second, context.environment)
         look.top = top ? 1 : 0
-        look.quiet = Float(quiet)
-        look.open = Float(open)
         view.show(look, on: on, moving: moving, still: still, clock: clock)
     }
 
