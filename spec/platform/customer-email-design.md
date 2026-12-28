@@ -44,6 +44,7 @@ The other account and billing emails (trial, receipt, plan changes and so on), t
 - Short, plain sentences. No marketing tone, and no promises about what the beta will bring.
 - Philip signs the important letters (beta welcome, first welcome). The Nekko Agent team signs practical ones. Nekko signs only light product updates.
 - Emails don't invite replies. Where people need somewhere to talk, link to `nekkoagent.com/discord` and name the Nekko Dojo.
+- The click in the confirmation is the only one: the page it opens confirms by itself in a browser, with a button as the fallback. Unsubscribing still asks, so a scanner can't do it.
 - The confirmation never includes a name typed into the form: anyone can sign up any address, so it would deliver a stranger's words.
 
 ## The footer
