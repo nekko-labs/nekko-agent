@@ -37,7 +37,18 @@ The sign-in code emails (sent by Supabase, `scripts/supabase-auth-templates`) us
 The other account and billing emails (trial, receipt, plan changes and so on), the beta invite and shared-file emails keep the older look. `[planned]` Move them over.
 
 - **Newsletters** are written in Markdown. A paragraph that is only a link becomes the button, and two spaces at the end of a line break it.
-- **The beta welcome** points to the Nekko Dojo, not to an account: new accounts are by invitation, and the invite is a separate email. It is not tried again if sending fails; the failure is logged. It shows the month joined, not a tester number, which is undecided.
+- **The beta welcome** points to the Nekko Dojo, not to an account: new accounts are by invitation, and the invite is a separate email. It is not tried again if sending fails; the failure is logged. It shows the month joined; the member number is only on the page the confirm link opens.
+
+## The pages the links open
+
+`[implemented 2026-12-28; not deployed]` Confirming, joined, link expired, unsubscribing and link not recognised, in `apps/nekko-agent-api/src/signup-pages.ts`. They look like the website's front page (haze, dot wave, large headline, pixel lettering) so people land somewhere they recognise, and follow the browser's light or dark setting.
+
+- **The card is for joining something.** A plum metal card turns over when someone confirms the beta or the Nekko Cloud waitlist. Every other page shows Nekko instead.
+- **Beta members have a number.** It is given in the order people confirm (`signups.beta_number`), never changes and is never reused, so a deleted signup leaves a gap. Members from before numbers existed got theirs in the same order. The waitlist card has none: it would read as a place in a queue.
+- **One main step.** Joined pages lead to the Nekko Dojo. The button is a plain pill, not the website's raised one.
+- **Sharing is offered, not pushed.** The beta page has a small "Share your card" link under the button. It shares the public beta form and a picture drawn in the browser, and the number can be left off. No rewards, no counting, and no asking for friends' addresses. The page's own address is never shared, because it holds a private token.
+- **Everything reads without scripts,** and motion stops for people who ask for less. The only scripts allowed are the two these pages carry, by hash.
+- **Newsletters and account emails** open the same unsubscribe pages, which say that account emails still come.
 
 ## The words
 
