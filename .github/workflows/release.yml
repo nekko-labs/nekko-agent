@@ -463,6 +463,15 @@ jobs:
           # installs, including resources/bin/nekkod.exe and agent-browser.exe.
           $files = @(Get-ChildItem apps/desktop/release -Filter '*.exe' -File) +
                    @(Get-ChildItem apps/desktop/release/win-unpacked -Filter '*.exe' -File -Recurse)
+          # Every other program file must carry a signature too, or the Microsoft
+          # Store refuses the app (#6016). Found by content, not extension. A tag
+          # from before that signs only its .exe files, so it is held to those.
+          $libraries = @()
+          if (Test-Path apps/desktop/scripts/sign-windows-files.cjs) {
+            node apps/desktop/scripts/sign-windows-files.cjs apps/desktop/release/win-unpacked
+            if ($LASTEXITCODE -ne 0) { throw 'The app contains program files with no signature (listed above).' }
+            $libraries = @(Get-ChildItem apps/desktop/release/win-unpacked -Include '*.dll', '*.node' -File -Recurse)
+          }
           # Only names every rebuildable tag has; whatever else is there is checked too.
           foreach ($want in 'NekkoAgent-*.exe', 'NekkoAgent.exe') {
             if (-not ($files | Where-Object Name -like $want)) { throw "Expected $want among the files to verify." }
@@ -474,6 +483,14 @@ jobs:
             if ($sig.SignerCertificate.Subject -notlike "*CN=$env:AZURE_SIGNING_PUBLISHER*") {
               throw "$($f.Name) is signed by '$($sig.SignerCertificate.Subject)', expected publisher '$env:AZURE_SIGNING_PUBLISHER'."
             }
+            if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) has no timestamp; it would stop verifying when the certificate expires." }
+          }
+          # Microsoft's own libraries keep Microsoft's signature, so any valid
+          # signer will do here.
+          foreach ($f in $libraries) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name) is not validly signed: $($sig.StatusMessage)" }
             if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) has no timestamp; it would stop verifying when the certificate expires." }
           }
 
