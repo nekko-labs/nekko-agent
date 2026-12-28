@@ -3,7 +3,7 @@ import * as lib from './lib.js';
 import { runCli } from './run.js';
 
 // Exercise the CLI boundary, including the real runChat event and approval lifecycle.
-function host({ latest = false, privacy = true, outcome = 'done' } = {}) {
+function host({ latest = false, privacy = true, outcome = 'done', running = true, source = 'local' as 'local' | 'app' } = {}) {
   let incognito = false;
   let listener: (event: { type: string; sessionId: string; message?: string }) => void;
   const client = {
@@ -20,6 +20,8 @@ function host({ latest = false, privacy = true, outcome = 'done' } = {}) {
     setSessionOptions: vi.fn(async (_id: string, patch: { incognito?: boolean; mode?: string }) => {
       if (patch.incognito && privacy) incognito = true;
     }),
+    engineStatus: async () => ({ running }),
+    runtimeStart: vi.fn(async () => ({ kind: 'llamacpp', running: true })),
     ready: async () => {},
     onAgentEvent: (cb: typeof listener) => { listener = cb; return () => {}; },
     sendChat: vi.fn(async ({ sessionId }: { sessionId: string }) => {
@@ -33,6 +35,8 @@ function host({ latest = false, privacy = true, outcome = 'done' } = {}) {
   };
   const observed: Array<{ sessionId: string; incognito: boolean }> = [];
   vi.spyOn(lib, 'getClient').mockReturnValue(client as unknown as lib.Client);
+  // Not whatever app happens to run on the computer testing this.
+  vi.spyOn(lib, 'resolveTarget').mockReturnValue({ source });
   vi.spyOn(console, 'log').mockImplementation(() => {});
   return { client, observed };
 }
@@ -64,6 +68,18 @@ describe('CLI Model Server chat history', () => {
     await chat('--new', '--provider', 'hosted');
     expect(observed).toEqual([{ sessionId: 'new', incognito: false }]);
     expect(client.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['starts the model server its own engine leaves off', { running: false }, [], 1],
+    ['leaves a running model server alone', { running: true }, [], 0],
+    ['leaves the app to start its own', { running: false, source: 'app' as const }, [], 0],
+    ['starts nothing for a provider that is not the built-in engine', { running: false }, ['--provider', 'hosted'], 0],
+  ])('%s', async (_name, over, args, starts) => {
+    const { client } = host(over);
+    await chat('--new', ...args);
+    expect(client.runtimeStart).toHaveBeenCalledTimes(starts);
+    if (starts) expect(client.runtimeStart).toHaveBeenCalledBefore(client.sendChat);
   });
 
   it('does not send if the host ignores Incognito', async () => {

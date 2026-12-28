@@ -10,8 +10,12 @@ Install [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) from npm. It 
 
 ```bash
 npm install --global nekko-agent
-nekko-agent status
+nekko-agent setup
 ```
+
+`setup` recommends models for this computer, downloads the one you choose and makes it the default. Scripts use `setup --yes` or `setup --model owner/repo [--quant Q4_K_M]`; without a terminal and without either, it only prints the recommendations and exits with code 3. `chat` in a terminal offers the same setup when there is no model yet.
+
+Usage and crash reports are off in the CLI unless you turn them on: `nekko-agent reports [on|off]`.
 
 From a checkout:
 

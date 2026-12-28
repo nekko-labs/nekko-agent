@@ -68,7 +68,7 @@ pub struct Config {
     /// The app's version for `app:info` (the desktop app's); absent, the
     /// Local Web UI's `NEKKO_VERSION`, else `0.0.0`.
     pub app_version: Option<String>,
-    /// `desktop` or `web` for `app:info`; absent means `web`.
+    /// `desktop`, `web` or `cli` for `app:info`; absent means `web`.
     pub edition: Option<String>,
     /// Where Telegram's Bot API is (`https://api.telegram.org`), for the
     /// messaging bridge; tests point it at a loopback fake. Without it,

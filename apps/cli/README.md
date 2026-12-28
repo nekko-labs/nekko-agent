@@ -12,15 +12,29 @@ Free and open source (MIT). Local models can work offline after setup, without a
 
 ## Start in the terminal
 
-Use Node.js 22.12 or newer. The bundled engine supports Windows x64, Apple silicon and Linux x64 or arm64. Keep npm optional dependencies enabled to install it.
+Use Node.js 22.12 or newer. The bundled engine supports Windows x64, Apple silicon and Linux x64 or arm64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later; not Alpine). To run models in a slim Linux container, also install `libgomp1`. Keep npm optional dependencies enabled to install it.
 
 ```bash
 npm install --global nekko-agent
-nekko-agent status --json
-nekko-agent workspace list --json
+nekko-agent setup
+nekko-agent chat "What can you do?" --new
 ```
 
-Check the configured providers and workspaces before sending a prompt. Prefer to set up a model in a browser? Start the [Local Web UI](https://www.npmjs.com/package/nekko-agent-local-web-ui).
+`setup` recommends models that fit your computer, with their download size and expected speed. Press Enter to take the first one. It downloads the model, and the engine that runs it, then makes it the default. If you already have a model, it offers that instead.
+
+- **In a script:** `nekko-agent setup --yes` takes the recommended model. `nekko-agent setup --model owner/repo --quant Q4_K_M` names one from Hugging Face.
+- **An online provider instead:** add it in the browser with `npx nekko-agent-local-web-ui`. The CLI uses the same settings.
+
+To let it work on a folder, add the folder and use its ID:
+
+```bash
+nekko-agent workspace add /path/to/my-project
+nekko-agent chat "Find the test commands" --workspace WORKSPACE_ID --new
+```
+
+### Usage reports are off
+
+The CLI sends no usage or crash reports unless you turn them on. `setup` asks once, and pressing Enter means no. Change it with `nekko-agent reports on` or `nekko-agent reports off`. [What a report contains](https://nekkoagent.com/docs/usage-reports).
 
 ### Where it connects
 
@@ -54,6 +68,8 @@ IDs are for tracking the running turn, not for resuming it afterward. Use
 explicitly want unattended tool approval.
 
 ## MCP server
+
+Choose a model first with `nekko-agent setup`, or the first task your client sends has nothing to answer it.
 
 ```bash
 nekko-agent mcp        # JSON-RPC 2.0 over stdio
