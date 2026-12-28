@@ -49,8 +49,9 @@ Open **Running** in the Agent board's monitor dock or click the monitor chip els
   touched them for 5, 15 or 30 minutes, 1 hour or 4 hours and they are nearly idle. It
   is off by default, and it never stops a simulator you booted yourself.
 - **Most at once** (under the list) is how many simulators may be booted before an agent is
-  refused another: 1, 2 (the default), 3, 4 or no limit. The agent is told what is booted and
-  to wait; nothing already booted is shut down. Ones you booted count too, and you can always
+  refused another: automatic (the default), 1, 2, 3, 4 or no limit. Automatic follows your
+  computer: one for every 4 processor cores and 8 GB of memory, whichever allows fewer, and
+  always at least one. The agent is told what is booted and to wait; nothing already booted is shut down. Ones you booted count too, and you can always
   boot more yourself.
 - **Quitting Nekko Agent** shuts down every simulator and emulator an agent used, so
   none are left running once the agents that booted them have stopped. A simulator you

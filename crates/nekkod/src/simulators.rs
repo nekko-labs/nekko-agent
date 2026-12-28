@@ -52,9 +52,11 @@ const STATE_TTL: Duration = Duration::from_secs(2);
 const META_TTL: Duration = Duration::from_secs(60);
 /// Auto shutdown never stops a device busier than this (percent of a core).
 const AUTO_SHUTDOWN_MAX_CPU: f64 = 5.0;
-/// `simulatorLimit` when it is unset. `SIMULATOR_LIMIT_DEFAULT` in
-/// packages/shared/src/simulators.ts is the same number.
-const LIMIT_DEFAULT: u64 = 2;
+/// `simulatorLimit` when it is unset: one booted simulator per this many
+/// processor cores and per this much memory, whichever allows fewer. A fresh
+/// device used 5 cores a minute after it booted, 1 after three (M1 Max, 2026-11-15).
+const CORES_EACH: usize = 4;
+const GIB_EACH: f64 = 8.0;
 /// What is kept of a call's text and output.
 const TEXT_CAP: usize = 16 * 1024;
 
@@ -210,12 +212,61 @@ fn acts_on_simulator(command: &str) -> bool {
     simctl || xcodebuild || adb || emulator || RUNNERS.iter().any(|r| c.contains(r))
 }
 
+/// How many simulators a computer with this processor and memory may have
+/// booted. Never 0, which would mean no limit.
+fn automatic_limit(cores: usize, memory_bytes: f64) -> usize {
+    // Rounded: a 16 GB computer reports a little less than 16.
+    let by_memory = (memory_bytes / f64::from(1 << 30) / GIB_EACH).round() as usize;
+    (cores / CORES_EACH).min(by_memory).max(1)
+}
+
+/// [`automatic_limit`] for this computer, worked out once.
+fn this_computers_limit() -> usize {
+    static LIMIT: OnceLock<usize> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        automatic_limit(cores, nekko_machine::probe::memory_now().0)
+    })
+}
+
+/// `command` without the text it feeds to a program (`cat > notes <<EOF`),
+/// unless a shell runs that text. A `<<` whose end never comes is left alone.
+fn without_heredoc_text(command: &str) -> String {
+    let lines: Vec<&str> = command.lines().collect();
+    let mut kept = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        kept.push(line);
+        i += 1;
+        let Some((before, after)) = line.split_once("<<") else { continue };
+        let runs_it = before
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '('))
+            .chain(after.split(|c: char| c.is_whitespace() || c == '|'))
+            .any(|w| matches!(w.rsplit('/').next(), Some("sh" | "bash" | "zsh" | "ssh")));
+        let end: String = after
+            .trim_start_matches('-')
+            .trim_start()
+            .trim_start_matches(['"', '\'', '\\'])
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if runs_it || end.is_empty() {
+            continue;
+        }
+        if let Some(n) = lines[i..].iter().position(|l| l.trim() == end) {
+            i += n + 1;
+        }
+    }
+    kept.join("\n")
+}
+
 /// Whether a command boots a simulator or emulator: read at the start of each
 /// part of a command line, so a search for `simctl boot` is not a boot.
 /// shortcut: a boot inside a script file or `sh -c "..."` is not seen, wrap
 /// `xcrun` if agents start to boot that way.
 fn boots_simulator(command: &str) -> bool {
-    let c = command.to_ascii_lowercase();
+    let c = without_heredoc_text(command).to_ascii_lowercase();
     c.split([';', '&', '|', '\n', '(', ')', '`', '{', '}']).any(|part| {
         let mut words = part.split_whitespace().skip_while(|w| {
             w.contains('=')
@@ -520,7 +571,7 @@ impl Simulators {
     /// How many may be booted at once; `None` for no limit.
     fn limit(&self) -> Option<usize> {
         let set = self.settings.as_ref().and_then(|s| s.shared().get("simulatorLimit").and_then(Value::as_u64));
-        Some(set.unwrap_or(LIMIT_DEFAULT) as usize).filter(|n| *n > 0)
+        Some(set.map_or_else(this_computers_limit, |n| n as usize)).filter(|n| *n > 0)
     }
 
     async fn refuse_boot(&self, session_id: &str, command: &str) -> Option<String> {
@@ -557,7 +608,12 @@ impl Simulators {
                 v
             })
             .collect();
-        json!({ "devices": list, "sampledAt": now_ms(), "autoShutdownMinutes": self.auto_shutdown_minutes() })
+        json!({
+            "devices": list,
+            "sampledAt": now_ms(),
+            "autoShutdownMinutes": self.auto_shutdown_minutes(),
+            "automaticLimit": this_computers_limit(),
+        })
     }
 
     async fn find(&self, id: &str, ttl: Duration) -> Result<Device, String> {

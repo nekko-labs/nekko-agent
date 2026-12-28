@@ -160,6 +160,32 @@ fn a_command_that_boots_a_device_is_told_from_one_that_uses_or_mentions_it() {
 }
 
 #[test]
+fn text_a_command_writes_is_not_a_boot_unless_a_shell_runs_it() {
+    let boot = "xcrun simctl boot $U";
+    let to = |start: &str| format!("{start}\n{boot}\nEOF\necho done");
+    for no in ["cat > notes.md <<'EOF'", "python3 - <<EOF", "tee a.txt <<-\"EOF\""] {
+        assert!(!boots_simulator(&to(no)), "{no}");
+    }
+    for yes in ["bash <<'EOF'", "/bin/sh -s <<EOF", "ssh mac <<EOF", "cat <<EOF | bash"] {
+        assert!(boots_simulator(&to(yes)), "{yes}");
+    }
+    // After the text, in the same command, and where the text never ends.
+    assert!(boots_simulator(&format!("cat > a <<EOF\nhi\nEOF\n{boot}")));
+    assert!(boots_simulator(&format!("echo $((1 << n))\n{boot}")));
+}
+
+#[test]
+fn the_automatic_limit_follows_the_processor_and_memory() {
+    let gib = f64::from(1 << 30);
+    for (cores, memory, limit) in
+        [(2, 4.0, 1), (8, 8.0, 1), (8, 15.6, 2), (10, 64.0, 2), (28, 256.0, 7), (64, 32.0, 4), (64, 256.0, 16)]
+    {
+        assert_eq!(automatic_limit(cores, memory * gib), limit, "{cores} cores, {memory} GB");
+    }
+    assert!(this_computers_limit() >= 1);
+}
+
+#[test]
 fn a_boot_over_the_limit_is_refused_and_says_what_is_booted() {
     let devices = [ios(IPAD, "Nekko-1314-iPad", 600)];
     let uses = HashMap::from([(IPAD.to_string(), Use { session_id: "chat-a".into(), at: 1 })]);
