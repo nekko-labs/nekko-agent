@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -81,7 +82,7 @@ describe("signup confirmation", () => {
     const unsubscribe = `${PUBLIC}${link(email, "/v1/signups/unsubscribe")}`;
     for (const body of [email.text, email.html.replace(/&#39;/g, "'")]) {
       expect(body).toContain("Someone signed up for the Nekko Agent beta with this email address.");
-      expect(body).toContain("for 7 days");
+      expect(body).toContain("lasts 7 days");
       expect(body).toContain("The Nekko Agent team");
       expect(body).toContain("30 North Gould Street");
       expect(body).toContain(confirm);
@@ -127,22 +128,32 @@ describe("signup confirmation", () => {
     });
   });
 
-  it("confirms once, on the page's button, then the link is spent", async () => {
+  it("confirms from the page the link opens, and opening it again says so", async () => {
     const app = server();
     await signup(app, "ada@example.com");
     const url = link(sent[0], "/v1/signups/confirm");
-    // Opening the link (as a mail scanner would) only shows the button.
+    // Requesting the link without running the page (as a mail scanner would) confirms nothing.
     const opened = await app.inject({ method: "GET", url });
     expect(opened.statusCode).toBe(200);
     expect(opened.headers["content-type"]).toContain("text/html");
     expect(opened.body).toContain(`<form method="post" action="${url}">`);
     expect(await status("ada@example.com")).toBe("pending");
+    // The page's policy allows exactly the script it carries, or a browser would block it.
+    const script = opened.body.split("<script>")[1].split("</script>")[0];
+    const hash = createHash("sha256").update(script).digest("base64");
+    expect(opened.headers["content-security-policy"]).toMatch(/default-src 'none'/);
+    expect(opened.headers["content-security-policy"]).toContain(`script-src 'sha256-${hash}'`);
     const ok = await press(app, url);
     expect(ok.statusCode).toBe(200);
     expect(ok.body).toContain("on the list");
     expect(await status("ada@example.com")).toBe("confirmed");
-    expect((await press(app, url)).statusCode).toBe(400);
-    expect((await app.inject({ method: "GET", url })).statusCode).toBe(400);
+    const emails = sent.length;
+    for (const again of [await press(app, url), await app.inject({ method: "GET", url })]) {
+      expect(again.statusCode).toBe(200);
+      expect(again.body).toContain("on the list");
+      expect(again.body).not.toContain("<script>");
+    }
+    expect(sent).toHaveLength(emails);
     expect((await app.inject({ method: "GET", url: "/v1/signups/confirm?token=nope" })).statusCode).toBe(400);
   });
 
@@ -152,7 +163,8 @@ describe("signup confirmation", () => {
     await db.query("update signups set confirm_token_hash = $1", [hashToken('x"><script>')]);
     const res = await app.inject({ method: "GET", url: `/v1/signups/confirm?token=${encodeURIComponent('x"><script>')}` });
     expect(res.statusCode).toBe(200);
-    expect(res.body).not.toContain("<script>");
+    expect(res.body).not.toContain('x"><script>');
+    expect(res.body.split("<script>")).toHaveLength(2);
   });
 
   it("refuses a link older than 7 days", async () => {

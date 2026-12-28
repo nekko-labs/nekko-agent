@@ -4,6 +4,12 @@ How an agent uses an iOS simulator or Android emulator on a shared Mac without l
 it running. On 2026-11-15 five simulators sat booted on Philip's Mac, one for nine
 days, and held the load average above 80 (#2814).
 
+## Reserve one first
+
+If you have the `simulator` tool, use it instead of booting a device yourself: `reserve` gives
+your chat a started device no other chat can use, `screenshot` shows you its screen (a file saved by `simctl` or `adb` does not), `release` gives it back. Name it by the id you
+got, never `booted` or `all`. Everything below is for when you do not have the tool.
+
 ## Shut down what you boot
 
 - **When your task ends, shut down every simulator or emulator you booted**, unless the

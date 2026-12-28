@@ -423,7 +423,7 @@ export const COMPUTER_ACCESS = {
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
   read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:toolOutput'],
   agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:truncate'],
-  sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'sessionId', 'skill', 'text', 'videos'],
+  sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'route', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
 
 /**

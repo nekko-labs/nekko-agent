@@ -210,6 +210,10 @@ fn main() -> std::process::ExitCode {
         // SAFETY: first thing in main, before any other thread exists.
         unsafe { std::env::remove_var(name) };
     }
+    if let Some(path) = std::env::var_os("PATH").and_then(|p| nekko_machine::simulators::path_with_android(&p)) {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("PATH", path) };
+    }
     // One attached PDF, read in a process of its own (nekko-docs): no config, no lock, no logs.
     let mut args = std::env::args().skip(1);
     let first = args.next();

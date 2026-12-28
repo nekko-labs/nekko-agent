@@ -583,14 +583,25 @@ async fn flush() {
     }
 }
 
+/// What every event says about the app: what Send feedback may share, whether
+/// it was built from source, and `cli` for the command line's own engine,
+/// which Send feedback does not know as an app.
+fn report_facts(facts: &crate::small_services::AppFacts) -> Map<String, Value> {
+    let mut m = match crate::feedback::info(&crate::small_services::app_info(facts)) {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    };
+    m.insert("build".into(), json!(crate::small_services::build_kind()));
+    if facts.edition.as_deref() == Some("cli") {
+        m.insert("app".into(), json!("cli"));
+    }
+    m
+}
+
 /// Follow `settings.telemetry`, send every [`FLUSH_EVERY`], report crashes,
 /// and record this start.
 pub fn start(ctx: Ctx) {
-    let app = crate::feedback::info(&crate::small_services::app_info(&ctx.app.facts));
-    if let Value::Object(mut m) = app {
-        m.insert("build".into(), json!(crate::small_services::build_kind()));
-        state().facts = m;
-    }
+    state().facts = report_facts(&ctx.app.facts);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         // A panic while the queue is locked must not wait on itself.
@@ -667,6 +678,17 @@ pub async fn route(channel: &str, args: &[Value]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_name_the_app_they_come_from() {
+        let app = |edition: Option<&str>| {
+            let facts = crate::small_services::AppFacts { version: None, edition: edition.map(Into::into) };
+            report_facts(&facts)["app"].clone()
+        };
+        assert_eq!(app(Some("cli")), "cli");
+        assert_eq!(app(Some("desktop")), "desktop");
+        assert_eq!(app(None), "web");
+    }
 
     #[test]
     fn scrub_takes_out_secrets_people_and_folders() {

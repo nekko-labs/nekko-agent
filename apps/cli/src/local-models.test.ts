@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModel, ProviderConfig } from '@nekko-agent/shared';
 import type { Client } from './lib.js';
-import { loadModel, localModelStatus, pickQuant, runtimeProvider, stopRuntime, summarizeDownload, waitForDownload } from './local-models.js';
+import { loadModel, localModelStatus, pickQuant, runtimeProvider, sizeText, stopRuntime, summarizeDownload, waitForDownload } from './local-models.js';
 
 const engine: ProviderConfig = { id: 'nekko-engine', kind: 'llamacpp', label: 'Engine', baseUrl: 'http://127.0.0.1:1/v1', enabled: true };
 const ollama: ProviderConfig = { id: 'ollama-1', kind: 'ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434', enabled: true };
@@ -45,6 +45,14 @@ describe('pickQuant', () => {
   });
   it('rejects a repo with nothing to download', () => {
     expect(() => pickQuant(model([]))).toThrow(/no downloadable/);
+  });
+});
+
+describe('sizeText', () => {
+  it('uses MB below a gigabyte', () => {
+    expect(sizeText(1.2 * 1024 ** 3)).toBe('1.2 GB');
+    expect(sizeText(84 * 1024 ** 2)).toBe('84 MB');
+    expect(sizeText(10)).toBe('1 MB');
   });
 });
 

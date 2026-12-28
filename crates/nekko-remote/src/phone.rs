@@ -3446,6 +3446,9 @@ mod tests {
             let (_, _, computer) = with_device(COMPUTER);
             let send = |o: Value| ask(&computer, "chat:send", json!([o]));
             assert!(send(json!({ "sessionId": "s1", "text": "hi", "videos": ["data:video/mp4;base64,AA"] })).is_ok());
+            // How Auto picked the model, which the desktop composer sends with every Auto turn.
+            let route = json!({ "quality": "normal", "fusion": "balanced", "complex": false, "switched": true });
+            assert!(send(json!({ "sessionId": "s1", "text": "hi", "route": route })).is_ok());
             for bad in ["unattended", "attachedPaths"] {
                 let mut o = json!({ "sessionId": "s1", "text": "hi" });
                 o[bad] = json!(true);
