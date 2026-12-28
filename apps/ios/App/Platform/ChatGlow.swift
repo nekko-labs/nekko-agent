@@ -21,13 +21,19 @@ struct ChatGlow: View {
     var listening: Bool
     /// Where the message box starts, read here alone so the box moving never redraws the chat.
     var box: GlowBox
+    /// Nothing is written below the message box, so the smoke may be stronger there (New chat).
+    var openFoot = false
 
     /// The tone's share at the edge of an end's glow, of which half (`rest`) shows when it is not its turn.
     /// Dark is a little lower: Petrol is a light tone there, and the faint text over it has to stay readable.
     static let lightGlow = 0.09, darkGlow = 0.085
-    /// The smoke's share where it is brightest. It takes the resting glow's place on that end's turn. Quiet on
-    /// purpose: someone may notice it in the background, but it never asks to be looked at.
-    static let lightSmoke = 0.085, darkSmoke = 0.1
+    /// The smoke's share where it is brightest behind text. It takes the resting glow's place on that end's turn.
+    static let lightSmoke = 0.136, darkSmoke = 0.135
+    /// Its share on New chat's empty ground, well below the message box, where nothing is written.
+    /// Light needs more to show at all; Dark does not.
+    static let lightOpen = 0.2, darkOpen = darkSmoke
+    /// How far below the box's top that ground begins: past the box, its choices and the line under them.
+    static let clear: CGFloat = 300
     static let rest = 0.5
     /// How far an end's glow runs past the box (or the title).
     static let past: CGFloat = 40
@@ -99,13 +105,16 @@ struct ChatGlow: View {
         }
         // Brightening waits 80 ms for the other end to start dimming (design v3, handoff).
         let handoff: Animation = on ? .easeOut(duration: 0.3).delay(0.08) : .easeOut(duration: 0.22)
+        let quiet = Self.strongestShare(dark: dark)
+        let open = !top && openFoot ? max(0, reach - Self.clear) : 0
+        let most = open > 0 ? (dark ? Self.darkOpen : Self.lightOpen) : quiet
         // Until the shader is ready the end glows plainly.
         let smoky = SmokeInk.shared.pipeline != nil
         return ZStack(alignment: top ? .top : .bottom) {
             wash(share).opacity(on ? (smoky ? 0 : 1) : Self.rest).animation(handoff, value: on)
             MovingSmoke(on: on && smoky, moving: moving, still: reduceMotion, top: top, lead: tone, second: second,
-                        clock: top ? box.topSmoke : box.footSmoke)
-                .opacity(on && smoky ? Self.strongestShare(dark: dark) : 0).animation(handoff, value: on)
+                        quiet: quiet / most, open: open, clock: top ? box.topSmoke : box.footSmoke)
+                .opacity(on && smoky ? most : 0).animation(handoff, value: on)
             TurnEdge(top: top, tone: tone).opacity(lit ? 1 : 0)
                 .animation(.easeOut(duration: lit ? 0.3 : 0.22), value: lit)
         }
