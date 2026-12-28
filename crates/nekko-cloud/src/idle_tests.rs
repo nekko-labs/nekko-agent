@@ -296,3 +296,48 @@ async fn a_file_a_reply_made_is_sent_at_once_and_keeps_what_the_app_said_of_it()
     assert!(lock(&cloud.state).library_files.is_empty());
     assert_eq!(calls.total(), before);
 }
+
+#[tokio::test]
+async fn picker_gate_limits_rejections_but_not_withdrawal_or_a_new_session() {
+    let calls = Arc::new(Calls::default());
+    let seen = calls.clone();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let seen = seen.clone();
+        async move {
+            let key = format!("{} {}", req.method(), req.uri().path());
+            let n = *lock(&seen.0).entry(key.clone()).and_modify(|n| *n += 1).or_insert(1);
+            let (status, value) = match key.as_str() {
+                "GET /v1/auth/me" => (200, json!({"account":{"features":{"ci-fleet":n > 1}}})),
+                "PUT /v1/runners/presence" if n == 1 => (404, json!({"error":"not-found"})),
+                _ => (200, json!({})),
+            };
+            axum::response::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(value.to_string()))
+                .unwrap()
+        }
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = synced(dir.path(), url);
+    let beat = || cloud.runner_presence(Some(json!({"runners":[]})));
+    for _ in 0..2 {
+        assert!(beat().await.unwrap_err().contains("isn't available"));
+    }
+    assert_eq!(calls.total(), 1);
+    lock(&cloud.live).picker_gate.as_mut().unwrap().0.mark("nk_test", Instant::now() - Duration::from_secs(301));
+    for _ in 0..2 {
+        assert!(beat().await.unwrap_err().contains("isn't available"));
+    }
+    assert_eq!(calls.get("PUT /v1/runners/presence"), 1);
+    cloud.runner_presence(None).await.unwrap();
+    assert_eq!(calls.get("DELETE /v1/runners/presence"), 1);
+    cloud.vault.set("token", "nk_next").unwrap();
+    beat().await.unwrap();
+    beat().await.unwrap();
+    assert_eq!(calls.get("GET /v1/auth/me"), 3);
+    assert_eq!(calls.get("PUT /v1/runners/presence"), 3);
+}

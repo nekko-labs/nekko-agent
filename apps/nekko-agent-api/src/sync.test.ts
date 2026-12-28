@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
-const app = () => buildServer({ db, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 } });
+const app = (database = db) => buildServer({ db: database, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 } });
 type App = ReturnType<typeof app>;
 
 async function user(plan: "free" | "pro" | "team" = "pro", email = `${randomBytes(4).toString("hex")}@example.com`) {
@@ -338,6 +338,58 @@ describe("only a device holding the keys changes them", () => {
     expect((await call(a, u.token, "GET", `/v1/sync/objects/account/${oid()}`)).statusCode).toBe(404);
     const other = await user();
     expect((await call(a, other.token, "GET", `/v1/sync/objects/account/${id}`)).statusCode).toBe(404);
+  });
+
+  it("returns JSON null only for an opted-in, valid, missing reach object", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const id = oid();
+    const url = `/v1/sync/objects/reach/${id}`;
+    const lookup = `${url}?missing=null`;
+    const missing = await call(a, u.token, "GET", lookup);
+    expect(missing.statusCode).toBe(200);
+    expect(missing.headers["content-type"]).toMatch(/^application\/json\b/);
+    expect(missing.body).toBe("null");
+    expect(missing.json()).toBeNull();
+
+    for (const path of [
+      url,
+      `${url}?missing=false`,
+      `/v1/sync/objects/reach/short?missing=null`,
+      `/v1/sync/objects/account/${id}?missing=null`,
+    ]) {
+      const res = await call(a, u.token, "GET", path);
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "not-found" });
+    }
+    expect((await a.inject({ method: "GET", url: lookup })).statusCode).toBe(401);
+
+    const object = { collection: "reach", objectId: id, revision: 1, keyId: 1, blob: vectors.records[1].blob };
+    const saved = await call(a, u.token, "POST", "/v1/sync/push", { objects: [object] });
+    expect(saved.json().results[0].status).toBe("ok");
+    const found = await call(a, u.token, "GET", lookup);
+    expect(found.statusCode).toBe(200);
+    expect(found.json()).toMatchObject(object);
+    expect((await call(a, u.token, "GET", url)).json()).toEqual(found.json());
+
+    const other = await user();
+    const hidden = await call(a, other.token, "GET", lookup);
+    expect(hidden.statusCode).toBe(200);
+    expect(hidden.json()).toBeNull();
+  });
+
+  it("does not turn a failed reach lookup into a missing record", async () => {
+    const u = await user();
+    const failing = app({ ...db, query: async (text, params) => {
+      if (text.includes("select octet_length(blob) as size from sync_objects")) {
+        throw new Error("timeout exceeded when trying to connect");
+      }
+      return db.query(text, params);
+    } });
+    const res = await call(failing, u.token, "GET", `/v1/sync/objects/reach/${oid()}?missing=null`);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "unavailable" });
   });
 });
 

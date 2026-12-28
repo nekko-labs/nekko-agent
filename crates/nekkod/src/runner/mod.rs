@@ -138,7 +138,8 @@ pub fn picker_presence_loop(runners: Arc<Runners>, cloud: Arc<nekko_cloud::Cloud
             match runners.picker_presence() {
                 Some(body) => {
                     let result = cloud.runner_presence(Some(body)).await;
-                    sent = result.is_ok();
+                    // A rejected renewal does not cancel a previously granted lease.
+                    sent |= result.is_ok();
                     runners.set_picker_error(result.err());
                 }
                 None if sent => {
@@ -146,7 +147,7 @@ pub fn picker_presence_loop(runners: Arc<Runners>, cloud: Arc<nekko_cloud::Cloud
                     sent = cloud.runner_presence(None).await.is_err();
                     runners.set_picker_error(None);
                 }
-                None => {}
+                None => runners.set_picker_error(None),
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
         }

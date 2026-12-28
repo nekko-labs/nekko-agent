@@ -235,9 +235,11 @@ impl Cloud {
         let mut found = std::collections::BTreeSet::new();
         for device in &devices {
             let oid = object_id(&ring, REACH, device).map_err(|err| err.to_string())?;
-            let o = match self.api.get(&token, &format!("/v1/sync/objects/{REACH}/{oid}")).await {
+            let o = match self.api.get(&token, &format!("/v1/sync/objects/{REACH}/{oid}?missing=null")).await {
+                Ok(o) if o.is_null() => continue,
                 Ok(o) => o,
-                Err(err) if err.status == 404 => continue,
+                // Older servers ignore the opt-in and report a missing object as not-found.
+                Err(err) if err.status == 404 && err.code == "not-found" => continue,
                 Err(err) => return Err(err.message),
             };
             let (Some(got), Some(rev), Some(kid), Some(blob)) =

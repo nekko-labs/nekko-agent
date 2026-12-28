@@ -473,6 +473,8 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
     assert_eq!(found[0].connect.routes, std::slice::from_ref(&relay));
     let target = laptop.cloud.fleet_target("", &desk_device).expect("an account target");
     assert_eq!(target.connect.room, room);
+    // Fetch the current account roster before looking up the laptop's absent reach record.
+    desk.cloud.fleet_catch_up().await.unwrap();
     desk.cloud.read_reach().await.unwrap();
     assert!(desk.cloud.account_computers().is_empty(), "the laptop publishes nothing: remote access is off there");
 

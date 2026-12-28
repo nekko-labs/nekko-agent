@@ -185,6 +185,8 @@ pub struct Options {
 
 #[derive(Default)]
 struct Live {
+    // Reuse the account decision across beats, never across sign-ins.
+    picker_gate: Option<(coalesce::Refreshed, Result<(), String>)>,
     /// The `reach` digest a pass was last started for, and when (decision 0128):
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
@@ -722,15 +724,46 @@ impl Cloud {
     /// takes this computer out with `None`. Errors are what the owner reads.
     pub async fn runner_presence(&self, body: Option<Value>) -> Result<(), String> {
         let token = self.token().map_err(|_| "Sign in to Nekko Cloud to use the Nekko Cloud picker.".to_string())?;
-        let method = if body.is_some() { reqwest::Method::PUT } else { reqwest::Method::DELETE };
-        match self.api.send(&token, method, "/v1/runners/presence", body).await {
+        const OFF: &str = "The Nekko Cloud picker isn't available for this account yet.";
+        const SIGN_IN: &str = "Sign in to Nekko Cloud again to use the Nekko Cloud picker.";
+        const PATH: &str = "/v1/runners/presence";
+        let Some(body) = body else {
+            // Withdrawal is allowed even after a downgrade or a feature switch.
+            return self.api.send(&token, reqwest::Method::DELETE, PATH, None).await.map(|_| ()).map_err(e);
+        };
+        let remember = |decision: Result<(), String>| {
+            let mut checked = coalesce::Refreshed::default();
+            checked.mark(&token, Instant::now());
+            lock(&self.live).picker_gate = Some((checked, decision.clone()));
+            decision
+        };
+        let cached = lock(&self.live)
+            .picker_gate
+            .as_ref()
+            .filter(|(checked, _)| checked.is_fresh(&token, Instant::now(), Duration::from_secs(300)))
+            .map(|(_, decision)| decision.clone());
+        if let Some(decision) = cached {
+            decision?;
+        } else {
+            let me = match self.api.get(&token, "/v1/auth/me").await {
+                Ok(me) => me,
+                Err(err) if err.status == 401 => return remember(Err(SIGN_IN.into())),
+                Err(err) => return Err(e(err)),
+            };
+            remember(match me["account"]["features"]["ci-fleet"].as_bool() {
+                Some(true) => Ok(()),
+                Some(false) => Err(OFF.into()),
+                None => return Err("Nekko Cloud didn't return the picker feature flag.".into()),
+            })?;
+        }
+        match self.api.send(&token, reqwest::Method::PUT, PATH, Some(body)).await {
             Ok(_) => Ok(()),
-            Err(err) => Err(match (err.status, err.code.as_str()) {
-                (402, _) => "The Nekko Cloud picker is part of Nekko Cloud Pro.".into(),
-                (404, _) => "The Nekko Cloud picker isn't available for this account yet.".into(),
-                (401, _) => "Sign in to Nekko Cloud again to use the Nekko Cloud picker.".into(),
-                _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
-            }),
+            Err(err) => match err.status {
+                402 => remember(Err("The Nekko Cloud picker is part of Nekko Cloud Pro.".into())),
+                404 => remember(Err(OFF.into())),
+                401 => remember(Err(SIGN_IN.into())),
+                _ => Err(format!("Nekko Cloud didn't take this Mac's runners: {}", err.message)),
+            },
         }
     }
 
