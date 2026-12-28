@@ -55,7 +55,7 @@ const openSide = async (host: HTMLElement, side: string) => {
   await act(async () => { [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === side)!.click(); });
 };
 
-async function mountMarketplace() {
+async function mountMarketplace(nekko: Record<string, unknown> = {}, skillRanking = false) {
   const listSkillSources = vi.fn(async () => listing);
   window.nekko = new Proxy(
     {
@@ -64,6 +64,7 @@ async function mountMarketplace() {
       listInstalledSkills: async () => [],
       listExternalSkills: async () => [],
       skillRanking: async () => ({ ranking: null, fetchedAt: null, stale: true, reason: 'unreachable' }),
+      ...nekko,
     },
     {
       get(t: Record<string, unknown>, k: string) {
@@ -78,7 +79,7 @@ async function mountMarketplace() {
     skillsTab: 'market',
     installedSkills: [],
     sessions: [],
-    settings: { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: {}, skillRanking: false } as never,
+    settings: { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: {}, skillRanking } as never,
   } as never);
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -115,5 +116,51 @@ describe('the Marketplace shelves', () => {
     const loads = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('⤓ Load'));
     expect(loads.map((b) => b.textContent)).toEqual(['⤓ Load']);
     expect(host.textContent).toContain('me/my-skills');
+  });
+});
+
+describe('a trending repository', () => {
+  const entry = (repo: string) => ({ repo, url: `https://github.com/${repo}`, description: 'D', stars: 1200, gained: 40, license: 'MIT', windowDays: 7 });
+  const skillRanking = async () => ({ ranking: { schema: 1, generatedAt: '', rankings: { week: [entry('o/a'), entry('o/b')], month: [], year: [] } }, fetchedAt: 1, stale: false });
+  const found = (repo: string) => ({
+    ok: true, repo, stars: 1200, license: 'MIT', more: true,
+    skills: [{ id: `gh-${repo}-one`, name: 'one', description: 'First', repo, ref: 'main', path: 'skills/one', sourceUrl: `https://github.com/${repo}`, license: 'MIT' }],
+  });
+  const button = (host: HTMLElement, text: string) => [...host.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes(text))!;
+  const click = (el: HTMLElement) => act(async () => { el.click(); });
+  const card = (host: HTMLElement, repo: string) => host.querySelector<HTMLElement>(`article[aria-label="${repo}"]`)!;
+
+  it('opens its skills in the app, and Back from a skill returns to them', async () => {
+    const { host } = await mountMarketplace({ skillRanking, previewSkillUrl: async (repo: string) => found(repo) }, true);
+    await openSide(host, 'GitHub');
+    await click(card(host, 'o/a'));
+    expect(host.textContent).toContain('1 skill · by o · MIT · ★ 1.2K');
+    expect(host.textContent).toContain('This repository has more');
+    await click(button(host, '/one'));
+    await click(button(host, '‹ o/a'));
+    expect(host.textContent).toContain('Keep as a shelf');
+    await click(button(host, '‹ GitHub'));
+    expect(card(host, 'o/b')).toBeTruthy();
+  });
+
+  it('shows the last repository clicked, whichever answers first', async () => {
+    const answer: Record<string, (v: unknown) => void> = {};
+    const { host } = await mountMarketplace({ skillRanking, previewSkillUrl: (repo: string) => new Promise((r) => { answer[repo] = r; }) }, true);
+    await openSide(host, 'GitHub');
+    await click(card(host, 'o/a'));
+    expect(card(host, 'o/a').textContent).toContain('Reading its skills…');
+    await click(card(host, 'o/b'));
+    await act(async () => { answer['o/a']!(found('o/a')); });
+    expect(card(host, 'o/b').textContent).toContain('Reading its skills…');
+    await act(async () => { answer['o/b']!(found('o/b')); });
+    expect(host.querySelector('h2.text-lg')?.textContent).toBe('o/b');
+  });
+
+  it('stays on the cards when the repository cannot be read', async () => {
+    const { host } = await mountMarketplace({ skillRanking, previewSkillUrl: async () => ({ ok: false, message: 'Rate limited', skills: [] }) }, true);
+    await openSide(host, 'GitHub');
+    await click(card(host, 'o/a'));
+    expect(card(host, 'o/a').textContent).toContain('See its skills');
+    expect(useStore.getState().toasts.some((t) => JSON.stringify(t).includes('Rate limited'))).toBe(true);
   });
 });

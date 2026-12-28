@@ -118,6 +118,9 @@ interface MarketCtx {
   open: (view: MarketView) => void;
 }
 
+/** `from` of a skill opened from a repository that is not a shelf: Back returns to that page. */
+const FROM_REPO = 'repo';
+
 /** The shelf key a collection card and its page share. */
 const shelfKey = (repo: string) => `shelf:${repo.toLowerCase()}`;
 
@@ -175,6 +178,9 @@ function MarketplaceTab() {
   const [previewing, setPreviewing] = useState(false);
   // The repository opened from a search result ("List skills"), read once; it is not a shelf until kept.
   const [repoPreview, setRepoPreview] = useState<SkillPreview | null>(null);
+  // The trending repository being read, and the newest request: an answer that comes after another click is dropped.
+  const [opening, setOpening] = useState<string | null>(null);
+  const openTurn = useRef(0);
   const [search, setSearch] = useState<SkillSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -244,6 +250,7 @@ function MarketplaceTab() {
   const runSearch = async () => {
     const q = query.trim();
     if (!q || searching) return;
+    stopOpening();
     setSearching(true);
     try {
       const res = await window.nekko.searchSkills(q);
@@ -279,6 +286,39 @@ function MarketplaceTab() {
   const pickSkills = (skills: RemoteSkill[]) => {
     const added = remember(skills);
     if (added[0]) setView({ kind: 'skill', id: added[0].id });
+  };
+
+  /** A GitHub repository's page: its shelf when it is one, or its skills read now. */
+  const openRepo = async (repo: string) => {
+    const turn = ++openTurn.current;
+    const shelf = listings.find((l) => l.source.repo.toLowerCase() === repo.toLowerCase());
+    if (shelf) {
+      setOpening(null);
+      setView({ kind: 'collection', key: shelfKey(shelf.source.repo) });
+      if (shelf.state === 'none') void loadSource(shelf.source.repo);
+      return;
+    }
+    setOpening(repo);
+    try {
+      const res = await window.nekko.previewSkillUrl(repo);
+      if (turn !== openTurn.current) return;
+      if (!res.ok) {
+        pushToast('error', res.message ?? `No skills found in ${repo}.`);
+        return;
+      }
+      remember(res.skills);
+      setRepoPreview(res);
+      setView({ kind: 'repo' });
+    } catch (e) {
+      if (turn === openTurn.current) pushToast('error', `Could not read ${repo}: ${(e as Error).message}`);
+    } finally {
+      if (turn === openTurn.current) setOpening(null);
+    }
+  };
+  /** Leaving for another page or side drops a repository still being read. */
+  const stopOpening = () => {
+    openTurn.current++;
+    setOpening(null);
   };
 
   const installedBySkill = useMemo(() => {
@@ -441,12 +481,13 @@ function MarketplaceTab() {
       }
       attachSkillToChat(plugin ?? marketToSkillDef(rec?.skill ?? skill));
     },
-    open: setView,
+    open: (next) => { stopOpening(); setView(next); },
   };
 
   // The page being shown, or the grid when a skill or shelf is no longer known.
   const skillPage = view.kind === 'skill' ? resolve(view.id) : undefined;
   const collectionPage = view.kind === 'collection' ? listings.find((l) => shelfKey(l.source.repo) === view.key) : undefined;
+  const fromRepo = view.kind === 'skill' && view.from === FROM_REPO && repoPreview?.repo ? repoPreview.repo : undefined;
   const fromTitle = view.kind === 'skill' && view.from ? listings.find((l) => shelfKey(l.source.repo) === view.from) : undefined;
 
   const grid = (
@@ -475,7 +516,7 @@ function MarketplaceTab() {
       {onGrid && (
         <div>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <QuietTabs label="Search in" role="radiogroup" items={SEARCH_MODES} value={searchMode} onChange={(m) => { setSearchMode(m); setLinkResult(null); }} />
+            <QuietTabs label="Search in" role="radiogroup" items={SEARCH_MODES} value={searchMode} onChange={(m) => { stopOpening(); setSearchMode(m); setLinkResult(null); }} />
             <input
               className="quiet-field min-w-[200px] flex-1 py-1.5 text-sm"
               placeholder={SEARCH_PLACEHOLDER[searchMode]}
@@ -525,8 +566,8 @@ function MarketplaceTab() {
           {view.kind === 'skill' && skillPage && (
             <SkillPage
               skill={skillPage}
-              backLabel={fromTitle ? (fromTitle.source.label ?? fromTitle.source.repo) : 'Marketplace'}
-              onBack={() => setView(fromTitle ? { kind: 'collection', key: shelfKey(fromTitle.source.repo) } : { kind: 'grid' })}
+              backLabel={fromRepo ?? (fromTitle ? (fromTitle.source.label ?? fromTitle.source.repo) : 'Marketplace')}
+              onBack={() => setView(fromRepo ? { kind: 'repo' } : fromTitle ? { kind: 'collection', key: shelfKey(fromTitle.source.repo) } : { kind: 'grid' })}
               ctx={ctx}
             />
           )}
@@ -541,13 +582,14 @@ function MarketplaceTab() {
           )}
           {view.kind === 'repo' && repoPreview?.ok && repoPreview.repo && (
             <CollectionPage
-              listing={{ source: { repo: repoPreview.repo }, skills: repoPreview.skills, state: 'live' }}
+              listing={{ source: { repo: repoPreview.repo }, skills: repoPreview.skills, stars: repoPreview.stars, license: repoPreview.license, state: 'live' }}
+              more={repoPreview.more}
               ctx={ctx}
               loadingRepo={loadingRepo}
               onLoad={() => {}}
               onRemove={() => {}}
               onKeep={(repo) => void addShelf(repo)}
-              backLabel="Search results"
+              backLabel={search ? 'Search results' : 'GitHub'}
             />
           )}
           {onGrid && (
@@ -557,21 +599,7 @@ function MarketplaceTab() {
                   result={search}
                   resolve={resolve}
                   onSelect={(id) => setView({ kind: 'skill', id })}
-                  onOpenRepo={async (repo) => {
-                    const res = await window.nekko.previewSkillUrl(repo);
-                    if (!res.ok) {
-                      pushToast('error', res.message ?? `No skills found in ${repo}.`);
-                      return;
-                    }
-                    remember(res.skills);
-                    const shelf = configured.find((c) => c.repo.toLowerCase() === (res.repo ?? repo).toLowerCase());
-                    if (shelf) {
-                      setView({ kind: 'collection', key: shelfKey(shelf.repo) });
-                      return;
-                    }
-                    setRepoPreview(res);
-                    setView({ kind: 'repo' });
-                  }}
+                  onOpenRepo={openRepo}
                   onClose={() => setSearch(null)}
                 />
               )}
@@ -593,7 +621,7 @@ function MarketplaceTab() {
                         </>
                       )}
                     >
-                      <SkillRankingShelf enabled={rankingOn} shared={ranking} period={period} />
+                      <SkillRankingShelf enabled={rankingOn} shared={ranking} period={period} opening={opening} onOpen={(repo) => void openRepo(repo)} />
                     </Group>
                   )}
                   {cards.length > 0 && <Group className={query.trim() ? '' : 'mt-(--q-section)'} title="Yours from GitHub" meta="Repositories you added, and skills you installed from GitHub.">{grid}</Group>}
@@ -979,6 +1007,7 @@ function CollectionPage({
   onLoad,
   onRemove,
   onKeep,
+  more,
   backLabel = 'Marketplace',
 }: {
   listing: SkillSourceListing;
@@ -988,6 +1017,8 @@ function CollectionPage({
   onRemove: (repo: string) => void;
   /** A repository read from a search, not yet a shelf: offers to keep it instead of Load / Remove. */
   onKeep?: (repo: string) => void;
+  /** The repository holds skills beyond the ones listed. */
+  more?: boolean;
   backLabel?: string;
 }) {
   const repo = listing.source.repo;
@@ -1022,6 +1053,7 @@ function CollectionPage({
             {listing.stars != null ? ` · ★ ${fmtMetric(listing.stars)}` : ''}
           </p>
           {note && <p className="mt-1 text-2xs text-ink-faint">{note}</p>}
+          {more && <p className="mt-1 text-2xs text-ink-faint">Showing the first {facts.skills}. This repository has more: open it on GitHub to see them all.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-2xs">
           {onKeep && (
@@ -1062,7 +1094,7 @@ function CollectionPage({
                 return (
                   <li key={s.id} className="flex items-center gap-3 px-3 py-2">
                     <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Pick ${s.name}`} />
-                    <button className="shrink-0 font-mono text-xs font-medium hover:underline" onClick={() => ctx.open({ kind: 'skill', id: s.id, from: shelfKey(repo) })}>
+                    <button className="shrink-0 font-mono text-xs font-medium hover:underline" onClick={() => ctx.open({ kind: 'skill', id: s.id, from: onKeep ? FROM_REPO : shelfKey(repo) })}>
                       /{s.name}
                     </button>
                     <span className="min-w-0 flex-1 truncate text-2xs text-ink-soft">{s.description}</span>

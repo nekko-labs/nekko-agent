@@ -20,12 +20,13 @@
 use crate::routes::Ctx;
 use crate::skill_ranking::DATA_BASE;
 use crate::skill_shelves::{self, DEFAULT_SHELVES};
+use futures_util::{StreamExt, stream};
 use nekko_connectors::js::encode_uri_component as enc;
 use nekko_js as js;
 use nekko_workspace::skills::parse_skill_markdown;
 use regress::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -561,6 +562,7 @@ struct Scan {
     files: HashSet<String>,
     /// Blobs the tree marks executable (mode 100755) or as symlinks (120000).
     executables: HashSet<String>,
+    more: bool,
 }
 
 /// `scanRepo(c, repo, ref, under)`: repo metadata and every SKILL.md folder in
@@ -577,7 +579,7 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             json!(b.map_or_else(|| "main".to_string(), js::display))
         }
     };
-    let Tree { folders, files, executables } = read_tree(gh, repo, &js::display(&branch), under).await?;
+    let Tree { folders, files, executables, more } = read_tree(gh, repo, &js::display(&branch), under).await?;
     let spdx = meta
         .get("license")
         .and_then(|l| l.get("spdx_id"))
@@ -590,6 +592,7 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         folders,
         files,
         executables,
+        more,
     })
 }
 
@@ -598,6 +601,8 @@ struct Tree {
     folders: Vec<String>,
     files: HashSet<String>,
     executables: HashSet<String>,
+    /// The repository has skills beyond `folders`: past the cap, or in a tree too large for GitHub to send whole.
+    more: bool,
 }
 
 async fn read_tree(gh: &Gh, repo: &str, at: &str, under: &Value) -> Result<Tree, String> {
@@ -620,13 +625,38 @@ async fn read_tree(gh: &Gh, repo: &str, at: &str, under: &Value) -> Result<Tree,
     let scoped = js::truthy(Some(under));
     let prefix = if scoped { format!("{}/", js::display(under)) } else { String::new() };
     let in_scope = |p: &str| !scoped || under.as_str() == Some(p) || p.starts_with(&prefix);
-    let folders = blobs
+    let found = blobs
         .iter()
         .filter(|p| (**p == "SKILL.md" || p.ends_with("/SKILL.md")) && in_scope(p))
-        .map(|p| strip_skill_md(p).to_string())
-        .take(MAX_PER_SOURCE)
-        .collect();
-    Ok(Tree { folders, files: blobs.into_iter().map(str::to_string).collect(), executables })
+        .map(|p| strip_skill_md(p).to_string());
+    let mut folders = one_per_skill(repo, found);
+    let more = folders.len() > MAX_PER_SOURCE || tree.get("truncated") == Some(&Value::Bool(true));
+    folders.truncate(MAX_PER_SOURCE);
+    Ok(Tree { folders, files: blobs.into_iter().map(str::to_string).collect(), executables, more })
+}
+
+/// One folder per skill id, in the order first seen. Repositories keep copies of a skill for several
+/// agents (`.claude/skills/x`, `.agents/skills/x`), and copies share an id, so only one can be picked or
+/// installed: a folder outside the hidden directories, else the first.
+fn one_per_skill(repo: &str, found: impl Iterator<Item = String>) -> Vec<String> {
+    let hidden = |f: &str| f.split('/').any(|p| p.starts_with('.'));
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut folders: Vec<String> = Vec::new();
+    for folder in found {
+        match at.entry(remote_skill_id(repo, &folder)) {
+            Entry::Vacant(slot) => {
+                slot.insert(folders.len());
+                folders.push(folder);
+            }
+            Entry::Occupied(slot) => {
+                let kept = &mut folders[*slot.get()];
+                if hidden(kept) && !hidden(&folder) {
+                    *kept = folder;
+                }
+            }
+        }
+    }
+    folders
 }
 
 /// The commit a branch, tag or commit names now; `None` when GitHub doesn't say.
@@ -644,7 +674,6 @@ async fn folder_license(
     folder: &str,
     files: &HashSet<String>,
     repo_license: Option<&str>,
-    memo: &mut HashMap<String, (String, bool)>,
 ) -> (String, bool) {
     let own = ["LICENSE", "LICENSE.txt", "LICENSE.md"]
         .iter()
@@ -656,18 +685,13 @@ async fn folder_license(
             None => ("none declared".into(), false),
         };
     };
-    if let Some(hit) = memo.get(&own) {
-        return hit.clone();
-    }
-    let res = match gh.raw(repo, branch, &own).await.filter(|t| !t.is_empty()) {
+    match gh.raw(repo, branch, &own).await.filter(|t| !t.is_empty()) {
         Some(text) => {
             let (label, proprietary) = classify_license_text(&text);
             (label.to_string(), proprietary)
         }
         None => (repo_license.unwrap_or("unknown").to_string(), false),
-    };
-    memo.insert(own, res.clone());
-    res
+    }
 }
 
 /// One shelf as `listRepo` returns it.
@@ -675,6 +699,7 @@ struct Listing {
     skills: Vec<Value>,
     stars: Option<Value>,
     license: Option<String>,
+    more: bool,
 }
 
 /// The files under a skill folder, relative to it (SKILL.md included), for the
@@ -735,48 +760,51 @@ fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<St
     files
 }
 
-/// `listRepo(c, source)`: one shelf's entries. Names and descriptions come
-/// from each SKILL.md's frontmatter, so every listed skill costs one raw fetch
-/// (not counted against the API limit).
+/// How many skills of one repository are read at the same time.
+const READS_AT_ONCE: usize = 12;
+
+/// `listRepo(c, source)`: one shelf's entries, in the repository's order. Names
+/// and descriptions come from each SKILL.md's frontmatter, so every listed skill
+/// costs one raw fetch (not counted against the API limit), a few at a time.
 async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) -> Result<Listing, String> {
     let scan = scan_repo(gh, repo, r#ref, under).await?;
+    let reads: Vec<_> = scan.folders.iter().map(|folder| list_skill(gh, repo, &scan, folder)).collect();
+    let skills = stream::iter(reads).buffered(READS_AT_ONCE).filter_map(std::future::ready).collect().await;
+    Ok(Listing { skills, stars: scan.stars, license: scan.spdx, more: scan.more })
+}
+
+/// One skill folder as a listing shows it; `None` when its SKILL.md cannot be read or names no valid skill.
+async fn list_skill(gh: &Gh, repo: &str, scan: &Scan, folder: &str) -> Option<Value> {
     let branch = js::display(&scan.branch);
-    let mut memo = HashMap::new();
-    let mut skills = Vec::new();
-    for folder in &scan.folders {
-        let file = if folder.is_empty() { "SKILL.md".to_string() } else { format!("{folder}/SKILL.md") };
-        let Some(md) = gh.raw(repo, &branch, &file).await.filter(|m| !m.is_empty()) else { continue };
-        let (name, description, _) = parse_skill_markdown(&md);
-        // `folder.split('/').pop()` is never undefined, so the repo-name fallback never runs.
-        let name = name.unwrap_or_else(|| folder.rsplit('/').next().unwrap_or_default().to_string());
-        if !valid_skill_name(&name) {
-            continue;
-        }
-        let (license, proprietary) =
-            folder_license(gh, repo, &branch, folder, &scan.files, scan.spdx.as_deref(), &mut memo).await;
-        let ff = folder_files_level(folder, &scan.files, &scan.executables);
-        let extra_files = !ff.extra.is_empty();
-        let mut s = Map::new();
-        s.insert("id".into(), json!(remote_skill_id(repo, folder)));
-        s.insert("name".into(), json!(name));
-        s.insert("description".into(), json!(description.unwrap_or_default()));
-        s.insert("repo".into(), json!(repo));
-        s.insert("ref".into(), scan.branch.clone());
-        s.insert("path".into(), json!(folder));
-        s.insert("sourceUrl".into(), json!(github_tree_url(repo, &branch, folder)));
-        s.insert("license".into(), json!(license));
-        if proprietary {
-            s.insert("blocked".into(), json!(PROPRIETARY_REASON));
-        }
-        s.insert("extraFiles".into(), json!(extra_files));
-        s.insert("level".into(), json!(ff.level));
-        s.insert("files".into(), json!(folder_files(&scan.files, folder)));
-        if let Some(stars) = &scan.stars {
-            s.insert("stars".into(), stars.clone());
-        }
-        skills.push(Value::Object(s));
+    let file = if folder.is_empty() { "SKILL.md".to_string() } else { format!("{folder}/SKILL.md") };
+    let md = gh.raw(repo, &branch, &file).await.filter(|m| !m.is_empty())?;
+    let (name, description, _) = parse_skill_markdown(&md);
+    // `folder.split('/').pop()` is never undefined, so the repo-name fallback never runs.
+    let name = name.unwrap_or_else(|| folder.rsplit('/').next().unwrap_or_default().to_string());
+    if !valid_skill_name(&name) {
+        return None;
     }
-    Ok(Listing { skills, stars: scan.stars, license: scan.spdx })
+    let (license, proprietary) = folder_license(gh, repo, &branch, folder, &scan.files, scan.spdx.as_deref()).await;
+    let ff = folder_files_level(folder, &scan.files, &scan.executables);
+    let mut s = Map::new();
+    s.insert("id".into(), json!(remote_skill_id(repo, folder)));
+    s.insert("name".into(), json!(name));
+    s.insert("description".into(), json!(description.unwrap_or_default()));
+    s.insert("repo".into(), json!(repo));
+    s.insert("ref".into(), scan.branch.clone());
+    s.insert("path".into(), json!(folder));
+    s.insert("sourceUrl".into(), json!(github_tree_url(repo, &branch, folder)));
+    s.insert("license".into(), json!(license));
+    if proprietary {
+        s.insert("blocked".into(), json!(PROPRIETARY_REASON));
+    }
+    s.insert("extraFiles".into(), json!(!ff.extra.is_empty()));
+    s.insert("level".into(), json!(ff.level));
+    s.insert("files".into(), json!(folder_files(&scan.files, folder)));
+    if let Some(stars) = &scan.stars {
+        s.insert("stars".into(), stars.clone());
+    }
+    Some(Value::Object(s))
 }
 
 /// `listSkillSources(refresh)`: every configured shelf. A default shelf comes
@@ -886,7 +914,19 @@ async fn preview_skill_url(gh: &Gh, input: &str) -> Result<Value, String> {
             let sub = if loc.path.is_empty() { String::new() } else { format!("/{}", loc.path) };
             json!({ "ok": false, "message": format!("No SKILL.md found in {}{sub}.", loc.repo), "repo": loc.repo, "skills": [] })
         }
-        Ok(l) => json!({ "ok": true, "repo": loc.repo, "skills": l.skills }),
+        Ok(l) => {
+            let mut found = json!({ "ok": true, "repo": loc.repo, "skills": l.skills });
+            if let Some(stars) = l.stars {
+                found["stars"] = stars;
+            }
+            if let Some(license) = l.license {
+                found["license"] = json!(license);
+            }
+            if l.more {
+                found["more"] = json!(true);
+            }
+            found
+        }
         Err(e) => json!({ "ok": false, "message": e, "repo": loc.repo, "skills": [] }),
     })
 }
@@ -1336,7 +1376,10 @@ mod tests {
         let (base, server) = github(repo_routes()).await;
         let gh = gh_at(&base, None);
         let all = preview_skill_url(&gh, "https://github.com/o/r/tree/main/skills").await.unwrap();
-        assert_eq!(js::stringify(&all), format!(r#"{{"ok":true,"repo":"o/r","skills":[{ALPHA},{BETA}]}}"#));
+        assert_eq!(
+            js::stringify(&all),
+            format!(r#"{{"ok":true,"repo":"o/r","skills":[{ALPHA},{BETA}],"stars":7,"license":"MIT"}}"#)
+        );
         let none = preview_skill_url(&gh, "github.com/o/r/tree/main/nothing").await.unwrap();
         assert_eq!(
             js::stringify(&none),
@@ -1352,6 +1395,34 @@ mod tests {
             js::stringify(&bad),
             "{\"ok\":false,\"message\":\"Paste a GitHub URL (github.com/owner/repo/tree/\u{2026}/skill) or owner/repo.\",\"skills\":[]}"
         );
+        server.abort();
+    }
+
+    #[test]
+    fn a_skill_copied_for_several_agents_is_listed_once() {
+        let found = [".agents/skills/a", ".agents/skills/b", ".claude/skills/a", "skills/b", "skills/c"];
+        assert_eq!(
+            one_per_skill("o/r", found.iter().map(ToString::to_string)),
+            [".agents/skills/a", "skills/b", "skills/c"]
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_the_first_skills_of_a_large_repository_in_order_and_says_there_are_more() {
+        let names: Vec<String> = (0..MAX_PER_SOURCE + 5).map(|i| format!("s{i:03}")).collect();
+        let blobs: Vec<Value> =
+            names.iter().map(|n| json!({ "path": format!("skills/{n}/SKILL.md"), "type": "blob" })).collect();
+        let files: Vec<String> = names.iter().map(|n| format!("/raw/o/big/main/skills/{n}/SKILL.md")).collect();
+        let mut routes: Vec<(&str, u16, String)> = vec![
+            ("/api/repos/o/big", 200, json!({ "default_branch": "main" }).to_string()),
+            ("/api/repos/o/big/git/trees/main?recursive=1", 200, json!({ "tree": blobs }).to_string()),
+        ];
+        routes.extend(files.iter().map(|f| (f.as_str(), 200, "---\ndescription: D\n---\nB".to_string())));
+        let (base, server) = github(routes).await;
+        let all = preview_skill_url(&gh_at(&base, None), "o/big").await.unwrap();
+        let listed: Vec<&str> = all["skills"].as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert_eq!(listed, names[..MAX_PER_SOURCE].iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(all["more"], json!(true));
         server.abort();
     }
 
