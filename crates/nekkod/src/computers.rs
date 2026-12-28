@@ -735,12 +735,13 @@ impl Computers {
 
     /// A chat's call, on the computer it belongs to. A chat read while that
     /// computer is away answers from its saved copy when there is one (#5097).
-    pub async fn forward(&self, id: &str, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    pub async fn forward(&self, id: &str, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
         let chat = matches!(channel, "session:get" | "session:delete")
             .then(|| args.first().and_then(Value::as_str).map(|raw| federation::qualify(id, raw)))
             .flatten();
         let status = self.client(id).map(|c| c.status()).ok();
         let online = status.as_ref().is_some_and(|s| s.state == State::Online);
+        federation::fit_version(channel, &mut args, status.as_ref().map_or(&[], |s| s.features.as_slice()));
         // A chat opened a page at a time. An older version there is read as before (its newest 300 messages), and
         // while it is away the saved copy is shown; neither has earlier pages to ask for.
         if channel == "session:page" && args.get(1).is_none_or(Value::is_null) {

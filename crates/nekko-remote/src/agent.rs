@@ -1097,7 +1097,7 @@ mod tests {
             let (_, reply) = open_frame(&session, out.last().unwrap());
             assert_eq!(reply["type"], "welcome", "{reply}");
             assert_eq!(reply["protocol"], json!(crate::hello::PROTOCOL_VERSION));
-            assert_eq!(reply["features"], json!(["session:page"]));
+            assert_eq!(reply["features"], json!(["session:page", "chat:send.route"]));
             (c["challenge"].as_str().unwrap().to_string(), session)
         }
 
