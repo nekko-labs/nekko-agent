@@ -21,7 +21,7 @@ const devices = [
   { id: '937C0078-69EC-4BEF-8C34-710DA0A4F98F', kind: 'ios', name: 'Nekko-1882-phone-setup-owned', model: 'iPhone 17 Pro', os: 'iOS 26.5', cpuPct: 0.4, upSecs: 9 * 86_400, processes: 304, canOpen: true },
   { id: 'agent2649_api36', kind: 'android', name: 'agent2649 api36', os: 'Android', cpuPct: 6.2, upSecs: 25 * 3600, processes: 2, canOpen: false, serial: 'emulator-5594', lastUse: { sessionId: 'chat-b', at: now - 3 * 3600_000, title: null } },
 ];
-const state = { devices, sampledAt: now, autoShutdownMinutes: null };
+const state = { devices, sampledAt: now, autoShutdownMinutes: null, automaticLimit: 2 };
 const bridge: any = {
   getSystemStats: async () => ({ cpuPct: 98, cpuCores: 10, memUsedMB: 30182, memTotalMB: 32768 }),
   getGpuStats: async () => null,
@@ -37,7 +37,7 @@ const bridge: any = {
   updateSettings: async (p: any) => ({ ...useStore.getState().settings, ...p }),
   listSessionSummaries: async () => useStore.getState().sessions,
 };
-(window as any).nekko = new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } });
+(window as any).nekko = new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(/^list|^running/.test(k) ? [] : null); } });
 
 const chat = { id: 'chat-a', title: 'iPad PanesTests', createdAt: 1, updatedAt: 1, workspaceId: 'ws', messages: [] } as any;
 useStore.setState({

@@ -26,8 +26,8 @@ days, and held the load average above 80 (#2814).
 
 ## When you are refused a boot
 
-Nekko Agent allows 2 booted simulators at once unless the user changed it (**Most at once**, under
-Simulators in the Running monitor), and refuses the command that would boot another. Do other work
+Nekko Agent limits how many simulators are booted at once, by the computer's processor and memory
+unless the user chose a number (**Most at once**, under Simulators in the Running monitor), and refuses the command that would boot another. Do other work
 or wait for one to shut down, then run it again. Do not get around it with a script, and do not shut
 down a device you did not boot.
 

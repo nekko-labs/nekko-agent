@@ -63,9 +63,12 @@ Off by default (`simulatorAutoShutdownMinutes`; the choices are 5, 15, 30, 60 an
 
 `[implemented 2026-12-24; unit and renderer tests; not yet tried with live agents and simulators]`
 
-- `simulatorLimit`: unset is 2, 0 is no limit. **Most at once** under the rows, above Auto shutdown, offers 1, 2, 3, 4 and No limit.
+- `simulatorLimit`: unset is automatic, 0 is no limit. **Most at once** under the rows, above Auto shutdown, offers Automatic (with the number it comes to), 1, 2, 3, 4 and No limit.
+- **Automatic follows the computer** `[implemented 2026-12-28, #6005; unit tests]`. Philip, 2026-12-28: an old laptop and a dedicated server should not have the same limit. One simulator per 4 processor cores and per 8 GB of memory, whichever allows fewer, at least 1: an 8 GB laptop gets 1, a 10-core 64 GB Mac 2 (the fixed number before), a 28-core 256 GB Mac 7, a 64-core 256 GB server 16. The 4 cores come from a fresh device using 5 cores a minute after boot and 1 after three minutes; the 8 GB is a cautious guess, because a device's real memory use has not been measured. It does not look at how busy the computer is now.
+- Sharing simulators across a fleet of computers is planned, not built.
 - **It refuses, it never shuts down.** Before an agent's shell command runs, the daemon checks whether it boots a device (`simctl boot`, `simctl bootstatus -b`, `xcodebuild test` on a simulator, `emulator -avd`, `open -a Simulator`, `scripts/ios-evidence-local.mjs`). At the limit the command does not run, and the agent reads how many are allowed, which are booted, and to wait or do other work. Chats are not named to one another.
 - Every booted device counts, whoever booted it, plus boots let through in the last 2 minutes that have not shown up yet, so two agents asking at once do not both get the last place.
+- Text a command only writes (`cat > notes.md <<EOF`) is not a boot, unless a shell runs it.
 - A command that names a booted device, or a chat's own `simctl boot $UDID` while it has one booted, is not one more.
 - **Where it applies:** built-in tools, Claude Code (each shell command it asks Nekko about) and agent apps over ACP, which are told only that they may not. **Not covered:** a boot inside a script the command runs, a command Claude Code's own allow rules let through without asking, and the app's Undo and the user's own boots.
 

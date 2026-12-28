@@ -587,7 +587,8 @@ export interface AppSettings {
   simulatorAutoShutdownMinutes?: number | null;
   /**
    * How many simulators and emulators may be booted before an agent's command
-   * that boots another is refused. Unset is 2; 0 is no limit. Never shuts one down.
+   * that boots another is refused. Unset follows the computer's processor and
+   * memory; 0 is no limit. Never shuts one down.
    */
   simulatorLimit?: number | null;
   /**
