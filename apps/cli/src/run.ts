@@ -312,13 +312,17 @@ export async function runCli(argv: string[]): Promise<void> {
       const text = await promptInput(_, flags);
       const resume = value(flags, 'session') || (!flags.new && (await client.listSessionSummaries())[0]?.id);
       let settings = await client.getSettings();
+      if (here && !resume && !json && !flags.quiet && io.interactive && !settings.defaultModelId && !value(flags, 'model')) {
+        io.say('No model is set up yet, so there is nothing to answer with.\n');
+        if (!(await runSetup(client, io, { askReports: target.source === 'local' }))) {
+          process.exitCode = EXIT_CODES.notConfigured;
+          return;
+        }
+        settings = await client.getSettings();
+      }
       const session = resume ? await client.getSession(resume) : await client.createSession(value(flags, 'workspace'));
       if (!session) throw new CliError(`Session ${resume} not found`, EXIT_CODES.usage);
       const sessionId = session.id;
-      if (here && !json && !flags.quiet && io.interactive && !settings.defaultModelId && !session.modelId && !value(flags, 'model')) {
-        io.say('No model is set up yet, so there is nothing to answer with.\n');
-        if (await runSetup(client, io, { askReports: target.source === 'local' })) settings = await client.getSettings();
-      }
       const { providerId, modelId } = resolveModel(settings, {
         provider: value(flags, 'provider'),
         model: value(flags, 'model'),
@@ -338,6 +342,11 @@ export async function runCli(argv: string[]): Promise<void> {
       const policy = approvalPolicy(value(flags, 'approve'));
       if (!flags.quiet && !json) {
         process.stderr.write(`· session ${sessionId} · ${modelId} · approve=${policy}\n`);
+      }
+      // A command's own engine leaves the model server off, since most commands need no model. This one does.
+      if (target.source === 'local' && provider?.kind === 'llamacpp' && !(await client.engineStatus()).running) {
+        if (!flags.quiet && !json) io.say('Starting the model...');
+        await startRuntime(client, provider.id);
       }
       const result = await runChat(client, {
         sessionId,
