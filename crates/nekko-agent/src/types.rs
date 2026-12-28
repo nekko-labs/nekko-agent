@@ -336,6 +336,12 @@ pub struct ChatRequest {
     /// suppresses it, `None` leaves the model default.
     #[serde(default)]
     pub think: Option<bool>,
+    /// The most tokens a reply may think, on llama.cpp.
+    #[serde(default)]
+    pub think_max: Option<u32>,
+    /// The reply has to call a tool (`tool_choice`), on local servers.
+    #[serde(default)]
+    pub must_call: bool,
     /// None is enabled; false omits explicit cache requests.
     #[serde(default)]
     pub prompt_caching: Option<bool>,

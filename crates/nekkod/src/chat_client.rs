@@ -110,6 +110,8 @@ impl ModelClient for ProviderClient {
             temperature: req.temperature,
             effort,
             think: req.think,
+            think_max: req.think_max,
+            must_call: req.must_call,
             prompt_caching: Some(req.prompt_caching.unwrap_or(true)),
             max_output_tokens: req.max_output_tokens,
             signal: Some(signal),

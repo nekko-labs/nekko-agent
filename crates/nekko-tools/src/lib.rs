@@ -53,11 +53,11 @@ pub use bash::{
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, LaunchPolicy, ManagedLaunch, OtherProfile, SandboxMode,
-    ToolCall, ToolContext, ToolResult, Workspace, agent_terminal_id, approver_fn, plain_env_command,
+    SyntaxCheck, ToolCall, ToolContext, ToolResult, Workspace, agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
 pub use deny::{DenyHit, DenySet, filesystem_file_id};
-pub use exec::{approve_new_file, execute, gate_folders, sanitize_for_terminal, save_new_file};
+pub use exec::{approve_new_file, execute, gate_folders, runs_without_asking, sanitize_for_terminal, save_new_file};
 pub use guardrails::{
     Action, GuardrailDecision, GuardrailMatch, GuardrailRule, NOT_READ_ONLY, SHELL_SYNTAX, Severity, classify_command,
     classify_command_in, classify_command_scoped, default_guardrails,
