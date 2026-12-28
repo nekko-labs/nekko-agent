@@ -114,8 +114,8 @@ export function registerAccountManagement(
         "select id, email, plan, display_name, marketing_consent, product_updates_consent, created_at, referral_code, referred_at, delete_at, setup_answers from users where id = $1",
         [caller.userId],
       ),
-      db.query<{ list: string; status: string; marketing_opt_in: boolean; policy_version: string | null; created_at: Date; consented_at: Date }>(
-        "select list, status, marketing_opt_in, policy_version, created_at, consented_at from signups where user_id = $1 order by created_at",
+      db.query<{ list: string; status: string; marketing_opt_in: boolean; policy_version: string | null; created_at: Date; consented_at: Date; beta_number: number | null }>(
+        "select list, status, marketing_opt_in, policy_version, created_at, consented_at, beta_number from signups where user_id = $1 order by created_at",
         [caller.userId],
       ),
       db.query<{ id: string; label: string | null; purpose: string | null; created_at: Date; last_used_at: Date | null; device_id: string | null }>(
@@ -217,6 +217,7 @@ export function registerAccountManagement(
         policyVersion: r.policy_version,
         createdAt: r.created_at,
         consentedAt: r.consented_at,
+        betaNumber: r.beta_number,
       })),
       sessions: sessionRows.rows.map((r) => ({
         id: r.id,

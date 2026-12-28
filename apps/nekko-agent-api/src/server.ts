@@ -17,7 +17,9 @@ import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerPluginInstalls, type PluginInstallsOptions } from "./plugin-installs.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
 import { sendBetaWelcome } from "./emails/beta-welcome.js";
-import { alreadyConfirmed, AUTO_SUBMIT_SOURCE, buttonPage, confirmPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { alreadyConfirmed, confirmSignup, confirmTokenList, confirmTokenValid, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { PAGE_POLICY } from "./page-policy.js";
+import { confirmedPage, confirmingPage, expiredPage, signupPagePolicy, unknownLinkPage, unsubscribedPage, unsubscribePage } from "./signup-pages.js";
 import { isSuppressed } from "./retention.js";
 import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
@@ -195,9 +197,6 @@ export function databaseUnavailable(e: { message?: string; code?: unknown }): bo
 export const DEFAULT_PUBLIC_URL ="https://nekko-agent-api.fly.dev";
 export const DEFAULT_ORIGINS = ["https://nekkoagent.com", "https://www.nekkoagent.com", "https://app.nekkoagent.com"];
 
-/** Pages here are text, inline styles and forms that post back. */
-export const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-
 export function buildServer(opts: ServerOptions): FastifyInstance {
   // Fly's proxy is the one hop in front of the service. Rate limits read the client from its own header (client-ip.ts).
   const logger = opts.logger ? { serializers: LOG_SERIALIZERS, ...(typeof opts.logger === "object" ? opts.logger : {}) } : false;
@@ -363,20 +362,17 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   // security scanners open every link in a message. The confirm page posts back
   // by itself in a real browser; unsubscribing waits for its button.
   const html = (reply: import("fastify").FastifyReply) =>
-    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer")
+      .header("content-security-policy", signupPagePolicy(opts.pagePolicy ?? PAGE_POLICY));
   const tokenOf = (req: { query: unknown }) => String((req.query as Record<string, unknown>).token ?? "");
-  const expired = () => page("This link has expired",
-    "<p>Confirm links last 7 days. Sign up again and we'll send you a fresh one.</p>");
-  const onTheList = () => page("You're on the list", "<p>Your email is confirmed. We'll be in touch.</p>");
-  const unknownLink = () => page("Link not recognised", "<p>Email hello@nekkoagent.com and we'll remove you by hand.</p>");
 
   app.get("/v1/signups/confirm", async (req, reply) => {
     const token = tokenOf(req);
     html(reply);
-    if (await alreadyConfirmed(opts.db, token)) return onTheList();
-    if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expired());
-    reply.header("content-security-policy", `${opts.pagePolicy ?? PAGE_POLICY}; script-src ${AUTO_SUBMIT_SOURCE}`);
-    return confirmPage(`/v1/signups/confirm?token=${encodeURIComponent(token)}`);
+    const done = await alreadyConfirmed(opts.db, token);
+    if (done) return confirmedPage(done, true);
+    if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expiredPage(await confirmTokenList(opts.db, token)));
+    return confirmingPage(`/v1/signups/confirm?token=${encodeURIComponent(token)}`);
   });
   app.post("/v1/signups/confirm", async (req, reply) => {
     html(reply);
@@ -386,26 +382,27 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       // Sent after the answer: a slow or failed email must not fail the confirmation.
       void sendBetaWelcome(opts.db, opts.mailer, signup, opts.publicUrl ?? DEFAULT_PUBLIC_URL)
         .catch((e) => req.log.error({ err: String(e) }, "beta welcome email failed"));
-      return onTheList();
+      return confirmedPage(signup);
     }
-    if (await alreadyConfirmed(opts.db, token)) return onTheList();
-    return reply.code(400).send(expired());
+    const done = await alreadyConfirmed(opts.db, token);
+    if (done) return confirmedPage(done, true);
+    return reply.code(400).send(expiredPage(await confirmTokenList(opts.db, token)));
   });
 
   app.get("/v1/signups/unsubscribe", async (req, reply) => {
     const token = tokenOf(req);
     html(reply);
-    if (!(await unsubscribeTokenKnown(opts.db, token))) return reply.code(404).send(unknownLink());
-    return buttonPage("Unsubscribe", "Press the button and we'll never email this address again.", `/v1/signups/unsubscribe?token=${encodeURIComponent(token)}`, "Unsubscribe");
+    if (!(await unsubscribeTokenKnown(opts.db, token))) return reply.code(404).send(unknownLinkPage());
+    return unsubscribePage(`/v1/signups/unsubscribe?token=${encodeURIComponent(token)}`);
   });
   // The page's button, and RFC 8058 one-click from mail apps' own Unsubscribe
   // button (a form body "List-Unsubscribe=One-Click"; the token is in the URL).
   app.post("/v1/signups/unsubscribe", async (req, reply) => {
     html(reply);
     if (await unsubscribe(opts.db, tokenOf(req))) {
-      return page("You're unsubscribed", "<p>We won't email you again. Changed your mind? Email hello@nekkoagent.com.</p>");
+      return unsubscribedPage();
     }
-    return reply.code(404).send(unknownLink());
+    return reply.code(404).send(unknownLinkPage());
   });
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
 
