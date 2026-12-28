@@ -336,6 +336,12 @@ pub struct ChatRequest {
     /// suppresses it, `None` leaves the model default.
     #[serde(default)]
     pub think: Option<bool>,
+    /// The most tokens a reply may think, on llama.cpp.
+    #[serde(default)]
+    pub think_max: Option<u32>,
+    /// The reply has to call a tool (`tool_choice`), on local servers.
+    #[serde(default)]
+    pub must_call: bool,
     /// None is enabled; false omits explicit cache requests.
     #[serde(default)]
     pub prompt_caching: Option<bool>,
@@ -388,6 +394,8 @@ pub enum ProviderChunk {
     },
     #[serde(rename_all = "camelCase")]
     Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
         input_tokens: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache_read_tokens: Option<u64>,

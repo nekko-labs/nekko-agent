@@ -19,7 +19,7 @@ async function main() {
     const source = path.join(out, 'base-source');
     fs.rmSync(source, { recursive: true, force: true });
     fs.mkdirSync(source, { recursive: true });
-    const tar = cp.spawnSync('git', ['archive', base, 'apps/desktop/src', 'packages/shared/src'], { cwd: repo, maxBuffer: 1 << 30 });
+    const tar = cp.spawnSync('git', ['archive', base, 'apps/desktop/src', 'packages/shared/src', 'vendor'], { cwd: repo, maxBuffer: 1 << 30 });
     cp.execFileSync('tar', ['-x', '-C', source], { input: tar.stdout });
     fixture = fixture
       .replaceAll('../src/renderer', path.join(source, 'apps/desktop/src/renderer'))

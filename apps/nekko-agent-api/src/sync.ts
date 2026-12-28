@@ -469,18 +469,23 @@ export function registerSync(app: FastifyInstance, db: Db, opts: SyncOptions = {
     if (!caller) return;
     const { collection, objectId } = req.params as { collection: string; objectId: string };
     if (!COLLECTION.test(collection) || !OBJECT_ID.test(objectId)) return reply.code(404).send({ error: "not-found" });
+    // A trusted device need not publish reach (e.g. a phone or remote access off).
+    const nullable = collection === "reach" && (req.query as { missing?: unknown }).missing === "null";
+    const missing = () => nullable
+      ? reply.code(200).type("application/json").send("null")
+      : reply.code(404).send({ error: "not-found" });
     const { rows: size } = await db.query<{ size: number }>(
       "select octet_length(blob) as size from sync_objects where user_id = $1 and collection = $2 and object_id = $3",
       [caller.userId, collection, objectId],
     );
-    if (!size.length) return reply.code(404).send({ error: "not-found" });
+    if (!size.length) return missing();
     await holdMemory(app, req, pageWeight(Number(size[0].size)));
     const { rows } = await db.query<ObjectRow>(
       "select collection, object_id, revision, key_id, blob, seq from sync_objects where user_id = $1 and collection = $2 and object_id = $3",
       [caller.userId, collection, objectId],
     );
     ensureClient(req);
-    if (!rows.length) return reply.code(404).send({ error: "not-found" });
+    if (!rows.length) return missing();
     return wire(rows[0]);
   });
 

@@ -17,7 +17,7 @@ describe('Focused mode transitions', () => {
   it('never marks windows already on the wall at mount as entering, in any layout', async () => {
     const wall = await loadWall();
     for (const mode of ['focus', 'grid'] as const) {
-      const html = wall.render({ ...two, layout: { mode, cols: 2, rows: 1 }, hero: 'a' }, { sessions: [summary('a'), summary('b')] });
+      const html = wall.render({ ...two, layout: { mode }, hero: 'a' }, { sessions: [summary('a'), summary('b')] });
       expect(html, mode).not.toContain('data-wall-entering');
     }
   });
@@ -56,7 +56,7 @@ describe('Focused mode transitions', () => {
   });
 
   it('marks the selected window in Focus, so that ring applies', async () => {
-    const html = (await loadWall()).render({ ...two, layout: { mode: 'focus', cols: 2, rows: 1 }, hero: 'a' }, { sessions: [summary('a'), summary('b')], selectedId: 'a' });
+    const html = (await loadWall()).render({ ...two, layout: { mode: 'focus' }, hero: 'a' }, { sessions: [summary('a'), summary('b')], selectedId: 'a' });
     expect(html).toContain('data-wall-layout="focus"');
     expect(windowTag(html, 'a')).toContain('data-wall-selected="true"');
     expect(windowTag(html, 'b')).not.toContain('data-wall-selected');

@@ -83,7 +83,7 @@ export interface SavedMode {
 export const STARTER_MODES: SavedMode[] = [
   { id: 'cloud', name: 'Cloud only', icon: 'cloud', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], models: 'cloud' } },
   { id: 'fusion', name: 'Fusion', icon: 'route', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], models: 'fusion' } },
-  { id: 'local', name: 'Local only', icon: 'laptop', options: { executionMode: 'worktree', mode: 'guardrails', offline: true, incognito: false, disabledTools: [], models: 'local', toolApproach: 'code' } },
+  { id: 'local', name: 'Local only', icon: 'laptop', options: { executionMode: 'worktree', mode: 'guardrails', offline: true, incognito: false, disabledTools: [], models: 'local' } },
   { id: 'risky-business', name: 'Risky business', icon: 'box', options: { executionMode: 'sandbox', mode: 'ask', offline: true, incognito: false, disabledTools: [] } },
 ];
 
@@ -128,9 +128,8 @@ export function sessionModeOptions(session: ChatSettings, settings?: ModeSetting
     ...(models ? { models } : {}),
     memory: session.memory ?? 'all',
     guidance: session.guidance ?? 'rules',
-    // Only a choice the chat made: unset is code mode, and a mode saved from it
-    // must not pin a choice the user never made.
     ...(session.orchestrationMode ? { orchestrationMode: session.orchestrationMode } : {}),
+    // Leave the tool approach unset unless the chat has an explicit choice.
     ...(session.toolApproach ? { toolApproach: session.toolApproach } : {}),
   };
 }

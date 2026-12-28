@@ -4,6 +4,12 @@ Run your GitHub Actions jobs on this Mac. Each job gets its own throwaway macOS 
 deleted when the job ends, and your own work comes first: by default the runner only takes jobs
 while you are away and the Mac is plugged in.
 
+## Check resource use in Running
+
+Open **Running** and expand **CI runners** just below **Agents** to see what each
+VM is doing and how much memory and CPU the runner processes use. Click a job or
+VM status to open the CI runners page. The section hides when there’s no activity.
+
 ## Watch runners from Automations
 
 The **Automations** panel on the Agent board shows your connected CI runners even

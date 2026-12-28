@@ -159,6 +159,15 @@ fn push_batches(sizes: &[usize]) -> Vec<std::ops::Range<usize>> {
     out
 }
 const PULL_PAGE: u32 = 200;
+
+/// How applying one pulled page ended.
+enum PageEnd {
+    Applied,
+    /// It holds a record under a newer key epoch than this device's.
+    NewerEpoch,
+    /// A kind came back on meanwhile and moved the cursor back.
+    Rewound,
+}
 const OAUTH_TTL: Duration = Duration::from_secs(10 * 60);
 
 pub struct Options {
@@ -176,6 +185,8 @@ pub struct Options {
 
 #[derive(Default)]
 struct Live {
+    // Reuse the account decision across beats, never across sign-ins.
+    picker_gate: Option<(coalesce::Refreshed, Result<(), String>)>,
     /// The `reach` digest a pass was last started for, and when (decision 0128):
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
@@ -200,6 +211,8 @@ struct Live {
     runner_orgs: Option<(String, std::time::Instant, Vec<Value>)>,
     /// How sharing with each org is going.
     shares: BTreeMap<String, orgs::ShareLive>,
+    /// Each org's computers as last opened, so a refresh opens only what changed.
+    fleet_opened: BTreeMap<String, orgs::OpenedFleet>,
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
@@ -254,12 +267,26 @@ pub struct Cloud {
     /// Asked before a sign-in is kept: the daemon refuses an account another
     /// profile on this computer already uses ([`Cloud::set_account_guard`]).
     account_guard: std::sync::OnceLock<AccountGuard>,
+    /// Finds this computer's own copy of a file a chat showed, once the file is gone
+    /// ([`Cloud::set_kept_files`]).
+    kept_files: std::sync::OnceLock<KeptFiles>,
+    /// How many times `state.json` was written.
+    #[cfg(test)]
+    saves: std::sync::atomic::AtomicUsize,
 }
+
+/// The kept copy of a path nothing is at any more, or None.
+pub type KeptFiles = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 /// Asked with the account id a sign-in is about to keep. `Err` refuses it
 /// with a message the user reads; `Ok` holds a claim until the sign-in is
 /// written, so two sign-ins to the same account cannot both pass.
 pub type AccountGuard = Arc<dyn Fn(&str) -> Result<Box<dyn std::any::Any + Send>, String> + Send + Sync>;
+
+thread_local! {
+    /// This thread is inside [`Cloud::saving_once`].
+    static HOLDING_SAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -351,13 +378,28 @@ impl Cloud {
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
             app_token_cache: github_app::new_cache(),
+            #[cfg(test)]
+            saves: Default::default(),
             account_guard: std::sync::OnceLock::new(),
+            kept_files: std::sync::OnceLock::new(),
         })
     }
 
     /// What every sign-in asks before it is kept (see [`AccountGuard`]). Set once.
     pub fn set_account_guard(&self, guard: AccountGuard) {
         let _ = self.account_guard.set(guard);
+    }
+
+    /// Where a file a chat showed is once its own path is gone (nekkod's kept_files.rs). While there
+    /// is such a copy, the file stays in Nekko Cloud: the chat still shows it everywhere. Set once.
+    pub fn set_kept_files(&self, find: KeptFiles) {
+        let _ = self.kept_files.set(find);
+    }
+
+    /// Where to read `path` from: itself, or its kept copy.
+    fn on_disk(&self, path: &str) -> PathBuf {
+        let gone = std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        gone.then(|| self.kept_files.get()?(path)).flatten().unwrap_or_else(|| PathBuf::from(path))
     }
 
     /// The account this computer is signed in to here: its id while a token is
@@ -601,7 +643,36 @@ impl Cloud {
     fn edit(&self, f: impl FnOnce(&mut State)) -> Result<(), String> {
         let mut s = lock(&self.state);
         f(&mut s);
+        if HOLDING_SAVES.get() {
+            return Ok(());
+        }
+        self.save(&s)
+    }
+
+    fn save(&self, s: &State) -> Result<(), String> {
+        #[cfg(test)]
+        self.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         s.save(&self.dir)
+    }
+
+    /// Run `work` with its `edit`s kept in memory, then save once, also when it fails. The whole
+    /// state is one file (megabytes on an account with thousands of chats), so a save per pulled
+    /// record made a page of 200 take seconds. A stop before the save pulls the page again, which
+    /// changes nothing already applied. `work` can't await, so only its own edits are held: one
+    /// from another thread meanwhile saves at once, with everything held so far.
+    fn saving_once<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        struct Hold(bool);
+        impl Drop for Hold {
+            fn drop(&mut self) {
+                HOLDING_SAVES.set(self.0);
+            }
+        }
+        let hold = Hold(HOLDING_SAVES.replace(true));
+        let done = work();
+        drop(hold);
+        let saved = self.save(&lock(&self.state));
+        let done = done?;
+        saved.map(|()| done)
     }
 
     fn token(&self) -> Result<String, String> {
@@ -653,15 +724,46 @@ impl Cloud {
     /// takes this computer out with `None`. Errors are what the owner reads.
     pub async fn runner_presence(&self, body: Option<Value>) -> Result<(), String> {
         let token = self.token().map_err(|_| "Sign in to Nekko Cloud to use the Nekko Cloud picker.".to_string())?;
-        let method = if body.is_some() { reqwest::Method::PUT } else { reqwest::Method::DELETE };
-        match self.api.send(&token, method, "/v1/runners/presence", body).await {
+        const OFF: &str = "The Nekko Cloud picker isn't available for this account yet.";
+        const SIGN_IN: &str = "Sign in to Nekko Cloud again to use the Nekko Cloud picker.";
+        const PATH: &str = "/v1/runners/presence";
+        let Some(body) = body else {
+            // Withdrawal is allowed even after a downgrade or a feature switch.
+            return self.api.send(&token, reqwest::Method::DELETE, PATH, None).await.map(|_| ()).map_err(e);
+        };
+        let remember = |decision: Result<(), String>| {
+            let mut checked = coalesce::Refreshed::default();
+            checked.mark(&token, Instant::now());
+            lock(&self.live).picker_gate = Some((checked, decision.clone()));
+            decision
+        };
+        let cached = lock(&self.live)
+            .picker_gate
+            .as_ref()
+            .filter(|(checked, _)| checked.is_fresh(&token, Instant::now(), Duration::from_secs(300)))
+            .map(|(_, decision)| decision.clone());
+        if let Some(decision) = cached {
+            decision?;
+        } else {
+            let me = match self.api.get(&token, "/v1/auth/me").await {
+                Ok(me) => me,
+                Err(err) if err.status == 401 => return remember(Err(SIGN_IN.into())),
+                Err(err) => return Err(e(err)),
+            };
+            remember(match me["account"]["features"]["ci-fleet"].as_bool() {
+                Some(true) => Ok(()),
+                Some(false) => Err(OFF.into()),
+                None => return Err("Nekko Cloud didn't return the picker feature flag.".into()),
+            })?;
+        }
+        match self.api.send(&token, reqwest::Method::PUT, PATH, Some(body)).await {
             Ok(_) => Ok(()),
-            Err(err) => Err(match (err.status, err.code.as_str()) {
-                (402, _) => "The Nekko Cloud picker is part of Nekko Cloud Pro.".into(),
-                (404, _) => "The Nekko Cloud picker isn't available for this account yet.".into(),
-                (401, _) => "Sign in to Nekko Cloud again to use the Nekko Cloud picker.".into(),
-                _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
-            }),
+            Err(err) => match err.status {
+                402 => remember(Err("The Nekko Cloud picker is part of Nekko Cloud Pro.".into())),
+                404 => remember(Err(OFF.into())),
+                401 => remember(Err(SIGN_IN.into())),
+                _ => Err(format!("Nekko Cloud didn't take this Mac's runners: {}", err.message)),
+            },
         }
     }
 
@@ -1285,6 +1387,7 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.fleet_opened.clear();
             live.account_computers.clear();
             live.reach_read_at = None;
         }
@@ -2108,7 +2211,7 @@ impl Cloud {
     /// (`State::rewinds`) and carries on from there rather than past it.
     async fn pull(&self, token: &str) -> Result<bool, String> {
         let account_id = self.account_id()?;
-        'pages: loop {
+        loop {
             let (since, rewinds) = {
                 let s = lock(&self.state);
                 (s.cursor, s.rewinds)
@@ -2129,23 +2232,28 @@ impl Cloud {
                 })?;
                 Ok(!rewound)
             };
-            for o in &objects {
-                if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
-                    return Ok(false);
+            let page_end = self.saving_once(|| {
+                for o in &objects {
+                    if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
+                        return Ok(PageEnd::NewerEpoch);
+                    }
+                    let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
+                    if !skip {
+                        self.apply(&account_id, o)?;
+                    }
+                    if let Some(seq) = o["seq"].as_u64()
+                        && !advance(seq)?
+                    {
+                        return Ok(PageEnd::Rewound);
+                    }
                 }
-                let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
-                if !skip {
-                    self.apply(&account_id, o)?;
-                }
-                if let Some(seq) = o["seq"].as_u64()
-                    && !advance(seq)?
-                {
-                    continue 'pages;
-                }
-            }
-            let next = page["next"].as_u64().unwrap_or(since);
-            if !advance(next)? {
-                continue 'pages;
+                let next = page["next"].as_u64().unwrap_or(since);
+                Ok(if advance(next)? { PageEnd::Applied } else { PageEnd::Rewound })
+            })?;
+            match page_end {
+                PageEnd::NewerEpoch => return Ok(false),
+                PageEnd::Rewound => continue,
+                PageEnd::Applied => {}
             }
             if page["more"].as_bool() != Some(true) || objects.is_empty() {
                 return Ok(true);
@@ -2894,7 +3002,7 @@ impl Cloud {
     }
 
     /// Push the Library files that are new or changed here, and a tombstone for each synced
-    /// one gone from disk (#2748). Files are read a request at a time, never all at once. A file
+    /// one gone from disk (#2748) that no chat keeps a copy of. Files are read a request at a time, never all at once. A file
     /// over `MAX_FILE_BYTES` or that can't be read is skipped and says why; a full plan stops
     /// the Library push without failing the sync. True when a conflict needs another pass.
     async fn push_library(&self, token: &str) -> Result<bool, String> {
@@ -2932,7 +3040,7 @@ impl Cloud {
             st.library_files.keys().chain(st.library.iter().filter(|(_, k)| !k.deleted).map(|(p, _)| p)).collect();
         for path in paths {
             let synced = st.library.get(path).filter(|k| !k.deleted);
-            match std::fs::metadata(path) {
+            match std::fs::metadata(self.on_disk(path)) {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     gone_from_list.push(path.clone());
                     if synced.is_some() {
@@ -3048,7 +3156,7 @@ impl Cloud {
                     }
                     Work::File { path, size, modified } => {
                         let Some(f) = st.library_files.get(&path) else { continue };
-                        let Ok(data) = std::fs::read(&path) else {
+                        let Ok(data) = std::fs::read(self.on_disk(&path)) else {
                             skipped.insert(path, "unreadable");
                             continue;
                         };
@@ -3203,6 +3311,8 @@ mod compression_tests;
 mod idle_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod pull_saves_tests;
 #[cfg(test)]
 mod relay_ticket_tests;
 

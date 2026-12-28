@@ -46,6 +46,15 @@ final class PeerLink {
     }
 }
 
+/// Every computer's chats read together. A view asks for these many times per redraw (the list, each row's
+/// activity and computer), and each answer walks every chat, so it is kept until a list changes (#5956).
+struct FleetMemo {
+    var chats: [SessionSummary]?
+    var activity: [String: Activity]?
+    var newer: [String: (computer: String, chat: SessionSummary)]?
+    var owners: [String: String]?
+}
+
 private enum PeerSignal: Sendable {
     case status(RelayStatus)
     case event(String, JSONValue)
@@ -64,41 +73,125 @@ extension ComputersStore {
     /// Prefer the original over a synced copy, breaking ties active first, then in pairing order.
     /// Never use a cloud device id as a pairing or a destination.
     public func computerId(ofChat sessionId: String) -> String? {
-        func listing(_ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) -> SessionSummary? {
-            chats.first { $0.id == sessionId } ?? kids.values.lazy.flatMap { $0 }.first { $0.id == sessionId }
-        }
-        var copy: String?
-        if let chat = listing(summaries, subagents) {
-            if !chat.isSyncedCopy { return activeId }
-            copy = activeId
-        }
-        for id in fleetOrder {
-            guard let peer = peers[id], let chat = listing(peer.summaries, peer.subagents) else { continue }
-            if !chat.isSyncedCopy { return id }
-            if copy == nil { copy = id }
-        }
-        return copy
+        observeFleet()
+        if let owners = fleetMemo.owners { return owners[sessionId] }
+        let owners = chatOwners()
+        fleetMemo.owners = owners
+        return owners[sessionId]
     }
 
-    /// Keep a lone copy readable, but never let it hide an original in the combined list.
+    private func chatOwners() -> [String: String] {
+        var originals: [String: String] = [:]
+        var copies: [String: String] = [:]
+        func add(_ chat: SessionSummary, _ computer: String) {
+            if chat.isSyncedCopy {
+                if copies[chat.id] == nil { copies[chat.id] = computer }
+            } else if originals[chat.id] == nil { originals[chat.id] = computer }
+        }
+        func add(_ computer: String, _ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) {
+            for chat in chats { add(chat, computer) }
+            for list in kids.values { for chat in list { add(chat, computer) } }
+        }
+        if let activeId { add(activeId, summaries, subagents) }
+        for id in fleetOrder { if let peer = peers[id] { add(id, peer.summaries, peer.subagents) } }
+        return originals.merging(copies) { original, _ in original }
+    }
+
+    /// An answer kept in `fleetMemo` reads no list, so the view asking is tied to them here:
+    /// it still redraws when one changes.
+    private func observeFleet() {
+        _ = (computers, activeId, conn, summaries, subagents, peers)
+    }
+
+    /// Keep a lone copy readable, but never let it hide an original in the combined list,
+    /// unless the original is out of date (see `newerCopies`): then its row shows the copy's state.
     public func chats(on computerId: String?) -> [SessionSummary] {
         if let computerId { return computerId == activeId ? summaries : peers[computerId]?.summaries ?? [] }
+        observeFleet()
+        if let chats = fleetMemo.chats { return chats }
+        let chats = combinedChats()
+        fleetMemo.chats = chats
+        return chats
+    }
+
+    private func combinedChats() -> [SessionSummary] {
         let all = summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }
         let originals = Set(all.lazy.filter { !$0.isSyncedCopy }.map { $0.id })
+        let newer = newerCopies()
         var seen = Set<String>()
-        return all.filter { (!$0.isSyncedCopy || !originals.contains($0.id)) && seen.insert($0.id).inserted }
+        return all.compactMap { chat in
+            guard (!chat.isSyncedCopy || !originals.contains(chat.id)) && seen.insert(chat.id).inserted else { return nil }
+            guard !chat.isSyncedCopy, var copy = newer[chat.id]?.chat else { return chat }
+            // Still the original's row (it opens and answers there), with what the copy knows now.
+            copy.homeDeviceId = chat.homeDeviceId
+            return copy
+        }
     }
 
     /// The sub-agents from the same computer as the parent, oldest first.
     public func subagents(of chatId: String) -> [SessionSummary] {
-        guard let owner = computerId(ofChat: chatId) else { return [] }
+        guard var owner = computerId(ofChat: chatId) else { return [] }
+        if state(of: owner) != .online, let copy = newerCopies()[chatId] { owner = copy.computer }
         return (owner == activeId ? subagents[chatId] : peers[owner]?.subagents[chatId]) ?? []
     }
 
     /// Which chats run or need you, on one computer or every one (nil).
     public func activity(on computerId: String?) -> [String: Activity] {
         if let computerId { return computerId == activeId ? activity : peers[computerId]?.activity ?? [:] }
-        return fleetOrder.reduce(activity) { all, id in all.merging(peers[id]?.activity ?? [:]) { a, _ in a } }
+        observeFleet()
+        _ = activity
+        if let all = fleetMemo.activity { return all }
+        let all = combinedActivity()
+        fleetMemo.activity = all
+        return all
+    }
+
+    private func combinedActivity() -> [String: Activity] {
+        var all = fleetOrder.reduce(activity) { all, id in all.merging(peers[id]?.activity ?? [:]) { a, _ in a } }
+        // An out-of-date original's last known state, and its sub-agents', give way to the copy's computer.
+        for (id, copy) in newerCopies() {
+            let now = activity(on: copy.computer)
+            for chat in staleSubagents(of: id) { all[chat] = now[chat] }
+            all[id] = now[id]
+        }
+        return all
+    }
+
+    /// Chats whose original only the phone's memory of a computer that isn't answering lists,
+    /// while another computer lists a copy that changed since: the newest such copy, and where.
+    /// The copy has heard what the saved list missed (a run that ended after the phone last read
+    /// that computer), so the combined list shows its state rather than the stale one.
+    func newerCopies() -> [String: (computer: String, chat: SessionSummary)] {
+        observeFleet()
+        if let newer = fleetMemo.newer { return newer }
+        let newer = readNewerCopies()
+        fleetMemo.newer = newer
+        return newer
+    }
+
+    private func readNewerCopies() -> [String: (computer: String, chat: SessionSummary)] {
+        let lists = (activeId.map { [($0, summaries)] } ?? []) + fleetOrder.map { ($0, peers[$0]?.summaries ?? []) }
+        var stale: [String: Int64] = [:]
+        var live = Set<String>()
+        for (computer, list) in lists {
+            for chat in list where !chat.isSyncedCopy {
+                if state(of: computer) == .online { live.insert(chat.id) } else { stale[chat.id] = max(stale[chat.id] ?? 0, chat.updatedAt) }
+            }
+        }
+        var out: [String: (computer: String, chat: SessionSummary)] = [:]
+        for (computer, list) in lists {
+            for chat in list where chat.isSyncedCopy && !live.contains(chat.id) {
+                guard let original = stale[chat.id], chat.updatedAt > max(original, out[chat.id]?.chat.updatedAt ?? 0) else { continue }
+                out[chat.id] = (computer, chat)
+            }
+        }
+        return out
+    }
+
+    /// The sub-agents an out-of-date original's computer last listed under it.
+    private func staleSubagents(of chatId: String) -> [String] {
+        let lists = (activeId.map { [($0, subagents)] } ?? []) + fleetOrder.map { ($0, peers[$0]?.subagents ?? [:]) }
+        return lists.flatMap { computer, kids in state(of: computer) == .online ? [] : (kids[chatId] ?? []).map(\.id) }
     }
 
     /// The project folders, on one computer or every one (nil), each once.

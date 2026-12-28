@@ -157,7 +157,7 @@ export function renderScreen(view) {
     const api = st.api;
     if (api) {
       row('API', api.enabled === false
-        ? [[api.url ?? '', c.dim], [' (off: switch it on in Settings > Server)', c.dim]]
+        ? [[api.url ?? '', c.dim], [' (off: switch it on in Settings > Connectors and tools)', c.dim]]
         : api.running === false
           ? [[api.url ?? '', c.dim], [` (not running${api.error ? `: ${api.error}` : ''})`, c.warn]]
           : [[api.url ?? '', (s) => s], [` · ${api.clients ?? 0} connected · ${api.requests ?? 0} requests`, c.dim]]);

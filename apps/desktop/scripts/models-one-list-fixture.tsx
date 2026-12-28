@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { useStore } from '../src/renderer/store';
 import { ModelsWorkspace } from '../src/renderer/views/ModelsWorkspace';
 import { Toasts } from '../src/renderer/components/Toasts';
-import type { AppSettings, CatalogModel, DownloadJob, GpuFit, LocalModel } from '@nekko-agent/shared';
+import type { AppSettings, CatalogModel, CatalogSort, DownloadJob, GpuFit, LocalModel } from '@nekko-agent/shared';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 
@@ -34,6 +34,17 @@ const found: CatalogModel[] = [
   repo('unsloth/Qwen3.5-4B-GGUF', { parameterSize: '4B', baseModel: 'Qwen/Qwen3.5-4B', downloads: 1_704_051, quants: [quant('Q4_K_M', 2.7 * GB, 'Qwen3.5-4B-Q4_K_M.gguf'), quant('Q8_0', 4.5 * GB, 'Qwen3.5-4B-Q8_0.gguf')] }),
   repo('lmstudio-community/Qwen3.5-9B-GGUF', { parameterSize: '9B', downloads: 900_000, quants: [quant('Q4_K_M', 6.1 * GB, 'Qwen3.5-9B-Q4_K_M.gguf')] }),
 ];
+// What Hugging Face answers for each order: Newest and Most downloads bring repositories the default does not.
+const DAY = 86_400_000;
+const bySort: Record<CatalogSort, CatalogModel[]> = {
+  best: found,
+  newest: [
+    repo('mradermacher/Qwen4-35B-A3B-Coder-GGUF', { parameterSize: '35B', downloads: 0, createdAt: Date.now() - 1000, quants: [quant('Q4_K_M', 21 * GB, 'a-Q4_K_M.gguf')] }),
+    { ...found[0], createdAt: Date.now() - 3 * DAY },
+    { ...found[2], createdAt: Date.now() - 90 * DAY },
+  ],
+  downloads: [found[2], repo('Qwen/Qwen3-4B-GGUF', { parameterSize: '4B', downloads: 910_000, quants: [quant('Q4_K_M', 2.5 * GB, 'Qwen3-4B-Q4_K_M.gguf')] }), found[0]],
+};
 const folders = {
   folders: [
     { id: 'nekko', path: NEKKO, enabled: true, primary: true, exists: true, modelCount: 2, sizeBytes: 5.04 * GB },
@@ -48,7 +59,7 @@ const bridge = {
   engineStatus: async () => ({ install: { binPath: 'C:\\fixture\\llama-server.exe', available: [] }, running: true, resident: [], loading: [], log: [], settings: { port: 11500, autoStart: true, autoload: [], bind: 'local' }, memory: { kind: 'vram', budgetBytes: 24 * GB }, engines }),
   engineModels: async () => [...models],
   engineDownloads: async () => [...jobs],
-  engineCatalog: async (query?: string) => (query && /qwen/i.test(query) ? found : []),
+  engineCatalog: async (query?: string, _format?: string, sort: CatalogSort = 'best') => (!query ? [] : /qwen/i.test(query) ? bySort[sort] : []),
   engineCatalogModel: async (id: string) => found.find(m => m.id === id) ?? null,
   engineCatalogDetail: async (id: string) => found.find(m => m.id === id) ?? null,
   engineCatalogChecks: async () => ({}),

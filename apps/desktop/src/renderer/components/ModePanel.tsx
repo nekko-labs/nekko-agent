@@ -33,7 +33,7 @@ const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
 
 /** What the Code mode switch does, behind its info icon. */
-const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default until you turn it off.';
+const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default except on small local models.';
 
 export const SAVED_MODE_GLYPH: Record<SavedModeIcon, (p: { className?: string }) => React.ReactElement> = {
   bolt: BoltIcon, dial: DialIcon, incognito: IncognitoIcon, box: CubeIcon, cap: CapIcon, sparkle: SparkleIcon, shield: ShieldIcon, 'globe-off': GlobeOffIcon,
@@ -284,8 +284,8 @@ type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
  * Approach). Tools, MCP servers, Connectors and Skills open a list out the side.
  */
 export function ModePanel({
-  session, isCloudModel, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
-}: Deps & { openFolders?: boolean; modelId?: string; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
+  session, isCloudModel, modelId, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
+}: Deps & { openFolders?: boolean; modelId?: string | null; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
   useTexts();
   const settings = useStore((s) => s.settings);
   const tools = useChatTools();
@@ -407,9 +407,10 @@ export function ModePanel({
 
   // Code mode wraps Nekko's own tools. A Claude Agent chat runs Claude Code's
   // tools instead, so the engine never applies it there (nekkod turns.rs).
-  // A chat that never chose runs code mode, on any model.
   const approachLock = toolApproachLock(sandbox, engine);
-  const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session);
+  const selectedModelId = modelId === undefined && !session.autoModel && (!providerId || providerId === session.providerId)
+    ? session.modelId : modelId;
+  const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session, engine, selectedModelId);
   const flyBody = (f: Fly) => f === 'tools'
     ? <>
         <p className="mode-group">{approach === 'code' ? tx('Tools code can call') : tx('Tools')}</p>

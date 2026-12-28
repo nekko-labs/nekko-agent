@@ -52,7 +52,7 @@ Your actual provider bill may differ because of taxes, discounts, cached-token p
 
 ## When the prompt cache expires
 
-On Claude models (Anthropic, Bedrock, Vertex, Foundry, and Claude on OpenRouter) with prompt caching on, each reply leaves the chat cached for five minutes. While it is warm, a chip next to the context meter counts down (`cache 3:42`), and your next message re-reads the chat at about a tenth of the input price. After five idle minutes the cache expires: a line under the last reply says so, and says roughly what the next message will cost to re-send at full price.
+On Claude models (Anthropic, Bedrock, Vertex, Foundry, and Claude on OpenRouter), each reply leaves the chat cached for five minutes. While it is warm, a chip next to the context meter counts down (`cache 3:42`), and your next message re-reads the chat at about a tenth of the input price. After five idle minutes the cache expires: a line under the last reply says so, and says roughly what the next message will cost to re-send at full price.
 
 Continuing is fine: after that one message the cache is warm again. If the chat is long and you are moving on to something else, a **New chat** is the cheapest way on. **Summarize into new chat** reads the chat once to write a summary, then sends only the summary from there on. Claude Code, OpenAI and local models manage their own caches, so they show neither.
 

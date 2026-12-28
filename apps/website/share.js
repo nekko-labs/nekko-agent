@@ -374,7 +374,7 @@ export function show(doc, root, file, link) {
 }
 
 /** The Terms and Privacy policy versions the invite's Create account button shows (terms.html, privacy.html). */
-export const TERMS_SHOWN = '2026-12-07_2026-12-10';
+export const TERMS_SHOWN = '2026-12-07_2026-12-28';
 
 /**
  * Someone without a Nekko Cloud account proved the invited address with a code (decision 0177).

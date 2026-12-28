@@ -118,6 +118,14 @@ mac:
     # Required for the QR pairing scanner (QrScanner.tsx → getUserMedia).
     # Without it macOS kills the process instead of prompting.
     NSCameraUsageDescription: Nekko Agent uses the camera to scan the pairing QR code shown by the Nekko Agent mobile app.
+    # What macOS shows inside its own questions (spec/platform/network-access-prompts.md).
+    NSLocalNetworkUsageDescription: Nekko Agent finds your phones and computers on the same network, and reaches the models and servers you run there.
+    NSBonjourServices:
+      - _nekko-agent._tcp
+    NSMicrophoneUsageDescription: Nekko Agent uses the microphone when you dictate or talk to an agent.
+    NSDesktopFolderUsageDescription: Nekko Agent works with files here when you choose this folder or an agent needs one.
+    NSDocumentsFolderUsageDescription: Nekko Agent works with files here when you choose this folder or an agent needs one.
+    NSDownloadsFolderUsageDescription: Nekko Agent works with files here when you choose this folder or an agent needs one.
     # Desktops (Spaces): switching sends Mission Control's shortcuts through System Events.
     NSAppleEventsUsageDescription: Nekko Agent switches you to another desktop by pressing Mission Control's shortcuts for you, when you turn on a desktop or ask by voice, and reads Notes and Reminders when you connect them.
 # The disk image window: one icon to double-click, "Install Nekko Agent"

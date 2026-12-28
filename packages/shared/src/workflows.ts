@@ -443,6 +443,7 @@ export interface WorkflowTrigger {
   webhookSecret?: string;
 }
 
+/** `queued`: an event that waits for the workflow's run in progress to end. */
 export type WorkflowRunStatus = 'queued' | 'running' | 'success' | 'failure' | 'cancelled';
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'success' | 'failure' | 'skipped';

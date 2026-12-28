@@ -107,7 +107,7 @@ pub(crate) fn check_name_list(key: &str, v: &Value) -> Result<(), String> {
 pub const STARTER_MODES: &str = r#"[
   { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "cloud" } },
   { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "fusion" } },
-  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local", "toolApproach": "code" } },
+  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local" } },
   { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [] } }
 ]"#;
 
@@ -667,7 +667,17 @@ impl SessionStore {
         settings: &Value,
         snapshot: bool,
     ) -> Result<Value, String> {
-        let mut s = self.new_chat(workspace_id, parent_id, supporting, settings, snapshot)?;
+        self.save_new_chat(self.new_chat(workspace_id, parent_id, supporting, settings, snapshot)?)
+    }
+
+    /// Record the origin before the first save, so even a concurrent list sees it.
+    pub fn create_api_chat(&self, workspace_id: Option<&str>, settings: &Value) -> Result<Value, String> {
+        let mut chat = self.new_chat(workspace_id, None, None, settings, true)?;
+        chat.insert("apiCreated".into(), json!(true));
+        self.save_new_chat(chat)
+    }
+
+    fn save_new_chat(&self, mut s: Map<String, Value>) -> Result<Value, String> {
         let id = s.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         self.with_chat(&id, || self.save(&mut s))?;
         Ok(Value::Object(s))
@@ -715,6 +725,9 @@ impl SessionStore {
         );
         s.set("supportingWorkspaceIds", supporting.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).cloned());
         s.set("parentSessionId", parent_id.map(|p| json!(p)));
+        if parent.as_ref().and_then(|p| p.get("apiCreated")) == Some(&Value::Bool(true)) {
+            s.set("apiCreated", Some(json!(true)));
+        }
         // A chat belongs to one profile for life: a sub-agent takes its parent's, a top-level chat the active one.
         let profile = match parent_id {
             Some(_) => parent.as_ref().and_then(|p| p.get("profileId")).filter(|v| v.is_string()).cloned(),

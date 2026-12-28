@@ -8,7 +8,7 @@ const stats = (over: Partial<TurnStats> = {}): TurnStats => ({
 });
 const user = (id: string, at: number): ChatMessage => ({ id, role: 'user', content: 'hi', createdAt: at }) as ChatMessage;
 const reply = (id: string, at: number, s?: TurnStats): ChatMessage => ({ id, role: 'assistant', content: 'ok', createdAt: at, ...(s ? { turnStats: s } : {}) }) as ChatMessage;
-const ttl = cacheTtlLookup([{ id: 'claude', kind: 'anthropic' }, { id: 'oai', kind: 'openai' }], true);
+const ttl = cacheTtlLookup([{ id: 'claude', kind: 'anthropic' }, { id: 'oai', kind: 'openai' }]);
 
 describe('cacheTtlMs', () => {
   it('knows the providers Nekko marks for a 5-minute cache', () => {
@@ -19,9 +19,6 @@ describe('cacheTtlMs', () => {
   it('claims nothing where the lifetime is the provider’s own business', () => {
     for (const kind of ['openai', 'chatgpt', 'claude-code', 'ollama', 'llamacpp', 'acp-agent'] as const) expect(cacheTtlMs(kind, 'x')).toBeUndefined();
     expect(cacheTtlMs('openrouter', 'google/gemini-2.5-pro')).toBeUndefined();
-  });
-  it('is off with the Prompt caching switch', () => {
-    expect(cacheTtlLookup([{ id: 'claude', kind: 'anthropic' }], false)('claude', 'm')).toBeUndefined();
   });
 });
 

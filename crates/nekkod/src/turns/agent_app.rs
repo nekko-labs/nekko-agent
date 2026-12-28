@@ -639,7 +639,7 @@ impl acp::Host for ChatHost {
 /// How Nekko draws an app's reply, on each message as Claude Code's design note
 /// is: the app keeps its own system prompt, so this is the only place to say it.
 fn chat_note() -> String {
-    format!("Nekko chat note: {}", nekko_context::CHOICES_RULE)
+    format!("Nekko chat note: {} {}", nekko_context::CHOICES_RULE, nekko_context::SECURE_RUN_RULE)
 }
 
 /// The prompt: the user's message, with attached files the app has not been

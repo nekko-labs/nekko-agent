@@ -29,6 +29,9 @@ export interface ToolResult {
    */
   images?: string[];
   isError?: boolean;
+  /** `output` was cut to load a chat of another computer; `outputChars` is its whole length. Never stored. */
+  truncated?: boolean;
+  outputChars?: number;
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
@@ -794,6 +797,14 @@ export interface ConnectivityNotice {
   content: string;
 }
 
+/** What `claude:folderTrust` answers: whose own Claude Code settings may run. */
+export interface ClaudeFolderTrust {
+  /** Folders with settings that were left out, and the files that could run programs. Null when the chat's folders can't be read here. */
+  waiting: { folder: string; files: string[] }[] | null;
+  /** Every folder the profile trusts. */
+  trusted: string[];
+}
+
 /** The origin of an imported chat. Identifiers and times only, never credentials. */
 export interface ImportedSource {
   provider: string;
@@ -923,7 +934,7 @@ export interface Session {
   gitIsolation?: boolean;
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
-  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string; managedProjectId?: string; followUpFrom?: unknown }>;
   /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
   chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
@@ -1149,6 +1160,8 @@ export interface Session {
    * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
    */
   omittedMessages?: number;
+  /** The older messages can be read a page at a time (`session:page`). Never stored. */
+  earlierPages?: boolean;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
@@ -1422,6 +1435,71 @@ export interface SecretRequest {
   reason: string;
   requestedAt: number;
 }
+
+/** One thing a secure run card asks for (spec/chat/secure-run-card.md). */
+export interface SecureRunField {
+  kind: 'file' | 'secret' | 'text';
+  name: string;
+  label: string;
+  /** Where to get it, always https. */
+  link?: string;
+  /** Fill this text field from that file field's name; `*` in the pattern is the value. */
+  from?: { field: string; pattern: string };
+}
+
+/** A `secure-run` block the engine will run, with its blanks. */
+export interface SecureRunCard {
+  title: string;
+  fields: SecureRunField[];
+  command: string;
+  program: string;
+  input?: string;
+  /** Fields the command gets as environment variables. */
+  env: string[];
+  /** Keys Hypergate holds for it, by service or credential id. */
+  uses?: string[];
+  /** Where a web tool sends the values. */
+  host?: string;
+}
+
+export interface SecureRunState {
+  status: 'open' | 'running' | 'worked' | 'failed' | 'stopped' | 'skipped';
+  startedAt?: number;
+  endedAt?: number | null;
+  exitCode?: number | null;
+  /** Redacted by the engine. */
+  output?: string;
+  /** Values a failed run left for another try, by field: never the value. */
+  kept?: Record<string, { fileName?: string | null; bytes: number }>;
+  /** Values are on their way to Hypergate, which may be asking for Touch ID. */
+  saving?: boolean;
+  /** What became of each value the person asked Hypergate to keep. */
+  saved?: { label: string; error?: string | null }[];
+  /** The files a run that worked used, which can go to the Trash. */
+  files?: { field: string; fileName?: string | null; trashed: boolean; error?: string | null }[];
+}
+
+/** A key the card takes from Hypergate. `ask`: stored, not allowed for Nekko Agent yet. */
+export interface SecureRunKey {
+  use: string;
+  name: string;
+  state: 'ready' | 'ask' | 'missing' | 'several' | 'stopped' | 'unpaired';
+}
+
+export type SecureRunView = {
+  refused: string;
+  /** What to tell the agent, while the block is the agent's to fix and the person has said nothing since. */
+  fix?: string | null;
+} | {
+  card: SecureRunCard;
+  run: SecureRunState;
+  keys?: SecureRunKey[];
+  /** Secret fields Hypergate could keep. */
+  canSave?: string[];
+};
+
+/** `path`: where the chosen file is on this computer, when the window can tell. */
+export type SecureRunValue = { text: string } | { base64: string; fileName: string; path?: string };
 
 /** A secret's request tool, as the transcript shows it. */
 export const REQUEST_SECRET_TOOL = 'request_secret';

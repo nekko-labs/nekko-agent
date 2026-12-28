@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 
 import type { SecretRequest } from '@nekko-agent/shared';
 import { GfLockIcon } from '../../gentleface-icons.js';
+import { SecretInput } from '../SecretInput.js';
 
 /**
  * The chat's secret box (#2594): the agent asked for an API key, token or
@@ -80,20 +81,13 @@ export function SecretBox({
         className="mt-2 flex flex-wrap items-center gap-2"
         onSubmit={(e) => { e.preventDefault(); void send(true); }}
       >
-        <input
-          ref={field}
-          className="quiet-field min-w-0 flex-1 basis-56 font-mono text-sm"
-          type={shown ? 'text' : 'password'}
+        <SecretInput
+          inputRef={field}
           value={value}
-          onChange={(e) => { setValue(e.target.value); setError(null); }}
-          placeholder="Paste or type it"
-          aria-label={`Value for ${request.name}`}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          data-1p-ignore
-          data-lpignore="true"
+          onChange={(v) => { setValue(v); setError(null); }}
+          onPasted={() => setShown(false)}
+          shown={shown}
+          label={`Value for ${request.name}`}
           disabled={busy}
         />
         <button type="button" className="btn btn-ghost" onClick={() => void paste()} disabled={busy} data-secret-paste>Paste</button>

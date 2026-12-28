@@ -66,11 +66,25 @@ Git configuration changes receive special scrutiny because apparently read-only 
 
 ## How do I give the agent an API key without it seeing the key?
 
-Don't paste it into the chat: when the agent needs a key, token or password for a command, it asks for it by name (for example `OPENAI_API_KEY`) and the chat shows a secret box. Press **Paste**, or paste or type it yourself, then **Provide** or Enter. The value goes straight to the engine on this computer, never into the chat, the agent's context or the chat file.
+Don't paste it into the chat: when the agent needs a key, token or password for a command, it asks for it by name (for example `OPENAI_API_KEY`) and the chat shows a secret box. Press **Paste**, or paste or type it yourself, then **Provide** or Enter. A whole key file, such as a `.p8` or `.pem`, can be pasted too: its line breaks are kept. The value goes straight to the engine on this computer, never into the chat, the agent's context or the chat file.
 
 From then on the agent's shell commands in that chat get it as an environment variable (`$OPENAI_API_KEY`), and any output that contains it reads `[secret OPENAI_API_KEY]` to the agent and in the transcript. **Skip** tells the agent you chose not to give it.
 
-Limits: secrets are kept in memory for that chat, so restarting the app forgets them and the agent asks again. Redaction catches the value as written and URL-encoded; a command that transforms it (base64, a slice) could still show it. The phone apps, Claude Agent chats and sandbox chats do not have the secret box yet.
+Limits: secrets are kept in memory for that chat, so restarting the app forgets them and the agent asks again. Redaction catches the value as written, URL-encoded or inside JSON, and the long lines of a key file; a command that transforms it (base64, a slice) could still show it. The phone apps, Claude Agent chats and sandbox chats do not have the secret box yet.
+
+### A key file and one command
+
+When a setup step is one command that needs a key, a key file or a few IDs, the reply can carry a key form instead: fields for the values, the command, and a **Run** button. It works in Claude Agent chats too. Drop the file on it or type the values, read the command, and press **Run**. The form shows the whole command and which value goes where, and for `curl` which site it sends them to.
+
+Nekko starts that one program on this computer with what you entered. The agent hears only "Ran: … It worked", or that it failed. If it fails, your values stay for 15 minutes so you can fix one and press **Try again**. **Share output** puts the output in your message, with the values hidden, for you to read before you send it.
+
+After it works, **Move to Trash** clears away a key file you chose, so it doesn't sit in Downloads. Nothing moves unless you click, and a file that has changed since the run is left alone.
+
+If the agent writes a form that isn't safe to run, the reply says why and Nekko sends the reason back once so the agent can correct it. In Claude chats on a Claude plan, or if the second form is wrong too, press **Ask for a fix**.
+
+If the key is already in Hypergate, the form can use it and you type nothing. The first time, press **Allow** and approve it in Hypergate; that approval covers later forms too. If Hypergate doesn't have the key, **Add it** takes you there. When you type a key in the form instead, tick **Save to Hypergate if it works** to keep it for next time. Otherwise Nekko forgets it.
+
+Nothing runs until you press **Run**, in every approval mode. Check the command first: a command that looks right can still send a key to the wrong account. The form isn't available in sandbox chats. The phone apps show what it asks for and how it ended, but you fill it in on the computer the chat runs on.
 
 ## Does Nekko Agent protect against prompt injection?
 
@@ -89,6 +103,8 @@ Incognito changes chat persistence and memory behavior. In a Claude Agent chat i
 ## What happens if an agent gets stuck?
 
 The native loop watches for repeated tool calls and consecutive tool errors. It first asks the model to change approach. If the loop detector trips again, it removes further tool calls and asks for a summary of the work and blocker. Repetitive generated text has a separate runaway-output safeguard. Detection is heuristic: it reduces waste but cannot guarantee useful progress or catch every loop.
+
+If the native agent clearly promises to act on your request and stops without the tool call, the loop can ask it once to do the work instead of just describing it, even without an open plan. The same goes for a reply that has used no tool yet and prints a script or a tool call in a code block instead of running it, even when it says the work is done. It does not ask again after a call was denied or blocked. This does not run code printed in the reply or bypass approvals. Questions, read-only requests and requests not to act do not trigger this fallback.
 
 Saved transcripts retain conversation and tool-result history so you can inspect an interrupted run before continuing. A pending approval or question is waiting for your input, not necessarily a failed run. Do not assume a process restart automatically resumes side effects or recreates external tool state.
 

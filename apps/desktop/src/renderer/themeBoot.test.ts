@@ -98,7 +98,7 @@ describe('theme boot script', () => {
   it('is the file index.html loads, as a classic script, with the CSP unchanged', () => {
     const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
     expect(html).toMatch(/<script src="\.\/themeBoot\.js"><\/script>/);
-    expect(html).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(html).toContain("script-src 'self';");
     expect(source.length).toBeLessThan(2048);
   });
 });

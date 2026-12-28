@@ -59,6 +59,7 @@ private final class RefreshFixtureSecrets: SecureStore, @unchecked Sendable {
 
 private final class RefreshFixtureConnection: RemoteConnection, @unchecked Sendable {
     private let lock = NSLock()
+    var sessionPages: Bool { ProcessInfo.processInfo.arguments.contains("-refreshPages") }
     private var reads = 0
     /// The words streamed before the person pressed Stop (`-refreshStream`).
     private var streamed = ""
@@ -82,6 +83,19 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
         let smartCoding = launch.contains("-refreshSmartCoding")
         let smartGeneral = launch.contains("-refreshSmartGeneral")
         if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
+        // Also compiled against the pre-paging app by the matched evidence harness.
+        if sessionPages && (channel == Channels.sessionGet || channel == "session:page") {
+            if args.count > 1 {
+                guard args[1] == .string("m-1") else { return .null }
+                try await Task.sleep(for: .seconds(2))
+                return ["id": "refresh-fixture", "messages": [["id": "m-0", "role": "assistant", "content": "Earlier stop"]]]
+            }
+            let rows: [JSONValue] = (1...40).map { i in
+                ["id": .string("m-\(i)"), "role": .string(i.isMultiple(of: 2) ? "assistant" : "user"),
+                 "content": .string("Project update \(i): reviewing the next steps.")]
+            }
+            return ["id": "refresh-fixture", "title": "Project notes", "omittedMessages": 1, "messages": .array(rows)]
+        }
         if channel == Channels.chatAbort {
             // As the computer does: the turn ends with an error "Stopped", and the chat keeps what was written.
             let handler = lock.withLock { stopped = true; return event }
@@ -156,7 +170,10 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
             return ["id": "refresh-fixture", "title": "Ship the release", "modelId": "claude-opus-5-5",
                     "updatedAt": 1793800000000, "messages": .array(messages)]
         }
-        let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2
+        // A reload that changes how long the chat is: long to short, or short to long (#5963).
+        let count = launch.contains("-refreshShrinkOnReload") ? (read == 1 ? 30 : 2)
+            : launch.contains("-refreshGrowOnReload") ? (read == 1 ? 2 : 30)
+            : launch.contains("-refreshLongChat") ? 30 : 2
         var messages: [JSONValue] = (1...count).map { i in
             ["id": .string("m-\(i)"), "role": .string(i % 2 == 0 ? "assistant" : "user"),
              "content": .string(i == count ? "You are at the latest message." : "Message \(i): let’s check the refresh at the end of this chat.")]

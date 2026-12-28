@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import type { CatalogModel, DownloadJob, EngineBackend, EngineMemory, EngineOption, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
+import type { CatalogModel, CatalogSort, DownloadJob, EngineBackend, EngineMemory, EngineOption, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
 import { modelKeyOf } from '@nekko-agent/shared';
 import { ModelLibrary } from './ModelLibrary.js';
 import { SupportedEngines } from './SupportedEngines.js';
@@ -7,7 +7,7 @@ import { ModelSetup } from './ModelSetup.js';
 import { FoldSub } from './FoldSub.js';
 import { draftStem, stemMatches } from './draftModels.js';
 import { RunOptionsSection } from './RunOptionsSection.js';
-import { ModelDetail } from './ModelDetail.js';
+import { ModelDetail, ago } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
 import { CheckIcon, ChevronIcon, SearchIcon, WarningIcon } from '../../icons.js';
 import { Badge, StatusDot } from '../primitives/index.js';
@@ -16,7 +16,7 @@ import { familyKind, groupDraftDownloads, groupModelFamilies, gpuGuidance, model
 import { useModelRowActions } from './ModelRowActions.js';
 import { pictureModelBlurb, pictureTimeText } from './pictureModelText.js';
 import { useStore } from '../../store.js';
-import { formatBytes } from '../runtimes/verdict.js';
+import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { familyProblem, localTypeLabel, paramsText, sizeRangeText } from './modelFacts.js';
 import { companionKind, installedCompanionPairs, unpairedCompanionReason } from './installedCompanions.js';
 import { ModelGpuFacts } from './ModelGpuFacts.js';
@@ -122,6 +122,14 @@ export function familyLine(f: ModelFamily, mode: ModelsMode, memory: EngineMemor
   };
 }
 
+/** Why a new family sits where it does: the figure the chosen order goes by. Best match has none. */
+export function sortFact(f: Pick<ModelFamily, 'catalog'>, sort: CatalogSort): string | null {
+  const top = (values: (number | undefined)[]) => Math.max(-1, ...values.filter((n): n is number => n !== undefined));
+  if (sort === 'newest') { const at = top(f.catalog.map(m => m.createdAt)); return at < 0 ? null : tx('added {when}', { when: ago(at) }); }
+  if (sort === 'downloads') { const n = top(f.catalog.map(m => m.downloads)); return n < 0 ? null : tx('{n} downloads', { n: formatCount(n) }); }
+  return null;
+}
+
 /** The run-options key of a family Nekko has measured ways to run for, from its name or any of its sources. */
 export function waysKeyOf(f: Pick<ModelFamily, 'name' | 'local' | 'catalog'>): string | null {
   for (const id of [f.name, ...f.local.flatMap(m => [m.sourceRepo ?? '', m.name]), ...f.catalog.map(m => m.id)]) {
@@ -210,6 +218,7 @@ export function ModelsHome({
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [sortBy, setSortBy] = useState<ModelSort>('recent');
+  const [webSort, setWebSort] = useState<CatalogSort>('best');
   const detailId = useId();
   const actions = useModelRowActions(providerId, onChanged);
   // A model being deleted leaves the list at once; Undo brings it back (#2406).
@@ -242,14 +251,14 @@ export function ModelsHome({
     const timer = setTimeout(() => {
       // Without a search, the starter list (GGUF) is the catalog whatever the format.
       const asked: ModelFormat[] = format !== 'all' ? [format] : webQuery ? formats : ['gguf'];
-      Promise.all(asked.map(f => window.nekko.engineCatalog(webQuery || undefined, f))).then((lists) => {
-        if (live) setCatalog(mergeCatalogs(lists));
+      Promise.all(asked.map(f => window.nekko.engineCatalog(webQuery || undefined, f, webSort))).then((lists) => {
+        if (live) setCatalog(mergeCatalogs(lists, webQuery ? webSort : 'best'));
       }).catch(() => {
         if (live) { setCatalog([]); setError(tx('Hugging Face is unavailable. Your downloaded models are still here.')); }
       }).finally(() => { if (live) setSearching(false); });
     }, webQuery ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [webQuery, format, formats, external]);
+  }, [webQuery, format, formats, external, webSort]);
   // A new search starts with nothing open and the remixes folded.
   useEffect(() => { setShowMore(false); }, [webQuery]);
 
@@ -297,7 +306,7 @@ export function ModelsHome({
   // Not downloaded yet: only once there is something to look for (a search, or Pictures and Video, which list the set-up picks).
   const browsing = !!webQuery || listKind === 'image' || listKind === 'video';
   const moreIds = useMemo(() => new Set(shelves.more.map(m => m.id)), [shelves]);
-  // In the order the search answered (popular and trending alternating), not by name.
+  // In the order the search answered (the chosen sort), not by name.
   const newRows = useMemo(() => {
     if (!browsing) return [];
     const rank = new Map(catalog.map((m, i) => [m.id, i]));
@@ -338,7 +347,7 @@ export function ModelsHome({
         <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-xs">
           {facts && !problem && <span className="text-ink-faint" data-model-facts>{facts}</span>}
           <span className={companionReason ? 'text-warning-text' : LINE_TONE[line.tone]} title={companionReason ? undefined : line.title} data-model-line>
-            {installed && !problem ? (loaded ? tx('In memory') : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? line.text}
+            {installed && !problem ? (loaded ? tx('In memory') : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? [!installed && webQuery && sortFact(f, webSort), line.text].filter(Boolean).join(' · ')}
           </span>
           {draftCount && <span className="text-ink-soft">{draftCount === 1 ? tx('1 add-on') : tx('{n} add-ons', { n: draftCount })}</span>}
           {problem ? (
@@ -458,7 +467,11 @@ export function ModelsHome({
           {note && <p role="status" className="py-(--q-tight) text-xs text-ink-soft" data-kind-note>{note}</p>}
           {rows(installedRows)}
           {external && <p className="py-(--q-tight) text-xs text-ink-soft" data-external-model-source>{tx('Search here filters models on this machine. Browse {source} to find new models.', { source: source.label })}</p>}
-          {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? tx('From Hugging Face') : tx('Set up by Nekko')}</h4>}
+          {/* A sort that finds nothing keeps its heading, so it can be changed back. */}
+          {(newMain.length > 0 || (!external && !!webQuery && (extra.length > 0 || webSort !== 'best'))) && <div className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) flex flex-wrap items-center justify-between gap-2`}>
+            <h4 className="quiet-group-label" data-new-models>{webQuery ? tx('From Hugging Face') : tx('Set up by Nekko')}</h4>
+            {webQuery && <CatalogSortSelect value={webSort} onChange={sort => { setWebSort(sort); selectFamily(null); }} />}
+          </div>}
           {rows(newMain)}
           {extra.length > 0 && <button type="button" className="btn btn-ghost mt-2 text-xs" aria-expanded={showMore} data-more-models onClick={() => setShowMore(v => !v)}>{showMore ? tx('Hide {n} more from Hugging Face', { n: extra.length }) : tx('Show {n} more from Hugging Face', { n: extra.length })}</button>}
           {showMore && extra.length > 0 && <p className="py-1 text-xs text-ink-faint" data-more-note>{tx('Not set up by Nekko. These may need extra files, or not start.')}</p>}
@@ -472,8 +485,12 @@ export function ModelsHome({
   );
 }
 
-/** Several formats' answers as one list: interleaved, so no format buries the others, each repository once. */
-export function mergeCatalogs(lists: CatalogModel[][]): CatalogModel[] {
+/**
+ * Several formats' answers as one list, each repository once: interleaved for
+ * best match, so no format buries the others, and by the figure itself for the
+ * other orders.
+ */
+export function mergeCatalogs(lists: CatalogModel[][], sort: CatalogSort = 'best'): CatalogModel[] {
   const seen = new Set<string>();
   const out: CatalogModel[] = [];
   for (let i = 0; i < Math.max(0, ...lists.map(l => l.length)); i++) {
@@ -482,7 +499,31 @@ export function mergeCatalogs(lists: CatalogModel[][]): CatalogModel[] {
       if (m && !seen.has(m.id)) { seen.add(m.id); out.push(m); }
     }
   }
+  if (sort === 'newest') out.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  if (sort === 'downloads') out.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
   return out;
+}
+
+export const CATALOG_SORT_LABELS: Record<CatalogSort, string> = {
+  best: msg('Best match'),
+  newest: msg('Newest'),
+  downloads: msg('Most downloads'),
+};
+
+/** The order of the Hugging Face results, beside their heading. */
+function CatalogSortSelect({ value, onChange }: { value: CatalogSort; onChange: (value: CatalogSort) => void }) {
+  return (
+    <select
+      className="models-inline-select"
+      aria-label={tx('Sort Hugging Face results')}
+      title={tx('Sort Hugging Face results')}
+      data-catalog-sort
+      value={value}
+      onChange={e => onChange(e.target.value as CatalogSort)}
+    >
+      {(Object.keys(CATALOG_SORT_LABELS) as CatalogSort[]).map(sort => <option key={sort} value={sort}>{tx(CATALOG_SORT_LABELS[sort])}</option>)}
+    </select>
+  );
 }
 
 /** The order of the installed models, as words with a caret beside the count. */

@@ -237,6 +237,7 @@ async fn a_stalled_ollama_show_costs_the_chat_its_think_field_not_the_reply() {
         chunks,
         vec![
             ProviderChunk::Usage {
+                cost_usd: None,
                 cache_read_tokens: None,
                 cache_write_tokens: None,
                 input_tokens: 0,

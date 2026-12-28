@@ -2,7 +2,8 @@
 // HTML prototype, a localhost preview server and an image, in dark and light
 // (or, with NEKKO_CHAT_ARTIFACTS_REPLY=named, one naming them in code spans;
 // with =refs, one citing code files and PRs; with =talk, one that names
-// files it never made, beside a page and an image that exist).
+// files it never made, beside a page and an image that exist; with =docs, one
+// linking a design beside a Markdown report).
 // Launch through layout-evidence-integration.cjs with
 // NEKKO_LAYOUT_SANDBOX=chat-artifacts-evidence-sandbox.cjs. Never shows or
 // focuses a window, never reads host files (readFile is stubbed in the page).
@@ -60,8 +61,17 @@ const talk = [
   '',
   'The [pricing page prototype](C:/demo/prototypes/pricing/index.html) is ready, with `C:/demo/prototypes/pricing/hero.svg` for the header.',
 ].join('\n');
+// NEKKO_CHAT_ARTIFACTS_REPLY=docs: a design and a Markdown report side by side,
+// so the two cards' sizes and looks can be compared, and a report that is missing.
+const markdown = [
+  '# Credential proxy', '', 'How an agent uses a key it never sees. The proxy adds the key to the request',
+  'on its way out, so the chat, the logs and `credential_proxy` itself hold only a name.', '',
+  '## Recommendation', '', '- Keep the key in the vault and pass a **name** to the agent.', '- Allow each key only the hosts it is for.', '- Show every use in the activity list.', '',
+  '## Options', '', '| Option | Risk |', '| --- | --- |', '| Environment | High |', '| Proxy | Low |',
+].join('\n');
+const docs = 'The [pricing page design](C:/demo/nekko-designs/pricing-design.html) is ready, and the reasoning is in [Credential proxy](C:/demo/reports/credential-proxy-2026-12-26.md) and [Old notes](C:/demo/reports/old-notes.md).';
 const variant = process.env.NEKKO_CHAT_ARTIFACTS_REPLY;
-const replyText = variant === 'named' ? named : variant === 'refs' ? refs : variant === 'talk' ? talk : reply;
+const replyText = variant === 'named' ? named : variant === 'refs' ? refs : variant === 'talk' ? talk : variant === 'docs' ? docs : reply;
 
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:|about:)/.test(d.url) }));
@@ -86,7 +96,7 @@ app.whenReady().then(async () => {
     await wait(500);
     await run(`(() => {
       const f = window.layoutFixture;
-      const files = { 'C:/demo/prototypes/pricing/index.html': ${JSON.stringify(html)}, 'C:/demo/prototypes/pricing/hero.svg': ${JSON.stringify(svg)} };
+      const files = { 'C:/demo/prototypes/pricing/index.html': ${JSON.stringify(html)}, 'C:/demo/prototypes/pricing/hero.svg': ${JSON.stringify(svg)}, 'C:/demo/nekko-designs/pricing-design.html': ${JSON.stringify(html)}, 'C:/demo/reports/credential-proxy-2026-12-26.md': ${JSON.stringify(markdown)} };
       // The desktop preload's isolated-preview bridge, stubbed so the Interactive action shows.
       window.nekkoPreview = { open: async () => {} };
       f.bridge.readFile = async p => files[p] != null ? { content: files[p], binary: false, truncated: false } : Promise.reject(new Error('missing'));

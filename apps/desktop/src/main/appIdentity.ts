@@ -2,6 +2,7 @@ import type { App, AppDetailsOptions } from 'electron';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { defaultUserDataDir } from '@nekko-agent/profile/user-data';
+import { stagingProfileDir } from './profileMove.js';
 
 /** The profile folder name. */
 const PROFILE = 'Nekko Agent';
@@ -13,7 +14,18 @@ const PROFILE = 'Nekko Agent';
  * the profile location independent of display-name details.
  */
 export function preservePackagedProfile(app: Pick<App, 'isPackaged' | 'getPath' | 'setPath'>, root = defaultUserDataDir()): void {
-  const profile = join(root, 'desktop');
+  pinProfile(app, join(root, 'desktop'));
+}
+
+/**
+ * Run this launch on a throwaway profile, leaving the data folder untouched so
+ * an older one can move into it (profileMove.ts).
+ */
+export function useStagingProfile(app: Pick<App, 'setPath'>, root = defaultUserDataDir()): void {
+  pinProfile(app, stagingProfileDir(root));
+}
+
+function pinProfile(app: Pick<App, 'setPath'>, profile: string): void {
   mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);

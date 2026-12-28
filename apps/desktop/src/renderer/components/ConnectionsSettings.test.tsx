@@ -21,7 +21,7 @@ function toggles(settings: AppSettings, update = vi.fn()) {
 vi.mock('react', async (original) => {
   const React = await original<typeof import('react')>();
   // Rendered outside React here: state stays at its initial value, effects never run.
-  return { ...React, useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}], useEffect: () => {} };
+  return { ...React, useState: (v: unknown) => [typeof v === 'function' ? (v as () => unknown)() : v, () => {}], useEffect: () => {}, useContext: (c: { _currentValue: unknown }) => c._currentValue };
 });
 
 // Polls never run here (effects do not); the hook reads the pane and window, which need a renderer.

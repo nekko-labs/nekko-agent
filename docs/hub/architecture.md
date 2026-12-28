@@ -54,7 +54,7 @@ Status: implemented, unit and isolated fixture interaction tested; image/motion 
 
 ## Where data lives
 
-Nekko Agent is local-first. Everything you can run yourself works without a database; Postgres is only behind the hosted Nekko Cloud API.
+Nekko Agent is local-first. Everything you can run yourself works without a database; Postgres is only behind the hosted Nekko Cloud API. [Projects and dependencies](projects-and-dependencies.md) explains how repository grouping, managed worktrees and dependency caches relate to access and storage.
 
 ```text
  your computer                              Nekko Cloud (hosted, optional)

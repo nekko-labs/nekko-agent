@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { COMPUTER_ICONS, type ComputerLobbyEvent, type NearbyComputer, parsePairingLink, pairingLink, relayRoute, type ComputerState, type ComputerStatus, type NekkoApi } from '@nekko-agent/shared';
 import { COMPUTER_ICON_GLYPHS } from '../icons.js';
 import { activeProfile } from '../profiles.js';
@@ -8,6 +8,8 @@ import { pairingAlts } from './RemoteAccess.js';
 import { Toggle } from './primitives/Toggle.js';
 import { StatusDot } from './primitives/index.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
+import { tx } from '../texts.js';
+import { NetworkAskNote, useNetworkAsk } from '../networkAsk.js';
 
 const STATE_LABEL: Record<ComputerState, string> = {
   connecting: 'Connecting',
@@ -114,10 +116,18 @@ export function ComputersSection() {
     return () => { live = false; off(); offLobby(); void window.nekko.closeComputerLobby().catch(() => {}); };
   }, []);
 
+  const waitsForNetwork = useNetworkAsk((s) => s.waiting.includes('network-visibility'));
   const lookNearby = async () => {
     setNearby(null);
-    setNearby(await window.nekko.nearbyComputers().catch(() => []));
+    setError(null);
+    setNearby(await window.nekko.nearbyComputers().catch((e) => { setError(String((e as Error)?.message ?? e)); return []; }));
   };
+  // Answered: look now, since the search before it found nothing by design.
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !waitsForNetwork && adding) void lookNearby();
+    waited.current = waitsForNetwork;
+  }, [waitsForNetwork, adding]);
 
   const join = async (found: NearbyComputer) => {
     setError(null);
@@ -177,7 +187,7 @@ export function ComputersSection() {
 
   return (
     <SettingsSection
-      title="Computers"
+      title={tx('Computers')}
       help="See and run agents on your other computers from here. Each one stays on its own machine, with its own files, models and accounts."
       actions={<button className="btn btn-primary py-1 text-xs" onClick={() => { if (!adding) void lookNearby(); setAdding(!adding); setError(null); }}>Add a computer</button>}
     >
@@ -198,6 +208,8 @@ export function ComputersSection() {
               <p className="mt-(--q-inline) text-sm" data-nearby-code>Check that {joining.name} shows <strong className="tabular-nums">{joining.code}</strong>, then tap Pair there.</p>
             ) : nearby === null ? (
               <p className="mt-(--q-inline) text-xs text-ink-faint">Looking…</p>
+            ) : waitsForNetwork ? (
+              <NetworkAskNote id="network-visibility" />
             ) : nearby.length === 0 ? (
               <p className="mt-(--q-inline) text-xs text-ink-faint">None found. On the other computer, open Settings, Computers, and make a link: while it works, that computer is listed here.</p>
             ) : (

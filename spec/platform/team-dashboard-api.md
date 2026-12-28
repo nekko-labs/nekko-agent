@@ -330,8 +330,10 @@ Verifies the HMAC and that `exp > now()`. Returns the image with:
 }
 ```
 
-Sends from `Nekko Agent Support <support@nekkoagent.com>` via Resend. Sets
-`feedback_triage.status = 'replied'` and inserts a `feedback_replies` row.
+Sends from `Nekko Agent <hello@mail.nekkoagent.com>` via Resend, with answers going
+to `hello@nekkoagent.com`. Once the email is accepted, sets
+`feedback_triage.status = 'replied'` and inserts a `feedback_replies` row. When it
+isn't, nothing is recorded, so the reply can be sent again.
 
 **Response (202):** `{ "sent": true }`
 
@@ -339,6 +341,8 @@ Sends from `Nekko Agent Support <support@nekkoagent.com>` via Resend. Sets
 - 400: `{"error":"invalid-email"}` for a malformed `to` address
 - 400: `{"error":"empty-body"}`
 - 429: rate limit (10 replies per staff member per minute)
+- 502: `{"error":"email-failed"}` when Resend refuses or does not answer
+- 503: `{"error":"email-not-configured"}` when no `RESEND_API_KEY` is set
 
 ## Outreach
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AppSettings, PromptProfileName } from '@nekko-agent/shared';
 import { SettingRow, SettingsLabel, SettingsSection } from './SettingsSection.js';
+import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
 import { msg, tx, useTexts } from '../texts.js';
 
@@ -85,12 +86,11 @@ export function PromptProfilesSettings({ settings, update }: { settings: AppSett
   const savedText = typeof instructions[selected] === 'string' ? instructions[selected] : '';
   const active = PROFILES.find((p) => p.id === tab)!;
   return (
-    <SettingsSection id="prompt-profiles" title={tx('System prompt size')} help={tx('Nekko can give small models a shorter built-in prompt. Your own System prompt above is added to every profile.')}>
+    <SettingsSection id="prompt-profiles" title={tx('System prompt size')} help={tx('Nekko can give small models a shorter built-in prompt. Your own system prompt is added to every size.')}>
       <SettingRow
         title={tx('Choose automatically')}
         detail={tx('Small for small local models and short windows, Large for big ones, Medium otherwise. Off gives every model the Large prompt.')}
-        htmlFor="prompt-profiles-auto"
-        control={<input id="prompt-profiles-auto" type="checkbox" checked={settings.promptProfiles?.auto === true} onChange={(e) => update({ promptProfiles: { ...settings.promptProfiles, auto: e.target.checked } })} />}
+        control={<Toggle label={tx('Choose automatically')} value={settings.promptProfiles?.auto === true} onChange={(auto) => update({ promptProfiles: { ...settings.promptProfiles, auto } })} />}
       />
       <div role="tablist" aria-label={tx('Built-in prompt')} className="mt-(--q-group) flex gap-4">
         {PROFILES.map((p) => (

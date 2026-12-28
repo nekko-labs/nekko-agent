@@ -80,8 +80,8 @@ until the user came back. Every user and project now gets the watch by default.
   at the end of the scrolling chat. Expand it to see why it exists and how
   to stop it. The sidebar's **Watching** group and the idle (Zz) glyph count
   it like any active watch.
-- Settings › Tools › Pull requests, behind **Show advanced settings** below
-  Expert (and the first-run Work tracking step):
+- Settings › Git › Issues and pull requests (and the first-run Work tracking
+  step):
   **Watch each PR until it is merge-ready**, on unless turned off
   (`pullRequests.watchUntilMergeReady`). The watch details spell out that path.
 - `session:watches` views carry `auto: true` for these watches.

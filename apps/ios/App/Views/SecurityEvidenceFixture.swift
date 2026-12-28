@@ -17,6 +17,8 @@ struct SecurityEvidenceFixture: View {
     @State private var connection: SecurityEvidenceConnection
     @State private var ready = false
     @State private var callSummary = "Calls: 0; accepted: 0"
+    @State private var reconnectSummary = "Reconnects: 0"
+    @State private var drawnRetry = "Retry drawn: none"
 
     /// Both options use only protocols available on the evidence baseline.
     /// -securityEvidenceQuestion YES substitutes a question for the approval.
@@ -52,11 +54,18 @@ struct SecurityEvidenceFixture: View {
                             .accessibilityIdentifier("securityEvidence.failure")
                         Button("Succeed") { connection.setMode(.success) }
                             .accessibilityIdentifier("securityEvidence.success")
-                        Button("Inspect calls") { callSummary = connection.summary }
+                        Button("Inspect calls") {
+                            callSummary = connection.summary
+                            reconnectSummary = connection.reconnectSummary
+                            let r = DrawnFrames.drawnRetry
+                            drawnRetry = "Retry drawn: \(r.minX) \(r.minY) \(r.width) \(r.height)"
+                        }
                             .accessibilityIdentifier("securityEvidence.inspect")
                     }
                     Text("Link: \(store.conn.rawValue)").accessibilityIdentifier("securityEvidence.status")
                     Text(callSummary).accessibilityIdentifier("securityEvidence.calls")
+                    Text(reconnectSummary).accessibilityIdentifier("securityEvidence.reconnects")
+                    Text(drawnRetry).accessibilityIdentifier("securityEvidence.drawnRetry")
                 }
                 .font(.caption)
                 .buttonStyle(.plain)
@@ -104,8 +113,11 @@ private final class SecurityEvidenceConnection: RemoteConnection, @unchecked Sen
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var attempts = 0
     private var accepted = 0
+    private var reconnects = 0
 
     var summary: String { lock.withLock { "Calls: \(attempts); accepted: \(accepted)" } }
+    /// How many times the app asked to dial again: Retry on a response does, so a tap that reached it shows here.
+    var reconnectSummary: String { lock.withLock { "Reconnects: \(reconnects)" } }
 
     func setMode(_ mode: Mode) {
         let handler = lock.withLock {
@@ -123,7 +135,10 @@ private final class SecurityEvidenceConnection: RemoteConnection, @unchecked Sen
     func connect() { if controls { setMode(lock.withLock { mode }) } }
     func close() {}
     func nudge() {}
-    func reconnect() { connect() }
+    func reconnect() {
+        lock.withLock { reconnects += 1 }
+        connect()
+    }
     func registerPush(token: String) async throws {}
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {

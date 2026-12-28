@@ -31,6 +31,13 @@ The **Downloads** and **Folders** tabs and the **On this machine / Find new mode
 
 **Searching for a new release.** The catalog asks Hugging Face for the most downloaded and the trending matches at once and alternates the two lists, each repository once (`crates/nekko-engine/src/catalog.rs`, `interleave_search`). Download counts trail a release by days, so the trending list is what brings a model from this week into the 20 results.
 
+**Sorting the Hugging Face results** `[implemented 2026-12-24, #5766; unit-tested and checked in the isolated renderer; not yet checked in the packaged app]`. With a search, the **From Hugging Face** heading carries its own sort, separate from the one for installed models: **Best match** (the default, the alternating order above), **Newest** (when the repository was published, not last updated) and **Most downloads**. Request (Philip): "we need sorting for online model searching. (best match, newest, most downloads)".
+
+- The sort is sent to Hugging Face, so it picks which 20 results come back, not just their order on screen. With several formats, the answers are merged by date or downloads.
+- Under Newest and Most downloads each row leads with the figure it is placed by ("added 3 days ago", "1.7M downloads"). A family takes its newest or most downloaded repository.
+- The choice lasts while the page is open. The sort stays on screen when it finds nothing, so it can be changed back.
+- Newest shows whatever was just published, including repositories nobody has downloaded yet.
+
 ## Supersedes
 
 Where older spec files say **Find new models** or **On this machine** as a half of the page (engines, AirLLM, hardware-aware recommendations, run options, the Models page rework), they now mean this one list: a search covers both, and every format this machine runs (since 2026-12-09).

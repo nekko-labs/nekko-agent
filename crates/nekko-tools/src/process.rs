@@ -601,6 +601,17 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
             }
             let Some(sid) = session(ctx) else { return Ok(ToolResult::err(call, NO_CHAT)) };
             let cwd = cwd?;
+            let managed = match ctx.managed_launch(call, &cwd).await {
+                Ok(launch) => launch,
+                Err(e) => return Ok(ToolResult::err(call, e)),
+            };
+            if let Some(launch) = &managed {
+                env.clone_from(&launch.env);
+                if auto_git {
+                    env.extend(hardened_git_env());
+                }
+            }
+
             let workspace_id = ctx.workspaces.iter().find(|w| w.path == cwd).map(|w| w.id.clone());
             let name = match a.get("name") {
                 Some(Value::String(n)) if !js::trim(n).is_empty() => {
@@ -632,12 +643,15 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                 cwd: &cwd,
                 name,
                 env: &env,
-                confine: Some(&confinement),
+                confine: Some(managed.as_ref().map_or(&confinement, |scope| &scope.confinement)),
             };
             if let Ok(left) = tokio::task::spawn_blocking(nekko_machine::memory::headroom).await
                 && left < nekko_machine::memory::CRITICAL_BYTES
             {
                 return Ok(ToolResult::err(call, "Not started: less than 1 GiB of memory headroom. List jobs with read_process and stop finished work before retrying.".to_string()));
+            }
+            if ctx.cancel.is_cancelled() {
+                return Ok(ToolResult::err(call, "Command canceled before launch."));
             }
             match procs.start(req, mirror) {
                 Ok(info) => {

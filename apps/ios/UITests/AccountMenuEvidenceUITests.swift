@@ -32,6 +32,20 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         attach(app, "iphone-account-menu-signed-in-expanded")
     }
 
+    func testOfflineUsageEvidence() {
+        let app = launch(["-uiTestCloudAccount"])
+        openMenu(app)
+        let account = app.buttons["chats.menu.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        account.tap()
+        let usage = app.buttons["Usage and limits"]
+        XCTAssertTrue(usage.waitForExistence(timeout: 5))
+        usage.tap()
+        XCTAssertTrue(app.navigationBars["Usage and limits"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 20))
+        attach(app, "iphone-usage-offline")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",

@@ -260,6 +260,32 @@ async fn a_file_a_reply_made_is_sent_at_once_and_keeps_what_the_app_said_of_it()
     let _ = cloud.note_files(vec![made("From the reply")]).await;
     assert_eq!(lock(&cloud.state).library_files[&path].title, "From the app");
 
+    // The original goes, the chat's copy doesn't: the file stays listed and is not deleted there.
+    let copy = dir.path().join("kept.html");
+    std::fs::copy(&path, &copy).unwrap();
+    let original = std::fs::metadata(&path).unwrap().modified().unwrap();
+    std::fs::File::options().write(true).open(&copy).unwrap().set_modified(original).unwrap();
+    let find = copy.clone();
+    cloud.set_kept_files(Arc::new(move |_| find.is_file().then(|| find.clone())));
+    std::fs::remove_file(&path).unwrap();
+    // As a push the service accepted leaves it.
+    let at = original.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
+    let key_id = cloud.key_id();
+    let sent = LibrarySynced { modified_at: at, size: 11, key_id, digest: "d".into(), ..Default::default() };
+    let _ = cloud.edit(|s| {
+        s.library.insert(path.clone(), sent);
+    });
+    let pushes = calls.get("/v1/sync/push");
+    cloud.push_library("nk_token").await.unwrap();
+    assert!(lock(&cloud.state).library_files.contains_key(&path));
+    assert!(!lock(&cloud.state).library[&path].deleted);
+    assert_eq!(calls.get("/v1/sync/push"), pushes, "the same file is not sent again");
+    // The chat is deleted, and its copy with it.
+    std::fs::remove_file(&copy).unwrap();
+    let _ = cloud.push_library("nk_token").await;
+    assert!(calls.get("/v1/sync/push") > pushes, "and now it is deleted there");
+    assert!(!lock(&cloud.state).library_files.contains_key(&path));
+
     // Library sync off on this computer: nothing is listed and nothing is asked.
     let _ = cloud.edit(|s| {
         s.library_files.clear();
@@ -269,4 +295,49 @@ async fn a_file_a_reply_made_is_sent_at_once_and_keeps_what_the_app_said_of_it()
     cloud.note_files(vec![made("Private")]).await.unwrap();
     assert!(lock(&cloud.state).library_files.is_empty());
     assert_eq!(calls.total(), before);
+}
+
+#[tokio::test]
+async fn picker_gate_limits_rejections_but_not_withdrawal_or_a_new_session() {
+    let calls = Arc::new(Calls::default());
+    let seen = calls.clone();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let seen = seen.clone();
+        async move {
+            let key = format!("{} {}", req.method(), req.uri().path());
+            let n = *lock(&seen.0).entry(key.clone()).and_modify(|n| *n += 1).or_insert(1);
+            let (status, value) = match key.as_str() {
+                "GET /v1/auth/me" => (200, json!({"account":{"features":{"ci-fleet":n > 1}}})),
+                "PUT /v1/runners/presence" if n == 1 => (404, json!({"error":"not-found"})),
+                _ => (200, json!({})),
+            };
+            axum::response::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(value.to_string()))
+                .unwrap()
+        }
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = synced(dir.path(), url);
+    let beat = || cloud.runner_presence(Some(json!({"runners":[]})));
+    for _ in 0..2 {
+        assert!(beat().await.unwrap_err().contains("isn't available"));
+    }
+    assert_eq!(calls.total(), 1);
+    lock(&cloud.live).picker_gate.as_mut().unwrap().0.mark("nk_test", Instant::now() - Duration::from_secs(301));
+    for _ in 0..2 {
+        assert!(beat().await.unwrap_err().contains("isn't available"));
+    }
+    assert_eq!(calls.get("PUT /v1/runners/presence"), 1);
+    cloud.runner_presence(None).await.unwrap();
+    assert_eq!(calls.get("DELETE /v1/runners/presence"), 1);
+    cloud.vault.set("token", "nk_next").unwrap();
+    beat().await.unwrap();
+    beat().await.unwrap();
+    assert_eq!(calls.get("GET /v1/auth/me"), 3);
+    assert_eq!(calls.get("PUT /v1/runners/presence"), 3);
 }

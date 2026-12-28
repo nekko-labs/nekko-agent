@@ -274,4 +274,7 @@
     <!-- New chat as a composer (#2459). -->
     <string name="chats_photo_unreadable">Dieses Bild konnte nicht gelesen werden.</string>
     <string name="chats_choose_model">Modell wählen</string>
+    <string name="chats_load_earlier">Ältere Nachrichten laden</string>
+    <string name="chats_loading_earlier">Ältere Nachrichten werden geladen…</string>
+    <string name="chats_retry_earlier">Erneut versuchen</string>
 </resources>

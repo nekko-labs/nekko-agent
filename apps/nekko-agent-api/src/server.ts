@@ -25,11 +25,12 @@ import { registerHypergate } from "./hypergate.js";
 import { MAX_FRAME_BYTES as MAX_SOCKET_FRAME, registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
 import { registerFleet } from "./fleet.js";
 import { registerPrivacyCases } from "./privacy-cases.js";
-import { registerOrgs } from "./orgs.js";
+import { type OrgLimits, registerOrgs } from "./orgs.js";
 import { registerRelay, type RelayOptions } from "./relay.js";
 import { registerRunners, type RunnersOptions } from "./runners.js";
 import { registerBlobs } from "./blobs.js";
 import { FolderBlobStore } from "./blob-store.js";
+import { type Leader, passToLeader } from "./leader.js";
 import type { LiveLimits } from "./share-live.js";
 import { registerShares } from "./shares.js";
 import { Presence, registerPresence } from "./presence.js";
@@ -74,6 +75,8 @@ export interface ServerOptions {
   orgsEnabled?: boolean;
   /** Lower-case emails; when non-empty only these accounts may create orgs, accept invites or use the org fleet. */
   orgsAllowedEmails?: string[];
+  /** People and computers one org may hold; 5,000 of each by default. */
+  orgLimits?: Partial<OrgLimits>;
   /**
    * Account gate (issue #2932): when either list is non-empty only accounts
    * with a proven email in them may sign in or use a token. Lower-case.
@@ -118,6 +121,8 @@ export interface ServerOptions {
    * the idle process; `false` turns it off.
    */
   memoryGate?: MemoryGate | false;
+  /** Which of two machines does the work (leader.ts); without it this process does everything. */
+  leader?: Leader;
   /** Fleet presence kept in memory (presence.ts); tests pass one with a clock they control. */
   presence?: Presence;
   /** Online computers according to the relay (NEKKO_RELAY_PRESENCE_URL); without it the memory lease alone decides. */
@@ -198,6 +203,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const logger = opts.logger ? { serializers: LOG_SERIALIZERS, ...(typeof opts.logger === "object" ? opts.logger : {}) } : false;
   const app = Fastify({ logger, trustProxy: (_addr: string, hop: number) => hop === 0, bodyLimit: 8 * 1024 });
   if (opts.behindFly ?? !!process.env.FLY_APP_NAME) app.decorate("behindFly", true as const);
+  if (opts.leader) passToLeader(app, opts.leader);
   // Nothing served here is meant to run a script, load from another site or sit in a frame.
   // A page that needs its own policy (the OAuth forms) sets it first.
   app.addHook("onSend", async (_req, reply) => {
@@ -420,7 +426,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
     });
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
-    if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
+    if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails, limits: opts.orgLimits });
     // Determine which billing provider to use. billingProvider takes precedence over stripe
     // (lets tests and dev run simulated mode even when Stripe keys are present).
     const activeBillingProvider: BillingProvider | undefined =

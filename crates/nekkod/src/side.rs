@@ -121,7 +121,7 @@ pub(crate) async fn complete_within(
             "maxOutputTokens": max_output_tokens,
             "think": false,
             "purpose": purpose,
-            "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
+            "promptCaching": true,
         },
         "timeoutMs": timeout_ms,
         "usageOnFailure": true,

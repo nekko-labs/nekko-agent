@@ -247,8 +247,9 @@ struct NewChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .clearsKeyboardBar()
         .coordinateSpace(name: Self.addMenuSpace)
-        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox) }
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox, openFoot: true) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
@@ -269,8 +270,11 @@ struct NewChatView: View {
             .opacity(clamp01((morph.p - 0.6) * 2.5))
             .frame(maxHeight: .infinity, alignment: .top)
             composer
-                .padding(.horizontal, 16).padding(.bottom, 4)
+                // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
+                .padding(.horizontal, 16).padding(.bottom, 4 + 8 * clamp01(morph.p))
                 .frame(maxWidth: 600 + 32)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .clearsKeyboardBar()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: Self.addMenuSpace)
@@ -441,7 +445,8 @@ struct NewChatView: View {
     }
 
     private var sentBefore: Bool {
-        ConnectChecklist.sentBefore(remembered: app.prefs.firstMessageSent,
+        // Read on every keystroke, so every chat is looked through only until one was sent.
+        app.prefs.firstMessageSent || ConnectChecklist.sentBefore(remembered: app.prefs.firstMessageSent,
                                     exchangeCounts: (store.chats(on: nil) + phone.summaries).map(\.exchangeCount))
     }
 

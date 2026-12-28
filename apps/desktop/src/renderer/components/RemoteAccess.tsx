@@ -6,9 +6,10 @@ import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
 import { RouterIcon, LogOutIcon } from '../gentleface-icons.js';
 import { CheckIcon, ComputerIcon, GlobeIcon, PhoneIcon } from '../icons.js';
-import { SECURITY_SECTION_ID } from './security/SecuritySettings.js';
+import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { tx, useTexts, msg } from '../texts.js';
+import { NetworkAskNote, startLocalRelay } from '../networkAsk.js';
 
 /**
  * Settings card for phone remote control: expose this machine over a relay,
@@ -252,7 +253,7 @@ export function RemoteAccess() {
     if (problem) return;
     setBusy(true);
     try {
-      const target = await relayToEnable(url.trim(), { url: url.trim(), local }, localRelay, () => window.nekko.localRelayStart());
+      const target = await relayToEnable(url.trim(), { url: url.trim(), local }, localRelay, startLocalRelay);
       if (target.started) setLocalRelay(target.started);
       if (!target.url) return setUrlProblem(target.problem);
       setStatus(await window.nekko.enableRemote(target.url));
@@ -294,7 +295,7 @@ export function RemoteAccess() {
     try {
       let tailnetUrl = tailnetUrlOf(status, localRelay);
       if (next.tailscale && localRelay?.url) {
-        const t = await relayToEnable(localRelay.url, { url: localRelay.url, local: true }, localRelay, () => window.nekko.localRelayStart());
+        const t = await relayToEnable(localRelay.url, { url: localRelay.url, local: true }, localRelay, startLocalRelay);
         if (t.started) setLocalRelay(t.started);
         if (!t.url) return setUrlProblem(t.problem);
         tailnetUrl = t.url;
@@ -796,7 +797,7 @@ export function LocalRelayCard({
   const toggle = async () => {
     setBusy(true);
     try {
-      const next = relay.enabled ? await window.nekko.localRelayStop() : await window.nekko.localRelayStart();
+      const next = relay.enabled ? await window.nekko.localRelayStop() : await startLocalRelay();
       setRelay(next);
       if (!relay.enabled && next.running && next.url) onUse?.(next.url);
     } finally {
@@ -865,6 +866,7 @@ export function LocalRelayView({
           {(relay.enabled ? tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and the relay starts by itself.') : tx('Tailscale isn’t connected on this computer. {link}, sign in on this computer and your phone, and start the relay.')).split('{link}')[1]}
         </p>
       )}
+      {relay.enabled && !relay.running && <NetworkAskNote id="local-relay" />}
       {relay.running && relay.url && (
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
           <code className="rounded-lg px-2 py-1 font-mono text-xs" style={{ background: 'var(--surface-2)' }}>
@@ -992,6 +994,7 @@ export function NetworkVisibilityView({ vis, busy, onChange }: { vis: NetworkVis
             {vis.addresses?.length ? <span className="font-mono"> ({vis.addresses.join(', ')})</span> : null}
           </span>
         )}
+        {vis.enabled && !vis.advertising && <NetworkAskNote id="network-visibility" className="mt-(--q-tight)" />}
         {vis.enabled && vis.error && <span className="mt-(--q-tight) block text-danger-text">{vis.error}</span>}
       </>}
       control={<Toggle value={vis.enabled} onChange={onChange} disabled={busy} label={tx('Visible on this network')} />}
@@ -1326,7 +1329,7 @@ export function ProtectComputerPrompt() {
     setHidden(true);
   };
   const setUp = () => {
-    document.getElementById(SECURITY_SECTION_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openSettingsGroup('security-card');
     dismiss();
   };
   return <ProtectComputerPromptView onSetUp={setUp} onDismiss={dismiss} />;

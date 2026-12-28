@@ -218,11 +218,11 @@ describe('the Look and layout setting', () => {
     host = document.createElement('div');
     root = createRoot(host);
     await act(async () => { root!.render(<ComposerStyleSection />); });
-    const radio = (id: string) => host.querySelector<HTMLInputElement>(`#composer-style-${id}`)!;
-    expect(radio('card').checked).toBe(true);
+    const radio = (id: string) => [...host.querySelectorAll<HTMLElement>('[role="radio"]')][id === 'card' ? 0 : 1];
+    expect(radio('card').getAttribute('aria-checked')).toBe('true');
     await act(async () => { radio('panel').click(); });
     expect(update).toHaveBeenCalledWith({ composerStyle: 'panel' });
-    expect(radio('panel').checked).toBe(true);
+    expect(radio('panel').getAttribute('aria-checked')).toBe('true');
     expect(window.localStorage.getItem('nekko.composerStyle')).toBe('panel');
     await act(async () => { radio('card').click(); });
     expect(update).toHaveBeenLastCalledWith({ composerStyle: 'card' });

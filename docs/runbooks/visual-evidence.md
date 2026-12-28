@@ -65,8 +65,10 @@ Inspect the derivative, not both copies by default. Put the **original** screens
 detached worktree per revision, the harness files from the harness commit (default the
 source), a simulator it creates, boots headless and deletes, `build-for-testing`, then
 `test-without-building -only-testing`. Before and after run one at a time. Output, with
-`revisions.txt`, `build.log`, the `.xcresult`, `shots/` and any video, goes to
-`.shots/ios-evidence/<label>/<before|after>/`. It needs Xcode, `xcodegen` and the
+`revisions.txt`, `build.log`, `shots/` and any video (compressed to 720p), goes to
+`.shots/ios-evidence/<label>/<before|after>/`. A failed run also leaves its `.xcresult`
+there. Stopping a run (Ctrl-C or `kill`) still deletes its simulator and worktree;
+`kill -9` cannot, so delete those by hand. It needs Xcode, `xcodegen` and the
 simulator runtime (default iOS 27.2); a missing runtime fails rather
 than comparing different OS versions. Fresh iOS 27.0 devices can trigger PosterBoard
 crash dialogs during setup (#5380). Use `--runtime com.apple.CoreSimulator.SimRuntime.iOS-27-0`
@@ -87,8 +89,8 @@ node scripts/ios-evidence-local.mjs --preset custom --baseline <sha> --source <s
 ```
 
 `--label` names the output folder, `--harness` and `--runtime` match the workflow
-inputs, `--only before|after` reruns one side and `--keep` leaves the worktrees for
-inspection. Diagnostics (a timing probe, a matched regression) use `--preset custom`
+inputs, `--only before|after` reruns one side and `--keep` leaves the worktrees (without
+their build output) and the `.xcresult` for inspection. Diagnostics (a timing probe, a matched regression) use `--preset custom`
 on the commits in question instead of a one-off workflow. Android evidence runs on
 Linux runners, which never queue, so its workflows stay as they are. Upload the shots
 with `node scripts/pr-media.mjs <pr>` as usual; say in the PR that the iPhone pair

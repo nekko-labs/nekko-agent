@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ConnectivityNotice } from '@nekko-agent/shared';
 import { tx } from '../texts.js';
+import { FolderTrustNotice } from './claude/FolderTrust.js';
 
 /** Persisted and live (including incognito) notices share ids; never duplicate them. */
 export function mergeConnectivityNotices(...groups: (readonly ConnectivityNotice[] | undefined)[]): ConnectivityNotice[] {
@@ -13,11 +14,14 @@ export function mergeConnectivityNotices(...groups: (readonly ConnectivityNotice
   return [...notices.values()].sort((a, b) => a.createdAt - b.createdAt).slice(-100);
 }
 
-export function ConnectivityNotices({ notices }: { notices: readonly ConnectivityNotice[] }) {
+/** `trustChat`: the chat a left-out folder can be trusted from; absent for one that runs or is kept elsewhere. */
+export function ConnectivityNotices({ notices, trustChat }: { notices: readonly ConnectivityNotice[]; trustChat?: string }) {
   const internet = notices.filter((n) => n.kind !== 'folderSettings');
   const folder = notices.filter((n) => n.kind === 'folderSettings');
   return <>
-    {folder.map((n) => <p key={n.id} role="note" className="text-xs text-ink-soft">{n.content}</p>)}
+    {folder.map((n) => trustChat
+      ? <FolderTrustNotice key={n.id} sessionId={trustChat} fallback={n.content} />
+      : <p key={n.id} role="note" className="text-xs text-ink-soft">{n.content}</p>)}
     <InternetNotices notices={internet} />
   </>;
 }

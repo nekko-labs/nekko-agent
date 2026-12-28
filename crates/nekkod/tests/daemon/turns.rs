@@ -768,6 +768,398 @@ async fn a_secret_reaches_commands_and_never_the_model_or_the_chat() {
     assert!(asked.contains("[secret NEKKO_T_TOKEN]"));
 }
 
+/// The secure run card: the person's values reach the program and nothing
+/// else, and only the block saved in the chat can run.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_hands_its_values_to_one_program_only() {
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----\nZmFrZWtleWxpbmVvbmVmb3J0ZXN0cw\nAbCd\n-----END PRIVATE KEY-----\n";
+    const TOKEN_VALUE: &str = "tok-nekko-0123456789";
+    // `cat` prints its input and the file; `printenv` prints the environment.
+    let push = "Send the key\nfile KEY: The key\ntext ID: The ID from KEY AuthKey_*.p8\nrun cat - {{KEY.path}}\ninput\nid={{ID}} key={{KEY}}";
+    let env = "Check the token\nsecret TOKEN: The token\nrun printenv TOKEN";
+    let fails = "Look for it\nsecret TOKEN: The token\nrun cat /nonexistent-nekko";
+    let refused = "Run it\nsecret TOKEN: The token\nrun bash -c env";
+    let slow = "Wait\nsecret TOKEN: The token\nrun sleep 60";
+    let reply = [push, env, fails, refused, slow].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_run", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "u1", "role": "user", "content": format!("```secure-run\n{env} \n```"), "createdAt": 1 },
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_run", "a1", body])).await;
+            if s["status"] != "running" {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+
+    let (status, view) = call("chat:secureRunCard", json!(["s_run", "a1", format!("{push}\r\n")])).await;
+    assert_eq!((status, view["card"]["title"].as_str()), (200, Some("Send the key")), "{view}");
+    assert_eq!(view["card"]["fields"][1]["from"], json!({ "field": "KEY", "pattern": "AuthKey_*.p8" }));
+    assert_eq!(view["run"]["status"], "open");
+
+    // Only the agent's saved words run: not an edited block, not another message's.
+    let edited = push.replace("run cat", "run cat /etc/hosts");
+    let given = json!({
+        "KEY": { "base64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, KEY), "fileName": "AuthKey_7K2Q.p8" }, "ID": { "text": "7K2Q" }
+    });
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", edited, given])).await;
+    assert_ne!(status, 200);
+    for (message, body) in [("u1", env), ("a1", refused)] {
+        let (_, view) = call("chat:secureRunCard", json!(["s_run", message, body])).await;
+        assert!(view["refused"].is_string(), "{view}");
+        let (status, _) =
+            call("chat:secureRun", json!(["s_run", message, body, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+        assert_ne!(status, 200);
+    }
+    // A missing value starts nothing, and the card can still run.
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", push, { "ID": { "text": "7K2Q" } }])).await;
+    assert_ne!(status, 200);
+
+    let (status, started) = call("chat:secureRun", json!(["s_run", "a1", push, given])).await;
+    assert_eq!((status, started["status"].as_str()), (200, Some("running")), "{started}");
+    let done = settled(push).await;
+    assert_eq!((done["status"].as_str(), done["exitCode"].as_i64()), (Some("worked"), Some(0)), "{done}");
+    // The input and the file both arrived whole, so both read back as the field's name.
+    let out = done["output"].as_str().unwrap();
+    assert_eq!(out.matches("[secret KEY]").count(), 2, "{out}");
+    assert!(out.starts_with("id=7K2Q key=") && !out.contains("ZmFr"), "{out}");
+    assert_eq!(done["kept"], json!({}));
+    let (_, again) = call("chat:secureRun", json!(["s_run", "a1", push, given])).await;
+    assert!(again.to_string().contains("finished"), "{again}");
+    let told = [
+        call("chat:secureRunEnd", json!(["s_run", "a1", push, "tell"])).await.1,
+        call("chat:secureRunEnd", json!(["s_run", "a1", push, "tell"])).await.1,
+    ];
+    assert_eq!(told, [json!(true), json!(false)]);
+
+    call("chat:secureRun", json!(["s_run", "a1", env, { "TOKEN": { "text": format!("{TOKEN_VALUE}\n") } }])).await;
+    assert_eq!(settled(env).await["output"], "[secret TOKEN]");
+
+    // A failure keeps the value: trying again needs nothing entered twice.
+    call("chat:secureRun", json!(["s_run", "a1", fails, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+    let failed = settled(fails).await;
+    assert_eq!((failed["status"].as_str(), failed["kept"]["TOKEN"]["bytes"].as_u64()), (Some("failed"), Some(20)));
+    let (status, _) = call("chat:secureRun", json!(["s_run", "a1", fails, {}])).await;
+    assert_eq!(status, 200);
+    assert_eq!(settled(fails).await["status"], "failed");
+
+    call("chat:secureRun", json!(["s_run", "a1", slow, { "TOKEN": { "text": TOKEN_VALUE } }])).await;
+    call("chat:secureRunEnd", json!(["s_run", "a1", slow, "stop"])).await;
+    assert_eq!(settled(slow).await["status"], "stopped");
+
+    // The audit trail names the command, and no file under the data folder holds a value.
+    let (_, trail) = call("audit:read", json!(["s_run"])).await;
+    let runs: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "secure_run").collect();
+    assert_eq!(runs.len(), 5, "{trail}");
+    assert_eq!(runs[0]["command"], "cat - {{KEY.path}}");
+    let mut left = Vec::new();
+    let mut dirs = vec![rig.data.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                let text = String::from_utf8_lossy(&bytes);
+                if text.contains("ZmFrZWtl") || text.contains(TOKEN_VALUE) {
+                    left.push(p);
+                }
+            }
+        }
+    }
+    assert!(left.is_empty(), "values left in {left:?}");
+    assert_eq!(std::fs::read_dir(rig.data.join("run/secure")).unwrap().count(), 0, "temporary folders stay");
+}
+
+/// **Move to Trash** takes only the file the run used, and only while it is
+/// still that file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_moves_only_the_file_it_used_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let trash = dir.path().join("trash");
+    std::fs::create_dir(&trash).unwrap();
+    let same = dir.path().join("AuthKey_1.p8");
+    let changed = dir.path().join("AuthKey_2.p8");
+    let other = dir.path().join("other.p8");
+    for f in [&same, &changed, &other] {
+        std::fs::write(f, "key-0123456789").unwrap();
+    }
+    let block =
+        "Send them\nfile ONE: One\nfile TWO: Two\nfile THREE: Pasted\nrun cat {{ONE.path}} {{TWO.path}} {{THREE.path}}";
+    let fails = "Look\nfile ONE: One\nrun cat /nonexistent-nekko {{ONE.path}}";
+    let reply = [block, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_trash", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig_env("secure_run_trash", session, json!({}), &[("NEKKO_TRASH_DIR", trash.to_str())]);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        until("the run to end", Duration::from_secs(10), || async {
+            let (_, s) = post(port, "chat:secureRunState", json!(["s_trash", "a1", body]), Some(TOKEN)).await;
+            (s["status"] != "running").then_some(s)
+        })
+        .await
+    };
+    let given = |path: Option<&std::path::Path>| {
+        let base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "key-0123456789");
+        json!({ "base64": base64, "fileName": "k.p8", "path": path })
+    };
+
+    // A failure offers nothing: the file is still needed.
+    call("chat:secureRun", json!(["s_trash", "a1", fails, { "ONE": given(Some(&other)) }])).await;
+    let failed = settled(fails).await;
+    assert_eq!((failed["status"].as_str(), &failed["files"]), (Some("failed"), &json!([])), "{failed}");
+    assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", fails, "ONE"])).await.0, 200);
+
+    let values = json!({ "ONE": given(Some(&same)), "TWO": given(Some(&changed)), "THREE": given(None) });
+    call("chat:secureRun", json!(["s_trash", "a1", block, values])).await;
+    let done = settled(block).await;
+    assert_eq!(done["status"], "worked", "{done}");
+    let fields: Vec<_> = done["files"].as_array().unwrap().iter().map(|f| f["field"].as_str().unwrap()).collect();
+    assert_eq!(fields, ["ONE", "TWO"], "a pasted key has no file");
+    assert!(same.exists(), "nothing moves by itself");
+
+    std::fs::write(&changed, "key-9876543210").unwrap();
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "TWO"])).await;
+    assert!(after["files"][1]["error"].as_str().unwrap().contains("has changed"), "{after}");
+    let (_, after) = call("chat:secureRunTrash", json!(["s_trash", "a1", block, "ONE"])).await;
+    assert_eq!((&after["files"][0]["trashed"], &after["files"][1]["trashed"]), (&json!(true), &json!(false)));
+    assert!(!same.exists() && trash.join("AuthKey_1.p8").exists());
+    assert!(changed.exists() && other.exists());
+    // Once, and only a field of this card.
+    for field in ["ONE", "THREE", "/etc/hosts"] {
+        assert_ne!(call("chat:secureRunTrash", json!(["s_trash", "a1", block, field])).await.0, 200, "{field}");
+    }
+}
+
+/// A reply whose card can't run goes back to the agent with the reason, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_secure_run_card_is_sent_back_to_the_agent_once() {
+    let bad = "Here:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv {{TOKEN}}\n```";
+    let good = "Fixed:\n\n```secure-run\nCheck it\nsecret TOKEN: The token\nrun printenv TOKEN\n```";
+    let sent = async |name: &str, replies: [&str; 3]| {
+        let session = json!({
+            "id": "s_fix", "title": "Named", "titleAuto": false, "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        });
+        let rig = turn_rig(name, session);
+        let model = scripted_model(replies.map(say_text).to_vec()).await;
+        let provider = json!({ "id": "mock", "kind": "openai-compat", "label": "Mock", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) });
+        write_settings(&rig, json!({ "providers": [provider], "defaultChatMode": "yolo", "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }] })).await;
+        let opts = json!({ "sessionId": "s_fix", "providerId": "mock", "modelId": "m", "text": "Check my token" });
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        until("the first reply", Duration::from_secs(20), || async {
+            (saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len() >= 2).then_some(())
+        })
+        .await;
+        // Long enough for a message that should not come.
+        let mut last = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let now = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().len();
+            if now == last {
+                break;
+            }
+            last = now;
+        }
+        let messages = saved_session(&rig, "s_fix")["messages"].as_array().unwrap().clone();
+        let id = messages.last().unwrap()["id"].clone();
+        let users: Vec<String> = messages
+            .iter()
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].as_str().unwrap().to_string())
+            .collect();
+        let body = messages.last().unwrap()["content"].as_str().unwrap().split("```").nth(1).unwrap();
+        let body = body.strip_prefix("secure-run\n").unwrap().trim_end().to_string();
+        let (_, view) = post(rig.d.port, "chat:secureRunCard", json!(["s_fix", id, body]), Some(TOKEN)).await;
+        (users, view)
+    };
+
+    let (users, view) = sent("secure_run_fix", [bad, good, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(users[1].starts_with("The key form can't run: TOKEN is part of the command itself"), "{}", users[1]);
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
+
+    // Wrong again: it stops there, and the person may still ask.
+    let (users, view) = sent("secure_run_fix_twice", [bad, bad, "extra"]).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert!(view["fix"].as_str().unwrap().contains("Write the whole `secure-run` block again"), "{view}");
+
+    // Wrong marks around a good one are put right in the saved reply, so nothing is sent back.
+    let marks = good.replace("```secure-run", "`secure-run`").replace("```", "`/secure-run`");
+    let (users, view) = sent("secure_run_fix_marks", [&marks, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
+
+    // A good card is left alone.
+    let (users, _) = sent("secure_run_fix_none", [good, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+}
+
+/// Keys from Hypergate, against a stand-in for it: a key Nekko may use reaches
+/// one program and is hidden in what it prints, one it may not use is asked
+/// for, and a ticked value is stored only after the command worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secure_run_card_takes_and_saves_keys_in_hypergate() {
+    use axum::Json;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post as route_post};
+    const HELD: &str = "gho_held-0123456789";
+    const TYPED: &str = "sk_typed-0123456789";
+    type Log = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+    let (saved, asked) = (Log::default(), Log::default());
+    let bearer = |h: &HeaderMap| h["authorization"].to_str().unwrap().to_string();
+    let (saves, asks) = (saved.clone(), asked.clone());
+    let gate = axum::Router::new()
+        .route("/api/gateway", get(|| async { Json(json!({ "url": "http://x/mcp", "token": "gateway" })) }))
+        .route(
+            "/api/credentials/guides",
+            get(|| async { Json(json!([{ "service": "stripe", "name": "Stripe secret key", "kind": "api-key", "envVar": "STRIPE_SECRET_KEY" }])) }),
+        )
+        .route(
+            "/mcp",
+            route_post(move |h: HeaderMap, Json(m): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                let answer = match m["params"]["name"].as_str().unwrap() {
+                    "hypergate__credentials_list" => json!([
+                        { "id": "github-token", "name": "GitHub token", "service": "github", "envVar": "GH_TOKEN", "allowed": true },
+                        { "id": "fly-token", "name": "Fly token", "service": "fly", "envVar": "FLY_API_TOKEN", "allowed": false },
+                    ]),
+                    _ => {
+                        asks.lock().unwrap().push(m["params"]["arguments"].clone());
+                        json!({ "filed": true, "url": "http://localhost:7777/#credentials/fly-token/request" })
+                    }
+                };
+                Json(json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": answer.to_string() }] } }))
+            }),
+        )
+        .route(
+            "/api/credentials/resolve",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer agent");
+                // On Windows the resolved program is `...\printenv.exe`.
+                let program = std::path::Path::new(b["program"].as_str().unwrap_or_default()).file_stem();
+                if b["ids"] != json!(["github-token"]) || program != Some("printenv".as_ref()) {
+                    return (StatusCode::FORBIDDEN, Json(json!({ "error": "not permitted" })));
+                }
+                (StatusCode::OK, Json(json!({ "env": { "GH_TOKEN": HELD }, "used": ["github-token"] })))
+            }),
+        )
+        .route(
+            "/api/credentials",
+            route_post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                assert_eq!(bearer(&h), "Bearer gateway");
+                saves.lock().unwrap().push(b);
+                Json(json!({ "id": "new" }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gate_port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+
+    // Models ask for a held key a second time; the card does not.
+    let held = "Show it\nsecret GH_TOKEN: GitHub token\nuse github\nrun printenv GH_TOKEN";
+    let ask = "Deploy\nuse fly\nuse vercel\nrun printenv FLY_API_TOKEN";
+    let refused = "Read it\nuse github\nrun cat /dev/null";
+    let keep = "Check it\nsecret STRIPE_SECRET_KEY: Stripe key\nrun printenv STRIPE_SECRET_KEY";
+    let fails = "Look\nsecret OTHER_KEY: Other key\nrun cat /nonexistent-nekko";
+    let reply = [held, ask, refused, keep, fails].map(|b| format!("```secure-run\n{b}\n```")).join("\n\nand\n\n");
+    let session = json!({
+        "id": "s_keys", "title": "Keys", "workspaceId": "w1", "createdAt": 1, "updatedAt": 1, "messages": [
+            { "id": "a1", "role": "assistant", "content": reply, "createdAt": 2 },
+        ]
+    });
+    let rig = turn_rig("secure_run_keys", session);
+    let port = rig.d.port;
+    let call = async |channel: &str, args: Value| post(port, channel, args, Some(TOKEN)).await;
+    let settled = async |body: &str| {
+        for _ in 0..200 {
+            let (_, s) = call("chat:secureRunState", json!(["s_keys", "a1", body])).await;
+            if s["status"] != "running" && s["saving"] != true {
+                return s;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("still running");
+    };
+    let states = async |body: &str| {
+        let (_, v) = call("chat:secureRunCard", json!(["s_keys", "a1", body])).await;
+        (v["keys"].as_array().unwrap().iter().map(|k| k["state"].clone()).collect::<Vec<_>>(), v["canSave"].clone())
+    };
+
+    // Not connected to Hypergate: the card says so and nothing runs.
+    assert_eq!(states(held).await.0, ["unpaired"]);
+    assert_ne!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let entry = json!({ "id": "hypergate", "name": "Hypergate", "command": "", "args": [], "enabled": true, "token": "agent", "url": format!("http://127.0.0.1:{gate_port}/mcp") });
+    let (status, _) = call("settings:update", json!([{ "mcpServers": [entry] }])).await;
+    assert_eq!(status, 200);
+
+    assert_eq!(states(held).await.0, ["ready"]);
+    let (_, view) = call("chat:secureRunCard", json!(["s_keys", "a1", held])).await;
+    assert_eq!((&view["card"]["fields"], &view["card"]["env"]), (&json!([]), &json!([])));
+    assert_eq!(call("chat:secureRun", json!(["s_keys", "a1", held, {}])).await.0, 200);
+    let done = settled(held).await;
+    assert_eq!(
+        (done["status"].as_str(), done["output"].as_str()),
+        (Some("worked"), Some("[secret GH_TOKEN]")),
+        "{done}"
+    );
+
+    // One it may not use, and one Hypergate doesn't have, are asked for by name.
+    assert_eq!(states(ask).await.0, ["ask", "missing"]);
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", ask, {}])).await;
+    assert!(error.to_string().contains("Fly token isn't ready"), "{error}");
+    let (_, hash) = call("chat:secureRunKey", json!(["s_keys", "a1", ask, "fly"])).await;
+    assert_eq!(hash, "#credentials/fly-token/request");
+    call("chat:secureRunKey", json!(["s_keys", "a1", ask, "vercel"])).await;
+    assert_ne!(call("chat:secureRunKey", json!(["s_keys", "a1", ask, "github"])).await.0, 200, "not on this card");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!((&asked[0]["id"], &asked[1]["service"]), (&json!("fly-token"), &json!("vercel")));
+
+    // Hypergate's own refusal (lockdown, a program the key isn't for) leaves the card open.
+    let (_, error) = call("chat:secureRun", json!(["s_keys", "a1", refused, {}])).await;
+    assert!(error.to_string().contains("Hypergate refused"), "{error}");
+    assert_eq!(settled(refused).await["status"], "open");
+
+    // Saving waits for a run that worked, and only the ticked field goes.
+    assert_eq!(states(fails).await.1, json!(["OTHER_KEY"]));
+    call("chat:secureRun", json!(["s_keys", "a1", fails, { "OTHER_KEY": { "text": TYPED } }, ["OTHER_KEY"]])).await;
+    assert_eq!(settled(fails).await["status"], "failed");
+    assert!(saved.lock().unwrap().is_empty());
+    call(
+        "chat:secureRun",
+        json!(["s_keys", "a1", keep, { "STRIPE_SECRET_KEY": { "text": TYPED } }, ["STRIPE_SECRET_KEY"]]),
+    )
+    .await;
+    let kept = settled(keep).await;
+    assert_eq!(
+        (kept["status"].as_str(), &kept["saved"]),
+        (Some("worked"), &json!([{ "label": "Stripe key", "error": null }]))
+    );
+    let saved = saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!((&saved[0]["service"], &saved[0]["value"]), (&json!("stripe"), &json!(TYPED)));
+
+    // Hypergate closed: the card says so, and nothing is kept on disk.
+    server.abort();
+    let _ = server.await;
+    let trail = call("audit:read", json!(["s_keys"])).await.1.to_string();
+    assert!(trail.contains("github") && !trail.contains(HELD) && !trail.contains(TYPED), "{trail}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({
@@ -1165,8 +1557,20 @@ async fn a_daemon_turn_writes_its_own_usage_and_reply_lines() {
     // `origin` (#2494): a turn the person sent; no `parentSessionId` for a chat of its own.
     assert_eq!(
         keys,
-        ["ts", "providerId", "modelId", "inputTokens", "outputTokens", "sessionId", "auth", "local", "origin"]
+        [
+            "ts",
+            "providerId",
+            "modelId",
+            "inputTokens",
+            "outputTokens",
+            "sessionId",
+            "auth",
+            "providerKind",
+            "local",
+            "origin"
+        ]
     );
+    assert_eq!(lines[0]["providerKind"], "openai-compat");
     assert_eq!(lines[0]["origin"], "user");
     assert_eq!(lines[0]["inputTokens"], 10);
     assert_eq!(lines[0]["outputTokens"], 3);
@@ -2424,6 +2828,242 @@ async fn a_turn_records_that_code_mode_was_the_default() {
     }
 }
 
+const SMALL_GGUF: &str = "chat/unsloth_gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M";
+
+/// Code mode takes the file and shell tools off the list, except for a small
+/// local model, which keeps them as direct calls too.
+fn assert_tool_approach(request: &Value, code: bool, small_local: bool) {
+    let names = tool_names(request);
+    let has = |name: &str| names.iter().any(|n| n == name);
+    assert_eq!(
+        (has("read_file"), has("bash"), has("search_tools"), has("run_code")),
+        (!code || small_local, !code || small_local, code, code),
+        "model {} got {names:?}",
+        request["model"]
+    );
+}
+
+/// Auto/Fusion comes in with a concrete route, which may differ from the
+/// saved home model in either direction. Inspect the actual inference payload.
+#[tokio::test(flavor = "multi_thread")]
+async fn small_local_tool_default_uses_the_admitted_route() {
+    let rig = turn_rig("small-local-default", json!({ "id": "s_seed", "messages": [] }));
+    let cases = [
+        ("s_small", "local", SMALL_GGUF, None, false),
+        ("s_force_code", "local", SMALL_GGUF, Some("code"), true),
+        ("s_force_list", "local", "llama-3.3-70b", Some("list"), false),
+        ("s_large", "local", "llama-3.3-70b", None, true),
+        ("s_moe", "local", "Qwen3.6-35B-A3B-GGUF", None, true),
+        ("s_unknown", "local", "unclassified-model", None, true),
+        ("s_cloud", "cloud", SMALL_GGUF, None, true),
+        ("s_compat", "compat", SMALL_GGUF, None, true),
+    ];
+    let model = scripted_model(vec![say_text("Done."); cases.len()]).await;
+    let mut settings = scripted_settings(&rig, &model);
+    let url = &settings["providers"][0]["baseUrl"];
+    settings["providers"] = json!([
+        {"id": "local", "kind": "llamacpp", "baseUrl": url, "enabled": true},
+        {"id": "cloud", "kind": "openai", "baseUrl": url, "enabled": true, "apiKey": "test-key"},
+        {"id": "compat", "kind": "openai-compat", "baseUrl": url, "enabled": true},
+    ]);
+    settings["promptProfiles"]["models"] =
+        json!({(format!("local::{SMALL_GGUF}")): "large", "local::unclassified-model": "small"});
+    write_settings(&rig, settings).await;
+    for (ix, (id, provider, selected, explicit, code)) in cases.into_iter().enumerate() {
+        let (home_provider, home_model) = if selected == SMALL_GGUF && provider == "local" {
+            ("cloud", "llama-3.3-70b")
+        } else {
+            ("local", SMALL_GGUF)
+        };
+        let mut session = json!({
+            "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
+            "createdAt": 1, "updatedAt": 1, "autoModel": true, "autoProviderSwitch": true,
+            "providerId": home_provider, "modelId": home_model,
+        });
+        if let Some(approach) = explicit {
+            session["toolApproach"] = json!(approach);
+        }
+        std::fs::write(rig.data.join("sessions").join(format!("{id}.json")), session.to_string()).unwrap();
+        let opts = json!({"sessionId": id, "providerId": provider, "modelId": selected, "text": "Read the first file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{id}: {body}");
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), ix + 1, "one request for {id}");
+        assert_eq!(requests[ix]["model"], selected);
+        assert_tool_approach(&requests[ix], code, provider == "local" && selected == SMALL_GGUF);
+        let saved = saved_session(&rig, id);
+        assert_eq!(saved.get("toolApproach").and_then(Value::as_str), explicit);
+        let strategy = &saved["messages"][0]["turnStrategy"];
+        assert_eq!(strategy["tools"], if code { "code" } else { "list" });
+        assert_eq!(
+            strategy.get("toolsDefault").and_then(Value::as_str),
+            (code && explicit.is_none()).then_some("default")
+        );
+    }
+}
+
+/// A request for work on a small local model: the named files and check come
+/// with it, a breaking edit is refused, the check runs after a change, and the
+/// model thinks only once two things have failed. With approvals on, nothing
+/// runs unasked; a question is thought through as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_local_model_is_helped_with_a_request_for_work() {
+    let edit = |id: &str, new: &str| {
+        call_tool(id, "edit_file", json!({"path": "a.js", "old_string": "a + b + 1", "new_string": new}))
+    };
+    let ask = "Fix a.js so that `node test.js` passes.";
+    for (id, mode, approach, text) in [
+        ("s_yolo", "yolo", "code", ask),
+        ("s_guard", "guardrails", "code", ask),
+        ("s_ask", "yolo", "code", "Why does a.js fail?"),
+        ("s_list", "yolo", "list", ask),
+    ] {
+        let helped = approach == "code" && text == ask;
+        let rig = turn_rig(
+            id,
+            json!({ "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "mode": mode,
+                "toolApproach": approach, "messages": [], "createdAt": 1, "updatedAt": 1 }),
+        );
+        std::fs::write(rig.workspace.join("a.js"), "module.exports = (a, b) => a + b + 1;\r\n").unwrap();
+        std::fs::write(rig.workspace.join(".env"), "TOKEN=canary").unwrap();
+        std::fs::write(
+            rig.workspace.join("test.js"),
+            "if (require('./a.js')(1, 2) !== 3) throw Error('sum is off');\n",
+        )
+        .unwrap();
+        let replies = vec![
+            edit("c1", "a + (b"),
+            edit("c2", "a + b + 2 - 1 - 1 + 1"),
+            call_tool("c3", "write_file", json!({"path": "a.js", "content": "module.exports = (a, b) => a + b;\n"})),
+            edit("c4", "a + b"),
+            say_text("Fixed the sum."),
+        ];
+        let model = scripted_model(if helped { replies } else { vec![say_text("It adds one.")] }).await;
+        let mut spec = turn_spec(&rig, &model, "t1", id, json!({"modelId": SMALL_GGUF, "text": text}));
+        spec["facts"]["provider"]["kind"] = json!("llamacpp");
+        let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, "t1", id).await;
+        assert_eq!(end["stop"], "complete", "{end}");
+        let sent = turn_requests(&model);
+        let think = |i: usize| sent[i].pointer("/chat_template_kwargs/enable_thinking").and_then(Value::as_bool);
+        let first = sent[0]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+        assert!(!sent[0].to_string().contains("canary"), "a key file is never read ahead");
+        if !helped {
+            assert_eq!(think(0), Some(true));
+            assert!(sent[0]["tool_choice"].is_null());
+            assert!(!first.contains("module.exports"), "{first}");
+            continue;
+        }
+        assert!(first.contains("a + b + 1") && first.ends_with(&format!("{ask}\"")), "{first}");
+        assert_eq!(first.contains("sum is off"), mode == "yolo" || first.contains("throw Error"), "{first}");
+        assert_eq!(first.contains("Checked for you: `node test.js` fails"), mode == "yolo", "{first}");
+        let result = |i: usize| sent[i]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+        assert!(result(1).contains("would no longer parse"), "{}", result(1));
+        assert_eq!(
+            result(2).contains("fails:") && result(2).contains("The file is now:"),
+            mode == "yolo",
+            "{}",
+            result(2)
+        );
+        assert_eq!(result(3).contains("`node test.js` passes"), mode == "yolo", "{}", result(3));
+        assert!(result(4).contains("The file is now:\\nmodule.exports = (a, b) => a + b;"), "{}", result(4));
+        assert!(result(4).contains("save the whole corrected file with write_file"), "{}", result(4));
+        assert!(first.contains("Start with a tool call"), "{first}");
+        assert_eq!((&sent[0]["tool_choice"], &sent[4]["tool_choice"]), (&json!("required"), &Value::Null));
+        assert!(!sent[0]["messages"][0].to_string().contains("call `update_plan`"));
+        assert_eq!((think(0), think(1)), (Some(false), Some(false)));
+        assert_eq!(sent[0]["thinking_budget_tokens"], 200);
+        // The refused edit and the check after the next one are two failures.
+        assert_eq!(think(2), Some(mode == "yolo"));
+        assert_eq!(
+            std::fs::read_to_string(rig.workspace.join("a.js")).unwrap(),
+            "module.exports = (a, b) => a + b;\r\n"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_connected_model_defaults_to_direct_tools() {
+    let rig = turn_rig(
+        "small-connected-default",
+        json!({ "id": "s_connected", "title": "Fixture", "titleAuto": false, "messages": [] }),
+    );
+    let model = scripted_model(vec![say_text("Done.")]).await;
+    let mut spec = turn_spec(&rig, &model, "t_connected", "s_connected", json!({"modelId": SMALL_GGUF}));
+    // The app's Model Server tunnel appears as OpenAI-compatible with a computer ID.
+    spec["facts"]["provider"]["computerId"] = json!("fixture-computer");
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "t_connected", "s_connected").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let requests = turn_requests(&model);
+    assert_eq!(requests.len(), 1);
+    assert_tool_approach(&requests[0], false, true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_chat_tool_defaults_are_explicit_overrides() {
+    let rig = turn_rig("small-local-chat-defaults", json!({ "id": "s_seed", "messages": [] }));
+    let model = scripted_model(vec![say_text("Done."); 2]).await;
+    for (ix, (approach, selected, code)) in
+        [("code", SMALL_GGUF, true), ("list", "llama-3.3-70b", false)].into_iter().enumerate()
+    {
+        let mut settings = scripted_settings(&rig, &model);
+        settings["providers"][0]["kind"] = json!("llamacpp");
+        settings["defaultSessionOptions"] = json!({"toolApproach": approach});
+        write_settings(&rig, settings).await;
+        let (status, created) = post(rig.d.port, "session:create", json!(["w1"]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{created}");
+        assert_eq!(created["toolApproach"], approach);
+        let opts =
+            json!({"sessionId": created["id"], "providerId": "p1", "modelId": selected, "text": "Read the first file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), ix + 1);
+        assert_tool_approach(&requests[ix], code, selected == SMALL_GGUF);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn small_local_subagents_inherit_the_choice_not_the_default() {
+    let rig = turn_rig("small-local-child", json!({"id": "s_seed", "messages": []}));
+    let round = || {
+        [
+            call_tool("c_spawn", "spawn_agent", json!({"task": "Check the file"})),
+            say_text("Child done."),
+            say_text("Parent done."),
+        ]
+    };
+    let model = scripted_model([round(), round()].into_iter().flatten().collect()).await;
+    let mut settings = scripted_settings(&rig, &model);
+    settings["providers"][0]["kind"] = json!("llamacpp");
+    write_settings(&rig, settings).await;
+    for (ix, (id, explicit)) in [("s_child_default", None), ("s_child_override", Some("code"))].into_iter().enumerate()
+    {
+        let mut session = json!({
+            "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
+            "createdAt": 1, "updatedAt": 1,
+        });
+        if let Some(approach) = explicit {
+            session["toolApproach"] = json!(approach);
+        }
+        std::fs::write(rig.data.join("sessions").join(format!("{id}.json")), session.to_string()).unwrap();
+        let opts = json!({"sessionId": id, "providerId": "p1", "modelId": SMALL_GGUF, "text": "Check the file"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{id}: {body}");
+        let child = child_of(&rig, id).expect("daemon-created child chat");
+        assert_eq!(child["modelId"], SMALL_GGUF);
+        assert_eq!(child.get("toolApproach").and_then(Value::as_str), explicit);
+        let requests = turn_requests(&model);
+        assert_eq!(requests.len(), (ix + 1) * 3);
+        let child_request = &requests[ix * 3 + 1];
+        assert_eq!(child_request["model"], SMALL_GGUF);
+        assert_tool_approach(child_request, explicit.is_some(), true);
+    }
+}
+
 /// Writes the first request of six new local chats (three left to the
 /// default approach, three on the tool list; the third of each incognito; this
 /// repository's AGENTS.md as the project's guidance) to
@@ -2459,4 +3099,149 @@ async fn measure_local_chat_requests() {
         std::fs::write(out.join(format!("{id}.json")), serde_json::to_string_pretty(&request).unwrap()).unwrap();
     }
     mcp_server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paid_admission_stops_before_the_provider_and_resumes_after_clearing() {
+    let rig = turn_rig(
+        "paid-admission",
+        json!({
+            "id":"s_budget", "title":"Named", "workspaceId":"w1", "messages":[], "createdAt":1, "updatedAt":1
+        }),
+    );
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    let opts = json!({"sessionId":"s_budget","providerId":"p1","modelId":"synthetic","text":"hello"});
+    let settings = json!({
+        "providers":[{"id":"p1","kind":"openai-compat","label":"Scripted","enabled":true,"auth":"apikey",
+           "baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}],
+        "workspaces":[{"id":"w1","name":"project","path":rig.workspace.to_string_lossy()}],
+        "monthlyBudgetUsd":0,"budgetAction":"stopPaid"
+    });
+    write_settings(&rig, settings).await;
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until_turn_end_heard(&rig.events, "s_budget").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let events = rig.events.lock().unwrap().clone();
+    assert!(
+        events.iter().any(|e| e["type"] == "error"
+            && e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached"))),
+        "{events:?}"
+    );
+    let (status, body) = post(rig.d.port, "settings:update", json!([{"monthlyBudgetUsd":null}]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    assert_eq!(saved_session(&rig, "s_budget")["messages"].as_array().unwrap().last().unwrap()["content"], "allowed");
+}
+
+/// Run against the local dev API with DEV_CODE=123456 and example.com allowed.
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a loopback Nekko Cloud dev server (NEKKO_CLOUD_ITEST_URL)"]
+async fn paired_daemons_enforce_peer_spend_before_contacting_the_model() {
+    let url = std::env::var("NEKKO_CLOUD_ITEST_URL").unwrap();
+    let port = url.strip_prefix("http://127.0.0.1:").unwrap().parse::<u16>().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let rig = |id: &str| {
+        turn_rig_env(
+            id,
+            json!({"id":id,"title":"Named","workspaceId":"w1","messages":[],"createdAt":1,"updatedAt":1}),
+            json!({}),
+            &[("NEKKO_CLOUD_URL", Some(&base))],
+        )
+    };
+    let desk = rig("s_budget_desk");
+    let laptop = rig("s_budget_laptop");
+    let model = scripted_model(vec![say_text("allowed")]).await;
+    async fn call(rig: &TurnRig, channel: &str, args: Value) -> Value {
+        let (status, body) = post(rig.d.port, channel, args, Some(TOKEN)).await;
+        assert_eq!(status, 200, "{channel}");
+        body
+    }
+    let email = format!("budget-{}@example.com", std::process::id());
+    for r in [&desk, &laptop] {
+        write_settings(r,json!({"syncSpendingLimits":true,"shareMonthlySpend":true,
+            "workspaces":[{"id":"w1","name":"project","path":r.workspace.to_string_lossy()}],
+            "providers":[{"id":"p1","kind":"openai-compat","enabled":true,"label":"Scripted","auth":"apikey","baseUrl":format!("http://127.0.0.1:{}/v1",model.port)}]})).await;
+        call(r, "cloud:sendCode", json!([email])).await;
+        assert_eq!(call(r, "cloud:verifyCode", json!([email, "123456"])).await["signedIn"], true);
+    }
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":5,"budgetAction":"stopPaid"}])).await;
+    let row = json!({"ts":nekko_js::now_ms(),"providerId":"p1","providerKind":"openai-compat","modelId":"synthetic","auth":"apikey","costUsd":5,"inputTokens":10,"outputTokens":1});
+    std::fs::write(desk.data.join("usage.jsonl"), row.to_string()).unwrap();
+    let sync = call(&desk, "sync:turnOn", json!([])).await;
+    let recovery = sync["recoveryKey"].as_str().unwrap();
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:restore", json!([recovery])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    let summary = call(&laptop, "usage:summary", json!([])).await;
+    assert_eq!(summary["spending"]["peerUsd"], 5.0);
+    assert_eq!(summary["spending"]["alertPercent"], 100);
+    let opts = json!({"sessionId":"s_budget_laptop","providerId":"p1","modelId":"synthetic","text":"hello"});
+    call(&laptop, "chat:send", json!([opts])).await;
+    until_turn_end_heard(&laptop.events, "s_budget_laptop").await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert!(
+        laptop
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["message"].as_str().is_some_and(|m| m.contains("Monthly API spending limit reached")))
+    );
+    call(&desk, "settings:update", json!([{"monthlyBudgetUsd":null}])).await;
+    call(&desk, "sync:now", json!([])).await;
+    call(&laptop, "sync:now", json!([])).await;
+    call(&laptop, "chat:send", json!([opts])).await;
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+}
+
+/// A reply shows a screenshot from a git worktree, and the worktree is removed after the merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
+    let rig = turn_rig(
+        "kept-files",
+        json!({ "id": "s_kept", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+    );
+    let made = tempfile::tempdir().unwrap();
+    let shots = made.path().join("wt/.shots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let base = shots.to_string_lossy().replace('\\', "/");
+    std::fs::write(shots.join("report.md"), "# Kept").unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    std::fs::write(shots.join("after.svg"), svg).unwrap();
+    let model =
+        scripted_model(vec![say_text(&format!("![After]({base}/after.svg) and [Report]({base}/report.md)"))]).await;
+    let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+    turn_record(&rig, "t_kept", "s_kept").await;
+    let read = |channel: &'static str, args: Value| {
+        let port = rig.d.port;
+        async move { post(port, channel, args, Some(TOKEN)).await.1 }
+    };
+    let (report, image) = (format!("{base}/report.md"), format!("{base}/after.svg"));
+    // The copy is made as the turn ends, off the turn itself.
+    let folder = rig.data.join("reply-files/s_kept");
+    for _ in 0..200 {
+        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    std::fs::remove_dir_all(made.path().join("wt")).unwrap();
+
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "# Kept", "the card");
+    assert_eq!(read("file:read", json!([image, { "kept": true }])).await["content"], svg);
+    assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
+    assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
+    assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
+    let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;
+    assert_eq!((&found["source"], &found["readOnly"]), (&json!("kept"), &json!(true)), "the file pane: {found}");
+
+    read("session:delete", json!(["s_kept"])).await;
+    assert!(!folder.exists(), "the copies go with the chat");
+    assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
 }

@@ -216,7 +216,7 @@ pub struct Wanted {
     /// An incognito chat: Claude Code saves nothing of it.
     pub private: bool,
     /// The folder's own Claude Code settings are left out, since the user has
-    /// not told Claude Code to trust it. Only a launch can set it.
+    /// trusted it neither in Claude Code nor in Nekko. Only a launch can set it.
     pub own_settings_only: bool,
     /// The chat's own variables on top of the launch environment: its temp
     /// folder under the profile's `scratch` (#5400). Not part of [`Wanted::matches`]:

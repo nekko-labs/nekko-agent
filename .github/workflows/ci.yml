@@ -180,6 +180,10 @@ jobs:
       # Every crate, even after one fails: a failure in one crate must not hide the rest.
       - if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
+      # Move to Trash against the real Trash, which `cargo test` skips so it never
+      # touches a developer's own. Windows can delete for good and call it done.
+      - if: ${{ !cancelled() && runner.os != 'macOS' }}
+        run: cargo test -p nekko-native --locked trash -- --include-ignored
 
   capture:
     needs: scope

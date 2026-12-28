@@ -64,10 +64,15 @@ public final class SharedEdits {
     public private(set) var arrival: Arrival?
     /// The open editor. It takes arrivals in under what is being typed.
     @ObservationIgnored weak var open: SharedEditing?
+    /// Reaches the live room of a shared file (#5721); without it nothing is edited together.
+    @ObservationIgnored public var live: (any WsTransport)?
+    @ObservationIgnored var liveTimes = LiveFile.Times()
     /// The last sync asked for: each waits for the one before, so two never send the same change.
     @ObservationIgnored private var last: Task<CopyCheck, Never>?
     @ObservationIgnored private var timers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var checkedAt: [String: ContinuousClock.Instant] = [:]
+    /// Files being edited together right now: their room saves for everyone, so nothing is sent from here meanwhile.
+    @ObservationIgnored private var held: Set<String> = []
 
     public init(cloud: CloudSync, copies: SharedWithYou) {
         self.cloud = cloud
@@ -119,6 +124,14 @@ public final class SharedEdits {
         if results[id] != result { results[id] = result }
     }
 
+    /// Holds (or lets go of) a file's ordinary sending while it is edited together (#5721).
+    func hold(_ id: String, _ on: Bool) {
+        if on {
+            held.insert(id)
+            timers.removeValue(forKey: id)?.cancel()
+        } else { held.remove(id) }
+    }
+
     /// The copy was fetched just now, so opening it need not look again.
     public func fetched(_ id: String) { note(id, .current) }
 
@@ -155,6 +168,7 @@ public final class SharedEdits {
 
     /// Sends once typing has paused for `wait`: each version sent is kept for 30 days, so not one per pause.
     public func sendSoon(_ id: String, after wait: Duration) {
+        if held.contains(id) { return }
         timers[id]?.cancel()
         // What has to be settled stays on screen while more is typed.
         if results[id] != .conflict, results[id] != .refused { results[id] = .sending }
@@ -168,12 +182,12 @@ public final class SharedEdits {
 
     /// Sends every edit an earlier run could not: made offline, or cut short.
     public func sendUnsent() async {
-        for c in copies.copies where Self.canEdit(c) && timers[c.id] == nil && results[c.id] != .conflict && isUnsent(c.id) { await sync(c.id) }
+        for c in copies.copies where Self.canEdit(c) && timers[c.id] == nil && !held.contains(c.id) && results[c.id] != .conflict && isUnsent(c.id) { await sync(c.id) }
     }
 
     /// Looks for a newer version, at most once in `every`, so moving between files stays quiet.
     public func look(_ id: String, every: Duration = checkEvery) async {
-        if timers[id] != nil { return }
+        if timers[id] != nil || held.contains(id) { return }
         if let at = checkedAt[id], at.duration(to: .now) < every { return }
         await sync(id)
     }
@@ -220,6 +234,35 @@ public final class SharedEdits {
             return next
         }
         return .saved
+    }
+
+    /// The newest version, unlocked.
+    func newest(_ id: String, key: String) async throws -> (revision: Int64, text: String) {
+        let b = try await cloud.fetchShare(id)
+        guard let file = await Self.unseal(b.blob, key: key) else { throw CloudError(code: "damaged", message: "damaged") }
+        return (b.revision, String(decoding: file.bytes, as: UTF8.self))
+    }
+
+    /// Stores `text` on top of `revision` for everyone in the live room `epoch`; the copy then says it is what Nekko Cloud has.
+    func store(_ id: String, _ text: String, revision: Int64, epoch: String) async throws -> Int64 {
+        guard let kept = copies.read(id) else { throw CloudError(code: "gone", message: "gone") }
+        let c = kept.copy
+        let bytes = Data(TextMerge.endingsLike(text, kept.text).utf8)
+        let blob = try await Self.seal(SharedFile(name: c.name, type: ShareableFile.type(c.name) ?? c.type, bytes: bytes), key: c.key)
+        let made = try await cloud.shareCall("PUT", "/v1/shares/\(id)", .object(["blob": .string(blob), "revision": .int(revision), "live": .string(epoch)]))
+        let now = made.long("revision") ?? revision + 1
+        stored(id, revision: now, bytes)
+        return now
+    }
+
+    /// Remembers that Nekko Cloud holds `bytes` as `revision`.
+    func stored(_ id: String, revision: Int64, _ bytes: Data) {
+        copies.change(id) { k in
+            var next = k
+            next.copy.revision = revision
+            next.copy.sent = Self.digest(bytes)
+            return next
+        }
     }
 
     /// The version `revision` of a share, unlocked, or nil when it is not kept any more.
@@ -357,12 +400,13 @@ public final class SharedEditing {
     @ObservationIgnored private var pause: Task<Void, Never>?
 
     /// Nil when the copy is gone.
-    public init?(id: String, edits: SharedEdits) {
+    public init?(id: String, edits: SharedEdits, selection: NSRange = NSRange(location: 0, length: 0)) {
         guard let kept = edits.copies.read(id) else { return nil }
         self.id = id
         self.edits = edits
         text = TextMerge.lf(kept.text)
         from = TextMerge.lf(kept.text)
+        self.selection = selection
         edits.open = self
     }
 
@@ -424,6 +468,13 @@ public final class SharedEditing {
         pause?.cancel()
         keep()
         if edits.isUnsent(id) { edits.sendSoon(id, after: .zero) }
+    }
+
+    /// The file goes live (#5721): lets go of it, answering what the copy held when the text here was last in step with it.
+    func handOver() -> String {
+        pause?.cancel()
+        if edits.open === self { edits.open = nil }
+        return from
     }
 
     /// Done, or leaving the page: keeps and sends, then lets go of the file.

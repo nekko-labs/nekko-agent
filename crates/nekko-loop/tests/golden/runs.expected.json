@@ -1812,56 +1812,6 @@
     }
    },
    {
-    "type": "tool_call",
-    "sessionId": "s1",
-    "call": {
-     "id": "c5",
-     "name": "bash",
-     "input": {
-      "command": "gh pr list"
-     }
-    }
-   },
-   {
-    "type": "step",
-    "sessionId": "s1",
-    "messageId": "msg_ID"
-   },
-   {
-    "type": "tool_result",
-    "sessionId": "s1",
-    "result": {
-     "toolCallId": "c5",
-     "output": "HTTP 401",
-     "isError": true
-    }
-   },
-   {
-    "type": "tool_call",
-    "sessionId": "s1",
-    "call": {
-     "id": "c6",
-     "name": "bash",
-     "input": {
-      "command": "gh pr list"
-     }
-    }
-   },
-   {
-    "type": "step",
-    "sessionId": "s1",
-    "messageId": "msg_ID"
-   },
-   {
-    "type": "tool_result",
-    "sessionId": "s1",
-    "result": {
-     "toolCallId": "c6",
-     "output": "HTTP 401",
-     "isError": true
-    }
-   },
-   {
     "type": "text",
     "sessionId": "s1",
     "delta": "gh is not authenticated."
@@ -1871,7 +1821,7 @@
     "sessionId": "s1",
     "messageId": "msg_ID",
     "stop": "loop",
-    "steps": 6
+    "steps": 4
    }
   ],
   "history": [
@@ -1988,59 +1938,7 @@
    {
     "id": "msg_ID",
     "role": "assistant",
-    "content": "",
-    "toolCalls": [
-     {
-      "id": "c5",
-      "name": "bash",
-      "input": {
-       "command": "gh pr list"
-      }
-     }
-    ],
-    "createdAt": 0
-   },
-   {
-    "id": "msg_ID",
-    "role": "tool",
-    "content": "",
-    "toolResult": {
-     "toolCallId": "c5",
-     "output": "HTTP 401",
-     "isError": true
-    },
-    "createdAt": 0
-   },
-   {
-    "id": "msg_ID",
-    "role": "assistant",
-    "content": "",
-    "toolCalls": [
-     {
-      "id": "c6",
-      "name": "bash",
-      "input": {
-       "command": "gh pr list"
-      }
-     }
-    ],
-    "createdAt": 0
-   },
-   {
-    "id": "msg_ID",
-    "role": "tool",
-    "content": "",
-    "toolResult": {
-     "toolCallId": "c6",
-     "output": "HTTP 401",
-     "isError": true
-    },
-    "createdAt": 0
-   },
-   {
-    "id": "msg_ID",
-    "role": "assistant",
-    "content": "gh is not authenticated.\n\n_Stopped early: the agent kept repeating itself (bash with the same input and the same result 3 times). Ask me to continue and I'll try a different approach._",
+    "content": "gh is not authenticated.\n\n_Stopped early: the agent kept repeating itself (bash returned the same error on consecutive calls). Ask me to continue and I'll try a different approach._",
     "createdAt": 0
    }
   ],
@@ -2168,105 +2066,11 @@
        "isError": true
       },
       "createdAt": 0
-     }
-    ]
-   },
-   {
-    "model": "test-model",
-    "system": "SYSTEM",
-    "tools": [
-     "read_file",
-     "bash"
-    ],
-    "messages": [
-     {
-      "id": "u0",
-      "role": "user",
-      "content": "Do the thing",
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c1",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c1",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c2",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c2",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c3",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c3",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
      },
      {
       "id": "nudge_ID",
       "role": "user",
-      "content": "You appear to be stuck in a loop: bash with the same input and the same result 3 times. Repeating it will not change the result. Try a different approach, or if you are blocked, stop calling tools and explain what is blocking you.",
+      "content": "Change strategy: bash returned the same error on consecutive calls. Do not retry the same approach with small argument edits. Check the tool's documented inputs against the error, then test one smaller step or use a different enabled tool if it is allowed for the task. If no permitted approach remains, stop calling tools and explain the blocker.",
       "createdAt": 0
      }
     ]
@@ -2358,178 +2162,6 @@
       "content": "",
       "toolResult": {
        "toolCallId": "c3",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c4",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c4",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     }
-    ]
-   },
-   {
-    "model": "test-model",
-    "system": "SYSTEM",
-    "tools": [
-     "read_file",
-     "bash"
-    ],
-    "messages": [
-     {
-      "id": "u0",
-      "role": "user",
-      "content": "Do the thing",
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c1",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c1",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c2",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c2",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c3",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c3",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c4",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c4",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c5",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c5",
        "output": "HTTP 401",
        "isError": true
       },
@@ -2647,58 +2279,6 @@
       "content": "",
       "toolResult": {
        "toolCallId": "c4",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c5",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c5",
-       "output": "HTTP 401",
-       "isError": true
-      },
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "assistant",
-      "content": "",
-      "toolCalls": [
-       {
-        "id": "c6",
-        "name": "bash",
-        "input": {
-         "command": "gh pr list"
-        }
-       }
-      ],
-      "createdAt": 0
-     },
-     {
-      "id": "msg_ID",
-      "role": "tool",
-      "content": "",
-      "toolResult": {
-       "toolCallId": "c6",
        "output": "HTTP 401",
        "isError": true
       },

@@ -66,11 +66,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.data.ComputersRepository
 import com.nekko.protocol.SavedPrompt
@@ -787,7 +789,13 @@ private fun AnchoredNewChat(
                 Column(
                     Modifier.fillMaxWidth()
                         .then(if (scrollComposer) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp).padding(top = 4.dp)
+                        // Grows with the panel: 4 dp as the slim bar on Agents, 12 dp open, so it never touches the keyboard.
+                        .layout { measurable, constraints ->
+                            val gap = (4.dp + 8.dp * p01()).roundToPx()
+                            val placeable = measurable.measure(constraints.offset(vertical = -gap))
+                            layout(placeable.width, placeable.height + gap) { placeable.place(0, 0) }
+                        },
                 ) { area() }
             }
         }

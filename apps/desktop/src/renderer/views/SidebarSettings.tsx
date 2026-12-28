@@ -9,7 +9,7 @@ import { Toggle } from './SettingsView.js';
 import { tx, useTexts } from '../texts.js';
 
 /**
- * Settings > Appearance > Sidebar: every rail item in rail order, each with a
+ * Settings > Look and layout > Sidebar and places: every rail item in rail order, each with a
  * switch. Right-click > Hide in the rail turns one off; this is where it comes
  * back. Agents and Settings always show, so they are not listed.
  */

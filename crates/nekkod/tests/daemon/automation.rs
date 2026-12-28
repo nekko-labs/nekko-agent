@@ -448,6 +448,24 @@ async fn the_daemon_runs_workflows_with_shell_prompt_and_webhook() {
     assert_eq!(runs[0]["triggerKind"], "webhook", "{runs}");
     let (_, history) = post(d.port, "workflow:runs", json!([wf["id"]]), Some(TOKEN)).await;
     assert_eq!(history.as_array().unwrap().len(), 2);
+
+    // A sender that gives up after a moment, and a second event meanwhile:
+    // both run, one after the other.
+    let slow = json!({
+        "name": "Slow Flow",
+        "steps": [{ "id": "a", "name": "Wait", "kind": "shell", "run": "sleep 2 && echo built-{{trigger.n}}" }],
+        "triggers": [{ "id": "t", "kind": "webhook", "webhookSecret": "sekret" }],
+    });
+    let (_, slow) = post(d.port, "workflow:create", json!([slow]), Some(TOKEN)).await;
+    let hook = |n: u32| post(d.port, "workflow:webhook", json!(["slow-flow", "sekret", { "n": n }]), Some(TOKEN));
+    let gone = tokio::time::timeout(std::time::Duration::from_millis(700), hook(1)).await;
+    assert!(gone.is_err(), "the sender hung up mid-run");
+    let (_, second) = hook(2).await;
+    assert_eq!(second[0]["status"], "success", "{second}");
+    let (_, history) = post(d.port, "workflow:runs", json!([slow["id"]]), Some(TOKEN)).await;
+    let built: Vec<&str> =
+        history.as_array().unwrap().iter().map(|r| r["steps"][0]["output"].as_str().unwrap_or("").trim()).collect();
+    assert_eq!(built, ["built-2", "built-1"], "{history}");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -22,7 +22,7 @@ import { fmtTok } from './agent-console/transcript.js';
  * The Running monitor (#4008, #4062): what Nekko is running and which chat
  * started it, in one place. Each kind is one summary line (its memory, CPU
  * and GPU) that opens to its rows: Nekko itself, Agents (each with its tokens
- * per minute, opening again to its processes), Local models, Automations,
+ * per minute, opening again to its processes), CI runners, Local models, Automations,
  * Simulators and Browsers.
  * Every kind but Nekko shows only while something in it runs, the open ones
  * are remembered, and the panel grows and shrinks with what is open.
@@ -157,9 +157,11 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const openOwner = (o?: ProcessOwner) => o?.kind === 'chat' ? () => open(o.sessionId) : undefined;
 
   const sections: React.ReactNode[] = [];
+  const ciProcesses = local && view ? view.service.processes.filter((p) => helperKind(p.name) === 'CI runners') : [];
   if (local && view) {
-    // Keep the raw snapshot for Total. Only unassigned runners move out of the service subtotal.
+    // Keep the raw snapshot for Total, excluding separately listed processes only from Nekko.
     const external = new Set(harnesses.filter((h) => !h.owner).map((h) => h.pid));
+    for (const p of ciProcesses) external.add(p.pid);
     const processes = view.service.processes.filter((p) => !external.has(p.pid));
     const service = external.size ? { processes, ...sumTotals(processes) } : view.service;
     sections.push(<NekkoSection key="nekko" view={{ ...view, service }} />);
@@ -179,6 +181,19 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       })}
     </Section>);
   }
+  if (vms.length || ciProcesses.length) {
+    // VM state and process samples arrive separately. Count VMs when known, not their helpers too.
+    sections.push(<Section key="ciRunners" name="ciRunners" label="CI runners" count={vms.length || ciProcesses.length} usage={ciProcesses.length ? sumTotals(ciProcesses) : undefined}>
+      {vms.map((j) => <div key={j.key} className="running-monitor__row running-monitor__item" data-running-ci-job>
+        <span className="running-monitor__mark"><StatusIcon status={j.busy ? 'working' : 'idle'} /></span>
+        <button type="button" className="running-monitor__link" title={`${j.repo ? `${j.repo} · ` : ''}CI runner ${j.runner}. Open CI runners`} onClick={() => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); }}>{j.name}</button>
+        <span className="running-monitor__usage">{elapsed(now / 1000 - j.since)}</span>
+      </div>)}
+      {ciProcesses.map((p) => <div key={p.pid} title={`${p.name} · ${p.pid}`} className="running-monitor__row running-monitor__item">
+        <span className="running-monitor__name">{isVm(p.name) ? 'Virtual machine' : p.name} · {p.pid}</span><Usage {...p} />
+      </div>)}
+    </Section>);
+  }
   if (modelCount) {
     const vram = resident.reduce((t, r) => t + (r.vramBytes ?? r.sizeBytes ?? 0), 0);
     const { gpu, bytes } = sumTotals(groups);
@@ -190,9 +205,9 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       </div>)}
     </Section>);
   }
-  if (runningTasks.length || vms.length) {
+  if (runningTasks.length) {
     const taskGroups = runningTasks.map((t) => byChat.get(t.lastSessionId!)).filter((g): g is ProcessGroup => !!g);
-    sections.push(<Section key="automations" name="automations" label="Automations" count={runningTasks.length + vms.length} usage={taskGroups.length ? sumTotals(taskGroups) : undefined}>
+    sections.push(<Section key="automations" name="automations" label="Automations" count={runningTasks.length} usage={taskGroups.length ? sumTotals(taskGroups) : undefined}>
       {runningTasks.map((t) => {
         const g = byChat.get(t.lastSessionId!);
         return <div key={t.id} className="running-monitor__row running-monitor__item" data-running-task={t.id}>
@@ -201,11 +216,6 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
           {(g || usageOf.has(t.lastSessionId!)) && <Usage {...g} rate={usageOf.get(t.lastSessionId!)?.perMin} />}
         </div>;
       })}
-      {vms.map((j) => <div key={j.key} className="running-monitor__row running-monitor__item" data-running-ci-job>
-        <span className="running-monitor__mark"><StatusIcon status={j.busy ? 'working' : 'idle'} /></span>
-        <button type="button" className="running-monitor__link" title={`${j.repo ? `${j.repo} · ` : ''}CI runner ${j.runner}. Open CI runners`} onClick={() => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); }}>{j.name}</button>
-        <span className="running-monitor__usage">{elapsed(now / 1000 - j.since)}</span>
-      </div>)}
     </Section>);
   }
   // Simulators are this computer's; they keep their own rows, under the same kind of line.
@@ -237,7 +247,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agents.length && !modelCount && !runningTasks.length && !vms.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
+  const quiet = !agents.length && !modelCount && !runningTasks.length && !vms.length && !ciProcesses.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -403,7 +413,7 @@ function NekkoSection({ view }: { view: ProcessesState['view'] }) {
     groups.set(label, rows);
   };
   for (const p of view.service.processes) {
-    const name = p.name === 'nekkod' ? 'Nekko Agent Service' : isVm(p.name) ? 'Virtual machine' : p.name;
+    const name = p.name === 'nekkod' ? 'Nekko Agent Service' : p.name;
     add(helperKind(p.name), { ...p, key: String(p.pid), label: name + ' · ' + p.pid });
   }
   for (const g of view.groups) {
@@ -414,7 +424,7 @@ function NekkoSection({ view }: { view: ProcessesState['view'] }) {
   }
   return <Section name="nekko" label="Nekko" usage={appTotal(view)}>
     {view.window && <div key="window" className="running-monitor__row running-monitor__item" data-running-core="window"><span className="running-monitor__name">App window</span><Usage {...view.window} /></div>}
-    {['Nekko engine', 'Git manager', 'Connections', 'Terminals', 'CI runners', 'Hardware', 'Shells', 'Other helpers'].map((label) => {
+    {['Nekko engine', 'Git manager', 'Connections', 'Terminals', 'Hardware', 'Shells', 'Other helpers'].map((label) => {
       const items = groups.get(label);
       return items && <CoreGroup key={label} label={label} items={items} />;
     })}

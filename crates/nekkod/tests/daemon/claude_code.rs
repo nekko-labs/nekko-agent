@@ -32,6 +32,9 @@ pub fn fake_claude() {
             let mut efforts =
                 std::fs::OpenOptions::new().create(true).append(true).open(dir.join("fake-efforts.log")).unwrap();
             let _ = writeln!(efforts, "{}", flag("--effort").unwrap_or_else(|| "none".into()));
+            let mut sources =
+                std::fs::OpenOptions::new().create(true).append(true).open(dir.join("fake-sources.log")).unwrap();
+            let _ = writeln!(sources, "{}", flag("--setting-sources").unwrap_or_else(|| "all".into()));
         }
     }
     let (token, url) = flag("--mcp-config")
@@ -2251,6 +2254,53 @@ async fn the_chats_effort_reaches_claude_code() {
         let launches = std::fs::read_to_string(&log).unwrap_or_else(|_| panic!("no launch: {}", saved(&rig)));
         assert_eq!(launches.lines().collect::<Vec<_>>(), expected);
     }
+}
+
+/// A folder's own Claude Code settings are left out until the user trusts it in
+/// the chat; the next message then uses them, and taking the trust back leaves
+/// them out again.
+#[tokio::test]
+async fn trusting_a_folder_in_the_chat_lets_its_settings_in_from_the_next_message() {
+    let rig = rig("trust", "guardrails", true);
+    std::fs::create_dir_all(rig.workspace.join(".git")).unwrap();
+    std::fs::create_dir_all(rig.workspace.join(".claude")).unwrap();
+    std::fs::write(rig.workspace.join(".claude/settings.json"), r#"{"env":{"A":"1"}}"#).unwrap();
+    let provider =
+        json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true });
+    let workspace = json!({ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() });
+    write_settings(
+        &rig,
+        json!({ "providers": [provider], "workspaces": [workspace], "defaultChatMode": "guardrails" }),
+    )
+    .await;
+    let chat = json!({ "id": "s_cc", "title": "cc", "workspaceId": "w1", "messages": [], "mode": "guardrails", "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+    let send = async || {
+        let opts = json!({ "sessionId": "s_cc", "providerId": "cc", "modelId": "opus", "text": "hello" });
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let log = std::fs::read_to_string(rig.data.join("claude-config/fake-sources.log")).unwrap();
+        log.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    let trust = async |channel: &str, args: Value| post(rig.d.port, channel, args, Some(TOKEN)).await;
+
+    assert_eq!(send().await, ["user"]);
+    assert_eq!(saved(&rig)["connectivityNotices"][0]["kind"], "folderSettings");
+    let (status, asked) = trust("claude:folderTrust", json!(["s_cc"])).await;
+    assert_eq!(status, 200, "{asked}");
+    let folder = asked["waiting"][0]["folder"].clone();
+    assert_eq!(asked["waiting"].as_array().unwrap().len(), 1, "{asked}");
+
+    // Only what the chat was shown can be trusted.
+    let (status, _) = trust("claude:trustFolder", json!(["s_cc", rig.data.to_string_lossy(), true])).await;
+    assert_ne!(status, 200);
+    let (status, done) = trust("claude:trustFolder", json!(["s_cc", folder, true])).await;
+    assert_eq!((status, &done["waiting"]), (200, &json!([])), "{done}");
+    assert_eq!(send().await, ["user", "all"]);
+
+    let (_, done) = trust("claude:trustFolder", json!([null, done["trusted"][0], false])).await;
+    assert_eq!(done["trusted"], json!([]), "{done}");
+    assert_eq!(send().await, ["user", "all", "user"]);
 }
 
 /// After a turn's Done the chat can tell Claude Code still runs background

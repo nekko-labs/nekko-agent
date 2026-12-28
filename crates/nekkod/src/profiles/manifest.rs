@@ -36,7 +36,10 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "audit",
     "import-staging",
     "linked-files",
+    // Copies of the files replies show (kept_files.rs).
+    "reply-files",
     "scratch",
+    "dependency-cache",
     // Saved notes and what the user made.
     "memory",
     "skills.json",
@@ -57,6 +60,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "benchmarks.json",
     // Model accounts, their usage and limits.
     "tokens.json",
+    // The folders whose own Claude Code settings may run (folder_trust.rs).
+    nekko_harness::TrustedFolders::FILE,
     "usage.jsonl",
     "replies.jsonl",
     "quota-history.jsonl",
@@ -135,6 +140,7 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "security.json",
     "local-relay.json",
     "network-visibility.json",
+    "network-ask.json",
     "provider-seal.key",
     "project-identity",
     "secrets.json",

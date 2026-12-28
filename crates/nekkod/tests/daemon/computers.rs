@@ -229,6 +229,22 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     assert_eq!(ids, (0..320).map(|i| json!(format!("m{i}"))).collect::<Vec<_>>());
     let gone = window.call("session:page", json!([chat, "nope"])).await.unwrap_err();
     assert!(gone.to_string().contains("message-gone"), "{gone}");
+    // The first page says earlier ones can be asked for.
+    let newest = window.call("session:page", json!([chat])).await.unwrap();
+    assert_eq!(newest["earlierPages"], json!(true));
+    // One tool's output in full, and a clip added to the chat over there in pieces.
+    let part = window.call("session:toolOutput", json!([chat, "m0", 59_990])).await.unwrap();
+    assert_eq!(part, json!({ "text": "x".repeat(10), "next": 60_000, "total": 60_000 }));
+    let piece = |offset: u32, text: &str| json!([chat, "upload-1234", "clip.mp4", offset, 8, text]);
+    let first = window.call("attachment:upload", piece(0, "AAECAw==")).await.unwrap();
+    assert_eq!(first, json!({ "received": 4, "done": false }));
+    let last = window.call("attachment:upload", piece(4, "BAUGBw==")).await.unwrap();
+    assert_eq!(last, json!({ "received": 8, "done": true }));
+    let clip = window.call("session:page", json!([chat])).await.unwrap()["attachedPaths"][0].clone();
+    assert_eq!(std::fs::read(clip.as_str().unwrap()).unwrap(), [0, 1, 2, 3, 4, 5, 6, 7]);
+    // A path of this computer means nothing over there, and is refused.
+    let local = laptop_dir.join("clip.mp4");
+    assert!(window.call("session:setAttachments", json!([chat, [local]])).await.is_err());
     // Opened at once, it is the newest 300 and says how many it left out.
     let opened = window.call("session:get", json!([chat])).await.unwrap();
     assert_eq!((opened["messages"].as_array().unwrap().len(), &opened["omittedMessages"]), (300, &json!(20)));

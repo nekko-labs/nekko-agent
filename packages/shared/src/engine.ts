@@ -422,6 +422,13 @@ export interface CatalogQuant {
   format?: 'mlx' | 'safetensors';
 }
 
+/**
+ * The order a catalog search is answered in. `best` alternates the most
+ * downloaded and the trending matches; `newest` is by when the repository was
+ * published; `downloads` is most downloaded first.
+ */
+export type CatalogSort = 'best' | 'newest' | 'downloads';
+
 /** A model as offered for download, before it exists on disk. */
 export interface CatalogModel {
   dependent?: boolean;

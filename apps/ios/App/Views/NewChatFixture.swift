@@ -2,6 +2,7 @@
 import NekkoKit
 import NekkoProtocol
 import SwiftUI
+import UIKit
 
 /// Real New chat, with an offline draft and no pairing or network side effects.
 struct NewChatFixture: View {
@@ -73,6 +74,19 @@ private struct DraftSelectionFixture: View {
                 guard !store.ready else { return }
                 prefs.chatListView = .standard
                 store.load()
+                // `-uiTestManyChats 1500`: that many chats on each of three computers, and an unsent message with a photo (#5956).
+                let many = UserDefaults.standard.integer(forKey: "uiTestManyChats")
+                if many > 0 {
+                    prefs.firstPromptIntroSeen = true
+                    prefs.firstMessageSent = true
+                    store.seedManyChatsFixture(each: many)
+                    let photo = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).jpegData(withCompressionQuality: 0.8) { c in
+                        UIColor.systemIndigo.setFill()
+                        c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
+                    }
+                    store.drafts.set(DraftStore.newChat, Draft(images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: "claude-opus-5-6"))
+                    return
+                }
                 store.seedParityFixture()
                 store.drafts.set("draft", Draft(text: "Reply only in A new idea"))
             }

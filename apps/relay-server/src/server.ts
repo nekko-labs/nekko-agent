@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import {
   CARD_LEVELS,
@@ -13,6 +14,7 @@ import {
   type CardState,
   type PushSender,
 } from './push.js';
+import { type PeerMessage, type PeerOptions, Peers, type RoomFacts } from './peers.js';
 import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
 
 /**
@@ -91,6 +93,11 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  *     devices, up to 16 KB) to one device of the same account as
  *     { type:'signal', from, data }.
  *   - { type:'access', access } renews, as for agents.
+ *
+ * Several machines (`peers`, peers.ts): a room lives on one of them. A connection that
+ * reaches another is answered `fly-replay` before it upgrades, and Fly's proxy takes it to
+ * the machine that holds the room. Account sockets stay where they land; presence, nudges
+ * and signals pass between machines.
  */
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
@@ -113,6 +120,8 @@ export interface RelayLimits {
   maxClientsPerRoom: number;
   /** Max rooms held in memory. */
   maxRooms: number;
+  /** Max `/relay` connections one address may open a minute. High: an office shares one, and all of it reconnects after a restart. */
+  dialsPerMin: number;
   /** Token bucket: sustained frames/second per connection. */
   ratePerSec: number;
   /** Token bucket: burst capacity per connection. */
@@ -123,6 +132,7 @@ export const DEFAULT_LIMITS: RelayLimits = {
   maxFrameBytes: 32 * 1024 * 1024,
   maxClientsPerRoom: 16,
   maxRooms: 10_000,
+  dialsPerMin: 600,
   ratePerSec: 40,
   rateBurst: 400,
 };
@@ -228,6 +238,8 @@ function allow(b: Bucket, limits: RelayLimits): boolean {
 
 export interface RelayOptions {
   limits?: Partial<RelayLimits>;
+  /** Fly's proxy is in front, so its `fly-client-ip` can be trusted. */
+  behindFly?: boolean;
   /**
    * Managed-hosting gate: when set, agents must connect with `&access=<token>`
    * and the relay authorizes enrollment via `POST <authzUrl>` with a bearer
@@ -249,7 +261,12 @@ export interface RelayOptions {
    * which devices of the named accounts are online. Off (404) when unset.
    */
   presenceSecret?: string;
+  /** The relay's other machines (peers.ts). Unset, this relay is the only one. */
+  peers?: PeerOptions;
 }
+
+/** A machine that reads this slowly is dropped; it dials again and gets the state afresh. */
+const MAX_PEER_BACKLOG = 8 * 1024 * 1024;
 
 /** Default liveness timings, in ms. A silent socket is gone after at most deadline plus a fifth of the ping interval. */
 export const PING_MS = 25_000;
@@ -260,7 +277,7 @@ export const MAX_PRESENCE_ACCOUNTS = 100;
 /** Sites allowed to read /healthz from a browser: the website's status page. */
 export const STATUS_PAGE_ORIGINS = new Set(['https://nekkoagent.com', 'https://www.nekkoagent.com']);
 
-export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; rooms: Map<string, Room>; accounts: Map<string, Map<any, Member>> } {
+export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; rooms: Map<string, Room>; accounts: Map<string, Map<any, Member>>; peers: Peers | null } {
   const limits: RelayLimits = { ...DEFAULT_LIMITS, ...opts.limits };
   const pushSender = opts.pushSender ?? createPushSender();
   const authzUrl = opts.authzUrl;
@@ -282,7 +299,42 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     // Keep registered offline rooms as unknown, not silently absent from app-wide counts.
     // They remain bounded by maxRooms, and disappear when their registrations are revoked.
     if (r && !r.agent && r.clients.size === 0 && r.pushTokens.size === 0) rooms.delete(code);
+    publish(code);
   };
+
+  // The other machines' sockets here, and what each room last told them.
+  const listeners = new Set<any>();
+  const told = new Map<string, string>();
+  const tellPeers = (m: PeerMessage) => {
+    const text = JSON.stringify(m);
+    for (const s of listeners) {
+      if (s.bufferedAmount > MAX_PEER_BACKLOG) s.terminate();
+      else s.send(text);
+    }
+  };
+  const facts = (code: string): RoomFacts | null => {
+    const r = rooms.get(code);
+    if (!r?.keyHash) return null;
+    return {
+      agent: r.agent !== null,
+      known: r.attentionKnown,
+      waiting: r.attention.size,
+      targets: [...r.pushTokens.values()].filter((t) => t.platform === 'ios')
+        .map((t) => ({ key: peerKey(targetKey(t)), ...(t.badgeRooms ? { rooms: JSON.stringify(t.badgeRooms) } : {}), wants: wantsAttention(t) })),
+    };
+  };
+  /** Tell the other machines about a room, when what they know of it changed. */
+  const publish = (code: string) => {
+    if (!opts.peers) return;
+    const f = facts(code);
+    const text = f ? JSON.stringify(f) : undefined;
+    if (text === told.get(code)) return;
+    if (text) told.set(code, text);
+    else told.delete(code);
+    tellPeers({ t: 'room', code, facts: f });
+  };
+  // Push tokens stay on the machine that holds them; the others match on this.
+  const peerKey = (key: string) => sha256(key).toString('base64url');
 
   // APNs badges are app-wide. Count each room once for a token/topic, even if
   // two device ids registered it. Equal tags in different rooms are distinct.
@@ -292,20 +344,29 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     let manifest: string | undefined;
     const contributing = new Set<string>();
     let count = 0;
-    for (const [code, r] of rooms) {
-      const registrations = [...r.pushTokens.values()].filter((t) => t.platform === 'ios' && targetKey(t) === key);
+    /** Counts one room; false when the total can't be known. */
+    const add = (code: string, registrations: { rooms?: string; wants: boolean }[], known: boolean, waiting: number): boolean => {
       for (const t of registrations) {
         // Room snapshots alone cannot prove membership after a relay restart.
         // Require all registrations to agree on the phone's complete room list.
-        if (!t.badgeRooms) return undefined;
-        const list = JSON.stringify(t.badgeRooms);
-        if (manifest !== undefined && manifest !== list) return undefined;
-        manifest = list;
+        if (!t.rooms || (manifest !== undefined && manifest !== t.rooms)) return false;
+        manifest = t.rooms;
       }
-      if (!registrations.some(wantsAttention)) continue;
-      if (!r.agent || !r.attentionKnown) return undefined;
+      if (!registrations.some((t) => t.wants)) return true;
+      if (!known) return false;
       contributing.add(code);
-      count += r.attention.size;
+      count += waiting;
+      return true;
+    };
+    for (const [code, r] of rooms) {
+      const registrations = [...r.pushTokens.values()].filter((t) => t.platform === 'ios' && targetKey(t) === key)
+        .map((t) => ({ rooms: t.badgeRooms && JSON.stringify(t.badgeRooms), wants: wantsAttention(t) }));
+      if (!add(code, registrations, !!r.agent && r.attentionKnown, r.attention.size)) return undefined;
+    }
+    // shortcut: two machines pushing at the same moment can each miss the other's change until the next one; needs one sender per phone if that shows.
+    const hashed = peers && peerKey(key);
+    for (const [code, f] of peers?.rooms() ?? []) {
+      if (!add(code, f.targets.filter((t) => t.key === hashed), f.agent && f.known, f.waiting)) return undefined;
     }
     if (manifest === undefined || manifest !== JSON.stringify([...contributing].sort())) return undefined;
     return count;
@@ -386,6 +447,12 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
 
   const app = Fastify();
   app.register(websocket, { options: { maxPayload: limits.maxFrameBytes } });
+  // Nothing else ends a socket that asked to upgrade and got a plain answer.
+  app.addHook('onSend', async (req, reply) => {
+    if (!req.headers.upgrade) return;
+    reply.header('connection', 'close');
+    reply.raw.once('finish', () => req.raw.socket.end());
+  });
 
   // Liveness: a half-open socket (a sleeping laptop, a dropped network) never closes by itself.
   const pingMs = opts.liveness?.pingMs ?? PING_MS;
@@ -424,11 +491,11 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     socket.on('message', alive);
     socket.on('close', () => beating.delete(socket));
   };
-  /** Handle a socket's frames. One that throws ends only its own socket: every room shares this process. */
-  const onFrame = (socket: any, handle: (data: Buffer) => void) => {
+  /** Handle a socket's frames, then run `after` unless the frame only passed through (`true`). One that throws ends only its own socket: every room shares this process. */
+  const onFrame = (socket: any, handle: (data: Buffer) => true | void, after?: () => void) => {
     socket.on('message', (data: Buffer) => {
       try {
-        handle(data);
+        if (!handle(data)) after?.();
       } catch (e) {
         console.error('relay: closed a socket whose frame could not be handled:', (e as Error)?.message);
         socket.close(1011, 'bad frame');
@@ -436,8 +503,26 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     });
   };
 
-  app.register(async () => {
-    app.get('/relay', { websocket: true }, async (socket: any, req) => {
+  /** A room another machine holds is answered there: Fly's proxy replays the request, before any upgrade. */
+  const toRoomsMachine = async (req: FastifyRequest, reply: FastifyReply) => {
+    const code = (req.query as Record<string, unknown>).room;
+    // Handed over once already, or that machine didn't answer: serve it here.
+    if (!peers || typeof code !== 'string' || req.headers['fly-replay-src'] || req.headers['fly-replay-failed']) return;
+    const r = rooms.get(code);
+    const id = peers.home(code, r?.keyHash ? { agent: r.agent !== null } : null);
+    if (!id) return;
+    return reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`).send();
+  };
+
+  app.register(async (scope) => {
+    // Each dial with an unknown token asks the Cloud API about it.
+    // shortcut: on Fly an IPv6 address counts alone, group by /64 if someone rotates through theirs.
+    await scope.register(rateLimit, {
+      max: limits.dialsPerMin,
+      timeWindow: 60_000,
+      ...(opts.behindFly && { keyGenerator: (req: FastifyRequest) => String(req.headers['fly-client-ip'] ?? req.ip) }),
+    });
+    scope.get('/relay', { websocket: true, preValidation: toRoomsMachine }, async (socket: any, req) => {
       watch(socket);
       const q = req.query as Record<string, string>;
       const code = q.room;
@@ -517,6 +602,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           safeSend(c, { type: 'agent-online' });
           safeSend(socket, { type: 'client-open', cid });
         }
+        publish(code);
         onFrame(socket, (data) => {
           if (r.agent !== socket) return;
           if (!allow(bucket, limits)) {
@@ -549,7 +635,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                   /* closing */
                 }
               }
-              return;
+              return true;
             }
             case 'kick': {
               const c = r.clients.get(cid);
@@ -688,7 +774,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             default:
               return; // unknown agent frames are dropped, never broadcast
           }
-        });
+        }, () => publish(code));
         socket.on('close', () => {
           // A replaced agent's late close says nothing: its successor is online.
           if (r.agent === socket) {
@@ -815,7 +901,8 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           }
           if (r.agent) safeSend(r.agent, { type: 'c', cid, data: s });
           else safeSend(socket, { type: 'agent-offline' });
-        });
+          return true;
+        }, () => publish(code));
         socket.on('close', () => {
           r.clients.delete(cid);
           r.welcomed.delete(cid);
@@ -835,7 +922,14 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   const roster = (members: Map<any, Member>) => {
     const seen = new Map<string, DeviceKind>();
     for (const m of members.values()) if (!seen.has(m.dev)) seen.set(m.dev, m.kind);
-    return [...seen].map(([dev, kind]) => ({ dev, kind }));
+    return seen;
+  };
+  /** Every device of the account online on any machine. */
+  const everyone = (acct: string) =>
+    [...new Map([...(peers?.devices(acct) ?? []), ...roster(accounts.get(acct) ?? new Map())])].map(([dev, kind]) => ({ dev, kind }));
+  /** To the account's sockets on this machine, except one device's. */
+  const toAccount = (acct: string, except: string, frame: object) => {
+    for (const m of accounts.get(acct)?.values() ?? []) if (m.dev !== except) safeSend(m.socket, frame);
   };
   if (opts.ticketKey) {
     app.register(async () => {
@@ -855,9 +949,6 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           if (!me) socket.close(4003, 'authenticate first');
         }, AUTH_WAIT_MS);
         const members = () => accounts.get(acct);
-        const others = (fn: (m: Member) => void) => {
-          for (const m of members()?.values() ?? []) if (m !== me && m.dev !== me?.dev) fn(m);
-        };
         onFrame(socket, (data) => {
           if (!allow(bucket, limits)) return;
           const ctrl = controlFrame(data.toString());
@@ -888,8 +979,11 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             const first = !online(group, t.dev);
             me = { socket, dev: t.dev, kind, exp: t.exp, timer: atExpiry(t.exp, () => socket.close(4003, 'Nekko Cloud Relay ticket expired')) };
             group.set(socket, me);
-            safeSend(socket, { type: 'ready', dev: me.dev, expiresAt: new Date(t.exp * 1000).toISOString(), devices: roster(group) });
-            if (first) others((m) => safeSend(m.socket, { type: 'presence', dev: me!.dev, kind, online: true }));
+            safeSend(socket, { type: 'ready', dev: me.dev, expiresAt: new Date(t.exp * 1000).toISOString(), devices: everyone(acct) });
+            if (first) {
+              if (!peers?.devices(acct).has(t.dev)) toAccount(acct, t.dev, { type: 'presence', dev: t.dev, kind, online: true });
+              tellPeers({ t: 'dev', acct, dev: t.dev, kind, online: true });
+            }
             return;
           }
           switch (ctrl.type) {
@@ -908,13 +1002,15 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'nudge': {
               if (typeof ctrl.topic !== 'string' || !NUDGE_TOPICS.has(ctrl.topic)) return;
               const rev = Number.isSafeInteger(ctrl.rev) && ctrl.rev >= 0 ? { rev: ctrl.rev } : {};
-              others((m) => safeSend(m.socket, { type: 'nudge', topic: ctrl.topic, ...rev, from: me!.dev }));
+              toAccount(acct, me.dev, { type: 'nudge', topic: ctrl.topic, ...rev, from: me.dev });
+              if (peers?.devices(acct).size) tellPeers({ t: 'nudge', acct, topic: ctrl.topic, ...rev, from: me.dev });
               return;
             }
             case 'signal': {
               if (typeof ctrl.to !== 'string' || typeof ctrl.data !== 'string' || Buffer.byteLength(ctrl.data) > MAX_SIGNAL_BYTES) return;
               if (ctrl.to === me.dev) return;
               for (const m of members()?.values() ?? []) if (m.dev === ctrl.to) safeSend(m.socket, { type: 'signal', from: me.dev, data: ctrl.data });
+              if (peers?.devices(acct).has(ctrl.to)) tellPeers({ t: 'signal', acct, to: ctrl.to, from: me.dev, data: ctrl.data });
               return;
             }
             default:
@@ -927,11 +1023,59 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           clearTimeout(me.timer);
           const group = members();
           group?.delete(socket);
-          if (group && !online(group, me.dev)) others((m) => safeSend(m.socket, { type: 'presence', dev: me!.dev, kind: me!.kind, online: false }));
+          if (group && !online(group, me.dev)) {
+            tellPeers({ t: 'dev', acct, dev: me.dev, kind: me.kind, online: false });
+            if (!peers?.devices(acct).has(me.dev)) toAccount(acct, me.dev, { type: 'presence', dev: me.dev, kind: me.kind, online: false });
+          }
           if (group?.size === 0) accounts.delete(acct);
         });
       });
     });
+  }
+
+  // The other machines of this relay (peers.ts).
+  const peers = opts.peers ? new Peers(opts.peers, {
+    device: (acct, dev, kind, on) => {
+      // Still, or already, online through this machine or a third one: no news.
+      if (online(accounts.get(acct) ?? new Map(), dev) || (!on && peers!.devices(acct).has(dev))) return;
+      toAccount(acct, dev, { type: 'presence', dev, kind, online: on });
+    },
+    nudge: ({ acct, topic, rev, from }) => toAccount(acct, from, { type: 'nudge', topic, ...(rev === undefined ? {} : { rev }), from }),
+    signal: ({ acct, to, from, data }) => {
+      for (const m of accounts.get(acct)?.values() ?? []) if (m.dev === to) safeSend(m.socket, { type: 'signal', from, data });
+    },
+    // The machines lost each other for a while and the computer came back on the other one: phones waiting here dial again and are taken there.
+    agentElsewhere: (code) => {
+      const r = rooms.get(code);
+      if (!r?.keyHash || r.agent) return;
+      rooms.delete(code);
+      for (const c of r.clients.values()) c.close(1012, 'room moved');
+      publish(code);
+    },
+  }) : null;
+  if (opts.peers) {
+    const want = sha256(`Bearer ${opts.peers.secret}`);
+    app.register(async () => {
+      app.get('/peer', {
+        websocket: true,
+        preValidation: async (req, reply) => {
+          // Fly's proxy names the client on everything from outside; the machines dial each other directly.
+          if (req.headers['fly-client-ip'] || !hashEq(sha256(req.headers.authorization ?? ''), want)) return reply.code(404).send({ error: 'not found' });
+        },
+      }, (socket: any) => {
+        watch(socket);
+        safeSend(socket, {
+          t: 'state',
+          rooms: [...rooms.keys()].flatMap((code) => { const f = facts(code); return f ? [[code, f]] : []; }),
+          accounts: [...accounts].map(([acct, group]) => [acct, [...roster(group)]]),
+        } as PeerMessage);
+        listeners.add(socket);
+        socket.on('close', () => listeners.delete(socket));
+      });
+    });
+    const beat = setInterval(() => tellPeers({ t: 'beat' }), peers!.beatMs);
+    beat.unref();
+    app.addHook('onClose', async () => { clearInterval(beat); peers!.stop(); });
   }
 
   // Internal presence, for the Cloud API only: who of these accounts is online. Content-free:
@@ -951,9 +1095,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
       const online: Record<string, string[]> = {};
       for (const acct of asked) {
         if (typeof acct !== 'string' || acct.length === 0 || acct.length > 128) return reply.code(400).send({ error: 'bad acct' });
-        const group = accounts.get(acct);
-        if (!group) continue;
-        const devs = roster(group).map((d) => d.dev);
+        const devs = everyone(acct).map((d) => d.dev);
         if (devs.length) online[acct] = devs;
       }
       return { online };
@@ -966,7 +1108,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   // (`relayAuth` of the pairing secret), sent in a header so it stays out of access logs. A room the
   // relay doesn't hold is offline; a held room with another key is 401, as the socket's close says.
   // Answers one boolean: no device counts, routes or times.
-  app.get('/room-presence', async (req, reply) => {
+  app.get('/room-presence', { preValidation: toRoomsMachine }, async (req, reply) => {
     reply.header('cache-control', 'no-store');
     const code = (req.query as Record<string, unknown>).room;
     const key = req.headers['x-nekko-room-key'];
@@ -988,7 +1130,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     return { ok: true, rooms: rooms.size, ...(opts.ticketKey ? { accounts: accounts.size } : {}) };
   });
 
-  return { app, rooms, accounts };
+  return { app, rooms, accounts, peers };
 }
 
 function safeSend(socket: any, obj: unknown) {

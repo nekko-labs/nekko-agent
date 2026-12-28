@@ -137,6 +137,109 @@ async fn invalid_batch_leaves_disk_and_snapshots_untouched_then_valid_batch_comm
 }
 
 #[tokio::test]
+async fn legacy_edit_miss_points_to_a_bounded_crlf_reread_and_exact_retry() {
+    let r = Rig::new();
+    let original = format!(
+        "{}const café = 1;\r\nexport {{ café }};\r\n{}",
+        "// header\r\n".repeat(24),
+        "// footer\r\n".repeat(24)
+    );
+    std::fs::write(r.file(), &original).unwrap();
+    let ctx = r.context(r.tracker(), true);
+    let bad = edit(
+        &ctx,
+        json!({"path":r.file(),"old_string":"const café = 1;\nexport { café };","new_string":"not written"}),
+    )
+    .await;
+    assert!(bad.is_error && bad.output.contains("LF/CRLF line-ending mismatch"), "{}", bad.output);
+    assert!(bad.output.contains("start_line=23, end_line=28"), "{}", bad.output);
+    assert!(!bad.output.contains("café") && !bad.output.contains("not written"));
+    assert_eq!(std::fs::read_to_string(r.file()).unwrap(), original);
+    assert!(!r.0.join("changes/saved.json").exists());
+
+    let read = execute(
+        &ToolCall {
+            id: "reread".into(),
+            name: "read_file".into(),
+            input: json!({"path":r.file(),"start_line":23,"end_line":28}),
+        },
+        &ctx,
+    )
+    .await;
+    assert!(!read.is_error, "{}", read.output);
+    let exact = read
+        .output
+        .split('\n')
+        .skip(2)
+        .take(2)
+        .map(|line| line.split_once(": ").unwrap().1)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let new = exact.replace("= 1", "= 2");
+    let good = edit(&ctx, json!({"path":r.file(),"old_string":exact,"new_string":new})).await;
+    assert!(!good.is_error, "{}", good.output);
+    assert_eq!(std::fs::read_to_string(r.file()).unwrap(), original.replace("= 1", "= 2"));
+    assert_eq!(r.tracker().list_changes("saved").unwrap()[0].original, original);
+}
+
+#[tokio::test]
+async fn later_edit_miss_diagnoses_staged_text_without_leaking_or_suggesting_staged_lines() {
+    let r = Rig::new();
+    let original = "// nearby FILE_CANARY\nfn main() {\n}\n";
+    std::fs::write(r.file(), original).unwrap();
+    let ctx = r.context(r.tracker(), true);
+    let batch = |old| {
+        json!({"path":r.file(),"edits":[
+            {"old_string":"fn main() {\n","new_string":"fn main() {\n\tlet staged = \"STAGED_CANARY\";  \n"},
+            {"old_string":old,"new_string":"    let staged = \"REPLACEMENT_CANARY\";\n"}
+        ]})
+    };
+    let bad = edit(&ctx, batch("    let staged = \"STAGED_CANARY\";\n")).await;
+    assert!(
+        bad.is_error && bad.output.starts_with("Edit 2: old_string not found; no edits applied."),
+        "{}",
+        bad.output
+    );
+    assert!(
+        bad.output.contains("After the earlier replacements: Possible indentation or trailing whitespace mismatch")
+    );
+    assert!(bad.output.contains("retry the whole batch"));
+    assert!(!bad.output.contains("start_line=") && !bad.output.contains("end_line="));
+    for canary in ["FILE_CANARY", "STAGED_CANARY", "REPLACEMENT_CANARY"] {
+        assert!(!bad.output.contains(canary));
+    }
+    assert_eq!(std::fs::read_to_string(r.file()).unwrap(), original);
+    assert!(!r.0.join("changes/saved.json").exists());
+
+    let good = edit(&ctx, batch("\tlet staged = \"STAGED_CANARY\";  \n")).await;
+    assert!(!good.is_error, "{}", good.output);
+    assert_eq!(
+        std::fs::read_to_string(r.file()).unwrap(),
+        "// nearby FILE_CANARY\nfn main() {\n    let staged = \"REPLACEMENT_CANARY\";\n}\n"
+    );
+    assert_eq!(r.tracker().list_changes("saved").unwrap()[0].original, original);
+}
+
+#[tokio::test]
+async fn edit_miss_hints_do_not_run_when_write_approval_is_denied() {
+    let r = Rig::new();
+    let original = "  const editable = 1;\r\n";
+    std::fs::write(r.file(), original).unwrap();
+    let mut ctx = r.context(r.tracker(), false);
+    ctx.mode = ChatMode::Ask;
+    for args in [
+        json!({"path":r.file(),"old_string":"const editable = 1;\n","new_string":"x"}),
+        json!({"path":r.file(),"edits":[{"old_string":"const editable = 1;\n","new_string":"x"}]}),
+    ] {
+        let bad = edit(&ctx, args).await;
+        assert!(bad.is_error);
+        assert_eq!(bad.output, "Edit not approved by user.");
+    }
+    assert_eq!(std::fs::read_to_string(r.file()).unwrap(), original);
+    assert!(!r.0.join("changes/saved.json").exists());
+}
+
+#[tokio::test]
 async fn single_entry_and_legacy_edit_work_but_mixed_and_missing_inputs_never_write() {
     let r = Rig::new();
     std::fs::write(r.file(), "old").unwrap();
@@ -248,4 +351,34 @@ fn persisted_originals_are_owner_only() {
     std::fs::write(r.file(), "secret").unwrap();
     r.tracker().record_original("saved", &r.file().to_string_lossy()).unwrap();
     assert_eq!(std::fs::metadata(r.0.join("changes/saved.json")).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+/// What a small local model's writes get (`ToolContext::syntax`).
+#[tokio::test]
+async fn a_guarded_write_keeps_crlf_and_never_breaks_the_file() {
+    let r = Rig::new();
+    let mut ctx = r.context(r.tracker(), true);
+    ctx.syntax = Some(|_, _, after| after.contains("BROKEN").then(|| "broken".into()));
+    let read = || std::fs::read_to_string(r.file()).unwrap();
+    std::fs::write(r.file(), "one\r\ntwo\r\nthree\r\n").unwrap();
+    let bad = edit(&ctx, json!({"path":r.file(),"edits":[{"old_string":"two","new_string":"BROKEN"}]})).await;
+    assert!(bad.is_error && bad.output.contains("Nothing was written"), "{}", bad.output);
+    assert_eq!(read(), "one\r\ntwo\r\nthree\r\n");
+    assert!(!r.0.join("changes/saved.json").exists());
+    for input in [
+        json!({"path":r.file(),"edits":[{"old_string":"one\ntwo","new_string":"1\n2"}]}),
+        json!({"path":r.file(),"old_string":"three\n","new_string":"3\n4\n"}),
+    ] {
+        let ok = edit(&ctx, input).await;
+        assert!(!ok.is_error, "{}", ok.output);
+    }
+    assert_eq!(read(), "1\r\n2\r\n3\r\n4\r\n");
+    let write = |text: &str| ToolCall {
+        id: "w".into(),
+        name: "write_file".into(),
+        input: json!({"path":r.file(),"content":text}),
+    };
+    assert!(execute(&write("BROKEN"), &ctx).await.is_error);
+    assert!(!execute(&write("a\nb\n"), &ctx).await.is_error);
+    assert_eq!(read(), "a\r\nb\r\n");
 }

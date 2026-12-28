@@ -1695,28 +1695,6 @@
     ],
     [
      {
-      "call": {
-       "id": "c5",
-       "name": "bash",
-       "input": {
-        "command": "gh pr list"
-       }
-      }
-     }
-    ],
-    [
-     {
-      "call": {
-       "id": "c6",
-       "name": "bash",
-       "input": {
-        "command": "gh pr list"
-       }
-      }
-     }
-    ],
-    [
-     {
       "text": "gh is not authenticated."
      }
     ]
@@ -1735,14 +1713,6 @@
      "isError": true
     },
     "c4": {
-     "output": "HTTP 401",
-     "isError": true
-    },
-    "c5": {
-     "output": "HTTP 401",
-     "isError": true
-    },
-    "c6": {
      "output": "HTTP 401",
      "isError": true
     }

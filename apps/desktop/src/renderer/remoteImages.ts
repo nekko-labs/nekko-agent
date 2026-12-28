@@ -120,6 +120,21 @@ export function urlSeenIn(evidence: string, url: string, written = url): boolean
   return false;
 }
 
+// Only canonical GitHub attachment IDs and the screenshot format from scripts/pr-media.mjs.
+// No raw repository content, arbitrary releases, signed query strings or third-party hosts.
+const githubAttachment = /^user-attachments[/]assets[/][a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const githubPrImage = /^[a-z0-9-]+[/][a-z0-9_.-]+[/]releases[/]download[/]pr-media(?:-[1-9][0-9]*)?[/]pr-[1-9][0-9]*-[a-z0-9_.-]+[.](?:png|jpe?g|gif|webp|avif)$/i;
+
+/** The same decision for a reply card and the photo viewer, even without loaded history. */
+export function canAutoLoadChatImage(evidence: string, url: string): boolean {
+  const prefix = 'https://github.com/';
+  if (url.startsWith(prefix)) {
+    const path = url.slice(prefix.length);
+    if (githubAttachment.test(path) || githubPrImage.test(path)) return true;
+  }
+  return urlSeenIn(evidence, url);
+}
+
 export interface ChatImageItem {
   /** A data URL already in hand (attachments, local files, fetched photos). */
   src?: string;

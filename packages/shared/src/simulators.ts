@@ -37,6 +37,8 @@ export interface SimulatorsState {
   sampledAt: number;
   /** Set when idle simulators an agent used are shut down after this many minutes. */
   autoShutdownMinutes?: number | null;
+  /** How many may be booted while `simulatorLimit` is unset, from this computer's processor and memory. */
+  automaticLimit?: number;
 }
 
 /** `simulators:updated`: read the state again; `used` names a chat that just started on a device. */
@@ -61,9 +63,7 @@ export const SIMULATOR_AUTO_SHUTDOWN_CHOICES: ReadonlyArray<readonly [number, st
   [240, 'After 4 hours'],
 ];
 
-/** `simulatorLimit` when it is unset (`LIMIT_DEFAULT` in crates/nekkod/src/simulators.rs). */
-export const SIMULATOR_LIMIT_DEFAULT = 2;
-/** How many may be booted before an agent is refused another (0 is no limit). */
+/** How many may be booted before an agent is refused another (0 is no limit). Unset is automatic. */
 export const SIMULATOR_LIMIT_CHOICES = [1, 2, 3, 4, 0] as const;
 
 /** Below this a device counts as quiet (percent of a core). */

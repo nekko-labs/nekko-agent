@@ -13,12 +13,9 @@
     <string name="chats_showcontext">Kontextfenster</string>
     <string name="chats_showpullrequests">Pull Requests</string>
     <string name="plan_display">Planansicht</string>
-    <string name="plan_display_configure">Planansicht konfigurieren</string>
-    <string name="plan_display_full">Gesamten Plan anzeigen</string>
-    <string name="plan_display_balanced">Zeitleiste und aktueller Schritt (Standard)</string>
-    <string name="plan_display_one">Nur Zeitleiste</string>
+    <string name="plan_display_full">Aufgeklappt</string>
+    <string name="plan_display_balanced">Zugeklappt (Standard)</string>
     <string name="plan_display_hidden">Vollständig ausblenden</string>
-    <string name="plan_completed_group">Abgeschlossen (%1$d)</string>
     <string name="effort_recommended">%1$s (empfohlen)</string>
     <string name="chat_open_markdown_image">Bildvorschau öffnen</string>
     <string name="chat_open_markdown_preview">Vorschau öffnen</string>
