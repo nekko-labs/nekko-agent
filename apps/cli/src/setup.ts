@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { telemetryChoice, type AppSettings, type CatalogQuant, type LocalModel, type RecommendedOption } from '@nekko-agent/shared';
 import type { Client } from './lib.js';
-import { gb, pickQuant, runtimeProvider, waitForDownload } from './local-models.js';
+import { pickQuant, runtimeProvider, sizeText, waitForDownload } from './local-models.js';
 
 /** Where setup talks to someone: the terminal, or a test. */
 export interface SetupIo {
@@ -55,7 +56,7 @@ async function recommendedPicks(client: Client): Promise<RecommendedOption[]> {
 
 function describe(p: RecommendedOption): string {
   const speed = p.speed ? `, about ${Math.round(p.speed.averageTokensPerSecond ?? p.speed.tokensPerSecond)} tokens a second here` : '';
-  return `${p.name} (${gb(p.downloadBytes)} GB download${speed})`;
+  return `${p.name} (${sizeText(p.downloadBytes)} download${speed})`;
 }
 
 async function finished(client: Client, io: SetupIo, what: string, started: { ok: boolean; message: string; jobId?: string }): Promise<void> {
@@ -65,9 +66,21 @@ async function finished(client: Client, io: SetupIo, what: string, started: { ok
   if (last && last.state !== 'done') throw new Error(`${what} ${last.state}${last.message ? `: ${last.message}` : ''}. Run "nekko-agent setup" to try again.`);
 }
 
+/**
+ * Slim Linux images (`node:22-slim`) come without a certificate store. npm
+ * brings its own, so the install works and then every download here fails.
+ */
+export function missingCertificates(platform = process.platform, env = process.env, exists: (path: string) => boolean = existsSync): boolean {
+  if (platform !== 'linux' || env.SSL_CERT_FILE || env.SSL_CERT_DIR) return false;
+  return !['/etc/ssl/certs', '/etc/ssl/cert.pem', '/etc/pki/tls/certs', '/etc/pki/ca-trust'].some((path) => exists(path));
+}
+
 /** Download the engine if this computer has none, then the model, and return its id in the library. */
 async function fetchModel(client: Client, io: SetupIo, repo: string, label?: string): Promise<string> {
   const model = await client.engineCatalogModel(repo);
+  if (!model && missingCertificates()) {
+    throw new Error('Nothing can be downloaded: this system has no certificates to check a secure connection with. Install the ca-certificates package (Debian and Ubuntu: apt-get install -y ca-certificates), then try again.');
+  }
   if (!model) throw new Error(`Could not read "${repo}" from Hugging Face. Check the name and your connection, then try again. To look for a model: nekko-agent local search <words>`);
   const quant: CatalogQuant = pickQuant(model, label);
   if (!(await client.engineStatus()).install.binPath) {

@@ -31,6 +31,7 @@ For the desktop app, use the [installer](/docs#install-the-app) instead. The pac
 
 - Node.js 22.12 or newer.
 - Windows x64, macOS on Apple silicon, or Linux on x64 or arm64.
+- In a slim Linux container such as `node:22-slim`, the `ca-certificates` package, so the engine can download models.
 - npm's optional dependencies left on, which is the default. The engine arrives as one.
 
 ## Add it to Claude Code, Codex or Cursor
