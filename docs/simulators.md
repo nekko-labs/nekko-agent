@@ -5,6 +5,20 @@ emulator. A booted simulator keeps using CPU and memory after the agent's comman
 and it is easy to lose track of. Nekko Agent shows every booted simulator, which chat
 is using it and what it costs, and lets you stop it.
 
+## Testing an app
+
+Nekko's agents and Claude Code are told to try a change to a phone app on a simulator or
+emulator you have installed, when it affects how the app looks, behaves or performs. They
+ask before installing one. Other agent apps don't get this instruction.
+
+For a full test, type **/test-app** in the message box and say what to test. The agent uses
+the app as a person would, on iPhone, Android or the web, and reports what passed, what
+failed and what it could not check. It doesn't fix anything unless you ask.
+
+A simulator runs on your computer's processor. It shows freezes and whether a change
+helped, but not how fast the app will be on a phone, or how it affects the battery. Check
+those on a real one.
+
 ## Where you see them
 
 Open **Running** in the Agent board's monitor dock or click the monitor chip elsewhere.
@@ -35,8 +49,9 @@ Open **Running** in the Agent board's monitor dock or click the monitor chip els
   touched them for 5, 15 or 30 minutes, 1 hour or 4 hours and they are nearly idle. It
   is off by default, and it never stops a simulator you booted yourself.
 - **Most at once** (under the list) is how many simulators may be booted before an agent is
-  refused another: 1, 2 (the default), 3, 4 or no limit. The agent is told what is booted and
-  to wait; nothing already booted is shut down. Ones you booted count too, and you can always
+  refused another: automatic (the default), 1, 2, 3, 4 or no limit. Automatic follows your
+  computer: one for every 4 processor cores and 8 GB of memory, whichever allows fewer, and
+  always at least one. The agent is told what is booted and to wait; nothing already booted is shut down. Ones you booted count too, and you can always
   boot more yourself.
 - **Quitting Nekko Agent** shuts down every simulator and emulator an agent used, so
   none are left running once the agents that booted them have stopped. A simulator you

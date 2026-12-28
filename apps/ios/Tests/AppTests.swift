@@ -5,6 +5,7 @@ import AVFoundation
 import Speech
 import Security
 import SwiftUI
+import Metal
 @testable import NekkoNative
 
 @MainActor
@@ -197,35 +198,62 @@ final class PaletteTests: XCTestCase {
         XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
     }
 
-    /// Cloud brightness is iPhone-specific; hue and ordering still match the B2 design.
-    func testTheCurtainMovesAsTheDesignDoes() {
-        let values: [(seed: Int, t: Double, u: Double, d: Double, share: Double, second: Double)] = [
-            (1, 3, 0.1, 0.1, 0.78756, 0.01901), (1, 15, 0.5, 0.3, 0.77460, 0.01993), (7, 29, 0.8, 0.2, 0.80873, 0.39441),
-            (7, 44.5, 0.25, 0.5, 0.66862, 0.49384), (42, 70, 0.6, 0, 1, 0.22995), (42, 100, 0.9, 0.4, 0.35630, 0.09535)]
-        for v in values {
-            let l = Curtain.light(u: v.u, d: v.d, after: v.t, seed: v.seed, mix: Curtain.mix(after: v.t, seed: v.seed))
-            XCTAssertEqual(l.share, v.share, accuracy: 0.0001, "share at \(v.t) s")
-            XCTAssertEqual(l.second, v.second, accuracy: 0.0001, "second tone at \(v.t) s")
+    /// The glow once read as a vertical line crossing the screen. Smoke is uneven down the screen as well as across it,
+    /// never stands as a column, is never empty, and is cheap to draw.
+    func testTheSmokeNeverStandsAsAColumn() async throws {
+        let ink = SmokeInk.shared
+        let device = try XCTUnwrap(ink.device)
+        await ink.prepare()
+        XCTAssertNotNil(ink.pipeline, "the shader compiles")
+        let w = 134, h = 190
+        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        plan.usage = .renderTarget
+        plan.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: plan))
+        var gpu: [Double] = []
+        for seed in [1, 7, 42, 311, 900] {
+            for t in stride(from: Float(0), to: 60, by: 6) {
+                var look = Smoke.Look()
+                (look.lead, look.second, look.size, look.time) = (SIMD4(1, 1, 1, 1), SIMD4(1, 1, 1, 1), SIMD2(402, 570), t)
+                look.seed(seed)
+                let buffer = try XCTUnwrap(ink.draw(look, into: texture))
+                gpu.append(finish(buffer))
+                var bytes = [UInt8](repeating: 0, count: w * h * 4)
+                texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                // The lower half, where the glow is at its full height.
+                let rows = h / 2..<h
+                let share = rows.map { y in (0..<w).map { Double(bytes[(y * w + $0) * 4 + 3]) / 255 } }
+                let all = share.flatMap { $0 }, mean = all.reduce(0, +) / Double(all.count)
+                let columns = (0..<w).map { x in share.reduce(0) { $0 + $1[x] } / Double(share.count) }
+                func spread(_ v: [Double]) -> Double { v.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(v.count) }
+                XCTAssertGreaterThan(all.min() ?? 0, 0.05, "seed \(seed) at \(t) s: never empty")
+                XCTAssertLessThan(spread(columns), spread(all) * 0.8, "seed \(seed) at \(t) s: a column")
+            }
         }
-        XCTAssertEqual((0..<10).map { "\(Curtain.scene($0, seed: 1))" }.joined(separator: " "), "drift ripple arc rays sweep drift sweep ripple arc rays")
-        for seed in 1...200 {
-            let scenes = (0..<25).map { Curtain.scene($0, seed: seed) }
-            for run in stride(from: 0, to: 25, by: 5) { XCTAssertEqual(Set(scenes[run..<run + 5]).count, 5) }
-            XCTAssertFalse(zip(scenes, scenes.dropFirst()).contains { $0 == $1 }, "no scene follows itself")
-        }
+        gpu.sort()
+        print("SMOKE gpu ms median \(gpu[gpu.count / 2]) worst \(gpu.last ?? 0)")
     }
 
-    func testTheCurtainSlowsToAStopAndGoesOnFromThere() {
-        let clock = CurtainClock(), start = Date.now
+    /// The graphics chip's own time for one picture, in milliseconds.
+    private func finish(_ buffer: MTLCommandBuffer) -> Double {
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        return (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
+    }
+
+    func testTheSmokeSlowsToAStopAndGoesOnFromThere() {
+        let clock = SmokeClock(), start = Date.now
         clock.set(moving: true, at: start)
         XCTAssertEqual(clock.elapsed(at: start + 45), 45, accuracy: 0.001)
         clock.set(moving: false, at: start + 45)
         XCTAssertEqual(clock.elapsed(at: start + 45.1), 45.1, accuracy: 0.01, "it slows from its own speed")
         XCTAssertEqual(clock.elapsed(at: start + 48), 46.5, accuracy: 0.001)
         XCTAssertEqual(clock.elapsed(at: start + 500), 46.5, accuracy: 0.001, "and stays")
+        XCTAssertFalse(clock.rests(at: start + 47))
+        XCTAssertTrue(clock.rests(at: start + 48.1), "and asks for no more frames")
         clock.set(moving: true, at: start + 500)
         XCTAssertEqual(clock.elapsed(at: start + 501), 47.5, accuracy: 0.001, "and goes on without a jump")
-        XCTAssertEqual(CurtainClock(after: clock).elapsed(at: start + 501), 47.5, accuracy: 0.001, "also in a chat that has just loaded")
+        XCTAssertEqual(SmokeClock(after: clock).elapsed(at: start + 501), 47.5, accuracy: 0.001, "also in a chat that has just loaded")
     }
 
     func testDarkIsDuskWithPetrolInfo() {

@@ -143,7 +143,7 @@ export interface OnboardingState {
 }
 
 /** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
-export const ONBOARDING_TERMS_VERSION = '2026-12-10';
+export const ONBOARDING_TERMS_VERSION = '2026-12-28';
 
 /** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
 export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
@@ -587,7 +587,8 @@ export interface AppSettings {
   simulatorAutoShutdownMinutes?: number | null;
   /**
    * How many simulators and emulators may be booted before an agent's command
-   * that boots another is refused. Unset is 2; 0 is no limit. Never shuts one down.
+   * that boots another is refused. Unset follows the computer's processor and
+   * memory; 0 is no limit. Never shuts one down.
    */
   simulatorLimit?: number | null;
   /**

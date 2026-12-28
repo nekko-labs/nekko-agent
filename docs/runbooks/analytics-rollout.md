@@ -40,7 +40,8 @@ The engine contract is in `crates/nekkod/src/telemetry.rs` and
   UTC event timestamp or infer a time zone.
 - Website rollout events are in scope only when both
   `analytics_schema_version = 2` and `analytics_consent = 'accepted'` are on
-  the event. Apply both markers to `$pageview`, `cta_click`, and `$web_vitals`.
+  the event. Apply both markers to `$pageview`,
+  `$pageleave` (from 2026-12-28), `cta_click`, and `$web_vitals`.
 - Project 686111 uses UTC. SQL timestamp literals therefore parse as UTC, but
   relative ranges are still preferred.
 - **Filter out internal and test users** is the optional switch for team
@@ -348,7 +349,7 @@ SELECT
 FROM events
 WHERE timestamp >= toDateTime('<WEBSITE_ROLLOUT_UTC>')
   AND timestamp <= now() + INTERVAL 1 DAY
-  AND event IN ('$pageview', 'cta_click', '$web_vitals')
+  AND event IN ('$pageview', '$pageleave', 'cta_click', '$web_vitals')
 GROUP BY event
 ORDER BY event
 LIMIT 10

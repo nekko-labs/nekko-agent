@@ -4,7 +4,7 @@ import { HairlineSkeleton } from './HairlineSkeleton.js';
 
 /**
  * A photo loaded through the host (`image:fetch`). A document preview uses its
- * auto-load preference; chat still requires URL provenance or an explicit click.
+ * auto-load preference; chat shares its source policy with the photo viewer.
  */
 export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
   url: string;

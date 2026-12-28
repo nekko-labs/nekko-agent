@@ -3,7 +3,6 @@ import type { BootedSimulator, SimulatorsState } from '@nekko-agent/shared';
 import {
   SIMULATOR_AUTO_SHUTDOWN_CHOICES,
   SIMULATOR_LIMIT_CHOICES,
-  SIMULATOR_LIMIT_DEFAULT,
   simulatorDetail,
   simulatorDuration,
   simulatorIdleLabel,
@@ -123,19 +122,20 @@ export function SimulatorAutoShutdown() {
 }
 
 /** How many may be booted before an agent is refused another (`simulatorLimit`). */
-export function SimulatorLimit() {
-  const limit = useStore((s) => s.settings?.simulatorLimit) ?? SIMULATOR_LIMIT_DEFAULT;
-  const change = (value: number) => {
-    window.nekko.updateSettings({ simulatorLimit: value })
+export function SimulatorLimit({ automatic }: { automatic?: number }) {
+  const limit = useStore((s) => s.settings?.simulatorLimit) ?? null;
+  const change = (value: string) => {
+    window.nekko.updateSettings({ simulatorLimit: value === '' ? null : Number(value) })
       .then(() => useStore.getState().refreshSettings())
       .catch(() => {});
   };
   return (
     <label className="mt-1 flex items-center justify-between gap-2 text-2xs text-ink-soft" title="An agent that tries to boot one more is told to wait. Nothing already booted is shut down." data-simulator-limit>
       <span>Most at once</span>
-      <select className="input w-auto py-0.5 text-2xs" value={limit} onChange={(e) => change(Number(e.target.value))}>
+      <select className="input w-auto py-0.5 text-2xs" value={limit ?? ''} onChange={(e) => change(e.target.value)}>
+        <option value="">{automatic ? `Automatic (${automatic})` : 'Automatic'}</option>
         {SIMULATOR_LIMIT_CHOICES.map((n) => <option key={n} value={n}>{n || 'No limit'}</option>)}
-        {!(SIMULATOR_LIMIT_CHOICES as readonly number[]).includes(limit) && <option value={limit}>{limit}</option>}
+        {limit !== null && !(SIMULATOR_LIMIT_CHOICES as readonly number[]).includes(limit) && <option value={limit}>{limit}</option>}
       </select>
     </label>
   );
@@ -194,7 +194,7 @@ export function SimulatorRows({ state, dense = true, collapsed: collapsedProp, r
           );
         })}
       </ul>
-      <SimulatorLimit />
+      <SimulatorLimit automatic={s?.automaticLimit} />
       <SimulatorAutoShutdown />
   </>;
   const undoLine = undo && (

@@ -990,13 +990,19 @@ async fn a_refused_secure_run_card_is_sent_back_to_the_agent_once() {
 
     let (users, view) = sent("secure_run_fix", [bad, good, "extra"]).await;
     assert_eq!(users.len(), 2, "{users:?}");
-    assert!(users[1].starts_with("The secure run card can't run: TOKEN is part of the command itself"), "{}", users[1]);
+    assert!(users[1].starts_with("The key form can't run: TOKEN is part of the command itself"), "{}", users[1]);
     assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
 
     // Wrong again: it stops there, and the person may still ask.
     let (users, view) = sent("secure_run_fix_twice", [bad, bad, "extra"]).await;
     assert_eq!(users.len(), 2, "{users:?}");
-    assert!(view["fix"].as_str().unwrap().contains("Write the whole card again"), "{view}");
+    assert!(view["fix"].as_str().unwrap().contains("Write the whole `secure-run` block again"), "{view}");
+
+    // Wrong marks around a good one are put right in the saved reply, so nothing is sent back.
+    let marks = good.replace("```secure-run", "`secure-run`").replace("```", "`/secure-run`");
+    let (users, view) = sent("secure_run_fix_marks", [&marks, "extra", "extra"]).await;
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert_eq!(view["card"]["command"], "printenv TOKEN", "{view}");
 
     // A good card is left alone.
     let (users, _) = sent("secure_run_fix_none", [good, "extra", "extra"]).await;
@@ -2892,6 +2898,87 @@ async fn small_local_tool_default_uses_the_admitted_route() {
         assert_eq!(
             strategy.get("toolsDefault").and_then(Value::as_str),
             (code && explicit.is_none()).then_some("default")
+        );
+    }
+}
+
+/// A request for work on a small local model: the named files and check come
+/// with it, a breaking edit is refused, the check runs after a change, and the
+/// model thinks only once two things have failed. With approvals on, nothing
+/// runs unasked; a question is thought through as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_local_model_is_helped_with_a_request_for_work() {
+    let edit = |id: &str, new: &str| {
+        call_tool(id, "edit_file", json!({"path": "a.js", "old_string": "a + b + 1", "new_string": new}))
+    };
+    let ask = "Fix a.js so that `node test.js` passes.";
+    for (id, mode, approach, text) in [
+        ("s_yolo", "yolo", "code", ask),
+        ("s_guard", "guardrails", "code", ask),
+        ("s_ask", "yolo", "code", "Why does a.js fail?"),
+        ("s_list", "yolo", "list", ask),
+    ] {
+        let helped = approach == "code" && text == ask;
+        let rig = turn_rig(
+            id,
+            json!({ "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "mode": mode,
+                "toolApproach": approach, "messages": [], "createdAt": 1, "updatedAt": 1 }),
+        );
+        std::fs::write(rig.workspace.join("a.js"), "module.exports = (a, b) => a + b + 1;\r\n").unwrap();
+        std::fs::write(rig.workspace.join(".env"), "TOKEN=canary").unwrap();
+        std::fs::write(
+            rig.workspace.join("test.js"),
+            "if (require('./a.js')(1, 2) !== 3) throw Error('sum is off');\n",
+        )
+        .unwrap();
+        let replies = vec![
+            edit("c1", "a + (b"),
+            edit("c2", "a + b + 2 - 1 - 1 + 1"),
+            call_tool("c3", "write_file", json!({"path": "a.js", "content": "module.exports = (a, b) => a + b;\n"})),
+            edit("c4", "a + b"),
+            say_text("Fixed the sum."),
+        ];
+        let model = scripted_model(if helped { replies } else { vec![say_text("It adds one.")] }).await;
+        let mut spec = turn_spec(&rig, &model, "t1", id, json!({"modelId": SMALL_GGUF, "text": text}));
+        spec["facts"]["provider"]["kind"] = json!("llamacpp");
+        let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, "t1", id).await;
+        assert_eq!(end["stop"], "complete", "{end}");
+        let sent = turn_requests(&model);
+        let think = |i: usize| sent[i].pointer("/chat_template_kwargs/enable_thinking").and_then(Value::as_bool);
+        let first = sent[0]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+        assert!(!sent[0].to_string().contains("canary"), "a key file is never read ahead");
+        if !helped {
+            assert_eq!(think(0), Some(true));
+            assert!(sent[0]["tool_choice"].is_null());
+            assert!(!first.contains("module.exports"), "{first}");
+            continue;
+        }
+        assert!(first.contains("a + b + 1") && first.ends_with(&format!("{ask}\"")), "{first}");
+        assert_eq!(first.contains("sum is off"), mode == "yolo" || first.contains("throw Error"), "{first}");
+        assert_eq!(first.contains("Checked for you: `node test.js` fails"), mode == "yolo", "{first}");
+        let result = |i: usize| sent[i]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+        assert!(result(1).contains("would no longer parse"), "{}", result(1));
+        assert_eq!(
+            result(2).contains("fails:") && result(2).contains("The file is now:"),
+            mode == "yolo",
+            "{}",
+            result(2)
+        );
+        assert_eq!(result(3).contains("`node test.js` passes"), mode == "yolo", "{}", result(3));
+        assert!(result(4).contains("The file is now:\\nmodule.exports = (a, b) => a + b;"), "{}", result(4));
+        assert!(result(4).contains("save the whole corrected file with write_file"), "{}", result(4));
+        assert!(first.contains("Start with a tool call"), "{first}");
+        assert_eq!((&sent[0]["tool_choice"], &sent[4]["tool_choice"]), (&json!("required"), &Value::Null));
+        assert!(!sent[0]["messages"][0].to_string().contains("call `update_plan`"));
+        assert_eq!((think(0), think(1)), (Some(false), Some(false)));
+        assert_eq!(sent[0]["thinking_budget_tokens"], 200);
+        // The refused edit and the check after the next one are two failures.
+        assert_eq!(think(2), Some(mode == "yolo"));
+        assert_eq!(
+            std::fs::read_to_string(rig.workspace.join("a.js")).unwrap(),
+            "module.exports = (a, b) => a + b;\r\n"
         );
     }
 }

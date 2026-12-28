@@ -127,8 +127,14 @@ app.whenReady().then(async () => {
       await shot(`refused-1-ask-${at}`);
       await check(`refused card fits ${at}`, fits);
       await click('[data-secure-run-fix]');
-      await check(`the agent hears why ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].startsWith("The secure run card can't run: OPENAI_API_KEY is part of")`);
+      await check(`the agent hears why ${at}`, `secureRunFixture.sent.length === 1 && secureRunFixture.sent[0].startsWith("The key form can't run: OPENAI_API_KEY is part of")`);
       await check(`it is asked once ${at}`, `!document.querySelector('[data-secure-run-fix]')`);
+      await load(theme, 'marksRaw');
+      await shot(`marks-1-written-${at}`);
+      await check(`wrong marks alone draw no form ${at}`, `!document.querySelector('[data-secure-run]')`);
+      await load(theme, 'marks');
+      await shot(`marks-2-saved-${at}`);
+      await check(`put right, it is a form ${at}`, state('open'));
       await load(theme, 'fixed');
       await shot(`refused-2-fixed-${at}`);
       await check(`the next card can be filled in ${at}`, `${state('open')} && !!document.querySelector('[data-secure-run="refused"]')`);

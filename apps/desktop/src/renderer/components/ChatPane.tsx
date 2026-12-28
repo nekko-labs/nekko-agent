@@ -128,7 +128,7 @@ import { seasonalHat } from '../seasonal.js';
 import { MarkdownEditor, type MarkdownEditorElement } from './agent-console/MarkdownEditor.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
 import { PhotoViewer } from './PhotoViewer.js';
-import { ChatImages, imageFileName, loadRemoteImage, remoteImageEvidence, urlSeenIn, type ChatImageItem, type ChatImagesApi } from '../remoteImages.js';
+import { canAutoLoadChatImage, ChatImages, imageFileName, loadRemoteImage, remoteImageEvidence, type ChatImageItem, type ChatImagesApi } from '../remoteImages.js';
 import { CompactionSummary } from './agent-console/CompactionSummary.js';
 import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console/promptHistory.js';
 import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest, usageLimitToastContext } from './agent-console/interruption.js';
@@ -3215,7 +3215,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // from outside the model (a tool result or the user); see remoteImages.ts.
   const imageEvidence = useMemo(() => remoteImageEvidence(session?.messages ?? []), [session?.messages]);
   const chatImages = useMemo<ChatImagesApi>(() => ({
-    trusted: (url) => urlSeenIn(imageEvidence, url),
+    trusted: (url) => canAutoLoadChatImage(imageEvidence, url),
     open: (items, index) => setViewer({ items, index }),
     menu: openItemMenu,
   }), [imageEvidence, openItemMenu]);

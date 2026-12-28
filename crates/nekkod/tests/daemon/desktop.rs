@@ -606,6 +606,24 @@ async fn a_token_opens_its_own_profile_only() {
     let (_, home) = call(port, "sessions:summaries", json!([]), API_TOKEN).await;
     assert_eq!(ids(&home), vec!["s_mk1_home"], "{home}");
 
+    // Same channel and default title, different authenticated origins. Neither
+    // client can choose its own origin, and the unmarked legacy chat stays.
+    let (s, run) = call(port, "session:create", json!([null, {}, false]), API_TOKEN).await;
+    assert_eq!(s, 200, "{run}");
+    let (s, personal) = post(d.port, "session:create", json!([null, {"profileId": "p_home"}, true]), Some(TOKEN)).await;
+    assert_eq!(s, 200, "{personal}");
+    for channel in ["sessions:list", "sessions:summaries"] {
+        let (_, app) = post(d.port, channel, json!([]), Some(TOKEN)).await;
+        let app = ids(&app);
+        assert!(app.iter().any(|id| id == &personal["id"]), "{app:?}");
+        assert!(app.iter().any(|id| id == "s_mk1_home"));
+        assert!(!app.iter().any(|id| id == &run["id"]));
+        let (_, api) = call(port, channel, json!([]), API_TOKEN).await;
+        assert!(ids(&api).iter().any(|id| id == &run["id"]), "{api}");
+    }
+    let (_, saved) = call(port, "session:get", json!([run["id"]]), API_TOKEN).await;
+    assert_eq!(saved["apiCreated"], true);
+
     // A token minted for Work opens Work.
     let (_, status) = post(d.port, "apiServer:newToken", json!([{ "profileId": "p_work" }]), Some(TOKEN)).await;
     let minted = status["settings"]["profileTokens"][0].clone();

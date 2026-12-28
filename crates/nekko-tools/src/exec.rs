@@ -175,6 +175,29 @@ async fn record_original(ctx: &ToolContext, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The refusal for a write that would break the file ([`ToolContext::syntax`]).
+fn would_break(call: &ToolCall, ctx: &ToolContext, p: &str, before: Option<&str>, after: &str) -> Option<ToolResult> {
+    let why = ctx.syntax?(p, before, after)?;
+    Some(ToolResult::err(call, format!("Nothing was written, because {p} would no longer parse: {why}")))
+}
+
+/// `text` with the line endings of the CRLF file it goes into.
+fn as_crlf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+/// Whether the chat's `bash` runs `command` with no prompt and no refusal.
+pub fn runs_without_asking(command: &str, ctx: &ToolContext) -> bool {
+    let rules = ctx.guardrails.clone().unwrap_or_else(default_guardrails);
+    let dir = shell_start(ctx).0;
+    let scope = crate::delete_guard::scope_for(ctx, Some(dir));
+    match classify_command_scoped(command, &rules, Dialect::host(), &scope).action {
+        Action::Deny => false,
+        Action::Ask => ctx.mode == ChatMode::Yolo,
+        _ => ctx.mode == ChatMode::Yolo || !asks_everything(ctx),
+    }
+}
+
 async fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
@@ -316,10 +339,20 @@ async fn write_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     if !write_approved(call, ctx, &p, "Write").await {
         return Ok(ToolResult::err(call, "Write not approved by user."));
     }
+    // String(a.content ?? '')
+    let mut content =
+        if js::nullish(arg(call, "content")) { String::new() } else { js::to_string(arg(call, "content")) };
+    if ctx.syntax.is_some() {
+        let before = if nodefs::exists(&p) && nodefs::size(&p) <= EDIT_MAX { nodefs::read_utf8(&p).ok() } else { None };
+        if before.as_deref().is_some_and(|b| b.contains("\r\n")) {
+            content = as_crlf(&content);
+        }
+        if let Some(refusal) = would_break(call, ctx, &p, before.as_deref(), &content) {
+            return Ok(refusal);
+        }
+    }
     record_original(ctx, &p).await?;
     nodefs::mkdir_p(&dirname(&p))?;
-    // String(a.content ?? '')
-    let content = if js::nullish(arg(call, "content")) { String::new() } else { js::to_string(arg(call, "content")) };
     nodefs::write_utf8(&p, &content)?;
     Ok(ToolResult::ok(call, format!("{path_note}Wrote {p} ({} bytes)", js::len16(&content))))
 }
@@ -363,6 +396,25 @@ pub async fn save_new_file(
     Ok(p)
 }
 
+/// The edit with its strings in CRLF, as `cur` has them; one that already
+/// matches a stretch of the file across lines is left as it is.
+fn with_crlf(call: &ToolCall, cur: &str) -> ToolCall {
+    let mut call = call.clone();
+    let convert = |edit: &mut Value| {
+        if edit.get("old_string").and_then(Value::as_str).is_some_and(|old| old.contains('\n') && cur.contains(old)) {
+            return;
+        }
+        for key in ["old_string", "new_string"] {
+            if let Some(text) = edit.get(key).and_then(Value::as_str).map(as_crlf) {
+                edit[key] = Value::String(text);
+            }
+        }
+    };
+    convert(&mut call.input);
+    call.input.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten().for_each(convert);
+    call
+}
+
 async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
@@ -388,8 +440,18 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         return Ok(ToolResult::err(call, "Edit not approved by user."));
     }
     let cur = nodefs::read_utf8(&p)?;
+    let crlf;
+    let call = if ctx.syntax.is_some() && cur.contains("\r\n") {
+        crlf = with_crlf(call, &cur);
+        &crlf
+    } else {
+        call
+    };
     if call.input.get("edits").is_some() {
         let updated = crate::edit_batch::apply_batch(&cur, &call.input)?;
+        if let Some(refusal) = would_break(call, ctx, &p, Some(&cur), &updated) {
+            return Ok(refusal);
+        }
         record_original(ctx, &p).await?;
         nodefs::write_utf8(&p, &updated)?;
         return Ok(ToolResult::ok(
@@ -433,11 +495,15 @@ async fn edit_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     if arg(call, "new_string").is_none() {
         return Ok(ToolResult::err(call, "new_string is required for a single replacement."));
     }
-    record_original(ctx, &p).await?;
     let old = old.unwrap_or_default();
     // Preserve legacy coercion for explicitly supplied replacement values.
     let new = js::to_string(arg(call, "new_string"));
-    nodefs::write_utf8(&p, &js::replace_first(&cur, &old, &new))?;
+    let updated = js::replace_first(&cur, &old, &new);
+    if let Some(refusal) = would_break(call, ctx, &p, Some(&cur), &updated) {
+        return Ok(refusal);
+    }
+    record_original(ctx, &p).await?;
+    nodefs::write_utf8(&p, &updated)?;
     Ok(ToolResult::ok(call, format!("{path_note}Edited {p}")))
 }
 

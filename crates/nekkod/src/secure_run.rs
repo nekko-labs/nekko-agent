@@ -202,7 +202,7 @@ impl SecureRuns {
             return Err("It is already running.".into());
         }
         if r.status.over() {
-            return Err("This card is finished. The agent has to write a new one.".into());
+            return Err("This form is finished. The agent has to write a new one.".into());
         }
         r.given.extend(new);
         r.given.retain(|n, _| card.fields.iter().any(|f| f.name == *n));
@@ -311,7 +311,7 @@ fn look(ctx: &Ctx, chat_id: &str, message_id: Option<&str>) -> Result<(Vec<Value
     let chat = stores.sessions.get(chat_id).ok_or("This chat can't be found.")?;
     let set = |k: &str| nekko_js::truthy(chat.get(k));
     if chat.get("executionMode").and_then(Value::as_str) == Some("sandbox") {
-        return Err("This chat works in a sandbox, and a card's command would run outside it.".into());
+        return Err("This chat works in a sandbox, and a key form's command would run outside it.".into());
     }
     if set("archivedAt") || set("imported") || set("parentSessionId") {
         return Err("Nothing runs from this chat.".into());
@@ -358,12 +358,22 @@ fn read(body: &str, place: &Place) -> Result<(Card, PathBuf), String> {
     Ok((card, program))
 }
 
+/// Put right the marks around `secure-run` blocks in a turn's replies, before
+/// they are saved: every window and phone then draws them from the same text.
+pub fn mend(messages: &mut [Value], from: usize) {
+    for m in messages.iter_mut().skip(from).filter(|m| role(m, "assistant")) {
+        if let Some(fixed) = block::mend(text(m)) {
+            m["content"] = json!(fixed);
+        }
+    }
+}
+
 /// How a message that sends a refused card back begins.
-const FIX: &str = "The secure run card can't run:";
+const FIX: &str = "The key form can't run:";
 
 fn fix_message(reasons: &[String]) -> String {
     format!(
-        "{FIX} {}\nWrite the whole card again with that fixed. If the command needs no key, give it without a card.",
+        "{FIX} {}\nWrite the whole `secure-run` block again with that fixed. If the command needs no key, give it in an ordinary code block.",
         reasons.join(" ")
     )
 }
@@ -537,7 +547,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         // Only a file this card used, and only while it is still that file.
         "chat:secureRunTrash" => {
             let field = s(3).to_string();
-            let file = runs.file(&key, &field).ok_or("This card has no such file.")?;
+            let file = runs.file(&key, &field).ok_or("This form has no such file.")?;
             let done = tokio::task::spawn_blocking(move || file.move_to_trash()).await.map_err(|e| e.to_string())?;
             runs.set_trashed(&key, &field, done);
             Ok(runs.state(&key))
@@ -545,7 +555,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         // Ask for a key the card needs. Answers where in Hypergate's manager to go.
         "chat:secureRunKey" => {
             let (card, place, ..) = find_blocking(ctx, &key).await?;
-            let wanted = card.uses.iter().find(|u| *u == s(3)).ok_or("This card doesn't use that key.")?;
+            let wanted = card.uses.iter().find(|u| *u == s(3)).ok_or("This form doesn't use that key.")?;
             let vault = place.vault.as_ref().ok_or("Connect Hypergate on the Connectors page first.")?;
             let rows = vault.keys().await.ok_or("Hypergate is not running.")??;
             let what = match held(wanted, &rows) {
@@ -559,7 +569,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "chat:secureRun" => {
             let (mut card, place, ended, program) = find_blocking(ctx, &key).await?;
             if ended.is_some() {
-                return Err("This card is finished. The agent has to write a new one.".into());
+                return Err("This form is finished. The agent has to write a new one.".into());
             }
             // Before the card is taken: a key that isn't ready leaves it as it was.
             let mut ids = Vec::new();

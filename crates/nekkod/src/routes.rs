@@ -236,7 +236,7 @@ impl Table {
             // `session:create(workspaceId, { profileId })`: in that profile, else the active one.
             handler!(|ctx, channel, args| {
                 let profile = arg(&args, 1).get("profileId").and_then(Value::as_str);
-                create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None).await
+                create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None, arg(&args, 2) == true).await
             }),
         );
         register_routes!(t, folder_trust);
@@ -1198,7 +1198,13 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
     }
-    match callers::admit(ctx, caller, channel, &mut args)? {
+    let bound = callers::admit(ctx, caller, channel, &mut args)?;
+    if channel == "session:create" {
+        // The third argument is internal. Never take origin from a client.
+        args.resize(2, Value::Null);
+        args.push(json!(matches!(caller, Caller::ApiToken { .. })));
+    }
+    match bound {
         // Paired computers arrive as Phone after their device gate. They can
         // change the reset time, not author a failure. Dismiss (null) is a clear.
         None if matches!(caller, Caller::Phone)
@@ -1208,7 +1214,16 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
             let id = str_arg(&args, 0).ok_or("Missing chat id")?;
             crate::limit_resume::set_remote(ctx, id, args[1]["turnFailure"].clone()).await
         }
-        None => route_unchecked(ctx, channel, args).await,
+        None => {
+            let mut out = route_unchecked(ctx, channel, args).await?;
+            if matches!(channel, "sessions:list" | "sessions:summaries")
+                && matches!(caller, Caller::Window | Caller::LocalWebUi | Caller::Phone)
+                && let Some(rows) = out.as_array_mut()
+            {
+                rows.retain(|row| row.get("apiCreated") != Some(&Value::Bool(true)));
+            }
+            Ok(out)
+        }
         Some(bound) => {
             let out = route_unchecked(&bound, channel, args).await?;
             Ok(callers::redact(ctx, caller, channel, out))
@@ -1777,7 +1792,7 @@ pub async fn create_session(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
-    create_session_in(ctx, None, workspace_id, parent_id, supporting).await
+    create_session_in(ctx, None, workspace_id, parent_id, supporting, false).await
 }
 
 /// [`create_session`] in `profile` when it is one of the profiles: a
@@ -1790,6 +1805,7 @@ pub async fn create_session_in(
     workspace_id: Option<&str>,
     parent_id: Option<&str>,
     supporting: Option<Value>,
+    api_created: bool,
 ) -> Result<Value, String> {
     // Else the active one, named here: a caller bound to one profile has its
     // own "active" profile, which the settings' `activeProfileId` is not.
@@ -1818,7 +1834,11 @@ pub async fn create_session_in(
     }
     let (w, p) = (workspace_id.map(str::to_string), parent_id.map(str::to_string));
     tokio::task::spawn_blocking(move || {
-        store.create_with_mode_defaults(w.as_deref(), p.as_deref(), supporting.as_ref(), &settings, true)
+        if api_created {
+            store.create_api_chat(w.as_deref(), &settings)
+        } else {
+            store.create_with_mode_defaults(w.as_deref(), p.as_deref(), supporting.as_ref(), &settings, true)
+        }
     })
     .await
     .map_err(|e| e.to_string())?

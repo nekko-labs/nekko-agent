@@ -71,6 +71,8 @@ OpenAI now documents [GPT-6.3 Astra](https://developers.openai.com/api/docs/guid
 
 ## Returning to Agents
 
+New chats created through the API server, including benchmark runs, stay out of Agents. You can still list and resume them through the API. Older runs without a recorded origin may still appear.
+
 On desktop and the Local Web UI, the top of the Settings page shows an **← Agents / Settings** breadcrumb. Click **Agents** to return directly to your agents. Other pages keep their existing navigation.
 
 ## Typing in a new agent window
@@ -123,7 +125,7 @@ For UI work, Nekko is instructed to show the actual before/after screenshots in 
 
 Web searches default to a short answer with sources. Ask for a detailed comparison when you need one. On desktop, expand search activity to see intermediate steps. Photos from results load automatically as you scroll. Open a photo to browse its group at full size.
 
-Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and remote images from sources the chat has not seen still wait for **Load image**. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
+Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. Other unverified images wait for **Load image**. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
 
 ## Make it yours
 

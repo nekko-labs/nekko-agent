@@ -180,18 +180,18 @@ test('all public pages use one consent controller and no Vercel Analytics loader
   for (const page of staticPages) {
     const html = read(`apps/website/${page}`);
     assert.match(html, /analytics-config\.js\?v=1/, page);
-    assert.match(html, /analytics\.js\?v=7/, page);
+    assert.match(html, /analytics\.js\?v=8/, page);
     assert.doesNotMatch(html, /_vercel\/insights|window\.vaq?\s*=/, page);
   }
   const generated = build();
   for (const [path, body] of generated) {
     if (!path.endsWith('.html')) continue;
     assert.match(String(body), /analytics-config\.js\?v=1/, path);
-    assert.match(String(body), /analytics\.js\?v=7/, path);
+    assert.match(String(body), /analytics\.js\?v=8/, path);
     assert.doesNotMatch(String(body), /_vercel\/insights|window\.vaq?\s*=/, path);
   }
   const design = read('scripts/design-system/page.html');
-  assert.match(design, /analytics\.js\?v=7/);
+  assert.match(design, /analytics\.js\?v=8/);
   assert.doesNotMatch(design, /_vercel\/insights|window\.vaq?\s*=/);
 });
 
@@ -227,6 +227,7 @@ test('acceptance initializes minimized sessions and vitals, marks consent, and d
   assert.equal(token, 'phc_test_only');
   assert.equal(config.opt_out_capturing_by_default, true);
   assert.equal(config.person_profiles, 'never');
+  assert.equal(config.capture_pageleave, true);
   assert.equal(config.autocapture, false);
   assert.equal(config.advanced_disable_flags, true);
   assert.equal(config.capture_performance.web_vitals, true);
@@ -248,17 +249,21 @@ test('acceptance initializes minimized sessions and vitals, marks consent, and d
     properties: {
       $current_url: 'https://nekkoagent.com/docs?email=x#token',
       $referrer: 'https://example.com/a?b=c',
-      $web_vitals_LCP_event: { url: 'https://nekkoagent.com/docs?email=vital#target', value: 12 },
+      $web_vitals_LCP_event: { url: 'https://nekkoagent.com/docs?email=vital#target', navigationURL: 'https://nekkoagent.com/docs?email=vital', value: 12 },
     },
   });
   assert.equal(minimized.properties.$current_url, 'https://nekkoagent.com/docs');
   assert.equal(minimized.properties.$referrer, 'https://example.com/a');
   assert.equal(minimized.properties.$web_vitals_LCP_event.url, 'https://nekkoagent.com/docs');
+  assert.equal(minimized.properties.$web_vitals_LCP_event.navigationURL, 'https://nekkoagent.com/docs');
   assert.equal(minimized.properties.$geoip_disable, true);
   const go = config.before_send({ event: '$pageview', properties: { $current_url: 'https://nekkoagent.com/go/r-abcd1234', $pathname: '/go/r-abcd1234', $referrer: 'https://nekkoagent.com/go/card' } });
   assert.equal(go.properties.$current_url, 'https://nekkoagent.com/go');
   assert.equal(go.properties.$pathname, '/go');
   assert.equal(go.properties.$referrer, 'https://nekkoagent.com/go', 'a discount or referral code never reaches analytics');
+  const left = config.before_send({ event: '$pageleave', properties: { $current_url: 'https://nekkoagent.com/go/r-abcd1234', $pathname: '/go/r-abcd1234', $prev_pageview_pathname: '/go/r-abcd1234', $session_entry_pathname: '/go/r-abcd1234', $prev_pageview_duration: 4 } });
+  assert.doesNotMatch(JSON.stringify(left), /r-abcd1234/, 'leaving a /go page never sends its code');
+  assert.equal(left.properties.$prev_pageview_duration, 4);
   assert.equal(minimized.properties.analytics_consent, 'accepted');
   assert.equal(minimized.properties.analytics_schema_version, 2);
   page.window.NekkoAnalytics.reject();
@@ -367,6 +372,7 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /Global Privacy Control/,
     /Do Not Track/,
     /four Core Web Vitals \(FCP, LCP, INP and CLS\)/,
+    /how long you stay on each page and how far you scroll/,
     /random identity and session details/,
     /Session recording is disabled/,
     /84 months/,
@@ -478,7 +484,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   );
   const testPage = '<!doctype html><html><head><meta charset="utf-8"><title>Analytics test</title></head><body>' +
     '<main><a href="/privacy" data-cta="privacy">Privacy</a></main>' +
-    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=7" defer></script>' +
+    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=8" defer></script>' +
     '</body></html>';
 
   async function routedContext({ gpc = false, accepted = false } = {}) {
@@ -578,6 +584,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   assert.ok(vitalMetrics.length > 0, 'the real vital payload includes nested metric details');
   for (const [key, value] of vitalMetrics) {
     if (typeof value.url === 'string') assert.doesNotMatch(value.url, /[?#]/, `${key}.url is path-only`);
+    if (typeof value.navigationURL === 'string') assert.doesNotMatch(value.navigationURL, /[?#]/, `${key}.navigationURL is path-only`);
   }
   assert.equal(navigatedEvents.some((event) => event.event === '$snapshot'), false, 'no recording event is sent');
 
@@ -637,6 +644,26 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   // Asked again, an explicit yes over the signal turns analytics on.
   await blockedPage.evaluate(() => window.NekkoAnalytics.accept());
   await waitFor(() => eventsFrom(blocked.traffic).some((event) => event.event === '$pageview'), 'pageview after a yes over GPC');
+
+  // Playwright cannot intercept an unload beacon, so send it as a fetch and fire the unload event by hand.
+  const leaving = await routedContext({ accepted: true });
+  t.after(() => leaving.context.close());
+  await leaving.context.addInitScript(() => {
+    navigator.sendBeacon = (url, body) => { void fetch(url, { method: 'POST', body }); return true; };
+  });
+  const leavingPage = await leaving.context.newPage();
+  await leavingPage.goto('https://nekkoagent.com/go/r-abcd1234');
+  await waitFor(() => eventsFrom(leaving.traffic).some((event) => event.event === '$pageview'), 'pageview before leaving');
+  await leavingPage.evaluate(() => window.dispatchEvent(new Event('onpagehide' in window ? 'pagehide' : 'unload')));
+  await waitFor(() => eventsFrom(leaving.traffic).some((event) => event.event === '$pageleave'), 'pageleave on leaving');
+  const leavingEvents = eventsFrom(leaving.traffic);
+  const leaves = leavingEvents.filter((event) => event.event === '$pageleave');
+  assert.equal(leaves.length, 1, 'leaving emits one pageleave');
+  assert.equal(leaves[0].properties.$session_id, leavingEvents.find((event) => event.event === '$pageview').properties.$session_id);
+  assert.equal(leaves[0].properties.$prev_pageview_pathname, '/go');
+  assert.ok(leaves[0].properties.$prev_pageview_duration > 0, 'pageleave carries time on page');
+  assert.equal(leaves[0].properties.analytics_consent, 'accepted');
+  assert.doesNotMatch(JSON.stringify(leavingEvents), /r-abcd1234/, 'a /go code never leaves the browser');
 
   const evidenceDir = new URL('../.shots/consented-analytics/after/', import.meta.url);
   mkdirSync(evidenceDir, { recursive: true });

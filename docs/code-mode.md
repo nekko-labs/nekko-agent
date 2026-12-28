@@ -25,6 +25,8 @@ If you haven't chosen an approach, the daemon gives known small local models, su
 
 If you turn code mode on for one of those small models, it can still call the everyday file, search and shell tools directly. Everything else, such as your connected MCP tools, stays behind `search_tools` and `run_code`, so a long list of connectors does not fill a small context window.
 
+In code mode, a small local model also gets help with a request for work: it receives the files you name along with your message and starts working before it thinks at length. If you name a test command in backticks and your approval settings already let it run, Nekko Agent runs it after each change. With or without code mode, a small local model cannot save an edit that would break a JavaScript or JSON file. See [the spec](../spec/context/small-local-models.md).
+
 The default follows the model that actually answers each turn, even when Auto chooses a different one. If you explicitly turn code mode on or off, that choice sticks, including when it comes from a saved mode or your new-chat defaults. Sub-agents inherit an explicit choice; otherwise their own model determines the default. Claude Code and other agent apps run their own tools, so code mode does not apply to them.
 
 The **Local only** starter leaves the tool approach alone, so an explicit choice stays in effect and a chat without one follows its model. A previously saved **Local only** preset that includes Code mode still applies it.

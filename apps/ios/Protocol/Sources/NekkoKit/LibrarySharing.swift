@@ -160,7 +160,7 @@ public enum ShareableFile {
 /// The Terms and Privacy policy versions Create account shows, `<terms>_<privacy>`, as on the share page
 /// (`TERMS_SHOWN` in `apps/website/share.js`; its test holds the two equal).
 public enum ShareTerms {
-    public static let shown = "2026-12-07_2026-12-10"
+    public static let shown = "2026-12-07_2026-12-28"
 }
 
 /// What opening an invite came to.

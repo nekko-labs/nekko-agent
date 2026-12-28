@@ -117,6 +117,49 @@ pub fn blocks(message: &str) -> Vec<&str> {
         .collect()
 }
 
+/// A reply whose `secure-run` blocks have the wrong marks around them, put
+/// right: local models write one backtick, or close with `/secure-run`. `None`
+/// when nothing needs it. Only the marks change, only where the block has an
+/// end, and only when it reads like one, so a sentence that names it stays.
+pub fn mend(message: &str) -> Option<String> {
+    if !message.to_ascii_lowercase().contains(FENCE) {
+        return None;
+    }
+    let mark = |c: char| matches!(c, '`' | '~' | '\'');
+    let lines: Vec<&str> = message.split('\n').collect();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let (mut at, mut code, mut mended) = (0, false, false);
+    while at < lines.len() {
+        let line = lines[at].trim();
+        let open =
+            line.chars().next().filter(|c| !code && mark(*c) && line.trim_matches(mark).eq_ignore_ascii_case(FENCE));
+        let end = open.and_then(|c| {
+            let closes = |l: &str| match l.trim_matches(mark).strip_prefix('/') {
+                Some(name) => name.eq_ignore_ascii_case(FENCE),
+                None => !l.is_empty() && l.chars().all(|x| x == c),
+            };
+            let rest = &lines[at + 1..];
+            let n = rest.iter().position(|l| closes(l.trim()) || l.contains("```"))?;
+            let is_block = rest[..n].iter().skip(1).any(|l| keyword(l.trim()).is_some());
+            (is_block && closes(rest[n].trim())).then_some(at + 1 + n)
+        });
+        if let Some(end) = end {
+            mended |=
+                line.strip_prefix("```").is_none_or(|l| !l.eq_ignore_ascii_case(FENCE)) || lines[end].trim() != "```";
+            out.push("```secure-run");
+            out.extend(&lines[at + 1..end]);
+            out.push("```");
+            at = end + 1;
+        } else {
+            // An odd number of fences on a line opens or closes ordinary code.
+            code ^= line.matches("```").count() % 2 == 1;
+            out.push(lines[at]);
+            at += 1;
+        }
+    }
+    mended.then(|| out.join("\n"))
+}
+
 /// One spelling of a block's text, so the card's copy finds the saved one.
 pub fn normal(body: &str) -> String {
     body.replace("\r\n", "\n").trim().to_string()
@@ -172,7 +215,7 @@ pub fn parse(body: &str) -> Result<Card, String> {
                 uses.push(key.to_string());
             }
             Some(("run", rest)) if command.is_none() => command = Some(rest.trim().to_string()),
-            Some(("run", _)) => return Err("A card runs one command, and this block has two.".into()),
+            Some(("run", _)) => return Err("A key form runs one command, and this block has two.".into()),
             Some(("input", _)) => {
                 input = Some(lines.by_ref().collect::<Vec<_>>().join("\n"));
             }
@@ -189,10 +232,10 @@ pub fn parse(body: &str) -> Result<Card, String> {
     }
     let command = command.filter(|c| !c.is_empty()).ok_or("The block has no command to run.")?;
     if uses.is_empty() && fields.iter().all(|f| f.kind == Kind::Text) {
-        return Err("The block asks for nothing secret, so the command doesn't need a card.".into());
+        return Err("The block asks for nothing secret, so the command doesn't need a key form.".into());
     }
     if fields.len() + uses.len() > MAX_FIELDS {
-        return Err(format!("A card takes at most {MAX_FIELDS} fields."));
+        return Err(format!("A key form takes at most {MAX_FIELDS} fields."));
     }
     let argv = split(&command)?;
     let program = program_name(&argv[0]);
@@ -214,7 +257,7 @@ pub fn parse(body: &str) -> Result<Card, String> {
         }
         if program == "curl" && !blank.path {
             return Err(format!(
-                "This card can't tell where curl would send what you enter, because {} is in its command.",
+                "This form can't tell where curl would send what you enter, because {} is in its command.",
                 blank.name
             ));
         }
@@ -240,7 +283,7 @@ pub fn parse(body: &str) -> Result<Card, String> {
     }
     let env: Vec<String> = fields.iter().map(|f| f.name.clone()).filter(|n| !placed.contains(n)).collect();
     if let Some(name) = env.iter().find(|n| steers_programs(n)) {
-        return Err(format!("{name} changes how programs start, so a card can't set it."));
+        return Err(format!("{name} changes how programs start, so a key form can't set it."));
     }
     // A file set as a variable is a block that forgot its key, not one that means it.
     if let Some(f) = fields.iter().find(|f| f.kind == Kind::File && env.contains(&f.name)) {
@@ -418,7 +461,8 @@ fn fill(text: &str, value: impl Fn(&Blank) -> Result<Vec<u8>, String>) -> Result
 /// Split a command line into a program and its arguments, as sh quotes them.
 /// Anything only a shell would act on is refused, not passed on as text.
 fn split(line: &str) -> Result<Vec<String>, String> {
-    let shell = |what: &str| format!("The command uses {what}, which needs a shell. A card runs one program directly.");
+    let shell =
+        |what: &str| format!("The command uses {what}, which needs a shell. A key form runs one program directly.");
     let mut out: Vec<String> = Vec::new();
     let mut word: Option<String> = None;
     let mut chars = line.chars().peekable();
@@ -647,13 +691,13 @@ fn refuse_program(name: &str, argv: &[String]) -> Result<(), String> {
         return Err(format!("{name} could leave what you enter where the agent can read it."));
     }
     if OTHER_WEB_TOOLS.contains(&name) {
-        return Err(format!("This card can't tell where {name} would send what you enter. curl works."));
+        return Err(format!("This form can't tell where {name} would send what you enter. curl works."));
     }
     if let Some((_, allowed)) = ONLY.iter().find(|(names, _)| names.contains(&name)) {
         let first = argv.get(1).map(String::as_str).unwrap_or_default();
         if !allowed.contains(&first) {
             return Err(format!(
-                "{name} {first} can run other programs. On a card, {name} only takes: {}.",
+                "{name} {first} can run other programs. In a key form, {name} only takes: {}.",
                 allowed.join(", ")
             ));
         }
@@ -789,7 +833,7 @@ const CURL_SHORT: &[(char, &str)] = &[
 /// options above are read; any other (a proxy, a redirect, a second request)
 /// could send the values somewhere the card doesn't name.
 fn curl_host(args: &[String], input: Option<&str>) -> Result<String, String> {
-    let unread = |o: &str| format!("This card can't tell where curl would send what you enter, because of {o}.");
+    let unread = |o: &str| format!("This form can't tell where curl would send what you enter, because of {o}.");
     let mut urls: Vec<&str> = Vec::new();
     let mut config = false;
     let mut it = args.iter().map(String::as_str);
@@ -858,7 +902,7 @@ fn curl_host(args: &[String], input: Option<&str>) -> Result<String, String> {
     let mut hosts: Vec<&str> = Vec::new();
     for url in urls {
         let host = https_host(url)
-            .ok_or_else(|| format!("This card can't tell which host {url} is. It needs a plain https:// address."))?;
+            .ok_or_else(|| format!("This form can't tell which host {url} is. It needs a plain https:// address."))?;
         if !hosts.contains(&host) {
             hosts.push(host);
         }
@@ -955,7 +999,7 @@ impl Plan {
     pub fn add_keys(&mut self, vars: Vec<(String, String)>) -> Result<(), String> {
         for (name, value) in vars {
             if self.env.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
-                return Err(format!("Both the card and Hypergate set {name}."));
+                return Err(format!("Both the form and Hypergate set {name}."));
             }
             // Settings that come with a key, such as npm's config path, are not secret.
             if !name.to_ascii_lowercase().starts_with("npm_config_") {
@@ -1481,6 +1525,39 @@ APNS_TEAM_ID={{APNS_TEAM_ID}}
         assert_eq!(found.len(), 2);
         assert_eq!(normal(found[0]), normal(PUSH));
         assert_eq!(normal("a\r\nb\r\n"), "a\nb");
+    }
+
+    #[test]
+    fn puts_the_wrong_marks_right() {
+        let body = "Set it\nsecret KEY: The key\nrun gh secret set KEY\ninput\n{{KEY}}";
+        let right = format!("Fill this in:\n\n```secure-run\n{body}\n```\nThen tell me.");
+        // As a local model wrote them, and close relatives.
+        for (open, close) in [
+            ("`secure-run", "`"),
+            ("`secure-run`", "`/secure-run`"),
+            ("``secure-run", "``"),
+            ("````secure-run", "````"),
+            ("~~~secure-run", "~~~"),
+            ("'''secure-run", "'''"),
+            ("```secure-run", "`/secure-run`"),
+            ("```secure-run```", "```"),
+        ] {
+            let wrong = format!("Fill this in:\n\n{open}\n{body}\n{close}\nThen tell me.");
+            assert_eq!(mend(&wrong).as_deref(), Some(right.as_str()), "{open} {close}");
+        }
+        assert_eq!(mend(&right), None);
+        for fine in [
+            // No end, so the input could take in what follows.
+            format!("`secure-run\n{body}\nThen tell me."),
+            // Talk about the block, not one.
+            "Tell me when you're ready and I'll send the `secure-run` block.".into(),
+            "`secure-run`\nis the block\'s name.\n`".into(),
+            // Shown as code, or running into other code.
+            format!("```md\n`secure-run\n{body}\n`\n```"),
+            format!("`secure-run\n{body}\n```sh\nls\n```\n`"),
+        ] {
+            assert_eq!(mend(&fine), None, "{fine}");
+        }
     }
 
     #[test]

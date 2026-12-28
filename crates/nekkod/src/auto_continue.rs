@@ -472,13 +472,13 @@ mod tests {
                 let mut chat = lock(&fake.session);
                 let chat = chat.as_mut().unwrap();
                 chat["providerId"] = json!(provider);
-                chat["cardFix"] = json!("The secure run card can't run: why");
+                chat["cardFix"] = json!("The key form can't run: why");
             }
             ac.on_event(&json!({ "type": "done", "sessionId": "s1", "aborted": true })).unwrap().await.unwrap();
             assert!(!log(&fake).iter().any(|l| l.starts_with("send")), "the person stopped it");
             lock(&fake.log).clear();
             ac.on_event(&json!({ "type": "done", "sessionId": "s1" })).unwrap().await.unwrap();
-            assert_eq!(log(&fake), vec!["send s1 The secure run card "]);
+            assert_eq!(log(&fake), vec!["send s1 The key form can't r"]);
         }
     }
 
