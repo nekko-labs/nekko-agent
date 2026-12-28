@@ -313,8 +313,11 @@ async fn picker_gate_limits_rejections_but_not_withdrawal_or_a_new_session() {
                 "PUT /v1/runners/presence" if n == 1 => (404, json!({"error":"not-found"})),
                 _ => (200, json!({})),
             };
-            axum::response::Response::builder().status(status).header("content-type", "application/json")
-                .body(axum::body::Body::from(value.to_string())).unwrap()
+            axum::response::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(value.to_string()))
+                .unwrap()
         }
     });
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
