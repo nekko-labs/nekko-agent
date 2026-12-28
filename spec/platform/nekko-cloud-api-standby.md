@@ -1,7 +1,7 @@
 ---
 title: "Nekko Cloud API: a standby machine"
 area: platform
-status: in-progress
+status: shipped
 ---
 
 # Nekko Cloud API: a standby machine
@@ -13,6 +13,7 @@ status: in-progress
 - One machine leads at a time, decided by a 30 second lease in the database. The standby passes requests and sockets to the leader, so it does not matter which one a person reaches.
 - A planned stop (a deploy) hands over within about 5 seconds; a crash within about 35. During that gap requests answer 503 and ask to be tried again, and open sockets reconnect.
 - Scheduled jobs (retention, machine hours, digests) run only on the leader.
+- After a deploy or an outage the standby may lead. The machine in the main region (Virginia, next to the database) takes the lead back once it has run for a minute.
 - With one machine, nothing changes.
 
 **Limits.** It is for uptime, not speed or capacity: the leader does all the work, and both machines need the one database.
@@ -22,4 +23,5 @@ status: in-progress
 **Status**
 
 - Implemented (2026-12-26, [#5916](https://github.com/nekko-labs/nekko-agent/issues/5916)): `apps/nekko-agent-api/src/leader.ts`. Tested with two servers in one process on in-memory Postgres.
-- Not done: deployed, a second machine added, and the socket hand-over seen through Fly's own proxy.
+- Live (2026-12-28): API v21 in Virginia with a standby in San Jose. Restarting the leader while asking twice a second near each region failed 3 of 614 requests; San Jose led for about a minute, then Virginia again. Crash, stuck, frozen and database-outage tests ran on a throwaway copy ([#5962](https://github.com/nekko-labs/nekko-agent/pull/5962)).
+- Not checked: a real live-editing session moving between machines; live editing is off.
