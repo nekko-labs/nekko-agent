@@ -79,7 +79,7 @@ export function missingCertificates(platform = process.platform, env = process.e
 async function fetchModel(client: Client, io: SetupIo, repo: string, label?: string): Promise<string> {
   const model = await client.engineCatalogModel(repo);
   if (!model && missingCertificates()) {
-    throw new Error('Nothing can be downloaded: this system has no certificates to check a secure connection with. Install the ca-certificates package (Debian and Ubuntu: apt-get install -y ca-certificates), then try again.');
+    throw new Error('Nothing can be downloaded: this system has no certificates to check a secure connection with. Install ca-certificates, and libgomp1 to run models (Debian and Ubuntu: apt-get install -y ca-certificates libgomp1), then try again.');
   }
   if (!model) throw new Error(`Could not read "${repo}" from Hugging Face. Check the name and your connection, then try again. To look for a model: nekko-agent local search <words>`);
   const quant: CatalogQuant = pickQuant(model, label);
