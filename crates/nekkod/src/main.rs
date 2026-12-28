@@ -180,6 +180,7 @@ mod taint;
 mod telemetry;
 mod todos;
 mod tooling;
+mod trace;
 mod turns;
 mod voice;
 mod watches;
