@@ -3405,14 +3405,15 @@ pub(crate) const CLAUDE_IDENTITY_NOTE: &str = "You are the user's own Claude Cod
 /// Nekko's note after Claude Code's own system prompt
 /// (`--append-system-prompt`), where the Claude policy allows it
 /// (`context_note`): who is speaking, then the shared design, diagram and
-/// reply-choices guidance. The project's own instructions win on those.
+/// reply-choices guidance, and when to test a phone app. The project's own instructions win on those.
 pub(crate) fn claude_system_note() -> String {
     format!(
-        "Nekko note: {CLAUDE_IDENTITY_NOTE} How the chat shows your replies: {} {} {} {} Folder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ on designs, diagrams or folders, follow them.",
+        "Nekko note: {CLAUDE_IDENTITY_NOTE} How the chat shows your replies: {} {} {} {} Testing phone apps: {} Folder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ on designs, diagrams or folders, follow them.",
         nekko_context::DESIGN_RULES.join(" "),
         nekko_context::TECHNICAL_DIAGRAM_RULE,
         nekko_context::CHOICES_RULE,
-        nekko_context::SECURE_RUN_RULE
+        nekko_context::SECURE_RUN_RULE,
+        nekko_context::SIMULATOR_RULE
     )
 }
 
@@ -6641,6 +6642,7 @@ mod tests {
         assert!(note.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{note}");
         assert!(note.contains(nekko_context::CHOICES_RULE), "{note}");
         assert!(note.contains(nekko_context::SECURE_RUN_RULE), "{note}");
+        assert!(note.contains(nekko_context::SIMULATOR_RULE), "{note}");
         for rule in nekko_context::DESIGN_RULES {
             assert!(note.contains(rule), "{rule}");
         }

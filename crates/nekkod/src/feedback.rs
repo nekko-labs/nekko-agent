@@ -149,7 +149,7 @@ fn body(message: &str, facts: Option<&Value>) -> Result<Value, String> {
 const POLICY_VERSION: &str = "2026-11-03";
 
 /// The privacy policy text the Nekko Cloud waitlist form links to.
-const WAITLIST_POLICY_VERSION: &str = "2026-12-10";
+const WAITLIST_POLICY_VERSION: &str = "2026-12-28";
 
 /// The address, trimmed, when it looks like one the server will take.
 fn valid_email(email: &str) -> Result<&str, String> {

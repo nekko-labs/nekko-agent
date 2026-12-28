@@ -245,12 +245,12 @@ describe('Running monitor', () => {
   it('shows Automations only while one runs, with its chat, and keeps that chat out of Agents', () => {
     const onOpenChat = vi.fn();
     render({ tasks: [TASK], running: new Set(['chat-auto']), onOpenChat, initial: { processes: PROCESSES, engine: engine([]), runners: [RUNNER] } });
-    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'automations', 'harnesses', 'browsers']);
-    expect(summary('automations').textContent).toBe('Automations · 2200 MB · 1.0%');
+    expect(sections()).toEqual(['nekko', 'agents', 'ciRunners', 'localModels', 'automations', 'harnesses', 'browsers']);
+    expect(summary('automations').textContent).toBe('Automations · 1200 MB · 1.0%');
     const auto = section('automations');
     expect(auto.textContent).toContain('Nightly tests');
-    expect(auto.textContent).toContain('test (macos)');
-    expect(auto.textContent).toContain('5 min');
+    expect(auto.textContent).not.toContain('test (macos)');
+    expect(section('ciRunners').textContent).toContain('test (macos)5 min');
     expect(host.querySelector('[data-running-chat="chat-auto"]')).toBeNull();
     act(() => (auto.querySelector('[data-running-task="task-1"] button') as HTMLButtonElement).click());
     expect(onOpenChat).toHaveBeenCalledWith('chat-auto');
@@ -265,14 +265,28 @@ describe('Running monitor', () => {
     const service = { ...PROCESSES.view!.service, bytes: PROCESSES.view!.service.bytes + 5 * GB, processes: [...PROCESSES.view!.service.processes, vm, { pid: 57321, name: 'nekko-vm', bytes: 22 * MB, cpu: 0, root: false }] };
     const runner = { ...RUNNER, slots: [{ state: 'ready', job: null, since: 1000 }, { state: 'starting', job: null, since: 1240 }, { state: 'cleaning', job: null, since: 1240 }, { state: 'saving', job: null, since: 1240 }, { state: 'saving', job: null, since: 1240, pausedWhy: ['userBusy'] }] } as unknown as RunnerView;
     render({ initial: { processes: { at: 0, view: { ...PROCESSES.view!, groups: [], service } }, engine: engine([]), runners: [runner] } });
-    expect(sections()).toEqual(['nekko', 'automations']);
+    expect(sections()).toEqual(['nekko', 'ciRunners']);
     expect(host.querySelector('[data-running-quiet]')).toBeNull();
-    const rows = [...section('automations').querySelectorAll('[data-running-ci-job]')].map((r) => r.textContent);
+    const rows = [...section('ciRunners').querySelectorAll('[data-running-ci-job]')].map((r) => r.textContent);
     expect(rows).toEqual(['VM ready for a CI job5 min', 'Starting a VM1 min', 'Deleting the VM1 min', 'Preparing a saved VM1 min', 'Saved VM paused: your apps are busy1 min']);
-    const core = host.querySelector('[data-running-core="CI runners"]')!;
-    expect(core.querySelector('button')!.textContent).toContain('CI runners · 2');
-    expect(core.textContent).toContain('Virtual machine · 57482');
-    expect(core.textContent).toContain('5.0 GB');
+    expect(summary('ciRunners').textContent).toBe('CI runners · 55.0 GB · 1.0%');
+    expect(section('ciRunners').textContent).toContain('Virtual machine · 57482');
+    expect(section('nekko').textContent).not.toContain('Virtual machine');
+  });
+
+  it('keeps runner usage visible and counted once before VM state arrives', () => {
+    const processes = structuredClone(PROCESSES);
+    const service = processes.view.service;
+    service.processes.push({ pid: 42, name: 'nekko-vm', bytes: GB, cpu: 0, root: false });
+    service.bytes += GB;
+    service.count++;
+    render({ initial: { processes, engine: engine([]), runners: [] } });
+    expect(summary('nekko').textContent).toBe('Nekko2.2 GB · 0.5%');
+    expect(host.querySelector('[data-running-total]')!.textContent).toContain('10.8 GB');
+    expect(summary('ciRunners').textContent).toContain('1.0 GB');
+    act(() => summary('ciRunners').click());
+    expect(summary('ciRunners').getAttribute('aria-expanded')).toBe('true');
+    expect(section('ciRunners').textContent).toContain('nekko-vm · 42');
   });
 
   it('says so when nothing but the app is running', () => {
