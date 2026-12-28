@@ -323,9 +323,9 @@ pub fn syntax_error(source: &str) -> Option<String> {
     ctx.with(|ctx| match rquickjs::Module::declare(ctx.clone(), "file", source).catch(&ctx) {
         Ok(_) => None,
         Err(CaughtError::Exception(e)) => {
-            let line = e.stack().and_then(|s| {
-                Some(s.lines().next()?.rsplit("file:").next()?.split(':').next()?.trim().parse::<u32>().ok()?)
-            });
+            let line = e
+                .stack()
+                .and_then(|s| s.lines().next()?.rsplit("file:").next()?.split(':').next()?.trim().parse::<u32>().ok());
             let at = line.map(|n| format!(" (line {n})")).unwrap_or_default();
             Some(format!("{}{at}", e.message().unwrap_or_else(|| "invalid JavaScript".into())))
         }
