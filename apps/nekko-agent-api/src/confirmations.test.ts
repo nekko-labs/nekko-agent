@@ -139,7 +139,7 @@ describe("signup confirmation", () => {
     expect(opened.body).toContain(`<form method="post" action="${url}">`);
     expect(await status("ada@example.com")).toBe("pending");
     // The page's policy allows exactly the script it carries, or a browser would block it.
-    const script = opened.body.match(/<script>([\s\S]*)<\/script>/)![1];
+    const script = opened.body.split("<script>")[1].split("</script>")[0];
     const hash = createHash("sha256").update(script).digest("base64");
     expect(opened.headers["content-security-policy"]).toMatch(/default-src 'none'/);
     expect(opened.headers["content-security-policy"]).toContain(`script-src 'sha256-${hash}'`);
@@ -164,7 +164,7 @@ describe("signup confirmation", () => {
     const res = await app.inject({ method: "GET", url: `/v1/signups/confirm?token=${encodeURIComponent('x"><script>')}` });
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toContain('x"><script>');
-    expect(res.body.match(/<script>/g)).toHaveLength(1);
+    expect(res.body.split("<script>")).toHaveLength(2);
   });
 
   it("refuses a link older than 7 days", async () => {
