@@ -57,6 +57,9 @@ fn io_failure(e: &io::Error) -> Failure {
         io::ErrorKind::ConnectionRefused => Failure::Refused,
         io::ErrorKind::TimedOut => Failure::TimedOut,
         io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => Failure::Unreachable,
+        // Linux's TLS (rustls) reports a failed handshake, a bad certificate included, as one
+        // of these; elsewhere it is `Error::Tls`. Nothing else in a dial gives either.
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => Failure::Tls,
         _ => Failure::Other(e.to_string()),
     }
 }
@@ -129,6 +132,8 @@ mod tests {
         assert_eq!(kind(io::ErrorKind::TimedOut), Failure::TimedOut);
         assert_eq!(kind(io::ErrorKind::HostUnreachable), Failure::Unreachable);
         assert_eq!(kind(io::ErrorKind::NetworkUnreachable), Failure::Unreachable);
+        assert_eq!(kind(io::ErrorKind::InvalidData), Failure::Tls);
+        assert_eq!(kind(io::ErrorKind::UnexpectedEof), Failure::Tls);
         assert!(matches!(kind(io::ErrorKind::BrokenPipe), Failure::Other(_)));
     }
 

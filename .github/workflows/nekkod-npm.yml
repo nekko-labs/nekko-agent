@@ -96,7 +96,9 @@ jobs:
           fi
           ls -la "$dest"
           # The binary must start (and say its version) on the machine it was built for.
-          "$dest"/nekkod* --version | tr -d '\r' | tee /dev/stderr | grep -Fx "nekkod $NEKKO_BUILD_VERSION"
+          said=$("$dest"/nekkod* --version | tr -d '\r')
+          echo "$said"
+          test "$said" = "nekkod $NEKKO_BUILD_VERSION"
       - uses: actions/upload-artifact@v7
         with:
           name: nekkod-${{ matrix.key }}
