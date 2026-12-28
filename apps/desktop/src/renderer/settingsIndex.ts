@@ -102,7 +102,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
   { group: 'git', label: 'Git', keywords: 'git management worktrees repository projects dependency reuse separate security domain repositories checkout branch baseline remove merged project management issues pull requests' },
   { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
-  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
+  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding first visits introductions guides open a state first chat first local model simulate restore server controls token notice' },
 ];
 
 /** Fired when openSettingsGroup() leaves a target for a Settings page already on screen. */
