@@ -1,14 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// The chat's ground (phone-chat-northern-lights-glow-design-v2.html, B2): paper that glows at both ends, the
-/// top while the agent works and the bottom when it is your turn. The end whose turn it is moves like quiet
-/// northern lights (`Curtain`); the other rests, still. The foot, your turn, is the theme's accent with a hint of Petrol; the top,
+/// The chat's ground (phone-chat-northern-lights-glow-design-v3.html, A): paper that glows at both ends, the
+/// top while the agent works and the bottom when it is your turn. Slow smoke (`Smoke`) rises from the end whose
+/// turn it is; the other rests, still. The foot, your turn, is the theme's accent with a hint of Petrol; the top,
 /// Nekko's turn, is Petrol (`VoiceTurn`) with a hint of green. While the microphone is on, the end whose turn it is also lights the
 /// screen's edges beside it, clear of any text.
 ///
-/// Cost: plain gradient fills, no blur. The curtain is a 53 by 17 picture made at most 30
-/// times a second and stretched, only on the end whose turn it is: the top while the agent works, the bottom throughout recording and for 45 s
+/// Cost: plain gradient fills, no blur. The smoke is a small picture the graphics chip makes at most 30
+/// times a second and stretches, only on the end whose turn it is: the top while the agent works, the bottom throughout recording and for 45 s
 /// after a reply lands. It stops in Low Power Mode and with Reduce Motion, and nothing hidden moves.
 ///
 /// The glow is as tall as what sits on it: the foot fades out past the message box, following it as it grows and as
@@ -21,12 +21,19 @@ struct ChatGlow: View {
     var listening: Bool
     /// Where the message box starts, read here alone so the box moving never redraws the chat.
     var box: GlowBox
+    /// Nothing is written below the message box, so the smoke may be stronger there (New chat).
+    var openFoot = false
 
     /// The tone's share at the edge of an end's glow, of which half (`rest`) shows when it is not its turn.
     /// Dark is a little lower: Petrol is a light tone there, and the faint text over it has to stay readable.
     static let lightGlow = 0.09, darkGlow = 0.085
-    /// The curtain's share where it is brightest. It takes the resting glow's place on that end's turn.
-    static let lightCurtain = 0.136, darkCurtain = 0.135
+    /// The smoke's share where it is brightest behind text. It takes the resting glow's place on that end's turn.
+    static let lightSmoke = 0.136, darkSmoke = 0.135
+    /// Its share on New chat's empty ground, well below the message box, where nothing is written.
+    /// Light needs more to show at all; Dark does not.
+    static let lightOpen = 0.2, darkOpen = darkSmoke
+    /// How far below the box's top that ground begins: past the box, its choices and the line under them.
+    static let clear: CGFloat = 300
     static let rest = 0.5
     /// How far an end's glow runs past the box (or the title).
     static let past: CGFloat = 40
@@ -41,9 +48,9 @@ struct ChatGlow: View {
     /// The bottom moves this long after a reply lands, then slows to a stop.
     static let bottomAwake: Duration = .seconds(45)
 
-    /// The most tone behind text: the curtain where it is brightest.
+    /// The most tone behind text: the smoke where it is brightest.
     /// It stays within the old wash's top share (`AppBackdrop`), which the palette's contrast tests hold.
-    static func strongestShare(dark: Bool) -> Double { dark ? darkCurtain : lightCurtain }
+    static func strongestShare(dark: Bool) -> Double { dark ? darkSmoke : lightSmoke }
 
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
@@ -72,7 +79,7 @@ struct ChatGlow: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
-        .task { settled = true }
+        .task { settled = true; await SmokeInk.shared.prepare() }
         .onAppear { GlowBox.latest = box }
         .task(id: agentTurn) {
             // A reply landed: the bottom moves for a while, then rests until the next one.
@@ -83,7 +90,7 @@ struct ChatGlow: View {
         }
     }
 
-    /// One end: its resting glow, and the curtain that takes its place on its turn.
+    /// One end: its resting glow, and the smoke that takes its place on its turn.
     private func end(top: Bool, size: CGSize, reach: CGFloat, dark: Bool, on: Bool, moving: Bool) -> some View {
         let share = dark ? Self.darkGlow : Self.lightGlow
         let tone = (top ? VoiceTurn.nekko : .you).tone(palette)
@@ -98,14 +105,18 @@ struct ChatGlow: View {
         }
         // Brightening waits 80 ms for the other end to start dimming (design v3, handoff).
         let handoff: Animation = on ? .easeOut(duration: 0.3).delay(0.08) : .easeOut(duration: 0.22)
-        return MovingCurtain(on: on, moving: moving, still: reduceMotion, top: top, lead: tone, second: second, clock: top ? box.topCurtain : box.footCurtain) { curtain in
-            ZStack(alignment: top ? .top : .bottom) {
-                wash(share).opacity(on ? 0 : Self.rest).animation(handoff, value: on)
-                CurtainPicture(image: curtain.image)
-                    .opacity(on ? Self.strongestShare(dark: dark) : 0).animation(handoff, value: on)
-                TurnEdge(top: top, tone: tone).opacity(lit ? 1 : 0)
-                    .animation(.easeOut(duration: lit ? 0.3 : 0.22), value: lit)
-            }
+        let quiet = Self.strongestShare(dark: dark)
+        let open = !top && openFoot ? max(0, reach - Self.clear) : 0
+        let most = open > 0 ? (dark ? Self.darkOpen : Self.lightOpen) : quiet
+        // Until the shader is ready the end glows plainly.
+        let smoky = SmokeInk.shared.pipeline != nil
+        return ZStack(alignment: top ? .top : .bottom) {
+            wash(share).opacity(on ? (smoky ? 0 : 1) : Self.rest).animation(handoff, value: on)
+            MovingSmoke(on: on && smoky, moving: moving, still: reduceMotion, top: top, lead: tone, second: second,
+                        quiet: quiet / most, open: open, clock: top ? box.topSmoke : box.footSmoke)
+                .opacity(on && smoky ? most : 0).animation(handoff, value: on)
+            TurnEdge(top: top, tone: tone).opacity(lit ? 1 : 0)
+                .animation(.easeOut(duration: lit ? 0.3 : 0.22), value: lit)
         }
         .frame(width: size.width, height: height)
         .frame(maxHeight: .infinity, alignment: top ? .top : .bottom)
@@ -114,16 +125,16 @@ struct ChatGlow: View {
 }
 
 /// The top edge of a chat's message box, in window points. The box writes it and only `ChatGlow` reads it.
-/// It also keeps where the glow's curtains are: a chat's ground is made anew once it has loaded.
+/// It also keeps where the glow's smoke is: a chat's ground is made anew once it has loaded.
 @Observable final class GlowBox {
     var top: CGFloat?
-    let topCurtain: CurtainClock, footCurtain: CurtainClock
-    /// The one on screen last, whose curtains a new chat goes on from.
+    let topSmoke: SmokeClock, footSmoke: SmokeClock
+    /// The one on screen last, whose smoke a new chat goes on from.
     @MainActor fileprivate static weak var latest: GlowBox?
 
     @MainActor init() {
-        topCurtain = CurtainClock(after: Self.latest?.topCurtain)
-        footCurtain = CurtainClock(after: Self.latest?.footCurtain)
+        topSmoke = SmokeClock(after: Self.latest?.topSmoke)
+        footSmoke = SmokeClock(after: Self.latest?.footSmoke)
     }
 }
 
