@@ -22,6 +22,7 @@ For the desktop app, use the [installer](/docs#install-the-app) instead. The pac
 
 - Node.js 22.12 or newer.
 - Windows x64, macOS on Apple silicon, or Linux on x64 or arm64.
+- On Linux, glibc 2.35 or newer: Ubuntu 22.04, Debian 12 or later. Alpine is not supported.
 - npm's optional dependencies left on, which is the default. The engine arrives as one.
 
 ## Add it to Claude Code, Codex or Cursor

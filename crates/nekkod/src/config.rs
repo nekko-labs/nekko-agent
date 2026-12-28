@@ -10,6 +10,13 @@
 
 use serde::Deserialize;
 
+/// This engine's version: the release it was built for, when the build names one
+/// (the npm packages), else the workspace's, which releases do not bump.
+pub const VERSION: &str = match option_env!("NEKKO_BUILD_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -145,7 +152,7 @@ pub fn load() -> anyhow::Result<Config> {
             std::io::stdin().read_line(&mut line)?;
             raw = Some(line);
         } else if a == "--version" {
-            println!("nekkod {}", env!("CARGO_PKG_VERSION"));
+            println!("nekkod {VERSION}");
             std::process::exit(0);
         }
     }

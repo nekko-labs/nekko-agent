@@ -16,7 +16,7 @@ hyper-util = { version = "0.1", features = ["client-proxy"] }
 nekko-js = { path = "../nekko-js" }
 nekko-net = { path = "../nekko-net" }
 nekko-tools = { path = "../nekko-tools" }
-reqwest = { workspace = true, features = ["native-tls", "gzip", "brotli", "deflate", "stream"] }
+reqwest = { workspace = true, features = ["gzip", "brotli", "deflate", "stream"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

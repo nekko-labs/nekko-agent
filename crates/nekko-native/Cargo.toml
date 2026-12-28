@@ -14,7 +14,7 @@ ed25519-dalek = "2"
 futures-util.workspace = true
 nekko-net = { path = "../nekko-net" }
 raw-window-handle = "0.6"
-reqwest = { workspace = true, features = ["native-tls", "stream"] }
+reqwest = { workspace = true, features = ["stream"] }
 # Only the XDG portal on Linux (parented by X11 window id); no Wayland or GTK libraries to link.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 opener = { version = "0.9", default-features = false }

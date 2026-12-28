@@ -25,7 +25,7 @@ nekko-net = { path = "../nekko-net" }
 nekko-plugins = { path = "../nekko-plugins" }
 nekko-tools = { path = "../nekko-tools" }
 regress.workspace = true
-reqwest = { workspace = true, features = ["native-tls"] }
+reqwest.workspace = true
 serde_json.workspace = true
 # The hash a scoped save checks against (`files:write`).
 sha2 = "0.10"
