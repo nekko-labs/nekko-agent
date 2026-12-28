@@ -282,7 +282,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   }
   app.options("/v1/signups", async (req, reply) => {
     if (!req.headers.origin || !origins.has(req.headers.origin)) return reply.code(403).send();
-    reply
+    return reply
       .header("access-control-allow-methods", "POST")
       .header("access-control-allow-headers", "content-type")
       .header("access-control-max-age", "86400")
@@ -295,7 +295,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // Allow any browser origin for the availability check: it carries no
     // credentials and no sensitive data. Mobile apps hit it directly (no CORS).
     if (!origin) return reply.code(403).send();
-    reply
+    return reply
       .header("access-control-allow-origin", origin)
       .header("vary", "Origin")
       .header("access-control-allow-methods", "GET")
