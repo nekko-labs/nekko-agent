@@ -17,6 +17,7 @@ import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
 import { runMonitor } from './monitor/main.mjs';
 import { connectorsCommand, nodeDevIo, pluginsCommand, pluginsDev, PLUGINS_USAGE } from './plugins.js';
+import { runSetup, setReports, terminalIo } from './setup.js';
 import { VERSION } from './version.js';
 import {
   downloadModel,
@@ -69,6 +70,9 @@ export function parseFlags(argv: string[]): { _: string[]; flags: Record<string,
 
 const HELP = `Nekko Agent CLI (nekko-agent ${VERSION}), drive your local agent from the terminal.
 
+Start here:
+  nekko-agent setup              Choose a model for this computer and download it
+
 Usage:
   nekko-agent status|sessions|watch [--json]
   nekko-agent chat "<prompt>" [--approve guardrails|yolo|ask] [opts]
@@ -83,6 +87,7 @@ Usage:
   nekko-agent local status|list|search|download|downloads|cancel|load|unload|start|stop
   nekko-agent monitor [--feed <dir>]   Live view of the app: models, connections, logs
   nekko-agent mcp
+  nekko-agent reports [on|off]   Usage and crash reports: off unless you turn them on
   nekko-agent migrate [--dry-run] [--yes] [--keep-old]   Merge data from earlier installs
   nekko-agent --help | --version
 
@@ -95,6 +100,10 @@ Target (first one that applies wins):
   NEKKO_URL / NEKKO_TOKEN        The same two, from the environment
   the app on this machine        Read from its cli-link.json while it is serving
   the local data directory       No server: this CLI runs the agent itself
+
+setup:
+  --model <owner/repo> [--quant Q4_K_M]   Use this model instead of choosing
+  --yes                          Take the recommended model without asking
 
 chat:
   --session <id> --new --workspace <id> --provider <id> --model <id>
@@ -224,13 +233,31 @@ export async function runCli(argv: string[]): Promise<void> {
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
   // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
   if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
-  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'plugins', 'plugin', 'connectors', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
+  if (!['setup', 'reports', 'status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'plugins', 'plugin', 'connectors', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
   // `computer` pairs and lists other devices, which reach every profile: the person at this computer, not one profile.
   const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), person: cmd === 'computer', longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
   let temporaryChat: string | undefined;
+  // The running app asks about reports itself, and a server is someone else's to answer for.
+  const target = resolveTarget({ url: value(flags, 'url'), token: value(flags, 'token') });
+  const here = target.source === 'local' || target.source === 'app';
+  const io = terminalIo();
   try {
+    if (cmd === 'setup') {
+      if (!here) throw new CliError('setup chooses a model for the computer it runs on. Run it there, without --url.', EXIT_CODES.usage);
+      const ready = await runSetup(client, io, { model: value(flags, 'model') ?? _[1], quant: value(flags, 'quant'), yes: flags.yes === true, askReports: target.source === 'local' });
+      if (!ready) process.exitCode = EXIT_CODES.notConfigured;
+      return;
+    }
+    if (cmd === 'reports') {
+      const on = _[1];
+      if (on !== undefined && on !== 'on' && on !== 'off') throw new CliError('Usage: nekko-agent reports [on|off]', EXIT_CODES.usage);
+      if (on) return void (await setReports(client, io, on === 'on'));
+      const { enabled, supportCode } = await client.telemetryStatus();
+      if (json) return void print({ enabled, supportCode: supportCode ?? null }, true);
+      return void console.log(enabled ? `Usage reports are on. Support code: ${supportCode}` : 'Usage reports are off.');
+    }
     if (cmd === 'status') {
       const [s, sessions, remote] = await Promise.all([
         client.getSettings(),
@@ -246,7 +273,6 @@ export async function runCli(argv: string[]): Promise<void> {
           remote,
         }, true);
       }
-      const target = resolveTarget({ url: value(flags, 'url'), token: value(flags, 'token') });
       const via =
         target.source === 'app'
           ? ' (the app on this machine)'
@@ -255,7 +281,7 @@ export async function runCli(argv: string[]): Promise<void> {
             : '';
       console.log(`Nekko Agent, ${target.url ?? dataDir()}${via}`);
       console.log(`Providers: ${s.providers.map((p) => `${p.label} (${p.id})`).join(', ') || 'none'}`);
-      console.log(`Default model: ${s.defaultModelId ?? '-'}`);
+      console.log(`Default model: ${s.defaultModelId ?? 'none yet. Choose one with: nekko-agent setup'}`);
       console.log(`Workspaces: ${s.workspaces.map((w) => w.name).join(', ') || 'none'}`);
       console.log(`Sessions: ${sessions.length}`);
       console.log(`Remote relay: ${remote ? (remote.enabled ? 'enabled' : 'off') : 'shown in the app only (this CLI works in one profile)'}`);
@@ -285,7 +311,15 @@ export async function runCli(argv: string[]): Promise<void> {
     if (cmd === 'chat') {
       const text = await promptInput(_, flags);
       const resume = value(flags, 'session') || (!flags.new && (await client.listSessionSummaries())[0]?.id);
-      const settings = await client.getSettings();
+      let settings = await client.getSettings();
+      if (here && !resume && !json && !flags.quiet && io.interactive && !settings.defaultModelId && !value(flags, 'model')) {
+        io.say('No model is set up yet, so there is nothing to answer with.\n');
+        if (!(await runSetup(client, io, { askReports: target.source === 'local' }))) {
+          process.exitCode = EXIT_CODES.notConfigured;
+          return;
+        }
+        settings = await client.getSettings();
+      }
       const session = resume ? await client.getSession(resume) : await client.createSession(value(flags, 'workspace'));
       if (!session) throw new CliError(`Session ${resume} not found`, EXIT_CODES.usage);
       const sessionId = session.id;
@@ -308,6 +342,11 @@ export async function runCli(argv: string[]): Promise<void> {
       const policy = approvalPolicy(value(flags, 'approve'));
       if (!flags.quiet && !json) {
         process.stderr.write(`· session ${sessionId} · ${modelId} · approve=${policy}\n`);
+      }
+      // A command's own engine leaves the model server off, since most commands need no model. This one does.
+      if (target.source === 'local' && provider?.kind === 'llamacpp' && !(await client.engineStatus()).running) {
+        if (!flags.quiet && !json) io.say('Starting the model...');
+        await startRuntime(client, provider.id);
       }
       const result = await runChat(client, {
         sessionId,

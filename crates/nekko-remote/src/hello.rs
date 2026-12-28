@@ -187,7 +187,11 @@ pub const PROTOCOL_VERSION: u64 = 6;
 /// What this computer can do that an earlier one of the same protocol can't,
 /// sent in the welcome so a device needn't try it to find out. `session:page`:
 /// a chat read a page at a time by a phone or a computer (#3439).
-pub const FEATURES: &[&str] = &["session:page"];
+/// [`SEND_ROUTE`]: a computer's `chat:send` may say how Auto picked its model.
+pub const FEATURES: &[&str] = &["session:page", SEND_ROUTE];
+
+/// A version without this refuses the whole prompt when it carries `route`.
+pub const SEND_ROUTE: &str = "chat:send.route";
 
 /// The first protocol a computer serves (decision 0041): anything older is
 /// refused with `update-required`.

@@ -119,6 +119,10 @@ export interface SkillPreview {
   message?: string;
   repo?: string;
   skills: RemoteSkill[];
+  stars?: number;
+  license?: string;
+  /** The repository holds skills beyond the ones listed. */
+  more?: boolean;
 }
 
 export type SkillFetchResult = { ok: true; skill: MarketplaceSkill } | { ok: false; message: string };

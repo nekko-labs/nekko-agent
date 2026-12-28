@@ -735,12 +735,13 @@ impl Computers {
 
     /// A chat's call, on the computer it belongs to. A chat read while that
     /// computer is away answers from its saved copy when there is one (#5097).
-    pub async fn forward(&self, id: &str, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    pub async fn forward(&self, id: &str, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
         let chat = matches!(channel, "session:get" | "session:delete")
             .then(|| args.first().and_then(Value::as_str).map(|raw| federation::qualify(id, raw)))
             .flatten();
         let status = self.client(id).map(|c| c.status()).ok();
         let online = status.as_ref().is_some_and(|s| s.state == State::Online);
+        federation::fit_version(channel, &mut args, status.as_ref().map_or(&[], |s| s.features.as_slice()));
         // A chat opened a page at a time. An older version there is read as before (its newest 300 messages), and
         // while it is away the saved copy is shown; neither has earlier pages to ask for.
         if channel == "session:page" && args.get(1).is_none_or(Value::is_null) {
@@ -765,6 +766,7 @@ impl Computers {
         if !online && let Some(copy) = saved_copy().await {
             return Ok(copy);
         }
+        let patch = (channel == "session:setOptions").then(|| args.get(1).cloned()).flatten();
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
         let called = match self.client(id) {
             Ok(client) => client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string()),
@@ -781,6 +783,14 @@ impl Computers {
         } else {
             federation::qualify_chats(id, &mut reply);
         }
+        if channel == "session:setOptions" {
+            self.note_options(id, patch.as_ref(), &reply);
+        } else if channel == "session:delete"
+            && let Some(chat) = &chat
+            && let Some(seen) = lock(&self.seen).get_mut(id)
+        {
+            seen.summaries.retain(|c| c.get("id").and_then(Value::as_str) != Some(chat));
+        }
         if let (Some(saved), Some(chat)) = (self.saved(id), chat) {
             if channel == "session:delete" {
                 let _ = tokio::task::spawn_blocking(move || saved.drop_chat(&chat)).await;
@@ -790,6 +800,32 @@ impl Computers {
             }
         }
         Ok(reply)
+    }
+
+    /// Put what a chat's computer just saved (`reply`, for the options in `patch`) into the list
+    /// kept of it. The window reads that list right after the call, and the computer's own is read
+    /// again only a moment later (or a minute, from a version that doesn't announce the change), so
+    /// an unpinned or archived chat stayed where it was. That read, asked for here, brings the rest:
+    /// the sub-agents archived with a chat.
+    fn note_options(&self, id: &str, patch: Option<&Value>, reply: &Value) {
+        let (Some(patch), Some(saved)) = (patch.and_then(Value::as_object), reply.as_object()) else { return };
+        let listed: Vec<&String> =
+            patch.keys().filter(|k| crate::routes::LISTED_OPTIONS.contains(&k.as_str())).collect();
+        if listed.is_empty() {
+            return;
+        }
+        if let Some(row) = lock(&self.seen)
+            .get_mut(id)
+            .and_then(|s| s.summaries.iter_mut().find(|c| c.get("id") == saved.get("id")))
+            .and_then(Value::as_object_mut)
+        {
+            for key in listed {
+                row.insert(key.clone(), saved.get(key).cloned().unwrap_or(Value::Null));
+            }
+        }
+        if let Some(soon) = lock(&self.refresh).get(id) {
+            soon.notify_one();
+        }
     }
 
     /// A list the window reads, with every computer's added to this one's.

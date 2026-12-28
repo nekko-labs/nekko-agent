@@ -17,7 +17,7 @@ import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerPluginInstalls, type PluginInstallsOptions } from "./plugin-installs.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
 import { sendBetaWelcome } from "./emails/beta-welcome.js";
-import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { alreadyConfirmed, AUTO_SUBMIT_SOURCE, buttonPage, confirmPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
 import { isSuppressed } from "./retention.js";
 import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
@@ -282,7 +282,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   }
   app.options("/v1/signups", async (req, reply) => {
     if (!req.headers.origin || !origins.has(req.headers.origin)) return reply.code(403).send();
-    reply
+    return reply
       .header("access-control-allow-methods", "POST")
       .header("access-control-allow-headers", "content-type")
       .header("access-control-max-age", "86400")
@@ -295,7 +295,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // Allow any browser origin for the availability check: it carries no
     // credentials and no sensitive data. Mobile apps hit it directly (no CORS).
     if (!origin) return reply.code(403).send();
-    reply
+    return reply
       .header("access-control-allow-origin", origin)
       .header("vary", "Origin")
       .header("access-control-allow-methods", "GET")
@@ -359,30 +359,36 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     return reply.code(202).send({ ok: true });
   });
 
-  // Opening a confirm or unsubscribe link only shows a button; pressing it
-  // posts back and acts. Mail security scanners open every link in a message.
+  // A confirm or unsubscribe link never acts on a plain request, because mail
+  // security scanners open every link in a message. The confirm page posts back
+  // by itself in a real browser; unsubscribing waits for its button.
   const html = (reply: import("fastify").FastifyReply) =>
     reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer");
   const tokenOf = (req: { query: unknown }) => String((req.query as Record<string, unknown>).token ?? "");
   const expired = () => page("This link has expired",
-    "<p>Confirm links work once and last 7 days. If you already confirmed, you're all set. Otherwise sign up again for a fresh link.</p>");
+    "<p>Confirm links last 7 days. Sign up again and we'll send you a fresh one.</p>");
+  const onTheList = () => page("You're on the list", "<p>Your email is confirmed. We'll be in touch.</p>");
   const unknownLink = () => page("Link not recognised", "<p>Email hello@nekkoagent.com and we'll remove you by hand.</p>");
 
   app.get("/v1/signups/confirm", async (req, reply) => {
     const token = tokenOf(req);
     html(reply);
+    if (await alreadyConfirmed(opts.db, token)) return onTheList();
     if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expired());
-    return buttonPage("Confirm your email", "Press the button to confirm it was you who signed up.", `/v1/signups/confirm?token=${encodeURIComponent(token)}`, "Confirm my email");
+    reply.header("content-security-policy", `${opts.pagePolicy ?? PAGE_POLICY}; script-src ${AUTO_SUBMIT_SOURCE}`);
+    return confirmPage(`/v1/signups/confirm?token=${encodeURIComponent(token)}`);
   });
   app.post("/v1/signups/confirm", async (req, reply) => {
     html(reply);
-    const signup = await confirmSignup(opts.db, tokenOf(req));
+    const token = tokenOf(req);
+    const signup = await confirmSignup(opts.db, token);
     if (signup) {
       // Sent after the answer: a slow or failed email must not fail the confirmation.
       void sendBetaWelcome(opts.db, opts.mailer, signup, opts.publicUrl ?? DEFAULT_PUBLIC_URL)
         .catch((e) => req.log.error({ err: String(e) }, "beta welcome email failed"));
-      return page("You're on the list", "<p>Thanks for confirming. We'll be in touch.</p>");
+      return onTheList();
     }
+    if (await alreadyConfirmed(opts.db, token)) return onTheList();
     return reply.code(400).send(expired());
   });
 

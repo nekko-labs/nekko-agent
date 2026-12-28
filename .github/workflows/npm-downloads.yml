@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '27 16 * * *'
   workflow_dispatch:
+    inputs:
+      days:
+        description: Days to import, for a backfill
+        type: number
+        default: 7
 permissions:
   contents: read
 jobs:
@@ -19,4 +24,6 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: node --test scripts/npm-downloads.test.mjs
-      - run: node scripts/npm-downloads.mjs --send
+      - run: node scripts/npm-downloads.mjs --send --days="$DAYS"
+        env:
+          DAYS: ${{ inputs.days || 7 }}

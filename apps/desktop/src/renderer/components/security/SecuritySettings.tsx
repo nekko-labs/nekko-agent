@@ -110,8 +110,10 @@ export function SecuritySettings() {
   const beginTotp = () =>
     run(async () => {
       const t = await api.securityTotpBegin!();
-      const { default: QRCode } = await import('qrcode');
-      setTotp({ ...t, qr: await QRCode.toDataURL(t.uri, { margin: 1, width: 200 }).catch(() => '') });
+      const { qrSvgUrl } = await import('../../qr.js');
+      let qr = '';
+      try { qr = qrSvgUrl(t.uri, { level: 'M', margin: 1 }); } catch { /* too long to draw: the key is still shown as text */ }
+      setTotp({ ...t, qr });
     });
   /** Confirms the code app under the typed name. True once it is added, so the view clears the name only then. */
   const confirmTotp = (code: string, name: string) =>

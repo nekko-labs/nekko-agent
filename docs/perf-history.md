@@ -15,6 +15,38 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #6036 Agents stays ready behind every page (2026-12-29)
+Area: renderer, Agents
+Result: mixed: faster return, a little more memory and CPU while away
+Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, production renderer on the Local Web UI, the same debug nekkod for both. Six chats on the board, 60 chats of 400 messages. Measured on Library 14 s after leaving Agents, so past the ten seconds the earlier build kept it. Two runs per build, order before, after, after, before. `node scripts/perf/library-switch.mjs --away`.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Return to Agents, click to chats on screen | 232 / 200 ms | 140 / 143 ms |
+| Page heap, away | 18.0 / 18.0 MB | 21.6 / 21.6 MB |
+| Browser private memory, away and idle | 589 / 618 MB | 633 / 644 MB |
+| Browser private memory, away with six chats working | 548 / 552 MB | 560 / 561 MB |
+| Page main thread, away and idle | 0.5 / 0.6 % | 2.7 / 2.7 % |
+| Page main thread, away with six chats working | 0.5 / 0.8 % | 2.5 / 2.5 % |
+
+Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
+
+### #6021 Going back and forth between Agents and Library (2026-12-29)
+Area: renderer, Library, Agents
+Result: improvement
+Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, no CPU slowdown, production renderer on the Local Web UI, the same debug nekkod for both. Synthetic data: 60 chats of 400 messages that each wrote four files, one project, six chats on the board. One run of five laps per build, 1.5 s on each page; medians of laps 2 to 5. `node scripts/perf/library-switch.mjs --laps 5`, with `--renderer` for the earlier build.
+
+| Each return | Before | After |
+|---|---:|---:|
+| Agents, click to chats on screen | 335 ms | 101 ms |
+| Agents, longest gap between frames | 91 ms | 67 ms |
+| Library, click to files on screen | 51 ms | 44 ms |
+| Library, longest gap between frames | 47 ms | 38 ms |
+| Library, full transcripts read | 54 | 0 |
+| Library, folders listed | 182 | 0 |
+
+Why: Library read every chat's transcript again on each visit, through the session cache, which holds eight chats, so the ones open on Agents were pushed out. It now remembers each chat's files and reads only chats that changed, outside that cache. Agents is also kept ready behind Library for 10 seconds, as it already was behind Settings and Models. The first Library visit after launch still reads every chat (590 ms before, 647 ms after, one sample each). Past 10 seconds in Library, Agents is built again. Not measured in the packaged app or on real chats, which are longer.
+
 ### #5987 Help for small local models in code mode: faster, but no clear gain in tasks passed (2026-12-28)
 Area: engine, code mode, local models
 Result: improvement in time with code mode; none without it, so it is off there

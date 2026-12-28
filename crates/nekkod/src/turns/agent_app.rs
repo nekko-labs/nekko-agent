@@ -296,9 +296,9 @@ impl ChatHost {
         let (tool, input) = decide_input(kind, &call);
         // The protocol's answer has no room for the reason: the app is told only that it may not.
         if let Some(command) = str_at(&input, "command")
-            && crate::simulators::refuse_boot(&self.0.shared.session_id, command).await.is_some()
+            && crate::simulators::refuse(&self.0.shared.session_id, command).await.is_some()
         {
-            self.audit(&tool, &input, "denied", json!({ "via": "simulator limit" }));
+            self.audit(&tool, &input, "denied", json!({ "via": "simulators" }));
             return Ok(outcome(false, &options));
         }
         let mode = self.0.turns.live_mode(&self.0.shared).await;
@@ -460,7 +460,7 @@ impl ChatHost {
             .unwrap_or_default();
         let line = std::iter::once(command.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" ");
 
-        if let Some(no) = crate::simulators::refuse_boot(&self.0.shared.session_id, &line).await {
+        if let Some(no) = crate::simulators::refuse(&self.0.shared.session_id, &line).await {
             return Err(rpc_denied(&no));
         }
         // The user already allowed a command through the app's permission request, or the mode decides.

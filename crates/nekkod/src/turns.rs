@@ -1189,9 +1189,9 @@ impl Turns {
         };
         if crate::harness::SHELL_TOOLS.contains(&tool.as_str())
             && let Some(command) = str_at(&input, "command")
-            && let Some(no) = crate::simulators::refuse_boot(session_id, command).await
+            && let Some(no) = crate::simulators::refuse(session_id, command).await
         {
-            note("denied", json!({ "via": "simulator limit" }));
+            note("denied", json!({ "via": "simulators" }));
             return deny(&no);
         }
         // The folders as they stand now, so a folder added or removed mid-chat
@@ -1388,6 +1388,20 @@ impl Turns {
             return Some(
                 crate::media_tools::run_bridge(server, name, &input, &full, default.as_deref(), &folders, &saved).await,
             );
+        }
+        if name == turn::plan::SIMULATOR {
+            if !self.claude_allows(&provider, "nekko_tools").await {
+                return Some(fail(
+                    "Nekko's simulator tool is not available for this Claude sign-in: on a Claude plan it waits for Anthropic's approval (Settings > Agents > Claude plan features).",
+                ));
+            }
+            return Some(match crate::simulators::tool(&entry.session_id, &input).await {
+                Ok(a) => {
+                    let images: Vec<String> = a.image.into_iter().map(|(_, data)| data).collect();
+                    json!({ "ok": true, "text": a.text, "images": images })
+                }
+                Err(e) => fail(&e),
+            });
         }
         if name != crate::harness::BRIDGE_WATCH {
             return Some(fail("Unknown Nekko tool."));
@@ -1931,6 +1945,7 @@ impl Turns {
         let tool_input = json!({
             "media": media,
             "video": video,
+            "simulators": !sandbox && !external && !crate::simulators::lendable().await.is_empty(),
             "session": loaded,
             "offline": crate::connections::offline(&loaded),
             "orchestration": settings.get("orchestration").cloned().unwrap_or(Value::Null),
@@ -2798,6 +2813,14 @@ impl Turns {
             && !server.ready_media_models().await.is_empty()
         {
             tools.extend(crate::harness::BRIDGE_MEDIA.iter().map(|t| t.to_string()));
+        }
+        // Reserving a simulator, on a computer that has any.
+        if !incognito
+            && !training
+            && self.claude_allows(provider, "nekko_tools").await
+            && !crate::simulators::lendable().await.is_empty()
+        {
+            tools.push(turn::plan::SIMULATOR.to_string());
         }
         // A clip wakes the chat later: it also needs the wake-up allowed, as the watch does.
         if !incognito
@@ -4129,6 +4152,12 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 let calls = stats.get("calls").and_then(Value::as_u64).unwrap_or(0);
                 stats["codeMode"] = tally.summary(calls);
             }
+            if let Some(stats) = finished.as_mut() {
+                let chat = without_messages(&lock(&f.session));
+                if let Some(platform) = crate::simulators::untested(&chat).await {
+                    stats["untested"] = json!(platform);
+                }
+            }
             if let Some(stats) = &finished {
                 match &mut snapshot {
                     Some(messages) => {
@@ -4947,7 +4976,16 @@ impl TurnTools {
         while let Some((name, input, back)) = rx.recv().await {
             n += 1;
             let nested = json!({ "id": format!("{id}.{n}"), "name": name, "input": input });
+            // The transcript sees only the script; the simulator watch needs its calls.
+            let sid = &self.shared.session_id;
+            crate::simulators::observe(sid, &json!({ "type": "tool_call", "call": nested }));
             let out = self.guarded(&nested).await.unwrap_or_else(|e| error(id, e));
+            crate::simulators::observe(
+                sid,
+                &json!({
+                    "type": "tool_result", "toolCallId": nested["id"], "isError": out.get("isError"), "output": out.get("output"),
+                }),
+            );
             let _ = back.send((out.get("output").map(js::display).unwrap_or_default(), js::truthy(out.get("isError"))));
         }
         match script.await {
@@ -5127,6 +5165,7 @@ impl TurnTools {
             turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
             turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
             turn::plan::TODOS => return Ok(self.todos(id, &input).await),
+            turn::plan::SIMULATOR => return Ok(self.simulator(call, id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
@@ -5307,7 +5346,7 @@ impl TurnTools {
         {
             if (name == "bash" || name == "start_process")
                 && let Some(command) = str_at(&input, "command")
-                && let Some(no) = crate::simulators::refuse_boot(&self.shared.session_id, command).await
+                && let Some(no) = crate::simulators::refuse(&self.shared.session_id, command).await
             {
                 return Ok(error(id, no));
             }
@@ -5324,7 +5363,13 @@ impl TurnTools {
             if name == "bash" || name == "start_process" {
                 ctx.tool_call_id = Some(call.id.clone());
             }
-            let out = nekko_tools::execute(&call, &ctx).await;
+            let mut out = nekko_tools::execute(&call, &ctx).await;
+            if name == "bash"
+                && !out.is_error
+                && let Some(note) = str_at(&input, "command").and_then(crate::simulators::unseen)
+            {
+                out.output = format!("{}\n{note}", out.output);
+            }
             if let Some(assist) = &self.assist
                 && !out.is_error
                 && matches!(name, "write_file" | "edit_file")
@@ -5378,6 +5423,31 @@ impl TurnTools {
             self.meta();
         }
         result(id, out.get("output").map(js::display).unwrap_or_default())
+    }
+
+    /// `simulator`: reserve or give back a simulator (simulators/leases.rs).
+    /// Reserving asks first in ask mode, as the command that boots one would.
+    async fn simulator(&self, call: &Value, id: &str, input: &Value) -> Value {
+        let asks = self.mode == "ask" || self.sandbox_mode.as_deref() == Some("ask-everything");
+        if input.get("action") == Some(&json!("reserve"))
+            && asks
+            && !self
+                .turns
+                .request_approval(&self.shared, call, "Start a simulator for this chat", &json!("medium"))
+                .await
+        {
+            return error(id, "The user did not approve starting a simulator.");
+        }
+        match crate::simulators::tool(&self.shared.session_id, input).await {
+            Ok(a) => {
+                let mut out = result(id, a.text);
+                if let Some((mime, data)) = a.image {
+                    out["images"] = json!([format!("data:{mime};base64,{data}")]);
+                }
+                out
+            }
+            Err(e) => error(id, e),
+        }
     }
 
     /// `agent_watch` (chat.ts `runHostTool`): not in incognito, goal-run or

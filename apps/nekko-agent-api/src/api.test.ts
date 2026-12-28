@@ -147,6 +147,25 @@ describe("POST /v1/signups", () => {
     expect(no.statusCode).toBe(403);
   });
 
+  // The browser saw a 204 while the service answered twice, logged a 500 and emailed an alert.
+  // Over a real socket: inject() hides the second answer.
+  it("answers a CORS preflight once, with no alert", async () => {
+    const alerts: string[] = [];
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], alert: (summary) => alerts.push(summary) });
+    const base = await app.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      for (const url of ["/v1/signups", "/v1/cloud/availability", "/v1/orgs"]) {
+        const res = await fetch(base + url, { method: "OPTIONS", headers: { origin: ORIGIN } });
+        expect(res.status, url).toBe(204);
+        expect(res.headers.get("access-control-allow-origin"), url).toBe(ORIGIN);
+      }
+      await new Promise((r) => setTimeout(r, 20)); // the second answer came after the first was out
+      expect(alerts).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rate-limits per IP", async () => {
     const app = server({ max: 2, windowMs: 60_000 });
     expect((await post(app, { email: "a1@b.co" })).statusCode).toBe(202);

@@ -132,17 +132,15 @@ export function App() {
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
   const agentsVisible = !openPage && view === 'command';
-  // Keep one board for a short settings round trip. Activity disconnects its
-  // effects (shortcuts, subscriptions and draft sync) while it is hidden.
+  // Once opened, the board stays behind every other page, so coming back to it is a
+  // switch and not a rebuild. Activity disconnects its effects (shortcuts, subscriptions
+  // and draft sync) while it is hidden. Another profile or saved wall lets it go.
   const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
-  const canPark = !openPage && !onboardingOpen && settingsLoaded &&
-    (view === 'models' || view === 'modelserver' || view === 'settings');
+  const canPark = !onboardingOpen && settingsLoaded;
   const [parkedKey, setParkedKey] = useState<string | null>(null);
   useEffect(() => {
-    if (agentsVisible) { setParkedKey(wallKey); return; }
-    if (!canPark || parkedKey !== wallKey) { setParkedKey(null); return; }
-    const timer = setTimeout(() => setParkedKey(null), 10_000);
-    return () => clearTimeout(timer);
+    if (agentsVisible) setParkedKey(wallKey);
+    else if (!canPark || parkedKey !== wallKey) setParkedKey(null);
   }, [agentsVisible, canPark, wallKey, parkedKey]);
   const hasFleet = useStore((s) => s.hasFleet);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));

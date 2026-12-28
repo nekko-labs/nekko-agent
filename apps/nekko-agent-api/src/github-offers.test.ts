@@ -9,10 +9,10 @@
 
 import { generateKeyPairSync } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
-import { makeResumeToken, sweepDailyReplies, verifyResumeToken } from "./github-offers.js";
+import { makeResumeToken, routeRequest, sweepDailyReplies, verifyResumeToken } from "./github-offers.js";
 import { githubIdentityOf } from "./supabase.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
@@ -412,25 +412,52 @@ describe("offers: replaced polls and bad ids", () => {
   let pg: PGlite;
   let db: Db;
   let app: ReturnType<typeof buildServer>;
+  let alerts: string[];
 
   beforeEach(async () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
+    alerts = [];
+    app = buildServer({ db, allowedOrigins: [], alert: (summary) => alerts.push(summary), webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
   afterEach(async () => { await app.close(); await pg.close(); });
 
+  it("hands a request that arrives mid-wait to the waiting poll", async () => {
+    const { token, userId } = await setupUser(db, "midwait@test.com", 23);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const base = await app.listen({ port: 0, host: "127.0.0.1" }); // inject() hides an answer sent twice
+      const poll = fetch(`${base}/v1/nekko-app/offers?wait=30&repos=owner/repo`, { headers: { authorization: `Bearer ${token}` } });
+      await new Promise((r) => setTimeout(r, 300)); // waiting by now
+      const id = await insertPendingRequest(db, userId, "owner/repo", 23);
+      const { rows: [row] } = await db.query<Parameters<typeof routeRequest>[2]>("select * from pending_github_requests where id = $1", [id]);
+      await routeRequest(db, webhookConfig().appConfig, row, gh.fetch);
+      const res = await poll;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ offerId: id, request: { repo: "owner/repo" } });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(alerts).toEqual([]);
+    } finally {
+      // The missed-accept check would run after this test's database is closed.
+      for (const { value } of timers.mock.results) clearTimeout(value);
+      timers.mockRestore();
+    }
+  });
+
   it("answers a waiting poll when the same device starts a newer one", async () => {
     const { token } = await setupUser(db, "twice@test.com", 21);
-    const poll = (wait: number) => app.inject({ method: "GET", url: `/v1/nekko-app/offers?wait=${wait}&repos=owner/repo`, headers: { authorization: `Bearer ${token}` } });
+    const base = await app.listen({ port: 0, host: "127.0.0.1" });
+    const poll = (wait: number) => fetch(`${base}/v1/nekko-app/offers?wait=${wait}&repos=owner/repo`, { headers: { authorization: `Bearer ${token}` } });
     const first = poll(30);
     await new Promise((r) => setTimeout(r, 300)); // the first is waiting by now
     const second = poll(1);
-    expect((await first).statusCode).toBe(409);
-    expect((await second).statusCode).toBe(204);
+    expect((await first).status).toBe(409);
+    expect((await second).status).toBe(204);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(alerts).toEqual([]);
   });
 
   it("400 for an id that is not one", async () => {

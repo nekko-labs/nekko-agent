@@ -110,4 +110,6 @@ test('a nekko-labs release refuses to ship an unsigned Windows installer (#4352)
   assert.match(verify.if, /github\.repository == 'nekko-labs\/nekko-agent'/);
   assert.match(verify.run, /win-unpacked -Filter '\*\.exe' -File -Recurse/);
   assert.ok(steps.indexOf(verify) > steps.findIndex(s => s.name === 'Build and publish installers'));
+  // Every other program file too, or the Microsoft Store refuses the app (#6016).
+  assert.match(verify.run, /node apps\/desktop\/scripts\/sign-windows-files\.cjs apps\/desktop\/release\/win-unpacked\n\s*if \(\$LASTEXITCODE -ne 0\) \{ throw/);
 });

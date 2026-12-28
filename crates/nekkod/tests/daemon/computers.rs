@@ -333,6 +333,69 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
 /// link stays online but never answers is named as not refreshed within the
 /// refresh limit, instead of holding the button for five 120 s calls.
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pin_or_archive_made_from_another_computer_shows_on_both_at_once() {
+    let url = relay().await;
+    let (host_dir, laptop_dir) = (scratch("fresh-host"), scratch("fresh-laptop"));
+    let host = start_with_env(&host_dir, json!({}), FILE_VAULT);
+    let laptop = start_with_env(&laptop_dir, json!({}), FILE_VAULT);
+    post(host.port, "remote:enable", json!([url]), Some(TOKEN)).await;
+    let (_, pairing) = post(host.port, "remote:pairing", json!([]), Some(TOKEN)).await;
+    let (_, grant) = post(host.port, "remote:pairComputer", json!([]), Some(TOKEN)).await;
+    let link = json!({ "relayUrl": url, "room": pairing["room"], "key": pairing["key"], "hostKey": pairing["hostKey"], "pair": grant["code"], "alts": [] });
+    let (_, made) = post(host.port, "session:create", json!([]), Some(TOKEN)).await;
+    let raw = made["id"].as_str().unwrap().to_string();
+    post(host.port, "session:setOptions", json!([raw, { "pinned": true }]), Some(TOKEN)).await;
+
+    let mut window = Window::open(laptop.port).await;
+    let id = window.call("computers:pair", json!([link])).await.unwrap()["id"].as_str().unwrap().to_string();
+    window.wait_state(&id, "online").await;
+    assert_eq!(window.call("computers:refresh", json!([])).await.unwrap(), json!([]));
+    let chat = format!("@{id}:{raw}");
+    let row = |list: Value| list.as_array().unwrap().iter().find(|c| c["id"] == json!(chat)).cloned();
+    let listed = row(window.call("sessions:summaries", json!([])).await.unwrap()).unwrap();
+    assert_eq!(listed["pinned"], true, "{listed}");
+
+    // The host's own window hears of each change, and so does every computer connected to it.
+    let mut there = ws(host.port, &format!("/api/ws?token={TOKEN}"), None).await.unwrap();
+    for (patch, key) in [(json!({ "pinned": false }), "pinned"), (json!({ "archivedAt": 5 }), "archivedAt")] {
+        window.call("session:setOptions", json!([chat, patch])).await.unwrap();
+        // The list the window reads right after, not after the next minute's refresh.
+        let listed = row(window.call("sessions:summaries", json!([])).await.unwrap()).unwrap();
+        assert_eq!(listed[key], patch[key], "{listed}");
+        loop {
+            let frame = next_json(&mut there, Duration::from_secs(10)).await.expect("the host's window is told");
+            if frame["payload"]["type"] == "session_meta" && frame["payload"]["sessionId"] == json!(raw) {
+                assert_eq!(frame["payload"]["summary"][key], patch[key], "{frame}");
+                break;
+            }
+        }
+    }
+
+    // The other way round: restored on the host itself, it is back here well within the minute.
+    post(host.port, "session:setOptions", json!([raw, { "archivedAt": null }]), Some(TOKEN)).await;
+    let mut restored = false;
+    for _ in 0..100 {
+        let listed = row(window.call("sessions:summaries", json!([])).await.unwrap()).unwrap();
+        restored = listed["archivedAt"].is_null();
+        if restored {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(restored, "the restore on the host shows here");
+
+    // A chat deleted from here leaves the list with it.
+    window.call("session:delete", json!([chat])).await.unwrap();
+    assert!(row(window.call("sessions:summaries", json!([])).await.unwrap()).is_none());
+
+    drop(window);
+    drop(laptop);
+    drop(host);
+    let _ = std::fs::remove_dir_all(host_dir);
+    let _ = std::fs::remove_dir_all(laptop_dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_computer_that_stops_answering_does_not_hold_the_refresh() {
     let mute = Arc::new(AtomicBool::new(false));
     let url = relay_with(mute.clone()).await;
@@ -512,8 +575,11 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     assert_eq!(read["providerId"], json!(provider));
 
     let mut stream = ws(laptop.port, &format!("/api/ws?token={TOKEN}"), None).await.unwrap();
+    // As the composer sends it with Auto on: how the model was picked goes along.
+    let route = json!({ "quality": "normal", "fusion": "balanced", "complex": false, "switched": true, "reason": "quick task" });
     let send = json!({
         "sessionId": chat, "providerId": read["providerId"], "modelId": models[0]["id"], "text": "Say hello",
+        "route": route,
     });
     window.call("chat:send", json!([send])).await.unwrap();
     let mut said = String::new();
@@ -539,6 +605,8 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     }
     let after = window.call("session:get", json!([chat])).await.unwrap();
     assert!(after["messages"].to_string().contains("Hello from gomi"), "{after}");
+    let kept = after["messages"].as_array().unwrap().iter().find_map(|m| m["turnStrategy"].get("route"));
+    assert_eq!(kept, Some(&route), "{after}");
 
     // A new chat there, from here.
     let made = window.call("computers:createSession", json!([id])).await.unwrap();

@@ -11,7 +11,7 @@
 //! the recorded version matches the one in use.
 
 use crate::install::InstallIo;
-use crate::launch::explain_load_error;
+use crate::launch::{explain_load_error, missing_library};
 use nekko_tools::path::native as path;
 use serde_json::{Value, json};
 
@@ -79,6 +79,10 @@ pub async fn probe_tokenizer(
         .await?;
 
     let ok = code == 0;
+    // It never started, so it read nothing. A saved "no" would outlast the missing library.
+    if !ok && missing_library(&output).is_some() {
+        return None;
+    }
     let reason = if ok {
         String::new()
     } else {

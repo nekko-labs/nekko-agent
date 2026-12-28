@@ -790,6 +790,7 @@ pub const TOOLS: &[(&str, Level, &str)] = &[
     ("request_secret", Level::Profile, "own chat: the person types a secret for this chat's commands"),
     ("report_experiment", Level::Profile, "own chat: a training run's report"),
     ("report_artifact", Level::Profile, "own chat: a training run's report"),
+    ("simulator", Level::Machine, "this computer's simulators, one set for every profile; a chat names only its own"),
     // The network and the screen hold no profile's files.
     ("fetch_url", Level::Machine, "the network"),
     ("browser", Level::Profile, "the in-app browser's partition is per profile (persist:profile-<id>)"),

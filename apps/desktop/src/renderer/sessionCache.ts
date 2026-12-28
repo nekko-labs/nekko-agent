@@ -48,6 +48,11 @@ export function getCachedSession(id: string): Session | undefined {
   return hit.session;
 }
 
+/** A cached transcript, without marking it as used: for a pass over many chats. */
+export function peekCachedSession(id: string): Session | undefined {
+  return cache.get(id)?.session;
+}
+
 /** Remember a transcript (the newest copy wins). */
 export function putCachedSession(session: Session): void {
   const prev = cache.get(session.id);

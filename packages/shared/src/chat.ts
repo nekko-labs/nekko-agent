@@ -585,6 +585,8 @@ export interface TurnStats {
   stop?: ReplyStop;
   /** A code-mode reply's estimated savings over offering the tools as a list. */
   codeMode?: CodeModeSavings;
+  /** The reply changed a phone screen and used no device after it; the kind this computer could have tested it on. */
+  untested?: 'ios' | 'android';
 }
 
 /** Per-session Context Inspector preferences (which provenance items the user
