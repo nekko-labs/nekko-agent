@@ -61,6 +61,30 @@ function fakeDriver() {
 }
 
 describe('private Electron browser bridge', () => {
+  it('answers with a stop instead of taking a step that pays, until the stop is confirmed', async () => {
+    const { driver, pages } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    const post = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
+    try {
+      await post({ action: 'navigate', url: 'https://fly.io/dashboard/billing' });
+      const click = vi.fn(async () => {});
+      pages[0].locator = vi.fn(() => ({ first: () => ({ click }) }));
+      // The bridge's look at the element, then the page summary after a click.
+      pages[0].evaluate = vi.fn(async (fn: unknown) => typeof fn === 'function' && fn.name === 'probeInPage'
+        ? { target: { tag: 'button', label: 'Pay $11.40 now', paymentForm: false }, page: { paymentFields: false, checkoutPath: false } }
+        : 'Paid');
+      expect(await post({ action: 'click', selector: '#pay' })).toEqual({ output: '', stop: { kind: 'pay', label: 'Pay $11.40 now', host: 'fly.io' } });
+      expect(click).not.toHaveBeenCalled();
+      // Outside the task's sites, acting on the page stops first.
+      expect(await post({ action: 'click', selector: '#pay', sites: ['vercel.com'] })).toEqual({ output: '', stop: { kind: 'site', label: '', host: 'fly.io' } });
+      expect(click).not.toHaveBeenCalled();
+      expect(await post({ action: 'click', selector: '#pay', sites: ['fly.io'], confirmed: ['pay'] })).toEqual({ output: 'Example\nPaid' });
+      expect(click).toHaveBeenCalledOnce();
+      // Reading never stops.
+      expect(await post({ action: 'inspect', sites: ['vercel.com'] })).toEqual({ output: 'Example\nPaid' });
+    } finally { bridge.close(); }
+  });
+
   it('rejects unauthenticated and page-origin requests, isolates content, and closes sessions', async () => {
     const { driver, pages } = fakeDriver();
     const bridge = await startAgentBrowser({ driver: async () => driver });

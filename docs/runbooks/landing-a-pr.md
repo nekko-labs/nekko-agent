@@ -94,6 +94,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Composer | The message box and its controls |
 | Plan Sheet | The agent's plan sheet |
 | Subagents | Sub-agent chats and their display |
+| Web Tasks | The agent working in a browser for you: tasks, their sites, stops, kept sign-ins, downloads, screen control |
 | PR Workflow | PR and issue chips, PR watches, the PR lifecycle in chat |
 | Connectors | Connectors and repositories in a chat's environment |
 | Library | The Library, designs, the design canvas and board |

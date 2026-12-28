@@ -2,7 +2,7 @@
 
 ## Dedicated browser
 
-The desktop `browser` tool opens hidden, sandboxed Electron Chromium windows owned by the current chat, never your personal browser. Each chat has a separate in-memory session and up to eight tabs. Every browser action goes through Nekko's existing approval policy. Explicit visibility shows the owned window without activating it.
+The desktop `browser` tool opens hidden, sandboxed Electron Chromium windows owned by the current chat, never your personal browser. Each chat has a separate in-memory session and up to eight tabs. Every browser action goes through Nekko's existing approval policy, unless a web task covers it (see below). Explicit visibility shows the owned window without activating it.
 
 Navigate HTTP(S), inspect, click/fill the first match, type, press keys/chords, wait for content, scroll, extract text/links, evaluate page JavaScript, screenshot, manage tabs, read logs and take a snapshot.
 
@@ -43,3 +43,21 @@ starting background work. Either answer is remembered for that PR in that chat,
 so later replies and watcher wake-ups don't ask again. A registered watcher shows its PR and wake
 deadline in chat; detailed watcher history remains in the transcript. This does
 not bypass review requirements, approvals, draft blockers or merge protections.
+
+## Web tasks
+
+For work that takes several steps, the agent can declare a web task: what it will do and which sites it will use. You approve the task once, and steps on those sites then run without asking each time.
+
+The app still stops and asks you before a step that:
+
+- **pays** or types a card number, in every mode including YOLO
+- **types a password**, in every mode including YOLO
+- sends or posts something
+- deletes or cancels something
+- runs a script in the page
+- acts on a site that is not part of the task (agreeing adds the site)
+
+The app decides what a stop is by looking at the page, not the model. If you say no, nothing is done and the agent is told not to try another way. The checks read button labels, field types and the address, in English and Japanese; they catch ordinary cases and cannot promise to catch a page built to disguise a button, so name only sites you trust for a task.
+
+A task ends when the agent closes the browser or after 30 minutes without a browser action. Sign-ins are not kept between tasks yet.
+
