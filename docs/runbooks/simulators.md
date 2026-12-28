@@ -19,8 +19,8 @@ days, and held the load average above 80 (#2814).
 - Never shut down a device you did not boot: another chat, or the user, may be using it.
   `xcrun simctl list devices booted` lists them, and the app's Hardware monitor says which
   chat last used each one.
-- Prefer reusing a simulator that is already booted for the same runtime over booting
-  another one.
+- Reuse a simulator you booted for the same runtime rather than booting another one. Never
+  use one another chat is using: an install or a theme change there breaks its test.
 - Name a device you create after the task (`Nekko-<issue>-<what>`), so a person reading
   the Hardware monitor knows what it is for.
 
