@@ -28,7 +28,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+      # Pin Fly's Node 24 runtime update until it is included in a tagged release.
+      - uses: superfly/flyctl-actions/setup-flyctl@0aa1611e518d6324a5fd412852026247ba236f58
       - name: Deploy the API
         if: inputs.service == 'api'
         working-directory: apps/nekko-agent-api
