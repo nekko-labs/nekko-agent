@@ -7,6 +7,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { defaultUserDataDir, prepareUserDataRoot } from '@nekko-agent/profile/user-data';
 import { startNekkod, type DaemonProcess } from './engine.js';
+import { SETUP_HINT } from './setup.js';
+import { VERSION } from './version.js';
 import { brandEnv, CLI_LINK_FILE, isCliLink, IpcChannels, IpcEvents, unsupportedPlatformReason, type CliLink } from '@nekko-agent/shared';
 import type {
   AppSettings,
@@ -210,6 +212,12 @@ export interface Client {
   // Local models: the built-in engine (library, catalog, downloads) and any
   // local runtime provider (start, stop, load, unload).
   engineStatus(): Promise<EngineStatus>;
+  /** Download the engine build this computer should use. */
+  engineInstall(): Promise<{ ok: boolean; message: string; jobId?: string }>;
+  machineRecommendations(): Promise<import('@nekko-agent/shared').Recommendations>;
+  telemetryStatus(): Promise<{ enabled: boolean; supportCode?: string | null }>;
+  /** Send the reports waiting in the engine now, not at its next minute. */
+  sendReports(runningSeconds: number): Promise<void>;
   engineModels(): Promise<Array<LocalModel & { loaded: boolean; gpuFit?: GpuFit }>>;
   engineCatalog(query?: string): Promise<CatalogModel[]>;
   engineCatalogModel(id: string): Promise<CatalogModel | null>;
@@ -222,6 +230,15 @@ export interface Client {
   runtimeStop(providerId: string, force?: boolean): Promise<StopResult>;
   runtimeLoad(providerId: string, modelId: string, params: LoadParams): Promise<LoadResult>;
   unloadModel(providerId: string, modelId: string): Promise<{ ok: boolean; message?: string }>;
+}
+
+const REPORTS_WAIT_MS = 2000;
+
+/** Wait for `work` at most `ms`; how it ends does not matter. */
+async function within(ms: number, work: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([work.catch(() => undefined), new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
 }
 
 /**
@@ -238,12 +255,17 @@ function engineClient(longLived = false, profile?: string | null): Client {
   const dir = prepareUserDataRoot();
   const script = process.argv[1];
   let started: Promise<{ daemon: DaemonProcess; client: Client }> | null = null;
+  const since = Date.now();
   const start = () =>
     (started ??= startNekkod({
       here: dirname(script),
       dataDir: dir,
       autoStartEngine: longLived,
       signIn: true,
+      version: VERSION,
+      edition: 'cli',
+      // A person reading an answer does not need the engine's log around it.
+      quiet: !longLived && Boolean(process.stderr.isTTY),
       // A one-shot command fails rather than waiting on a restart loop; the MCP server keeps its engine.
       restart: longLived,
       log: (line) => console.error(line),
@@ -273,6 +295,8 @@ function engineClient(longLived = false, profile?: string | null): Client {
       for (const off of [...unsubscribers]) off();
       if (!started) return;
       const { daemon, client } = await started.catch(() => ({ daemon: null, client: null }));
+      // The engine sends reports once a minute, longer than most commands run. A slow network never holds one up.
+      if (client) await within(REPORTS_WAIT_MS, client.sendReports(Math.round((Date.now() - since) / 1000)));
       await client?.close?.();
       await daemon?.stop();
     },
@@ -503,6 +527,10 @@ function httpClient(url: string, token?: string, profile?: string | null): Clien
     runWorkflow: (id) => call('workflow:run', id),
     dispatchWorkflowEvent: (event) => call('workflow:event', event),
     engineStatus: () => call(IpcChannels.engineStatus),
+    engineInstall: () => call(IpcChannels.engineInstall),
+    machineRecommendations: () => call(IpcChannels.machineRecommendations),
+    telemetryStatus: () => call(IpcChannels.telemetryStatus),
+    sendReports: (seconds) => call(IpcChannels.telemetryCapture, 'app_closed', { running_seconds: seconds }).then(() => undefined),
     engineModels: () => call(IpcChannels.engineModels),
     engineCatalog: (query) => call(IpcChannels.engineCatalog, query),
     engineCatalogModel: (id) => call(IpcChannels.engineCatalogModel, id),
@@ -540,7 +568,7 @@ export function resolveModel(
   const providerId = opts.provider || opts.sessionProvider || settings.defaultProviderId || settings.providers[0]?.id;
   const modelId = opts.model || opts.sessionModel || settings.defaultModelId;
   if (!providerId) throw new Error('No provider configured. Add one in the app, or pass --provider.');
-  if (!modelId) throw new Error('No model selected. Pass --model, or set a default in the app.');
+  if (!modelId) throw new Error(`No model selected. ${SETUP_HINT}, pass --model, or set a default in the app.`);
   return { providerId, modelId };
 }
 

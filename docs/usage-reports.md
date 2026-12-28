@@ -1,18 +1,19 @@
 # Usage and crash reports
 
-Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **Setup turns it on by default; one switch turns it off.**
+Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **The app's setup turns it on by default; one switch turns it off.** On the command line it is off unless you turn it on.
 
 ## Turning it on or off
 
 - During setup, the last page, **Make it yours**, has **Help out the Nekko team**, on by default. Switch it off there and reports stay off.
 - If you sign in during setup and your earlier answers come back, that page is skipped and reports stay off on that computer until you turn them on.
+- On the command line, `nekko-agent setup` asks once, and pressing Enter means no. Change it any time with `nekko-agent reports on` or `nekko-agent reports off`.
 - Any time: **Settings > General > Help improve Nekko Agent** (the first card).
 
 Each time you turn it on, Nekko Agent makes a new random id, so reports from before and after are not linked.
 
 ## Your support code
 
-While reports are on, the same card shows your **support code**, such as `7F3A9-0C21B`: the first ten digits of your random id, which every report carries as `anonymous_id`. **Send feedback** includes it with the app info, and you can copy it into an email, so we can find the error reports behind your note. It changes each time you turn reports off and on.
+While reports are on, the same card (or `nekko-agent reports`) shows your **support code**, such as `7F3A9-0C21B`: the first ten digits of your random id, which every report carries as `anonymous_id`. **Send feedback** includes it with the app info, and you can copy it into an email, so we can find the error reports behind your note. It changes each time you turn reports off and on.
 
 If Nekko Agent's engine stops unexpectedly and restarts, the app offers **Send report**, which opens Send feedback with the crash filled in. This works whether or not reports are on.
 
@@ -36,7 +37,7 @@ Every report carries the app version, edition, OS and CPU type, and whether the 
 If you turned reports on before 4 December 2026, you agreed to reports without location. Yours stay that way until you choose **Accept the updated reports** in Settings, or turn reports off.
 
 - **App started:** your hardware: CPU model and cores, RAM, GPU name and video memory (in whole gigabytes), whether memory is shared, and which compute backends work.
-- **App opened and closed:** and how long it ran, in seconds.
+- **App opened and closed:** and how long it ran, in seconds. On the command line, each command that starts its own engine counts as one start and one close.
 - **A chat turn started:** the concrete provider and model route admitted for that turn, whether it ran locally, offline, in a sandbox or a worktree, the permission mode (Ask, Guardrails, YOLO or Plan), whether a person, automation or a subagent started it, how many other chats were running, which connector kinds are connected (such as `github`) and how many MCP servers you have. In a Fusion chat, its Fusion strategy (such as Balanced or Local first), and the orchestration strategy (Solo, Balanced or Swarm). For non-incognito turns it includes an opaque chat pseudonym so distinct chats can be counted within this opt-in install identity. The pseudonym changes when the install id changes and cannot link the same synced chat across installs. The raw chat id is never sent. A local file name or path is never sent. A local model from Nekko's model list is named by its list id (such as `qwen3.6-35b-a3b`); any other local model is described by its architecture, size and quantization (such as `unlisted qwen35 9B Q4_K_M`). When Claude Code picks the model itself, the report names the model Claude Code is set to use, if you set one. Not the prompt, reply, chat title, folders, files or connector accounts.
 - **Local model speeds, once a day:** for each local model build and the way it ran (the engine, such as llama.cpp or flyx, the speculative drafter, the context size, sessions at once, the KV cache type and how many layers were on the graphics card), only when it has new replies since the last report: how many replies, how fast it wrote and read (median and spread, in tokens per second), how deep into conversations they were, how many drafted tokens the model kept, and the speed Nekko estimated for it. With it, the GPU's model class, video memory, engine build, memory bandwidth and CPU cores. A model from Nekko's model list is named (such as `qwen3.6-35b-a3b`); any other model is described only by its architecture, quantization, size and parameter count, never its name or file. At most 20 a day.
 - **Voice dictation used:** which speech engine.
