@@ -334,7 +334,7 @@ ${rendered.html}
     </dialog>
     <script src="/docs.js?v=${ASSET_VERSION}" defer></script>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=7" defer></script>
+    <script src="/analytics.js?v=8" defer></script>
   </body>
 </html>
 `;
@@ -700,7 +700,7 @@ ${sections}
       <a href="/privacy">Privacy</a>
     </footer>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=7" defer></script>
+    <script src="/analytics.js?v=8" defer></script>
     <script src="/pixelwave.js?v=1" defer></script>
     <script src="/desktop-releases.js?v=2" defer></script>
     <script>
