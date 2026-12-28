@@ -1110,11 +1110,14 @@ impl Table {
                     None
                 };
                 let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
+                let relisted =
+                    channel == "session:setOptions" && LISTED_OPTIONS.iter().any(|k| arg(&args, 1).get(*k).is_some());
                 let result = match channel {
                     "session:fork" if from_elsewhere(ctx, &id).await => fork_here(ctx, &id, &args).await?,
                     _ => session_ops(ctx, protected, channel, args).await?,
                 };
-                if receipt && result == Value::Bool(true) {
+                // Whoever asked (this window, a phone, another computer), every list showing the chat follows.
+                if (receipt && result == Value::Bool(true)) || (relisted && result.is_object()) {
                     ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
                 }
                 if matches!(channel, "chat:queue" | "chat:dequeue" | "chat:editQueued") && !result.is_null() {
@@ -1411,6 +1414,10 @@ fn busy_chats(ctx: &Ctx) -> HashSet<String> {
     busy.extend(ctx.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
     busy
 }
+
+/// The chat options that decide where a chat sits in a list and how it reads there. A change to one
+/// is announced (`session_meta`), so other windows and connected computers don't keep the old row.
+pub(crate) const LISTED_OPTIONS: &[&str] = &["title", "pinned", "archivedAt", "tags", "chatGroup", "order"];
 
 /// The sub-agents below `root`, at any depth, still working and not archived,
 /// as (id, title). Archiving a chat takes its sub-agents with it and stops
