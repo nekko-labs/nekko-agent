@@ -2042,6 +2042,8 @@ impl Turns {
         } else {
             None
         };
+        // Without code mode the help passed no more tasks (docs/perf-history.md, #5987).
+        let helped = small_local && code_mode.is_some();
         // Reuse this snapshot for the harness so the displayed default and the
         // launch setting cannot disagree if settings change before streaming.
         let claude_subagent_model = if claude_code {
@@ -2155,7 +2157,7 @@ impl Turns {
             // describe concurrent execution and interpolate routing settings.
             .filter(|t| role.is_none() || turn::catalog::name(t) != "spawn_agent")
             // Told to plan, a small local model writes the plan out as its reply.
-            .filter(|t| !small_local || turn::catalog::name(t) != "update_plan")
+            .filter(|t| !helped || turn::catalog::name(t) != "update_plan")
             .collect();
         let mut system = turn::turn_system_prompt(&json!({
             "workspaces": workspaces,
@@ -2498,7 +2500,7 @@ impl Turns {
             .map(|t| turn::catalog::name(t).to_string())
             .collect();
         // Only where the chat has something to do the work with.
-        let assist = (small_local && ["write_file", "edit_file", "bash"].iter().any(|n| names.contains(*n)))
+        let assist = (helped && ["write_file", "edit_file", "bash"].iter().any(|n| names.contains(*n)))
             .then(|| {
                 // A chat whose effort was picked thinks as it was told to.
                 let picked = str_at(facts, "effort").is_some_and(|e| !e.is_empty() && e != "normal");

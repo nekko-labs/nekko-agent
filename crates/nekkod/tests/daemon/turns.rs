@@ -2906,13 +2906,17 @@ async fn a_small_local_model_is_helped_with_a_request_for_work() {
         call_tool(id, "edit_file", json!({"path": "a.js", "old_string": "a + b + 1", "new_string": new}))
     };
     let ask = "Fix a.js so that `node test.js` passes.";
-    for (id, mode, text) in
-        [("s_yolo", "yolo", ask), ("s_guard", "guardrails", ask), ("s_ask", "yolo", "Why does a.js fail?")]
-    {
+    for (id, mode, approach, text) in [
+        ("s_yolo", "yolo", "code", ask),
+        ("s_guard", "guardrails", "code", ask),
+        ("s_ask", "yolo", "code", "Why does a.js fail?"),
+        ("s_list", "yolo", "list", ask),
+    ] {
+        let helped = approach == "code" && text == ask;
         let rig = turn_rig(
             id,
             json!({ "id": id, "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "mode": mode,
-                "toolApproach": "list", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+                "toolApproach": approach, "messages": [], "createdAt": 1, "updatedAt": 1 }),
         );
         std::fs::write(rig.workspace.join("a.js"), "module.exports = (a, b) => a + b + 1;\r\n").unwrap();
         std::fs::write(rig.workspace.join(".env"), "TOKEN=canary").unwrap();
@@ -2928,7 +2932,7 @@ async fn a_small_local_model_is_helped_with_a_request_for_work() {
             edit("c4", "a + b"),
             say_text("Fixed the sum."),
         ];
-        let model = scripted_model(if text == ask { replies } else { vec![say_text("It adds one.")] }).await;
+        let model = scripted_model(if helped { replies } else { vec![say_text("It adds one.")] }).await;
         let mut spec = turn_spec(&rig, &model, "t1", id, json!({"modelId": SMALL_GGUF, "text": text}));
         spec["facts"]["provider"]["kind"] = json!("llamacpp");
         let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
@@ -2939,7 +2943,7 @@ async fn a_small_local_model_is_helped_with_a_request_for_work() {
         let think = |i: usize| sent[i].pointer("/chat_template_kwargs/enable_thinking").and_then(Value::as_bool);
         let first = sent[0]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
         assert!(!sent[0].to_string().contains("canary"), "a key file is never read ahead");
-        if text != ask {
+        if !helped {
             assert_eq!(think(0), Some(true));
             assert!(sent[0]["tool_choice"].is_null());
             assert!(!first.contains("module.exports"), "{first}");
