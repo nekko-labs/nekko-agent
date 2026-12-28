@@ -4,6 +4,15 @@
 
 In PostHog Trends choose `npm_downloads_daily`, **sum** the `downloads` property by day and break down by `package_name`. Do not count events or people. The daily workflow replays seven UTC days ending two days ago with stable UUIDs. For a retry-safe cross-check, group by UTC date and package and take the maximum `downloads` per group before summing. Run `node scripts/npm-downloads.mjs` to compare with npm without sending anything. A missing Web UI series before publication is expected. The public counts include bots and CI, not just new installs. No client telemetry is involved.
 
+Two more events say whether a spike was people:
+
+- `npm_version_published` (`package_name`, `version`) marks each publish. Mirrors and security scanners fetch every new version, so expect a spike that day and a fast fall after it. Read adoption from the days between publishes.
+- `npm_engine_downloads_daily` (`platform`, `downloads`) counts the engine packages. An npm install normally fetches one engine, for that computer, so real installs lean towards some platforms. Near-equal counts on all four are automation. Never add these to `npm_downloads_daily`: that counts one install twice.
+
+npm publishes no referrer, country or user, so downloads cannot be joined to an install or a person. The command line has no setup step to turn usage reports on, so a CLI-only install sends none and does not show in the engine charts.
+
+To backfill, run the workflow by hand with `days` (up to 365).
+
 ## Consented analytics
 
 How to read the consented analytics rollout in PostHog project
