@@ -445,7 +445,8 @@ export function registerGithubOffers(
     // No work right now; set up long-poll.
     if (waitSecs <= 0) return reply.code(204).send();
 
-    return new Promise<void>((resolve) => {
+    // Answered below, once: a reply sent from inside the wait raced Fastify's own empty one.
+    const outcome = await new Promise<number | null | "replaced">((resolve) => {
       const waiter: Waiter = {
         deviceId: caller.deviceId!,
         userId: caller.userId,
@@ -453,44 +454,26 @@ export function registerGithubOffers(
         idle,
         since: Date.now(),
         lastOffered: 0,
-        resolve: (offerId) => {
-          if (offerId === null) {
-            reply.code(204).send();
-          } else {
-            // Fetch the offer row.
-            db.query<PendingRequestRow>(
-              "select * from pending_github_requests where id = $1",
-              [offerId],
-            ).then(({ rows }) => {
-              const offered = rows[0];
-              if (!offered) { reply.code(204).send(); return; }
-              const acceptBy = new Date(Date.now() + OFFER_TIMEOUT_MS).toISOString();
-              reply.code(200).send({
-                offerId,
-                acceptBy,
-                request: offered.payload,
-              });
-            }).catch(() => reply.code(204).send());
-          }
-          resolve();
-        },
-        // An error, not a 204: two clients on one device would otherwise replace each other without pause.
-        replaced: () => {
-          reply.code(409).send({ error: "replaced" });
-          resolve();
-        },
+        resolve,
+        replaced: () => resolve("replaced"),
       };
       addWaiter(waiter);
 
-      // Timeout: send 204 and clean up.
       setTimeout(() => {
-        if (waiters.get(caller.deviceId!)?.resolve === waiter.resolve) {
-          removeWaiter(caller.deviceId!);
-          reply.code(204).send();
-          resolve();
-        }
+        if (waiters.get(waiter.deviceId) !== waiter) return;
+        removeWaiter(waiter.deviceId);
+        resolve(null);
       }, waitSecs * 1000);
     });
+    // An error, not a 204: two clients on one device would otherwise replace each other without pause.
+    if (outcome === "replaced") return reply.code(409).send({ error: "replaced" });
+    if (outcome === null) return reply.code(204).send();
+    const offered = await db
+      .query<PendingRequestRow>("select * from pending_github_requests where id = $1", [outcome])
+      .then(({ rows }) => rows[0], () => undefined);
+    if (!offered) return reply.code(204).send();
+    const acceptBy = new Date(Date.now() + OFFER_TIMEOUT_MS).toISOString();
+    return reply.code(200).send({ offerId: outcome, acceptBy, request: offered.payload });
   });
 
   // ---- POST /v1/nekko-app/offers/:id/accept ----
