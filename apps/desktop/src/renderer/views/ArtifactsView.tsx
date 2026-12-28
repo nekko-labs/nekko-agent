@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import type { SessionSummary } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { getCachedSession, loadSession } from '../sessionCache.js';
+import { chatFiles, keepChatFiles, libraryMemory, untilNextLook } from '../libraryIndex.js';
 import { hasAppChrome } from '../chrome.js';
 import { prefersReducedMotion } from '../displays.js';
 import { FilePane } from '../components/FilePane.js';
@@ -30,16 +30,10 @@ import type { CopyCheck } from '../sharedLinkOpen.js';
 import { shareArrived, shareLink } from '../shareService.js';
 import { ChevronDownIcon, ChevronIcon, ExternalIcon, PanelLeftIcon } from '../icons.js';
 import {
-  artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
+  artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, withFolderDesigns,
   type ArtifactEntry, type ArtifactKind,
 } from '../artifactsIndex.js';
 import { tx, useTexts, msg } from '../texts.js';
-
-/** Where a chat's relative links resolve: its checkout of the primary folder, else that folder. */
-function basePathOf(session: { workspaceId?: string; gitWorktrees?: Record<string, { path?: string }> }, workspaces: Array<{ id: string; path: string }>): string | undefined {
-  if (!session.workspaceId) return undefined;
-  return session.gitWorktrees?.[session.workspaceId]?.path ?? workspaces.find((w) => w.id === session.workspaceId)?.path;
-}
 
 const when = (at: number) => {
   const d = new Date(at);
@@ -166,11 +160,12 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
  */
 export function ArtifactsView() {
   useTexts();
-  const { sessions, workspaces, refreshSessions, profile, sharedCopies, loadSharedCopies } = useStore(useShallow((s) => ({
+  const { sessions, workspaces, refreshSessions, profile, activeProfileId, sharedCopies, loadSharedCopies } = useStore(useShallow((s) => ({
     sessions: s.sessions,
     workspaces: s.settings?.workspaces ?? [],
     refreshSessions: s.refreshSessions,
     profile: s.settings?.workProfile,
+    activeProfileId: s.settings?.activeProfileId,
     sharedCopies: s.sharedCopies,
     loadSharedCopies: s.loadSharedCopies,
   })));
@@ -182,18 +177,22 @@ export function ArtifactsView() {
   // Someone else's shared file has no link of this computer's to copy or share, and no file of its own to open.
   const menuOf = (e: ArtifactEntry) => (e.source === 'shared' ? undefined : menuFor(e.path));
   const closeIntro = () => { dismissLibraryIntro(); setShowIntro(false); };
+  const folders = workspaces.map((w) => `${w.id}:${w.path}`).join('|');
+  // What the last visit worked out, while the app has been running: shown at once and kept while it still holds.
+  const memory = libraryMemory(JSON.stringify([activeProfileId, folders]));
   // The list from the previous visit: shown immediately for a zero-layout-shift
   // repeat visit, then kept as the floor while new batches arrive (#3043).
   const [storedIndex] = useState<ArtifactEntry[] | null>(() => {
+    if (memory.chats) return memory.chats.entries;
     try {
       const raw = localStorage.getItem('library:index:v1');
       return raw ? (JSON.parse(raw) as ArtifactEntry[]) : null;
     } catch { return null; }
   });
   // Accumulates the full live scan; starts null and grows batch by batch.
-  const [fromChats, setFromChats] = useState<ArtifactEntry[] | null>(null);
+  const [fromChats, setFromChats] = useState<ArtifactEntry[] | null>(memory.chats?.entries ?? null);
   // The designs sitting in each project's designs folder, whoever put them there.
-  const [fromFolders, setFromFolders] = useState<ArtifactEntry[] | null>(null);
+  const [fromFolders, setFromFolders] = useState<ArtifactEntry[] | null>(memory.folders?.entries ?? null);
   // Every candidate chat has been read, so an empty index really means no files yet.
   const [chatsRead, setChatsRead] = useState(false);
   // Every chat has been read at least once this visit; a later re-read (a chat changed) keeps showing the list.
@@ -232,34 +231,30 @@ export function ArtifactsView() {
   const helpers = useMemo(() => helperCandidates(sessions, candidates), [sessions, candidates]);
   const key = [...candidates, ...helpers].map((s) => `${s.id}:${s.updatedAt}`).join('|');
   useEffect(() => {
+    // Nothing changed since the last whole read: its list stands.
+    if (memory.chats?.key === key) { setFromChats(memory.chats.entries); setChatsRead(true); setReadOnce(true); return; }
     let live = true;
     setChatsRead(false);
     (async () => {
-      const lists: ArtifactEntry[][] = [];
-      for (let i = 0; i < candidates.length; i += 6) {
-        const batch = await Promise.all(candidates.slice(i, i + 6).map(async (summary) => {
-          const cached = getCachedSession(summary.id);
-          const full = cached && cached.updatedAt >= summary.updatedAt ? cached : await loadSession(summary.id).catch(() => null);
-          return full ? sessionArtifacts(full, basePathOf(full, workspaces)) : [];
-        }));
+      const lists: Array<ArtifactEntry[] | null> = [];
+      const reads = [
+        ...candidates.map((summary) => () => chatFiles(summary, workspaces)),
+        ...helpers.map((summary) => () => chatFiles(summary, workspaces, { id: summary.parent.id, title: summary.parent.title })),
+      ];
+      for (let i = 0; i < reads.length; i += 6) {
+        lists.push(...await Promise.all(reads.slice(i, i + 6).map((read) => read())));
         if (!live) return;
-        lists.push(...batch);
       }
-      for (let i = 0; i < helpers.length; i += 6) {
-        const batch = await Promise.all(helpers.slice(i, i + 6).map(async (summary) => {
-          const cached = getCachedSession(summary.id);
-          const full = cached && cached.updatedAt >= summary.updatedAt ? cached : await loadSession(summary.id).catch(() => null);
-          return full ? sessionArtifacts(full, basePathOf(full, workspaces), { id: summary.parent.id, title: summary.parent.title }) : [];
-        }));
-        if (!live) return;
-        lists.push(...batch);
-      }
+      keepChatFiles(new Set(sessions.map((s) => s.id)));
       // The list changes once, when every chat has been read: the one already shown stays until then, so nothing drops out mid-read.
-      if (live) { setFromChats(mergeArtifacts(lists)); setChatsRead(true); setReadOnce(true); }
+      const entries = mergeArtifacts(lists.map((files) => files ?? []));
+      // A list with a chat missing is shown, but read again next time.
+      if (!lists.includes(null)) memory.chats = { key, entries };
+      setFromChats(entries); setChatsRead(true); setReadOnce(true);
     })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, workspaces]);
+  }, [key, memory]);
 
   // Persist the most recent full index so the next visit paints at once (#3043).
   useEffect(() => {
@@ -267,16 +262,25 @@ export function ArtifactsView() {
     try { localStorage.setItem('library:index:v1', JSON.stringify(fromChats)); } catch { /* storage unavailable */ }
   }, [chatsRead, fromChats]);
 
-  // Only the folders' listings are read (names, no contents), again whenever a chat changes.
-  const folders = workspaces.map((w) => `${w.id}:${w.path}`).join('|');
+  // Only the folders' listings are read (names, no contents), again when a chat changes, but
+  // not more often than DISK_LOOK_MS: with many worktrees one look is thousands of listings.
+  // What an agent writes is listed from its chat, so it never waits for this.
   useEffect(() => {
     let live = true;
-    // Each folder's own designs folder, those of the repos one level inside it, and what their live git worktrees add.
-    Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w, { worktrees: true })))
-      .then((lists) => { if (live) setFromFolders(lists.flat().flatMap((f) => folderDesigns(f.project, f.files))); });
-    return () => { live = false; };
+    const last = memory.folders;
+    if (last) setFromFolders(last.entries);
+    const timer = setTimeout(() => {
+      // Each folder's own designs folder, those of the repos one level inside it, and what their live git worktrees add.
+      void Promise.all(workspaces.map((w) => readProjectDesignFolders((path) => window.nekko.listDir(path), w, { worktrees: true })))
+        .then((lists) => {
+          const entries = lists.flat().flatMap((f) => folderDesigns(f.project, f.files));
+          memory.folders = { at: Date.now(), entries };
+          if (live) setFromFolders(entries);
+        });
+    }, untilNextLook(last?.at));
+    return () => { live = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folders, key]);
+  }, [key, memory]);
 
   // What to display: the last complete read of every chat, or before the first one finishes, the index stored last visit.
   const displayedFromChats = fromChats ?? storedIndex;
@@ -288,19 +292,25 @@ export function ArtifactsView() {
   // Which of those files are still on disk: a chat can name a file it never wrote, or one deleted since.
   // A file shows until its folder has been listed.
   // A file gone from a removed git worktree is followed to the repo's main checkout.
-  const [presence, setPresence] = useState<{ checked: Set<string>; present: Set<string>; moved: Map<string, string> } | null>(null);
+  const [presence, setPresence] = useState<{ checked: Set<string>; present: Set<string>; moved: Map<string, string> } | null>(memory.presence?.value ?? null);
   const paths = merged?.filter((e) => e.source !== 'folder').map((e) => e.path).join('\n') ?? '';
   useEffect(() => {
     if (!paths || !window.nekko?.listDir) return;
     let live = true;
     const list = paths.split('\n');
     const listDir = (path: string) => window.nekko.listDir(path);
-    presentPaths(listDir, list).then(async (present) => {
-      const moved = await movedPaths(listDir, list);
-      if (live) setPresence({ checked: new Set(list.map((p) => p.toLowerCase())), present, moved });
-    });
-    return () => { live = false; };
-  }, [paths]);
+    // The same files, looked for a moment ago: that answer stands for now.
+    const last = memory.presence?.paths === paths ? memory.presence : undefined;
+    const timer = setTimeout(() => {
+      void presentPaths(listDir, list).then(async (present) => {
+        const moved = await movedPaths(listDir, list);
+        const value = { checked: new Set(list.map((p) => p.toLowerCase())), present, moved };
+        memory.presence = { paths, at: Date.now(), value };
+        if (live) setPresence(value);
+      });
+    }, untilNextLook(last?.at));
+    return () => { live = false; clearTimeout(timer); };
+  }, [paths, memory]);
   const entries = useMemo(() => {
     if (!merged) return null;
     const gone = (e: ArtifactEntry) => !!presence && presence.checked.has(e.path.toLowerCase()) && !presence.present.has(e.path.toLowerCase()) && !presence.moved.has(e.path.toLowerCase());
