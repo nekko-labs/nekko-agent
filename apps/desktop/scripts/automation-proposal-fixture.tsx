@@ -6,6 +6,11 @@ const reads = ['Read', 'Grep', 'Glob', 'WebFetch', 'Bash(gh *)', 'Bash(git *)'];
 const step = (id: string, name: string, run: string, more = {}) => ({ id, name, kind: 'prompt', run, allowedTools: reads, ...more });
 const model = { providerId: 'cloud-a', modelId: 'fixture-large' };
 const news = [step('find', 'Find stories', 'Find the five biggest AI stories since yesterday.'), step('write', 'Write summary', 'Write one short paragraph for each story.')];
+const nightly = [
+  { id: 'run', name: 'Run the tests', kind: 'shell', run: 'npm test', onFailure: { goto: 'step', stepId: 'fix' } },
+  { id: 'fix', name: 'Fix', kind: 'prompt', run: 'Fix the first test that fails.' },
+  { id: 'tell', name: 'Tell me', kind: 'prompt', run: 'Say how it went.' },
+];
 const CARDS: Record<string, any> = {
   new: {
     ask: 'Every weekday at 7:30, collect the new issues in acme/shop, sort them by urgency and write me a plan for the day.',
@@ -29,8 +34,13 @@ const CARDS: Record<string, any> = {
   change: {
     ask: 'Run Morning news at 9:30 on weekdays, and add a Japanese translation at the end.', say: 'This is what would change. Press **Keep** to save it.',
     automation: { kind: 'change', at: 1, workflowId: 'w1', name: 'Morning news', updatedAt: 5,
-      before: { triggers: [{ id: 'o', kind: 'schedule', cron: '0 7 * * *' }], steps: news, toolAccess: 'allowlist' },
-      patch: { triggers: [{ id: 'n', kind: 'schedule', cron: '30 9 * * 1-5' }], steps: [...news, step('translate', 'Translate', 'Translate the summary to Japanese.')] },
+      patch: { triggers: [{ id: 'n', kind: 'schedule', cron: '30 9 * * 1-5' }], steps: [...news.map((s) => ({ keep: s.id })), { add: step('translate', 'Translate', 'Translate the summary to Japanese.') }] },
+    },
+  },
+  command: {
+    ask: 'In Nightly tests, run the whole suite, try it once more when it fails, and leave out the fixing.', say: 'This is what would change. Press **Keep** to save it.',
+    automation: { kind: 'change', at: 1, workflowId: 'w2', name: 'Nightly tests', updatedAt: 5,
+      patch: { steps: [{ keep: 'run', set: { run: 'npm run test:all', retries: 1 }, unset: ['onFailure'] }, { keep: 'tell' }] },
     },
   },
 };
@@ -42,7 +52,12 @@ fixture.show = async (name: string) => {
   Object.assign(fixture, { created: [], updated: [] });
   await f.showRetry();
   const r = f.records[0];
-  f.bridge.listWorkflows = async () => ({ workflows: [{ id: 'w1', name: 'Morning news', updatedAt: 5, triggers: c.automation.before?.triggers ?? [], steps: news }], runs: [] });
+  const saved = [
+    { id: 'w1', name: 'Morning news', updatedAt: 5, triggers: [{ id: 'o', kind: 'schedule', cron: '0 7 * * *' }], steps: news, toolAccess: 'allowlist' },
+    { id: 'w2', name: 'Nightly tests', updatedAt: 5, triggers: [{ id: 'p', kind: 'schedule', cron: '0 2 * * *' }], steps: nightly, toolAccess: 'workspace' },
+  ];
+  f.bridge.listWorkflows = async () => ({ workflows: saved, runs: [] });
+  f.bridge.onWorkflowsUpdated = () => () => {};
   f.bridge.createWorkflow = async (w: any) => { fixture.created.push(w); return { ...w, id: 'made' }; };
   f.bridge.updateWorkflow = async (id: string, patch: any) => { fixture.updated.push({ id, patch }); return { id, ...patch }; };
   f.bridge.getClaudeCapability = async () => ({ claude: false, state: 'enabled' });

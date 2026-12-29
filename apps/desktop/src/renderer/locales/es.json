@@ -4772,5 +4772,15 @@
   "Open this chat on its own computer to answer.": "Abre este chat en su propio ordenador para responder.",
   "New step": "Paso nuevo",
   "Changed step": "Paso cambiado",
-  "Removed step": "Paso eliminado"
+  "Removed step": "Paso eliminado",
+  "Its commands and actions run as they are written.": "Sus comandos y acciones se ejecutan tal como están escritos.",
+  "If it fails, the run ends there without an error": "Si falla, la ejecución termina ahí sin error",
+  "If it fails, stop": "Si falla, se detiene",
+  "After it: the next step": "Después: el paso siguiente",
+  "After it: {step}": "Después: {step}",
+  "After it: the run ends": "Después: la ejecución termina",
+  "Tries again after a failure: {n}": "Reintentos tras un fallo: {n}",
+  "May use: {tools}": "Puede usar: {tools}",
+  "May use no tools of its own": "No puede usar herramientas propias",
+  "Order before: {steps}": "Orden anterior: {steps}"
 }

@@ -3356,6 +3356,49 @@ async fn a_photo_waits_for_the_file_its_local_model_needs_to_see() {
     assert_eq!(ask("engine:visionFile", json!([MODEL])).await, Value::Null);
 }
 
+/// A change drafted in a chat (#5804) leaves the automation's stored values
+/// where they are: not in the saved chat, not in what the model is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drafted_change_copies_no_stored_value_into_the_chat() {
+    let chat = json!({ "id": "s_change", "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    let rig = turn_rig("draft-change", chat);
+    let on = json!([{ "experimental": { "newAutomations": true } }]);
+    assert_eq!(post(rig.d.port, "settings:update", on, Some(TOKEN)).await.0, 200);
+    let made_up = ["QmadeUpHook7", "madeUpTok3nValue99", "madeUpPassw0rd"];
+    let steps = json!([
+        { "id": "hook", "name": "Tell", "kind": "action", "run": "webhook.post", "params": { "url": format!("https://hooks.example.com/in/{}", made_up[0]) } },
+        { "id": "ship", "name": "Ship", "kind": "shell", "run": format!("deploy --token {}", made_up[1]) },
+        { "id": "post", "name": "Post", "kind": "action", "run": "slack.postMessage", "params": { "text": format!("password={}", made_up[2]) } },
+    ]);
+    let wf = json!([{ "name": "Deploy", "enabled": false, "triggers": [], "steps": steps }]);
+    let (status, wf) = post(rig.d.port, "workflow:create", wf, Some(TOKEN)).await;
+    assert_eq!(status, 200, "{wf}");
+    let kept = json!([{ "name": "Tell" }, { "name": "Ship", "if_fails": "retry" }, { "name": "Post" }]);
+    let model = scripted_model(vec![
+        call_tool("c_read", "propose_automation", json!({ "change": "Deploy" })),
+        call_tool("c_change", "propose_automation", json!({ "change": "Deploy", "steps": kept, "tell_me": "always" })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_change", "s_change", json!({}));
+    assert_eq!(post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await.0, 200);
+    turn_record(&rig, "turn_change", "s_change").await;
+
+    let saved = saved_session(&rig, "s_change");
+    let card = saved["messages"].as_array().unwrap().iter().find_map(|m| m["toolResult"].get("automation")).unwrap();
+    assert_eq!(
+        card["patch"],
+        json!({ "steps": [{ "keep": "hook" }, { "keep": "ship", "set": { "retries": 1 } }, { "keep": "post" }], "notify": "always" })
+    );
+    let sent = model.requests.lock().unwrap().iter().map(Value::to_string).collect::<String>();
+    for value in made_up {
+        assert!(!saved.to_string().contains(value), "in the saved chat: {value}");
+        assert!(!sent.contains(value), "sent to the model: {value}");
+    }
+    let (_, list) = post(rig.d.port, "workflows:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list["workflows"][0]["steps"], wf["steps"], "nothing is saved before the press");
+}
+
 /// #5804: the agent drafts an automation. The chat keeps the draft for its
 /// card, the model reads only words, and nothing is saved, turned on or run.
 /// With the switch off, or in a turn nobody started, there is no such tool.

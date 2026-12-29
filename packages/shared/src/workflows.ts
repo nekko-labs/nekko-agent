@@ -610,10 +610,26 @@ export type AutomationProposal =
     name: string;
     /** The automation's `updatedAt` then: a later one means it changed since. */
     updatedAt: number | null;
-    /** The changed fields as they were, and as proposed. `triggers` holds only the starts a new start replaces (`replacedByStart`); `steps` and `toolAccess` come together. */
-    before: Partial<NewWorkflow>;
-    patch: Partial<NewWorkflow>;
+    /** Only what the call said. What the automation holds now is read where it is saved, never copied into the chat. */
+    patch: AutomationChange;
   };
+
+/** The changed fields. `triggers` take the place of the starts `replacedByStart` names; `steps` is the whole new order. */
+export type AutomationChange = Omit<Partial<NewWorkflow>, 'steps'> & { steps?: AutomationStepEdit[] };
+
+/** A new step in full, or a kept one by its id with only the fields that change. */
+export type AutomationStepEdit =
+  | { add: WorkflowStep }
+  | { keep: string; set?: Partial<WorkflowStep>; unset?: string[] };
+
+/** One edit over the saved steps; undefined when the step it keeps is gone. */
+export function editedStep(saved: readonly WorkflowStep[], edit: AutomationStepEdit): WorkflowStep | undefined {
+  if ('add' in edit) return edit.add;
+  const was = saved.find((s) => s.id === edit.keep);
+  if (!was) return undefined;
+  const kept = Object.entries(was).filter(([k]) => !edit.unset?.includes(k));
+  return { ...Object.fromEntries(kept), ...edit.set } as WorkflowStep;
+}
 
 /** What the person did with a proposal. */
 export interface AutomationAnswer {

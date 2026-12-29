@@ -12,9 +12,11 @@
 //! `docs/superpowers/specs/2026-10-22-privacy-shield-design.md`.
 
 pub mod detect;
+pub mod holds;
 pub mod policy;
 pub mod shield;
 
 pub use detect::{Kind, Span, scan};
+pub use holds::{holds_secret, secretish};
 pub use policy::{Policy, enabled, local_usernames};
 pub use shield::{Finding, Restorer, SYSTEM_NOTE, Shield, TOKEN_PREFIX, preview};

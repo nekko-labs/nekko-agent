@@ -4772,5 +4772,15 @@
   "Open this chat on its own computer to answer.": "回答するには、このチャットを元のコンピューターで開いてください。",
   "New step": "新しいステップ",
   "Changed step": "変更したステップ",
-  "Removed step": "削除したステップ"
+  "Removed step": "削除したステップ",
+  "Its commands and actions run as they are written.": "コマンドとアクションは書かれたとおりに実行されます。",
+  "If it fails, the run ends there without an error": "失敗したら、そこでエラーなしに終了",
+  "If it fails, stop": "失敗したら停止",
+  "After it: the next step": "その後: 次のステップ",
+  "After it: {step}": "その後: {step}",
+  "After it: the run ends": "その後: 実行が終了",
+  "Tries again after a failure: {n}": "失敗後の再試行回数: {n}",
+  "May use: {tools}": "使えるツール: {tools}",
+  "May use no tools of its own": "独自のツールは使えません",
+  "Order before: {steps}": "変更前の順序: {steps}"
 }

@@ -17,15 +17,14 @@ import { AutomationProposalCard, AutomationProposals, type AutomationProposalsVa
 
 const draft: NewWorkflow = {
   name: 'Morning mail', triggers: [{ id: 't1', kind: 'schedule', cron: '0 8 * * 1-5' }], toolAccess: 'allowlist', notify: 'always',
-  steps: [{ id: 'read', name: 'Read', kind: 'prompt', run: 'Say who is waiting.', allowedTools: ['Read', 'Bash(gh *)'] }],
+  steps: [{ id: 'read', name: 'Read', kind: 'prompt', run: 'Say who is waiting.', allowedTools: ['Read', 'Grep', 'Glob', 'WebFetch', 'Bash(gh *)', 'Bash(git *)'] }],
   providerId: 'cloud', modelId: 'big', chat: {},
 };
 const change: AutomationProposal = {
   kind: 'change', at: 1, workflowId: 'w1', name: 'Morning mail', updatedAt: 5,
-  before: { triggers: [{ id: 't1', kind: 'schedule', cron: '0 8 * * *' }] },
   patch: { triggers: [{ id: 't2', kind: 'schedule', cron: '30 9 * * *' }] },
 };
-const live = { id: 'w1', name: 'Morning mail', updatedAt: 5, triggers: [{ id: 'hook', kind: 'webhook', webhookSecret: 'k' }, { id: 't1', kind: 'schedule', cron: '0 8 * * *' }] } as unknown as Workflow;
+const live = { id: 'w1', name: 'Morning mail', updatedAt: 5, steps: [], triggers: [{ id: 'hook', kind: 'webhook', webhookSecret: 'k' }, { id: 't1', kind: 'schedule', cron: '0 8 * * *' }] } as unknown as Workflow;
 const provider = (id: string, over: Partial<ProviderConfig> = {}) => ({ id, kind: 'openai-compat', label: id, baseUrl: '', enabled: true, ...over }) as ProviderConfig;
 const resultOf = (automation: AutomationProposal, id = 'c1'): ToolResult => ({ toolCallId: id, output: 'drafted', automation });
 
@@ -33,10 +32,12 @@ describe('the card of a drafted automation (#5804)', () => {
   let root: Root | undefined;
   let host: HTMLElement;
   let workflows: Workflow[];
+  let push: (s: { workflows: Workflow[]; runs: never[] }) => void = () => {};
   const api = {
     createWorkflow: vi.fn(async (w: NewWorkflow) => ({ ...w, id: 'made' })),
     updateWorkflow: vi.fn(async (id: string, p: object) => ({ id, ...p })),
     listWorkflows: vi.fn(async () => ({ workflows, runs: [] })),
+    onWorkflowsUpdated: vi.fn((cb: typeof push) => { push = cb; return () => {}; }),
     getClaudeCapability: vi.fn(async (id: string) => (id === 'plan' ? { claude: true, state: 'disabled', message: 'A Claude plan needs a person there.' } : { claude: false, state: 'enabled' })),
     acpApps: vi.fn(async () => [{ id: 'agy', unattended: false }]),
   };
@@ -139,27 +140,78 @@ describe('the card of a drafted automation (#5804)', () => {
   });
 
   it('refuses a change to an automation that changed since, or is gone', async () => {
-    workflows = [{ ...live, updatedAt: 6 }];
+    workflows = [live];
     await show(change);
+    // Changed behind the card's back: the press looks again before it saves.
+    workflows = [{ ...live, updatedAt: 6 }];
     await click(yes());
     expect(host.querySelector('[role="alert"]')!.textContent).toContain('changed after this was proposed');
-    workflows = [];
-    await click(yes());
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('no longer exists');
+    await act(async () => push({ workflows, runs: [] }));
+    expect(yes().disabled).toBe(true);
+    expect(host.querySelector('[data-proposal-why]')!.textContent).toContain('changed after this was proposed');
+    expect(host.textContent).not.toContain('Before:');
+    await act(async () => push({ workflows: [], runs: [] }));
+    expect(yes().disabled).toBe(true);
+    expect(host.querySelector('[data-proposal-why]')!.textContent).toContain('no longer exists');
     expect(api.updateWorkflow).not.toHaveBeenCalled();
     expect(answer).not.toHaveBeenCalled();
   });
 
+  const step = (id: string, run: string, more = {}) => ({ id, name: id, kind: 'prompt' as const, run, ...more });
+  const changing = (patch: Extract<AutomationProposal, { kind: 'change' }>['patch']): AutomationProposal => ({ kind: 'change', at: 1, workflowId: 'w1', name: 'x', updatedAt: 5, patch });
+  const states = () => [...host.querySelectorAll('[data-proposal-step]')].map((e) => e.getAttribute('data-proposal-step'));
+  const notes = () => [...host.querySelectorAll('[data-proposal-note]')].map((e) => e.textContent);
+
   it('shows the access a change gives, and new, changed and removed steps', async () => {
-    const step = (id: string, run: string, more = {}) => ({ id, name: id, kind: 'prompt' as const, run, ...more });
-    await show({
-      kind: 'change', at: 1, workflowId: 'w1', name: 'x', updatedAt: 5,
-      before: { toolAccess: 'allowlist', steps: [step('a', 'old', { allowedTools: ['Read'] }), step('b', 'gone')] },
-      patch: { toolAccess: 'workspace', steps: [step('a', 'fresh'), step('c', 'more')] },
-    });
-    expect(host.querySelector('[data-proposal-field="may"]')!.textContent).toMatch(/Before: .*changes nothing.*Read and change files/);
-    expect([...host.querySelectorAll('[data-proposal-step]')].map((e) => e.getAttribute('data-proposal-step'))).toEqual(['changed', 'new', 'removed']);
+    workflows = [{ ...live, toolAccess: 'allowlist', steps: [step('a', 'old', { allowedTools: ['Read'] }), step('b', 'gone')] }];
+    await show(changing({ toolAccess: 'workspace', steps: [{ keep: 'a', set: { run: 'fresh' }, unset: ['allowedTools'] }, { add: step('c', 'more') }] }));
+    expect(host.querySelector('[data-proposal-field="may"]')!.textContent).toMatch(/Before: Only the tools its steps list: Read.*Read and change files/);
+    expect(states()).toEqual(['changed', 'new', 'removed']);
     expect(host.textContent).toContain('Before: old');
+  });
+
+  // The card is what the person says yes to, so no saved field may differ from what it shows.
+  it.each<[string, object, Record<string, unknown>, string[], RegExp]>([
+    ['retries', { retries: 3 }, { retries: 1 }, [], /Before: Tries again after a failure: 3.*Tries again after a failure: 1/],
+    ['a first retry', {}, { retries: 1 }, [], /Before: Tries again after a failure: 0.*: 1/],
+    ['going on after a failure', {}, { continueOnError: true }, [], /Before: If it fails, stop.*go on anyway/],
+    ['a way back that is gone', { onFailure: { goto: 'step', stepId: 'b' } }, {}, ['onFailure'], /Before: If it fails, back to b.*If it fails, stop/],
+    ['a next step that is gone', { onSuccess: { goto: 'step', stepId: 'b' } }, {}, ['onSuccess'], /Before: After it: b.*After it: the next step/],
+    ['the tools of one step', { allowedTools: ['Edit'] }, { allowedTools: ['Read'] }, [], /Before: May use: Edit.*May use: Read/],
+    ['a field with no words of its own', { timeoutSec: 5 }, { timeoutSec: 9 }, [], /Before: timeoutSec: 5.*timeoutSec: 9/],
+  ])('shows a change to %s', async (_name, had, set, unset, says) => {
+    workflows = [{ ...live, toolAccess: 'allowlist', steps: [step('a', 'same', had), step('b', 'other')] }];
+    await show(changing({ steps: [{ keep: 'a', set, unset }, { keep: 'b' }] }));
+    expect(states()).toEqual(['changed', 'same']);
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toMatch(says);
+  });
+
+  it('says that a step is a command, and shows a new order', async () => {
+    workflows = [{ ...live, toolAccess: 'allowlist', steps: [step('a', 'npm test', { kind: 'shell' }), step('b', 'Say it.')] }];
+    await show(changing({ steps: [{ keep: 'b' }, { keep: 'a', set: { run: 'npm run all' } }] }));
+    expect(host.querySelector('[data-proposal-kind="shell"]')!.textContent).toBe('Command');
+    expect(host.textContent).toContain('Before: npm test');
+    expect(host.querySelector('[data-proposal-order]')!.textContent).toBe('Order before: a, b');
+  });
+
+  it('Keep leaves every value the change does not name as it is saved', async () => {
+    const hook = { id: 'hook', name: 'Tell', kind: 'action' as const, run: 'webhook.post', params: { url: 'https://hooks.example.com/made-up/abc' } };
+    const shell = { id: 'run', name: 'Run', kind: 'shell' as const, run: 'deploy --token made-up-value-1', cwd: 'apps', retries: 2 };
+    workflows = [{ ...live, steps: [hook, shell] }];
+    await show(changing({ steps: [{ keep: 'hook' }, { keep: 'run', set: { retries: 1 } }, { add: step('c', 'more') }] }));
+    await click(yes());
+    expect(api.updateWorkflow).toHaveBeenCalledWith('w1', { steps: [hook, { ...shell, retries: 1 }, step('c', 'more')] });
+  });
+
+  it('once kept, it still says what changed', async () => {
+    workflows = [{ ...live, updatedAt: 9, steps: [step('a', 'fresh')] }];
+    await show(changing({ notify: 'always', steps: [{ keep: 'a', set: { run: 'fresh' } }] }), { answers: { c1: { did: 'kept', workflowId: 'w1' } } });
+    expect(states()).toEqual(['changed']);
+    expect(host.textContent).toContain('fresh');
+    expect(host.textContent).toContain('After every run');
+    expect(host.textContent).not.toContain('Before:');
+    expect(host.textContent).toContain('You kept this change.');
   });
 
   it('has no buttons once answered, replaced by a later draft, or where the person cannot act', async () => {

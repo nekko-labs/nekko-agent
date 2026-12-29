@@ -4772,5 +4772,15 @@
   "Open this chat on its own computer to answer.": "请在此聊天所在的电脑上打开它再作答。",
   "New step": "新步骤",
   "Changed step": "已更改的步骤",
-  "Removed step": "已移除的步骤"
+  "Removed step": "已移除的步骤",
+  "Its commands and actions run as they are written.": "其命令和操作会按所写内容执行。",
+  "If it fails, the run ends there without an error": "如果失败，运行在此结束且不报错",
+  "If it fails, stop": "如果失败，停止",
+  "After it: the next step": "之后：下一步",
+  "After it: {step}": "之后：{step}",
+  "After it: the run ends": "之后：运行结束",
+  "Tries again after a failure: {n}": "失败后重试次数：{n}",
+  "May use: {tools}": "可使用：{tools}",
+  "May use no tools of its own": "不能使用自己的工具",
+  "Order before: {steps}": "之前的顺序：{steps}"
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
-import type { AutomationAnswer, AutomationProposal, ChatMessage, NewWorkflow, ToolResult, Workflow } from '@nekko-agent/shared';
-import { accessWords, failWords, keepProposal, notifyWords, replacedLater, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
+import { editedStep, replacedByStart, type AutomationAnswer, type AutomationProposal, type ChatMessage, type NewWorkflow, type ToolResult, type Workflow, type WorkflowStep } from '@nekko-agent/shared';
+import { accessWords, draftSteps, failWords, keepProposal, kindWords, notifyWords, orderBefore, replacedLater, sameAsProposed, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
 import { AutomationsIcon } from '../automationsIcon.js';
 import { CheckIcon } from '../icons.js';
 import { useStore } from '../store.js';
@@ -26,11 +26,11 @@ function Field({ label, children, name }: { label: string; children: React.React
   );
 }
 
-/** A changed value: what it was, then what it becomes. */
-function Changed({ was, now }: { was: string; now: string }) {
+/** A changed value: what it was, where that is still known, then what it becomes. */
+function Changed({ was, now }: { was?: string; now: string }) {
   return (
     <>
-      <span className="block text-xs text-ink-faint">{tx('Before: {value}', { value: was || tx('not set') })}</span>
+      {was !== undefined && <span className="block text-xs text-ink-faint">{tx('Before: {value}', { value: was || tx('not set') })}</span>}
       <span className="block">{now}</span>
     </>
   );
@@ -39,22 +39,32 @@ function Changed({ was, now }: { was: string; now: string }) {
 const STATE = { new: msg('New step'), changed: msg('Changed step'), removed: msg('Removed step') } as const;
 
 /** Every step in full: the person says yes to these words, so none are cut. */
-function Steps({ rows }: { rows: StepChange[] }) {
+function Steps({ rows, order }: { rows: StepChange[]; order?: string[] | null }) {
   const all = rows.filter((r) => r.state !== 'removed').map((r) => r.step);
   return (
     <ol className="flex flex-col gap-2">
-      {rows.map(({ step, state, was }) => {
-        const fails = state === 'removed' ? null : failWords(step, all);
+      {order && <li className="text-xs text-ink-faint" data-proposal-order>{tx('Order before: {steps}', { steps: order.join(', ') })}</li>}
+      {rows.map(({ step, state, was, notes }) => {
+        const failNoted = notes.some((n) => n.now === (failWords(step, all) ?? tx('If it fails, stop')));
+        const fails = state === 'removed' || failNoted ? null : failWords(step, all);
+        const kind = kindWords(step);
         return (
           <li key={`${state}_${step.id}`} data-proposal-step={state} className={state === 'removed' ? 'text-ink-faint' : undefined}>
             {(rows.length > 1 || state !== 'same') && (
               <span className="flex min-w-0 items-baseline gap-2">
-                <span className="min-w-0 font-medium wrap-anywhere" dir="auto">{step.name}</span>
+                {step.name && <span className="min-w-0 font-medium wrap-anywhere" dir="auto">{step.name}</span>}
                 {state !== 'same' && <span className="shrink-0 text-xs text-ink-faint">{tx(STATE[state])}</span>}
               </span>
             )}
+            {kind && <span className="block text-xs text-ink-faint" data-proposal-kind={step.kind}>{kind}</span>}
             {was !== undefined && <span className="block whitespace-pre-wrap text-xs text-ink-faint wrap-anywhere" dir="auto">{tx('Before: {value}', { value: was })}</span>}
-            <span className="block whitespace-pre-wrap text-ink-soft wrap-anywhere" dir="auto">{step.run}</span>
+            <span className={`block whitespace-pre-wrap text-ink-soft wrap-anywhere${step.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{step.run}</span>
+            {notes.map((n) => (
+              <span key={n.now} className="mt-1 block text-ink-soft wrap-anywhere" data-proposal-note>
+                {n.was !== undefined && <span className="block text-xs text-ink-faint">{tx('Before: {value}', { value: n.was })}</span>}
+                <span className="block text-xs">{n.now}</span>
+              </span>
+            ))}
             {fails && <span className="block text-xs text-ink-faint">{fails}</span>}
           </li>
         );
@@ -83,6 +93,17 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [again, setAgain] = useState(false);
+  // The automation a change is for, as it is saved now: undefined until read, null when it is gone.
+  const [live, setLive] = useState<Workflow | null | undefined>(undefined);
+  const changes = proposal.kind === 'change' ? proposal.workflowId : null;
+  useEffect(() => {
+    if (!changes) return;
+    let on = true;
+    const take = (all: Workflow[]) => { if (on) setLive(all.find((w) => w.id === changes) ?? null); };
+    window.nekko.listWorkflows().then((s) => take(s.workflows), (e) => { if (on) setError(e instanceof Error ? e.message : String(e)); });
+    const off = window.nekko.onWorkflowsUpdated((s) => take(s.workflows));
+    return () => { on = false; off(); };
+  }, [changes]);
 
   const picked = providers.find((p) => p.id === model.providerId);
   useEffect(() => {
@@ -100,7 +121,10 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
   const replaced = !answered && !!chat && replacedLater(chat.messages, result.toolCallId, proposal);
   const passed = startPassed((draft ?? (proposal.kind === 'change' ? proposal.patch : {})).triggers, Date.now());
   const answer = replaced ? undefined : chat?.answer;
-  const name = draft ? draft.name : proposal.kind === 'change' ? proposal.name : '';
+  const patch = proposal.kind === 'change' ? proposal.patch : null;
+  /** The automation this would change, while it is still as it was when this was drafted. */
+  const before = proposal.kind === 'change' && live && !answered && sameAsProposed(proposal, live) ? live : null;
+  const name = draft ? draft.name : live?.name ?? (proposal.kind === 'change' ? proposal.name : '');
 
   const act = async (work: () => Promise<AutomationAnswer>) => {
     if (busy || !answer) return;
@@ -134,16 +158,18 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
     );
   }
 
-  const patch = proposal.kind === 'change' ? proposal.patch : null;
-  const before = proposal.kind === 'change' ? proposal.before : null;
-  const stepRows = draft
-    ? (draft.steps ?? []).map((step): StepChange => ({ step, state: 'same' }))
-    : patch?.steps ? stepChanges(before?.steps ?? [], patch.steps) : [];
-  const stepsMoved = draft ? stepRows.length > 0 : stepRows.some((r) => r.state !== 'same')
-    || (before?.steps ?? []).map((s) => s.id).join() !== (patch?.steps ?? before?.steps ?? []).map((s) => s.id).join();
-  const mayWas = before && 'toolAccess' in before ? accessWords(before) : null;
-  const mayNow = mayWas === null ? null : accessWords({ ...before, ...patch });
+  const stepsNow = live?.steps ?? [];
+  const stepsAfter = draft ? draft.steps ?? [] : patch?.steps ? patch.steps.map((e) => editedStep(stepsNow, e)).filter((s): s is WorkflowStep => !!s) : stepsNow;
+  const mayWas = before ? accessWords(before) : undefined;
+  const mayNow = accessWords({ toolAccess: patch?.toolAccess ?? live?.toolAccess, steps: stepsAfter });
+  const mayMoved = !!patch && (patch.toolAccess !== undefined || (mayWas !== undefined && mayWas !== mayNow));
+  const stepRows = draft ? draftSteps(stepsAfter)
+    : patch?.steps ? stepChanges(patch, before?.steps ?? null, stepsNow, patch.toolAccess === undefined && live?.toolAccess === 'allowlist') : [];
+  const order = patch?.steps && before ? orderBefore(patch, before.steps) : null;
+  const stepsMoved = draft ? stepRows.length > 0 : !!order || stepRows.some((r) => r.state !== 'same');
+  const stale = !!patch && !answered && !busy && live !== undefined && !before;
   const why = passed ? tx('That time has passed. Ask for a later one.')
+    : stale ? (live ? tx('It was changed after this was proposed. Ask again to work from how it is now.') : tx('This automation no longer exists.'))
     : !draft ? null
     : refusal ? tx('{why} Pick another model.', { why: refusal })
     : !picked || !model.modelId
@@ -160,21 +186,21 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
         </div>
       </header>
       <dl className="mt-4 flex flex-col gap-4">
-        {patch?.name !== undefined && <Field name="name" label={tx('Name')}><Changed was={before?.name ?? ''} now={patch.name} /></Field>}
+        {patch?.name !== undefined && <Field name="name" label={tx('Name')}><Changed was={before?.name} now={patch.name} /></Field>}
         {(draft || patch?.triggers) && (
           <Field name="when" label={tx('When')}>
-            {draft ? starts(draft.triggers) : <Changed was={starts(before?.triggers)} now={starts(patch!.triggers)} />}
+            {draft ? starts(draft.triggers) : <Changed was={before ? starts(before.triggers.filter(replacedByStart)) : undefined} now={starts(patch!.triggers)} />}
           </Field>
         )}
-        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={stepRows} /></Field>}
-        {(draft || mayWas !== mayNow) && (
+        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={stepRows} order={order} /></Field>}
+        {(draft || mayMoved) && (
           <Field name="may" label={tx('What it may do')}>
-            {draft ? accessWords(draft) : <Changed was={mayWas!} now={mayNow!} />}
+            {draft ? accessWords(draft) : <Changed was={mayWas} now={mayNow} />}
           </Field>
         )}
         {(draft || patch?.notify !== undefined) && (
           <Field name="tells" label={tx('Tells you')}>
-            {draft ? notifyWords(draft.notify) : <Changed was={notifyWords(before?.notify)} now={notifyWords(patch!.notify)} />}
+            {draft ? notifyWords(draft.notify) : <Changed was={before ? notifyWords(before.notify) : undefined} now={notifyWords(patch!.notify)} />}
           </Field>
         )}
         {draft && !answered && answer && (
@@ -197,7 +223,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
       ) : answer ? (
         <div className="mt-4 flex items-center justify-end gap-2">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void no()} data-proposal-no>{draft ? tx('Not now') : tx('Undo')}</button>
-          <button type="button" className="btn btn-primary" disabled={busy || !!why || (!!draft && refusal === undefined)} onClick={() => void yes()} data-proposal-yes>{draft ? tx('Turn on') : tx('Keep')}</button>
+          <button type="button" className="btn btn-primary" disabled={busy || !!why || (draft ? refusal === undefined : !before)} onClick={() => void yes()} data-proposal-yes>{draft ? tx('Turn on') : tx('Keep')}</button>
         </div>
       ) : chat ? (
         <p className="mt-4 text-xs text-ink-faint">{tx('Open this chat on its own computer to answer.')}</p>

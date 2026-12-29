@@ -1460,8 +1460,12 @@ impl Workflows {
             || nekko_js::truthy(step.get("onFailure"));
         let with = with.map(|w| nekko_js::trim(&w).to_string()).filter(|w| !w.is_empty());
         let step_name = nekko_js::display(step.get("name").unwrap_or(&Value::Null));
-        // A chat's own one-step automation asks what the person asked, as they wrote it.
-        let bare = one_list::is_chat(wf) && wf.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() == 1);
+        // A chat's own one-step automation asks what the person asked, as they wrote it,
+        // unless something other than the clock or a person started the run: then the
+        // step needs to know what.
+        let bare = event.is_none_or(|e| e["kind"] == "schedule")
+            && one_list::is_chat(wf)
+            && wf.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() == 1);
         let framed = |s: String| if bare { String::new() } else { s };
         let parts = [
             framed(format!("## Workflow step: {step_name}")),

@@ -4772,5 +4772,15 @@
   "Open this chat on its own computer to answer.": "Ouvre ce chat sur son propre ordinateur pour répondre.",
   "New step": "Nouvelle étape",
   "Changed step": "Étape modifiée",
-  "Removed step": "Étape supprimée"
+  "Removed step": "Étape supprimée",
+  "Its commands and actions run as they are written.": "Ses commandes et actions s’exécutent telles qu’elles sont écrites.",
+  "If it fails, the run ends there without an error": "En cas d’échec, l’exécution s’arrête là sans erreur",
+  "If it fails, stop": "En cas d’échec, s’arrêter",
+  "After it: the next step": "Ensuite : l’étape suivante",
+  "After it: {step}": "Ensuite : {step}",
+  "After it: the run ends": "Ensuite : l’exécution se termine",
+  "Tries again after a failure: {n}": "Nouveaux essais après un échec : {n}",
+  "May use: {tools}": "Peut utiliser : {tools}",
+  "May use no tools of its own": "Ne peut utiliser aucun outil propre",
+  "Order before: {steps}": "Ordre précédent : {steps}"
 }

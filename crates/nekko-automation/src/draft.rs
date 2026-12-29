@@ -7,11 +7,17 @@
 //! automation, turn one on or run one. The card does the saving, on a click,
 //! through `workflow:create` and `workflow:update`.
 //!
+//! A stored automation can hold keys and webhook addresses, and a chat goes to
+//! its model and wherever it is copied. So a change carries what the call said
+//! and the ids of the steps it keeps ([`edit_of`]), never a stored value, and
+//! the text for the agent hides what looks like a key ([`told`]).
+//!
 //! What a call leaves out is not guessed: [`Outcome::Unknown`] names it and
 //! the agent asks the person for just that.
 
 use crate::workflow_rules as rules;
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone};
+use nekko_privacy::secretish;
 use serde_json::{Map, Value, json};
 
 const MAX_STEPS: usize = 12;
@@ -87,6 +93,15 @@ fn list(input: &Value, key: &str) -> Vec<String> {
         Some(v) => text_of(v).into_iter().collect(),
         None => Vec::new(),
     }
+}
+
+/// What the agent reads in place of a stored text that looks like it holds a key.
+const HIDDEN: &str = "[hidden: it looks like it holds a key]";
+
+/// A stored value as the agent may read it.
+fn told(v: &Value) -> String {
+    let s = nekko_js::display(v);
+    if secretish(&s) { HIDDEN.into() } else { s }
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -453,18 +468,30 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         base.and_then(|b| b.get("steps")).and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
     let mut out: Vec<Value> = Vec::new();
     let mut routes: Vec<Option<String>> = Vec::new();
-    for s in given {
-        let kept = s
-            .name
-            .as_deref()
-            .and_then(|n| old.iter().find(|o| o.get("name").and_then(Value::as_str).is_some_and(|have| same(have, n))));
+    for mut s in given {
+        // By its name, or by its id when the name was hidden from the agent.
+        let kept = s.name.as_deref().and_then(|n| {
+            let by = |k: &str| old.iter().find(|o| o.get(k).and_then(Value::as_str).is_some_and(|have| same(have, n)));
+            by("name").or_else(|| by("id"))
+        });
         let name = match (&s.name, &s.run) {
             (Some(n), _) => cut(n, MAX_NAME),
             (None, Some(run)) => name_from(run),
             (None, None) => continue,
         };
-        if out.iter().any(|o: &Value| o["name"].as_str().is_some_and(|n| same(n, &name))) {
+        if out.iter().any(|o: &Value| {
+            o["name"].as_str().is_some_and(|n| same(n, &name)) || kept.is_some_and(|k| k["id"] == o["id"])
+        }) {
             return Err(format!("Two steps are called {name:?}. Give each its own name."));
+        }
+        // The agent wrote back what it was shown for a hidden text: the step stays as it is.
+        if kept.is_some() && s.run.as_deref() == Some(HIDDEN) {
+            s.run = None;
+        }
+        if s.run.as_deref().is_some_and(|r| r.contains(HIDDEN)) {
+            return Err(format!(
+                "Part of the step {name:?} is hidden from you, so writing it again would lose that part. To keep the step, give only its name; the user can change it on the Automations page."
+            ));
         }
         let mut step = match kept {
             Some(k) => k.as_object().cloned().unwrap_or_default(),
@@ -552,6 +579,24 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         }
     }
     Ok(Some(out))
+}
+
+/// A kept step in a proposal: its id, and only the fields the call changes or
+/// takes away. Nothing the step holds is copied; Keep lays this over the step
+/// as it is saved then (`keepProposal`).
+fn edit_of(old: &Value, new: &Value) -> Value {
+    let (Some(o), Some(n)) = (old.as_object(), new.as_object()) else { return json!({ "keep": new["id"] }) };
+    let set: Map<String, Value> =
+        n.iter().filter(|(k, v)| o.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let unset: Vec<&String> = o.keys().filter(|k| !n.contains_key(*k)).collect();
+    let mut edit = json!({ "keep": new["id"] });
+    if !set.is_empty() {
+        edit["set"] = Value::Object(set);
+    }
+    if !unset.is_empty() {
+        edit["unset"] = json!(unset);
+    }
+    edit
 }
 
 /// `changes_things`, or `can`: whether a run may change things.
@@ -711,7 +756,7 @@ fn find<'a>(list: &'a [Value], name: &str) -> Result<&'a Value, String> {
         [one] => Ok(one),
         [] => {
             let names: Vec<String> =
-                list.iter().take(20).filter_map(|w| w.get("name")?.as_str().map(|n| format!("- {n}"))).collect();
+                list.iter().take(20).filter_map(|w| w.get("name").map(|n| format!("- {}", told(n)))).collect();
             Err(if names.is_empty() {
                 "There are no automations yet, so there is none to change. Leave out `change` to draft a new one."
                     .into()
@@ -724,7 +769,7 @@ fn find<'a>(list: &'a [Value], name: &str) -> Result<&'a Value, String> {
             many.len(),
             many.iter()
                 .take(10)
-                .map(|w| format!("- {}: {}", nekko_js::display(&w["name"]), nekko_js::display(&w["id"])))
+                .map(|w| format!("- {}: {}", told(&w["name"]), nekko_js::display(&w["id"])))
                 .collect::<Vec<_>>()
                 .join("\n")
         )),
@@ -753,7 +798,8 @@ where
     {
         patch.insert("name".into(), json!(n));
     }
-    let mut new_steps = steps(input, Some(wf), &mut ask)?;
+    let old: Vec<Value> = wf["steps"].as_array().cloned().unwrap_or_default();
+    let mut new = steps(input, Some(wf), &mut ask)?.unwrap_or_else(|| old.clone());
     let timed = ["time", "every"].iter().any(|k| field(input, &[k]).is_some()) || !list(input, "time").is_empty();
     if start_of(input)?.is_some() || timed {
         let input = with_old_schedule(input, wf);
@@ -761,27 +807,38 @@ where
             patch.insert("triggers".into(), Value::Array(t));
         }
     }
-    if let Some(change) = may_change(input)? {
-        let mut s = new_steps.take().unwrap_or_else(|| wf["steps"].as_array().cloned().unwrap_or_default());
-        apply_access(&mut patch, &mut s, change);
-        new_steps = Some(s);
-    } else if let Some(s) = new_steps.as_mut()
-        && wf.get("toolAccess").and_then(Value::as_str) == Some("allowlist")
-    {
+    let access = wf.get("toolAccess").and_then(Value::as_str).filter(|a| !a.is_empty()).unwrap_or("workspace");
+    match may_change(input)? {
+        Some(true) if access != "workspace" => apply_access(&mut patch, &mut new, true),
+        Some(false) if access == "workspace" => apply_access(&mut patch, &mut new, false),
+        // Held to a list already: only a step that may do more than read is cut back. No step gains.
+        Some(false) if access == "allowlist" => {
+            for s in &mut new {
+                let more = |t: &Value| !t.as_str().is_some_and(|t| READ_ALLOWED.contains(&t));
+                if s["allowedTools"].as_array().is_some_and(|a| a.iter().any(more)) {
+                    s["allowedTools"] = json!(READ_ALLOWED);
+                }
+            }
+        }
+        _ => {}
+    }
+    let stored = |id: &Value| old.iter().find(|o| &o["id"] == id);
+    if patch.get("toolAccess").and_then(Value::as_str).unwrap_or(access) == "allowlist" {
         // A new step gets what reading takes, never more than that.
-        for s in s.iter_mut().filter(|s| s["kind"] == "prompt" && s.get("allowedTools").is_none()) {
+        for s in new.iter_mut().filter(|s| stored(&s["id"]).is_none()) {
             s["allowedTools"] = json!(READ_ALLOWED);
         }
     }
-    if let Some(s) = new_steps
-        && wf.get("steps") != Some(&json!(s))
-    {
-        patch.insert("steps".into(), Value::Array(s));
+    if new != old {
+        let edits = new.iter().map(|s| stored(&s["id"]).map_or_else(|| json!({ "add": s }), |o| edit_of(o, s)));
+        patch.insert("steps".into(), edits.collect());
     }
-    if let Some(n) = notify_of(input)? {
+    // Left out, a run tells only when it fails.
+    if let Some(n) = notify_of(input)?
+        && wf.get("notify").and_then(Value::as_str).unwrap_or("failure") != n
+    {
         patch.insert("notify".into(), json!(n));
     }
-    patch.retain(|k, v| k == "triggers" || wf.get(k) != Some(v));
     ask.extend(asked(input));
     if !ask.is_empty() {
         return Ok(unknown(ask));
@@ -794,34 +851,21 @@ where
             ),
         });
     }
-    // Only what changes, as it was: the card shows both. No trigger that can
-    // hold a secret (a webhook's) is copied into the chat.
-    let mut before = Map::new();
-    for k in patch.keys() {
-        let old = match k.as_str() {
-            "triggers" => json!(
-                wf["triggers"].as_array().into_iter().flatten().filter(|t| replaced_by_start(t)).collect::<Vec<_>>()
-            ),
-            _ => wf.get(k).cloned().unwrap_or(Value::Null),
-        };
-        before.insert(k.clone(), old);
-    }
-    // What it may do is read from both, whichever of them changes.
-    if patch.contains_key("steps") || patch.contains_key("toolAccess") {
-        for k in ["steps", "toolAccess"] {
-            before.entry(k).or_insert_with(|| wf.get(k).cloned().unwrap_or(Value::Null));
-        }
-    }
     let mut after = wf.as_object().cloned().unwrap_or_default();
     after.extend(patch.clone());
+    after.insert("steps".into(), Value::Array(new));
+    if let Some(t) = patch.get("triggers").and_then(Value::as_array) {
+        let kept = wf["triggers"].as_array().into_iter().flatten().filter(|t| !replaced_by_start(t));
+        after.insert("triggers".into(), kept.chain(t).cloned().collect());
+    }
+    let name = told(&wf["name"]);
     let text = format!(
-        "The user now sees a card with this change to {:?}:\n{}\nIt is not saved. In one or two sentences, say what changes and that they keep it with the button on the card.",
-        nekko_js::display(&wf["name"]),
+        "The user now sees a card with this change to {name:?}:\n{}\nIt is not saved. In one or two sentences, say what changes and that they keep it with the button on the card.",
         describe(zone, &Value::Object(after))
     );
     let proposal = json!({
-        "kind": "change", "at": crate::json::num(ctx.now), "workflowId": wf["id"], "name": wf["name"],
-        "updatedAt": wf.get("updatedAt").cloned().unwrap_or(Value::Null), "before": before, "patch": patch,
+        "kind": "change", "at": crate::json::num(ctx.now), "workflowId": wf["id"], "name": name,
+        "updatedAt": wf.get("updatedAt").cloned().unwrap_or(Value::Null), "patch": patch,
     });
     Ok(Outcome::Ready { text, proposal })
 }
@@ -858,12 +902,13 @@ fn with_old_schedule(input: &Value, wf: &Value) -> Value {
     out
 }
 
-/// An automation in a few lines, for the agent. Never a webhook's secret.
+/// An automation in a few lines, for the agent. A webhook's secret and a step's
+/// inputs are not in it, and a stored text that looks like a key is hidden.
 fn describe<Tz: TimeZone>(zone: &Tz, wf: &Value) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    let mut out = vec![format!("name: {}", nekko_js::display(&wf["name"]))];
+    let mut out = vec![format!("name: {}", told(&wf["name"]))];
     for t in wf["triggers"].as_array().into_iter().flatten() {
         let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or_default();
         let ms = |k: &str| t.get(k).and_then(Value::as_f64);
@@ -877,7 +922,7 @@ where
             "schedule" if ms("runAt").is_some() => format!("starts: once, {}", at(ms("runAt").unwrap_or_default())),
             "schedule" if !s("cron").is_empty() => format!("starts: cron {}", s("cron")),
             "schedule" => format!("starts: every {} minutes", ms("intervalMs").unwrap_or_default() / 60_000.0),
-            "connector" => format!("starts: {} {} {}", s("connector"), s("event"), s("repo")),
+            "connector" => format!("starts: {} {} {}", s("connector"), s("event"), told(&json!(s("repo")))),
             other => format!("starts: {other}"),
         });
     }
@@ -887,13 +932,11 @@ where
         _ => "changes things: no".to_string(),
     });
     for (i, s) in wf["steps"].as_array().into_iter().flatten().enumerate() {
-        out.push(format!(
-            "step {}: {} ({}): {}",
-            i + 1,
-            nekko_js::display(&s["name"]),
-            nekko_js::display(&s["kind"]),
-            cut(&nekko_js::display(&s["run"]), 600)
-        ));
+        let name = match told(&s["name"]) {
+            hidden if hidden == HIDDEN => told(&s["id"]),
+            name => name,
+        };
+        out.push(format!("step {}: {name} ({}): {}", i + 1, nekko_js::display(&s["kind"]), cut(&told(&s["run"]), 600)));
     }
     out.join("\n")
 }

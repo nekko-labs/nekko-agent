@@ -286,7 +286,7 @@ fn a_change_holds_only_what_changes_and_what_it_was() {
     assert_eq!(p["kind"], "change");
     assert_eq!((&p["workflowId"], &p["updatedAt"]), (&json!("w1"), &json!(5)));
     assert_eq!(p["patch"], json!({ "triggers": [{ "id": "t1", "kind": "schedule", "cron": "30 3 * * 1-5" }] }));
-    assert_eq!(p["before"], json!({ "triggers": [{ "id": "a", "kind": "schedule", "cron": "0 2 * * 1-5" }] }));
+    assert!(p.get("before").is_none(), "the card reads what it is now where it is saved");
 }
 
 #[test]
@@ -305,15 +305,10 @@ fn a_kept_step_keeps_everything_the_call_does_not_say() {
         json!({ "change": "Nightly", "steps": [{ "name": "Run", "do": "npm run test:all" }, { "name": "Post" }] }),
     );
     let steps = &p["patch"]["steps"];
-    assert_eq!(
-        steps[0],
-        json!({ "id": "run", "name": "Run", "kind": "shell", "run": "npm run test:all", "retries": 2 })
-    );
-    assert_eq!(steps[1], saved()["steps"][1]);
-    assert_eq!(steps.as_array().unwrap().len(), 2);
+    assert_eq!(*steps, json!([{ "keep": "run", "set": { "run": "npm run test:all" } }, { "keep": "post" }]));
     // The step it went back to is gone, so the way back goes with it.
     let p = change(json!({ "change": "Nightly", "steps": [{ "name": "Fix" }] }));
-    assert!(p["patch"]["steps"][0].get("onFailure").is_none());
+    assert_eq!(p["patch"]["steps"], json!([{ "keep": "fix", "unset": ["onFailure"] }]));
     let e =
         call_with(json!({ "change": "Nightly", "steps": [{ "name": "Post", "do": "Say hi" }] }), &[saved()], |_| {});
     assert!(e.unwrap_err().contains("not an instruction"));
@@ -338,8 +333,104 @@ fn a_change_alone_reads_it_back_and_a_wrong_name_lists_them() {
 fn less_access_reaches_every_agent_step() {
     let p = change(json!({ "change": "Nightly", "can": "read" }));
     assert_eq!(p["patch"]["toolAccess"], "allowlist");
-    assert_eq!(p["patch"]["steps"][2]["allowedTools"], json!(READ_ALLOWED));
-    assert!(p["patch"]["steps"][0].get("allowedTools").is_none(), "a command is not an agent step");
+    assert_eq!(p["patch"]["steps"][2], json!({ "keep": "fix", "set": { "allowedTools": READ_ALLOWED } }));
+    assert_eq!(p["patch"]["steps"][0], json!({ "keep": "run" }), "a command is not an agent step");
+}
+
+/// "It should not change anything" never gives a step more than it had.
+#[test]
+fn less_access_never_widens_what_is_narrow_already() {
+    let with = |access: &str, tools: Value| {
+        let mut wf = saved();
+        wf["toolAccess"] = json!(access);
+        wf["steps"][2]["allowedTools"] = tools;
+        call_with(json!({ "change": "Nightly", "can": "read" }), &[wf], |_| {}).unwrap()
+    };
+    for (access, tools) in [("none", json!([])), ("read", json!([])), ("allowlist", json!(["Read"]))] {
+        assert!(matches!(with(access, tools), Outcome::Current { .. }), "{access}");
+    }
+    let Outcome::Ready { proposal, .. } = with("allowlist", json!(["Read", "Edit"])) else { panic!() };
+    assert_eq!(
+        proposal["patch"],
+        json!({ "steps": [{ "keep": "run" }, { "keep": "post" }, { "keep": "fix", "set": { "allowedTools": READ_ALLOWED } }] })
+    );
+}
+
+/// Made-up values in every place an automation can hold one.
+const MADE_UP: [&str; 5] = ["QmadeUpHook7", "madeUpTok3nValue99", "madeUpPassw0rd", "hush-made-up", "private-place"];
+
+fn holding_keys() -> Value {
+    json!({
+        "id": "w9", "name": "Deploy", "enabled": true, "updatedAt": 5,
+        "triggers": [
+            { "id": "a", "kind": "schedule", "cron": "0 2 * * *" },
+            { "id": "b", "kind": "webhook", "webhookSecret": MADE_UP[3] },
+        ],
+        "steps": [
+            { "id": "hook", "name": "Tell", "kind": "action", "run": "webhook.post",
+              "params": { "url": format!("https://hooks.example.com/in/{}", MADE_UP[0]), "body": "done" } },
+            { "id": "ship", "name": "Ship", "kind": "shell", "cwd": MADE_UP[4],
+              "run": format!("curl -H \"Authorization: Bearer {}\" https://example.com/ship", MADE_UP[1]) },
+            { "id": "post", "name": "Post", "kind": "action", "run": "slack.postMessage",
+              "params": { "channel": "#b", "text": format!("password={}", MADE_UP[2]) } },
+            { "id": "say", "name": "Say", "kind": "prompt", "run": "Say how it went." },
+        ],
+    })
+}
+
+/// A chat is saved, copied, synced and read by its model, so no stored value
+/// goes into the agent's text or the card's data, whatever the call changes.
+#[test]
+fn no_stored_key_reaches_the_agent_or_the_card() {
+    let all = json!([{ "name": "Tell" }, { "name": "Ship" }, { "name": "Post" }, { "name": "Say" }]);
+    let mut edited = all.clone();
+    edited[1]["if_fails"] = json!("retry");
+    edited[2]["if_fails"] = json!("continue");
+    edited[3]["do"] = json!("Say it in one line.");
+    for input in [
+        json!({ "change": "Deploy" }),
+        json!({ "change": "Deploy", "time": "3:30" }),
+        json!({ "change": "Deploy", "name": "Ship it" }),
+        json!({ "change": "Deploy", "can": "read" }),
+        json!({ "change": "Deploy", "tell_me": "always" }),
+        json!({ "change": "Deploy", "steps": edited }),
+        json!({ "change": "Deploy", "steps": [{ "name": "Ship" }, { "name": "Check", "do": "Check it." }] }),
+        json!({ "change": "Deploy", "steps": [{ "name": "Ship", "do": "x" }], "ask": ["Which one?"] }),
+        json!({ "change": "nothing like it", "time": "3:30" }),
+    ] {
+        let out = format!("{:?}", call_with(input.clone(), &[holding_keys()], |_| {}));
+        for value in MADE_UP {
+            assert!(!out.contains(value), "{input}: {out}");
+        }
+    }
+    let Outcome::Ready { proposal, text } =
+        call_with(json!({ "change": "Deploy", "steps": edited }), &[holding_keys()], |_| {}).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        proposal["patch"],
+        json!({ "steps": [
+            { "keep": "hook" },
+            { "keep": "ship", "set": { "retries": 1 } },
+            { "keep": "post", "set": { "continueOnError": true } },
+            { "keep": "say", "set": { "run": "Say it in one line." } },
+        ] })
+    );
+    assert!(text.contains("step 2: Ship (shell): [hidden: it looks like it holds a key]"), "{text}");
+}
+
+/// The agent cannot save its own blind spot over what it was not shown.
+#[test]
+fn a_hidden_text_is_kept_or_refused_never_overwritten_by_the_mark() {
+    let mark = "[hidden: it looks like it holds a key]";
+    let steps = |ship: String| json!({ "change": "Deploy", "steps": [{ "name": "Ship", "do": ship }, { "name": "Say", "do": "Short." }] });
+    let Outcome::Ready { proposal, .. } = call_with(steps(mark.into()), &[holding_keys()], |_| {}).unwrap() else {
+        panic!()
+    };
+    assert_eq!(proposal["patch"]["steps"][0], json!({ "keep": "ship" }));
+    let e = call_with(steps(format!("cd app && {mark}")), &[holding_keys()], |_| {}).unwrap_err();
+    assert!(e.contains("hidden from you"), "{e}");
 }
 
 #[test]

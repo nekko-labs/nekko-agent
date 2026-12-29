@@ -27,7 +27,9 @@ export function grade(want, got) {
   if (!proposal) return 'no card';
   if (proposal.kind !== (want.kind === 'draft' ? 'new' : 'change')) return `a ${proposal.kind} card`;
   if (want.id && proposal.workflowId !== want.id) return 'the wrong automation';
-  const w = want.kind === 'draft' ? proposal.draft : proposal.patch;
+  const w = want.kind === 'draft' ? proposal.draft : { ...proposal.patch };
+  // A change names the steps it keeps and what it sets on them.
+  if (want.kind !== 'draft' && w.steps) w.steps = w.steps.map((s) => s.add ?? { id: s.keep, ...s.set });
   const start = wrongStart(want, w.triggers);
   if (start) return start;
   if (want.can && w.toolAccess !== (want.can === 'read' ? 'allowlist' : 'workspace')) return 'access';

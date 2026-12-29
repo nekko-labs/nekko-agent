@@ -1,6 +1,6 @@
 import {
-  replacedByStart, triggerLabel,
-  type AutomationProposal, type ChatMessage, type NewWorkflow, type ProviderConfig, type Workflow, type WorkflowStep, type WorkflowTrigger,
+  editedStep, replacedByStart, triggerLabel,
+  type AutomationChange, type AutomationProposal, type ChatMessage, type NewWorkflow, type ProviderConfig, type Workflow, type WorkflowStep, type WorkflowTrigger,
 } from '@nekko-agent/shared';
 import { msg, tx } from './texts.js';
 
@@ -59,8 +59,11 @@ const READS = ['Read', 'Grep', 'Glob', 'WebFetch', 'Bash(gh *)', 'Bash(git *)'];
 export function accessWords(wf: Pick<NewWorkflow, 'toolAccess' | 'steps'>): string {
   const access = wf.toolAccess ?? 'workspace';
   const listed = (wf.steps ?? []).flatMap((s) => s.allowedTools ?? []);
-  if (access === 'allowlist' && listed.some((t) => !READS.includes(t))) return tx('Only the tools its steps list: {tools}', { tools: [...new Set(listed)].join(', ') });
-  return tx(ACCESS[access] ?? access);
+  const custom = access === 'allowlist' && listed.length > 0 && (listed.some((t) => !READS.includes(t)) || READS.some((t) => !listed.includes(t)));
+  const words = custom ? tx('Only the tools its steps list: {tools}', { tools: [...new Set(listed)].join(', ') }) : tx(ACCESS[access] ?? access);
+  // The access holds the agent's steps; a command or an action does what it says.
+  const fixed = access !== 'workspace' && wf.steps?.some((s) => s.kind === 'shell' || s.kind === 'action');
+  return fixed ? `${words} ${tx('Its commands and actions run as they are written.')}` : words;
 }
 
 /** When it tells the person about a run. */
@@ -70,26 +73,73 @@ export function notifyWords(notify: NewWorkflow['notify']): string {
 
 /** Where a failed step goes, when that is not simply stopping. */
 export function failWords(step: WorkflowStep, steps: readonly WorkflowStep[]): string | null {
+  if (step.continueOnError || step.onFailure?.goto === 'next') return tx('If it fails, go on anyway');
+  if (step.onFailure?.goto === 'end') return tx('If it fails, the run ends there without an error');
   const to = step.onFailure?.goto === 'step' ? steps.find((s) => s.id === (step.onFailure as { stepId?: string }).stepId)?.name : undefined;
-  if (to) return tx('If it fails, back to {step}', { step: to });
-  return step.continueOnError ? tx('If it fails, go on anyway') : null;
+  return to ? tx('If it fails, back to {step}', { step: to }) : null;
 }
 
-export type StepChange = { step: WorkflowStep; state: 'same' | 'new' | 'changed' | 'removed'; was?: string };
+/** What is not an instruction to the agent, by name: a command runs as it is written. */
+const KIND: Record<string, string> = { shell: msg('Command'), action: msg('Action'), skill: msg('Skill'), workflow: msg('Automation') };
+export const kindWords = (step: WorkflowStep) => (KIND[step.kind] ? tx(KIND[step.kind]) : null);
 
-/** The steps a change leaves, then the ones it removes. */
-export function stepChanges(before: readonly WorkflowStep[], after: readonly WorkflowStep[]): StepChange[] {
-  const old = new Map(before.map((s) => [s.id, s]));
-  const told = (s: WorkflowStep, all: readonly WorkflowStep[]) => JSON.stringify([s.name, s.run, failWords(s, all)]);
-  return [
-    ...after.map((step): StepChange => {
-      const was = old.get(step.id);
-      if (!was) return { step, state: 'new' };
-      if (told(was, before) === told(step, after)) return { step, state: 'same' };
-      return { step, state: 'changed', ...(was.run !== step.run ? { was: was.run } : {}) };
-    }),
-    ...before.filter((s) => !after.some((a) => a.id === s.id)).map((step): StepChange => ({ step, state: 'removed' })),
-  ];
+/** One line of a step's card: what it becomes, and what it was where that is known. */
+export interface StepNote { was?: string; now: string }
+export interface StepChange { step: WorkflowStep; state: 'same' | 'new' | 'changed' | 'removed'; was?: string; notes: StepNote[] }
+
+const afterWords = (step: WorkflowStep, steps: readonly WorkflowStep[]) => {
+  const to = step.onSuccess;
+  if (!to || to.goto === 'next') return tx('After it: the next step');
+  return to.goto === 'step' ? tx('After it: {step}', { step: steps.find((s) => s.id === to.stepId)?.name ?? to.stepId }) : tx('After it: the run ends');
+};
+
+/** A field of a step in words. One without words of its own is still shown, by its name in the file. */
+function fieldWords(key: string, step: WorkflowStep, steps: readonly WorkflowStep[]): string {
+  if (key === 'fails') return failWords(step, steps) ?? tx('If it fails, stop');
+  if (key === 'onSuccess') return afterWords(step, steps);
+  if (key === 'retries') return tx('Tries again after a failure: {n}', { n: step.retries ?? 0 });
+  if (key === 'allowedTools') return step.allowedTools?.length ? tx('May use: {tools}', { tools: step.allowedTools.join(', ') }) : tx('May use no tools of its own');
+  const value = (step as unknown as Record<string, unknown>)[key];
+  return `${key}: ${typeof value === 'string' ? value : JSON.stringify(value) ?? tx('not set')}`;
+}
+
+/** Fields shown elsewhere on the card, or together. */
+const FAILS = ['onFailure', 'continueOnError'];
+
+/** The steps a new automation has. */
+export const draftSteps = (steps: readonly WorkflowStep[]): StepChange[] => steps.map((step) => ({ step, state: 'same', notes: [] }));
+
+/**
+ * The steps a change leaves, then the ones it removes. Every field Keep would
+ * change is in a row: `listsTools` says the step's own tools count, and are not
+ * already told by the automation's access. `saved` is null once the automation
+ * is no longer as it was when this was proposed: then only what the change says.
+ */
+export function stepChanges(patch: AutomationChange, saved: readonly WorkflowStep[] | null, now: readonly WorkflowStep[], listsTools: boolean): StepChange[] {
+  const edits = patch.steps ?? [];
+  const base = saved ?? now;
+  const after = edits.map((e) => editedStep(base, e) ?? { id: 'keep' in e ? e.keep : '', name: '', kind: 'prompt' as const, run: '', ...('set' in e ? e.set : {}) });
+  const rows = edits.flatMap((edit, i): StepChange[] => {
+    const step = after[i];
+    if ('add' in edit) return [{ step, state: 'new', notes: [] }];
+    const keys = [...Object.keys(edit.set ?? {}), ...(edit.unset ?? [])];
+    if (!keys.length) return step.name ? [{ step, state: 'same', notes: [] }] : [];
+    const old = saved?.find((s) => s.id === edit.keep);
+    const told = [...new Set(keys.map((k) => (FAILS.includes(k) ? 'fails' : k)))].filter((k) => k !== 'run' && (k !== 'allowedTools' || listsTools));
+    const notes = told.map((k): StepNote => ({ now: fieldWords(k, step, after), ...(old ? { was: fieldWords(k, old, base) } : {}) }));
+    // Tools only, and the access above says it: the step does what it did.
+    if (!notes.length && !keys.includes('run')) return [{ step, state: 'same', notes }];
+    return [{ step, state: 'changed', notes, ...(old && keys.includes('run') ? { was: old.run } : {}) }];
+  });
+  const kept = new Set(edits.map((e) => ('keep' in e ? e.keep : '')));
+  return [...rows, ...(saved ?? []).filter((s) => !kept.has(s.id)).map((step): StepChange => ({ step, state: 'removed', notes: [] }))];
+}
+
+/** The names of the kept steps in their old order, when a change puts them in another. */
+export function orderBefore(patch: AutomationChange, saved: readonly WorkflowStep[]): string[] | null {
+  const kept = (patch.steps ?? []).flatMap((e) => ('keep' in e ? [e.keep] : []));
+  const old = saved.filter((s) => kept.includes(s.id));
+  return old.map((s) => s.id).join('\n') === kept.join('\n') ? null : old.map((s) => s.name);
 }
 
 /** Whether a later proposal in the chat stands in for this one. */
@@ -128,13 +178,22 @@ export async function turnOnProposal(draft: NewWorkflow, model: { providerId: st
   return made;
 }
 
-/** Keep: save the change, unless the automation is gone or was changed after it was proposed. */
+/** Whether the saved automation is still the one the change was drafted from. */
+export const sameAsProposed = (p: { updatedAt: number | null }, live: Workflow) => (live.updatedAt ?? null) === (p.updatedAt ?? null);
+
+/** Keep: lay the change over the automation as it is saved, unless the automation is gone or was changed after it was proposed. */
 export async function keepProposal(p: Extract<AutomationProposal, { kind: 'change' }>): Promise<Workflow> {
   const live = (await window.nekko.listWorkflows()).workflows.find((w) => w.id === p.workflowId);
   if (!live) throw new Error(tx('This automation no longer exists.'));
-  if (live.updatedAt !== p.updatedAt) throw new Error(tx('It was changed after this was proposed. Ask again to work from how it is now.'));
-  const { triggers, ...rest } = p.patch;
-  const patch = { ...rest, ...(triggers ? { triggers: [...live.triggers.filter((t) => !replacedByStart(t)), ...triggers] } : {}) };
+  if (!sameAsProposed(p, live)) throw new Error(tx('It was changed after this was proposed. Ask again to work from how it is now.'));
+  const { triggers, steps, ...rest } = p.patch;
+  const after = steps?.map((e) => editedStep(live.steps, e));
+  if (after?.some((s) => !s)) throw new Error(tx('It was changed after this was proposed. Ask again to work from how it is now.'));
+  const patch = {
+    ...rest,
+    ...(triggers ? { triggers: [...live.triggers.filter((t) => !replacedByStart(t)), ...triggers] } : {}),
+    ...(after ? { steps: after } : {}),
+  };
   const saved = await window.nekko.updateWorkflow(live.id, patch as Partial<Workflow>);
   if (!saved) throw new Error(tx('It was not saved. Try again.'));
   return saved;
