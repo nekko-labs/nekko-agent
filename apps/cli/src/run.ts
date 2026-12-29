@@ -1,3 +1,4 @@
+import { searchConnectors } from './connector-directory.js';
 import { COMPUTER_USAGE, pairedDevices, serveComputer } from './computer.js';
 import { readFileSync } from 'node:fs';
 import { stdin } from 'node:process';
@@ -81,6 +82,7 @@ Usage:
   nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|install --git <https url> [--ref <ref>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
   nekko-agent plugin create <folder> [--template theme|prompt|skills|mcp|remote|panel|status|layout]|validate [--official] <folder|file>|dev [--official] <folder>
   nekko-agent connectors list [--json]
+  nekko-agent connectors search [service or action] [--offset N] [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
   nekko-agent train start|status|hint|stop [opts]
@@ -229,6 +231,25 @@ export async function runCli(argv: string[]): Promise<void> {
   // The token comes in the environment (NEKKO_BRIDGE_TOKEN), where other users can't list it; `--bridge <token>` is the older form.
   if (cmd === 'mcp' && flags.bridge) return runBridgeServer({ token: process.env.NEKKO_BRIDGE_TOKEN || value(flags, 'bridge'), url: value(flags, 'url'), tools: value(flags, 'tools') });
   if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile') });
+  // Directory search is offline. It must not open a profile or start a private server.
+  if (cmd === 'connectors' && _[1] === 'search') {
+    const offset = flags.offset === undefined ? 0 : Number(value(flags, 'offset'));
+    let page;
+    try {
+      page = searchConnectors({ query: _.slice(2).join(' '), offset });
+    } catch (error) {
+      throw new CliError((error as Error).message, EXIT_CODES.usage);
+    }
+    if (isMachine(flags)) return void print(page, true);
+    console.log(`${page.total} matches. Actions are examples, not permissions.`);
+    for (const row of page.results) {
+      const routes = [row.registry, row.hypergate && `Hypergate: ${row.hypergate}`, row.native && `Nekko: ${row.native}`].filter(Boolean);
+      console.log(`${row.name} (${routes.join(', ') || row.availability})${row.actions.length ? `: ${row.actions.join('; ')}` : ''}`);
+    }
+    if (page.nextOffset !== null) console.log(`More: repeat with --offset ${page.nextOffset}`);
+    console.log(page.setup, page.private, page.community);
+    return;
+  }
   // Before getClient: building a client opens the data root, which refuses to start while an earlier profile is unmerged.
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
   // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
