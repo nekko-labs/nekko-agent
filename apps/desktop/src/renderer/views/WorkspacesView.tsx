@@ -763,8 +763,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   /** The groups on screen, as the view menu arranges them: every arrangement sorts the same cards. */
   // Every kind of window is a row: agent chats, photo and video chats, and terminals.
-  const shown = (e: Entry) => view.showAutomations || !e.s?.taskId;
-  const shownArchived = (s: SessionSummary) => view.showAutomations || !s.taskId;
+  const showSession = (s: SessionSummary) => view.includeAutomationRuns || (!s.taskId && !s.workflowRunId);
+  const shown = (e: Entry) => !e.s || showSession(e.s);
   /** A row's status: its chat's, or a terminal's read the same way (a running command works). */
   const entryStatus = (e: Entry): AgentStatus | undefined => (e.s ? chatStatus(e.s) : e.t ? terminalStatusOf(e.t) : undefined);
   // Every list sorts by the view's sort, read off the time the card shows (its last
@@ -783,7 +783,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       const archivedBy = archivedByGroup(sessions, chatGroupOf);
       return buckets.flatMap((b): PanelGroup[] => {
         const items = order(bucketEntries(b.key).filter((e) => shown(e) && !isPinned(e)));
-        const archived = (archivedBy.get(b.key) ?? []).filter(shownArchived);
+        const archived = (archivedBy.get(b.key) ?? []).filter(showSession);
         const empty = items.length === 0 && archived.length === 0;
         // While a chat is dragged, every group shows, empty ones too, so there is
         // somewhere to drop it out of its project (General included).
@@ -794,7 +794,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     }
     // Across projects, so General (where other computers' synced chats file) can't bury this one's newest under a group's 20-card cut (#3355).
     const all = order(allEntries.filter((e) => shown(e) && !isPinned(e)));
-    const archived = archivedInGroup(sessions, '*', () => '*').filter(shownArchived);
+    const archived = archivedInGroup(sessions, '*', () => '*').filter(showSession);
     const archivedGroups: PanelGroup[] = archived.length > 0 ? [{ key: ARCHIVED_GROUP, name: 'Archived', items: [], archived }] : [];
     if (view.groupBy === 'none') return [{ key: 'all', name: 'All agents', items: all, archived: [], bare: true }, ...archivedGroups];
     if (view.groupBy === 'computer' && computersShown) {

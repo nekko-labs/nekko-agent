@@ -201,7 +201,7 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
               title={tx('Keep chats of the same chat group together under a heading')}>{tx('Cluster by chat group')}</Choice>
              <Choice toggle checked={view.collapseDoneSubagents} onClick={() => set({ collapseDoneSubagents: !view.collapseDoneSubagents })}
                title={tx("Show only the subagent count for Done chats you aren't viewing")}>{tx('Collapse Done subagents')}</Choice>
-            <Choice toggle checked={view.showAutomations} onClick={() => set({ showAutomations: !view.showAutomations })}
+            <Choice toggle checked={view.includeAutomationRuns} onClick={() => set({ includeAutomationRuns: !view.includeAutomationRuns })}
               title={tx('Chats an automation started')}>{tx('Automations')}</Choice>
             <Choice toggle checked={view.showEmptyGroups} onClick={() => set({ showEmptyGroups: !view.showEmptyGroups })}
               title={tx('Groups with no active agents')}>{tx('Empty groups')}</Choice>
