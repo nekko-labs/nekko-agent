@@ -1919,7 +1919,10 @@ impl Workflows {
         let settings = self.host.settings().await;
         let (cwd, secs) = self.shell_place(wf, step, &settings);
         let timeout = json::js_max(1.0, secs) * 1000.0;
-        let r = self.host.run_shell(cmd, &cwd, timeout).await;
+        let mut r = self.host.run_shell(cmd, &cwd, timeout).await;
+        // Hypergate says which command it runs. That is not the step's answer, which later steps read word for word.
+        r.stderr =
+            r.stderr.lines().filter(|l| !l.starts_with("hypergate run: injecting ")).collect::<Vec<_>>().join("\n");
         let output = nekko_js::trim(
             &[r.stdout.as_str(), r.stderr.as_str()]
                 .iter()

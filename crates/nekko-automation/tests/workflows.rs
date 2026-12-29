@@ -1631,7 +1631,10 @@ async fn asking(name: &str) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, S
     settings["connectorAccounts"] =
         json!([{ "id": "g", "account": "me@x.com", "products": { "gmail": { "on": true, "compose": true } } }]);
     *fake.settings.lock().unwrap() = settings;
-    fake.shell_results.lock().unwrap().push_back(json!({ "stdout": "Dear Sam" }));
+    fake.shell_results
+        .lock()
+        .unwrap()
+        .push_back(json!({ "stdout": "Dear Sam", "stderr": "hypergate run: injecting 1 credential(s) into `make`" }));
     let wf = engine
         .create(&json!({ "name": "Invoice", "steps": [
             { "id": "draft", "name": "Draft", "kind": "shell", "run": "make" },
