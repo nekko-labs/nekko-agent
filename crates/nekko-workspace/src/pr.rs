@@ -761,6 +761,25 @@ impl Prs {
         Some((gh_state(&state, j.get("mergedAt")), head))
     }
 
+    /// The head commits of the repository's merged PRs, newest first, in one call, and whether that is
+    /// all of them: for a check over many branches, so each need not be asked for on its own.
+    pub async fn merged_heads(&self, cwd: &str) -> (std::collections::HashSet<String>, bool) {
+        const LIMIT: usize = 5000;
+        if self.gh_missing.load(Ordering::SeqCst) {
+            return Default::default();
+        }
+        let limit = LIMIT.to_string();
+        let args = ["pr", "list", "--state", "merged", "--limit", &limit, "--json", "headRefOid"];
+        let res = self.gh_read(&args, Duration::from_secs(90), Some(cwd)).await;
+        match serde_json::from_str::<Vec<Value>>(&res.stdout) {
+            Ok(rows) if res.ok => {
+                let heads = rows.iter().filter_map(|r| r["headRefOid"].as_str()).map(str::to_ascii_lowercase).collect();
+                (heads, rows.len() < LIMIT)
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// `listSessionPrs`: live state for every PR in `urls`, the ones the chat
     /// and its sub-agents created (`collect_session_pr_urls`, rolled up by
     /// `nekko_store::pr::roll_up_child_pr_urls`).
