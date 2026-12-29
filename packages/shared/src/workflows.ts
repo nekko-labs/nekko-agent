@@ -409,6 +409,8 @@ export interface WorkflowTrigger {
   cron?: string;
   /** schedule: fire every N ms, for people who don't want to write cron. */
   intervalMs?: number;
+  /** schedule: run once, at this moment (epoch ms). */
+  runAt?: number;
 
   /** cli: the name it answers to. Defaults to the workflow's slug. */
   command?: string;
@@ -571,6 +573,45 @@ export interface NewWorkflow {
   toolAccess?: import('./workflow-access.js').WorkflowToolAccess | null;
   prCheckout?: boolean | null;
   runPolicy?: import('./tasks.js').AutomationRunPolicy | null;
+  /** The chat it was made in, which its runs answer in. */
+  chat?: { sessionId: string };
+}
+
+/**
+ * What `propose_automation` drafted (`nekko_automation::draft`), for the card
+ * in the chat. It is only a proposal: the card saves it when the person says so.
+ */
+export type AutomationProposal =
+  | {
+    kind: 'new';
+    /** When it was drafted (epoch ms). */
+    at: number;
+    draft: NewWorkflow;
+    /** Why the chat's own model may not run it with nobody there; the person picks another. */
+    refused?: string;
+  }
+  | {
+    kind: 'change';
+    at: number;
+    workflowId: string;
+    /** Its name when the change was drafted. */
+    name: string;
+    /** The automation's `updatedAt` then: a later one means it changed since. */
+    updatedAt: number | null;
+    /** The changed fields as they were, and as proposed. `triggers` holds only the starts a new start replaces (`replacedByStart`); `steps` and `toolAccess` come together. */
+    before: Partial<NewWorkflow>;
+    patch: Partial<NewWorkflow>;
+  };
+
+/** What the person did with a proposal. */
+export interface AutomationAnswer {
+  did: 'on' | 'kept' | 'dismissed';
+  workflowId?: string;
+}
+
+/** The starts a proposed start takes the place of: times and GitHub events (draft.rs `replaced_by_start`). */
+export function replacedByStart(t: WorkflowTrigger): boolean {
+  return t.kind === 'schedule' || (t.kind === 'connector' && t.connector === 'github');
 }
 
 /** Categories offered in the editor. Any string is valid; these are the nudge. */

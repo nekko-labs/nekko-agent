@@ -3245,3 +3245,72 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     assert!(!folder.exists(), "the copies go with the chat");
     assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
 }
+
+/// #5804: the agent drafts an automation. The chat keeps the draft for its
+/// card, the model reads only words, and nothing is saved, turned on or run.
+/// With the switch off, or in a turn nobody started, there is no such tool.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drafted_automation_is_shown_and_never_saved() {
+    let session = |id: &str| json!({ "id": id, "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    let rig = turn_rig("draft", session("s_draft"));
+    let draft = json!({
+        "name": "Morning mail", "start": "weekdays", "time": "08:00", "enabled": true, "run_now": true,
+        "steps": [{ "name": "Read", "do": "Say who is waiting." }],
+    });
+    let model = scripted_model(vec![
+        call_tool("c_off", "propose_automation", draft.clone()),
+        say_text("no tool"),
+        call_tool("c_ask", "propose_automation", json!({ "start": "daily", "steps": "Say hi." })),
+        call_tool("c_on", "propose_automation", draft.clone()),
+        say_text("done"),
+        call_tool("c_alone", "propose_automation", draft),
+        say_text("no tool"),
+    ])
+    .await;
+    // The last request that carried tools: the title request has none.
+    let offered = || {
+        let requests = model.requests.lock().unwrap();
+        let last = requests.iter().rev().find(|r| r["tools"].as_array().is_some_and(|t| !t.is_empty())).unwrap();
+        last["tools"].to_string().contains("propose_automation")
+    };
+    let turn = async |id: &str, extra: Value| {
+        let spec = turn_spec(&rig, &model, id, "s_draft", extra);
+        let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{started}");
+        turn_record(&rig, id, "s_draft").await
+    };
+    let results = || -> Vec<Value> {
+        let saved = saved_session(&rig, "s_draft");
+        let messages = saved["messages"].as_array().unwrap().clone();
+        messages.into_iter().filter(|m| m["role"] == "tool").map(|m| m["toolResult"].clone()).collect()
+    };
+
+    turn("turn_off", json!({})).await;
+    assert!(!offered(), "offered with the switch off");
+    assert_eq!(results()[0]["isError"], true);
+
+    let on = json!([{ "experimental": { "newAutomations": true } }]);
+    let (status, body) = post(rig.d.port, "settings:update", on, Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn("turn_on", json!({})).await;
+    assert!(offered());
+    let all = results();
+    assert!(all[1]["output"].as_str().unwrap().contains("at what time of day"), "{}", all[1]);
+    assert!(all[1].get("automation").is_none(), "an unfinished draft has no card");
+    let card = &all[2]["automation"];
+    assert_eq!(card["kind"], "new", "{}", all[2]);
+    assert_eq!(card["draft"]["triggers"][0]["cron"], "0 8 * * 1-5");
+    assert_eq!(card["draft"]["chat"]["sessionId"], "s_draft");
+    assert!(card["draft"].get("enabled").is_none());
+    let read = model.requests.lock().unwrap().last().unwrap().to_string();
+    assert!(!read.contains("allowedTools"), "the model reads the words, not the card's data");
+
+    turn("turn_alone", json!({ "unattended": true })).await;
+    assert!(!offered(), "offered with nobody there");
+    assert!(results()[3].get("automation").is_none());
+
+    let (_, list) = post(rig.d.port, "workflows:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list, json!({ "workflows": [], "runs": [] }));
+    let (_, tasks) = post(rig.d.port, "tasks:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(tasks, json!([]));
+}

@@ -7,7 +7,7 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch and phone welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch, drafting in a chat and the phone welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
@@ -17,9 +17,33 @@ area: automation
 ## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
 
 - Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
-- It changes nothing yet, and its description says so. The first screen that reads it changes that description in the same PR.
+- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Nothing else reads it yet.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
 - The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
+
+## Drafting in a chat (#5804)
+
+**Status: implemented 2026-12-29 behind the switch; crate, daemon and renderer tests, and a hidden renderer capture. How well models draft: see [Measured](#measured).**
+
+Say in a chat what should happen by itself, or what should change about an automation you have. The agent calls `propose_automation`, and the chat shows a card. This is the first part of [Setting one up](#setting-one-up); the setup screen with its flow is a later step.
+
+- **The tool only drafts.** It is given a copy of the list and returns a proposal. It has no way to save, turn on or run anything. Saving happens in the app, from the button, through the same `workflow:create` and `workflow:update` every screen uses. `enabled` in a call is ignored.
+- **The card** shows the name, when it runs in words, every step in full, what it may do, when it tells you, and the model. **Turn on** saves it on. **Not now** saves nothing, and the draft can be shown again.
+- **A change** shows only what changes, each with what it was before. **Keep** saves all of it, **Undo** none of it. If the automation was changed after the draft, Keep refuses and says to ask again. New times replace the old times and GitHub starts; a webhook, a command or another connector's start stays, and a webhook's secret is never copied into the chat.
+- A later draft of the same automation in the chat takes the buttons off the earlier card.
+- **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
+- **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
+- **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
+- **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
+- **Where it is not offered:** with the switch off; in a turn nobody started, a sub-agent, an automation's own chat, a training run, incognito and Sandbox chats; and in chats Claude Code or another agent app runs, which have their own tools.
+- The MCP tool `nekko-agent_task_create` keeps what it does and reads its input through the same checks (`draft::check_task`).
+- Code: `crates/nekko-turn/src/automation_tool.rs` (the tool), `crates/nekko-automation/src/draft.rs` (reading a call), `AutomationProposalCard.tsx` and `automationProposal.ts` (the card). What the person answered is kept on the chat as `automationAnswers`.
+
+### Measured
+
+`scripts/automation-drafts/requests.json` holds 38 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's real tool list and the real drafter, and counts those that come out right. A short system prompt stands in for the app's.
+
+MEASURED_TABLE
 
 ## Rules for every screen
 

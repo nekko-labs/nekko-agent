@@ -126,6 +126,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if offers_todos(session) && !disabled.contains(TODOS) {
         tools.push(todos_tool());
     }
+    // Drafts only: the person turns one on, on the card the chat shows (#5804).
+    if truthy(input, "automations") && crate::automation_tool::offers_automations(session) {
+        let tool = crate::automation_tool::propose_automation_tool();
+        if !disabled.contains(name(&tool)) {
+            tools.push(tool);
+        }
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
@@ -171,6 +178,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
     "search_chats",
     "read_chat",
     "todos",
+    crate::automation_tool::PROPOSE_AUTOMATION,
     "browser",
     "capture",
     "delegation_targets",
