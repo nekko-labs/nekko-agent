@@ -637,6 +637,7 @@ pub const MACHINE: &[&str] = &[
     "engine:uninstall",
     "engine:unload",
     "engine:unloadAll",
+    "engine:visionFile",
     "feedback:info",
     "fleet:list",
     "fleet:openSetup",

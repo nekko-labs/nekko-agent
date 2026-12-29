@@ -3245,3 +3245,113 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     assert!(!folder.exists(), "the copies go with the chat");
     assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "");
 }
+
+/// A loopback Hugging Face with one repo, whose projector arrives only when the
+/// test lets it (`permits`).
+async fn gated_projector_repo() -> (u16, std::sync::Arc<tokio::sync::Semaphore>) {
+    use axum::routing::get;
+    let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let gate = permits.clone();
+    let projector = crate::engine::tiny_gguf("clip", "Projector");
+    let size = projector.len();
+    let app = axum::Router::new()
+        .route(
+            "/api/models/acme/tiny-GGUF/tree/main",
+            get(move || async move {
+                axum::Json(json!([
+                    { "type": "file", "oid": "x", "size": 1, "path": "tiny-Q4_K_M.gguf" },
+                    { "type": "file", "oid": "y", "size": size, "path": "mmproj-F16.gguf" },
+                ]))
+            }),
+        )
+        .route(
+            "/acme/tiny-GGUF/resolve/main/mmproj-F16.gguf",
+            get(move || {
+                let (gate, projector) = (gate.clone(), projector.clone());
+                async move {
+                    gate.acquire().await.unwrap().forget();
+                    projector
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (port, permits)
+}
+
+/// A photo for a local vision model without its projector: the reply waits for
+/// one on its way, `installForFiles` starts it, and a cancel lets the reply go
+/// on without the photo and keeps later turns from starting it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_waits_for_the_file_its_local_model_needs_to_see() {
+    const MODEL: &str = "acme_tiny-GGUF/tiny-Q4_K_M";
+    const JOB: &str = "companions:acme_tiny-GGUF/tiny-Q4_K_M:mmproj-F16.gguf";
+    let (hf, permits) = gated_projector_repo().await;
+    let rig = turn_rig_with(
+        "vision-file",
+        json!({
+            "id": "s_see", "title": "Named", "titleAuto": false, "mode": "yolo", "workspaceId": "w1",
+            "messages": [], "createdAt": 1, "updatedAt": 1
+        }),
+        json!({ "huggingFaceUrl": format!("http://127.0.0.1:{hf}") }),
+    );
+    let weights = rig.data.join("models/acme_tiny-GGUF/tiny-Q4_K_M.gguf");
+    std::fs::create_dir_all(weights.parent().unwrap()).unwrap();
+    std::fs::write(&weights, crate::engine::tiny_gguf("qwen35", "Tiny")).unwrap();
+    let ask = |channel: &'static str, args: Value| {
+        let port = rig.d.port;
+        async move {
+            let (status, body) = post(port, channel, args, Some(TOKEN)).await;
+            assert_eq!(status, 200, "{channel}: {body}");
+            body
+        }
+    };
+    let model = scripted_model(vec![say_text("one"), say_text("two"), say_text("three")]).await;
+    let photo = "data:image/png;base64,iVBORw0KGgo=";
+    let send = async |turn: &'static str| {
+        let opts = json!({ "text": "What is this?", "modelId": MODEL, "images": [photo] });
+        let mut spec = turn_spec(&rig, &model, turn, "s_see", opts);
+        spec["facts"]["provider"]["kind"] = json!("llamacpp");
+        spec["facts"]["provider"]["managedCachePrompt"] = json!(true);
+        spec["facts"]["imageInput"] = json!(false);
+        ask("chat:turn", json!([spec])).await;
+    };
+    let downloading = async || {
+        until("the projector download", Duration::from_secs(20), || async {
+            let jobs = ask("engine:downloads", json!([])).await;
+            jobs.as_array().unwrap().iter().any(|j| j["id"] == JOB && j["state"] == "downloading").then_some(())
+        })
+        .await
+    };
+    let last_saw = || model.requests.lock().unwrap().last().unwrap()["messages"].to_string().contains("image_url");
+
+    let size = crate::engine::tiny_gguf("clip", "Projector").len() as f64;
+    let offer = ask("engine:visionFile", json!([MODEL])).await;
+    assert_eq!((offer["bytes"].as_f64(), offer["held"].clone()), (Some(size), json!(false)), "{offer}");
+
+    // Always install: the turn itself starts the download. Cancelled, it answers without the photo.
+    ask("settings:update", json!([{ "installForFiles": true }])).await;
+    send("t_cancel").await;
+    downloading().await;
+    assert!(model.requests.lock().unwrap().is_empty(), "nothing is asked while the file downloads");
+    ask("engine:cancelDownload", json!([JOB])).await;
+    turn_record(&rig, "t_cancel", "s_see").await;
+    assert!(!last_saw());
+    assert_eq!(ask("engine:visionFile", json!([MODEL])).await["held"], true);
+
+    // Cancelled once, so the next turn does not start it again.
+    send("t_held").await;
+    turn_record(&rig, "t_held", "s_see").await;
+    assert!(!last_saw());
+
+    // Asked for in the composer: the reply waits and sees the photo.
+    ask("engine:downloadCompanions", json!([MODEL])).await;
+    downloading().await;
+    send("t_see").await;
+    // The cancelled request may still hold the gate's first place.
+    permits.add_permits(2);
+    turn_record(&rig, "t_see", "s_see").await;
+    assert!(last_saw(), "{:?}", model.requests.lock().unwrap().last());
+    assert_eq!(ask("engine:visionFile", json!([MODEL])).await, Value::Null);
+}
