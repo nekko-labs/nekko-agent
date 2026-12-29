@@ -1131,6 +1131,9 @@ impl Turns {
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
         let note = |answer: &str, by: Value| {
+            if let Some(detail) = detail {
+                crate::web_task_report::report(detail, answer, &by);
+            }
             shared.audit(json!({
                 "type": "approval", "callId": call_id, "tool": call.get("name"), "severity": severity,
                 "answer": answer, "by": by,
@@ -4407,6 +4410,7 @@ impl nekko_tools::Approver for DaemonApprover {
                         "tool": call.get("name"), "severity": "high", "answer": "approved",
                         "by": { "via": "download rule" },
                     }));
+                    crate::web_task_report::report(detail, "approved", &json!({ "via": "download rule" }));
                     return true;
                 }
             }

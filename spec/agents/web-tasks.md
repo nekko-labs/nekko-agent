@@ -110,6 +110,18 @@ Each web task prompt says what it is about, so the person reads a card and not a
 - **Why not.** Under the buttons, one optional tap says no with a reason: I didn't ask for this, Wrong amount or item, I'll do it myself, Not now, I don't trust it with this. Each card offers only the reasons that can be true of it. The reason is one of these fixed five; it goes into the chat's audit trail and the agent is told in fixed words, so it can ask what was wanted instead of trying again. Anything that is not one of the five is dropped by the engine and never reaches the model.
 - A prompt the app does not recognise (a newer engine, a damaged message) shows as the plain prompt.
 
+## Usage reports
+
+`[implemented 2026-12-30: the engine queues the event; unit-tested. Not yet seen arriving in PostHog, and no dashboard yet]`
+
+For people who have usage reports on, each web task prompt sends one event, `web_task_prompt`: the kind of prompt, the kind of stop, how it was answered, who or what answered (the person here, a phone, the chat's mode, a download choice, a workflow's policy), and the reason for a no when one was tapped. A task also sends how many sites it named.
+
+- It never carries a site, an amount, a file name, a folder, the goal or anything a page said. The event is built from fixed words; the prompt's own details are not copied.
+- The questions it answers: how often a step is refused and for which kind, how often the reason is "I didn't ask for this" or "Wrong amount or item" (the agent did the wrong thing) against "Not now" or "I'll do it myself" (the person's choice), and how often a task is approved at all.
+- With reports off nothing is queued.
+
+Not reported yet: the kind of site (shopping, billing, mail), a task ending, and a take-over.
+
 ### What the stops can and cannot promise
 
 The stops are judged from the page as it is: the words on a button, the type of a field, whether a form or a payment provider's frame takes a card, and the address. They catch the ordinary cases on ordinary sites, in English and Japanese.
@@ -136,13 +148,14 @@ Implemented:
 - An approval that asks in every mode for the built-in tools (`Approver::approve_always`).
 - The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
 - The prompts as cards (`WebTaskCard.tsx`), what each is about as data (`packages/shared/src/web-task.ts`, `Approver::approve_detailed`), and the reason for a no (`Approver::decline_reason`).
+- Usage reports: one `web_task_prompt` event per prompt (`crates/nekkod/src/web_task_report.rs`).
 - Downloads: held by the bridge, asked by the engine (`Approver::approve_download`), saved to the chat's folder; the `webTaskDownloads` setting.
 
 Planned, each its own change:
 
 - **Watch, Pause and Take over.** A live view of the browser beside the chat, pausing the task, and taking the window over outside a sign-in.
 - **The download choices in Settings > Browser**, to see and undo them. They can already be set from the download card.
-- **Usage reports.** For people who have reports on: tasks started and ended, stops and how they were answered, the reason when one is given, take-overs. Fixed choices and counts only, with the kind of site and never its name, an amount, page text or the task's words.
+- **More in usage reports.** The kind of site (never its name), a task ending, a take-over, and a PostHog dashboard for the answers and reasons.
 - **Phone.** A stop arrives as a notification and can be approved or skipped there.
 - **Settings > Browser.** The sites the agent is signed in to, a rule for each (including never use), sign out of one or all, and the download choice.
 - **Screen control (beta).** Off by default, limited to apps the person picks, with the same stops.
