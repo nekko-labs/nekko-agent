@@ -7,7 +7,7 @@ import { UserIcon } from '../../icons.js';
 import { tx } from '../../texts.js';
 import { here, tiers, type Tier } from '../../views/fleetRouting.js';
 import { ComputerArt } from './ComputerArt.js';
-import { ART, LIVE, type Automation, type FleetRow, type HostPart, type Live, type Work } from './fleetRows.js';
+import { ART, LIVE, type Automation, type Doing, type FleetRow, type HostPart, type Live, type Work } from './fleetRows.js';
 import type { ArtState } from './fleetArt.js';
 import { HoursEditor, partFor, WhenPicker, whenOf } from './WhenPicker.js';
 
@@ -64,10 +64,18 @@ function nowLine(r: FleetRow): string {
   }
 }
 
+/** One thing a computer is doing, with its chat to open; on the whole fleet's list, the computer it is on. */
+function Now({ d, on, onChoose }: { d: Doing; on?: FleetRow; onChoose?: () => void }) {
+  return <Item title={d.title} detail={d.detail ?? tx('Working')} action={on
+    ? <button type="button" className="btn btn-quiet max-w-28 truncate" onClick={onChoose}>{nameOf(on)}</button>
+    : d.sessionId && <button type="button" className="btn btn-quiet" onClick={() => openChat(d.sessionId!)}>{tx('Open')}</button>} />;
+}
+const SHOWN = 6;
+
 const openChat = (id: string) => useStore.getState().focusChatOnWall(id, { keepLayout: true });
 
 function One({ row, work, queue, onBack, onAllocation }: { row: FleetRow; work: Work; queue: Queued[]; onBack: () => void; onAllocation: () => void }) {
-  const jobs = work.jobs[row.id] ?? [], automations = work.automations[row.id] ?? [], next = couldTake(row.host, queue);
+  const now = work.now[row.id] ?? [], automations = work.automations[row.id] ?? [], next = couldTake(row.host, queue);
   return <>
     <button type="button" className="text-xs font-medium text-accent hover:underline" data-fleet-panel-back onClick={onBack}>{tx('All computers')}</button>
     <div className="mt-3 flex items-center gap-3">
@@ -75,7 +83,7 @@ function One({ row, work, queue, onBack, onAllocation }: { row: FleetRow; work: 
       <div className="min-w-0"><h2 className="truncate">{nameOf(row)}</h2><p className="text-xs text-ink-faint">{partLine(row.host)}</p></div>
     </div>
     <Section title={tx('Now')}>
-      {jobs.length ? <ul>{jobs.map((j) => <Item key={j.id} title={j.title} detail={tx('Working')} action={<button type="button" className="btn btn-quiet" onClick={() => openChat(j.id)}>{tx('Open')}</button>} />)}</ul>
+      {now.length ? <ul>{now.map((d) => <Now key={d.id} d={d} />)}</ul>
         : <p className="fleet-note">{nowLine(row)}</p>}
     </Section>
     {next.length > 0 && <Section title={tx('Could take next')} count={next.length}><ul>{next.slice(0, 3).map((q) => <Item key={q.id} title={q.text} />)}</ul></Section>}
@@ -88,6 +96,11 @@ function One({ row, work, queue, onBack, onAllocation }: { row: FleetRow; work: 
 function Everyone({ rows, work, queue, only, onOnly, onChoose, onTasks }: { rows: FleetRow[]; work: Work; queue: Queued[]; only: Total | null; onOnly: (t: Total | null) => void; onChoose: (id: string) => void; onTasks: () => void }) {
   const soon = rows.flatMap((r) => (work.automations[r.id] ?? []).map((a) => ({ a, r })))
     .sort((x, y) => Number(!!y.a.waitingSince) - Number(!!x.a.waitingSince) || (x.a.waitingSince ?? x.a.nextRunAt!) - (y.a.waitingSince ?? y.a.nextRunAt!));
+  // A computer at work on a chat this app can't see still counts as working.
+  const busy = rows.flatMap((r) => {
+    const now = work.now[r.id] ?? [];
+    return (now.length || r.live !== 'working' ? now : [{ id: 'unseen', kind: 'chat' as const, title: tx('Working on a chat.') }]).map((d) => ({ d, r }));
+  });
   return <>
     <h2>{rows.length === 1 ? tx('1 computer') : tx('{n} computers', { n: rows.length.toLocaleString() })}</h2>
     <div className="fleet-totals" data-fleet-figures>
@@ -95,6 +108,11 @@ function Everyone({ rows, work, queue, only, onOnly, onChoose, onTasks }: { rows
         {t === 'person' ? <UserIcon className="h-5 w-[30px] shrink-0 text-ink-soft" /> : <ComputerArt kind="pc" state={TOTAL_ART[t]} width={30} />}<span><b>{rows.filter((r) => totalOf(r.live) === t).length.toLocaleString()}</b>{totalWord(t)}</span>
       </button>)}
     </div>
+    <Section title={tx('Working now')} count={busy.length}>
+      {busy.length ? <ul data-fleet-now>{busy.slice(0, SHOWN).map(({ d, r }) => <Now key={r.id + d.id} d={d} on={r} onChoose={() => onChoose(r.id)} />)}</ul>
+        : <p className="fleet-note">{tx('Nothing is running.')}</p>}
+      {busy.length > SHOWN && <p className="fleet-note">{tx('and {n} more', { n: busy.length - SHOWN })}</p>}
+    </Section>
     <Section title={tx('Waiting')} count={queue.length}>
       {queue.length ? <ul>{queue.slice(0, 3).map((q) => <Item key={q.id} title={q.text} detail={tx('For the first computer that can take it')} action={<button type="button" className="btn btn-quiet" onClick={() => cancelQueued(q.id)}>{tx('Cancel')}</button>} />)}</ul>
         : <p className="fleet-note">{tx('Nothing is waiting.')}</p>}
