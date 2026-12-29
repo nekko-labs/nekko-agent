@@ -96,6 +96,8 @@ pub struct Policy {
     /// `PHONE_READ_CHANNELS` / `PHONE_CHANGE_CHANNELS` (IO-33).
     pub read_channels: Vec<String>,
     pub change_channels: Vec<String>,
+    /// `PHONE_AUTOMATION_CHANNELS`: Change, a proof per call and the owner's yes for the phone.
+    pub automation_channels: Vec<String>,
     /// `PHONE_AGENT_CHANNELS`: the Change switch, no proof per call.
     pub agent_channels: Vec<String>,
     /// `PHONE_SAFETY_EXIT_CHANNELS` (SK-3): agent class, but no switch, proof or step-up.
@@ -226,6 +228,7 @@ pub fn policy() -> &'static Policy {
             computer_icons: strings(&v["computerAccess"]["icons"]),
             read_channels: strings(&v["readChannels"]),
             change_channels: strings(&v["changeChannels"]),
+            automation_channels: strings(&v["automations"]["channels"]),
             agent_channels: strings(&v["agentChannels"]),
             safety_exits: strings(&v["safetyExits"]),
             open_channels: strings(&v["openChannels"]),
@@ -285,12 +288,17 @@ fn privacy_preview_view(result: &Value) -> Value {
     })
 }
 
-fn denied(code: &'static str, detail: impl Into<String>) -> Denied {
+pub(crate) fn denied(code: &'static str, detail: impl Into<String>) -> Denied {
     Denied { code, detail: detail.into() }
 }
 
 fn has(list: &[String], s: &str) -> bool {
     list.iter().any(|x| x == s)
+}
+
+/// The two automation reads the gate answers itself (#5832).
+fn is_automation_read(channel: &str) -> bool {
+    matches!(channel, crate::phone_automations::ACCESS | crate::phone_automations::FLOW)
 }
 
 /// Whether `channel` is refused regardless of the allowlist.
@@ -551,6 +559,10 @@ impl Upload {
 pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
     if !channel_allowed(channel) {
         return Err(denied("channel-denied", channel));
+    }
+    // Only the gate knows the owner's yes (`Gate::automation`): nothing gets here past it.
+    if crate::phone_automations::is_change(channel) || is_automation_read(channel) {
+        return Err(denied("automations-ask", channel));
     }
     if policy().terminal.is_terminal(channel) {
         return crate::phone_terminal::problem(channel, args).map_or(Ok(Screened::default()), Err);
@@ -1489,11 +1501,33 @@ pub trait Devices: Send + Sync {
     fn sign_out(&self, _id: &str) -> Result<(), String> {
         Err("signing out is not available here".into())
     }
+    /// The owner's answer for this phone changing automations (#5832). A registry
+    /// that keeps none has given no yes.
+    fn automations(&self, _id: &str) -> AutomationsYes {
+        AutomationsYes::None
+    }
+    /// As [`Self::automations`], and when there is no answer yet, ask the owner
+    /// on the computer. Only a call that passed every other check gets here.
+    fn automations_asked(&self, _id: &str) -> AutomationsYes {
+        AutomationsYes::Declined
+    }
     /// `remote:stop` (SK-3): remote access off, every phone kicked, and who
     /// stopped it recorded for the desktop.
     fn stop_remote(&self, _id: &str) -> Result<(), String> {
         Err("stopping remote access is not available here".into())
     }
+}
+
+/// The owner's answer for one phone changing automations (#5832).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutomationsYes {
+    Allowed,
+    /// The question is open on the computer.
+    Asked,
+    /// Turned down or taken back moments ago: the computer does not ask again yet.
+    Declined,
+    /// Never asked, or long ago.
+    None,
 }
 
 /// Which IO-33 class a channel is in.
@@ -1503,6 +1537,8 @@ pub enum Class {
     Read,
     /// The Change switch and a signed proof per call.
     Change,
+    /// As `Change`, and then the owner's yes for this phone (phone_automations.rs).
+    Automation,
     /// The Change switch, no proof (except a mode raise).
     Agent,
     /// Any paired phone.
@@ -1515,6 +1551,7 @@ pub enum Class {
 pub struct Classes {
     pub read: Vec<String>,
     pub change: Vec<String>,
+    pub automation: Vec<String>,
     pub agent: Vec<String>,
     pub open: Vec<String>,
 }
@@ -1525,6 +1562,7 @@ impl Classes {
         Self {
             read: p.read_channels.clone(),
             change: p.change_channels.clone(),
+            automation: p.automation_channels.clone(),
             agent: p.agent_channels.clone(),
             open: p.open_channels.clone(),
         }
@@ -1533,6 +1571,8 @@ impl Classes {
     pub fn of(&self, channel: &str) -> Option<Class> {
         if has(&self.change, channel) {
             Some(Class::Change)
+        } else if has(&self.automation, channel) {
+            Some(Class::Automation)
         } else if has(&self.agent, channel) {
             Some(Class::Agent)
         } else if has(&self.read, channel) {
@@ -1658,6 +1698,9 @@ impl Gate {
                 if channel == policy().step_up.challenge_channel {
                     return Ok(self.challenge(&who));
                 }
+                if is_automation_read(&channel) {
+                    return self.automation_read(&who, &channel, &args).await;
+                }
                 if channel == "files:read"
                     && device.computer
                     && args.get(2).and_then(|v| v.get("copy")) == Some(&Value::Bool(true))
@@ -1671,6 +1714,11 @@ impl Gate {
                 }
                 call(&self.run, channel, args).await
             }
+            Class::Automation => {
+                let out = self.automation(&who, &channel, &args).await;
+                self.record(&who, &channel, out.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
+                out
+            }
             Class::Change => {
                 if let Err(d) = self.check_change(&who, &channel, &args) {
                     self.record(&who, &channel, Err(d.code.to_string()));
@@ -1681,6 +1729,72 @@ impl Gate {
                 result
             }
         }
+    }
+
+    /// Making, changing, stopping or deleting an automation (#5832): the Change
+    /// switch and a signed proof, a call that holds nothing a phone may not send,
+    /// the owner's yes for this phone, and the authenticator for a change that
+    /// lets the automation do more. Turning one off or pausing it needs only the
+    /// first two. The yes is read last, after everything that waits, so taking it
+    /// back on the computer holds from that moment.
+    async fn automation(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<Value, String> {
+        use crate::phone_automations as auto;
+        let refuse = |d: Denied| d.to_string();
+        self.check_change(who, channel, args).map_err(refuse)?;
+        let auto::Call { mut args, off } = auto::screen(channel, args).map_err(refuse)?;
+        let mut widens = false;
+        if channel == "workflow:create" {
+            args[0] = auto::prepare(None, args[0].take(), &auto::new_secret).map_err(refuse)?;
+            widens = auto::widens(None, &args[0]);
+        } else if channel == "workflow:update" && !off {
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            let was = auto::find(&all, args[0].as_str().unwrap_or_default());
+            let was = was.ok_or_else(|| denied("value-invalid", "automation id").to_string())?;
+            args[1] = auto::prepare(Some(was), args[1].take(), &auto::new_secret).map_err(refuse)?;
+            widens = auto::widens(Some(was), &args[1]);
+        } else if channel == "task:create" {
+            // A task has every tool of its folder, as an automation made without `toolAccess` does.
+            widens = true;
+        } else if channel == "task:update" && !off {
+            let id = args[0].as_str().unwrap_or_default();
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            if let Some(was) = auto::find(&all, id) {
+                let fields = auto::task_fields_of(was, &args[1]);
+                let fields = auto::prepare(Some(was), fields, &auto::new_secret).map_err(refuse)?;
+                widens = auto::widens(Some(was), &fields);
+            } else {
+                let all = (self.run)("tasks:list".to_string(), json!([])).await?;
+                let was = all.as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(id));
+                widens = auto::task_widens(was.unwrap_or(&Value::Null), &args[1]);
+            }
+        }
+        if !off {
+            match self.devices.automations_asked(&who.device_id) {
+                AutomationsYes::Allowed => {}
+                AutomationsYes::Declined => return Err(denied("automations-refused", channel).to_string()),
+                _ => return Err(denied("automations-ask", channel).to_string()),
+            }
+        }
+        if widens {
+            self.check_step_up(who, channel).map_err(refuse)?;
+        }
+        let out = (self.run)(channel.to_string(), Value::Array(args)).await?;
+        Ok(match channel {
+            "workflow:create" | "workflow:update" => auto::workflow_view(&out),
+            "task:create" | "task:update" | "task:delete" => crate::phone_views::tasks(&out, &policy().views),
+            _ => Value::Null,
+        })
+    }
+
+    /// `automations:access` and `automations:flow`, the Read switch already checked.
+    async fn automation_read(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<Value, String> {
+        if channel == crate::phone_automations::ACCESS {
+            let yes = self.devices.automations(&who.device_id);
+            return Ok(json!({ "allowed": yes == AutomationsYes::Allowed, "asked": yes == AutomationsYes::Asked }));
+        }
+        let id = crate::phone_automations::flow_id(args).map_err(|d| d.to_string())?;
+        let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+        Ok(crate::phone_automations::flow_view(&all, id))
     }
 
     /// A narrow service surface. Discovery explains host support even while
@@ -4576,9 +4690,9 @@ mod tests {
             "voice:install",
             "connector:connect",
             "mcp:status",
-            "task:create",
-            "task:delete",
-            "workflow:update",
+            "workflow:duplicate",
+            "workflow:event",
+            "workflow:webhook",
             "pr:continueStack",
             "pr:linkStack",
             "turn:pending",

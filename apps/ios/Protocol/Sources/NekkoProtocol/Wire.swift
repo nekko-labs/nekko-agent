@@ -213,6 +213,9 @@ public enum Channels {
         fleetRunners, "sessions:finderText",
         // Allowed for clients that aren't this app: a connected computer's plan changes and model settings.
         "chat:steer", chatInterruptQueued, "engine:settings", "engine:saveModelPreset", "engine:unloadAll", "model:load",
+        // Making and changing automations after the owner's yes on the computer (#5832). No screen here calls them yet.
+        "automations:access", "automations:flow", "task:create", "task:delete", "task:update",
+        "workflow:cancel", "workflow:create", "workflow:delete", "workflow:update",
         // IO-33 FA-3, FA-6 (Terminal.swift).
         TerminalChannels.list, TerminalChannels.tail, TerminalChannels.sshHosts, TerminalChannels.create, TerminalChannels.sshOpen,
         TerminalChannels.write, TerminalChannels.resize, TerminalChannels.signal, TerminalChannels.close,

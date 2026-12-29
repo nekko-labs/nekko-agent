@@ -1127,3 +1127,127 @@ async fn the_daemon_runs_the_telegram_bridge() {
     drop(d);
     std::fs::remove_dir_all(&data).ok();
 }
+
+/// #5832 over the real relay agent and the real automations: a phone's first
+/// change is refused and puts the question on the computer (the hub event and
+/// `remote:status`); after the owner's yes it makes, reads, changes and deletes
+/// one; taken back, only turning one off still works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_changes_automations_only_after_the_owners_yes() {
+    use base64::Engine;
+    let data = std::env::temp_dir().join(format!("nekkod-remote-automations-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let d = start_with(&data);
+    let relay = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
+    post(d.port, "remote:enable", json!([format!("ws://127.0.0.1:{relay_port}/")]), Some(TOKEN)).await;
+    let (_, pairing) = post(d.port, "remote:pairing", json!([]), Some(TOKEN)).await;
+    let (room, secret) = (pairing["room"].as_str().unwrap().to_string(), pairing["key"].as_str().unwrap().to_string());
+    let (tcp, _) =
+        tokio::time::timeout(Duration::from_secs(20), relay.accept()).await.expect("the agent dials").unwrap();
+    let mut agent = tokio_tungstenite::accept_async(tcp).await.unwrap();
+    let key = Phones::new(&room, &secret);
+    let (_, grant) = post(d.port, "remote:pair", json!([]), Some(TOKEN)).await;
+    open_conn(&mut agent, &key, &key, "c1").await;
+    let send = |v: Value| Message::text(json!({ "type": "c", "cid": "c1", "data": key.data("c1", v) }).to_string());
+    let hello = json!({ "type": "hello", "deviceId": "phone-1", "name": "Pixel", "platform": "android", "pair": grant["code"] });
+    agent.send(send(hello)).await.unwrap();
+    while next_agent_frame(&mut agent, &key).await.1.is_none_or(|s| s["type"] != "welcome") {}
+
+    let k = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+    let mut id = 0;
+    let mut ask = async |channel: &str, args: Value| {
+        id += 1;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let proof = change_proof(&k, "phone-1", channel, &args, now + i64::from(id));
+        agent
+            .send(send(json!({ "type": "req", "id": id, "channel": channel, "args": args, "proof": proof })))
+            .await
+            .unwrap();
+        reply_to(&mut agent, &key, "c1", id, &mut Vec::new()).await
+    };
+    let refused = |code: &str, c: &str| json!(format!("Not allowed from a paired phone ({code}): {c}"));
+    let public = base64::engine::general_purpose::STANDARD.encode(k.verifying_key().to_encoded_point(false).as_bytes());
+    let res = ask("device:registerKey", json!([public])).await;
+    assert_eq!(res["result"], json!({ "registered": true }), "{res}");
+
+    let made = json!([{ "name": "Morning", "steps": [{ "id": "a", "name": "Say", "kind": "prompt", "run": "Say hi" }],
+        "triggers": [{ "id": "t", "kind": "webhook" }] }]);
+    let res = ask("workflow:create", made.clone()).await;
+    assert_eq!(res["error"], refused("automations-ask", "workflow:create"), "{res}");
+    let (_, status) = post(d.port, "remote:status", json!([]), Some(TOKEN)).await;
+    assert_eq!(status["automationPhones"][0]["state"], "asked", "{status}");
+    assert_eq!(status["automationPhones"][0]["name"], "Pixel");
+    let res = ask("remote:allowAutomations", json!(["phone-1"])).await;
+    assert_eq!(res["error"], refused("channel-denied", "remote:allowAutomations"));
+    let (_, list) = post(d.port, "workflows:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list["workflows"], json!([]), "nothing was made");
+
+    post(d.port, "remote:allowAutomations", json!(["phone-1"]), Some(TOKEN)).await;
+    let res = ask("workflow:create", made).await;
+    let wf = res["result"]["id"].as_str().unwrap_or_else(|| panic!("made: {res}")).to_string();
+    let (_, list) = post(d.port, "workflows:list", json!([]), Some(TOKEN)).await;
+    let secret = list["workflows"][0]["triggers"][0]["webhookSecret"].as_str().expect("a secret made here").to_string();
+    let flow = ask("automations:flow", json!([wf])).await;
+    assert_eq!(flow["result"]["workflow"]["steps"][0]["run"], "Say hi", "{flow}");
+    assert_eq!(flow["result"]["workflow"]["triggers"][0]["hasSecret"], true);
+    assert!(!flow.to_string().contains(&secret) && !res.to_string().contains(&secret));
+    let triggers = flow["result"]["workflow"]["triggers"].clone();
+    let res = ask("workflow:update", json!([wf, { "name": "Evening", "triggers": triggers }])).await;
+    assert_eq!(res["result"]["name"], "Evening", "{res}");
+    let (_, list) = post(d.port, "workflows:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list["workflows"][0]["triggers"][0]["webhookSecret"], secret.as_str(), "kept");
+
+    // One made as a chat task is in the same list (#5803), behind the same yes through either call.
+    let at = 4_000_000_000_000_u64;
+    let res =
+        ask("task:create", json!([{ "title": "Once", "kind": "scheduled", "prompt": "Say hi", "runAt": at }])).await;
+    let task = res["result"][0]["id"].as_str().unwrap_or_else(|| panic!("made: {res}")).to_string();
+    let flow = ask("automations:flow", json!([task])).await;
+    let mut when = flow["result"]["workflow"]["triggers"].clone();
+    assert_eq!(when[0]["runAt"].as_u64(), Some(at), "{flow}");
+    assert!(flow["result"]["workflow"].get("chat").is_none(), "{flow}");
+    when[0]["runAt"] = json!(at + 60_000);
+    let res = ask("workflow:update", json!([task, { "triggers": when }])).await;
+    assert_eq!(res["result"]["triggers"][0]["runAt"].as_u64(), Some(at + 60_000), "{res}");
+    let res = ask("task:update", json!([task, { "prompt": "Say bye" }])).await;
+    assert!(res["result"].is_array(), "{res}");
+    let flow = ask("automations:flow", json!([task])).await;
+    assert_eq!(flow["result"]["workflow"]["steps"][0]["run"], "Say bye", "{flow}");
+    assert_eq!(flow["result"]["workflow"]["triggers"][0]["runAt"].as_u64(), Some(at + 60_000), "{flow}");
+
+    post(d.port, "remote:stopAutomations", json!(["phone-1"]), Some(TOKEN)).await;
+    let res = ask("workflow:delete", json!([wf])).await;
+    assert_eq!(res["error"], refused("automations-refused", "workflow:delete"));
+    let res = ask("task:update", json!([task, { "prompt": "Else" }])).await;
+    assert_eq!(res["error"], refused("automations-refused", "task:update"));
+    let res = ask("workflow:update", json!([task, { "name": "Else" }])).await;
+    assert_eq!(res["error"], refused("automations-refused", "workflow:update"));
+    let res = ask("task:update", json!([task, { "status": "paused" }])).await;
+    assert!(res["result"].is_array(), "pausing never waits: {res}");
+    let res = ask("workflow:update", json!([wf, { "enabled": false }])).await;
+    assert_eq!(res["result"]["enabled"], false, "turning off never waits: {res}");
+    let (_, log) = post(d.port, "remote:activity", json!(["phone-1"]), Some(TOKEN)).await;
+    let log: Vec<(&str, bool)> =
+        log.as_array().unwrap().iter().map(|e| (e["channel"].as_str().unwrap(), e["ok"] == true)).collect();
+    assert_eq!(
+        log,
+        [
+            ("device:registerKey", true),
+            ("workflow:create", false),
+            ("workflow:create", true),
+            ("workflow:update", true),
+            ("task:create", true),
+            ("workflow:update", true),
+            ("task:update", true),
+            ("workflow:delete", false),
+            ("task:update", false),
+            ("workflow:update", false),
+            ("task:update", true),
+            ("workflow:update", true),
+        ]
+    );
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}

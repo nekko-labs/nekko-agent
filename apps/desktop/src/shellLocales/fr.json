@@ -72,5 +72,8 @@
   "{chat}: continuing where it stopped.": "{chat} : reprend là où il s’était arrêté.",
   "{chat}: open it and press Retry to carry on.": "{chat} : ouvrez-le et cliquez sur Réessayer pour continuer.",
   "{name} failed": "{name} a échoué",
-  "{name} finished": "{name} est terminé"
+  "{name} finished": "{name} est terminé",
+  "Let {name} change automations?": "Autoriser {name} à modifier les automatisations ?",
+  "your phone": "votre téléphone",
+  "It can’t until you say yes on this computer": "Impossible tant que vous n’avez pas accepté sur cet ordinateur"
 }
