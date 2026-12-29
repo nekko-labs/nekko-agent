@@ -39,6 +39,8 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
 /* An entrance, not a loop: paused at its first frame, the open menu would be blank. */
 html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
+/* The update screens open as the app starts, often behind another window: paused at its first frame, one is invisible. */
+html[data-app-inactive] .moment, html[data-app-inactive] .moment * { animation-play-state: running !important; }
 /* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
@@ -1492,13 +1494,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .statusbar { animation-name: statusbar-fade; } }
 @keyframes statusbar-fade { from { opacity: 0; } }
 
-.titlebar-update-offer {
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-}
-
 .update-pill {
   display: inline-flex;
   min-height: 18px;
@@ -1560,6 +1555,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 
 .update-busy {
   color: var(--ink-soft);
+}
+
+.update-downloading {
+  display: inline-flex;
+  min-width: 112px;
+  align-items: center;
+  gap: 8px;
 }
 
 .update-progress-pill {
@@ -1646,67 +1648,36 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   font-weight: 600;
 }
 
-.update-offer-label {
-  display: inline-flex;
-  height: 26px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 2px;
-  border-radius: 7px;
-  color: var(--ink-soft);
-  font-weight: 550;
-}
-
-.update-offer-label b {
-  color: var(--ink);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.update-arrow {
-  display: inline-grid;
-  width: 21px;
-  height: 21px;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
-  font-size: var(--text-sm);
-  font-weight: 750;
-}
-
 .title-update-action {
   display: inline-flex;
-  min-height: 26px;
+  min-height: 28px;
   align-items: center;
   justify-content: center;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--ink-soft);
+  padding: 0 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--ink);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease, filter 0.12s ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
+.title-update-action:active { transform: scale(0.97); }
+
 @media (hover: hover) {
-  .title-update-action:hover {
-    border-color: color-mix(in srgb, var(--ink-faint) 55%, var(--line));
-    color: var(--ink);
-  }
+  .title-update-action:hover { background: color-mix(in srgb, var(--surface-2) 92%, var(--ink)); }
 }
 
 .title-update-primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--cta);
+  color: var(--cta-ink);
 }
 
 @media (hover: hover) {
   .title-update-primary:hover {
-    color: #fff;
-    filter: brightness(1.06) saturate(1.05);
+    background: var(--cta-hover);
+    color: var(--cta-ink);
   }
 }
 

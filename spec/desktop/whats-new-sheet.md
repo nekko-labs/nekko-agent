@@ -32,15 +32,15 @@ User intent (Philip, 2026-11-15): build it from the design system, with Gentlefa
 
 User intent (Kai, #2810, 2026-11-14): people who never click the pill never see what changed; release notes that pop up too often annoy (Obsidian, VS Code complaints), hence the four safeguards.
 
-- On the first launch on a newer MAJOR.MINOR line (0.10 → 0.11), the sheet opens by itself, once. The title-bar pill does not show on that launch: the sheet replaces it.
+- On the first launch on a newer MAJOR.MINOR line (0.10 → 0.11), "You're all caught up." opens by itself, once `[updated 2026-12-29]`: the new version as a large number on the theme's colour, with "What's new" and "Close". What's new shows the highlights of every line since the one they came from, a tab for each, in the panel [update prompts](update-prompts.md) use; "Show after updates" is in its footer. The title-bar pill does not show on that launch. The sheet above is for opening by hand.
 - It does not open by itself on a first install, on a nightly or patch in the same line, on a development build, on a move to an older line, when the line has no highlights, in the Local Web UI (its version is the server's), or when "Show after updates" is off.
 - **Doesn't interrupt work.** If an agent is running or waiting for an answer, or another dialog is open (setup, the zones intro), the sheet waits and opens once none is, in the same session. If the app quits first, it opens on the next launch.
-- **Never twice.** Once the sheet has been open for a line (by itself, from the pill, Settings, About or the palette) or the pill's ✕ dismissed it, it does not open by itself for that line again. The line last shown is kept on this computer, beside the last version run, since it is a fact about this install and not a preference.
-- **An off switch.** "Show after updates" in the sheet's footer and "Show what's new after updates" in Settings › Updates, under "App updates", are one setting, on by default. Off stops only the opening by itself: the pill and the four ways to open it by hand stay.
+- **Never twice.** Once a line has been shown (by itself, from the pill, Settings, About or the palette) or the pill's ✕ dismissed it, it does not open by itself for that line again. The line last shown is kept on this computer, beside the last version run, since it is a fact about this install and not a preference.
+- **An off switch.** "Show after updates" in the footer of either and "Show what's new after updates" in Settings › Updates, under "App updates", are one setting, on by default. Off stops only the opening by itself: the pill and the four ways to open it by hand stay.
 
 ## Where highlights come from
 
-- `docs/hub/whats-new.json`, the file the website's What's new page is built from ([whats-new-page.md](../brand/whats-new-page.md)). The build bundles it, so the sheet makes no network call. Keyed by MAJOR.MINOR; the sheet reads each line's `highlights` and, from each, `title`, `detail`, `pr` and `icon`.
+- `docs/hub/whats-new.json`, the file the website's What's new page is built from ([whats-new-page.md](../brand/whats-new-page.md)). The build bundles it, so the sheet makes no network call. Each release also publishes it beside its update feed, for [update prompts](update-prompts.md). Keyed by MAJOR.MINOR; the sheet reads each line's `highlights` and, from each, `title`, `detail`, `pr` and `icon`.
 
   ```json
   { "0.10": { "date": "…", "tag": "…", "intro": "…", "contributors": ["…"], "highlights": [{ "title": "…", "detail": "…", "pr": 2732, "icon": "settings", "authors": ["…"] }] } }
@@ -86,5 +86,5 @@ User intent (Kai, #2810, 2026-11-14): people who never click the pill never see 
 | --- | --- |
 | The sheet and the four ways to open it by hand | Implemented |
 | Highlights from `docs/hub/whats-new.json`, shared with the website; "See every change ↗" opens the website page | Implemented |
-| Opens once on the first launch on a newer MAJOR.MINOR line; "Show after updates" switch in the footer and in Settings › Updates; waits until no agent is running; never shows a line twice | Implemented |
+| "You're all caught up." opens once on the first launch on a newer MAJOR.MINOR line; "Show after updates" switch in the footer and in Settings › Updates; waits until no agent is running; never shows a line twice | Implemented |
 | A larger layout for major releases | Undecided |

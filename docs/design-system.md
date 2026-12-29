@@ -58,6 +58,10 @@ Geist for the interface, Geist Mono for code, paths and numbers in tables (Setti
 | Group label, popover | 12 / 600 | ink-soft |
 | Detail, meta | 12 or 11 / 400 | ink-faint |
 
+### Update moments
+
+The update screens ([spec](../spec/desktop/update-prompts.md)) are the one place with display type: a version or a percentage up to 440, a headline up to 68/700, highlights at 20/600 and buttons 44 tall with a mouse too. They are rare, open only as the app starts or when asked for, and have one job. Colours are still tokens (`--cta` as the large area, its text checked for contrast) and motion still follows the table below, apart from the download's rise and the scenes that take turns. Nothing else borrows these sizes.
+
 ## Colour
 
 A component reads a token, never a hex value, `rgb()`, a Tailwind palette class (`text-red-400`) or `white`/`black`, and never `var(--token, #fallback)`: the token always exists. The one exception is third-party marks (provider and connector logos) in the `*Icons.tsx` files.
