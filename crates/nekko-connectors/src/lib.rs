@@ -12,6 +12,7 @@ pub mod apple;
 pub mod connectors;
 pub mod gateway;
 pub mod github;
+pub mod gmail_compose;
 pub mod http;
 pub mod js;
 pub mod my_tasks;
