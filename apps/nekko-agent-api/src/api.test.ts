@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./db.js";
@@ -244,14 +245,24 @@ describe("GET /v1/cloud/availability", () => {
 });
 
 describe("response headers", () => {
-  it("keep pages out of frames and without scripts, and stop type guessing everywhere", async () => {
+  it("keep pages out of frames and run only the scripts we ship, and stop type guessing everywhere", async () => {
     const app = buildServer({ db, allowedOrigins: [] });
     for (const url of ["/v1/signups/confirm?token=x", "/v1/signups/unsubscribe?token=x", "/v1/newsletters/unsubscribe?token=x"]) {
       const res = await app.inject({ method: "GET", url });
       expect(res.headers["content-type"], url).toContain("text/html");
       expect(res.headers["content-security-policy"], url).toMatch(/default-src 'none'.*form-action 'self'.*frame-ancestors 'none'/);
       expect(res.headers["x-content-type-options"], url).toBe("nosniff");
-      expect(res.body).not.toMatch(/<script|<link|@import/);
+      // Only our own inline scripts, each allowed by its hash; from elsewhere, only the website's fonts.
+      const policy = String(res.headers["content-security-policy"]);
+      expect(policy, url).not.toMatch(/script-src[^;]*(unsafe|https?:|\*|'self')/);
+      const scripts = res.body.split("<script").slice(1);
+      for (const s of scripts) {
+        const code = s.slice(1, s.indexOf("</script>"));
+        expect(s[0], url).toBe(">");
+        expect(policy, url).toContain(`'sha256-${createHash("sha256").update(code).digest("base64")}'`);
+      }
+      expect(res.body).not.toMatch(/@import/);
+      for (const l of res.body.split("<link").slice(1)) expect(l, url).toMatch(/^ rel="preload" as="font" [^>]*href="https:\/\/nekkoagent\.com\/fonts\//);
     }
     const json = await app.inject({ method: "GET", url: "/healthz" });
     expect(json.headers["x-content-type-options"]).toBe("nosniff");

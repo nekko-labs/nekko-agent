@@ -7,12 +7,25 @@ name: nekkod npm binaries
 # that publishes nothing.
 on:
   workflow_call:
+    inputs:
+      version:
+        description: The release these packages are for, as a tag or a number; the engine reports it
+        type: string
+        required: true
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/nekkod-npm.yml
+      - apps/cli/package.json
+      - apps/cli/scripts/**
       - apps/local-web-ui/scripts/nekkod-packages.mjs
+      - scripts/nekkod-linux.sh
+      - scripts/npm-install-test.sh
       - scripts/vc-runtime.mjs
+      - Cargo.toml
+      - crates/nekko-decide/Cargo.toml
+      - crates/nekko-docs/build.rs
+      - crates/nekko-net/Cargo.toml
       - crates/nekkod/build.rs
 
 permissions:
@@ -27,18 +40,35 @@ jobs:
       # (which calls this workflow) always builds every target. The whole list is
       # computed: an `include` row that matches nothing is added, not dropped.
       # (Both branches are non-empty: `cond && '' || x` is always x.)
-      # The prebuilt ONNX Runtime nekkod links needs a GCC 13 libstdc++ (Ubuntu 24.04).
+      # Linux builds in Ubuntu 22.04, whatever the runner: a binary needs at least the
+      # glibc it was built with, and 2.35 lets it start on Debian 12 too (#6019).
       matrix:
-        include: ${{ fromJSON(format('[{0}{1}]', '{"key":"win32-x64","os":"windows-latest","target":"x86_64-pc-windows-msvc"},{"key":"linux-x64","os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"key":"linux-arm64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"}', (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'deploy:macos')) && ' ' || ',{"key":"darwin-arm64","os":"macos-latest","target":"aarch64-apple-darwin"}')) }}
+        include: ${{ fromJSON(format('[{0}{1}]', '{"key":"win32-x64","os":"windows-latest","target":"x86_64-pc-windows-msvc"},{"key":"linux-x64","os":"ubuntu-24.04","container":"ubuntu:22.04","target":"x86_64-unknown-linux-gnu"},{"key":"linux-arm64","os":"ubuntu-24.04-arm","container":"ubuntu:22.04","target":"aarch64-unknown-linux-gnu"}', (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'deploy:macos')) && ' ' || ',{"key":"darwin-arm64","os":"macos-latest","target":"aarch64-apple-darwin"}')) }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@v7
+      - name: Linux build tools and a shared ONNX Runtime
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/nekkod-linux.sh tools
+          bash scripts/nekkod-linux.sh onnxruntime "$RUNNER_TEMP/onnxruntime"
+          echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+      - name: The version the engine reports
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || '0.0.0-check' }}
+        run: echo "NEKKO_BUILD_VERSION=${VERSION#v}" >> "$GITHUB_ENV"
       # rust-toolchain.toml pins the compiler; add the target to that toolchain.
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: ${{ matrix.target }}
+          # The container is part of the key: build scripts from a newer glibc would not run in it.
+          key: ${{ matrix.target }}-${{ matrix.container || matrix.os }}
       - run: cargo build -p nekkod --release --locked --target ${{ matrix.target }}
       - name: Collect the binary and the libraries it loads from beside itself
         shell: bash
@@ -47,8 +77,14 @@ jobs:
           src="target/${{ matrix.target }}/release"
           dest="nekkod-bins/${{ matrix.key }}"
           mkdir -p "$dest"
+          cp crates/nekko-docs/PDFIUM_LICENSE "$dest/"
+          if [[ "${{ runner.os }}" == Linux ]]; then
+            # The one name the binary asks the loader for; npm cannot carry the symlinks beside it.
+            cp "$ORT_LIB_LOCATION"/{libonnxruntime.so.1,ONNXRUNTIME_LICENSE,ONNXRUNTIME_NOTICES} "$dest/"
+          fi
           for f in "$src"/*; do
             name=$(basename "$f")
+            if [[ "${{ runner.os }}" == Linux && "$name" == libonnxruntime* ]]; then continue; fi
             if [[ "$name" == nekkod || "$name" == nekkod.exe || "$name" =~ ^(lib)?(onnxruntime.*|pdfium)\.(dll|so(\.[0-9]+)*|dylib)$ ]]; then
               cp "$f" "$dest/"
             fi
@@ -60,9 +96,57 @@ jobs:
           fi
           ls -la "$dest"
           # The binary must start (and say its version) on the machine it was built for.
-          "$dest"/nekkod* --version
+          said=$("$dest"/nekkod* --version | tr -d '\r')
+          echo "$said"
+          test "$said" = "nekkod $NEKKO_BUILD_VERSION"
       - uses: actions/upload-artifact@v7
         with:
           name: nekkod-${{ matrix.key }}
           path: nekkod-bins/
           if-no-files-found: error
+
+  # The packages as people get them: packed, then installed on clean systems. A
+  # release publishes nothing to npm until this passes (release.yml waits for the
+  # whole workflow).
+  install-test:
+    name: Install ${{ matrix.key }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: linux-x64, os: ubuntu-24.04 }
+          - { key: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      VERSION: ${{ inputs.version || '0.0.0-check' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v7
+        with:
+          name: nekkod-${{ matrix.key }}
+          path: nekkod-bins
+      - name: Pack the engine and the CLI as the release does
+        run: |
+          set -euo pipefail
+          version="${VERSION#v}"
+          mkdir -p packed
+          node apps/local-web-ui/scripts/nekkod-packages.mjs --bins nekkod-bins --out npm-nekkod --version "$version"
+          npm pack "./npm-nekkod/${{ matrix.key }}" --pack-destination packed
+          npm ci
+          npm pkg set "version=$version" --workspace=apps/cli
+          npm run build:core
+          for key in win32-x64 linux-x64 linux-arm64 darwin-arm64; do
+            npm pkg set "optionalDependencies.@nekko-labs/nekkod-$key=$version" --workspace=apps/cli
+          done
+          npm run build:publish --workspace=apps/cli
+          npm pack --workspace=apps/cli --pack-destination packed
+          ls -la packed
+      - name: Install and run them on Debian 12, Debian 13 and Ubuntu 22.04
+        run: bash scripts/npm-install-test.sh packed "${VERSION#v}"

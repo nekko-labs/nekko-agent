@@ -83,6 +83,9 @@ describe("account emails", () => {
     const send = (key: string) => sendLifecycleEmail(db, mailer, { kind: "payment_failed", userId: rows[0].id, email: "ada@example.com", key, data: { total: 2000, currency: "USD", nextRetryAt: "2026-12-19T00:00:00Z" } }, { ...DEFAULT_EMAIL_SETTINGS, apiUrl: PUBLIC });
     await send("a");
     expect(sent[0].html).toContain("Unsubscribe from updates");
+    const opened = await server().inject({ method: "GET", url: pathIn(sent[0], "/v1/newsletters/unsubscribe") });
+    expect(opened.body).toContain("Emails about your account still come.");
+    expect((await db.query<{ marketing_consent: boolean }>("select marketing_consent from users", [])).rows[0].marketing_consent).toBe(true);
     expect((await post(server(), pathIn(sent[0], "/v1/newsletters/unsubscribe"))).statusCode).toBe(200);
     expect((await db.query<{ marketing_consent: boolean }>("select marketing_consent from users", [])).rows[0].marketing_consent).toBe(false);
     await send("b");

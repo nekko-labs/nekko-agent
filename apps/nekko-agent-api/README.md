@@ -74,7 +74,9 @@ For loopback testing, generate design tokens with the website build, then start 
   `confirmed`. The `GET` alone never confirms, because mail security scanners
   open every link in a message; a scanner that also runs the page can. Without
   scripts the page has a **Confirm my email** button. Opening a used link again
-  says you're on the list. Only the newest email's link works.
+  shows the same page. Only the newest email's link works. A confirmed beta signup
+  gets a permanent `beta_number` (migration 0045), shown on its card. The pages
+  are in `src/signup-pages.ts`.
 - `GET /v1/signups/unsubscribe?token=` shows an **Unsubscribe** button;
   `POST` (that button, or RFC 8058 `List-Unsubscribe-Post` from mail apps'
   own Unsubscribe button) unsubscribes. It deletes the address's signup rows

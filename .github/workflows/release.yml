@@ -602,6 +602,8 @@ jobs:
     name: Build nekkod for npm
     if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
+    with:
+      version: ${{ github.ref_name }}
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
   # engine daemons use npm Trusted Publishing only. Register each package per docs/signing.md.
