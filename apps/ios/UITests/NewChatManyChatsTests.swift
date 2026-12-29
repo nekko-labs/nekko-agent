@@ -4,10 +4,10 @@ import XCTest
 /// grows under a photo, and the model picker marks the pick in Recent and keeps its account in view.
 @MainActor
 final class NewChatManyChatsTests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(chats: String? = nil, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestManyChats", ProcessInfo.processInfo.environment["NEKKO_MANY_CHATS"] ?? "1500", "-uiTestReset", "YES",
-                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestManyChats", chats ?? ProcessInfo.processInfo.environment["NEKKO_MANY_CHATS"] ?? "1500", "-uiTestReset", "YES",
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"] + extra
         app.launch()
         return app
     }
@@ -41,6 +41,33 @@ final class NewChatManyChatsTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         attach(app, "new-chat-after-photos")
         check(app, hide)
+    }
+
+    /// The rows dissolve before the slim bar, and scrolled to the end the last one rests clear of the fade.
+    func testRowsFadeBeforeTheSlimBar() {
+        let app = launch(chats: "8", extra: ["-theme", "nekko-plum"])
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        let done = app.buttons["chats.group.status:done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        let more = app.buttons["chats.showMore"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "agents-bar-top")
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "agents-bar-scrolled")
+        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "agents-bar-end")
+        // Show fewer ends the list.
+        XCTAssertTrue(more.exists)
+        XCTAssertLessThanOrEqual(more.frame.maxY, bar.frame.minY, "the end of the list is behind the bar")
+        bar.tap()
+        XCTAssertTrue(app.input("newChat.prompt").waitForExistence(timeout: 10))
+        attach(app, "agents-bar-open")
     }
 
     private func check(_ app: XCUIApplication, _ hide: XCUIElement) {
