@@ -158,7 +158,7 @@ Planned: the profile and consent screen in the desktop and phone apps (tasks F, 
 - Beta mail (the confirmation email, invites) never depends on the flag. Any
   product-update mail goes only to rows with `marketing_opt_in = true` and not
   suppressed. No such mail is sent today.
-- The website's unticked "Also send me product updates" box is #1610.
+- The website's unticked "Send me Nekko news too" box is #1610.
 
 ## Log redaction (implemented 2026-11-03)
 
