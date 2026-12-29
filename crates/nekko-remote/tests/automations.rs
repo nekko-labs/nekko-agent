@@ -497,8 +497,11 @@ fn a_phone_draws_the_flow_without_its_secrets() {
     let r = rig();
     let f = flow(&r);
     let text = f.to_string();
-    for secret in [TOKEN, HOOK, "hush-hush", "hunter22", "9f8e7d", "profileId", "futureGuard", "secretNote"] {
-        assert!(!text.contains(secret), "{secret} reached the phone: {text}");
+    // Named by position: a failing test should not print them either.
+    for (i, hidden) in
+        [TOKEN, HOOK, "hush-hush", "hunter22", "9f8e7d", "profileId", "futureGuard", "secretNote"].iter().enumerate()
+    {
+        assert!(!text.contains(hidden), "hidden value {i} reached the phone");
     }
     let steps = &f["workflow"]["steps"];
     assert_eq!(steps[0]["run"], "Read the news");

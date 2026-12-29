@@ -14,6 +14,8 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
 app.setPath('userData', path.join(dir, 'profile'));
 app.setPath('sessionData', path.join(dir, 'profile'));
+// A value as source text for executeJavaScript, with what could end a script escaped.
+const literal = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.on('window-all-closed', () => {});
 
@@ -42,8 +44,8 @@ app.whenReady().then(async () => {
         await sleep(150);
         fs.writeFileSync(path.join(dir, name + '.png'), (await win.capturePage(rect, { stayHidden: true, stayAwake: false })).toPNG());
       };
-      const area = (selector, pad) => run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.max(0, Math.floor(r.x - ${pad})), y: Math.max(0, Math.floor(r.y - ${pad})), width: Math.ceil(Math.min(innerWidth, r.width + ${pad * 2})), height: Math.ceil(r.height + ${pad * 2}) }; })()`);
-      const click = (label) => run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent.trim()) === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`);
+      const area = (selector, pad) => run(`(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect(); return { x: Math.max(0, Math.floor(r.x - ${pad})), y: Math.max(0, Math.floor(r.y - ${pad})), width: Math.ceil(Math.min(innerWidth, r.width + ${pad * 2})), height: Math.ceil(r.height + ${pad * 2}) }; })()`);
+      const click = (label) => run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent.trim()) === ${literal(label)}); if (!b) return false; b.click(); return true; })()`);
       for (const theme of ['light', 'dark']) {
         await run(`document.documentElement.dataset.theme='${theme}'; integration.show('phone-automations')`);
         await sleep(900);
