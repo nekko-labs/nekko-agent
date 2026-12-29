@@ -35,6 +35,14 @@ export interface UpdateInfo {
   notesUrl: string;
   message?: string;
   edition: 'desktop' | 'web';
+  /** When the offered version was released (ISO), from its feed. */
+  releaseDate?: string;
+  /**
+   * What the releases between this version and the offered one brought, by
+   * MAJOR.MINOR line, from the highlights file beside the release's feed.
+   * Unchecked JSON: read it with `missedLines` (renderer/updateMoments.ts).
+   */
+  highlights?: unknown;
 }
 
 export const RELEASE_NOTES_URL = 'https://github.com/nekko-labs/nekko-agent/releases/latest';

@@ -7,6 +7,7 @@ function load(name: string): Promise<unknown> {
     case 'command-center': return import('../scripts/command-center-fixture');
     case 'chat-finder': return import('./scenarios/chat-finder');
     case 'whats-new': return import('./scenarios/whats-new');
+    case 'update-prompts': return import('./scenarios/update-prompts');
     case 'skills-marketplace': return import('./scenarios/skills-marketplace');
     // The same Marketplace with its default shelf in the state a fresh install had before the
     // daily index: waiting for Load (the "before" capture of the shelves change).

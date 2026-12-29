@@ -66,6 +66,8 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    // How old this build is, for the update prompts (updateMoments.ts).
+    define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
     // The renderer must bundle exactly one copy of React. zustand is hoisted to
     // the monorepo root, so its `react` peer resolves to the react 18 npm keeps
     // there, while this app renders with its own react 19 - two React instances

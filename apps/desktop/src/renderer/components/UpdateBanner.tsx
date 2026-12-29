@@ -1,12 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AppInfo, UpdateInfo } from '@nekko-agent/shared';
+import { updateChecks, type AppInfo, type UpdateInfo } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { networkAskDue, useNetworkAsk } from '../networkAsk.js';
 import { lineOf, markShown, openWhatsNew } from '../whatsNew.js';
 import { GfCloseIcon } from '../gentleface-icons.js';
+import { agentsBusy } from '../agentsBusy.js';
+import { onLocalAgentWorking } from '../workingAgents.js';
+import { BUILD_DATE, missedLines, openMissedUpdates, weeksOld } from '../updateMoments.js';
 import { tx, useTexts } from '../texts.js';
 
 const LS_LAST_VERSION = 'op_last_version';
+/** How often a restart that is waiting for agents looks again, besides when a run ends. */
+const WAIT_RECHECK_MS = 5_000;
 const LS_SKIPPED_VERSION = 'nekko_skipped_update';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -17,6 +22,7 @@ export type UpdateStage =
   | 'available'
   | 'downloading'
   | 'downloaded'
+  | 'waiting'
   | 'installing'
   | 'installed'
   | 'failed';
@@ -33,7 +39,10 @@ export interface UpdaterState {
   check: (force?: boolean) => Promise<void>;
   downloadOnly: () => Promise<void>;
   downloadAndInstall: () => Promise<void>;
+  /** Restart into the downloaded update, once no agent is running. */
   install: () => Promise<void>;
+  /** Keep running: a restart that was waiting for agents is called off. */
+  cancelInstall: () => void;
   skip: () => void;
   retry: () => Promise<void>;
   dismissResult: () => void;
@@ -48,6 +57,7 @@ export function deriveUpdateStage({
   installed,
   skippedVersion,
   error,
+  waiting = false,
 }: {
   info: UpdateInfo | null;
   checking: boolean;
@@ -55,6 +65,7 @@ export function deriveUpdateStage({
   installed: string | null;
   skippedVersion: string | null;
   error: string | null;
+  waiting?: boolean;
 }): UpdateStage {
   if (checking) return 'checking';
   if (installed) return 'installed';
@@ -62,7 +73,7 @@ export function deriveUpdateStage({
   if (info?.state === 'error' || error) return 'failed';
   if (info?.state === 'downloading') return 'downloading';
   if (info?.version && info.version !== skippedVersion) {
-    if (info.state === 'downloaded') return 'downloaded';
+    if (info.state === 'downloaded') return waiting ? 'waiting' : 'downloaded';
     if (info.state === 'available') return 'available';
   }
   if (!info) return 'unknown';
@@ -78,6 +89,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [skippedVersion, setSkippedVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAction, setRetryAction] = useState<RetryAction>('check');
 
@@ -105,13 +117,17 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const check = useCallback(async (force = false) => {
+    if (!force) {
+      // Nobody asked: say nothing about looking, or about not being online.
+      const found = await window.nekko.checkForUpdates({ quiet: true }).catch(() => null);
+      if (found && found.state !== 'error') setUpdate(found);
+      return;
+    }
     setRetryAction('check');
     setChecking(true);
     setError(null);
-    if (force) {
-      localStorage.removeItem(LS_SKIPPED_VERSION);
-      setSkippedVersion(null);
-    }
+    localStorage.removeItem(LS_SKIPPED_VERSION);
+    setSkippedVersion(null);
     const [next] = await Promise.all([
       window.nekko.checkForUpdates().catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : tx('Update check failed.'));
@@ -131,8 +147,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (settings?.autoUpdate) void check();
   }, [settings?.autoUpdate, check]);
 
-  const install = useCallback(async () => {
-    setRetryAction('install');
+  const restart = useCallback(async () => {
+    setWaiting(false);
     setInstalling(true);
     setError(null);
     try {
@@ -142,6 +158,37 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setError(cause instanceof Error ? cause.message : tx('The update could not be installed.'));
     }
   }, []);
+
+  // A restart would stop agents mid-task, so it waits for them. The web edition only reloads its page.
+  const isWeb = appInfo?.edition === 'web';
+  const install = useCallback(async () => {
+    setRetryAction('install');
+    setError(null);
+    if (!isWeb && await agentsBusy()) setWaiting(true);
+    else await restart();
+  }, [isWeb, restart]);
+
+  useEffect(() => {
+    if (!waiting) return;
+
+    let live = true;
+    const look = async () => {
+      if (!(await agentsBusy()) && live) {
+        live = false;
+        void restart();
+      }
+    };
+    const timer = setInterval(() => void look(), WAIT_RECHECK_MS);
+    const stopListening = onLocalAgentWorking((_, working) => { if (!working) void look(); });
+
+    return () => {
+      live = false;
+      clearInterval(timer);
+      stopListening();
+    };
+  }, [waiting, restart]);
+
+  const cancelInstall = useCallback(() => setWaiting(false), []);
 
   const download = useCallback(async (installAfter: boolean) => {
     setRetryAction(installAfter ? 'download-install' : 'download');
@@ -156,16 +203,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setError(next.message ?? tx('The update could not be downloaded.'));
       return;
     }
-    if (installAfter && next.state === 'downloaded') {
-      setInstalling(true);
-      try {
-        await window.nekko.quitAndInstall();
-      } catch (cause) {
-        setInstalling(false);
-        setError(cause instanceof Error ? cause.message : tx('The update could not be installed.'));
-      }
-    }
-  }, []);
+    if (installAfter && next.state === 'downloaded') await install();
+  }, [install]);
 
   const downloadOnly = useCallback(() => download(false), [download]);
   const downloadAndInstall = useCallback(() => download(true), [download]);
@@ -190,6 +229,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     installed: justUpdated,
     skippedVersion,
     error,
+    waiting,
   });
 
   const value = useMemo<UpdaterState>(() => ({
@@ -202,10 +242,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     downloadOnly,
     downloadAndInstall,
     install,
+    cancelInstall,
     skip,
     retry,
     dismissResult: () => setJustUpdated(null),
-  }), [appInfo, previousVersion, update, stage, error, check, downloadOnly, downloadAndInstall, install, skip, retry]);
+  }), [appInfo, previousVersion, update, stage, error, check, downloadOnly, downloadAndInstall, install, cancelInstall, skip, retry]);
 
   return <UpdaterContext.Provider value={value}>{children}</UpdaterContext.Provider>;
 }
@@ -268,6 +309,8 @@ export function UpdateControl() {
   const updater = useUpdater();
   const [showDetails, setShowDetails] = useState(false);
   const { app, info, stage } = updater;
+  const settings = useStore((s) => s.settings);
+  const hasMissed = useMemo(() => !!app && missedLines(info?.highlights, app.version).length > 0, [app, info?.highlights]);
   const versionPill = useRef<HTMLButtonElement>(null);
   // Set by the pill's ✕: the button it was pressed on goes away, so focus moves to the version pill.
   const focusVersion = useRef(false);
@@ -291,8 +334,7 @@ export function UpdateControl() {
 
   if (stage === 'downloading') {
     return wrap(
-      <span className="update-pill update-busy update-progress-pill" role="status" aria-live="polite">
-        <Spinner /> {tx('Downloading v{version}', { version: target })}
+      <span className="update-downloading" role="status" aria-label={tx('Downloading v{version}', { version: target })} title={tx('Downloading v{version}', { version: target })}>
         <UpdateProgress percent={info?.percent} />
         <b className="update-percent">{info?.percent ?? 0}%</b>
       </span>,
@@ -330,26 +372,38 @@ export function UpdateControl() {
     );
   }
 
-  if (stage === 'available' || stage === 'downloaded') {
-    const ready = stage === 'downloaded';
+  if (stage === 'available') {
     return wrap(
       <>
-        <span className="update-offer-label" role="status" aria-label={ready ? tx('Ready to install v{version}', { version: target }) : tx('Update available v{version}', { version: target })}>
-          <span className="update-arrow" aria-hidden="true">↑</span>
-          <span>{ready ? tx('Ready to install') : tx('Update available')}</span>
-          <b>v{target}</b>
-        </span>
-        {ready ? (
-          <button className="title-update-action title-update-primary" onClick={() => void updater.install()}>{tx('Install & restart')}</button>
-        ) : (
-          <>
-            <button className="title-update-action title-update-primary" onClick={() => void updater.downloadAndInstall()}>{tx('Download & install')}</button>
-            <button className="title-update-action" onClick={() => void updater.downloadOnly()}>{tx('Download only')}</button>
-          </>
-        )}
-        <button className="title-update-action title-update-secondary" onClick={updater.skip}>{tx('Skip')}</button>
+        {hasMissed && <button className="title-update-action" onClick={openMissedUpdates} data-testid="update-missed">{tx("What's new")}</button>}
+        <button className="title-update-action title-update-primary" onClick={() => void updater.downloadOnly()} title={tx('Update available: v{version}', { version: target })} data-testid="update-start">{tx('Update')}</button>
       </>,
-      'titlebar-update-offer',
+    );
+  }
+
+  if (stage === 'downloaded') {
+    return wrap(
+      <button className="title-update-action title-update-primary" onClick={() => void updater.install()} title={tx('Ready to install v{version}.', { version: target })} data-testid="update-restart">{tx('Restart to update')}</button>,
+    );
+  }
+
+  if (stage === 'waiting') {
+    return wrap(
+      <>
+        <span role="status">{tx('Waiting for agents')}</span>
+        <button className="title-update-action" onClick={updater.cancelInstall} data-testid="update-cancel">{tx('Cancel')}</button>
+      </>,
+    );
+  }
+
+  // Nobody is looking for updates: once the build is weeks old, say so beside a way to look.
+  const weeks = stage !== 'idle' && settings && !updateChecks(settings).app ? weeksOld(BUILD_DATE, Date.now()) : null;
+  if (weeks !== null) {
+    return wrap(
+      <>
+        <span>{tx('{n} weeks old', { n: weeks })}</span>
+        <button ref={versionPill} className="title-update-action" onClick={() => void updater.check(true)} title={tx('Current version {version}', { version })} data-testid="update-check">{tx('Check')}</button>
+      </>,
     );
   }
 
