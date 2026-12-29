@@ -13,7 +13,9 @@ import {
   cloudShort,
   downloadFor,
   groupFound,
+  failedRows,
   groupPercent,
+  withoutFailed,
   inLibrary,
   joinNames,
   localCount,
@@ -149,14 +151,17 @@ export interface ReadyProps {
   c: Chosen;
   /** Models still arriving when the person left setup: name, percent. */
   pending: Record<string, number>;
+  /** What could not be set up: its row's key and why (`failedRows`). */
+  failed?: Record<string, string>;
   startOn: StartOn;
   onStartOn: (v: StartOn) => void;
 }
 
 /** Ready to run: each model named; with local and cloud both, what new chats start on. */
-export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyProps) {
-  const c = readyChosen(picked);
+export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartOn }: ReadyProps) {
+  const c = readyChosen(withoutFailed(picked, failed));
   const names = readyNames(c);
+  const stopped = failedNames(picked, failed);
   const any = names.length > 0;
   const waiting = names.filter((n) => pending[n] !== undefined);
   // Nothing can answer yet: every model named is still on its way.
@@ -167,6 +172,11 @@ export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyPro
       <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft" data-models-lead>
         {allWaiting ? `${joinNames(waiting)} ${waiting.length > 1 ? 'are' : 'is'} still downloading. Carry on; you can chat as soon as ${waiting.length > 1 ? 'one' : 'it'} is here.` : readySub(c)}
       </p>
+      {stopped.length > 0 && (
+        <p className="mx-auto mt-2 max-w-md text-center text-sm" style={{ color: 'var(--danger-text)' }} data-setup-failed>
+          {joinNames(stopped.map((f) => f.name))} couldn’t be set up. Try again any time in Models.
+        </p>
+      )}
       {picked.cloud.length > 0 && (
         <p className="mx-auto mt-2 max-w-md text-center text-xs text-ink-faint" data-sign-in-later>
           {joinNames(picked.cloud.map(cloudShort))} {picked.cloud.length > 1 ? 'aren’t' : 'isn’t'} signed in yet. Sign in any time in Models.
@@ -178,6 +188,13 @@ export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyPro
             {pending[n] === undefined && <span className="inline-flex" style={{ color: 'var(--success)' }}><CheckIcon className="h-4 w-4" /></span>}
             {n}
             {pending[n] !== undefined && <span className="text-xs text-ink-faint"> · still downloading, {pending[n]}%</span>}
+          </li>
+        ))}
+        {stopped.map((f) => (
+          <li key={f.name} className="flex max-w-full flex-wrap items-center justify-center gap-x-1 text-center text-sm" data-failed>
+            <span className="inline-flex" style={{ color: 'var(--danger-text)' }}><WarningIcon className="h-4 w-4" /></span>
+            {f.name}
+            <span className="min-w-0 text-xs text-ink-soft [overflow-wrap:anywhere]"> · {f.reason}</span>
           </li>
         ))}
       </ul>
@@ -202,6 +219,15 @@ export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyPro
  */
 export function readyChosen(c: Chosen): Chosen {
   return { ...c, cloud: [] };
+}
+
+/** Each pick that could not be set up, named as the Ready list names it, with why. */
+export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ name: string; reason: string }> {
+  return [
+    ...groupFound(c.found).map((g) => ({ name: `${g.app} models`, reason: failed[`found:${g.provider}`] })),
+    ...c.servers.map((v) => ({ name: `${v.label} server`, reason: failed[`server:${v.id}`] })),
+    ...c.picks.map((p) => ({ name: p.name, reason: failed[`dl:${p.key}`] })),
+  ].filter((f): f is { name: string; reason: string } => !!f.reason);
 }
 
 // ----- the step -----
@@ -348,6 +374,8 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     [c, s.cloud, s.failures, providers, jobs, data.models, data.status],
   );
 
+  const failed = useMemo(() => failedRows(rows), [rows]);
+  const usable = useMemo(() => c && withoutFailed(c, failed), [c, failed]);
   const finished = !!c && s.started && rows.length > 0 && allDone(rows);
   useEffect(() => {
     if (phase !== 'setting-up' || !c) return;
@@ -360,23 +388,23 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   useEffect(() => {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
-      if (c) await applyStartOn(c, startOn, useStore.getState().providers, c.found.length > 0 || c.picks.some((p) => pendingRef.current[p.name] === undefined));
+      if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, phase, c, startOn]);
+  }, [commitRef, phase, usable, startOn]);
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};
-    if (c) for (const p of c.picks) { const g = downloadFor(p, jobs); if (!(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
+    if (usable) for (const p of usable.picks) { const g = downloadFor(p, jobs); if (!(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
     return out;
-  }, [c, jobs, data.models]);
+  }, [usable, jobs, data.models]);
 
   pendingRef.current = pending;
 
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
-  if (phase === 'ready') return <ModelsReady c={c} pending={pending} startOn={startOn} onStartOn={s.setStartOn} />;
+  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} onStartOn={s.setStartOn} />;
   return <ModelsSettingUp line={setupLine(c)} rows={rows} onKeepGoing={() => setPhase('ready')} renderCloud={renderCloud} />;
 }

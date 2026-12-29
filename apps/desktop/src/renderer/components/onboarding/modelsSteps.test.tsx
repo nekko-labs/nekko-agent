@@ -230,6 +230,36 @@ describe('ready to run', () => {
   });
 });
 
+describe('what could not be set up', () => {
+  const pick = m.localPicks(recs.rtx4060)[0];
+  const claude = [{ id: 'c1', kind: 'claude-code' }] as unknown as ProviderConfig[];
+  const local = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], []);
+  const both = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], claude);
+  const failed = { [`dl:${pick.key}`]: 'Not enough disk space.' };
+  const ready = (c: typeof local, pending = {}) => renderToStaticMarkup(<ModelsReady c={c} pending={pending} failed={failed} startOn="local" onStartOn={vi.fn()} />);
+
+  it('says a failed model failed and why, never that it is ready or downloading', () => {
+    const html = ready(local);
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Qwen3.5 9B couldn’t be set up. Try again any time in Models.');
+    expect(html).toContain('Not enough disk space.');
+    expect(html).not.toContain('still downloading');
+    expect(html).not.toContain('runs on this computer');
+  });
+  it('still promises what did work, and does not offer to start on the one that failed', () => {
+    const html = ready(both);
+    expect(html).toContain('ready to run');
+    expect(html).toContain('Running on Claude');
+    expect(html).not.toContain('New chats start on');
+  });
+  it('counts a model with no engine to run it as failed, until the engine is there', () => {
+    const done = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'done', receivedBytes: 5, totalBytes: 5 });
+    const rows = (engineReady: boolean) => m.setupRows({ chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady, serversSaved: [], failures: { engine: 'No engine for this computer.' } });
+    expect(m.failedRows(rows(false))).toEqual({ [`dl:${pick.key}`]: 'No engine for this computer.' });
+    expect(m.allDone(rows(true))).toBe(true);
+  });
+});
+
 describe('catalogLabelFor', () => {
   it('asks for the catalog build the recommendation means, variant and all', async () => {
     const { catalogLabelFor } = await import('../engine/catalogLabel.js');

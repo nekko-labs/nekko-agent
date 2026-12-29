@@ -37,6 +37,7 @@ export function WizardShell({
   legal,
   wide = false,
   navHidden = false,
+  error,
   children,
 }: {
   steps: readonly WizardStepDef[];
@@ -60,6 +61,8 @@ export function WizardShell({
   wide?: boolean;
   /** The page is still loading (Models looking at this computer, Setting up getting ready): no Back, Skip or Next, and no arrow keys, until it is. */
   navHidden?: boolean;
+  /** Why the last press did not move on, said right above the buttons that try again. */
+  error?: string;
   children: React.ReactNode;
 }) {
   const t = useOnboardingT();
@@ -100,6 +103,8 @@ export function WizardShell({
       }
     }
   };
+
+  const problem = error && <p role="alert" data-setup-error className="w-full text-center text-sm" style={{ color: 'var(--danger-text)' }}>{error}</p>;
 
   return (
     <div
@@ -151,6 +156,7 @@ export function WizardShell({
           {legal && (
             <div data-testid="setup-intro-footer" className="setup-nav-dock mt-10 flex flex-col items-center gap-3">
               <p className="max-w-md text-center text-xs leading-relaxed text-ink-faint">{legal}</p>
+              {problem}
               <button className="btn btn-primary" onClick={onNext}>{nextLabel ?? t('next')}</button>
             </div>
           )}
@@ -159,7 +165,8 @@ export function WizardShell({
               (a half-screen or small laptop) setup-nav-dock keeps it pinned in view instead of below
               the fold, so the way forward never needs a scroll to find. */}
           {!legal && !navHidden && (
-            <div data-testid="setup-nav" className="setup-nav-dock mt-10 flex items-center justify-center gap-2">
+            <div data-testid="setup-nav" className="setup-nav-dock mt-10 flex flex-wrap items-center justify-center gap-2">
+              {problem}
               {/* Back and Skip are outlined so they read as buttons; all three are one size (setup-nav-button),
                   and only the colour tells the way forward apart. */}
               {index > 0 && <button className="btn btn-outline setup-nav-button" onClick={onBack}>{t('back')}</button>}

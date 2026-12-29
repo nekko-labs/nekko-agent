@@ -432,11 +432,13 @@ export interface SetupInputs {
 /** Every row setup shows, in the order the design lists them: found, servers, downloads, cloud. */
 export function setupRows(i: SetupInputs): SetupRow[] {
   const rows: SetupRow[] = [];
+  // A model file with no engine to run it is no more ready than one that never arrived.
+  const engineFailed = i.engineReady ? undefined : i.failures.engine;
   const engineJob = groupDownloads(i.jobs.filter((j) => j.kind === 'engine')).find((g) => isActive(g.state));
   for (const g of groupFound(i.chosen.found)) {
     const key = `found:${g.provider}`;
     const n = g.models.length;
-    const failed = i.failures.engine;
+    const failed = engineFailed;
     rows.push({
       key,
       title: `${g.app} · ${n} model${n === 1 ? '' : 's'}`,
@@ -456,7 +458,7 @@ export function setupRows(i: SetupInputs): SetupRow[] {
   for (const p of i.chosen.picks) {
     const key = `dl:${p.key}`;
     const g = downloadFor(p, i.jobs);
-    const failure = i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined);
+    const failure = i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
     const done = g?.state === 'done' || (inLibrary(p, i.models) && !(g && isActive(g.state)));
     const percent = groupPercent(g);
     rows.push({
@@ -479,6 +481,20 @@ export function setupRows(i: SetupInputs): SetupRow[] {
     });
   }
   return rows;
+}
+
+/** What setting up could not finish: its row's key and why. */
+export const failedRows = (rows: SetupRow[]): Record<string, string> =>
+  Object.fromEntries(rows.flatMap((r) => (r.status.kind === 'failed' ? [[r.key, r.status.message]] : [])));
+
+/** The picks without the ones that failed: what Ready may promise and new chats may start on. */
+export function withoutFailed(c: Chosen, failed: Record<string, string>): Chosen {
+  return {
+    ...c,
+    found: c.found.filter((f) => !failed[`found:${f.provider}`]),
+    servers: c.servers.filter((v) => !failed[`server:${v.id}`]),
+    picks: c.picks.filter((p) => !failed[`dl:${p.key}`]),
+  };
 }
 
 /** Every row finished, or one stopped: setup has nothing left to wait for. */
