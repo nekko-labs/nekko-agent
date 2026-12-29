@@ -129,9 +129,14 @@ export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'nam
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);
   if (run.status === 'failure') {
+    // A reason it can name is said in plain words, and is not a failure.
+    if (run.reason && run.message) {
+      const title = run.reason.kind === 'setup' ? tx('{name} needs setup', { name: wf.name }) : run.reason.kind === 'signIn' ? tx('{name} needs you', { name: wf.name }) : tx('{name} stopped', { name: wf.name });
+      return { sessionId: `run:${run.id}`, kind: 'run-failed', title, body: firstLine(run.message).slice(0, 120), link };
+    }
     const why = firstLine(failed?.text ?? '') || firstLine(run.message ?? '') || tx('A step failed.');
     const body = failed ? tx('At "{step}": {why}', { step: failed.name, why }) : why;
-    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} failed', { name: wf.name }), body: body.slice(0, 120), link };
+    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} stopped', { name: wf.name }), body: body.slice(0, 120), link };
   }
   if (run.status === 'success' && notify === 'always') {
     const body = firstLine(result?.text ?? '') || tx('The run passed.');

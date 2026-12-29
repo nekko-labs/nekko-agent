@@ -440,7 +440,7 @@ impl WorkflowHost for Engine {
         Box::pin(async move {
             use nekko_tools::{BashLimits, CommandRunner, Failure, RunRequest, ShellRunner};
             if crate::dependency_manager::reserved_cwd(&cwd) {
-                return ShellResult { stdout: String::new(), stderr: String::new(), error: Some(
+                return ShellResult { code: None, stdout: String::new(), stderr: String::new(), error: Some(
                     "Standalone workflow shells have no managed dependency launch path. Use a managed chat step instead.".into()), killed: false };
             }
             let cancel = nekko_tools::Cancel::new();
@@ -474,18 +474,20 @@ impl WorkflowHost for Engine {
                 .await;
             timer.abort();
             match out.failure {
-                None => ShellResult { stdout: out.stdout, stderr: out.stderr, error: None, killed: false },
+                None => ShellResult { stdout: out.stdout, stderr: out.stderr, error: None, killed: false, code: None },
                 Some(Failure::Cancelled) => ShellResult {
                     error: Some(format!("Command failed: {cmd}\n{}", out.stderr)),
                     stdout: out.stdout,
                     stderr: out.stderr,
                     killed: true,
+                    code: None,
                 },
                 Some(Failure::TimedOut) => ShellResult {
                     error: Some(format!("Command timed out: {cmd}")),
                     stdout: out.stdout,
                     stderr: out.stderr,
                     killed: true,
+                    code: None,
                 },
                 Some(Failure::NonZeroExit) => {
                     let code = out.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
@@ -494,10 +496,11 @@ impl WorkflowHost for Engine {
                         stdout: out.stdout,
                         stderr: out.stderr,
                         killed: false,
+                        code: out.exit_code,
                     }
                 }
                 Some(Failure::Error(e)) => {
-                    ShellResult { stdout: out.stdout, stderr: out.stderr, error: Some(e), killed: false }
+                    ShellResult { stdout: out.stdout, stderr: out.stderr, error: Some(e), killed: false, code: None }
                 }
             }
         })

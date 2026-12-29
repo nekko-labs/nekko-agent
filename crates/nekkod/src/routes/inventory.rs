@@ -540,6 +540,7 @@ pub const PROFILE: &[&str] = &[
     "watch:prInfo",
     "watch:tool",
     "workflow:cancel",
+    "workflow:checkSetup",
     "workflow:create",
     "workflow:delete",
     "workflow:duplicate",

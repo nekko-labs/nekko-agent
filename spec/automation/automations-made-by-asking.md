@@ -171,6 +171,7 @@ Every message says what happened, what it means for you, and one thing to do.
 
 | What happened | What is offered |
 | --- | --- |
+| Something it uses was never set up | Finish setup. It is not a failure: nothing ran, nothing is red, and it starts by itself afterwards |
 | An account is signed out | Sign in again. What was waiting is done right after |
 | A step failed because something changed | The fix Nekko found, as a proposal to use |
 | It tried something it may not do | Keep it that way, or ask me each time. It never widens its own rights |
@@ -179,6 +180,16 @@ Every message says what happened, what it means for you, and one thing to do.
 | It waits for an OK | The thing itself, with yes, change and skip |
 
 A failure with nothing for you to do is written in Results and does not interrupt.
+
+### Setup, and the kinds of message (#5816)
+
+**Status: implemented on the computer, with engine and page tests. Phones still show the run's plain message only.**
+
+- **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
+- **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
+- **A stopped run may carry a `reason`:** `setup`, `signIn`, `network` or `circles`. Those are never red. A stop with no reason is red, names the step, says whether later steps ran, and offers **Ask Nekko to look**, which opens a chat that may not run it. The raw text is in one place, under **Technical details**.
+- **Waiting for the network.** Only a step with `retries` is tried again (after 1, 5 and 15 minutes, up to its retries), because repeating a step nobody allowed to repeat could send something twice.
+- **What starts it is the first box in the picture**, and a command step says **Runs a command**; the command is in its tooltip and the editor.
 
 ## Phones
 
