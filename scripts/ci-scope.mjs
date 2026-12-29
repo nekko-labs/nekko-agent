@@ -23,8 +23,22 @@
 // changes to CI itself fall back to every job of the tier.
 
 const RUST = [/^crates\//, /^Cargo\.(toml|lock)$/, /^rust-toolchain\.toml$/, /^rustfmt\.toml$/];
-// Shared's contracts feed the engine's golden sets (the phone allowlist, the IPC names).
-const DAEMON = [...RUST, /^packages\/shared\//];
+// Everything the crates' code and tests read. Outside crates/ that is: shared's
+// contracts (the phone allowlist, the IPC names), the profile's legacy folder
+// names, the plugin catalog, the runner images, the default skill shelves, the
+// iPhone's copies of the golden files, and the icons. ci-scope.test.mjs scans
+// crates/ and fails when a file read there is missing here.
+const DAEMON = [
+  ...RUST,
+  /^packages\/shared\//,
+  /^packages\/profile\/src\/user-data\.ts$/,
+  /^plugins\//,
+  /^scripts\/runner-image\//,
+  /^scripts\/skill-shelves\.json$/,
+  /^apps\/ios\/Protocol\/Tests\/NekkoProtocolTests\/Fixtures\//,
+  /^apps\/desktop\/build\/icon\.(png|ico)$/,
+  /^\.github\/icon\.svg$/,
+];
 // Capture is also the job that builds the native browser (and fails on its warnings).
 const CAPTURE = [/^apps\/desktop\//, /^packages\//, /^vendor\/agent-browser\//, /^scripts\/build-agent-browser\.mjs$/];
 // The speed contract measures the Local Web UI: renderer, engine, server, daemon.

@@ -154,7 +154,9 @@ the renderer, the Local Web UI, `packages/`, the Rust crates or `scripts/perf/`;
 `ci:perf` forces it) and the loopback itests (every PR that needs `build`)
 ([decision 0059](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)),
 and the Linux `daemon` job (clippy and every crate's tests) when the PR touches
-`crates/`, the Cargo or Rust toolchain files, or `packages/shared/`
+`crates/`, the Cargo or Rust toolchain files, `packages/shared/`, or another
+file the crates read (`plugins/`, the runner images, the iPhone's golden copies;
+`DAEMON` in `scripts/ci-scope.mjs` is the list, and its test fails when one is missing)
 ([decision 0199](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0199-the-linux-daemon-job-runs-on-every-pr-that-touches-it.md)).
 All three also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
 budget on unchanged code about half the time; see

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { ciScope, codeqlLanguages, FILE_LIST_CAP } from './ci-scope.mjs';
 
 const pr = (files, labels = []) => ciScope({ event: 'pull_request', files, labels });
@@ -23,13 +26,51 @@ test('a Rust change runs the Linux daemon job and the speed contract with no lab
   assert.deepEqual(pr(['crates/nekkod/src/main.rs'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: [], perf: true }));
 });
 
-test('every path the daemon job tests runs it on Linux with no label, and nothing else does', () => {
-  for (const file of ['crates/nekkod/tests/daemon/automation.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml', 'packages/shared/src/phone-access.ts']) {
+test('a path the daemon job tests runs it on Linux with no label; other paths do not', () => {
+  for (const file of ['crates/nekkod/tests/daemon/automation.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml', 'packages/shared/src/phone-access.ts', 'packages/profile/src/user-data.ts', 'plugins/notes/nekko.json']) {
     assert.deepEqual(pr([file]).daemon_os, ['ubuntu-latest'], file);
   }
-  for (const file of ['apps/desktop/src/renderer/App.tsx', 'packages/profile/src/user-data.ts', 'apps/ios/App/AppModel.swift', 'docs/guide.md']) {
+  for (const file of ['apps/desktop/src/renderer/App.tsx', 'packages/profile/src/legacy-profiles.ts', 'apps/ios/App/AppModel.swift', 'docs/guide.md']) {
     assert.deepEqual(pr([file]).daemon_os, [], file);
   }
+});
+
+// Files the daemon job need not run for, and why.
+const NOT_TESTED = new Set([
+  'AGENTS.md', // Sample guidance for an ignored measurement (tests/daemon/turns.rs); no check reads it.
+]);
+
+/** The repo files outside crates/ that the crates name in a string: `include_str!`, or a path joined to the crate's folder. */
+function readByCrates() {
+  const cwd = fileURLToPath(new URL('..', import.meta.url));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0').filter(Boolean);
+  const files = new Set(tracked);
+  const read = new Map();
+
+  for (const source of tracked.filter(file => /^crates\/.*\.rs$/.test(file))) {
+    const text = readFileSync(posix.join(cwd, source), 'utf8');
+    const crate = source.split('/').slice(0, 2).join('/');
+    // A helper that joins "../.." to the crate's folder: its other strings are paths from the repo root.
+    const fromRoot = /CARGO_MANIFEST_DIR[\s\S]{0,40}"\.\.\/\.\."/.test(text);
+
+    for (const [, literal] of text.matchAll(/"([^"\\\n]+)"/g)) {
+      const path = literal.replace(/^cargo:rerun-if-changed=/, '').replace(/^\//, '');
+      const candidates = path.includes('../') ? [posix.join(posix.dirname(source), path), posix.join(crate, path)] : fromRoot ? [path] : [];
+      for (const file of candidates) if (files.has(file) && !file.startsWith('crates/')) read.set(file, source);
+    }
+  }
+  return read;
+}
+
+test('every file the crates read outside crates/ runs the daemon job', () => {
+  const read = readByCrates();
+  // One of each way a crate names a file, so a scan that stops finding them fails here.
+  for (const file of ['packages/profile/src/user-data.ts', 'plugins/index.json', 'apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/step-up.json']) {
+    assert.ok(read.has(file), `the scan finds ${file}`);
+  }
+
+  const missing = [...read].filter(([file]) => !NOT_TESTED.has(file) && !pr([file]).daemon_os.length);
+  assert.deepEqual(missing.map(([file, source]) => `${file} (read by ${source})`), [], 'add these to DAEMON in ci-scope.mjs');
 });
 
 test('a renderer change: capture only with deploy:windows on the PR; the speed contract runs on the PR', () => {
@@ -57,8 +98,13 @@ test('a shared contract change runs the daemon job, capture and the speed contra
   assert.deepEqual(pr(['packages/shared/src/phone-access.ts'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true }));
 });
 
-test('a profile change runs capture but not the daemon', () => {
-  assert.deepEqual(pr(['packages/profile/src/user-data.ts'], ['deploy:windows']), p({ daemon_os: [], capture_os: ['windows-latest'], perf: true }));
+test('a profile change runs capture; the daemon only for the file its tests read', () => {
+  assert.deepEqual(pr(['packages/profile/src/legacy-profiles.ts'], ['deploy:windows']), p({ daemon_os: [], capture_os: ['windows-latest'], perf: true }));
+  assert.deepEqual(pr(['packages/profile/src/user-data.ts'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true }));
+});
+
+test("an iPhone-only change to a golden copy runs the daemon job, not build or the itests", () => {
+  assert.deepEqual(pr(['apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/step-up.json']), p({ build: false, daemon_os: ['ubuntu-latest'], capture_os: [], perf: false }));
 });
 
 test('labels opt a PR into Windows and macOS; the speed contract follows its paths, or ci:perf', () => {
