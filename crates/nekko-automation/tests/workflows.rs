@@ -108,7 +108,7 @@ struct Fake {
     /// The settings each poll got, and what the next polls return (none: no poll).
     polls: Mutex<Vec<Value>>,
     poll_results: Mutex<VecDeque<Value>>,
-    /// PR checkouts made (`[folder, number, run]`) and removed, and a refusal to make one.
+    /// PR checkouts made (`[folder, repo, number, run]`) and removed, and a refusal to make one.
     checkouts: Mutex<Vec<Value>>,
     removed: Mutex<Vec<Value>>,
     checkout_error: Mutex<Option<String>>,
@@ -253,8 +253,8 @@ impl WorkflowHost for Fake {
     fn resolve_path(&self, root: &str, rel: &str) -> String {
         if rel.starts_with('/') { rel.to_string() } else { format!("{root}/{rel}") }
     }
-    fn pr_checkout(&self, folder: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
-        self.checkouts.lock().unwrap().push(json!([folder, number, run_id]));
+    fn pr_checkout(&self, folder: &str, repo: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+        self.checkouts.lock().unwrap().push(json!([folder, repo, number, run_id]));
         let r = match self.checkout_error.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(
@@ -701,7 +701,7 @@ async fn a_trusted_pr_is_reviewed_in_its_own_checkout_which_is_removed_after() {
     let runs = engine.dispatch_event(&pr_event("MEMBER", false)).await;
     assert_eq!(runs[0]["status"], "success", "{runs:?}");
     let checkouts = fake.checkouts.lock().unwrap().clone();
-    assert_eq!(checkouts, vec![json!(["/work", "42", runs[0]["id"]])]);
+    assert_eq!(checkouts, vec![json!(["/work", "o/r", "42", runs[0]["id"]])]);
     let first = saves(&fake)[0].clone();
     assert_eq!(first["gitIsolation"], true);
     assert_eq!(first["gitWorktrees"]["w"]["path"], json!(format!("/checkouts/{}", runs[0]["id"].as_str().unwrap())));

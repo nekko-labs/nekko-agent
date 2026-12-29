@@ -58,7 +58,8 @@ Runs a skill on every new pull request in a repo and keeps its verdict in one co
   else the built-in `review`; any skill a step can run is offered. It gets the PR number as its
   arguments and runs with only the tools its `allowed-tools` lists.
 - **Where it runs.** On a checkout of the PR's head made for the run and removed after it; your
-  own checkout is never touched. A draft PR waits until it is marked ready.
+  own checkout is never touched. A project folder that is not a clone of the PR's repo fails the
+  run. A draft PR waits until it is marked ready.
 - **Untrusted PRs.** A PR from a fork, or from someone who cannot push to the repo, never runs its
   code: package managers, builds, linters and scripts are off, and the comment says
   *lint/audit skipped: untrusted PR*.
