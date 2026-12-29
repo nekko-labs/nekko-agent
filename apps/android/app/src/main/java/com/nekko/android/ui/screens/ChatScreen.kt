@@ -412,7 +412,31 @@ private fun ChatScreenContent(
             appLock?.locked != true && appLock?.covered?.value != true && com.nekko.android.voice.PendingTalk.take(vm.sessionId)
         ) showVoiceConversation = true
     }
-    val attach = rememberAttach(vm, recordings = isVoice)
+    // The chat's model can't see the photos in the box (#6060).
+    val photoModels = chat.providerId?.let { computers.models[it] }
+    val photoNote = com.nekko.protocol.PhotoNote.of(photoModels, chat.modelId, computers.pcSettings.installsForFiles)
+        ?.takeIf { chat.chatType != "image" && !isVoice }
+    val switchFailed = stringResource(R.string.chat_change_failed)
+    val attach = rememberAttach(vm, recordings = isVoice, note = photoNote?.let { note ->
+        {
+            com.nekko.android.ui.chat.PhotoNoteLine(
+                note, photoModels?.firstOrNull { it.id == chat.modelId }?.name ?: chat.modelId.orEmpty(),
+                onUse = { other ->
+                    scope.launch {
+                        try {
+                            vm.setOptions(chat.providerId, other.id, null)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            vm.photos.begin(1)
+                            vm.photos.failed(e.message?.takeIf { it.isNotBlank() } ?: switchFailed)
+                        }
+                    }
+                },
+                onChoose = { showModelEffort = true },
+            )
+        }
+    })
     val prompts by vm.prompts.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val res = LocalResources.current
@@ -1346,7 +1370,7 @@ internal fun observeMicLifecycle(
  * the app lock, so coming back doesn't ask to unlock.
  */
 @Composable
-private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false): AttachUi {
+private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false, note: (@Composable () -> Unit)? = null): AttachUi {
     val context = LocalContext.current
     val res = LocalResources.current
     val lock = LocalAppLock.current
@@ -1384,6 +1408,7 @@ private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false): Atta
             else pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
         recordings = recordings,
+        note = note,
         onTakePhoto = if (!hasCamera || recordings) null else {
             {
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }

@@ -468,20 +468,21 @@ fun NewChatScreen(
     val start: suspend (String, SkillSummary?, List<String>) -> Unit = { text, skill, images -> begin(text, skill, images, false) }
     val startTalk: suspend () -> Unit = { begin("", null, emptyList(), true) }
 
+    fun pickModel(next: ModelPick) {
+        pick = next
+        touched = true
+        autoChoseModel = false
+        error = null
+        // A local model picked: Automatic asks again.
+        if (LocalProviders.isLocal(c.providers.firstOrNull { pr -> pr.id == next.providerId }?.kind)) {
+            autoPick = null
+            autoRun++
+        }
+    }
     if (modelsOpen) {
         com.nekko.android.ui.chat.ModelPickerSheet(
             c, pick, effort,
-            onPick = {
-                pick = it
-                touched = true
-                autoChoseModel = false
-                error = null
-                // A local model picked: Automatic asks again.
-                if (LocalProviders.isLocal(c.providers.firstOrNull { pr -> pr.id == it.providerId }?.kind)) {
-                    autoPick = null
-                    autoRun++
-                }
-            },
+            onPick = ::pickModel,
             onEffort = { value ->
                 pickedEffort = value
                 savedEffort = value
@@ -683,6 +684,17 @@ fun NewChatScreen(
                     modelId = pick?.modelId,
                     catalogWindow = pick?.let { pk -> c.models[pk.providerId]?.firstOrNull { it.id == pk.modelId }?.contextLength },
                     limitLine = limitLineContent,
+                    photoNote = pick?.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }?.let { pk ->
+                        val models = c.models[pk.providerId]
+                        com.nekko.protocol.PhotoNote.of(models, pk.modelId, c.pcSettings.installsForFiles)?.let { note ->
+                            {
+                                com.nekko.android.ui.chat.PhotoNoteLine(
+                                    note, models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId,
+                                    onUse = { pickModel(ModelPick(pk.providerId, it.id)) }, onChoose = { modelsOpen = true },
+                                )
+                            }
+                        }
+                    },
                     morph = morph,
                 )
             }
@@ -1023,6 +1035,8 @@ private fun NewChatComposer(
     catalogWindow: Long?,
     /** The chosen provider's limit line, under the box on a pushed page. */
     limitLine: @Composable () -> Unit,
+    /** Under the photos: the chosen model can't see them (#6060). */
+    photoNote: (@Composable () -> Unit)? = null,
     /** Hosted over Agents: the box is the slim bar grown in place, with Nekko behind its edge. */
     morph: com.nekko.android.ui.chat.ComposerMorph? = null,
 ) = androidx.compose.runtime.key(repo.drafts.computerId, kind) {
@@ -1095,6 +1109,7 @@ private fun NewChatComposer(
         restore = photos::restore,
         clearError = photos::clearError,
         onPasteImages = ::addPhotos,
+        note = photoNote,
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.

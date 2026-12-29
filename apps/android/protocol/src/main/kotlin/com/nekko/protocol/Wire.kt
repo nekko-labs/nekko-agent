@@ -725,6 +725,8 @@ data class PcSettings(
     val defaultWorkspaceIds: List<String> = emptyList(),
     /** The computer shows Fleet (`experimental.fleet`). Read only here. */
     val fleet: Boolean = false,
+    /** The computer downloads what a photo needs without asking (`installForFiles`). Read only here. */
+    val installsForFiles: Boolean = false,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -761,6 +763,7 @@ data class PcSettings(
                 voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
                 fleet = o["experimental"].obj()?.bool("fleet") == true,
+                installsForFiles = o.bool("installForFiles"),
                 defaultWorkspaceIds = o["defaultWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
