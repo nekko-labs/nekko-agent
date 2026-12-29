@@ -43,7 +43,8 @@ struct NewChatView: View {
     @State private var renamingComputer: Computer?
     @State private var computerName = ""
     @State private var text = ""
-    @State private var dictation = Dictation()
+    /// Held by the app, so turning the phone (which rebuilds this screen) does not end listening (#6077).
+    private var dictation: Dictation { app.voices.dictation(for: VoiceSessions.newChat()) }
     @State private var skill: SkillSummary?
     @State private var skillComputer: String?
     @State private var catalog: (computer: String, skills: [SkillSummary])?
@@ -775,7 +776,7 @@ struct NewChatView: View {
     }
 
     private var voiceButton: some View {
-        ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: !onPhone,
+        ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: !onPhone, owner: VoiceSessions.newChat(),
                              enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
                              showTalk: startTalk)
     }
