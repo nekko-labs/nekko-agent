@@ -719,7 +719,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
                 .with_claude_policy(claude_policy.clone())
                 .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
-                .with_media(server.clone()),
+                .with_media(server.clone())
+                .with_downloads(model_downloads.clone()),
         ),
         admission,
         machine: machine.clone(),

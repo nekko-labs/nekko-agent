@@ -394,6 +394,13 @@ impl OpenAiCompatProvider {
                     .unwrap_or_default();
                 if !inputs.is_empty() {
                     details.insert("inputModalities".into(), json!(inputs.join(",")));
+                    // The Nekko engine's vision model without its projector: the
+                    // composer offers to fetch the file instead of ruling photos out.
+                    if m.get("modality").and_then(Value::as_str) == Some("vision")
+                        && !inputs.iter().any(|i| i == "image")
+                    {
+                        details.insert("visionFile".into(), json!("missing"));
+                    }
                 }
                 for key in ["path", "location"] {
                     if let Some(Value::String(s)) = m.get(key) {

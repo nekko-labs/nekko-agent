@@ -161,6 +161,7 @@ export const IpcChannels = {
   engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
+  engineVisionFile: 'engine:visionFile',
   engineImageCompanions: 'engine:imageCompanions',
   engineDownloadImageCompanions: 'engine:downloadImageCompanions',
   decisionsCatalog: 'decisions:catalog',
@@ -1281,6 +1282,11 @@ export interface NekkoApi {
    * folders stay read-only; the engine finds the sidecars at load time.
    */
   engineDownloadCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The file a vision model on disk still needs to see photos: its download
+   * size, and whether the user cancelled it (`held`). Null when there is none to fetch.
+   */
+  engineVisionFile(modelId: string): Promise<{ bytes: number; held: boolean } | null>;
   /** An image model's text encoders and VAE: which it has, which it lacks, and their size. */
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */

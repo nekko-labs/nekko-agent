@@ -1014,6 +1014,9 @@ async fn runs_the_model_server_itself() {
     let other = data.join("models/chat/acme_other-gguf/other-q4_k_m.gguf");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     std::fs::write(&other, tiny_gguf("qwen2", "Other")).unwrap();
+    let sighted = data.join("models/acme_sees-GGUF/sees-q4_k_m.gguf");
+    std::fs::create_dir_all(sighted.parent().unwrap()).unwrap();
+    std::fs::write(&sighted, tiny_gguf("qwen35", "Sees")).unwrap();
     let port = free_port();
     let settings = json!({
         "engineBinPath": fake_llama(),
@@ -1039,6 +1042,13 @@ async fn runs_the_model_server_itself() {
         (provider["id"].clone(), provider["baseUrl"].clone()),
         (json!("nekko-engine"), json!(format!("http://127.0.0.1:{port}/v1")))
     );
+
+    // A vision model without its projector says it is one file short; a text model does not.
+    let (_, listed) = post(d.port, "models:list", json!(["nekko-engine"]), Some(TOKEN)).await;
+    let details = |id: &str| listed.as_array().unwrap().iter().find(|m| m["id"] == id).unwrap()["details"].clone();
+    let sees = details("acme_sees-GGUF/sees-q4_k_m");
+    assert_eq!((sees["inputModalities"].clone(), sees["visionFile"].clone()), (json!("text"), json!("missing")));
+    assert_eq!(details("chat/acme_other-gguf/other-q4_k_m")["visionFile"], Value::Null);
 
     // A load through the daemon's own policy, with the flags the binary knows.
     let id = "chat/acme_tiny-gguf/tiny-q4_k_m";

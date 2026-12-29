@@ -127,6 +127,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     engineDownloadRunOption: (comboId) => call(IpcChannels.engineDownloadRunOption, comboId),
     engineDownloadModel: (modelId, quantLabel, choice) => call(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
     engineDownloadCompanions: (modelId) => call(IpcChannels.engineDownloadCompanions, modelId),
+    engineVisionFile: (modelId) => call(IpcChannels.engineVisionFile, modelId),
     engineImageCompanions: (modelId) => call(IpcChannels.engineImageCompanions, modelId),
 
     decisionsCatalog: () => call(IpcChannels.decisionsCatalog),
