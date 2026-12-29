@@ -18,6 +18,14 @@ Choosing a ChatGPT model must not silently choose a local provider for its deleg
 - Automatic local preferences in a non-Fusion chat resolve on the current provider instead. The Subagents control explains this effective boundary.
 - Picking a concrete model while Fusion is on saves the chat’s explicit primary without changing either flag. While Fusion is off, a concrete pick clears stale switching permission. The primary is tried before automatic ranking when available and permitted, and can be cleared without turning Fusion off. No privacy setting is changed.
 
+## Photos in a chat
+
+`[implemented 2026-12-29 in the shared desktop/Local Web UI renderer; unit tests; not yet seen in a packaged app]` An ordinary chat handles photos. Image mode exists for the controls that make and edit pictures, not for looking at them.
+
+- When the message being sent, or any earlier user message in the chat, has a photo, Fusion passes over models known not to take images, including the chat's primary model.
+- A model whose inputs are unknown stays eligible. If nothing that can see is available, Fusion picks as it would without the photo.
+- Permissions do not change: a photo never lets an offline, incognito or single-provider chat leave its provider.
+
 ## In the model picker (#4527)
 
 `[implemented 2026-12-09 in the shared desktop/Local Web UI renderer and the daemon; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-column-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/model-picker-fusion-column-design-v2.html). Supersedes the Fusion row of #4478 ([decision 0169](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0169-fusion-is-the-model-pickers-third-column-and-the-default-for-new-chats.md)).

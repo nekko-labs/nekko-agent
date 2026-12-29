@@ -33,6 +33,10 @@ Automatic delegates choose the target tier, then the nearest smaller available t
 
 Without Fusion, those preferences stay on the chat's provider. A specific saved or agent-requested model on another provider is refused visibly instead of silently substituted. If no eligible automatic pick is available, the child inherits the parent model. **Same model as the chat** and exact picks remain available.
 
+## Photos you attach
+
+When your message or the chat has a photo, Fusion passes over models that can't see, including your chosen primary model. If none of your available models can see, it still answers, and the reply says the photo could not be read.
+
 ## Pictures and clips
 
 In a Fusion chat, the strategy also picks the model for the pictures and clips the agent makes when nothing names one (the agent, the chat's Photo model, or **Settings → Agents → Pictures** win when they do). **Quality first** takes the strongest model, which may be a paid one on your OpenRouter account; the other strategies stay on this computer when a local model can do the job, and otherwise take the cheapest cloud model. A paid model still asks first with its price. The result says which model Fusion chose and why. Vector pictures (SVG) keep their own choice: Recraft when you have OpenRouter, else a traced local picture. Picture-model strengths are suggested from model names; they are estimates.
