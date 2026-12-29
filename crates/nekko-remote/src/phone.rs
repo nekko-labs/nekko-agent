@@ -1041,7 +1041,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             }
         }
         "tasks:list" => crate::phone_views::tasks(&result, &policy().views),
-        "workflows:list" => crate::phone_views::workflows(&result, &policy().views),
+        "workflows:list" => crate::phone_views::workflows(&result, &policy().views, false),
         "workflow:run" => {
             if result.is_object() {
                 pick(&result, &policy().views.workflow_run)
@@ -1343,6 +1343,8 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
     }
     // Only what the computer's own call takes: an id, or nothing.
     let first = args.first().cloned().unwrap_or(Value::Null);
+    // A client that shows one list asks for the automations made in chats too (#5803).
+    let include_chats = channel == "workflows:list" && first.get("includeChats") == Some(&Value::Bool(true));
     let args: Vec<Value> = match channel.as_str() {
         "task:runNow" | "workflow:run" => vec![first.clone()],
         "tasks:list" | "workflows:list" | "usage:summary" => Vec::new(),
@@ -1411,6 +1413,9 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
     }
     if channel == "session:photo" {
         result = crate::phone_thumbs::full_photo(result).await;
+    }
+    if include_chats {
+        return Ok(crate::phone_views::workflows(&result, &policy().views, true));
     }
     Ok(redact(&channel, result))
 }

@@ -1199,9 +1199,33 @@ async fn a_phone_changes_automations_only_after_the_owners_yes() {
     let (_, list) = post(d.port, "workflows:list", json!([]), Some(TOKEN)).await;
     assert_eq!(list["workflows"][0]["triggers"][0]["webhookSecret"], secret.as_str(), "kept");
 
+    // One made as a chat task is in the same list (#5803), behind the same yes through either call.
+    let at = 4_000_000_000_000_u64;
+    let res =
+        ask("task:create", json!([{ "title": "Once", "kind": "scheduled", "prompt": "Say hi", "runAt": at }])).await;
+    let task = res["result"][0]["id"].as_str().unwrap_or_else(|| panic!("made: {res}")).to_string();
+    let flow = ask("automations:flow", json!([task])).await;
+    let mut when = flow["result"]["workflow"]["triggers"].clone();
+    assert_eq!(when[0]["runAt"].as_u64(), Some(at), "{flow}");
+    assert!(flow["result"]["workflow"].get("chat").is_none(), "{flow}");
+    when[0]["runAt"] = json!(at + 60_000);
+    let res = ask("workflow:update", json!([task, { "triggers": when }])).await;
+    assert_eq!(res["result"]["triggers"][0]["runAt"].as_u64(), Some(at + 60_000), "{res}");
+    let res = ask("task:update", json!([task, { "prompt": "Say bye" }])).await;
+    assert!(res["result"].is_array(), "{res}");
+    let flow = ask("automations:flow", json!([task])).await;
+    assert_eq!(flow["result"]["workflow"]["steps"][0]["run"], "Say bye", "{flow}");
+    assert_eq!(flow["result"]["workflow"]["triggers"][0]["runAt"].as_u64(), Some(at + 60_000), "{flow}");
+
     post(d.port, "remote:stopAutomations", json!(["phone-1"]), Some(TOKEN)).await;
     let res = ask("workflow:delete", json!([wf])).await;
     assert_eq!(res["error"], refused("automations-refused", "workflow:delete"));
+    let res = ask("task:update", json!([task, { "prompt": "Else" }])).await;
+    assert_eq!(res["error"], refused("automations-refused", "task:update"));
+    let res = ask("workflow:update", json!([task, { "name": "Else" }])).await;
+    assert_eq!(res["error"], refused("automations-refused", "workflow:update"));
+    let res = ask("task:update", json!([task, { "status": "paused" }])).await;
+    assert!(res["result"].is_array(), "pausing never waits: {res}");
     let res = ask("workflow:update", json!([wf, { "enabled": false }])).await;
     assert_eq!(res["result"]["enabled"], false, "turning off never waits: {res}");
     let (_, log) = post(d.port, "remote:activity", json!(["phone-1"]), Some(TOKEN)).await;
@@ -1214,7 +1238,13 @@ async fn a_phone_changes_automations_only_after_the_owners_yes() {
             ("workflow:create", false),
             ("workflow:create", true),
             ("workflow:update", true),
+            ("task:create", true),
+            ("workflow:update", true),
+            ("task:update", true),
             ("workflow:delete", false),
+            ("task:update", false),
+            ("workflow:update", false),
+            ("task:update", true),
             ("workflow:update", true),
         ]
     );

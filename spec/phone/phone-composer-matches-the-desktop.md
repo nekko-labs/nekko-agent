@@ -22,6 +22,20 @@ area: phone
 
 Not built: the Fusion column ([#4479](https://github.com/nekko-labs/nekko-agent/issues/4479)) and starring a model from the picker. Not verified: a physical iPhone.
 
+## A model that can't see photos (2026-12-29, [#6060](https://github.com/nekko-labs/nekko-agent/issues/6060))
+
+`[implemented 2026-12-29 on iPhone and Android; simulator and emulator only]`
+
+**User intent.** Philip (2026-12-29): chat models should be able to handle images, and the phones should warn about a model that can't, before the photo is sent.
+
+With a photo in the box, New chat and an open chat say so under the photo when the picked model can't see it. The rule is the same on both phones (`PhotoNote`):
+
+- **The model can't see:** "Qwen3 8B can't see photos." The button is *Use* another model on the same local server that can (a loaded one first). With none, the button opens the model picker.
+- **A local model without its vision file** (`details.visionFile` is `missing`): it needs one more file, downloaded on the computer. Same buttons. The phone does not start the download.
+- **The same, on a computer set to Always install** (`installForFiles`, which the phone reads and cannot change): it says the computer downloads the file first and then answers. No button.
+
+A model whose provider doesn't say what it takes gets no note. Photo, Video and Voice chats don't show it, and Send is never blocked.
+
 ## Where it runs, usage and the model picker (2026-12-23)
 
 `[implemented 2026-12-23 on iPhone and 2026-12-24 on Android; simulator and emulator only]`

@@ -202,11 +202,13 @@ pub fn tasks(tasks: &Value, views: &Views) -> Value {
 }
 
 /// `phoneWorkflowsView`: the workflows of a `workflows:list` snapshot, with a step count.
-pub fn workflows(snapshot: &Value, views: &Views) -> Value {
+/// The ones made in a chat are left out unless asked for (`includeChats`):
+/// phones from before the one list also read `tasks:list`, which has them.
+pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value {
     let Some(list) = snapshot.get("workflows").and_then(Value::as_array) else { return json!([]) };
     Value::Array(
         list.iter()
-            .filter(|w| w.is_object())
+            .filter(|w| w.is_object() && (include_chats || !w.get("chat").is_some_and(Value::is_object)))
             .map(|w| {
                 let mut out = pick_keys(w, &views.workflow);
                 cut_field(&mut out, "description", views.text_chars);
@@ -670,7 +672,9 @@ pub fn monitor(sources: &Map<String, Value>, now: f64, views: &Views) -> Value {
         }
     }
     for w in src("workflows:list").get("workflows").and_then(Value::as_array).into_iter().flatten() {
+        // One made in a chat is among the tasks already.
         if w.is_object()
+            && !w.get("chat").is_some_and(Value::is_object)
             && w.get("enabled") != Some(&Value::Bool(false))
             && let Some(id) = w.get("id").filter(|i| i.is_string())
             && let Some(next) = finite(w.get("nextRunAt"))
@@ -798,5 +802,24 @@ mod tests {
             queue(&q),
             json!([{ "text": "go", "skill": { "name": "plan", "names": ["plan", "review"], "input": "x" }, "images": [""] }])
         );
+    }
+}
+
+#[cfg(test)]
+mod one_list_tests {
+    use serde_json::json;
+
+    #[test]
+    fn automations_made_in_chats_are_listed_once_for_a_phone_that_reads_both_lists() {
+        let views = &crate::phone::policy().views;
+        let snapshot = json!({ "workflows": [
+            { "id": "a", "name": "Flow", "enabled": true, "steps": [], "nextRunAt": 20 },
+            { "id": "b", "name": "From a chat", "enabled": true, "steps": [{}], "nextRunAt": 10, "chat": { "sessionId": "s", "lastResult": "secret" } },
+        ] });
+        let ids = |v: serde_json::Value| v.as_array().unwrap().iter().map(|w| w["id"].clone()).collect::<Vec<_>>();
+        assert_eq!(ids(super::workflows(&snapshot, views, false)), [json!("a")]);
+        let all = super::workflows(&snapshot, views, true);
+        assert!(!all.to_string().contains("secret"), "{all}");
+        assert_eq!(ids(all), [json!("a"), json!("b")]);
     }
 }

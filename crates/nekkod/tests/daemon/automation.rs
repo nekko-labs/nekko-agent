@@ -37,12 +37,23 @@ fn replies(data: &std::path::Path, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The task list as the daemon wrote it.
+/// The chat tasks as the daemon wrote them: automations in the one list
+/// (#5803), in the words of a task. `nextRunAt` only when a run set it.
 fn read_tasks(data: &std::path::Path) -> Value {
-    std::fs::read_to_string(data.join("tasks.json"))
+    let list: Value = std::fs::read_to_string(data.join("workflows.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(json!([]))
+        .unwrap_or(json!([]));
+    let last = |wf: &Value| {
+        let ran = wf["lastRunAt"].as_f64()?;
+        (wf["enabled"] == json!(true)).then(|| ran + wf["triggers"][0]["intervalMs"].as_f64().unwrap_or(f64::NAN))
+    };
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["chat"].is_object())
+        .map(|w| nekko_automation::one_list::as_task(w, None, 0.0, |_| last(w)))
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

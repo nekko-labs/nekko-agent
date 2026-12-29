@@ -860,6 +860,7 @@
   "defaultProviderId",
   "machineIcon",
   "favoriteModels",
+  "installForFiles",
   "experimental.fleet",
   "orchestration.strategy",
   "effort",
@@ -1832,7 +1833,9 @@
     "kind",
     "pollIntervalMs",
     "provider",
-    "repo"
+    "repo",
+    "runAt",
+    "startAt"
    ],
    "flow": [
     "category",

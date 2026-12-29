@@ -41,7 +41,7 @@ export const PHONE_AUTOMATION_KEYS = {
   workflow: ['category', 'description', 'enabled', 'localModelOnly', 'modelId', 'name', 'notify', 'prCheckout', 'providerId', 'runPolicy', 'steps', 'toolAccess', 'triggers', 'workspaceId'],
   task: ['condition', 'intervalMs', 'keepAlive', 'kind', 'modelId', 'prompt', 'providerId', 'runAt', 'runPolicy', 'title', 'workspaceId'],
   step: ['allowedTools', 'args', 'continueOnError', 'cwd', 'id', 'kind', 'modelId', 'name', 'onFailure', 'onSuccess', 'params', 'providerId', 'retries', 'run', 'timeoutSec', 'tools', 'when', 'with'],
-  trigger: ['action', 'actor', 'branches', 'channel', 'command', 'connector', 'cron', 'enabled', 'event', 'events', 'filter', 'id', 'includeDrafts', 'intervalMs', 'keyword', 'kind', 'pollIntervalMs', 'provider', 'repo'],
+  trigger: ['action', 'actor', 'branches', 'channel', 'command', 'connector', 'cron', 'enabled', 'event', 'events', 'filter', 'id', 'includeDrafts', 'intervalMs', 'keyword', 'kind', 'pollIntervalMs', 'provider', 'repo', 'runAt', 'startAt'],
   /** `automations:flow`: the workflow's own fields beside `steps` and `triggers`. */
   flow: ['category', 'createdAt', 'description', 'enabled', 'id', 'lastRunAt', 'lastStatus', 'localModelOnly', 'modelId', 'name', 'nextRunAt', 'notify', 'prCheckout', 'providerId', 'runCount', 'runPolicy', 'toolAccess', 'updatedAt', 'waitingSince', 'workspaceId'],
   run: ['endedAt', 'id', 'lowPriority', 'message', 'startedAt', 'status', 'triggerKind', 'triggerLabel', 'waitedMs'],

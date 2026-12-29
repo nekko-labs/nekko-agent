@@ -55,11 +55,11 @@ export interface Work {
 /** One computer's automations, chat tasks and scheduled tasks together. `chat`: the last run's chat there. */
 export interface Automated { next: Automation[]; tasks: { id: string; title: string; chat?: string }[]; running: { id: string; title: string }[] }
 
-type FlowRow = Pick<Workflow, 'id' | 'name' | 'enabled' | 'nextRunAt' | 'waitingSince' | 'lastStatus'>;
-/** Scheduled tasks as this computer answers (a snapshot) or as another one does (its list alone). */
+type FlowRow = Pick<Workflow, 'id' | 'name' | 'enabled' | 'nextRunAt' | 'waitingSince' | 'lastStatus' | 'chat'>;
+/** Scheduled tasks as this computer answers (a snapshot) or as another one does (its list alone). The ones made in chats come with the tasks. */
 function flowsOf(v: unknown): FlowRow[] {
   const list = Array.isArray(v) ? v : (v as { workflows?: unknown } | null | undefined)?.workflows;
-  return Array.isArray(list) ? (list as FlowRow[]).filter((w) => w && typeof w.id === 'string') : [];
+  return Array.isArray(list) ? (list as FlowRow[]).filter((w) => w && typeof w.id === 'string' && !w.chat) : [];
 }
 
 export function automated(tasks: unknown, flows: unknown): Automated {

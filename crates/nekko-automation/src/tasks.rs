@@ -231,8 +231,14 @@ impl Tasks {
         tasks
     }
 
-    /// `createTask(input)`.
-    pub async fn create(&self, input: &Value) -> Result<Vec<Value>, String> {
+    /// The list without the file's lock, for a caller that may hold another
+    /// one. A write replaces the file whole, so this reads all or nothing.
+    pub fn peek(&self) -> Vec<Value> {
+        self.load()
+    }
+
+    /// The task `input` asks for, with its chat made. Not saved.
+    pub async fn build(&self, input: &Value) -> Result<Value, String> {
         let title =
             input.get("title").and_then(Value::as_str).ok_or("Cannot read properties of undefined (reading 'trim')")?;
         let title = match nekko_js::trim(title) {
@@ -291,10 +297,16 @@ impl Tasks {
             num(now)
         };
         put("nextRunAt", Some(next));
+        Ok(Value::Object(task))
+    }
+
+    /// `createTask(input)`.
+    pub async fn create(&self, input: &Value) -> Result<Vec<Value>, String> {
+        let task = self.build(input).await?;
         {
             let _io = lock(&self.io);
             let mut tasks = self.load();
-            tasks.push(Value::Object(task));
+            tasks.push(task);
             self.save(&tasks)?;
         }
         Ok(self.list())

@@ -44,6 +44,7 @@ const SETTINGS = {
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',
+  installForFiles: true,
   favoriteModels: ['p1::m1'], machineIcon: 'tower',
   defaultChatMode: 'ask',
   defaultWorkspaceIds: ['w'],

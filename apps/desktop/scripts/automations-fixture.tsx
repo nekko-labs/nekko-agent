@@ -49,6 +49,12 @@ const tasks = [
   { id: 't2', title: 'Tidy the downloads folder', kind: 'recurring', prompt: 'p', intervalMs: 3_600_000, providerId: 'nekko-engine', status: 'active', createdAt: NOW - 86_400_000, runCount: 9, lastRunAt: NOW - 20 * MIN, lastRunLowPriority: true, lastRunWaitedMs: 7_200_000, lastResult: 'Moved 14 files.', nextRunAt: NOW + 40 * MIN },
   { id: 't3', title: 'Check the release notes draft', kind: 'scheduled', prompt: 'p', runAt: NOW + 3 * 3_600_000, providerId: 'cloud', status: 'active', createdAt: NOW - 3_600_000, runCount: 0, nextRunAt: NOW + 3 * 3_600_000 },
 ];
+// The one list (#5803): automations made in chats, beside the two above.
+const chats = [
+  { ...local, id: 'wf-chat', name: 'Summarize yesterday’s commits', category: 'From chats', localModelOnly: undefined, toolAccess: undefined, waitingSince: undefined, triggers: [{ id: 'c1', kind: 'schedule', intervalMs: 86_400_000 }], steps: [step('ask', 'Summarize yesterday’s commits.')], lastRunAt: NOW - 3 * 3_600_000, nextRunAt: NOW + 21 * 3_600_000, chat: { sessionId: 's1', moved: true } },
+  { ...local, id: 'wf-once', name: 'Check the release notes draft', category: 'From chats', localModelOnly: undefined, toolAccess: undefined, waitingSince: undefined, lastRunAt: undefined, lastStatus: undefined, runCount: 0, triggers: [{ id: 'c2', kind: 'schedule', runAt: NOW + 3 * 3_600_000 }], steps: [step('ask', 'Check the release notes draft.')], nextRunAt: NOW + 3 * 3_600_000, chat: { sessionId: 's2', moved: true } },
+];
+let listed: object[] = [local, review];
 const settings = { providers, defaultProviderId: 'nekko-engine', defaultModelId: 'qwen3-8b', workspaceFolders: [], workspaces: [], monitors: { cpu: true, memory: true, gpu: true, vram: true }, theme: 'dark', experimental: {}, agent: {}, ui: {}, connectors: [] };
 // What `background:state` answers; the integration sets it per capture.
 let background = { running: 0, paused: 0, reason: null as string | null };
@@ -56,7 +62,7 @@ const bridge: any = {
   backgroundState: async () => background,
   getSystemStats: async () => ({ cpuPct: 18, cpuCores: 18, memUsedMB: 61_440, memTotalMB: 131_072 }),
   getGpuStats: async () => ({ source: 'ioreg', unified: true, totalMB: 131_072, usedMB: 9_800, freeMB: 121_272, devices: [{ name: 'Apple M5 Max', memoryTotalMB: 131_072, memoryUsedMB: 9_800, memoryFreeMB: 121_272, utilizationPct: 4 }] }),
-  listWorkflows: async () => ({ workflows: [local, review], runs }),
+  listWorkflows: async () => ({ workflows: listed, runs }),
   // No CI runners connected; the panel then says so in one line.
   listRunners: async () => [],
   imageStatus: async () => { throw new Error('fixture has no image builder'); },
@@ -66,7 +72,7 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 
-type Scene = 'workflows' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
+type Scene = 'workflows' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
 
 function DockScene() {
   const [wall, setWall] = useState({ ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, show: true, side: 'right' as const, monitors: { ...DEFAULT_WALL_STATE.dock.monitors, hardware: true }, monitorOrder: ['hardware'] as any, minimized: {} } });
@@ -114,6 +120,7 @@ function Fixture() {
   const [epoch, setEpoch] = useState(0);
   const show = (next: Scene) => {
     localStorage.clear();
+    listed = next === 'one-list' ? [local, review, ...chats] : [local, review];
     useStore.setState({ view: 'workflows', providers, models: [], sessions: [], terminals: [], workspaces: [], settings: next === 'pane-paused' ? { ...settings, automationsPaused: true } : settings, settingsLoaded: true, installedSkillDefs: [] } as any);
     setScene(next);
     setEpoch((e) => e + 1);
@@ -122,7 +129,8 @@ function Fixture() {
   Object.assign(window, { integration: { show, setBackground, hasSettingsSection: typeof (Settings as any).AutomationsSection === 'function' } });
   const AutomationsSection = (Settings as any).AutomationsSection;
   return <div style={{ height: '100vh', overflow: 'auto' }} className="bg-paper" key={epoch} data-scene={scene}>
-    {scene === 'workflows' && <WorkflowsView />}
+    {(scene === 'workflows' || scene === 'one-list') && <WorkflowsView />}
+    {scene === 'once-editor' && <WorkflowEditor workflow={chats[1] as any} workflows={chats as any} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'editor' && <WorkflowEditor workflow={local as any} workflows={[local as any]} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'pane' && <div style={{ width: 640, height: 360, margin: 24 }} className="card"><AutomationsPane tasks={tasks as any} running={new Set()} now={NOW} onOpen={() => {}} /></div>}
     {scene === 'pane-empty' && <div style={{ width: 640, height: 360, margin: 24 }} className="card"><AutomationsPane tasks={[]} running={new Set()} now={NOW} onOpen={() => {}} /></div>}

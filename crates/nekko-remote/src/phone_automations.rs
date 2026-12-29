@@ -202,7 +202,7 @@ fn trigger(v: &Value) -> Check {
             "id" => id_ok(v),
             "kind" => one_of(v, &["manual", "schedule", "cli", "slack", "git", "connector", "webhook"]),
             "enabled" | "includeDrafts" => v.is_boolean(),
-            "intervalMs" | "pollIntervalMs" => positive(v),
+            "intervalMs" | "pollIntervalMs" | "runAt" | "startAt" => positive(v),
             "events" | "branches" => lines(v),
             _ => line(v) || is_hidden(v),
         };
