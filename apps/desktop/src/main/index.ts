@@ -6,7 +6,7 @@ import { LANGUAGE_CHANNEL, packWords, setShellLanguage, tx } from '../shellTexts
 import { pickLanguage, supportedLanguage, type Language } from '../languages.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
-import { siteArgument, WEB_TASK_SIGN_OUT_CHANNEL, WEB_TASK_SITES_CHANNEL } from '../webTaskBrowser.js';
+import { controlArguments, sessionArgument, siteArgument, WEB_TASK_CONTROL_CHANNEL, WEB_TASK_SIGN_OUT_CHANNEL, WEB_TASK_SITES_CHANNEL, WEB_TASK_STATE_CHANNEL } from '../webTaskBrowser.js';
 import { clearAppCaches, START_FRESH_CHANNEL, startFresh, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
@@ -810,6 +810,8 @@ app.whenReady().then(async () => {
   // Settings > Browser: the sites the agent's browser is signed in to, and signing out.
   ipcMain.handle(WEB_TASK_SITES_CHANNEL, (e) => { if (!applicationWindows.has(e.sender.id)) throw new Error('untrusted'); return agentBrowser.signedInSites(); });
   ipcMain.handle(WEB_TASK_SIGN_OUT_CHANNEL, (e, site: unknown) => { if (!applicationWindows.has(e.sender.id)) throw new Error('untrusted'); return agentBrowser.signOut(siteArgument(site)); });
+  ipcMain.handle(WEB_TASK_STATE_CHANNEL, (e, sessionId: unknown) => { if (!applicationWindows.has(e.sender.id)) throw new Error('untrusted'); return agentBrowser.taskState(sessionArgument(sessionId)); });
+  ipcMain.handle(WEB_TASK_CONTROL_CHANNEL, (e, sessionId: unknown, op: unknown) => { if (!applicationWindows.has(e.sender.id)) throw new Error('untrusted'); const asked = controlArguments(sessionId, op); return agentBrowser.taskControl(asked.sessionId, asked.op); });
   engine = new EngineProcess({
     browserBridge: { url: agentBrowser.url, token: agentBrowser.token },
     dataDir,
