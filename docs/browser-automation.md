@@ -2,13 +2,13 @@
 
 ## Dedicated browser
 
-The desktop `browser` tool opens hidden, sandboxed Electron Chromium windows owned by the current chat, never your personal browser. Each chat has a separate in-memory session and up to eight tabs. Every browser action goes through Nekko's existing approval policy. Explicit visibility shows the owned window without activating it.
+The desktop `browser` tool opens hidden, sandboxed Electron Chromium windows owned by the current chat, never your personal browser. Each chat has a separate in-memory session and up to eight tabs. Every browser action goes through Nekko's existing approval policy, unless a web task covers it (see below). Explicit visibility shows the owned window without activating it.
 
 Navigate HTTP(S), inspect, click/fill the first match, type, press keys/chords, wait for content, scroll, extract text/links, evaluate page JavaScript, screenshot, manage tabs, read logs and take a snapshot.
 
 A **snapshot** lists what the agent can act on: the page's links, buttons, fields and other interactive elements, one per line, each with a short ref such as `@e3`. The agent can then click `@e3` or fill `@e5` instead of guessing a CSS selector or writing a script to find the field. Pass a CSS selector to snapshot only part of the page. Refs belong to the page as it was; after the page changes, the agent takes a new snapshot. Approved screenshots go to the selected model. Evaluation runs in the page, not the app; pages can see text you enter.
 
-Popups, downloads, JavaScript dialogs and device permissions are blocked. Local file navigation/uploads are blocked. Idle hidden sessions close after ten minutes. Requires a local desktop chat, not web/server/CLI or sandboxed execution.
+Popups, JavaScript dialogs and device permissions are blocked. Downloads are blocked outside a web task (inside one, see Downloads below). Local file navigation/uploads are blocked. Idle hidden sessions close after ten minutes. Requires a local desktop chat, not web/server/CLI or sandboxed execution.
 
 ## Native default (2026-10-17, release verification incomplete)
 
@@ -43,3 +43,47 @@ starting background work. Either answer is remembered for that PR in that chat,
 so later replies and watcher wake-ups don't ask again. A registered watcher shows its PR and wake
 deadline in chat; detailed watcher history remains in the transcript. This does
 not bypass review requirements, approvals, draft blockers or merge protections.
+
+## Web tasks
+
+For work that takes several steps, the agent can declare a web task: what it will do and which sites it will use. You approve the task once, and steps on those sites then run without asking each time.
+
+The app still stops and asks you before a step that:
+
+- **pays** or types a card number, in every mode including YOLO
+- **types a password**, in every mode including YOLO
+- sends or posts something
+- deletes or cancels something
+- runs a script in the page
+- acts on a site that is not part of the task (agreeing adds the site)
+
+The app decides what a stop is by looking at the page, not the model. If you say no, nothing is done and the agent is told not to try another way. The checks read button labels, field types and the address, in English and Japanese; they catch ordinary cases and cannot promise to catch a page built to disguise a button, so name only sites you trust for a task.
+
+A task ends when the agent closes the browser or after 30 minutes without a browser action.
+
+### Signing in
+
+A web task works in a browser of its own that keeps your sign-ins on this computer, so you sign in to a site once. They are never synced.
+
+- When a site needs you to sign in, the agent asks, then shows you the browser window. **The agent cannot see the window while you have it.** Sign in, then close the window.
+- The agent never types your password. If it tries, the app stops and asks you.
+- Sites you are signed in to are only reachable from a task. A site outside the task that you are signed in to always asks first, in every mode.
+- To sign out, ask the agent: "sign out of fly.io in your browser", or "sign out of everything".
+
+Sites that sign in through a pop-up, and some providers that refuse embedded browsers, do not work yet.
+
+### Downloads
+
+In a web task, `will-download` on the kept profile does not refuse the file. `onKeptDownload` (`agentBrowser.ts`) gives it a path in a private holding folder (made with `mkdtemp`, removed when the bridge closes) and remembers it on the chat. The next reply carries `downloads: [{ id, name, host, bytes }]`, once. A click waits 250 ms for a download to start; an address that is a file fails to open as a page and answers with the download instead of the error.
+
+The engine (`settle_downloads` in `crates/nekko-web/src/browser.rs`) asks through `Approver::approve_download`, then posts `{ tool: 'webTask', op: 'downloadSave', id, dir, name }` until `done` (each request waits up to 20 s), or `downloadDrop`. Only `downloadSave` writes into the chat's folder, to a path that does not exist yet. The daemon's approver reads the `webTaskDownloads` setting and answers for a safe file from a site of the task; everything else asks in every mode.
+
+File names come from the site. Both sides reduce them to a plain name (`download_name` in Rust, `plainFileName` in the bridge), and the engine decides what is safe from the last extension (`safe_download`).
+
+### Prompts as cards
+
+Every web task prompt goes through `Approver::approve_detailed` (or `approve_download`) with a `detail` value: `{ kind: 'task' | 'stop' | 'download' | 'sign_in', ... }`. The daemon parks it with the approval and sends it as `webTask` on `tool_approval_required` and in `chat:pending`. The renderer checks it with `parseWebTaskAsk` (`packages/shared/src/web-task.ts`); a shape it does not know is ignored and the plain `ApprovalBar` shows. `ApprovalBar` draws `WebTaskCard` when the prompt has a checked `webTask` and the surface passes `onChooseWebTask`.
+
+A no with a reason is `tool:approve` with `{ via: 'this computer', reason }` as its fourth argument. The route drops a reason that is not one of `DECLINE_REASONS` (`crates/nekko-web/src/web_task.rs`), the audit trail keeps it in `by`, and the tool reads it once with `Approver::decline_reason` to tell the model in fixed words.
+
+Evidence: `node scripts/web-task-cards-evidence.cjs` (hidden window, before and after, both themes).

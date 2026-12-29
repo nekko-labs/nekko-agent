@@ -1,4 +1,7 @@
 {
+  "{name} needs setup": "{name}需要设置",
+  "{name} needs you": "{name}需要你",
+  "{name} stopped": "{name}已停止",
   "A chat": "一个聊天",
   "A step failed.": "有一个步骤失败了。",
   "About {app}": "关于 {app}",
@@ -71,7 +74,6 @@
   "Your trial ends tomorrow": "你的试用明天结束",
   "{chat}: continuing where it stopped.": "{chat}：正在从停下的地方继续。",
   "{chat}: open it and press Retry to carry on.": "{chat}：打开它并按“重试”即可继续。",
-  "{name} failed": "{name} 失败",
   "{name} finished": "{name} 已完成",
   "Let {name} change automations?": "允许 {name} 更改自动化吗？",
   "your phone": "你的手机",

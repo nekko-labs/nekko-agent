@@ -576,6 +576,7 @@ export const IpcChannels = {
   workflowRun: 'workflow:run',
   workflowCancel: 'workflow:cancel',
   workflowRuns: 'workflow:runs',
+  workflowCheckSetup: 'workflow:checkSetup',
   workflowSkillDefs: 'workflow:skillDefs',
   /**
    * Feed an external event to the listeners. One door for every transport: the
@@ -1508,7 +1509,7 @@ export interface NekkoApi {
   /** Brings in the panel's old browser-storage lists, once per profile. */
   importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
-  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always' | { via: 'this computer'; /** Why not, for a web task's prompt (`DECLINE_REASONS`). */ reason: import('./web-task.js').DeclineReason }): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1599,7 +1600,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'automationAnswers'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -2024,6 +2025,8 @@ export interface NekkoApi {
   cancelWorkflowRun(runId: string): Promise<void>;
   /** Run history, newest first, for one workflow or all of them. */
   listWorkflowRuns(workflowId?: string): Promise<WorkflowRun[]>;
+  /** Look at what an automation still needs, now; kept on it as `needs`. */
+  checkWorkflowSetup(id: string): Promise<import('./workflows.js').WorkflowNeed[]>;
   /** Every skill a workflow's skill step can run, built-in first, then installs, other tools' and Claude Code plugins'. */
   listWorkflowSkillDefs(): Promise<import('./skills.js').SkillDef[]>;
   /** Offer an event to every listening workflow; returns the runs it started. */
@@ -2297,8 +2300,11 @@ export interface NekkoApi {
   requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
-  /** Check for a newer version (desktop: GitHub feed; web: server version). */
-  checkForUpdates(): Promise<UpdateInfo>;
+  /**
+   * Check for a newer version (desktop: GitHub feed; web: server version).
+   * `quiet`: a check nobody asked for, which never reports looking or failing.
+   */
+  checkForUpdates(options?: { quiet?: boolean }): Promise<UpdateInfo>;
   /** Download the available update (desktop only; web resolves immediately). */
   downloadUpdate(): Promise<UpdateInfo>;
   /** Install + relaunch (desktop) or reload the page (web). */

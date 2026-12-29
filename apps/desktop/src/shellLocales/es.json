@@ -1,4 +1,7 @@
 {
+  "{name} needs setup": "Falta configurar {name}",
+  "{name} needs you": "{name} te necesita",
+  "{name} stopped": "{name} se detuvo",
   "A chat": "Un chat",
   "A step failed.": "Un paso ha fallado.",
   "About {app}": "Acerca de {app}",
@@ -71,7 +74,6 @@
   "Your trial ends tomorrow": "Tu prueba termina mañana",
   "{chat}: continuing where it stopped.": "{chat}: continúa donde se detuvo.",
   "{chat}: open it and press Retry to carry on.": "{chat}: ábrelo y pulsa Reintentar para continuar.",
-  "{name} failed": "{name} ha fallado",
   "{name} finished": "{name} ha terminado",
   "Let {name} change automations?": "¿Permitir que {name} cambie automatizaciones?",
   "your phone": "tu teléfono",

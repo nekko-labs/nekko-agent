@@ -7,7 +7,7 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch, the phone welcome, one list and what a phone may change below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch, drafting in a chat, the phone welcome, one list and what a phone may change below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (phone changes accepted, the icon still open).
@@ -17,7 +17,7 @@ area: automation
 ## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
 
 - Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
-- It changes nothing yet, and its description says so. The first screen that reads it changes that description in the same PR.
+- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Nothing else reads it yet.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
 - The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
 
@@ -32,6 +32,41 @@ area: automation
 - **Once** is a time on the schedule trigger. After its run the automation is off and says done.
 - **Said once:** the first visit after the move says all of them are in one list now.
 - **Not moved:** background agents (open question 1) and the ones Nekko Agent made for the person (Built in).
+
+## Drafting in a chat (#5804)
+
+**Status: implemented 2026-12-29 behind the switch; crate, daemon and renderer tests, and a hidden renderer capture. How well models draft: see [Measured](#measured).**
+
+Say in a chat what should happen by itself, or what should change about an automation you have. The agent calls `propose_automation`, and the chat shows a card. This is the first part of [Setting one up](#setting-one-up); the setup screen with its flow is a later step.
+
+- **The tool only drafts.** It is given a copy of the list and returns a proposal. It has no way to save, turn on or run anything. Saving happens in the app, from the button, through the same `workflow:create` and `workflow:update` every screen uses. `enabled` in a call is ignored.
+- **The card** shows the name, when it runs in words, every step in full, what it may do, when it tells you, and the model. **Turn on** saves it on. **Not now** saves nothing, and the draft can be shown again.
+- **A change** shows only what changes, each with what it was before. **Keep** saves all of it, **Undo** none of it. If the automation was changed after the draft, Keep refuses and says to ask again. New times replace the old times and GitHub starts; a webhook, a command or another connector's start stays.
+- **Nothing is changed unseen.** Every field Keep would change has a line on the card: tries after a failure, where a step goes next, the tools it may use, the order. A step that is a command, an action, a skill or another automation says so. When the access is held to reading, the card adds that commands and actions still run as they are written.
+- **Stored values stay out of the chat.** A step can hold a webhook address, a key or a password, and a chat is saved, copied and read by its model. So the proposal carries only what the call said, and the ids of the steps it keeps. The card reads the current values from the list on the computer, and Keep lays the change over the automation as it is saved. In the text for the agent, a stored text that looks like it holds a key is replaced by a mark; the agent can keep that step or write a whole new one, not edit around the mark. The check is the one paired phones use (`nekko_privacy::secretish`). It goes by looks, so a password that reads like an ordinary word in a command is not recognised.
+- **Phones and paired computers** get the words of the draft, not the card's data.
+- A later draft of the same automation in the chat takes the buttons off the earlier card.
+- **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
+- **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
+- **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
+- **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
+- **In the list** it is under **From chats**, once. One step at a set time is the same kind of automation as the ones in [One list](#one-list-implemented-2026-12-29-5803-engine-daemon-and-renderer-tests-hidden-captures): its runs answer in one chat. That chat is its own, made at the first run, not the chat it was asked for in: a run puts the automation's limits and model on its chat, and the person's chat must keep its own. One started by GitHub, or with several steps, is an ordinary automation with a chat for each run, because it needs the event's details and the earlier steps' results. One made here and later changed to start on an event keeps its chat; a run started by an event is told what happened, a run by the clock or by hand gets the bare prompt.
+- **Where it is not offered:** with the switch off; in a turn nobody started, a sub-agent, an automation's own chat, a training run, incognito and Sandbox chats; and in chats Claude Code or another agent app runs, which have their own tools.
+- The MCP tool `nekko-agent_task_create` keeps what it does and reads its input through the same checks (`draft::check_task`).
+- Code: `crates/nekko-turn/src/automation_tool.rs` (the tool), `crates/nekko-automation/src/draft.rs` (reading a call), `AutomationProposalCard.tsx` and `automationProposal.ts` (the card). What the person answered is kept on the chat as `automationAnswers`.
+
+### Measured
+
+`scripts/automation-drafts/requests.json` holds 38 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
+
+| Model | Where | Right | Date |
+| --- | --- | --- | --- |
+| Qwen3 8B, Q4_K_M, llama.cpp b12900, temperature 0.7, one run | Local | 19 of 38 | 2026-12-29 |
+| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | |
+
+- The local number is after two rounds of work on the tool's text and the drafter, done with this same set in view: 11, then 13 (both at temperature 0 with a short stand-in system prompt), then 19. So it flatters the model a little, and half is not good enough to rely on an 8B model.
+- What it still gets wrong: weekdays or one day drafted as every day, a time that was said left out, a time made up when none was said, too much access for work that only reads, and changes to an automation it does not know by name. The card shows all of these before anything is saved.
+- To measure a cloud model: `node scripts/automation-drafts/run.mjs --url <endpoint>/v1 --model <name> --key-env <variable>`.
 
 ## Rules for every screen
 
@@ -136,6 +171,7 @@ Every message says what happened, what it means for you, and one thing to do.
 
 | What happened | What is offered |
 | --- | --- |
+| Something it uses was never set up | Finish setup. It is not a failure: nothing ran, nothing is red, and it starts by itself afterwards |
 | An account is signed out | Sign in again. What was waiting is done right after |
 | A step failed because something changed | The fix Nekko found, as a proposal to use |
 | It tried something it may not do | Keep it that way, or ask me each time. It never widens its own rights |
@@ -144,6 +180,16 @@ Every message says what happened, what it means for you, and one thing to do.
 | It waits for an OK | The thing itself, with yes, change and skip |
 
 A failure with nothing for you to do is written in Results and does not interrupt.
+
+### Setup, and the kinds of message (#5816)
+
+**Status: implemented on the computer, with engine and page tests. Phones still show the run's plain message only.**
+
+- **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
+- **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
+- **A stopped run may carry a `reason`:** `setup`, `signIn`, `network` or `circles`. Those are never red. A stop with no reason is red, names the step, says whether later steps ran, and offers **Ask Nekko to look**, which opens a chat that may not run it. The raw text is in one place, under **Technical details**.
+- **Waiting for the network.** Only a step with `retries` is tried again (after 1, 5 and 15 minutes, up to its retries), because repeating a step nobody allowed to repeat could send something twice.
+- **What starts it is the first box in the picture**, and a command step says **Runs a command**; the command is in its tooltip and the editor.
 
 ## Phones
 

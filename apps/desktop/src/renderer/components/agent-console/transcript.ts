@@ -150,7 +150,7 @@ export function toStreamBlocks(messages: ChatMessage[], context: ChatMessage[] =
       }
       m.toolCalls.forEach((call) => {
         const result = results.get(call.id);
-        const showResult = result?.isError || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);
+        const showResult = result?.isError || result?.automation || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);
         run.push({ kind: 'tool', call, startedAt: m.createdAt, endedAt: resultAt.get(call.id),
           ...(result?.isError ? { failed: true } : {}), ...(result && showResult ? { result } : {}) });
       });
@@ -380,8 +380,8 @@ export function stepKey(it: Activity, i: number): string {
   return it.kind === 'tool' ? `${it.call.id}_${i}` : `${it.kind}_${i}`;
 }
 
-/** Calls shown their own way (delegations, watches, memory saves): never folded into a purpose group. */
-const OWN_ROW_TOOLS = new Set(['spawn_agent', 'agent_watch', 'remember']);
+/** Calls shown their own way (delegations, watches, memory saves, drafted automations): never folded into a purpose group. */
+const OWN_ROW_TOOLS = new Set(['spawn_agent', 'agent_watch', 'remember', 'propose_automation']);
 
 /** A step of an activity run with its 1-based place in the run, which its row shows. */
 export type IndexedActivity = { item: Activity; index: number };

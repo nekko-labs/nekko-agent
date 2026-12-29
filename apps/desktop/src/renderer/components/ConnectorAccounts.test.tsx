@@ -156,7 +156,7 @@ describe('the accounts on the Connectors page', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-account="g2"] [data-row-title]')!.closest('button')!.click(); });
     await flush();
     const panel = document.querySelector('[data-account="g2"] [data-account-panel]')!;
-    expect(panel.querySelectorAll('[role="switch"]').length).toBe(4); // Gmail, Drive, Docs, Calendar
+    expect(panel.querySelectorAll('[role="switch"]').length).toBe(5); // Gmail, its Save drafts and send email, Drive, Docs, Calendar
     expect(panel.textContent).toContain('Choose');
     const gmail = panel.querySelector<HTMLElement>('[data-product="gmail"] [role="switch"]')!;
     expect(gmail.getAttribute('aria-checked')).toBe('true');
@@ -623,5 +623,68 @@ describe('connector progress and details', () => {
     expect(row.textContent).toContain('Read 0 items');
     await act(async () => { toggle.click(); });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Gmail: Save drafts and send email, a switch apart from reading (#6107)', () => {
+  const open = async (nekko: ReturnType<typeof makeApi>) => {
+    await mountGrid(nekko);
+    await act(async () => { document.querySelector<HTMLElement>('[data-account="g1"] [data-row-title]')!.closest('button')!.click(); });
+    await flush();
+  };
+  const sw = () => document.querySelector('[data-compose-row] [role="switch"]') as HTMLButtonElement;
+
+  it('starts off, says what it can and cannot do, and turning it on signs in for just that', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1' })] });
+    await open(nekko);
+    expect(sw().getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain('Off. Nekko can only read this mailbox.');
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('google', [], { accountId: 'g1', loginHint: 'mika@nekkolabs.com', access: 'compose' });
+    expect(nekko.api.openPath).toHaveBeenCalledWith('https://auth.example/google');
+    expect(nekko.api.updateConnectorAccount).not.toHaveBeenCalled();
+    expect(text()).toContain('Finish in your browser');
+    // Google said yes: the account now carries the permission.
+    nekko.setAccounts([acct({ id: 'g1', products: { gmail: { on: true, compose: true, composeGranted: true } } })]);
+    await nekko.emit({ sessionId: 's-google', state: 'success', accountId: 'g1', merged: true });
+    await flush();
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    const words = document.querySelector('[data-compose-row]')!.textContent!;
+    expect(words).toContain("can't read, move or delete your mail");
+    expect(words).toContain('only after a step asks you first');
+  });
+
+  it('turning it off needs no sign-in, stops at once, and says the grant remains', async () => {
+    const on = acct({ id: 'g1', products: { gmail: { on: true, compose: true, composeGranted: true } } });
+    const nekko = makeApi({ accounts: [on] });
+    nekko.api.updateConnectorAccount.mockImplementation(async () => [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeGranted: true } } })]);
+    await open(nekko);
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.updateConnectorAccount).toHaveBeenCalledWith('g1', { products: { gmail: { compose: false } } });
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain('Google still lists the permission');
+  });
+
+  it('turning it back on while Google still has the grant needs no sign-in', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeGranted: true } } })] });
+    await open(nekko);
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    expect(nekko.api.updateConnectorAccount).toHaveBeenCalledWith('g1', { products: { gmail: { compose: true } } });
+  });
+
+  it('an account with Gmail off has no such switch, and one whose Google page said no stays read-only', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: false }, gcal: { on: true } } })] });
+    await open(nekko);
+    expect(sw()).toBeNull();
+    act(() => root!.unmount());
+    root = undefined;
+    const declined = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeMissing: 'declined' } } })] });
+    await open(declined);
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain("Google didn't allow it. Gmail stays read-only.");
   });
 });

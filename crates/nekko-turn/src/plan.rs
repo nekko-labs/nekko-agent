@@ -126,6 +126,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if offers_todos(session) && !disabled.contains(TODOS) {
         tools.push(todos_tool());
     }
+    // Drafts only: the person turns one on, on the card the chat shows (#5804).
+    if truthy(input, "automations") && crate::automation_tool::offers_automations(session) {
+        let tool = crate::automation_tool::propose_automation_tool();
+        if !disabled.contains(name(&tool)) {
+            tools.push(tool);
+        }
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
@@ -171,6 +178,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
     "search_chats",
     "read_chat",
     "todos",
+    crate::automation_tool::PROPOSE_AUTOMATION,
     "browser",
     "capture",
     "delegation_targets",
@@ -569,6 +577,8 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
+    let automations =
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS);
     // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
     // an id that no longer names a saved prompt adds nothing.
     // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
@@ -588,6 +598,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let instructions = [
         own,
         watch,
+        automations,
         Some(approach_skills.as_str()),
         Some(saved_prompts.as_str()),
         Some(tracking.as_str()),

@@ -4,25 +4,26 @@ import type { Workspace } from '../store.js';
 /** Keep direct links for drawing the tree, and the whole family for the root card. */
 export function sidebarSubagents(byId: ReadonlyMap<string, SessionSummary>) {
   const childrenOf = new Map<string, SessionSummary[]>();
+  const nestedIds = new Set<string>();
   for (const s of byId.values()) {
-    if (s.archivedAt || !s.parentSessionId || !byId.has(s.parentSessionId)) continue;
+    if (!s.parentSessionId) continue;
+    // Ownership survives partial remote lists, even before the parent arrives.
+    nestedIds.add(s.id);
+    if (s.archivedAt || !byId.has(s.parentSessionId)) continue;
     const kids = childrenOf.get(s.parentSessionId) ?? [];
     kids.push(s);
     childrenOf.set(s.parentSessionId, kids);
   }
   for (const kids of childrenOf.values()) kids.sort((a, b) => a.createdAt - b.createdAt);
 
-  // Walk only from roots (including missing-parent fallbacks). A broken cycle
-  // has no root, so its chats stay reachable as cards and never recurse.
+  // Walk only from roots. A broken cycle has no root, so never recurses.
   const descendantsOf = new Map<string, SessionSummary[]>();
-  const nestedIds = new Set<string>();
   for (const [id, kids] of childrenOf) {
     const root = byId.get(id)!;
     // An archived chat also owns any live children left by older versions.
-    if (!root.archivedAt && root.parentSessionId && byId.has(root.parentSessionId)) continue;
+    if (!root.archivedAt && root.parentSessionId) continue;
     const family = [...kids];
     for (const child of family) {
-      nestedIds.add(child.id);
       for (const next of childrenOf.get(child.id) ?? []) family.push(next);
     }
     descendantsOf.set(id, family);

@@ -11,7 +11,13 @@ It lives in two places:
 
 On desktop and in the Local Web UI, open **Settings → Git** (not **Tools**) to choose how new chats check out a project and whether to remove worktrees after their pull requests merge.
 
-Expand **Worktrees** to see the linked checkouts for your projects. The list starts collapsed and loads and refreshes only while expanded. Use **Refresh** to check for changes now. Worktree cleanup still works the same way.
+Expand **Worktrees** to see the linked checkouts for your projects. The list starts collapsed and loads and refreshes only while expanded. Use **Refresh** to check for changes now.
+
+With **Remove worktrees after their PR merges** on, choose **Include worktrees agents made themselves** to review the first cleanup list. Choose **Cancel** to leave it off (the default) or **Turn on** to enable recurring cleanup. This covers linked checkouts created outside Nekko with `git worktree add`, including ones you created yourself.
+
+Every six hours, Nekko checks for a merged GitHub PR whose head matches the checkout's exact commit. It waits for 24 hours without activity in the checkout root or Git metadata, not 24 hours after merge. It rechecks before removal, keeps the branch and skips locked or busy worktrees and those with local changes or untracked files.
+
+**Save screenshots you need elsewhere first.** This cleanup deletes the entire ignored `.shots/` folder at the worktree root, along with build output. Other ignored files such as `.env` still block removal. **Settings → Storage → Review idle worktrees** still protects `.shots/`.
 
 Settings no longer has a per-project setup form. Setup commands you already saved still run in new legacy chat worktrees; the managed pilot waits for explicit preparation. To copy ignored local files into a new worktree, list them in `.worktreeinclude` at the repository root; it still works as before.
 

@@ -16,12 +16,13 @@ import { tx } from '../texts.js';
  * same picture doubles as the live progress view.
  */
 
-const KIND: Record<WorkflowStepKind | 'terminal', { color: string; glyph: string; label: string }> = {
+const KIND: Record<WorkflowStepKind | 'terminal' | 'trigger', { color: string; glyph: string; label: string }> = {
   prompt: { color: 'var(--cat-conversation)', glyph: '✦', label: 'Prompt' },
   skill: { color: 'var(--cat-skill)', glyph: '◈', label: 'Skill' },
   workflow: { color: 'var(--info)', glyph: '⇥', label: 'Scheduled task' },
   shell: { color: 'var(--cat-index)', glyph: '$', label: 'Shell' },
   action: { color: 'var(--accent)', glyph: '↗', label: 'Action' },
+  trigger: { color: 'var(--info)', glyph: '◷', label: 'Start' },
   terminal: { color: 'var(--neutral)', glyph: '●', label: 'End' },
 };
 
@@ -46,6 +47,8 @@ export function WorkflowCanvas({
   selectedId,
   onSelect,
   modelLabel,
+  start,
+  waitingFor,
 }: {
   steps: WorkflowStep[];
   run?: WorkflowRun;
@@ -53,8 +56,12 @@ export function WorkflowCanvas({
   onSelect?: (stepId: string) => void;
   /** The model a step overrides the workflow's with, as a short label, or undefined. */
   modelLabel?: (step: WorkflowStep) => string | undefined;
+  /** What starts it, in words: drawn as the first box. */
+  start?: string;
+  /** What a step still needs before it can run ("Gmail"), by step id. */
+  waitingFor?: Map<string, string>;
 }) {
-  const graph = useMemo(() => workflowGraph(steps), [steps]);
+  const graph = useMemo(() => workflowGraph(steps, start), [steps, start]);
   const layout = useMemo(() => layoutWorkflow<WorkflowNode, WorkflowEdge>(graph, { nodeW: 168, nodeH: 62 }), [graph]);
   const { nodes, edges, width, height, nodeW, nodeH } = layout;
   const pos = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -120,7 +127,10 @@ export function WorkflowCanvas({
           const kind = KIND[n.kind];
           const outcome = state.get(n.id);
           const tone = outcome ? STEP_TONE[outcome.status] : undefined;
-          const isStep = n.kind !== 'terminal';
+          const isStep = n.kind !== 'terminal' && n.kind !== 'trigger';
+          const waits = waitingFor?.get(n.id);
+          // A command line means nothing to most people; it is in the tooltip and the editor.
+          const detail = waits ? tx('Needs {name}', { name: waits }) : n.kind === 'shell' && start ? tx('Runs a command') : n.detail;
           return (
             <button
               key={n.id}
@@ -158,7 +168,7 @@ export function WorkflowCanvas({
                   <span className="ml-auto shrink-0 font-mono text-2xs text-ink-faint">×{outcome.attempt}</span>
                 )}
               </div>
-              {n.detail && <p className="mt-0.5 truncate text-2xs text-ink-faint">{n.detail}</p>}
+              {detail && <p className={`mt-0.5 truncate text-2xs ${waits ? 'text-(--accent)' : 'text-ink-faint'}`} data-needs={waits}>{detail}</p>}
               {n.step?.retries ? (
                 <p className="truncate font-mono text-2xs text-ink-faint">{tx('retries {n}', { n: n.step.retries })}</p>
               ) : null}

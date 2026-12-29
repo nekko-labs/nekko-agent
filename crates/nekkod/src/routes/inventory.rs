@@ -540,6 +540,7 @@ pub const PROFILE: &[&str] = &[
     "watch:prInfo",
     "watch:tool",
     "workflow:cancel",
+    "workflow:checkSetup",
     "workflow:create",
     "workflow:delete",
     "workflow:duplicate",
@@ -776,6 +777,11 @@ pub const TOOLS: &[(&str, Level, &str)] = &[
     ("read_chat", Level::Profile, "own profile: reads one of the chat's profile's saved chats"),
     // To-dos and reminders: the chat's profile's todos.json.
     ("todos", Level::Profile, "own profile: the chat's profile's to-dos and reminders"),
+    (
+        "propose_automation",
+        Level::Profile,
+        "own profile: reads the chat's profile's automations; it can only return a draft",
+    ),
     // Calls back into the app go through `Caller::Agent`, bound to the chat's profile.
     ("spawn_agent", Level::Profile, CANARY_TURN),
     ("delegation_targets", Level::Profile, "Caller::Agent: lists the chat's profile's providers"),

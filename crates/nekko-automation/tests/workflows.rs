@@ -224,6 +224,7 @@ impl WorkflowHost for Fake {
             stderr: s("stderr"),
             error: r.get("error").and_then(Value::as_str).map(str::to_string),
             killed: r.get("killed") == Some(&json!(true)),
+            code: r.get("code").and_then(Value::as_i64).map(|c| c as i32),
         };
         let hold = self.hold.lock().unwrap().clone();
         Box::pin(async move {
@@ -558,6 +559,25 @@ async fn a_local_only_workflow_refuses_cloud_models_without_falling_back() {
             .contains("LAN box is not local.")
     );
     assert!(fake.turns.lock().unwrap().is_empty(), "no turn reached any model");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_action_that_sends_is_refused_until_a_step_asked_first() {
+    let (engine, fake, dir) = engine_with("sends-refused", local_settings());
+    let wf = engine
+        .create(&json!({ "name": "S1", "toolAccess": "read",
+            "steps": [{ "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "r1" } }] }))
+        .await
+        .unwrap();
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(run["status"], "failure", "{run}");
+    let said = run.to_string();
+    assert!(said.contains("needs a step that asks you first"), "{said}");
+    assert!(fake.actions.lock().unwrap().is_empty(), "the host was never asked to send");
+    assert!(nekko_automation::templates::action_sends("gmail.sendDraft"));
+    assert!(!nekko_automation::templates::action_sends("gmail.createDraft"));
+    assert!(!nekko_automation::templates::action_sends("slack.postMessage"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1420,6 +1440,24 @@ async fn an_older_version_still_finds_a_schedule_it_can_run() {
     assert_eq!(every["triggers"][0]["intervalMs"], json!(3_600_000));
 }
 
+/// An automation made in a chat and later changed to start on an event keeps
+/// its chat; a run an event started still has to say which event.
+#[tokio::test]
+async fn a_chat_automation_started_by_an_event_is_told_the_event() {
+    let (engine, fake, dir) = engine_with("one-list-event", local_settings());
+    engine.adopt(&task("a", json!({}))).unwrap();
+    let on_pr = json!([{ "id": "g", "kind": "connector", "connector": "github", "event": "pr_opened", "repo": "o/r" }]);
+    engine.update("a", &json!({ "triggers": on_pr })).unwrap();
+    let runs = engine.dispatch_event(&pr_event("OWNER", false)).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    engine.run("a").await.unwrap();
+    let turns = fake.turns.lock().unwrap().clone();
+    let text = |i: usize| turns[i]["text"].as_str().unwrap().to_string();
+    assert!(text(0).contains("## Workflow step") && text(0).contains("o/r"), "{}", text(0));
+    assert!(!text(1).contains("## Workflow step"), "by hand, the prompt goes as it was written: {}", text(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn a_task_clients_changes_reach_the_automation() {
     let (engine, fake, dir) = engine_with("one-list-patch", local_settings());
@@ -1436,5 +1474,145 @@ async fn a_task_clients_changes_reach_the_automation() {
     assert!(copy.get("chat").is_none(), "a copy does not write in the first one's chat");
     engine.delete("a").await;
     assert!(engine.chat_tasks().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const GMAIL_RUN: &str = "hypergate run --agent a --with gmail -- python3 invoice.py run";
+
+fn needs_gmail() -> Value {
+    json!({ "error": "Command failed (exit code 78)", "code": 78,
+        "stderr": "hypergate: Gmail isn't set up yet.\nhypergate: needs-setup id=gmail name=\"Gmail\"" })
+}
+
+#[tokio::test]
+async fn what_nobody_set_up_is_asked_for_and_makes_no_run() {
+    let mut settings = local_settings();
+    settings["connectors"] = json!([]);
+    let (engine, fake, dir) = engine_with("needs", settings.clone());
+    let wf = engine
+        .create(&json!({ "name": "Invoice", "steps": [
+            { "id": "draft", "name": "Draft", "kind": "shell", "run": GMAIL_RUN },
+            { "id": "send", "name": "Send", "kind": "shell", "run": GMAIL_RUN },
+            { "id": "tell", "name": "Tell me", "kind": "action", "run": "slack.postMessage", "params": { "channel": "U1", "text": "done" } },
+        ] }))
+        .await
+        .unwrap();
+    let id = wf["id"].as_str().unwrap();
+    fake.shell_results.lock().unwrap().push_back(needs_gmail());
+    assert!(engine.run(id).await.is_none());
+    assert!(engine.runs(None).is_empty(), "a missing account is not a failed run");
+    let saved = engine.list()[0].clone();
+    assert_eq!(
+        saved["needs"],
+        json!([
+            { "kind": "hypergate", "id": "gmail", "label": "Gmail", "stepIds": ["draft", "send"] },
+            { "kind": "connector", "id": "slack", "label": "Slack", "stepIds": ["tell"] },
+        ])
+    );
+    assert!(saved.get("lastStatus").is_none());
+    // The same sign-in was asked about once, and nothing but the check ran.
+    assert_eq!(commands(&fake), ["hypergate run --check --agent a --with gmail"]);
+
+    // Connected: the screen's check clears it and a run goes ahead.
+    settings["connectors"] = json!([{ "kind": "slack", "connected": true, "token": "x" }]);
+    *fake.settings.lock().unwrap() = settings;
+    assert_eq!(engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap(), json!([]));
+    assert!(engine.list()[0].get("needs").is_none());
+    assert_eq!(engine.run(id).await.unwrap()["status"], "success");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_due_schedule_that_needs_setup_looks_again_now_and_then_and_runs_once_connected() {
+    let (engine, fake, dir) = engine_with("needs-schedule", local_settings());
+    engine
+        .create(
+            &json!({ "name": "Invoice", "steps": [{ "id": "d", "name": "Draft", "kind": "shell", "run": GMAIL_RUN }],
+            "triggers": [{ "id": "t", "kind": "schedule", "intervalMs": 60_000 }] }),
+        )
+        .await
+        .unwrap();
+    let id = engine.list()[0]["id"].as_str().unwrap().to_string();
+    *fake.now.lock().unwrap() = 100_000.0;
+    fake.shell_results.lock().unwrap().push_back(needs_gmail());
+    assert_eq!(engine.due(100_000.0), std::slice::from_ref(&id));
+    assert!(engine.dispatch_scheduled(&id).await.is_none());
+    assert!(engine.dispatch_scheduled(&id).await.is_none());
+    assert_eq!(commands(&fake).len(), 1, "the next tick does not ask again");
+    // Five minutes on it asks again, is connected by now, and the late run happens.
+    *fake.now.lock().unwrap() = 500_000.0;
+    assert_eq!(engine.dispatch_scheduled(&id).await.unwrap()["status"], "success");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_that_finds_setup_missing_leaves_a_trace() {
+    let mut settings = local_settings();
+    settings["connectors"] = json!([]);
+    let (engine, _fake, dir) = engine_with("needs-event", settings);
+    engine
+        .create(&json!({ "name": "Tell", "steps": [{ "id": "t", "name": "Tell", "kind": "action", "run": "slack.postMessage", "params": {} }],
+            "triggers": [{ "id": "g", "kind": "git", "provider": "github", "events": ["push"] }] }))
+        .await
+        .unwrap();
+    let runs = engine.dispatch_event(&push(1)).await;
+    assert_eq!(runs[0]["status"], "cancelled");
+    assert!(runs[0]["message"].as_str().unwrap().contains("finish setting"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_that_stops_for_a_known_reason_says_which_in_plain_words() {
+    let (engine, fake, dir) = engine_with("reasons", local_settings());
+    let make = |kind: &str, run: &str| json!({ "name": "N", "steps": [{ "id": "s", "name": "Tell me", "kind": kind, "run": run, "params": {} }] });
+    let wf = engine.create(&make("action", "slack.postMessage")).await.unwrap();
+    fake.action_results
+        .lock()
+        .unwrap()
+        .push_back(json!({ "output": "Slack postMessage failed: token_revoked", "isError": true }));
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(run["reason"]["kind"], "signIn");
+    assert_eq!(run["message"], "\"Tell me\" is signed out of Slack. Sign in again to carry on.");
+
+    // An older Hypergate, with no check and its old words.
+    let wf = engine.create(&make("shell", GMAIL_RUN)).await.unwrap();
+    let old = "hypergate: /api/credentials/resolve failed (403): not permitted: gmail";
+    fake.shell_results.lock().unwrap().extend([
+        json!({ "error": "Command failed (exit code 2)", "code": 2, "stderr": "unexpected argument '--check'" }),
+        json!({ "error": "Command failed (exit code 1)", "code": 1, "stderr": old }),
+    ]);
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(run["reason"]["kind"], "setup");
+    assert!(!run["message"].as_str().unwrap().contains("403"));
+    // The raw text stays on the step, for the details.
+    assert!(run["steps"][0]["output"].as_str().unwrap().contains("403"));
+
+    // Anything else keeps its own words and has no reason.
+    let wf = engine.create(&make("shell", "npm test")).await.unwrap();
+    fake.shell_results
+        .lock()
+        .unwrap()
+        .push_back(json!({ "error": "Command failed (exit code 1)", "code": 1, "stderr": "1 failing" }));
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert!(run.get("reason").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_may_retry_waits_for_the_network() {
+    let (engine, fake, dir) = engine_with("network", local_settings());
+    let wf = engine
+        .create(&json!({ "name": "N", "steps": [{ "id": "s", "name": "S", "kind": "shell", "run": "curl x", "retries": 1 }] }))
+        .await
+        .unwrap();
+    fake.shell_results
+        .lock()
+        .unwrap()
+        .push_back(json!({ "error": "x", "code": 6, "stderr": "curl: (6) Could not resolve host: x" }));
+    let before = tokio::time::Instant::now();
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(run["status"], "success");
+    assert!(before.elapsed().as_secs() >= 60);
+    assert!(run.get("retryAt").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }

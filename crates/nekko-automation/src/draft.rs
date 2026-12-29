@@ -1,0 +1,961 @@
+//! Drafts of automations made in a chat (#5804): what `propose_automation`
+//! (nekko-turn `automation_tool`) was called with, repaired where the meaning
+//! is clear, checked, and turned into a proposal for the chat's card.
+//!
+//! Everything here is a pure function over values. It is handed a copy of the
+//! list and gives back JSON, so there is nothing in it that could save an
+//! automation, turn one on or run one. The card does the saving, on a click,
+//! through `workflow:create` and `workflow:update`.
+//!
+//! A stored automation can hold keys and webhook addresses, and a chat goes to
+//! its model and wherever it is copied. So a change carries what the call said
+//! and the ids of the steps it keeps ([`edit_of`]), never a stored value, and
+//! the text for the agent hides what looks like a key ([`told`]).
+//!
+//! What a call leaves out is not guessed: [`Outcome::Unknown`] names it and
+//! the agent asks the person for just that.
+
+use crate::workflow_rules as rules;
+use chrono::{Duration, NaiveDate, NaiveTime, TimeZone};
+use nekko_privacy::secretish;
+use serde_json::{Map, Value, json};
+
+const MAX_STEPS: usize = 12;
+const MAX_NAME: usize = 80;
+const MAX_DO: usize = 4_000;
+/// How far ahead a one-time run may be set.
+const MAX_AHEAD_DAYS: i64 = 366;
+
+/// What `can: "read"` allows, in Claude Code's allowed-tools syntax. Under an
+/// allowlist `gh` and `git` are held to reads (`nekko_turn::workflow_access`).
+pub const READ_ALLOWED: &[&str] = &["Read", "Grep", "Glob", "WebFetch", "Bash(gh *)", "Bash(git *)"];
+
+/// What a draft is checked against.
+pub struct Context<'a> {
+    pub now: f64,
+    /// The automations there are (`workflows:list`), to change one.
+    pub workflows: &'a [Value],
+    /// The chat it is drafted in: it runs there, in that chat's folder.
+    pub workspace_id: Option<&'a str>,
+    /// The chat's model, when it may run with nobody there.
+    pub model: Option<(&'a str, &'a str)>,
+    /// Why the chat's own model may not run unattended, if it may not.
+    pub refused: Option<&'a str>,
+    /// GitHub is connected, which a start on a GitHub event needs.
+    pub github: bool,
+    /// Fresh ids for its triggers (they key the poll cursors).
+    pub ids: &'a dyn Fn() -> String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Shown as a card. `text` is what the agent reads.
+    Ready { text: String, proposal: Value },
+    /// Not shown: what the agent has to ask the person first.
+    Unknown { text: String, missing: Vec<String> },
+    /// An existing automation as it is now, for the agent to change.
+    Current { text: String },
+}
+
+/* ------------------------------ repair ------------------------------ */
+
+fn text_of(v: &Value) -> Option<String> {
+    let s = match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(_) => nekko_js::display(v),
+        _ => return None,
+    };
+    let low = s.to_lowercase();
+    // A small model writes the word for nothing where a field should be left out.
+    (!s.is_empty() && !matches!(low.as_str(), "null" | "none" | "n/a" | "unknown" | "undefined")).then_some(s)
+}
+
+fn field(input: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| input.get(*k).and_then(text_of))
+}
+
+fn int(input: &Value, key: &str) -> Result<Option<i64>, String> {
+    let Some(text) = field(input, &[key]) else { return Ok(None) };
+    match text.parse::<f64>() {
+        Ok(n) if n.fract() == 0.0 && n.abs() < 1e9 => Ok(Some(n as i64)),
+        _ => Err(format!("`{key}` must be a whole number, not {text:?}.")),
+    }
+}
+
+/// A list however it was written: an array, a JSON array in a string, or `a, b`.
+fn list(input: &Value, key: &str) -> Vec<String> {
+    match input.get(key) {
+        Some(Value::Array(a)) => a.iter().filter_map(text_of).collect(),
+        Some(Value::String(s)) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::Array(a)) => a.iter().filter_map(text_of).collect(),
+            _ => s.split([',', ';']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+        },
+        Some(v) => text_of(v).into_iter().collect(),
+        None => Vec::new(),
+    }
+}
+
+/// What the agent reads in place of a stored text that looks like it holds a key.
+const HIDDEN: &str = "[hidden: it looks like it holds a key]";
+
+/// A stored value as the agent may read it.
+fn told(v: &Value) -> String {
+    let s = nekko_js::display(v);
+    if secretish(&s) { HIDDEN.into() } else { s }
+}
+
+fn cut(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// `8`, `8am`, `8:30 PM`, `08:00`, `noon`.
+fn time_of(text: &str) -> Option<NaiveTime> {
+    let t = text.trim().to_lowercase().replace(['.', ' '], "");
+    match t.as_str() {
+        "noon" | "midday" => return NaiveTime::from_hms_opt(12, 0, 0),
+        "midnight" => return NaiveTime::from_hms_opt(0, 0, 0),
+        _ => {}
+    }
+    let (digits, half) = match (t.strip_suffix("am"), t.strip_suffix("pm")) {
+        (Some(d), _) => (d, Some(0)),
+        (_, Some(d)) => (d, Some(12)),
+        _ => (t.as_str(), None),
+    };
+    let mut parts = digits.split(':');
+    let hour: u32 = parts.next()?.parse().ok()?;
+    let minute: u32 = parts.next().map_or(Some(0), |m| m.parse().ok())?;
+    // `08:00:00` is fine; anything else after the minutes is not.
+    if parts.next().is_some_and(|s| s.parse::<u32>().is_err()) {
+        return None;
+    }
+    let hour = match half {
+        Some(_) if !(1..=12).contains(&hour) => return None,
+        Some(add) => hour % 12 + add,
+        None => hour,
+    };
+    NaiveTime::from_hms_opt(hour, minute, 0)
+}
+
+fn times(input: &Value) -> Result<Vec<NaiveTime>, String> {
+    let mut out: Vec<NaiveTime> = Vec::new();
+    for t in list(input, "time") {
+        let at = time_of(&t).ok_or_else(|| format!("`time` must be HH:MM on a 24 hour clock, not {t:?}."))?;
+        if !out.contains(&at) {
+            out.push(at);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Days as cron numbers, Sunday 0.
+fn days(input: &Value) -> Result<Vec<u32>, String> {
+    let mut out: Vec<u32> = Vec::new();
+    for d in list(input, "days") {
+        let low = d.to_lowercase();
+        let found: &[u32] = match low.as_str() {
+            "weekdays" | "weekday" => &[1, 2, 3, 4, 5],
+            "weekend" | "weekends" => &[0, 6],
+            _ => match low.get(..3) {
+                Some("sun") => &[0],
+                Some("mon") => &[1],
+                Some("tue") => &[2],
+                Some("wed") => &[3],
+                Some("thu") => &[4],
+                Some("fri") => &[5],
+                Some("sat") => &[6],
+                _ => return Err(format!("`days` takes mon, tue, wed, thu, fri, sat and sun, not {d:?}.")),
+            },
+        };
+        out.extend(found.iter().filter(|n| !out.contains(n)).copied().collect::<Vec<_>>());
+    }
+    out.sort_unstable();
+    Ok(out)
+}
+
+const STARTS: &str = "once, minutes, hours, daily, weekdays, weekly, monthly, pr_opened, pr_updated or checks_failed";
+
+#[derive(Debug, Clone, PartialEq)]
+enum Start {
+    Once,
+    Minutes,
+    Hours,
+    Daily,
+    Weekdays,
+    Weekly,
+    Monthly,
+    Cron(String),
+    Github(&'static str),
+}
+
+/// What starts it, from the call: the word itself, a word that means the
+/// same, or, with no `start`, the fields that only go with one.
+fn start_of(input: &Value) -> Result<Option<Start>, String> {
+    let Some(raw) = field(input, &["start", "when", "schedule", "repeat"]) else {
+        let has = |k: &str| field(input, &[k]).is_some();
+        return Ok(if !list(input, "days").is_empty() {
+            Some(Start::Weekly)
+        } else if has("day_of_month") {
+            Some(Start::Monthly)
+        } else if has("date") || has("in_minutes") {
+            Some(Start::Once)
+        } else {
+            None
+        });
+    };
+    let word = raw.to_lowercase().replace(['-', ' '], "_");
+    Ok(Some(match word.as_str() {
+        "once" | "one_time" | "one_off" | "at" => Start::Once,
+        "minutes" | "minute" | "every_minutes" => Start::Minutes,
+        "hours" | "hour" | "hourly" | "every_hour" | "every_hours" => Start::Hours,
+        "daily" | "day" | "days" | "every_day" | "everyday" => Start::Daily,
+        "weekdays" | "weekday" | "every_weekday" | "workdays" => Start::Weekdays,
+        "weekly" | "week" | "every_week" => Start::Weekly,
+        "monthly" | "month" | "every_month" => Start::Monthly,
+        "pr_opened" | "pr_open" | "pull_request_opened" | "pull_request" => Start::Github("pr_opened"),
+        "pr_updated" | "pull_request_updated" => Start::Github("pr_updated"),
+        "checks_failed" | "check_failed" | "ci_failed" | "workflow_run_failed" => Start::Github("workflow_run_failed"),
+        _ if rules::is_valid_cron(&raw) => Start::Cron(raw.split_whitespace().collect::<Vec<_>>().join(" ")),
+        _ => return Err(format!("`start` must be {STARTS}, not {raw:?}.")),
+    }))
+}
+
+/* ------------------------------ parts ------------------------------- */
+
+/// One cron trigger for each minute the times fall on.
+fn cron_triggers(times: &[NaiveTime], rest: &str, ids: &dyn Fn() -> String) -> Vec<Value> {
+    use chrono::Timelike;
+    let mut by_minute: Vec<(u32, Vec<String>)> = Vec::new();
+    for t in times {
+        match by_minute.iter_mut().find(|(m, _)| *m == t.minute()) {
+            Some((_, hours)) => hours.push(t.hour().to_string()),
+            None => by_minute.push((t.minute(), vec![t.hour().to_string()])),
+        }
+    }
+    by_minute
+        .into_iter()
+        .map(|(m, h)| json!({ "id": ids(), "kind": "schedule", "cron": format!("{m} {} {rest}", h.join(",")) }))
+        .collect()
+}
+
+/// The triggers a call describes, or `None` with what is missing in `ask`.
+fn triggers<Tz: TimeZone>(
+    zone: &Tz,
+    input: &Value,
+    ctx: &Context<'_>,
+    ask: &mut Vec<String>,
+) -> Result<Option<Vec<Value>>, String> {
+    let times = times(input)?;
+    let Some(start) = start_of(input)? else {
+        ask.push(match times.is_empty() {
+            true => "when it should run: at a time, how often, or what has to happen first (`start`)".into(),
+            false => "how often: once, every day, on weekdays, or on which days (`start`)".into(),
+        });
+        return Ok(None);
+    };
+    let need_time = |ask: &mut Vec<String>| {
+        if times.is_empty() {
+            ask.push("at what time of day (`time`)".into());
+        }
+        !times.is_empty()
+    };
+    let interval = |unit_ms: i64, ask: &mut Vec<String>, word: &str| -> Result<Option<Vec<Value>>, String> {
+        match int(input, "every")? {
+            Some(n) if (1..=10_000).contains(&n) => {
+                Ok(Some(vec![json!({ "id": (ctx.ids)(), "kind": "schedule", "intervalMs": n * unit_ms })]))
+            }
+            Some(n) => Err(format!("`every` must be 1 or more, not {n}.")),
+            None => {
+                ask.push(format!("how many {word} between runs (`every`)"));
+                Ok(None)
+            }
+        }
+    };
+    let on_days = |ask: &mut Vec<String>| -> Result<Option<Vec<Value>>, String> {
+        let days = days(input)?;
+        if days.is_empty() {
+            ask.push("on which day or days of the week (`days`)".into());
+        }
+        let spec = match days.as_slice() {
+            [1, 2, 3, 4, 5] => "1-5".to_string(),
+            [_, _, _, _, _, _, _] => "*".to_string(),
+            some => some.iter().map(u32::to_string).collect::<Vec<_>>().join(","),
+        };
+        Ok((need_time(ask) && !days.is_empty()).then(|| cron_triggers(&times, &format!("* * {spec}"), ctx.ids)))
+    };
+    Ok(match start {
+        Start::Minutes => interval(60_000, ask, "minutes")?,
+        Start::Hours => interval(3_600_000, ask, "hours")?,
+        // "Every day" with days named means those days.
+        Start::Daily | Start::Weekdays if !days(input)?.is_empty() => on_days(ask)?,
+        Start::Daily => need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids)),
+        Start::Weekdays => need_time(ask).then(|| cron_triggers(&times, "* * 1-5", ctx.ids)),
+        Start::Weekly => on_days(ask)?,
+        Start::Monthly => {
+            let day = int(input, "day_of_month")?;
+            if day.is_some_and(|d| !(1..=31).contains(&d)) {
+                return Err("`day_of_month` must be 1 to 31.".into());
+            }
+            if day.is_none() {
+                ask.push("on which day of the month (`day_of_month`)".into());
+            }
+            let ok = need_time(ask);
+            day.filter(|_| ok).map(|d| cron_triggers(&times, &format!("{d} * *"), ctx.ids))
+        }
+        Start::Cron(cron) => Some(vec![json!({ "id": (ctx.ids)(), "kind": "schedule", "cron": cron })]),
+        Start::Once => once(zone, input, &times, ctx, ask)?
+            .map(|at| vec![json!({ "id": (ctx.ids)(), "kind": "schedule", "runAt": at })]),
+        Start::Github(event) => {
+            let repo = field(input, &["repo", "repository"]).map(|r| {
+                let r = r.trim_start_matches("https://").trim_start_matches("github.com/");
+                r.trim_end_matches('/').trim_end_matches(".git").to_string()
+            });
+            match repo {
+                None => {
+                    ask.push("which GitHub repository, as owner/name (`repo`)".into());
+                    None
+                }
+                Some(r) => {
+                    let mut parts = r.split('/');
+                    let word = |p: Option<&str>| {
+                        p.is_some_and(|p| {
+                            !p.is_empty()
+                                && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                        })
+                    };
+                    if !(word(parts.next()) && word(parts.next()) && parts.next().is_none()) {
+                        return Err(format!("`repo` must be owner/name, not {r:?}. Ask the user for the full name."));
+                    }
+                    if !ctx.github {
+                        ask.push("to connect GitHub under Connectors first: this start needs it".into());
+                    }
+                    ctx.github.then(|| {
+                        vec![json!({ "id": (ctx.ids)(), "kind": "connector", "connector": "github", "event": event, "repo": r })]
+                    })
+                }
+            }
+        }
+    })
+}
+
+/// The moment of a one-time run, ms since the epoch.
+fn once<Tz: TimeZone>(
+    zone: &Tz,
+    input: &Value,
+    times: &[NaiveTime],
+    ctx: &Context<'_>,
+    ask: &mut Vec<String>,
+) -> Result<Option<i64>, String> {
+    let now = ctx.now as i64;
+    let limit = now + MAX_AHEAD_DAYS * 86_400_000;
+    if let Some(n) = int(input, "in_minutes")? {
+        let at = now + n.saturating_mul(60_000);
+        return if n < 1 || at > limit {
+            Err("`in_minutes` must be at least 1 and within a year.".into())
+        } else {
+            Ok(Some(at))
+        };
+    }
+    if times.len() > 1 {
+        return Err("`once` takes one time.".into());
+    }
+    let today = zone.timestamp_millis_opt(now).single().ok_or("The clock could not be read.")?.date_naive();
+    // `2026-12-30T09:00` in `date` holds its own time.
+    let raw = field(input, &["date"]);
+    let (day, inner) = match raw.as_deref().map(|d| d.split_once(['T', ' ']).map_or((d, None), |(d, t)| (d, Some(t)))) {
+        None => (None, None),
+        Some((d, t)) => {
+            let day = match d.to_lowercase().as_str() {
+                "today" => Some(today),
+                "tomorrow" => today.succ_opt(),
+                _ => NaiveDate::parse_from_str(d, "%Y-%m-%d").ok(),
+            };
+            (Some(day.ok_or_else(|| format!("`date` must be YYYY-MM-DD, not {d:?}."))?), t.and_then(time_of))
+        }
+    };
+    let Some(time) = times.first().copied().or(inner) else {
+        ask.push(
+            if day.is_some() {
+                "at what time that day (`time`)"
+            } else {
+                "on which day and at what time (`date`, `time`)"
+            }
+            .into(),
+        );
+        return Ok(None);
+    };
+    let at = |day: NaiveDate| zone.from_local_datetime(&day.and_time(time)).earliest().map(|t| t.timestamp_millis());
+    let found = match day {
+        Some(d) => at(d),
+        // Only a time: the next time the clock says so.
+        None => at(today).filter(|t| *t > now).or_else(|| at(today + Duration::days(1))),
+    }
+    .ok_or("That time does not exist on that day (the clocks change). Pick another.")?;
+    if found <= now {
+        return Err("That time has already passed. Ask the user for a later one, or do the work now.".into());
+    }
+    if found > limit {
+        return Err("A one-time run can be at most a year ahead.".into());
+    }
+    Ok(Some(found))
+}
+
+struct StepIn {
+    name: Option<String>,
+    run: Option<String>,
+    if_fails: Option<String>,
+}
+
+fn steps_in(input: &Value) -> Vec<StepIn> {
+    let parsed;
+    let raw = match input.get("steps") {
+        Some(Value::String(s)) => {
+            parsed = serde_json::from_str::<Value>(s).ok().filter(Value::is_array).unwrap_or_else(|| json!([s]));
+            Some(&parsed)
+        }
+        // One step without the list around it.
+        Some(o @ Value::Object(_)) => {
+            parsed = json!([o]);
+            Some(&parsed)
+        }
+        other => other,
+    };
+    let mut out: Vec<StepIn> = raw
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|s| match s {
+            Value::Object(_) => StepIn {
+                name: field(s, &["name", "title"]),
+                run: field(s, &["do", "prompt", "instruction", "instructions", "description", "text", "run"]),
+                if_fails: field(s, &["if_fails"]),
+            },
+            other => StepIn { name: None, run: text_of(other), if_fails: None },
+        })
+        .filter(|s| s.name.is_some() || s.run.is_some())
+        .collect();
+    if out.is_empty()
+        && let Some(run) = field(input, &["do", "prompt", "instruction", "task"])
+    {
+        out.push(StepIn { name: None, run: Some(run), if_fails: None });
+    }
+    out
+}
+
+/// A name from the start of an instruction.
+fn name_from(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    let words: Vec<&str> = line.split_whitespace().take(6).collect();
+    let name = cut(words.join(" ").trim_end_matches([',', '.', ':', ';']), 48);
+    if name.is_empty() { "New automation".into() } else { name }
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The steps a call lists. A step named like one the automation has keeps
+/// what the call does not say about it: its kind, model, retries and routes.
+fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<Option<Vec<Value>>, String> {
+    let given = steps_in(input);
+    if given.is_empty() {
+        return Ok(None);
+    }
+    if given.len() > MAX_STEPS {
+        return Err(format!("At most {MAX_STEPS} steps. Put small ones together."));
+    }
+    let old: Vec<&Value> =
+        base.and_then(|b| b.get("steps")).and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    let mut out: Vec<Value> = Vec::new();
+    let mut routes: Vec<Option<String>> = Vec::new();
+    for mut s in given {
+        // By its name, or by its id when the name was hidden from the agent.
+        let kept = s.name.as_deref().and_then(|n| {
+            let by = |k: &str| old.iter().find(|o| o.get(k).and_then(Value::as_str).is_some_and(|have| same(have, n)));
+            by("name").or_else(|| by("id"))
+        });
+        let name = match (&s.name, &s.run) {
+            (Some(n), _) => cut(n, MAX_NAME),
+            (None, Some(run)) => name_from(run),
+            (None, None) => continue,
+        };
+        if out.iter().any(|o: &Value| {
+            o["name"].as_str().is_some_and(|n| same(n, &name)) || kept.is_some_and(|k| k["id"] == o["id"])
+        }) {
+            return Err(format!("Two steps are called {name:?}. Give each its own name."));
+        }
+        // The agent wrote back what it was shown for a hidden text: the step stays as it is.
+        if kept.is_some() && s.run.as_deref() == Some(HIDDEN) {
+            s.run = None;
+        }
+        if s.run.as_deref().is_some_and(|r| r.contains(HIDDEN)) {
+            return Err(format!(
+                "Part of the step {name:?} is hidden from you, so writing it again would lose that part. To keep the step, give only its name; the user can change it on the Automations page."
+            ));
+        }
+        let mut step = match kept {
+            Some(k) => k.as_object().cloned().unwrap_or_default(),
+            None => {
+                let mut id = rules::slugify(&name);
+                while out.iter().chain(old.iter().copied()).any(|o| o["id"] == json!(id)) {
+                    id.push_str("-2");
+                }
+                Map::from_iter([
+                    ("id".to_string(), json!(id)),
+                    ("name".into(), json!(name)),
+                    ("kind".into(), json!("prompt")),
+                ])
+            }
+        };
+        match s.run {
+            Some(run) if run.chars().count() > MAX_DO => {
+                return Err(format!("The step {name:?} is too long: at most {MAX_DO} characters."));
+            }
+            // An action, a skill or another automation is named by its `run`, not told in words.
+            Some(_) if !matches!(step.get("kind").and_then(Value::as_str), Some("prompt" | "shell")) => {
+                return Err(format!(
+                    "The step {name:?} is not an instruction, so it cannot be rewritten here. To keep it, give only its name; the user can change it on the Automations page."
+                ));
+            }
+            Some(run) => {
+                step.insert("run".into(), json!(run));
+            }
+            None if kept.is_some() => {}
+            None => {
+                ask.push(format!("what the step {name:?} should do"));
+                step.insert("run".into(), json!(""));
+            }
+        }
+        out.push(Value::Object(step));
+        routes.push(s.if_fails);
+    }
+    for (i, route) in routes.into_iter().enumerate() {
+        let Some(route) = route else { continue };
+        let step = out[i].clone();
+        let Some(step_obj) = out[i].as_object_mut() else { continue };
+        match route.to_lowercase().as_str() {
+            "stop" | "fail" | "end" => {
+                step_obj.remove("onFailure");
+                step_obj.remove("continueOnError");
+            }
+            "continue" | "next" | "skip" => {
+                step_obj.remove("onFailure");
+                step_obj.insert("continueOnError".into(), json!(true));
+            }
+            "retry" | "try again" => {
+                step_obj.insert("retries".into(), json!(1));
+            }
+            _ => {
+                let route = route.trim_start_matches("go back to ").to_string();
+                let target = out
+                    .iter()
+                    .find(|o| o["name"].as_str().is_some_and(|n| same(n, &route)) || o["id"] == json!(route))
+                    .map(|o| o["id"].clone());
+                match target {
+                    Some(id) => {
+                        out[i]["onFailure"] = json!({ "goto": "step", "stepId": id });
+                        out[i].as_object_mut().map(|o| o.remove("continueOnError"));
+                    }
+                    None => {
+                        return Err(format!(
+                            "`if_fails` of {} must be stop, continue or the name of a step in the list, not {route:?}.",
+                            step["name"]
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // A step kept from before may lead to one that is gone.
+    let ids: Vec<Value> = out.iter().map(|s| s["id"].clone()).collect();
+    for s in out.iter_mut().filter_map(Value::as_object_mut) {
+        for k in ["onSuccess", "onFailure"] {
+            let gone = s.get(k).is_some_and(|r| {
+                r.get("goto") == Some(&json!("step")) && !r.get("stepId").is_some_and(|id| ids.contains(id))
+            });
+            if gone {
+                s.remove(k);
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+/// A kept step in a proposal: its id, and only the fields the call changes or
+/// takes away. Nothing the step holds is copied; Keep lays this over the step
+/// as it is saved then (`keepProposal`).
+fn edit_of(old: &Value, new: &Value) -> Value {
+    let (Some(o), Some(n)) = (old.as_object(), new.as_object()) else { return json!({ "keep": new["id"] }) };
+    let set: Map<String, Value> =
+        n.iter().filter(|(k, v)| o.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let unset: Vec<&String> = o.keys().filter(|k| !n.contains_key(*k)).collect();
+    let mut edit = json!({ "keep": new["id"] });
+    if !set.is_empty() {
+        edit["set"] = Value::Object(set);
+    }
+    if !unset.is_empty() {
+        edit["unset"] = json!(unset);
+    }
+    edit
+}
+
+/// `changes_things`, or `can`: whether a run may change things.
+fn may_change(input: &Value) -> Result<Option<bool>, String> {
+    match input.get("changes_things").filter(|v| !v.is_null()).map(|v| nekko_js::display(v).to_lowercase()).as_deref() {
+        Some("true" | "yes") => return Ok(Some(true)),
+        Some("false" | "no") => return Ok(Some(false)),
+        Some(other) => return Err(format!("`changes_things` must be true or false, not {other:?}.")),
+        None => {}
+    }
+    let Some(raw) = field(input, &["can", "access"]) else { return Ok(None) };
+    match raw.to_lowercase().replace(['-', ' '], "_").as_str() {
+        "read" | "read_only" | "readonly" | "look" => Ok(Some(false)),
+        "change" | "write" | "everything" | "all" | "full" => Ok(Some(true)),
+        _ => Err(format!("`can` must be read or change, not {raw:?}.")),
+    }
+}
+
+/// Lay `can` over the steps and the workflow's access.
+fn apply_access(target: &mut Map<String, Value>, steps: &mut [Value], change: bool) {
+    target.insert("toolAccess".into(), json!(if change { "workspace" } else { "allowlist" }));
+    for s in steps.iter_mut().filter(|s| matches!(s["kind"].as_str(), Some("prompt" | "skill"))) {
+        if change {
+            s.as_object_mut().map(|o| o.remove("allowedTools"));
+        } else {
+            s["allowedTools"] = json!(READ_ALLOWED);
+        }
+    }
+}
+
+fn notify_of(input: &Value) -> Result<Option<&'static str>, String> {
+    let Some(raw) = field(input, &["tell_me", "notify"]) else { return Ok(None) };
+    match raw.to_lowercase().as_str() {
+        "always" | "every_run" | "yes" => Ok(Some("always")),
+        "problems" | "failure" | "failures" | "only_problems" => Ok(Some("failure")),
+        _ => Err(format!("`tell_me` must be always or problems, not {raw:?}.")),
+    }
+}
+
+/* ----------------------------- the call ----------------------------- */
+
+/// Read one `propose_automation` call.
+pub fn propose<Tz: TimeZone>(zone: &Tz, input: &Value, ctx: &Context<'_>) -> Result<Outcome, String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let parsed;
+    // The whole call as one JSON string, which some local models send.
+    let input = match input {
+        Value::String(s) => {
+            parsed = serde_json::from_str::<Value>(s).map_err(|_| "The call must be a JSON object.".to_string())?;
+            &parsed
+        }
+        other => other,
+    };
+    if !input.is_object() {
+        return Err("The call must be a JSON object.".into());
+    }
+    match field(input, &["change"]) {
+        Some(name) => propose_change(zone, input, &name, ctx),
+        None => propose_new(zone, input, ctx),
+    }
+}
+
+fn unknown(missing: Vec<String>) -> Outcome {
+    let text = format!(
+        "Nothing was shown to the user yet. Still unknown:\n{}\nIf the user already said it, call propose_automation again with it filled in. Otherwise ask them only for this, one thing at a time and in plain words, then call again with the whole draft. Do not guess.",
+        missing.iter().map(|m| format!("- {m}")).collect::<Vec<_>>().join("\n")
+    );
+    Outcome::Unknown { text, missing }
+}
+
+fn asked(input: &Value) -> impl Iterator<Item = String> {
+    list(input, "ask").into_iter().take(5).map(|q| cut(&q, 300))
+}
+
+fn propose_new<Tz: TimeZone>(zone: &Tz, input: &Value, ctx: &Context<'_>) -> Result<Outcome, String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let mut ask = Vec::new();
+    let found = steps(input, None, &mut ask)?;
+    if found.is_none() {
+        ask.push("what it should do each time (`steps`)".into());
+    }
+    let nothing = found.is_none() && start_of(input)?.is_none();
+    let starts = triggers(zone, input, ctx, &mut ask)?;
+    let change = may_change(input)?.unwrap_or(false);
+    let notify = notify_of(input)?.unwrap_or("always");
+    ask.extend(asked(input));
+    if nothing {
+        return Ok(Outcome::Unknown {
+            text: "This says neither what should happen nor when, so there is nothing to draft. If the user wants something done now, do it or answer them. If they do want an automation, ask what it should do.".into(),
+            missing: ask,
+        });
+    }
+    let (Some(mut steps), Some(starts), true) = (found, starts, ask.is_empty()) else { return Ok(unknown(ask)) };
+    let name = field(input, &["name", "title"])
+        .map_or_else(|| name_from(steps[0]["run"].as_str().unwrap_or("")), |n| cut(&n, MAX_NAME));
+    // "Make my X run at 9" sent as a new one: a second X is hardly ever meant.
+    if ctx.workflows.iter().any(|w| w.get("name").and_then(Value::as_str).is_some_and(|have| same(have, &name))) {
+        return Err(format!(
+            "The user already has an automation called {name:?}. To change it, give `change`: {name:?} and only the fields that change. For a second one, use another name."
+        ));
+    }
+    let mut draft = Map::new();
+    draft.insert("name".into(), json!(name));
+    draft.insert("triggers".into(), Value::Array(starts));
+    apply_access(&mut draft, &mut steps, change);
+    draft.insert("steps".into(), Value::Array(steps));
+    draft.insert("notify".into(), json!(notify));
+    if let Some(w) = ctx.workspace_id {
+        draft.insert("workspaceId".into(), json!(w));
+    }
+    if let Some((provider, model)) = ctx.model {
+        draft.insert("providerId".into(), json!(provider));
+        draft.insert("modelId".into(), json!(model));
+    }
+    draft.insert("category".into(), json!(crate::one_list::CATEGORY));
+    // One step at a time of day is an automation made in a chat, as in the one
+    // list (#5803): it keeps one chat. That chat is its own, made at its first
+    // run: a run lays its limits and model on it, which must not land on the
+    // person's. Such a run sends the bare prompt, so an event's details or
+    // several steps need an ordinary automation.
+    let one_step = draft["steps"].as_array().is_some_and(|s| s.len() == 1);
+    let timed = draft["triggers"].as_array().is_some_and(|t| t.iter().all(|t| t["kind"] == "schedule"));
+    if one_step && timed {
+        draft.insert("chat".into(), json!({}));
+    }
+    let draft = Value::Object(draft);
+    let mut text = format!(
+        "The user now sees a card with this draft:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that they turn it on with the button on the card.",
+        describe(zone, &draft)
+    );
+    if let Some(why) = ctx.refused {
+        text.push_str(&format!(
+            " This chat's model cannot run it ({why}), so they also pick another model on the card."
+        ));
+    }
+    let mut proposal = json!({ "kind": "new", "at": crate::json::num(ctx.now), "draft": draft });
+    if let Some(why) = ctx.refused {
+        proposal["refused"] = json!(why);
+    }
+    Ok(Outcome::Ready { text, proposal })
+}
+
+fn find<'a>(list: &'a [Value], name: &str) -> Result<&'a Value, String> {
+    let named = |w: &&Value| w.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let want = name.trim().to_lowercase();
+    if let Some(w) = list.iter().find(|w| w.get("id").and_then(Value::as_str) == Some(name.trim())) {
+        return Ok(w);
+    }
+    let exact: Vec<&Value> = list.iter().filter(|w| named(w) == want).collect();
+    let near: Vec<&Value> =
+        if exact.is_empty() { list.iter().filter(|w| named(w).contains(&want)).collect() } else { exact };
+    match near.as_slice() {
+        [one] => Ok(one),
+        [] => {
+            let names: Vec<String> =
+                list.iter().take(20).filter_map(|w| w.get("name").map(|n| format!("- {}", told(n)))).collect();
+            Err(if names.is_empty() {
+                "There are no automations yet, so there is none to change. Leave out `change` to draft a new one."
+                    .into()
+            } else {
+                format!("No automation is called {name:?}. There are:\n{}", names.join("\n"))
+            })
+        }
+        many => Err(format!(
+            "{} automations match {name:?}. Use one of these ids as `change`, after asking the user which:\n{}",
+            many.len(),
+            many.iter()
+                .take(10)
+                .map(|w| format!("- {}: {}", told(&w["name"]), nekko_js::display(&w["id"])))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )),
+    }
+}
+
+/// The starts a change of `start` takes the place of: times and GitHub
+/// events. A webhook, a command or another connector stays as it is.
+pub fn replaced_by_start(trigger: &Value) -> bool {
+    match trigger.get("kind").and_then(Value::as_str) {
+        Some("schedule") => true,
+        Some("connector") => trigger.get("connector").and_then(Value::as_str) == Some("github"),
+        _ => false,
+    }
+}
+
+fn propose_change<Tz: TimeZone>(zone: &Tz, input: &Value, name: &str, ctx: &Context<'_>) -> Result<Outcome, String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let wf = find(ctx.workflows, name)?;
+    let mut ask = Vec::new();
+    let mut patch = Map::new();
+    if let Some(n) = field(input, &["name", "title"]).map(|n| cut(&n, MAX_NAME))
+        && wf.get("name").and_then(Value::as_str) != Some(&n)
+    {
+        patch.insert("name".into(), json!(n));
+    }
+    let old: Vec<Value> = wf["steps"].as_array().cloned().unwrap_or_default();
+    let mut new = steps(input, Some(wf), &mut ask)?.unwrap_or_else(|| old.clone());
+    let timed = ["time", "every"].iter().any(|k| field(input, &[k]).is_some()) || !list(input, "time").is_empty();
+    if start_of(input)?.is_some() || timed {
+        let input = with_old_schedule(input, wf);
+        if let Some(t) = triggers(zone, &input, ctx, &mut ask)? {
+            patch.insert("triggers".into(), Value::Array(t));
+        }
+    }
+    let access = wf.get("toolAccess").and_then(Value::as_str).filter(|a| !a.is_empty()).unwrap_or("workspace");
+    match may_change(input)? {
+        Some(true) if access != "workspace" => apply_access(&mut patch, &mut new, true),
+        Some(false) if access == "workspace" => apply_access(&mut patch, &mut new, false),
+        // Held to a list already: only a step that may do more than read is cut back. No step gains.
+        Some(false) if access == "allowlist" => {
+            for s in &mut new {
+                let more = |t: &Value| !t.as_str().is_some_and(|t| READ_ALLOWED.contains(&t));
+                if s["allowedTools"].as_array().is_some_and(|a| a.iter().any(more)) {
+                    s["allowedTools"] = json!(READ_ALLOWED);
+                }
+            }
+        }
+        _ => {}
+    }
+    let stored = |id: &Value| old.iter().find(|o| &o["id"] == id);
+    if patch.get("toolAccess").and_then(Value::as_str).unwrap_or(access) == "allowlist" {
+        // A new step gets what reading takes, never more than that.
+        for s in new.iter_mut().filter(|s| stored(&s["id"]).is_none()) {
+            s["allowedTools"] = json!(READ_ALLOWED);
+        }
+    }
+    if new != old {
+        let edits = new.iter().map(|s| stored(&s["id"]).map_or_else(|| json!({ "add": s }), |o| edit_of(o, s)));
+        patch.insert("steps".into(), edits.collect());
+    }
+    // Left out, a run tells only when it fails.
+    if let Some(n) = notify_of(input)?
+        && wf.get("notify").and_then(Value::as_str).unwrap_or("failure") != n
+    {
+        patch.insert("notify".into(), json!(n));
+    }
+    ask.extend(asked(input));
+    if !ask.is_empty() {
+        return Ok(unknown(ask));
+    }
+    if patch.is_empty() {
+        return Ok(Outcome::Current {
+            text: format!(
+                "As it is now:\n{}\nTo change it, call propose_automation with `change` and only the fields that change. `steps` replaces the whole list: name every step to keep, in order; one you keep as it is needs only its name.",
+                describe(zone, wf)
+            ),
+        });
+    }
+    let mut after = wf.as_object().cloned().unwrap_or_default();
+    after.extend(patch.clone());
+    after.insert("steps".into(), Value::Array(new));
+    if let Some(t) = patch.get("triggers").and_then(Value::as_array) {
+        let kept = wf["triggers"].as_array().into_iter().flatten().filter(|t| !replaced_by_start(t));
+        after.insert("triggers".into(), kept.chain(t).cloned().collect());
+    }
+    let name = told(&wf["name"]);
+    let text = format!(
+        "The user now sees a card with this change to {name:?}:\n{}\nIt is not saved. In one or two sentences, say what changes and that they keep it with the button on the card.",
+        describe(zone, &Value::Object(after))
+    );
+    let proposal = json!({
+        "kind": "change", "at": crate::json::num(ctx.now), "workflowId": wf["id"], "name": name,
+        "updatedAt": wf.get("updatedAt").cloned().unwrap_or(Value::Null), "patch": patch,
+    });
+    Ok(Outcome::Ready { text, proposal })
+}
+
+/// "Make it 9 instead": a call with a time and no `start` keeps the days the
+/// automation runs on now.
+fn with_old_schedule(input: &Value, wf: &Value) -> Value {
+    let mut out = input.clone();
+    if start_of(input).ok().flatten().is_some() {
+        return out;
+    }
+    let old = wf["triggers"].as_array().into_iter().flatten().find(|t| t["kind"] == "schedule");
+    let Some(old) = old else { return out };
+    if let Some(ms) = old.get("intervalMs").and_then(Value::as_f64).filter(|_| field(input, &["every"]).is_some()) {
+        out["start"] = json!(if ms % 3_600_000.0 == 0.0 { "hours" } else { "minutes" });
+        return out;
+    }
+    let Some(cron) = old.get("cron").and_then(Value::as_str) else { return out };
+    let fields: Vec<&str> = cron.split_whitespace().collect();
+    match fields.as_slice() {
+        [_, _, "*", "*", "*"] => out["start"] = json!("daily"),
+        [_, _, "*", "*", "1-5"] => out["start"] = json!("weekdays"),
+        [_, _, "*", "*", days] if days.split(',').all(|d| d.parse::<usize>().is_ok_and(|d| d < 7)) => {
+            const NAMES: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+            out["start"] = json!("weekly");
+            out["days"] = days.split(',').filter_map(|d| NAMES.get(d.parse::<usize>().ok()?)).copied().collect();
+        }
+        [_, _, day, "*", "*"] if day.parse::<u32>().is_ok() => {
+            out["start"] = json!("monthly");
+            out["day_of_month"] = json!(day.parse::<u32>().unwrap_or(1));
+        }
+        _ => {}
+    }
+    out
+}
+
+/// An automation in a few lines, for the agent. A webhook's secret and a step's
+/// inputs are not in it, and a stored text that looks like a key is hidden.
+fn describe<Tz: TimeZone>(zone: &Tz, wf: &Value) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let mut out = vec![format!("name: {}", told(&wf["name"]))];
+    for t in wf["triggers"].as_array().into_iter().flatten() {
+        let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or_default();
+        let ms = |k: &str| t.get(k).and_then(Value::as_f64);
+        let at = |ms: f64| {
+            zone.timestamp_millis_opt(ms as i64)
+                .single()
+                .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default()
+        };
+        out.push(match s("kind") {
+            "schedule" if ms("runAt").is_some() => format!("starts: once, {}", at(ms("runAt").unwrap_or_default())),
+            "schedule" if !s("cron").is_empty() => format!("starts: cron {}", s("cron")),
+            "schedule" => format!("starts: every {} minutes", ms("intervalMs").unwrap_or_default() / 60_000.0),
+            "connector" => format!("starts: {} {} {}", s("connector"), s("event"), told(&json!(s("repo")))),
+            other => format!("starts: {other}"),
+        });
+    }
+    out.push(match wf.get("toolAccess").and_then(Value::as_str) {
+        None | Some("workspace") => "changes things: yes".into(),
+        Some("none") => "changes things: no, and it has no tools".to_string(),
+        _ => "changes things: no".to_string(),
+    });
+    for (i, s) in wf["steps"].as_array().into_iter().flatten().enumerate() {
+        let name = match told(&s["name"]) {
+            hidden if hidden == HIDDEN => told(&s["id"]),
+            name => name,
+        };
+        out.push(format!("step {}: {name} ({}): {}", i + 1, nekko_js::display(&s["kind"]), cut(&told(&s["run"]), 600)));
+    }
+    out.join("\n")
+}
+
+/* --------------------------- a chat task ---------------------------- */
+
+/// What `task:create` accepts, for the app's own dialog, the CLI and the
+/// `nekko-agent_task_create` MCP tool. It refuses only what could never run:
+/// an unknown kind, or a time or interval that is not a number.
+pub fn check_task(input: &Value) -> Result<(), String> {
+    if let Some(kind) = input.get("kind")
+        && !matches!(kind.as_str(), Some("scheduled" | "recurring" | "background"))
+    {
+        return Err("Task creation requires title, prompt, and kind (scheduled, recurring, or background).".into());
+    }
+    for key in ["runAt", "intervalMs"] {
+        if input.get(key).is_some_and(|v| !v.is_null() && !v.as_f64().is_some_and(f64::is_finite)) {
+            return Err(format!("`{key}` must be a number of milliseconds."));
+        }
+    }
+    Ok(())
+}

@@ -10,6 +10,7 @@
 //! this process is their only writer.
 
 use crate::json::{self, num};
+use crate::needs;
 use crate::one_list;
 use crate::run_policy::{self, Gate};
 use crate::skill_steps;
@@ -34,6 +35,11 @@ const RUNS_KEPT: usize = 20;
 const MAX_QUEUED: usize = 50;
 const OUTPUT_KEPT: usize = 4_000;
 const DEFAULT_SHELL_TIMEOUT_SEC: f64 = 600.0;
+/// How often a due automation that needs setup looks again by itself.
+const SETUP_RECHECK_MS: f64 = 300_000.0;
+const SETUP_CHECK_TIMEOUT_MS: f64 = 15_000.0;
+/// Waits before a step's next try when the network was not there.
+const NETWORK_WAITS_MS: &[f64] = &[60_000.0, 300_000.0, 900_000.0];
 const LISTENER_TICK: Duration = Duration::from_secs(5);
 const DEFAULT_POLL_MS: f64 = 60_000.0;
 const MAX_SEEN: usize = 200;
@@ -48,6 +54,7 @@ pub const CHANNELS: &[&str] = &[
     "workflow:run",
     "workflow:cancel",
     "workflow:runs",
+    "workflow:checkSetup",
     "workflow:event",
     // Internal: a webhook the host's listener authenticated by route.
     "workflow:webhook",
@@ -62,6 +69,8 @@ pub struct ShellResult {
     pub error: Option<String>,
     /// Killed by the timeout.
     pub killed: bool,
+    /// The exit code of a command that failed by itself.
+    pub code: Option<i32>,
 }
 
 /// What the engine needs from the rest of the daemon.
@@ -165,6 +174,8 @@ pub struct Workflows {
     listeners: Mutex<HashMap<String, Listener>>,
     /// The scheduler looks again at once: something may now be due.
     wake: tokio::sync::Notify,
+    /// When each automation that needs setup was last looked at.
+    setup_checked: Mutex<HashMap<String, f64>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -225,17 +236,48 @@ fn head16(s: &str, n: usize) -> &str {
     s
 }
 
+/// How a run ended.
+struct Outcome {
+    status: &'static str,
+    message: Option<String>,
+    reason: Option<Value>,
+}
+
+impl Outcome {
+    fn new(status: &'static str, message: Option<String>) -> Self {
+        Self { status, message, reason: None }
+    }
+
+    fn because(mut self, reason: Option<Value>) -> Self {
+        self.reason = reason;
+        self
+    }
+}
+
+/// The saved, connected entry for a connector kind.
+fn connected(settings: &Value, kind: &str) -> Option<Value> {
+    let all = settings.get("connectors").and_then(Value::as_array)?;
+    all.iter().find(|c| str_field(c, "kind") == Some(kind) && nekko_js::truthy(c.get("connected"))).cloned()
+}
+
 /// A step attempt's outcome.
 struct StepResult {
     ok: bool,
     output: Option<String>,
     error: Option<String>,
     session_id: Option<String>,
+    /// Why it failed, when that is something known ([`needs`]).
+    reason: Option<Value>,
 }
 
 impl StepResult {
+    fn because(mut self, reason: Option<Value>) -> Self {
+        self.reason = reason;
+        self
+    }
+
     fn fail(error: impl Into<String>) -> Self {
-        Self { ok: false, output: None, error: Some(error.into()), session_id: None }
+        Self { ok: false, output: None, error: Some(error.into()), session_id: None, reason: None }
     }
 }
 
@@ -251,6 +293,7 @@ impl Workflows {
             io: Mutex::new(()),
             listeners: Mutex::default(),
             wake: tokio::sync::Notify::new(),
+            setup_checked: Mutex::default(),
         })
     }
 
@@ -444,6 +487,11 @@ impl Workflows {
                 wf.insert(k.into(), v.clone());
             }
         }
+        // Made in a chat: only the mark. Its first run makes the chat; a caller
+        // cannot name one, which that run would write to and limit.
+        if one_list::is_chat(input) {
+            wf.insert("chat".into(), json!({}));
+        }
         // The workflow runs in its creator's profile, whichever is active when it fires.
         if let Some(p) = crate::json::creator_profile(input, &settings) {
             wf.insert("profileId".into(), p);
@@ -484,6 +532,10 @@ impl Workflows {
                 }
             }
             wf.insert("updatedAt".into(), num(now));
+            // Other steps may need other things; it is looked at again.
+            if patch.get("steps").is_some() {
+                wf.shift_remove("needs");
+            }
             // One that ended is on again, or is only cleared.
             if nekko_js::truthy(wf.get("enabled")) || wf.get("ended").is_some_and(Value::is_null) {
                 wf.shift_remove("ended");
@@ -849,6 +901,26 @@ impl Workflows {
                 self.end_queued(&run_id, "Cancelled: it has no steps.");
                 return self.run_of(&run_id);
             }
+            // Something nobody set up yet is asked for, not failed at.
+            if depth == 0 && !self.set_up(&wf, workflow_id, kind).await {
+                if !rules::is_event_kind(kind) {
+                    return None;
+                }
+                // An event is never lost without a trace.
+                let why = "Not started: finish setting this automation up first.";
+                if let Some(run_id) = queued {
+                    self.end_queued(&run_id, why);
+                    return self.run_of(&run_id);
+                }
+                let mut run = json!({ "id": (self.ids)(), "workflowId": workflow_id, "status": "cancelled",
+                    "triggerKind": trigger_kind, "startedAt": num(self.now()), "endedAt": num(self.now()),
+                    "steps": [], "message": why });
+                if let Some(e) = &event {
+                    run["triggerLabel"] = json!(describe_event(e));
+                }
+                self.append_run(&run);
+                return Some(run);
+            }
             // One run per workflow at a time: a schedule that fires mid-run is
             // skipped, and a person's Run says it is already running.
             let _turn = match turn {
@@ -1015,7 +1087,7 @@ impl Workflows {
 
             let outcome = match &session {
                 Ok(sid) => self.walk(&wf, &steps, &run_id, sid, event.as_ref(), depth, &run_info, pr.as_ref()).await,
-                Err(e) => (json!("failure"), Some(format!("Run failed: {e}"))),
+                Err(e) => Outcome::new("failure", Some(format!("Run failed: {e}"))),
             };
             // The checkout goes however the run ended; the chat stays, without it.
             if let Some(c) = &checkout {
@@ -1033,14 +1105,14 @@ impl Workflows {
             {
                 self.host.delete_session(sid).await;
             }
-            let (status, message) = outcome;
+            let Outcome { status, message, reason } = outcome;
             let now = self.now();
             self.persist_run(&run_id, |r| {
                 // Cancelling already wrote the terminal state.
                 if str_field(&Value::Object(r.clone()), "status") != Some("running") {
                     return;
                 }
-                r.insert("status".into(), status.clone());
+                r.insert("status".into(), json!(status));
                 r.insert("endedAt".into(), num(now));
                 match &message {
                     Some(m) => {
@@ -1050,6 +1122,7 @@ impl Workflows {
                         r.shift_remove("message");
                     }
                 }
+                put_opt(r, "reason", reason.clone());
             });
             let saved = self.run_of(&run_id);
             if let Some(saved) = &saved {
@@ -1088,6 +1161,82 @@ impl Workflows {
         (run_policy::gate(policy, activity.as_ref(), due, now), known)
     }
 
+    /// Whether everything its steps use is set up. A due schedule looks again
+    /// only now and then; a person's Run, an event and the screen, at once.
+    async fn set_up(&self, wf: &Value, workflow_id: &str, kind: &str) -> bool {
+        let known = wf.get("needs").and_then(Value::as_array).is_some_and(|n| !n.is_empty());
+        let last = lock(&self.setup_checked).get(workflow_id).copied();
+        if kind == "schedule" && known && last.is_some_and(|at| self.now() - at < SETUP_RECHECK_MS) {
+            return false;
+        }
+        self.check_setup(wf, workflow_id).await.is_empty()
+    }
+
+    /// What an automation's steps still need, kept on it as `needs`.
+    async fn check_setup(&self, wf: &Value, workflow_id: &str) -> Vec<Value> {
+        let settings = self.host.settings().await;
+        let set = |v: Option<&Value>| nekko_js::truthy(v);
+        let mut found: Vec<(String, Value)> = Vec::new();
+        let mut checked: HashMap<String, Option<Value>> = HashMap::new();
+        for step in wf.get("steps").and_then(Value::as_array).into_iter().flatten() {
+            let id = str_field(step, "id").unwrap_or("").to_string();
+            let run = str_field(step, "run").unwrap_or("");
+            match str_field(step, "kind") {
+                Some("action") => {
+                    if let Some(Some(kind)) = crate::templates::find_action(nekko_js::trim(run))
+                        && connected(&settings, kind).is_none()
+                    {
+                        found.push((id, needs::connector(kind)));
+                    }
+                }
+                Some("prompt" | "skill") => {
+                    let has = |k: &str, d: &str| set(step.get(k)) || set(wf.get(k)) || set(settings.get(d));
+                    if !has("providerId", "defaultProviderId") || !has("modelId", "defaultModelId") {
+                        found.push((id, needs::model()));
+                    }
+                }
+                Some("shell") => {
+                    let Some(cmd) = needs::hypergate_check(run) else { continue };
+                    let miss = match checked.get(&cmd) {
+                        Some(m) => m.clone(),
+                        None => {
+                            let (cwd, _) = self.shell_place(wf, step, &settings);
+                            let r = self.host.run_shell(&cmd, &cwd, SETUP_CHECK_TIMEOUT_MS).await;
+                            // Anything but a clear answer lets the run go ahead and find out.
+                            let m = r.error.as_ref().and_then(|_| needs::hypergate_refusal(r.code, &r.stderr));
+                            checked.insert(cmd, m.clone());
+                            m
+                        }
+                    };
+                    if let Some(n) = miss {
+                        found.push((id, n));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let left = needs::merge(found);
+        lock(&self.setup_checked).insert(workflow_id.to_string(), self.now());
+        self.keep_needs(workflow_id, &left);
+        left
+    }
+
+    /// Written only when it changes.
+    fn keep_needs(&self, workflow_id: &str, left: &[Value]) {
+        let _io = lock(&self.io);
+        let mut list = self.load_workflows();
+        let Some(Value::Object(wf)) = list.iter_mut().find(|w| id_of(w) == Some(workflow_id)) else { return };
+        if wf.get("needs").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) == left {
+            return;
+        }
+        if left.is_empty() {
+            wf.shift_remove("needs");
+        } else {
+            wf.insert("needs".into(), json!(left));
+        }
+        self.write_workflows(&list);
+    }
+
     /// Say on the workflow that a due run waits for idle (`Some`), or no
     /// longer does; written only when that changes.
     fn mark_waiting(&self, workflow_id: &str, since: Option<f64>) {
@@ -1117,12 +1266,12 @@ impl Workflows {
         depth: u32,
         run_info: &Value,
         pr: Option<&PrRun>,
-    ) -> (Value, Option<String>) {
+    ) -> Outcome {
         let mut visits: HashMap<String, u32> = HashMap::new();
         let mut outputs: Vec<(String, String)> = Vec::new();
         let mut cursor: usize = 0;
         let mut first = true;
-        let cancelled = || (json!("cancelled"), Some("Cancelled.".to_string()));
+        let cancelled = || Outcome::new("cancelled", Some("Cancelled.".to_string()));
         while cursor < steps.len() {
             if self.is_cancelled(run_id) {
                 return cancelled();
@@ -1133,12 +1282,13 @@ impl Workflows {
             let seen = visits.get(&step_id).copied().unwrap_or(0) + 1;
             visits.insert(step_id.clone(), seen);
             if seen > MAX_STEP_LOOPS {
-                return (
-                    json!("failure"),
+                return Outcome::new(
+                    "failure",
                     Some(format!(
                         "\"{step_name}\" was reached {MAX_STEP_LOOPS} times without the run converging, so it was stopped."
                     )),
-                );
+                )
+                .because(Some(json!({ "kind": "circles" })));
             }
             // A step whose `when` does not hold is skipped and the run goes on in order.
             if !step_applies(step, &crate::templates::template_context(event, &outputs, Some(run_info))) {
@@ -1191,6 +1341,10 @@ impl Workflows {
                 if result.ok {
                     break;
                 }
+                let offline = result.reason.as_ref().is_some_and(|r| r["kind"] == "network");
+                if offline && attempt < attempts && !self.wait_for_network(run_id, attempt).await {
+                    return cancelled();
+                }
             }
             // A failing step with continueOnError routes as if it passed.
             let routed = if result.ok || nekko_js::truthy(step.get("continueOnError")) {
@@ -1201,7 +1355,14 @@ impl Workflows {
             match str_field(&routed, "goto") {
                 Some("fail") => {
                     let why = result.error.clone().unwrap_or_else(|| "no details".into());
-                    return (json!("failure"), Some(format!("\"{step_name}\" failed: {why}")));
+                    let reason = result.reason;
+                    let plain = reason.as_ref().and_then(|r| needs::message(r, &step_name));
+                    let message = plain.unwrap_or_else(|| format!("\"{step_name}\" failed: {why}"));
+                    // Found out only now: the automation says so before its next run.
+                    if let Some(n) = reason.as_ref().filter(|r| r["kind"] == "setup").and_then(|r| r.get("need")) {
+                        self.keep_needs(id_of(wf).unwrap_or(""), &needs::merge(vec![(step_id, n.clone())]));
+                    }
+                    return Outcome::new("failure", Some(message)).because(reason);
                 }
                 Some("end") => break,
                 Some("step") => {
@@ -1212,8 +1373,8 @@ impl Workflows {
                             continue;
                         }
                         None => {
-                            return (
-                                json!("failure"),
+                            return Outcome::new(
+                                "failure",
                                 Some(format!("\"{step_name}\" routes to a step that no longer exists.")),
                             );
                         }
@@ -1222,7 +1383,29 @@ impl Workflows {
                 _ => cursor += 1,
             }
         }
-        (json!("success"), None)
+        Outcome::new("success", None)
+    }
+
+    /// Wait before a step's next try, saying when it is. False: cancelled meanwhile.
+    async fn wait_for_network(&self, run_id: &str, attempt: u64) -> bool {
+        let i = (attempt as usize).saturating_sub(1).min(NETWORK_WAITS_MS.len() - 1);
+        let mut left = NETWORK_WAITS_MS[i];
+        let at = self.now() + left;
+        self.persist_run(run_id, |r| {
+            r.insert("retryAt".into(), num(at));
+        });
+        while left > 0.0 {
+            if self.is_cancelled(run_id) {
+                return false;
+            }
+            let nap = left.min(1_000.0);
+            tokio::time::sleep(Duration::from_millis(nap as u64)).await;
+            left -= nap;
+        }
+        self.persist_run(run_id, |r| {
+            r.shift_remove("retryAt");
+        });
+        true
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1269,21 +1452,22 @@ impl Workflows {
                 nekko_js::display(step.get("run").unwrap_or(&Value::Null))
             ));
         };
+        // Until a step that asks the person first can approve it, nothing that sends runs (decision 0201).
+        if crate::templates::action_sends(&op) {
+            return StepResult::fail(format!(
+                "{op} sends email and needs a step that asks you first. Add one before it."
+            ));
+        }
         let mut config = None;
         if let Some(kind) = connector {
             let settings = self.host.settings().await;
-            config = settings
-                .get("connectors")
-                .and_then(Value::as_array)
-                .and_then(|cs| {
-                    cs.iter().find(|c| str_field(c, "kind") == Some(kind) && nekko_js::truthy(c.get("connected")))
-                })
-                .cloned();
+            config = connected(&settings, kind);
             if config.is_none() {
                 let label = crate::templates::connector_label(kind);
                 return StepResult::fail(format!(
                     "The {label} connector isn't connected. Connect it under Connectors."
-                ));
+                ))
+                .because(Some(needs::setup_reason(needs::connector(kind))));
             }
         }
         let mut params = Map::new();
@@ -1303,13 +1487,14 @@ impl Workflows {
             let first_line = output.split('\n').next().unwrap_or("");
             let cut = head16(first_line, 300);
             let error = if cut.is_empty() { "Action failed.".to_string() } else { cut.to_string() };
-            return StepResult { ok: false, output: Some(output), error: Some(error), session_id: None };
+            let reason = needs::action_reason(connector, &output);
+            return StepResult { ok: false, output: Some(output), error: Some(error), session_id: None, reason };
         }
-        StepResult { ok: true, output: Some(output), error: None, session_id: None }
+        StepResult { ok: true, output: Some(output), error: None, session_id: None, reason: None }
     }
 
-    async fn run_shell(&self, wf: &Value, step: &Value, cmd: &str) -> StepResult {
-        let settings = self.host.settings().await;
+    /// Where a shell step runs, and for how many seconds at most.
+    fn shell_place(&self, wf: &Value, step: &Value, settings: &Value) -> (String, f64) {
         let workspaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
         let root = workspaces
             .iter()
@@ -1326,6 +1511,12 @@ impl Workflows {
             Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
             _ => DEFAULT_SHELL_TIMEOUT_SEC,
         };
+        (cwd, secs)
+    }
+
+    async fn run_shell(&self, wf: &Value, step: &Value, cmd: &str) -> StepResult {
+        let settings = self.host.settings().await;
+        let (cwd, secs) = self.shell_place(wf, step, &settings);
         let timeout = json::js_max(1.0, secs) * 1000.0;
         let r = self.host.run_shell(cmd, &cwd, timeout).await;
         let output = nekko_js::trim(
@@ -1338,11 +1529,14 @@ impl Workflows {
         )
         .to_string();
         match r.error {
-            None => StepResult { ok: true, output: Some(output), error: None, session_id: None },
+            None => StepResult { ok: true, output: Some(output), error: None, session_id: None, reason: None },
             Some(msg) => {
                 let error =
                     if r.killed { format!("Timed out after {}s", nekko_js::number_to_string(secs)) } else { msg };
-                StepResult { ok: false, output: Some(output), error: Some(error), session_id: None }
+                let reason = needs::hypergate_refusal(r.code, &r.stderr)
+                    .map(needs::setup_reason)
+                    .or_else(|| needs::network_reason(&r.stderr));
+                StepResult { ok: false, output: Some(output), error: Some(error), session_id: None, reason }
             }
         }
     }
@@ -1368,7 +1562,8 @@ impl Workflows {
         } else {
             Some(nullish(run.get("message")).map(nekko_js::display).unwrap_or_else(|| status.clone()))
         };
-        StepResult { ok, output: Some(format!("\"{name}\" finished: {status}")), error, session_id: None }
+        let reason = run.get("reason").cloned();
+        StepResult { ok, output: Some(format!("\"{name}\" finished: {status}")), error, session_id: None, reason }
     }
 
     async fn run_agent(
@@ -1382,7 +1577,13 @@ impl Workflows {
     ) -> StepResult {
         let AgentInputs { background, with, args, pr } = inputs;
         let sid = || Some(session_id.to_string());
-        let fail = |e: &str| StepResult { ok: false, output: None, error: Some(e.to_string()), session_id: sid() };
+        let fail = |e: &str| StepResult {
+            ok: false,
+            output: None,
+            error: Some(e.to_string()),
+            session_id: sid(),
+            reason: None,
+        };
         let settings = self.host.settings().await;
         let pick = |k: &str, d: &str| {
             nullish(step.get(k)).or_else(|| nullish(wf.get(k))).or_else(|| nullish(settings.get(d))).cloned()
@@ -1390,7 +1591,8 @@ impl Workflows {
         let provider = pick("providerId", "defaultProviderId").filter(|v| nekko_js::truthy(Some(v)));
         let model = pick("modelId", "defaultModelId").filter(|v| nekko_js::truthy(Some(v)));
         let (Some(provider), Some(model)) = (provider, model) else {
-            return fail("No model configured. Pick a default provider and model in Models.");
+            return fail("No model configured. Pick a default provider and model in Models.")
+                .because(Some(needs::setup_reason(needs::model())));
         };
         // Whichever model the step lands on is checked; a non-local one is
         // refused, never swapped for another.
@@ -1455,8 +1657,12 @@ impl Workflows {
             || nekko_js::truthy(step.get("onFailure"));
         let with = with.map(|w| nekko_js::trim(&w).to_string()).filter(|w| !w.is_empty());
         let step_name = nekko_js::display(step.get("name").unwrap_or(&Value::Null));
-        // A chat's own one-step automation asks what the person asked, as they wrote it.
-        let bare = one_list::is_chat(wf) && wf.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() == 1);
+        // A chat's own one-step automation asks what the person asked, as they wrote it,
+        // unless something other than the clock or a person started the run: then the
+        // step needs to know what.
+        let bare = event.is_none_or(|e| e["kind"] == "schedule")
+            && one_list::is_chat(wf)
+            && wf.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() == 1);
         let framed = |s: String| if bare { String::new() } else { s };
         let parts = [
             framed(format!("## Workflow step: {step_name}")),
@@ -1502,7 +1708,8 @@ impl Workflows {
             })
             .unwrap_or_default();
         if let Some(f) = failed {
-            return StepResult { ok: false, output: Some(answer), error: Some(f), session_id: sid() };
+            let reason = needs::network_reason(&f);
+            return StepResult { ok: false, output: Some(answer), error: Some(f), session_id: sid(), reason };
         }
         if answer.is_empty() {
             return fail("The model produced no answer for this step.");
@@ -1513,9 +1720,10 @@ impl Workflows {
                 output: Some(answer),
                 error: Some("The step reported failure.".into()),
                 session_id: sid(),
+                reason: None,
             };
         }
-        StepResult { ok: true, output: Some(answer), error: None, session_id: sid() }
+        StepResult { ok: true, output: Some(answer), error: None, session_id: sid(), reason: None }
     }
 
     /// `dispatchWebhook(slug, secret, payload)`: `Err("unauthorized")` when a
@@ -1877,6 +2085,20 @@ impl Workflows {
             "workflow:cancel" => {
                 self.cancel(&id());
                 Ok(Value::Null)
+            }
+            "workflow:checkSetup" => {
+                let wf = {
+                    let _io = lock(&self.io);
+                    self.load_workflows().into_iter().find(|w| id_of(w) == Some(&id()))
+                };
+                let Some(wf) = wf else { return Ok(json!([])) };
+                let had = wf.get("needs").is_some();
+                let left = self.check_setup(&wf, &id()).await;
+                // Set up now: a run that was due starts.
+                if had && left.is_empty() {
+                    self.wake.notify_one();
+                }
+                Ok(Value::Array(left))
             }
             "workflow:runs" => Ok(Value::Array(self.runs(arg(0).as_str()))),
             "workflow:event" => Ok(Value::Array(self.dispatch_event(arg(0)).await)),

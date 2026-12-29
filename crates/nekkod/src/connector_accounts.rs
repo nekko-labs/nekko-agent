@@ -98,6 +98,8 @@ struct Listener {
 struct Session {
     provider: String,
     products: Vec<String>,
+    /// A sign-in that only adds "Save drafts and send email" to this account (#6107).
+    compose_for: Option<String>,
     scopes: Vec<String>,
     verifier: String,
     state: String,
@@ -208,8 +210,8 @@ fetch('/callback/fragment',{method:'POST',headers:{'content-type':'application/j
 history.replaceState(null,'',location.pathname);\
 </script></body></html>";
 
-/// One product's change from an update: its kind, whether it is on, and its new selection.
-type ProductEdit = (String, Option<bool>, Option<Map<String, Value>>);
+/// One product's change from an update: its kind, whether it is on, its new selection, and (Gmail) whether it may compose.
+type ProductEdit = (String, Option<bool>, Option<Map<String, Value>>, Option<bool>);
 
 enum Source {
     Code(String),
@@ -340,7 +342,14 @@ impl ConnectorAccounts {
                 out.insert(k.into(), v.clone());
             }
         }
-        out.insert("products".into(), account.get("products").cloned().unwrap_or(json!({})));
+        let mut products = account.get("products").cloned().unwrap_or(json!({}));
+        // Whether Google has already allowed drafts and sending, so turning it on again needs no sign-in.
+        if token.is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE))
+            && let Some(g) = products.get_mut("gmail").and_then(Value::as_object_mut)
+        {
+            g.insert("composeGranted".into(), json!(true));
+        }
+        out.insert("products".into(), products);
         out.insert("status".into(), json!(status));
         if let Some(m) = message {
             out.insert("message".into(), json!(m));
@@ -395,8 +404,26 @@ impl ConnectorAccounts {
             .and_then(Value::as_array)
             .map(|l| l.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        let scopes = a::request_scopes(&provider, &products)?;
         let opts = args.get(2).cloned().unwrap_or(Value::Null);
+        // Adding "Save drafts and send email" asks for that one scope, for one existing Google account.
+        let compose_for = match opts.get("access").and_then(Value::as_str) {
+            None | Some("") | Some("read") => None,
+            Some("compose") => {
+                let id = opts.get("accountId").and_then(Value::as_str).filter(|i| !i.is_empty());
+                let acct = id.and_then(|i| self.account(i)).filter(|acct| acct["provider"] == "google");
+                let acct = acct.ok_or("Save drafts and send email is added to a connected Google account.")?;
+                if !serves(&acct, "gmail") {
+                    return Err("Turn Gmail on for this account first.".into());
+                }
+                id.map(str::to_string)
+            }
+            Some(_) => return Err("access must be read or compose.".into()),
+        };
+        let (products, scopes) = if compose_for.is_some() {
+            (Vec::new(), a::compose_scopes())
+        } else {
+            (products.clone(), a::request_scopes(&provider, &products)?)
+        };
         let mut hint = opts.get("loginHint").and_then(Value::as_str).filter(|h| !h.is_empty()).map(str::to_string);
         if let Some(id) = opts.get("accountId").and_then(Value::as_str).filter(|i| !i.is_empty()) {
             let existing = self.account(id).filter(|acct| acct["provider"] == provider);
@@ -412,6 +439,7 @@ impl ConnectorAccounts {
             Session {
                 provider: provider.clone(),
                 products,
+                compose_for,
                 scopes: scopes.clone(),
                 verifier,
                 state: String::new(),
@@ -664,6 +692,16 @@ impl ConnectorAccounts {
                 None => acct["account"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&who.account)),
             }
         });
+        if let Some(target) = &session.compose_for {
+            // The browser may have signed in as someone else: nothing changes, and nothing is kept.
+            if existing.as_ref().and_then(|e| e["id"].as_str()) != Some(target.as_str()) {
+                let want = self.account(target).and_then(|x| x["account"].as_str().map(str::to_string));
+                return Err(format!(
+                    "That was a different Google account. Sign in as {} to allow this.",
+                    want.unwrap_or_else(|| "the account you chose".into())
+                ));
+            }
+        }
         let merged = existing.is_some();
         let id = existing
             .as_ref()
@@ -708,6 +746,8 @@ impl ConnectorAccounts {
                 },
             ));
         }
+        // The person's yes to composing is only recorded when Google granted it.
+        let compose = session.compose_for.is_some().then(|| a::has_scope(&all_scopes, a::GMAIL_COMPOSE));
         let (idc, keyc, whoc) = (id.clone(), token_key.clone(), who.clone());
         self.settings.edit_list("connectorAccounts", Vec::new(), move |list| {
             let at = list.iter().position(|x| x["id"] == idc.as_str());
@@ -729,6 +769,21 @@ impl ConnectorAccounts {
             }
             if !entry["products"].is_object() {
                 entry["products"] = json!({});
+            }
+            if let Some(granted) = compose {
+                let gmail = &mut entry["products"]["gmail"];
+                if !gmail.is_object() {
+                    *gmail = json!({});
+                }
+                if granted {
+                    gmail["compose"] = json!(true);
+                    if let Some(m) = gmail.as_object_mut() {
+                        m.remove("composeMissing");
+                    }
+                } else {
+                    gmail["compose"] = json!(false);
+                    gmail["composeMissing"] = json!("declined");
+                }
             }
             for (kind, mut state) in products {
                 // A product signed in again keeps what was chosen inside it.
@@ -793,6 +848,10 @@ impl ConnectorAccounts {
                         None => m.remove("expiresAt"),
                     };
                     m.insert("obtainedAt".into(), o::num(now));
+                    // What the grant covers now: a permission taken back on the service's page is gone here too.
+                    if !grant.scope.is_empty() {
+                        m.insert("scopes".into(), json!(grant.scope));
+                    }
                 }
                 self.token_set(&key, next).await?;
                 Ok(grant.access)
@@ -857,17 +916,38 @@ impl ConnectorAccounts {
                 None | Some(Value::Null) => None,
                 Some(v) => Some(clean_selection(v)?),
             };
+            let compose = match change.get("compose") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_bool().ok_or("compose must be true or false.")?),
+            };
+            if compose.is_some() && kind != "gmail" {
+                return Err(format!("{kind} has no drafts or sending to turn on."));
+            }
+            if compose == Some(true) {
+                if account.pointer("/products/gmail/on").and_then(Value::as_bool) != Some(true) {
+                    return Err("Turn Gmail on for this account first.".into());
+                }
+                // The switch only records a yes to something Google has been asked and agreed to.
+                let key = Self::token_key(&account);
+                let granted = self
+                    .token_get(&key)
+                    .await
+                    .is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE));
+                if !granted {
+                    return Err("Google has not allowed this yet. Turn it on to sign in and allow it.".into());
+                }
+            }
             if on == Some(true) {
                 let missing = account.pointer(&format!("/products/{kind}/missing")).and_then(Value::as_str);
                 if missing == Some("declined") || account.pointer(&format!("/products/{kind}")).is_none() {
                     return Err(format!("{kind} was not allowed in this sign-in. Reconnect the account and allow it."));
                 }
             }
-            edits.push((kind.clone(), on, selection));
+            edits.push((kind.clone(), on, selection, compose));
         }
         self.settings.edit_list("connectorAccounts", Vec::new(), |list| {
             let Some(entry) = list.iter_mut().find(|x| x["id"] == account_id) else { return false };
-            for (kind, on, selection) in edits {
+            for (kind, on, selection, compose) in edits {
                 let product = &mut entry["products"][&kind];
                 if !product.is_object() {
                     *product = json!({});
@@ -877,6 +957,12 @@ impl ConnectorAccounts {
                 }
                 if let Some(sel) = selection {
                     product["selection"] = Value::Object(sel);
+                }
+                if let Some(c) = compose {
+                    product["compose"] = json!(c);
+                    if c && let Some(m) = product.as_object_mut() {
+                        m.remove("composeMissing");
+                    }
                 }
             }
             true
@@ -935,6 +1021,75 @@ impl ConnectorAccounts {
             });
         }
         out
+    }
+
+    /// The token for one Gmail draft or send, and only when the person has turned "Save drafts and send
+    /// email" on for that account and Google has granted it (#6107). `wanted` names the account (its email,
+    /// or its id); without it the one account that has the permission is used. Every refusal says what to do.
+    /// Nothing here is reachable from a chat tool or a phone: only the automation engine calls it.
+    pub async fn gmail_compose(self: &Arc<Self>, wanted: Option<&str>) -> Result<(String, String), String> {
+        let wanted = wanted.map(str::trim).filter(|w| !w.is_empty());
+        let gmail: Vec<Value> = accounts_of(&self.settings.get())
+            .into_iter()
+            .filter(|x| x["provider"] == "google" && serves(x, "gmail"))
+            .collect();
+        if gmail.is_empty() {
+            return Err("No Gmail account is connected. Connect one under Connectors, then turn on \"Save drafts and send email\" for it.".into());
+        }
+        let name = |x: &Value| x["account"].as_str().unwrap_or("").to_string();
+        let pool: Vec<Value> = match wanted {
+            Some(w) => {
+                let hit: Vec<Value> =
+                    gmail.iter().filter(|x| name(x).eq_ignore_ascii_case(w) || x["id"] == w).cloned().collect();
+                if hit.is_empty() {
+                    return Err(format!(
+                        "No connected Gmail account matches \"{}\".",
+                        w.chars().take(80).collect::<String>()
+                    ));
+                }
+                hit
+            }
+            None => gmail.clone(),
+        };
+        let mut allowed: Vec<Value> = Vec::new();
+        for x in &pool {
+            if x.pointer("/products/gmail/compose").and_then(Value::as_bool) != Some(true) {
+                continue;
+            }
+            let granted = self
+                .token_get(&Self::token_key(x))
+                .await
+                .is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE));
+            if granted {
+                allowed.push(x.clone());
+            }
+        }
+        let chosen = match allowed.len() {
+            1 => allowed.remove(0),
+            0 if pool.len() == 1 => {
+                return Err(format!(
+                    "{} can only read email. Turn on \"Save drafts and send email\" for it under Connectors.",
+                    name(&pool[0])
+                ));
+            }
+            0 => {
+                let names: Vec<String> = pool.iter().map(name).collect();
+                return Err(format!(
+                    "None of your Gmail accounts ({}) has \"Save drafts and send email\" turned on. Turn it on for one under Connectors.",
+                    names.join(", ")
+                ));
+            }
+            _ => {
+                let names: Vec<String> = allowed.iter().map(name).collect();
+                return Err(format!(
+                    "More than one Gmail account can save drafts and send ({}). Name one in the step's Account field.",
+                    names.join(", ")
+                ));
+            }
+        };
+        let id = chosen["id"].as_str().unwrap_or("").to_string();
+        let token = self.fresh_token(&id).await?;
+        Ok((name(&chosen), token))
     }
 
     /// A read that the service refused as unauthorised: the sign-in is no longer good.

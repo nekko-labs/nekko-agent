@@ -1821,6 +1821,8 @@ function phoneMessage(m: unknown, n: number): unknown {
   const out: Obj = phoneVoiceMessage(m);
   if (isObj(m.toolResult)) {
     const r: Obj = { ...m.toolResult };
+    // An automation the agent drafted (#5804) is for the card on its own computer.
+    delete r.automation;
     if (Array.isArray(r.images)) {
       if (r.images.length) r.omittedImages = r.images.length;
       delete r.images;

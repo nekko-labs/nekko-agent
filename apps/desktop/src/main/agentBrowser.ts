@@ -1,6 +1,10 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session as electronSession } from 'electron';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, join } from 'node:path';
 import type { AgentPage as Page } from './agentPage.js';
 import { validateBrowserInput } from '@nekko-agent/shared';
 import { captureWindow } from './windowCapture.js';
@@ -8,6 +12,7 @@ import { quietLoadFailures } from './quietLoadFailures.js';
 import { nativeDriver } from './agentNativeDriver.js';
 import { isAllowedNavigation } from './agentCdpTransport.js';
 import { describeLogs, runPageAction, watchPage, type PageLogEntry } from './agentBrowserActions.js';
+import { findStop, hostInSites, hostOf, navigationStop, refsFromSnapshot, stringList, type Stop } from './agentBrowserStops.js';
 import { phaseRecorder, untimed, type BrowserTiming, type PhaseMark } from './agentBrowserTiming.js';
 
 export type { BrowserTiming } from './agentBrowserTiming.js';
@@ -20,6 +25,22 @@ const REAP_EVERY_MS = 30_000;
 /** A tab no action has needed for this long stops rendering (see `tabRenderer`). */
 const SLEEP_AFTER_MS = 15_000;
 const MAX_TABS = 8;
+/**
+ * The one browser profile that keeps sign-ins (spec/agents/web-tasks.md). A
+ * chat uses it only while it has an approved web task; every other chat keeps
+ * its own in-memory profile. Stored on this computer, never synced.
+ */
+export const KEPT_PARTITION = 'persist:nekko-web-tasks';
+/** How long one `signInWait` request waits before answering "not yet". */
+const SIGN_IN_POLL_MS = 20_000;
+/** How long one `downloadSave` request waits before answering "not yet". */
+const DOWNLOAD_POLL_MS = 20_000;
+/** How long a click waits to see whether it started a download. */
+const DOWNLOAD_SETTLE_MS = 250;
+/** Most downloads one chat may hold waiting for an answer; more are refused. */
+const MAX_HELD_DOWNLOADS = 3;
+/** A held download larger than this is cancelled. */
+const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024;
 /** Screenshot pixels above this size are not attached to the model. */
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 
@@ -54,7 +75,35 @@ export interface ShellBridge {
 }
 
 
-interface Tab { win: BrowserWindow; page: Page; log: PageLogEntry[]; renderer: TabRenderer }
+/** What a browser request answers: the text for the model, a screenshot, or a stop the engine must ask about first. */
+/** A file a page of a web task started downloading, held until the person answers. */
+export interface DownloadNotice { id: string; name: string; host: string; bytes: number }
+export interface BrowserReply { output: string; image?: { data: string; mime: 'image/png'; width: number; height: number }; stop?: Stop; downloads?: DownloadNotice[] }
+
+/**
+ * A download in a web task is not refused and not saved: it lands in a private
+ * holding folder under a random name, where nothing opens it. The engine asks
+ * the person, and only a yes moves it to the chat's folder; a no deletes it.
+ */
+interface HeldDownload extends DownloadNotice { hold: string; item: Electron.DownloadItem; state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'; reported: boolean; waiters: Array<() => void> }
+
+/** A page-given file name as a plain name: no folders, no leading dot, nothing a file system refuses. */
+export function plainFileName(raw: string): string {
+  const base = (raw.split(/[/\\]/).pop() ?? '').replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '_').trim().replace(/^\.+/, '').replace(/[. ]+$/, '').slice(0, 120);
+  return base || 'download';
+}
+
+/** `dir/name`, or `dir/name (2).ext` and so on when that is taken: a download never replaces a file. */
+export async function freePath(dir: string, name: string): Promise<string> {
+  const ext = extname(name), stem = basename(name, ext);
+  for (let n = 1; n < 1000; n++) {
+    const candidate = join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
+    try { await stat(candidate); } catch { return candidate; }
+  }
+  throw new Error('Too many files with that name.');
+}
+
+interface Tab { win: BrowserWindow; page: Page; log: PageLogEntry[]; renderer: TabRenderer; /** What each ref of the last snapshot is (agentBrowserStops). */ refs: Map<string, { role: string; label: string }> }
 
 /** Actions that wait on the page's next frame: a click's input ack, a screenshot's paint. */
 const FRAME_ACTIONS = new Set(['click', 'screenshot']);
@@ -158,7 +207,11 @@ export function errorLine(error: unknown): string {
   return (typeof message === 'string' && message.trim() ? message : 'Browser request failed.').split('\n')[0];
 }
 
-interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown> }
+/** A tab the person has in front of them to sign in. Nothing reads or drives it until they close the window. */
+interface HandOver { tab: Tab; done: boolean; finish: () => void; waiters: Array<() => void> }
+interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown>; /** Uses the profile that keeps sign-ins. */ kept: boolean; handOver?: HandOver; downloads: HeldDownload[] }
+
+const PERSON_HAS_IT = 'The person has the browser window to sign in. Nothing can be done in it until they close the window.';
 
 /** Private tool bridge. Only the backend receives its capability token, never page content. */
 export async function startAgentBrowser(options: {
@@ -179,6 +232,11 @@ export async function startAgentBrowser(options: {
   wakeFrames?: boolean;
   /** How long a tab keeps rendering after its last action (default 15 s; tests shorten it). */
   sleepAfterMs?: number;
+  /** How long one sign-in wait request blocks (default 20 s; tests shorten it). */
+  signInPollMs?: number;
+  /** How long one download wait request blocks (default 20 s), and how long a click waits for a download to start (default 250 ms). */
+  downloadPollMs?: number;
+  downloadSettleMs?: number;
   /** Called once per chat's partition: Settings > Connections' request guard. */
   guard?: (session: Electron.Session) => void;
 } = {}): Promise<{ url: string; token: string; close: () => void }> {
@@ -191,14 +249,58 @@ export async function startAgentBrowser(options: {
   // per launch) keeps chats isolated and is reused when a window reopens.
   const partitionSalt = randomBytes(16).toString('hex');
   const guardedPartitions = new Set<string>();
-  const partitionFor = (sessionId: string) => `nekko-browser-${createHash('sha256').update(partitionSalt + sessionId).digest('hex').slice(0, 32)}`;
+  const partitionFor = (sessionId: string, kept: boolean) => kept ? KEPT_PARTITION : `nekko-browser-${createHash('sha256').update(partitionSalt + sessionId).digest('hex').slice(0, 32)}`;
 
   const activeTab = (chat: ChatBrowser | undefined): Tab | undefined => chat?.tabs[chat.active];
+
+  // Made on the first download, readable by this user only, removed when the bridge closes.
+  let holdDir: string | undefined;
+  const dropDownload = (chat: ChatBrowser, held: HeldDownload) => {
+    const index = chat.downloads.indexOf(held);
+    if (index >= 0) chat.downloads.splice(index, 1);
+    if (held.state === 'progressing') { try { held.item.cancel(); } catch { /* already gone */ } }
+    for (const wake of held.waiters.splice(0)) wake();
+    void rm(held.hold, { force: true }).catch(() => {});
+  };
+
+  /** A download in the kept browser: held for the chat whose page started it, refused when no task owns the page. */
+  const onKeptDownload = (event: { preventDefault(): void }, item: Electron.DownloadItem, contents: Electron.WebContents) => {
+    const chat = [...chats.values()].find((c) => c.kept && c.tabs.some((t) => !t.win.isDestroyed() && t.win.webContents === contents));
+    const tab = chat?.tabs.find((t) => t.win.webContents === contents);
+    if (!chat || !tab || chat.downloads.length >= MAX_HELD_DOWNLOADS || item.getTotalBytes() > MAX_DOWNLOAD_BYTES) { event.preventDefault(); return; }
+    const id = randomBytes(12).toString('hex');
+    // Electron needs the path now, before this handler returns.
+    holdDir ??= mkdtempSync(join(tmpdir(), 'nekko-held-'));
+    const hold = join(holdDir, id);
+    item.setSavePath(hold);
+    // The site the person sees is the page's; the file itself often comes from a storage host.
+    const held: HeldDownload = { id, name: plainFileName(item.getFilename()), host: hostOf(tab.page.url()) || hostOf(item.getURL()), bytes: Math.max(0, item.getTotalBytes()), hold, item, state: 'progressing', reported: false, waiters: [] };
+    chat.downloads.push(held);
+    item.on('updated', () => { if (item.getReceivedBytes() > MAX_DOWNLOAD_BYTES) item.cancel(); });
+    item.once('done', (_event, state) => {
+      held.state = state;
+      if (state === 'completed') held.bytes = item.getReceivedBytes() || held.bytes;
+      for (const wake of held.waiters.splice(0)) wake();
+    });
+  };
+
+  /** The downloads the engine has not been told about yet. A click waits a moment for one to start. */
+  const newDownloads = async (chat: ChatBrowser, wait: boolean): Promise<DownloadNotice[] | undefined> => {
+    if (!chat.kept) return undefined;
+    const settle = options.downloadSettleMs ?? DOWNLOAD_SETTLE_MS;
+    if (wait && settle > 0 && !chat.downloads.some((d) => !d.reported)) await new Promise((resolve) => setTimeout(resolve, settle));
+    const fresh = chat.downloads.filter((d) => !d.reported);
+    if (!fresh.length) return undefined;
+    for (const d of fresh) d.reported = true;
+    return fresh.map(({ id, name, host, bytes }) => ({ id, name, host, bytes }));
+  };
 
   const closeChat = (sessionId: string) => {
     const chat = chats.get(sessionId);
     if (!chat) return;
     chats.delete(sessionId);
+    chat.handOver?.finish();
+    for (const held of [...chat.downloads]) dropDownload(chat, held);
     // Detach before destroying: destroying a window whose debugger is still
     // attached stalls Electron's main thread.
     for (const tab of chat.tabs) chat.driver.forget(tab.win);
@@ -215,7 +317,7 @@ export async function startAgentBrowser(options: {
   }, REAP_EVERY_MS);
   reaper.unref();
 
-  const makeWindow = (sessionId: string): BrowserWindow => {
+  const makeWindow = (sessionId: string, kept: boolean): BrowserWindow => {
     const win = new BrowserWindow({
       width: 1100, height: 760, title: 'Nekko Browser',
       show: false, skipTaskbar: true,
@@ -223,7 +325,7 @@ export async function startAgentBrowser(options: {
       paintWhenInitiallyHidden: false,
       // On Linux, focusable=false changes window-manager stacking behavior.
       ...(process.platform !== 'linux' ? { focusable: false } : {}),
-      webPreferences: { partition: partitionFor(sessionId), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true, disableDialogs: true },
+      webPreferences: { partition: partitionFor(sessionId, kept), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true, disableDialogs: true },
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // The agent already gets a failed navigation back; keep Electron's
@@ -234,14 +336,14 @@ export async function startAgentBrowser(options: {
     win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     win.webContents.session.setPermissionCheckHandler(() => false);
     // The partition outlives a reaped window; listen once, not per reopen.
-    const partition = partitionFor(sessionId);
-    if (!guardedPartitions.has(partition)) { guardedPartitions.add(partition); win.webContents.session.on('will-download', (event) => event.preventDefault()); options.guard?.(win.webContents.session); }
+    const partition = partitionFor(sessionId, kept);
+    if (!guardedPartitions.has(partition)) { guardedPartitions.add(partition); win.webContents.session.on('will-download', kept ? onKeptDownload : (event) => event.preventDefault()); options.guard?.(win.webContents.session); }
     return win;
   };
 
   const openTab = async (sessionId: string, chat: ChatBrowser, mark: PhaseMark = untimed): Promise<Tab> => {
     if (chat.tabs.length >= MAX_TABS) throw new Error(`At most ${MAX_TABS} tabs per chat; close one first.`);
-    const win = makeWindow(sessionId);
+    const win = makeWindow(sessionId, chat.kept);
     const renderer = tabRenderer(win, options.sleepAfterMs);
     try {
       // Awake while the driver attaches, as an action would be.
@@ -249,7 +351,7 @@ export async function startAgentBrowser(options: {
         await mark('window', () => win.loadURL('about:blank'));
         return chat.driver.adopt(win, mark);
       });
-      const tab: Tab = { win, page, log: [], renderer };
+      const tab: Tab = { win, page, log: [], renderer, refs: new Map() };
       watchPage(page, tab.log);
       win.on('closed', () => {
         tab.renderer.dispose();
@@ -270,13 +372,16 @@ export async function startAgentBrowser(options: {
     }
   };
 
-  const ensureChat = async (sessionId: string, mark: PhaseMark = untimed): Promise<ChatBrowser> => {
+  const ensureChat = async (sessionId: string, mark: PhaseMark = untimed, kept = false): Promise<ChatBrowser> => {
     const existing = chats.get(sessionId);
-    if (existing) return existing;
+    if (existing && existing.kept === kept) return existing;
+    // A task starting or ending moves the chat between profiles: its old
+    // windows belong to the other one.
+    if (existing) closeChat(sessionId);
     let start = starting.get(sessionId);
     if (!start) {
       start = (async () => {
-        const chat: ChatBrowser = { tabs: [], active: 0, driver: await mark('driver', createDriver), lastUsed: Date.now(), queue: Promise.resolve() };
+        const chat: ChatBrowser = { tabs: [], active: 0, driver: await mark('driver', createDriver), lastUsed: Date.now(), queue: Promise.resolve(), kept, downloads: [] };
         chats.set(sessionId, chat);
         try { await openTab(sessionId, chat, mark); }
         catch (error) { closeChat(sessionId); throw error; }
@@ -287,21 +392,150 @@ export async function startAgentBrowser(options: {
     return start;
   };
 
+  /** The kept profile's session: a live window's, or the partition's when none is open. */
+  const keptSession = (): Electron.Session | undefined => {
+    for (const chat of chats.values()) {
+      const win = chat.kept ? chat.tabs.find((t) => !t.win.isDestroyed())?.win : undefined;
+      if (win) return win.webContents.session;
+    }
+    return electronSession?.fromPartition?.(KEPT_PARTITION);
+  };
+
+  const cookiesFor = async (host: string): Promise<Electron.Cookie[]> => {
+    try { return await keptSession()?.cookies.get({ domain: host.replace(/^www\./, '') }) ?? []; } catch { return []; }
+  };
+
+  /** A site outside the task that the kept browser is signed in to asks in every mode. */
+  const withSignedIn = async (chat: ChatBrowser, stop: Stop): Promise<Stop> =>
+    stop.kind === 'site' && chat.kept && (await cookiesFor(stop.host)).length ? { ...stop, signedIn: true } : stop;
+
+  /**
+   * Hand the active tab to the person: a real, focusable window titled with
+   * the site it is on. While it is open nothing reads, drives or captures it.
+   * Closing the window gives it back (it is hidden, never destroyed).
+   */
+  const handOver = (chat: ChatBrowser, tab: Tab): HandOver => {
+    const { win } = tab;
+    const title = () => { if (!win.isDestroyed()) win.setTitle(`Sign in to ${hostOf(tab.page.url()) || 'this site'} · Nekko cannot see this window · close it when you are done`); };
+    const keepTitle = (event: { preventDefault(): void }) => { event.preventDefault(); title(); };
+    const onNavigate = () => title();
+    const onClose = (event: { preventDefault(): void }) => { event.preventDefault(); state.finish(); };
+    const state: HandOver = {
+      tab, done: false, waiters: [],
+      finish: () => {
+        if (state.done) return;
+        state.done = true;
+        if (!win.isDestroyed()) {
+          win.off('close', onClose);
+          win.webContents.off('page-title-updated', keepTitle);
+          win.webContents.off('did-navigate', onNavigate);
+          win.hide();
+          win.setSkipTaskbar(true);
+          if (process.platform !== 'linux') win.setFocusable(false);
+        }
+        for (const wake of state.waiters.splice(0)) wake();
+      },
+    };
+    win.on('close', onClose);
+    win.webContents.on('page-title-updated', keepTitle);
+    win.webContents.on('did-navigate', onNavigate);
+    if (process.platform !== 'linux') win.setFocusable(true);
+    win.setSkipTaskbar(false);
+    title();
+    // The one place an owned window takes focus: the person asked to sign in.
+    win.show();
+    win.focus();
+    return state;
+  };
+
+  /** The web task requests that are not page actions: where the tab is, the sign-in hand-over, signing out. */
+  async function webTask(sessionId: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const op = input.op;
+    if (op === 'signOut') {
+      const site = typeof input.site === 'string' && input.site ? input.site : undefined;
+      // Open pages hold what they loaded; close them before clearing.
+      for (const [id, chat] of [...chats]) if (chat.kept) closeChat(id);
+      const kept = keptSession();
+      if (!kept) throw new Error('The browser that keeps sign-ins is not available.');
+      if (!site) { await kept.clearStorageData(); return { output: 'Signed out of every site.' }; }
+      const cookies = await kept.cookies.get({ domain: site });
+      await Promise.all(cookies.map((c) => kept.cookies.remove(`http${c.secure ? 's' : ''}://${(c.domain ?? site).replace(/^\./, '')}${c.path ?? '/'}`, c.name)));
+      for (const origin of [`https://${site}`, `https://www.${site}`]) await kept.clearStorageData({ origin });
+      return { output: `Signed out of ${site}.` };
+    }
+    const chat = chats.get(sessionId);
+    if (op === 'downloadDrop' || op === 'downloadSave') {
+      const held = chat?.downloads.find((d) => d.id === input.id);
+      if (!chat || !held) return { done: true };
+      if (op === 'downloadDrop') { dropDownload(chat, held); return { done: true }; }
+      if (typeof input.dir !== 'string' || !input.dir || typeof input.name !== 'string') throw new Error('Invalid download request.');
+      if (held.state === 'progressing') {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, options.downloadPollMs ?? DOWNLOAD_POLL_MS);
+          timer.unref?.();
+          held.waiters.push(() => { clearTimeout(timer); resolve(); });
+        });
+      }
+      if (held.state === 'progressing') { chat.lastUsed = Date.now(); return { done: false }; }
+      if (held.state !== 'completed' || !chat.downloads.includes(held)) { dropDownload(chat, held); return { done: true }; }
+      chat.downloads.splice(chat.downloads.indexOf(held), 1);
+      try {
+        await mkdir(input.dir, { recursive: true });
+        const path = await freePath(input.dir, plainFileName(input.name));
+        // The holding folder may be on another disk: copy when a rename cannot cross.
+        try { await rename(held.hold, path); } catch { await copyFile(held.hold, path); await rm(held.hold, { force: true }); }
+        return { done: true, path, bytes: held.bytes };
+      } catch (error) {
+        void rm(held.hold, { force: true }).catch(() => {});
+        throw error;
+      }
+    }
+    if (op === 'signInWait' || op === 'signInEnd') {
+      const state = chat?.handOver;
+      if (!state) return { done: true };
+      if (op === 'signInEnd') state.finish();
+      if (!state.done) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, options.signInPollMs ?? SIGN_IN_POLL_MS);
+          timer.unref?.();
+          state.waiters.push(() => { clearTimeout(timer); resolve(); });
+        });
+      }
+      if (!state.done) return { done: false };
+      if (chat) { chat.handOver = undefined; chat.lastUsed = Date.now(); }
+      return { done: true, host: hostOf(state.tab.page.url()) };
+    }
+    const sites = stringList(input.sites);
+    const tab = chat?.kept ? activeTab(chat) : undefined;
+    const host = tab && !tab.win.isDestroyed() ? hostOf(tab.page.url()) : '';
+    if (op === 'where') return { host, signedIn: host ? (await cookiesFor(host)).length > 0 : false };
+    if (op !== 'signIn') throw new Error('Unknown web task request.');
+    if (!chat || !tab || !sites || !host || !hostInSites(host, sites)) throw new Error("Open the sign-in page on one of the task's sites first.");
+    if (!chat.handOver || chat.handOver.done) chat.handOver = handOver(chat, tab);
+    return { output: `Sign-in window open for ${host}.`, host };
+  }
+
   const describeTabs = (chat: ChatBrowser) => chat.tabs.map((tab, i) => `${i === chat.active ? '*' : ' '} [${i}] ${tab.page.url()}${tab.win.isDestroyed() ? '' : ` ${tab.win.webContents.getTitle()}`}`).join('\n') || 'No tabs open.';
 
-  async function run(sessionId: string, input: Record<string, unknown>, trace: { mark: PhaseMark; fresh: boolean } = { mark: untimed, fresh: false }): Promise<{ output: string; image?: { data: string; mime: 'image/png'; width: number; height: number } }> {
+  async function run(sessionId: string, input: Record<string, unknown>, trace: { mark: PhaseMark; fresh: boolean } = { mark: untimed, fresh: false }): Promise<BrowserReply> {
     const action = input.action;
     if (action === 'close') { closeChat(sessionId); return { output: 'In-app browser closed.' }; }
     if (action === 'tabs' && !chats.has(sessionId)) return { output: 'No tabs open.' };
     if (action === 'logs' && !chats.has(sessionId)) return { output: describeLogs([]) };
     if (action === 'tab_close' && !chats.has(sessionId)) return { output: 'No tabs open.' };
-    const fresh = !chats.has(sessionId);
+    const kept = stringList(input.sites) !== undefined;
+    const fresh = chats.get(sessionId)?.kept !== kept;
     trace.fresh = fresh;
     const { mark } = trace;
-    const chat = await ensureChat(sessionId, mark);
+    const chat = await ensureChat(sessionId, mark, kept);
     chat.lastUsed = Date.now();
+    if (chat.handOver && !chat.handOver.done) throw new Error(PERSON_HAS_IT);
+    // A script can read a signed-in page's tokens and hand them to the model.
+    if (chat.kept && action === 'evaluate') throw new Error('Scripts are not available in the browser that keeps your sign-ins. Use snapshot, extract or inspect to read the page.');
     // One action at a time per chat, so tab bookkeeping never interleaves.
-    const result = chat.queue.then(async () => {
+    const act = async (): Promise<BrowserReply> => {
+      const leaving = navigationStop(input);
+      if (leaving) return { output: '', stop: await withSignedIn(chat, leaving) };
       if (action === 'tab_new') {
         const tab = fresh ? activeTab(chat)! : await openTab(sessionId, chat, mark);
         if (typeof input.url === 'string') { const url = input.url; return { output: await tab.renderer.hold(() => runPageAction(tab.page, { action: 'navigate', url }, mark)) }; }
@@ -329,14 +563,33 @@ export async function startAgentBrowser(options: {
       if (action === 'logs') { const text = describeLogs(tab.log); tab.log.length = 0; return { output: text }; }
       // Every page action runs with the renderer awake: a sleeping page has
       // no frames, throttled timers and no IntersectionObserver updates.
-      if (options.wakeFrames !== false && FRAME_ACTIONS.has(String(action))) return tab.renderer.hold(() => withFramesAwake(tab.win, () => pageAction(tab, chat, input, mark)));
-      return tab.renderer.hold(() => pageAction(tab, chat, input, mark));
+      // A step that would pay, type a password, send, delete, run a script
+      // or act outside the task's sites is not taken: the engine asks first.
+      const guarded = async (): Promise<BrowserReply> => {
+        const stop = await findStop(tab.page, input, tab.refs);
+        return stop ? { output: '', stop: await withSignedIn(chat, stop) } : pageAction(tab, chat, input, mark);
+      };
+      if (options.wakeFrames !== false && FRAME_ACTIONS.has(String(action))) return tab.renderer.hold(() => withFramesAwake(tab.win, guarded));
+      return tab.renderer.hold(guarded);
+    };
+    const result = chat.queue.then(async (): Promise<BrowserReply> => {
+      let reply: BrowserReply;
+      try { reply = await act(); }
+      catch (error) {
+        // An address that is a file does not open as a page: it downloads.
+        const downloads = action === 'navigate' || action === 'tab_new' ? await newDownloads(chat, true) : undefined;
+        if (!downloads) throw error;
+        return { output: 'The address did not open as a page: it started a download.', downloads };
+      }
+      if (reply.stop) return reply;
+      const downloads = await newDownloads(chat, action === 'click');
+      return downloads ? { ...reply, downloads } : reply;
     }).finally(() => { chat.lastUsed = Date.now(); });
     chat.queue = result.catch(() => {});
     return result;
   }
 
-  async function pageAction(tab: Tab, chat: ChatBrowser, input: Record<string, unknown>, mark: PhaseMark): Promise<{ output: string; image?: { data: string; mime: 'image/png'; width: number; height: number } }> {
+  async function pageAction(tab: Tab, chat: ChatBrowser, input: Record<string, unknown>, mark: PhaseMark): Promise<BrowserReply> {
     if (input.action === 'screenshot') {
       // The native page waits for rendering before capturing its owned hidden
       // compositor, preserving real scrollbars without changing page layout.
@@ -346,7 +599,9 @@ export async function startAgentBrowser(options: {
       const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
       return { output: `Screenshot of tab ${chat.active} (${width}x${height}, ${tab.page.url()}). Page content only, without native window chrome.`, image: { data: png.toString('base64'), mime: 'image/png' as const, width, height } };
     }
-    return { output: await runPageAction(tab.page, input, mark) };
+    const output = await runPageAction(tab.page, input, mark);
+    if (input.action === 'snapshot') tab.refs = refsFromSnapshot(output);
+    return { output };
   }
 
   let recorderUrl: string | undefined;
@@ -402,7 +657,10 @@ export async function startAgentBrowser(options: {
       }
       const { sessionId } = input;
       if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 200) throw new Error(input.tool === 'capture' ? 'Invalid capture session' : 'Invalid browser request.');
+      if (input.tool === 'webTask') { reply(200, await webTask(sessionId, input)); return; }
       if (input.tool === 'capture') {
+        // Nothing sees the window the person is signing in through.
+        if (chats.get(sessionId)?.handOver && !chats.get(sessionId)!.handOver!.done) throw new Error(PERSON_HAS_IT);
         const tab = activeTab(chats.get(sessionId));
         const owned = tab?.win;
         const capture = () => captureWindow(sessionId, input, recorderUrl, owned);
@@ -433,5 +691,5 @@ export async function startAgentBrowser(options: {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Browser bridge did not start.');
   recorderUrl = `http://127.0.0.1:${address.port}${recorderPath}`;
-  return { url: `http://127.0.0.1:${address.port}/`, token, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); server.close(); } };
+  return { url: `http://127.0.0.1:${address.port}/`, token, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); if (holdDir) { try { rmSync(holdDir, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ } } server.close(); } };
 }

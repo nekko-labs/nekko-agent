@@ -37,6 +37,8 @@ Choose **Start with this one** to edit the example's setup request, or **Make my
 
 Each card marks what you already have. Click one to open its setup sheet:
 
+**Email drafts and sending.** Two Gmail steps exist for automations you build. **Save an email as a draft** (`gmail.createDraft`: To, Subject, Message, optional Attachments and Account) leaves a draft in Gmail and gives the draft id as its result. **Send a saved draft** (`gmail.sendDraft`: the draft id) sends exactly that draft, and refuses to run until a step that asks you first has approved it. Both need **Save drafts and send email** turned on for the Google account under Settings > Connectors (it is off by default, and an account that only reads is refused with a message that says so). Attachments are file paths, one per line, inside the automation's folder: up to 10 files and 5 MB together, and nothing outside the folder or reached by a link out of it is attached. Chats never get these steps.
+
 1. **What it needs.** Anything missing has a button: **Connect** opens Connectors, **Choose a
    model** opens Models. A template that runs in a project asks which folder. One that runs on
    a local model only lists your local models to pick from (your default model, if it is local,
@@ -121,12 +123,31 @@ chat and see the same text.
 Expand a scheduled task to see its runs. The selected run shows how long it took and when it started,
 then either:
 
-- **Failed at "step"**: the step that failed, its error, and a **Transcript** button for that
-  step's chat, or
+- **What stopped it**, in one message: what happened, whether the later steps ran, and one thing
+  to do. The exact error is under **Technical details**, or
 - **Result**: the last agent step's answer, which for a digest is the digest itself.
 
 The history on the right lists the last ten runs with their status, duration, what started
 them, and the step a failed run stopped at.
+
+## Finish setup
+
+A step can use something that is not connected yet: an app such as Slack, a sign-in Hypergate
+holds, or a model. The automation then says **Needs Gmail** (or whatever it is) and offers
+**Finish setup**, with a button for each thing to connect. Nothing has failed, so no run is
+recorded and no notification is sent. Its schedule starts by itself after you connect them.
+
+## When a run stops
+
+| What it says | What it means | What to do |
+| --- | --- | --- |
+| **Needs setup** | Something it uses was never connected | **Connect** it |
+| **Needs you** | An account it uses is signed out | **Sign in** again, then **Run it again** |
+| **No connection** | The internet or the service didn't answer | Nothing yet if the step may retry: it tries again after 1, 5 and 15 minutes, up to the number of retries you set. Otherwise **Run it again** |
+| **Stopped** | Something else went wrong | **Ask Nekko to look**, which opens a chat about it |
+
+A step you didn't give any retries is never repeated by itself, because repeating it might send
+or change something twice.
 
 ## Notifications
 

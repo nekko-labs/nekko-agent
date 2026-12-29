@@ -45,12 +45,14 @@ pub struct Automation {
     pub training: Arc<Training>,
     dispatch: Arc<OnceLock<Dispatcher>>,
     cloud: Arc<OnceLock<Arc<Cloud>>>,
+    accounts: Arc<OnceLock<Arc<crate::connector_accounts::ConnectorAccounts>>>,
 }
 
 impl Automation {
     pub fn new(store: Arc<SessionStore>, settings: Arc<crate::settings::Settings>, hub: Hub) -> Self {
         let dispatch: Arc<OnceLock<Dispatcher>> = Arc::default();
         let cloud: Arc<OnceLock<Arc<Cloud>>> = Arc::default();
+        let accounts: Arc<OnceLock<Arc<crate::connector_accounts::ConnectorAccounts>>> = Arc::default();
         let dir = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let lists: Arc<OnceLock<Lists>> = Arc::default();
         let engine = Arc::new(Engine {
@@ -59,6 +61,7 @@ impl Automation {
             hub,
             dispatch: dispatch.clone(),
             cloud: cloud.clone(),
+            accounts: accounts.clone(),
             lists: lists.clone(),
             told: Mutex::default(),
         });
@@ -68,7 +71,7 @@ impl Automation {
         let workflows = Workflows::new(&dir, engine.clone(), clock.clone(), ids.clone());
         let training = Training::new(&dir, engine, clock, ids);
         let _ = lists.set(Lists { tasks: Arc::downgrade(&tasks), workflows: Arc::downgrade(&workflows) });
-        Self { dir, tasks, workflows, training, dispatch, cloud }
+        Self { dir, tasks, workflows, training, dispatch, cloud, accounts }
     }
 
     /// How a workflow stops a chat (`chat:abort`): through the router.
@@ -80,6 +83,12 @@ impl Automation {
     /// (decision 0140, phase 3). Called from main after both are built.
     pub fn set_cloud(&self, cloud: Arc<Cloud>) {
         let _ = self.cloud.set(cloud);
+    }
+
+    /// This profile's connector accounts, for the Gmail draft and send actions (#6107). Never the
+    /// active profile's by way of the router: an automation uses the accounts of the profile it belongs to.
+    pub fn set_connector_accounts(&self, accounts: Arc<crate::connector_accounts::ConnectorAccounts>) {
+        let _ = self.accounts.set(accounts);
     }
 
     /// Start the Nekko App offer poll loop (decision 0168). Call after
@@ -228,6 +237,7 @@ struct Engine {
     hub: Hub,
     dispatch: Arc<OnceLock<Dispatcher>>,
     cloud: Arc<OnceLock<Arc<Cloud>>>,
+    accounts: Arc<OnceLock<Arc<crate::connector_accounts::ConnectorAccounts>>>,
     lists: Arc<OnceLock<Lists>>,
     /// The chat automations last sent as tasks, so a run elsewhere sends nothing.
     told: Mutex<Vec<Value>>,
@@ -237,6 +247,40 @@ struct Engine {
 const NO_ROUTER: &str = "the daemon is still starting";
 
 impl Engine {
+    /// `gmail.createDraft` and `gmail.sendDraft`: the account's permission is checked first, and nothing
+    /// is requested of Google when it is off. Attachments come from the automation's own folder.
+    async fn run_gmail(&self, op: &str, params: Value, ctx: Value) -> Value {
+        let Some(accounts) = self.accounts.get().cloned() else {
+            return json!({ "output": "Gmail is not available here.", "isError": true });
+        };
+        let wanted = params.get("account").and_then(Value::as_str);
+        let (email, token) = match accounts.gmail_compose(wanted).await {
+            Ok(t) => t,
+            Err(e) => return json!({ "output": e, "isError": true }),
+        };
+        let root = self.workflow_folder(&ctx).await;
+        nekko_connectors::gmail_compose::run(
+            crate::connectors::NET.as_ref(),
+            op,
+            &token,
+            &email,
+            &params,
+            root.as_deref(),
+        )
+        .await
+        .value()
+    }
+
+    /// The folder of the workflow a run belongs to: its workspace, else the first one (as a shell step's).
+    async fn workflow_folder(&self, ctx: &Value) -> Option<std::path::PathBuf> {
+        let id = ctx.pointer("/run/workflowId").and_then(Value::as_str)?;
+        let wf = self.lists.get()?.workflows.upgrade()?.list().into_iter().find(|w| w["id"] == id)?;
+        let settings = Engine::settings(self).await;
+        let spaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
+        let by_id = spaces.iter().find(|w| !wf["workspaceId"].is_null() && w["id"] == wf["workspaceId"]);
+        by_id.or_else(|| spaces.first()).and_then(|w| w["path"].as_str()).map(std::path::PathBuf::from)
+    }
+
     async fn settings(&self) -> Value {
         let store = self.settings.store.clone();
         tokio::task::spawn_blocking(move || store.get()).await.unwrap_or(Value::Null)
@@ -427,6 +471,9 @@ impl WorkflowHost for Engine {
         let op = op.to_string();
         // Decision 0140, phase 3: swap in a bot token when the action opts in.
         let cloud = self.cloud.get().cloned();
+        if nekko_connectors::gmail_compose::is_op(&op) {
+            return Box::pin(async move { self.run_gmail(&op, params, ctx).await });
+        }
         Box::pin(async move {
             let config = bot_token_config(&op, config, &params, cloud.as_deref()).await;
             nekko_connectors::run_action(crate::connectors::NET.as_ref(), &op, config.as_ref(), &params, &ctx)
@@ -440,7 +487,7 @@ impl WorkflowHost for Engine {
         Box::pin(async move {
             use nekko_tools::{BashLimits, CommandRunner, Failure, RunRequest, ShellRunner};
             if crate::dependency_manager::reserved_cwd(&cwd) {
-                return ShellResult { stdout: String::new(), stderr: String::new(), error: Some(
+                return ShellResult { code: None, stdout: String::new(), stderr: String::new(), error: Some(
                     "Standalone workflow shells have no managed dependency launch path. Use a managed chat step instead.".into()), killed: false };
             }
             let cancel = nekko_tools::Cancel::new();
@@ -474,18 +521,20 @@ impl WorkflowHost for Engine {
                 .await;
             timer.abort();
             match out.failure {
-                None => ShellResult { stdout: out.stdout, stderr: out.stderr, error: None, killed: false },
+                None => ShellResult { stdout: out.stdout, stderr: out.stderr, error: None, killed: false, code: None },
                 Some(Failure::Cancelled) => ShellResult {
                     error: Some(format!("Command failed: {cmd}\n{}", out.stderr)),
                     stdout: out.stdout,
                     stderr: out.stderr,
                     killed: true,
+                    code: None,
                 },
                 Some(Failure::TimedOut) => ShellResult {
                     error: Some(format!("Command timed out: {cmd}")),
                     stdout: out.stdout,
                     stderr: out.stderr,
                     killed: true,
+                    code: None,
                 },
                 Some(Failure::NonZeroExit) => {
                     let code = out.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
@@ -494,10 +543,11 @@ impl WorkflowHost for Engine {
                         stdout: out.stdout,
                         stderr: out.stderr,
                         killed: false,
+                        code: out.exit_code,
                     }
                 }
                 Some(Failure::Error(e)) => {
-                    ShellResult { stdout: out.stdout, stderr: out.stderr, error: Some(e), killed: false }
+                    ShellResult { stdout: out.stdout, stderr: out.stderr, error: Some(e), killed: false, code: None }
                 }
             }
         })

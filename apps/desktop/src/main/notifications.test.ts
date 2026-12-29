@@ -201,7 +201,7 @@ describe('main desktop notifications', () => {
     s.sockets[0].workflows({ workflows: [wf], runs: [failed, old] });
     s.sockets[0].workflows({ workflows: [wf], runs: [failed, old] }); await flush();
     expect(s.post).toHaveBeenCalledTimes(1);
-    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ kind: 'run-failed', title: 'Digest failed', link: 'nekko-agent://workflow/run?workflow=w&run=r1' }));
+    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ kind: 'run-failed', title: 'Digest stopped', link: 'nekko-agent://workflow/run?workflow=w&run=r1' }));
   });
 
   it('keeps workflow run notices quiet on the Workflows view and when notifications are off', async () => {
@@ -215,6 +215,6 @@ describe('main desktop notifications', () => {
     expect(s.post).not.toHaveBeenCalled();
     s.enable(true);
     s.sockets[0].workflows({ workflows: [wf], runs: [run('r3')] }); await flush();
-    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest failed', body: 'boom' }));
+    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest stopped', body: 'boom' }));
   });
 });

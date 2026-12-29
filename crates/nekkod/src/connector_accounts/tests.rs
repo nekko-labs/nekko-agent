@@ -821,3 +821,190 @@ fn kinds_an_account_serves_are_reported_connected_without_a_key() {
     assert_eq!(served_entries(&settings), vec![json!({ "kind": "gmail", "connected": true, "via": "accounts" })]);
     assert_eq!(served_entries(&json!({})), Vec::<Value>::new());
 }
+
+// ---- Gmail: save drafts and send email, a permission of its own (#6107) ----
+
+const COMPOSE: &str = "https://www.googleapis.com/auth/gmail.compose";
+
+/// Google as above, but code `cc` is a compose sign-in that was allowed, and `cd` one that was unticked.
+fn google_compose() -> Arc<Stub> {
+    Stub::new(move |req| {
+        let body = req.body.clone().unwrap_or_default();
+        if req.url == "https://oauth2.googleapis.com/token" {
+            if body.contains("grant_type=refresh_token") {
+                return Some((
+                    200,
+                    json!({ "access_token": "AT-refreshed", "expires_in": 3600, "scope": google_scope(&["gmail"]) })
+                        .to_string(),
+                ));
+            }
+            let code = body.split('&').find_map(|p| p.strip_prefix("code=")).unwrap_or("");
+            let mut scope = google_scope(&["gmail"]);
+            if code == "cc" {
+                scope = format!("{scope} {COMPOSE}");
+            }
+            return Some((
+                200,
+                json!({ "access_token": format!("AT-{code}"), "refresh_token": format!("RT-{code}"), "expires_in": 3600, "scope": scope })
+                    .to_string(),
+            ));
+        }
+        if req.url == "https://openidconnect.googleapis.com/v1/userinfo" {
+            let auth = req.headers.iter().find(|(k, _)| k == "Authorization").map(|(_, v)| v.as_str()).unwrap_or("");
+            let (sub, email) = if auth.ends_with("c2") { ("s2", "work@x.com") } else { ("s1", "me@x.com") };
+            return Some((200, json!({ "sub": sub, "email": email }).to_string()));
+        }
+        None
+    })
+}
+
+async fn gmail_account(r: &mut Rig) -> String {
+    let (_, s) = r.flow(vec![json!("google"), json!(["gmail"])], "c1").await;
+    s["accountId"].as_str().unwrap().to_string()
+}
+
+async fn allow_compose(r: &mut Rig, id: &str, code: &str) -> (Value, Value) {
+    let opts = json!({ "accountId": id, "access": "compose" });
+    r.flow(vec![json!("google"), json!([]), opts], code).await
+}
+
+#[tokio::test]
+async fn a_default_sign_in_is_read_only_and_an_old_account_stays_that_way() {
+    let mut r = rig("compose-default", google_compose(), clients(), true);
+    let (begun, _) = r.flow(vec![json!("google"), json!(["gmail"])], "c1").await;
+    let auth = url::Url::parse(begun["authUrl"].as_str().unwrap()).unwrap();
+    let scope = auth.query_pairs().find(|(k, _)| k == "scope").unwrap().1.into_owned();
+    assert!(scope.contains("gmail.readonly") && !scope.contains("compose"), "{scope}");
+    let list = r.list().await;
+    assert_eq!(products_of(&list[0])["gmail"], json!({ "on": true }));
+    // Nothing asked, so nothing was refused or re-consented: the gate says it can only read.
+    let e = r.accounts.gmail_compose(None).await.unwrap_err();
+    assert!(e.contains("me@x.com can only read email"), "{e}");
+}
+
+#[tokio::test]
+async fn adding_the_permission_asks_for_that_scope_alone_on_the_same_account() {
+    let mut r = rig("compose-add", google_compose(), clients(), true);
+    let id = gmail_account(&mut r).await;
+    let (begun, status) = allow_compose(&mut r, &id, "cc").await;
+    assert_eq!((status["state"].clone(), status["merged"].clone()), (json!("success"), json!(true)), "{status}");
+    let auth = url::Url::parse(begun["authUrl"].as_str().unwrap()).unwrap();
+    let q = |k: &str| auth.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+    let scope = q("scope").unwrap();
+    assert!(scope.contains(COMPOSE) && !scope.contains("readonly"), "{scope}");
+    assert_eq!(q("login_hint").as_deref(), Some("me@x.com"));
+    assert_eq!(q("include_granted_scopes").as_deref(), Some("true"));
+    let list = r.list().await;
+    assert_eq!(list.len(), 1, "no twin");
+    let gmail = &products_of(&list[0])["gmail"];
+    assert_eq!(
+        (gmail["on"].clone(), gmail["compose"].clone(), gmail["composeGranted"].clone()),
+        (json!(true), json!(true), json!(true))
+    );
+    // The scopes (and the token) stay in the token store, never in the settings.
+    let saved = std::fs::read_to_string(r.dir.join("settings.json")).unwrap();
+    assert!(!saved.contains("AT-cc") && !saved.contains("gmail.compose"), "{saved}");
+    let (email, token) = r.accounts.gmail_compose(None).await.unwrap();
+    assert_eq!((email.as_str(), token.as_str()), ("me@x.com", "AT-cc"));
+}
+
+#[tokio::test]
+async fn turning_it_off_stops_it_at_once_and_the_grant_stays_for_turning_it_back_on() {
+    let mut r = rig("compose-off", google_compose(), clients(), true);
+    let id = gmail_account(&mut r).await;
+    allow_compose(&mut r, &id, "cc").await;
+    assert!(r.accounts.gmail_compose(None).await.is_ok());
+    let off = r
+        .accounts
+        .route("connectorAccount:update", &[json!(id), json!({ "products": { "gmail": { "compose": false } } })])
+        .await
+        .unwrap();
+    let gmail = &off[0]["products"]["gmail"];
+    assert_eq!(
+        (gmail["compose"].clone(), gmail["composeGranted"].clone(), gmail["on"].clone()),
+        (json!(false), json!(true), json!(true))
+    );
+    let e = r.accounts.gmail_compose(None).await.unwrap_err();
+    assert!(e.contains("can only read email") && e.contains("Save drafts and send email"), "{e}");
+    // Google was asked for nothing: it is a switch here, and no revoke went out.
+    // On again needs no sign-in while the grant is there.
+    r.accounts
+        .route("connectorAccount:update", &[json!(id), json!({ "products": { "gmail": { "compose": true } } })])
+        .await
+        .unwrap();
+    assert!(r.accounts.gmail_compose(None).await.is_ok());
+}
+
+#[tokio::test]
+async fn it_cannot_be_switched_on_without_googles_yes_and_unticking_leaves_the_account_reading() {
+    let mut r = rig("compose-declined", google_compose(), clients(), true);
+    let id = gmail_account(&mut r).await;
+    let e = r
+        .accounts
+        .route("connectorAccount:update", &[json!(id), json!({ "products": { "gmail": { "compose": true } } })])
+        .await
+        .unwrap_err();
+    assert!(e.contains("Google has not allowed this yet"), "{e}");
+    // Unticked on Google's page: the account is saved as it was, noting the refusal.
+    let (_, status) = allow_compose(&mut r, &id, "cd").await;
+    assert_eq!(status["state"], "success", "{status}");
+    let list = r.list().await;
+    let gmail = &products_of(&list[0])["gmail"];
+    assert_eq!(
+        (gmail["on"].clone(), gmail["compose"].clone(), gmail["composeMissing"].clone()),
+        (json!(true), json!(false), json!("declined"))
+    );
+    assert!(gmail.get("composeGranted").is_none());
+    assert!(r.accounts.gmail_compose(None).await.unwrap_err().contains("can only read email"));
+    // Reading still works: the token is the account's and the product is on.
+    assert!(r.accounts.read_entries("gmail").await[0].is_ok());
+}
+
+#[tokio::test]
+async fn the_permission_is_added_for_the_chosen_account_only() {
+    let mut r = rig("compose-other", google_compose(), clients(), true);
+    let id = gmail_account(&mut r).await;
+    // The browser signed in as the other person: nothing changes and nothing is kept.
+    let (_, status) = allow_compose(&mut r, &id, "c2").await;
+    assert_eq!(status["state"], "error", "{status}");
+    assert!(status["message"].as_str().unwrap().contains("different Google account"), "{status}");
+    assert_eq!(r.list().await.len(), 1);
+    assert!(!r.tokens().to_string().contains("AT-c2"));
+    // Not a connected account, not Google, not Gmail-on: refused before the browser opens.
+    let bad = |args: Vec<Value>| {
+        let accounts = r.accounts.clone();
+        async move { accounts.route("connectorAccount:begin", &args).await }
+    };
+    assert!(bad(vec![json!("google"), json!([]), json!({ "accountId": "nope", "access": "compose" })]).await.is_err());
+    assert!(bad(vec![json!("google"), json!([]), json!({ "access": "compose" })]).await.is_err());
+    assert!(bad(vec![json!("google"), json!([]), json!({ "accountId": id, "access": "write" })]).await.is_err());
+}
+
+#[tokio::test]
+async fn the_gate_names_what_to_do_and_picks_among_accounts() {
+    let mut r = rig("compose-gate", google_compose(), clients(), true);
+    let none = r.accounts.gmail_compose(None).await.unwrap_err();
+    assert!(none.starts_with("No Gmail account is connected."), "{none}");
+    let a = gmail_account(&mut r).await;
+    r.flow(vec![json!("google"), json!(["gmail"])], "c2").await;
+    let two = r.accounts.gmail_compose(None).await.unwrap_err();
+    assert!(two.contains("None of your Gmail accounts (me@x.com, work@x.com)"), "{two}");
+    assert!(
+        r.accounts
+            .gmail_compose(Some("nobody@x.com"))
+            .await
+            .unwrap_err()
+            .contains("No connected Gmail account matches")
+    );
+    allow_compose(&mut r, &a, "cc").await;
+    // One account has it: it is the one, named or not; the other reads only.
+    assert_eq!(r.accounts.gmail_compose(None).await.unwrap().0, "me@x.com");
+    assert_eq!(r.accounts.gmail_compose(Some("ME@x.com")).await.unwrap().0, "me@x.com");
+    assert!(r.accounts.gmail_compose(Some("work@x.com")).await.unwrap_err().contains("work@x.com can only read email"));
+    // Turning Gmail itself off ends it too.
+    r.accounts
+        .route("connectorAccount:update", &[json!(a), json!({ "products": { "gmail": { "on": false } } })])
+        .await
+        .unwrap();
+    assert!(r.accounts.gmail_compose(Some("me@x.com")).await.is_err());
+}

@@ -21,7 +21,7 @@ Design: [connector-accounts-wizard-design.html](https://github.com/nekko-labs/ne
   4. What inside each product, one tab per product: calendars; all of Drive or some folders; Gmail labels; Microsoft teams; Jira sites, then projects; Linear teams; Trello boards; Discord servers. Everything starts ticked; Skip keeps it.
   5. Done: the account, its products, and two suggested prompts that start a chat.
 - **An opened account** shows a switch per product, what each reads (Choose changes it), Sign in again and Remove account (with Undo).
-- **Read only.** Every scope asked for reads; nothing sends, edits or deletes.
+- **Read only, with one opt-in.** Every scope a sign-in asks for reads; nothing sends, edits or deletes. The one exception is **Save drafts and send email** on a Google account's Gmail row `[implemented 2026-12-30, #6107; unit-tested against stubbed Google, never run against live Google]`: a switch of its own, off for every account and never part of a default sign-in. Turning it on starts a sign-in for just `gmail.compose` (restricted; covers drafts and sending) on the same account (`login_hint`, `include_granted_scopes`), and the account is the one signed in as or nothing changes. Turning it off stops Nekko using it at once (the grant stays on Google until the person removes it there, and the row says so), and turning it on again then needs no sign-in. Accounts that existed before stay read-only with no new consent. If the permission is unticked on Google's page the account keeps reading and the row says Google didn't allow it. It is used only by automation steps ([Gmail drafts and sending](../automation/workflows-procedural-automation.md)); no chat tool gets it, and phones cannot begin the sign-in or change the switch (`connectorAccount:begin` and `:update` are never phone channels). Decision: [0201](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0201-gmail-drafts-and-sending-are-a-permission-of-their-own.md), amending 0183.
 
 ## Rules
 
@@ -52,4 +52,4 @@ Design: [connector-accounts-wizard-design.html](https://github.com/nekko-labs/ne
 
 - OAuth apps registered with each service and their client ids in release builds.
 - Google app verification for the restricted Gmail and Drive scopes (until then: up to 100 test users, and Google ends refresh tokens after 7 days).
-- A Nekko-run Discord bot. Confluence, SharePoint sites as their own product, and write actions.
+- A Nekko-run Discord bot. Confluence, SharePoint sites as their own product, and write actions other than Gmail drafts and sending. A live check of the Gmail permission needs a registered Google OAuth client (`NEKKO_GOOGLE_CLIENT_ID`), which does not exist yet.

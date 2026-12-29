@@ -4,7 +4,9 @@
 //! (`tests/golden`, edited by hand per docs/runbooks/golden-fixtures.md).
 
 pub mod digest;
+pub mod draft;
 pub mod json;
+pub mod needs;
 pub mod one_list;
 pub mod run_policy;
 pub mod skill_steps;
