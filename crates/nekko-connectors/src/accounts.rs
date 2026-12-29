@@ -126,7 +126,7 @@ pub fn product_scopes(kind: &str) -> &'static [&'static str] {
 }
 
 /// Gmail's "save drafts and send email" scope (restricted). It is its own permission, never part of a
-/// product's scopes: a sign-in asks for it only when the person turns it on for one account (#6107, decision 0201).
+/// product's scopes: a sign-in asks for it only when the person turns it on for one account (#6107, decision 0202).
 pub const GMAIL_COMPOSE: &str = "https://www.googleapis.com/auth/gmail.compose";
 
 /// The scopes of the sign-in that adds "Save drafts and send email" to a Google account: that one scope and
