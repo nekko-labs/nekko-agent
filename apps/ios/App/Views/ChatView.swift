@@ -1697,7 +1697,7 @@ struct Composer: View {
                 if loadingPhotos {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Adding photos…").font(.caption)
+                        Text(photos.contains(where: \.isVideo) ? "Adding video…" : "Adding photos…").font(.caption)
                     }
                     .foregroundStyle(palette.inkSoft)
                     .padding(.horizontal, 12).padding(.top, 10)
@@ -1760,7 +1760,8 @@ struct Composer: View {
         }
         .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
         .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,
+                      matching: takesFiles ? .any(of: [.images, .videos]) : .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
@@ -1782,6 +1783,18 @@ struct Composer: View {
         .task(id: photos) {
             guard !photos.isEmpty else { return }
             loadingPhotos = true
+            // Videos go as files. Leaving the selection runs this again for the photos alone.
+            let videos = photos.filter(\.isVideo)
+            if !videos.isEmpty {
+                if store.conn == .online {
+                    await fileTray.add(videos: videos)
+                    guard !Task.isCancelled else { return }
+                    uploadFiles()
+                } else { fileTray.error = String(localized: "Files go only while your computer is connected.") }
+                loadingPhotos = false
+                photos.removeAll(where: \.isVideo)
+                return
+            }
             let loaded = await ImageAttachments.load(photos, toEdit: chat.isImageChat)
             if !Task.isCancelled { images = loaded }
             loadingPhotos = false
@@ -1858,6 +1871,9 @@ struct Composer: View {
         }
     }
 
+    /// Files, and so videos: not in a Photo or Voice chat, nor a saved copy.
+    private var takesFiles: Bool { !chat.isMediaChat && chat.savedAt == nil }
+
     private var addMenu: some View {
         ComposerAddMenu(identifier: "composer.add") {
             // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
@@ -1876,9 +1892,9 @@ struct Composer: View {
                     }
                 }
             } else {
-                AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
+                AddMenuRow(title: chat.isImageChat ? "Photos to edit" : takesFiles ? "Photos and videos" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
             }
-            if !chat.isMediaChat && chat.savedAt == nil {
+            if takesFiles {
                 AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
             }
             // Asked for by the user, so iOS shows its paste prompt only then.

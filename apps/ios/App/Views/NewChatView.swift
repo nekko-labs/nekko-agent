@@ -260,7 +260,7 @@ struct NewChatView: View {
     /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
-            ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).opacity(clamp01(morph.p)).ignoresSafeArea()
+            ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).follows(morph) { $0 }.ignoresSafeArea()
             // Offline and limit notes fill the empty space at the top, so the composer never jumps.
             VStack(spacing: 14) {
                 notes
@@ -268,11 +268,11 @@ struct NewChatView: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
-            .opacity(clamp01((morph.p - 0.6) * 2.5))
+            .follows(morph) { ($0 - 0.6) * 2.5 }
             .frame(maxHeight: .infinity, alignment: .top)
             composer
                 // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
-                .padding(.horizontal, 16).padding(.bottom, 4 + 8 * clamp01(morph.p))
+                .padding(.horizontal, 16).modifier(MorphFoot(morph: morph))
                 .frame(maxWidth: 600 + 32)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .clearsKeyboardBar()
@@ -351,13 +351,23 @@ struct NewChatView: View {
         .sheet(isPresented: $foldersOpen) {
             foldersSheet
         }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,
+                      matching: filesOff ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { fileTray.add(urls) }
         }
         .task(id: photos) {
             guard !photos.isEmpty else { return }
             loadingPhotos = true
+            // Videos go as files. Leaving the selection runs this again for the photos alone.
+            let videos = photos.filter(\.isVideo)
+            if !videos.isEmpty {
+                await fileTray.add(videos: videos)
+                guard !Task.isCancelled else { return }
+                loadingPhotos = false
+                photos.removeAll(where: \.isVideo)
+                return
+            }
             let loaded = await ImageAttachments.load(photos)
             if !Task.isCancelled { images = loaded }
             loadingPhotos = false
@@ -496,18 +506,18 @@ struct NewChatView: View {
     }
 
     /// The phone's one panel: the slim bar grows into it as `p` runs 0 to 1. The text slides left, the +
-    /// drops into the row below, and the settings fade in under it.
+    /// drops into the row below, and the settings fade in under it. Never read `morph.p` here: it changes on every
+    /// frame of a swipe, and would build the whole screen again each time.
     private func morphComposer(_ morph: ComposerMorph) -> some View {
-        let p = morph.p
-        return ComposerMorphLayout(p: p) {
-            ComposerDrawerGround(style: .glass).opacity(clamp01((p - 0.6) * 2.8))
-            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording).glowBox(glowBox)
+        MorphPanel(morph: morph) {
+            ComposerDrawerGround(style: .glass).follows(morph) { ($0 - 0.6) * 2.8 }
+            MorphGround(morph: morph).listeningGlow(dictation.recording).glowBox(glowBox)
             addMenu
             VStack(alignment: .leading, spacing: 6) {
                 if loadingPhotos {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Adding photos…").font(.caption)
+                        Text(loadingWords).font(.caption)
                     }.foregroundStyle(palette.inkSoft)
                 }
                 if !images.isEmpty {
@@ -517,6 +527,7 @@ struct NewChatView: View {
                     }
                     photoNoteLine
                 }
+                fileChips
                 prompt
             }
             HStack(spacing: 4) {
@@ -525,11 +536,9 @@ struct NewChatView: View {
                 if !imageChat && !videoChat && !voiceChat { voiceButton }
                 startButton
             }
-            .opacity(clamp01((p - 0.45) * 2.5))
-            .allowsHitTesting(p > 0.9)
+            .follows(morph, tappable: true) { ($0 - 0.45) * 2.5 }
             options
-                .opacity(clamp01((p - 0.6) * 2.8))
-                .allowsHitTesting(p > 0.9)
+                .follows(morph, tappable: true) { ($0 - 0.6) * 2.8 }
                 .environment(\.inComposerDrawer, true)
         }
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
@@ -562,7 +571,7 @@ struct NewChatView: View {
             if loadingPhotos {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Adding photos…").font(.caption)
+                    Text(loadingWords).font(.caption)
                 }.foregroundStyle(palette.inkSoft)
             }
             if !images.isEmpty {
@@ -585,16 +594,21 @@ struct NewChatView: View {
                 .accessibilityIdentifier("newChat.skill")
             }
             reusableSuggestions
-            if !filesOff {
-                if let why = fileTray.error { Text(why).font(.caption).foregroundStyle(palette.danger) }
-                if !fileTray.files.isEmpty { ComposerFiles(tray: fileTray) }
-            }
+            fileChips
             prompt
             actionRow
         }
         .padding(12)
         .composerPanel(.glass)
         .listeningGlow(dictation.recording).glowBox(glowBox)
+    }
+
+    /// Files and videos waiting for the chat, or why one was left out.
+    @ViewBuilder private var fileChips: some View {
+        if !filesOff {
+            if let why = fileTray.error { Text(why).font(.caption).foregroundStyle(palette.danger).accessibilityIdentifier("newChat.fileError") }
+            if !fileTray.files.isEmpty { ComposerFiles(tray: fileTray) }
+        }
     }
 
     private var prompt: some View {
@@ -608,11 +622,13 @@ struct NewChatView: View {
         }
     }
 
+    private var loadingWords: LocalizedStringKey { photos.contains(where: \.isVideo) ? "Adding video…" : "Adding photos…" }
+
     private var addMenu: some View {
         ComposerAddMenu(identifier: "newChat.add", spaceAbove: Self.addMenuSpace) {
             // What to attach (composer-add-menu-design.html); the kind of chat is the mode chip's.
             if !attachmentsOff {
-                AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
+                AddMenuRow(title: filesOff ? "Photos" : "Photos and videos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
             }
             if !filesOff {
                 AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "newChat.files") { pickingFiles = true }
