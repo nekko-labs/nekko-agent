@@ -1670,7 +1670,7 @@ impl Workflows {
                 });
                 let tctx = crate::templates::template_context(event, &at.outputs, Some(run_info));
                 result = if sends && !approved {
-                    // Decision 0201: nothing goes out to other people without a yes in this run.
+                    // Decision 0202: nothing goes out to other people without a yes in this run.
                     StepResult::fail("It sends something and needs a step that asks you first. Add one before it.")
                 } else {
                     self.run_step(

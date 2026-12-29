@@ -337,7 +337,7 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
   },
   {
     // Needs a Google account with "Save drafts and send email" turned on under Connectors, not a key
-    // connector, so no `connector`: the daemon checks the account (#6107, decision 0201).
+    // connector, so no `connector`: the daemon checks the account (#6107, decision 0202).
     op: 'gmail.createDraft',
     group: 'Gmail',
     label: 'Save an email as a draft',
