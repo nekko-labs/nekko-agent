@@ -396,6 +396,7 @@
  "voice:voiceMake",
  "voice:voiceRename",
  "voice:words",
+ "workflow:answer",
  "workflow:cancel",
  "workflow:checkSetup",
  "workflow:create",

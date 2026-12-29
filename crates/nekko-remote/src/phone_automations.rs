@@ -166,7 +166,10 @@ fn step(v: &Value) -> Check {
     let o = v.as_object().ok_or("step")?;
     keys_in(o, &policy().step, "step field")?;
     need(o.get("id").is_some_and(id_ok), "step id")?;
-    need(o.get("kind").is_some_and(|k| one_of(k, &["prompt", "skill", "workflow", "shell", "action"])), "step kind")?;
+    need(
+        o.get("kind").is_some_and(|k| one_of(k, &["prompt", "skill", "workflow", "shell", "action", "approve"])),
+        "step kind",
+    )?;
     need(o.contains_key("name") && o.contains_key("run"), "step name and run")?;
     for (k, v) in o {
         let ok = match k.as_str() {
@@ -179,7 +182,9 @@ fn step(v: &Value) -> Check {
             }),
             "providerId" | "modelId" => line(v),
             "retries" => v.as_u64().is_some_and(|n| n <= 100),
-            "timeoutSec" => positive(v),
+            "timeoutSec" | "waitHours" => positive(v),
+            "editable" => v.is_boolean(),
+            "files" => lines(v),
             "continueOnError" => v.is_boolean(),
             "onSuccess" | "onFailure" => transition(v),
             "tools" => one_of(v, &["none"]),

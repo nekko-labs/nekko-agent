@@ -18,7 +18,7 @@ import { offlineProviderAllowed, type ProviderConfig } from './models.js';
 import type { WorkflowToolAccess } from './workflow-access.js';
 
 /** What a step actually does when it runs. */
-export type WorkflowStepKind = 'prompt' | 'skill' | 'workflow' | 'shell' | 'action';
+export type WorkflowStepKind = 'prompt' | 'skill' | 'workflow' | 'shell' | 'action' | 'approve';
 
 export const WORKFLOW_STEP_KINDS: Array<{ kind: WorkflowStepKind; label: string; hint: string }> = [
   { kind: 'prompt', label: 'Prompt', hint: 'Give the agent an instruction and let it work.' },
@@ -26,6 +26,7 @@ export const WORKFLOW_STEP_KINDS: Array<{ kind: WorkflowStepKind; label: string;
   { kind: 'workflow', label: 'Scheduled task', hint: 'Run another scheduled task and wait for it.' },
   { kind: 'shell', label: 'Shell', hint: 'Run a command in the workspace.' },
   { kind: 'action', label: 'Action', hint: 'Call an integration: post a message, comment on a PR, set a commit status.' },
+  { kind: 'approve', label: 'Ask me', hint: 'Stop and show you something. The steps after it run only once you say yes.' },
 ];
 
 /** Where control goes when a step finishes. */
@@ -55,7 +56,8 @@ export interface WorkflowStep {
   /**
    * What to run, read according to `kind`: the instruction (prompt), the skill
    * id (skill), the target workflow id (workflow), the command line (shell),
-   * or the `<connector>.<op>` an action performs (see WORKFLOW_ACTIONS).
+   * the `<connector>.<op>` an action performs (see WORKFLOW_ACTIONS), or the
+   * text to show (approve; may use templates).
    */
   run: string;
   /** Extra context appended to a prompt or skill step. */
@@ -73,6 +75,12 @@ export interface WorkflowStep {
   params?: Record<string, string>;
   /** shell only: working directory, absolute or relative to the workspace root. */
   cwd?: string;
+  /** approve only: files to show with it, in the automation's folder. May use templates. */
+  files?: string[];
+  /** approve only: the person may change the text, which becomes this step's output. */
+  editable?: boolean;
+  /** approve only: how long to wait for an answer (default 72 hours). No answer ends the run. */
+  waitHours?: number;
   /** Attempts after the first before the step counts as failed. */
   retries?: number;
   /** Abandon the step after this long (seconds). */
@@ -481,8 +489,8 @@ export interface WorkflowTrigger {
   webhookSecret?: string;
 }
 
-/** `queued`: an event that waits for the workflow's run in progress to end. */
-export type WorkflowRunStatus = 'queued' | 'running' | 'success' | 'failure' | 'cancelled';
+/** `queued`: an event that waits for the workflow's run in progress to end. `waiting`: it asks the person something. */
+export type WorkflowRunStatus = 'queued' | 'running' | 'waiting' | 'success' | 'failure' | 'cancelled';
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'success' | 'failure' | 'skipped';
 
@@ -519,6 +527,28 @@ export interface WorkflowRunReason {
   need?: WorkflowNeed;
 }
 
+/** What a run shows and asks before it goes on (`approval.rs`). A yes is for exactly this `hash`. */
+export interface WorkflowApproval {
+  stepId: string;
+  text: string;
+  files: Array<{ name: string; path: string; size: number; sha256: string }>;
+  hash: string;
+  askedAt: number;
+  expiresAt: number;
+  editable?: boolean;
+  /** A file changed since it asked, or since the yes. */
+  changed?: boolean;
+  answer?: 'yes' | 'no';
+  answeredAt?: number;
+}
+
+/** `ok: false`: someone was first or it ended, its time passed, or it asks about something else now. */
+export interface WorkflowAnswer {
+  ok: boolean;
+  why?: 'answered' | 'expired' | 'changed';
+  run?: WorkflowRun;
+}
+
 export interface WorkflowRun {
   id: string;
   workflowId: string;
@@ -534,6 +564,8 @@ export interface WorkflowRun {
   message?: string;
   /** Absent on a failure nobody can name: its raw text is on the step. */
   reason?: WorkflowRunReason;
+  /** What it waits for, or was told, at its last question. */
+  approval?: WorkflowApproval;
   /** The network was not there; the step tries again then (epoch ms). */
   retryAt?: number;
   /** Started beside the user (an event, a low-priority policy) or after the wait cap. */
@@ -964,6 +996,8 @@ export function stepSummary(step: WorkflowStep): string {
       return short || 'no command';
     case 'workflow':
       return 'runs another scheduled task';
+    case 'approve':
+      return 'waits for your yes';
     case 'action':
       return findWorkflowAction(step.run)?.label ?? (short || 'no action chosen');
     case 'skill':

@@ -2379,6 +2379,7 @@ dependencies = [
  "nekko-privacy",
  "nekko-turn",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 

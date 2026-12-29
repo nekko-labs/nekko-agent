@@ -99,6 +99,28 @@ pub fn hypergate_refusal(code: Option<i32>, stderr: &str) -> Option<Value> {
     (!id.is_empty()).then(|| need("hypergate", &id, &id))
 }
 
+/// What a Gmail step still needs: an account, or its permission to save drafts
+/// and send, which is apart from reading.
+pub fn gmail_compose(settings: &Value, account: Option<&str>) -> Option<Value> {
+    let wanted = account.map(str::trim).filter(|a| !a.is_empty() && !a.contains("{{"));
+    let on = |a: &&Value, path: &str| a.pointer(path) == Some(&json!(true));
+    let accounts: Vec<&Value> = settings["connectorAccounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| on(a, "/products/gmail/on"))
+        .filter(|a| wanted.is_none_or(|w| text(a, "account").eq_ignore_ascii_case(w) || text(a, "id") == w))
+        .collect();
+    let mut n = need("connector", "gmail", "Gmail");
+    if accounts.iter().any(|a| on(a, "/products/gmail/compose")) {
+        return None;
+    }
+    if !accounts.is_empty() {
+        n["access"] = json!(true);
+    }
+    Some(n)
+}
+
 /// Text that says the network, or the service at the other end, was not there.
 fn is_network(t: &str) -> bool {
     const SIGNS: &[&str] = &[
@@ -177,6 +199,16 @@ pub fn message(reason: &Value, step: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gmail_step_needs_an_account_that_may_send() {
+        let s = |products: Value| json!({ "connectorAccounts": [{ "id": "a", "account": "Me@x.com", "products": { "gmail": products } }] });
+        assert!(gmail_compose(&json!({}), None).unwrap().get("access").is_none());
+        assert_eq!(gmail_compose(&s(json!({ "on": true })), None).unwrap()["access"], true);
+        let ready = s(json!({ "on": true, "compose": true }));
+        assert!(gmail_compose(&ready, Some("me@x.com")).is_none());
+        assert!(gmail_compose(&ready, Some("you@x.com")).is_some());
+    }
 
     #[test]
     fn only_a_plain_hypergate_run_is_checked() {

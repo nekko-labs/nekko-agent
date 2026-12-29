@@ -137,6 +137,23 @@ holds, or a model. The automation then says **Needs Gmail** (or whatever it is) 
 **Finish setup**, with a button for each thing to connect. Nothing has failed, so no run is
 recorded and no notification is sent. Its schedule starts by itself after you connect them.
 
+## Ask me before it goes on
+
+Add an **Ask me** step where you want the last word, for example before an email is sent. The run
+stops there, tells you, and shows everything it asks about: the text, and any files, which you can
+open. Then:
+
+- **Yes, go on** runs the steps after it. If you let yourself change the text, your version is used.
+- **Not now** ends the run. The steps after it never run, unless you gave the step an **On failure** route.
+- **No answer** in time (3 days, or what you set) also ends the run. It never counts as a yes.
+
+A yes covers exactly what you saw. If a file changes before you answer, or right after, it asks
+again. A waiting run survives a restart and uses no model. Until you answer, the schedule starts no
+second one. You answer on the computer; answering from a phone is not available yet.
+
+A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
+sending that failed is not tried again by itself.
+
 ## When a run stops
 
 | What it says | What it means | What to do |
