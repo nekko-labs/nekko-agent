@@ -22,6 +22,7 @@ const KIND: Record<WorkflowStepKind | 'terminal' | 'trigger', { color: string; g
   workflow: { color: 'var(--info)', glyph: '⇥', label: 'Scheduled task' },
   shell: { color: 'var(--cat-index)', glyph: '$', label: 'Shell' },
   action: { color: 'var(--accent)', glyph: '↗', label: 'Action' },
+  approve: { color: 'var(--attention)', glyph: '?', label: 'Ask me' },
   trigger: { color: 'var(--info)', glyph: '◷', label: 'Start' },
   terminal: { color: 'var(--neutral)', glyph: '●', label: 'End' },
 };

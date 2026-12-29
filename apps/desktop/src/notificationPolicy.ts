@@ -17,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-waiting' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -121,8 +121,19 @@ const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(B
  * notify unless the workflow says never; passes only when it asks for every
  * run (a digest). Pure.
  */
+/** What a run is told by, once: its question while it waits, then how it ended. Null: nothing to tell yet. */
+export function runNoticeKey(run: WorkflowRun, since: number): string | null {
+  if (run.status === 'waiting') return (run.approval?.askedAt ?? 0) >= since ? `${run.id}:${run.approval?.hash}` : null;
+  return (run.status === 'success' || run.status === 'failure') && (run.endedAt ?? 0) >= since ? run.id : null;
+}
+
 export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps' | 'chat'>, ctx: RunNoticeContext): Notice | null {
   if (!ctx.enabled || ctx.workflowsVisible) return null;
+  // A question is not a result: it is asked whatever the automation tells about its runs.
+  if (run.status === 'waiting' && run.approval) {
+    const step = wf.steps.find((s) => s.id === run.approval!.stepId)?.name;
+    return { sessionId: `run:${run.id}`, kind: 'run-waiting', title: tx('{name} needs your yes', { name: wf.name }), body: (step ?? '').slice(0, 120), link: workflowRunLink(wf.id, run.id) };
+  }
   // One made in a chat answers there, and the chat says how its reply went.
   const notify = wf.notify ?? (wf.chat ? 'off' : 'failure');
   if (notify === 'off') return null;

@@ -539,6 +539,7 @@ pub const PROFILE: &[&str] = &[
     "voice:words",
     "watch:prInfo",
     "watch:tool",
+    "workflow:answer",
     "workflow:cancel",
     "workflow:checkSetup",
     "workflow:create",

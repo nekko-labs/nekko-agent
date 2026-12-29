@@ -31,7 +31,7 @@ const stepsWaiting = (need: WorkflowNeed, steps: WorkflowStep[]): string =>
 /** Where one thing is set up, and the button that goes there. */
 export function openNeed(need: WorkflowNeed): void {
   const s = useStore.getState();
-  if (need.kind === 'hypergate') s.openHypergatePane(`#credentials/${encodeURIComponent(need.id)}`);
+  if (need.kind === 'hypergate') s.openHypergatePane(`#connect/${encodeURIComponent(need.id)}`);
   else s.setView(need.kind === 'model' ? 'models' : 'connectors');
 }
 
