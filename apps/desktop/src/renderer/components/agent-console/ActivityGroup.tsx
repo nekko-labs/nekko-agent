@@ -17,6 +17,7 @@ import { ToolShellCard, isShellTool } from './ToolShellCard.js';
 import { HoverTip } from '../HoverTip.js';
 import { MemoryCard } from './MemoryCard.js';
 import { OtherProfileRow } from '../profiles/OtherProfileRow.js';
+import { AutomationProposalCard } from '../AutomationProposalCard.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
 import { useShown, useStepsFolded } from '../../simpleMode.js';
 import type { Worker } from './workingVerbs.js';
@@ -144,6 +145,7 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
       {tools.filter((it) => it.call.name === 'remember').map((it) => <MemoryCard key={it.call.id} call={it.call} result={it.result} />)}
       {/* Shown whether or not the steps are open: the user has something to do about it. */}
       {tools.map((it) => it.result?.otherProfile && <OtherProfileRow key={`other_${it.call.id}`} result={it.result} />)}
+      {tools.map((it) => it.result?.automation && <AutomationProposalCard key={`automation_${it.call.id}`} result={it.result} />)}
       {!open && watchOnly && <WatchThen text={thenSummary(parseWatchCall(lastWatch.call).prompt)} className="pl-10" />}
       {open && (
         <ol className={`mt-0.5 ${agents.length || watchOnly ? '' : 'ml-2 border-l border-line pl-3'}`}>

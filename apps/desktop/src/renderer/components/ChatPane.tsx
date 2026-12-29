@@ -80,6 +80,7 @@ import { isWatchWake, watchEventFilter } from '../agentWatches.js';
 import { useChangedOptions } from './agent-console/continueOptions.js';
 import { EditRequestContext } from './agent-console/editRequest.js';
 import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
+import { AutomationProposals, type AutomationProposalsValue } from './AutomationProposalCard.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
@@ -3693,6 +3694,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     isWake: isWatchWake,
     send: choicesSendable ? (text: string) => sendChoicesRef.current(text) : undefined,
   } : null), [messages, choicesSendable]);
+  // An automation the agent drafted (#5804): only the person's click on its card saves it, on the computer the chat runs on.
+  const proposalsAnswerable = !readOnly && !remoteBlock && !computer && !otherProfile && !session?.archivedAt;
+  const automationAnswers = session?.automationAnswers;
+  const automationProposals = useMemo<AutomationProposalsValue | null>(() => (messages ? {
+    messages,
+    answers: automationAnswers,
+    answer: proposalsAnswerable ? async (callId, answer) => {
+      const saved = await window.nekko.setSessionOptions(sessionId, { automationAnswers: { ...automationAnswers, [callId]: answer } }, { chatOnly: true });
+      if (saved) { putCachedSession(saved); setSession(saved); }
+    } : undefined,
+  } : null), [messages, automationAnswers, proposalsAnswerable, sessionId]);
   // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
   const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
@@ -4063,6 +4075,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
     <ChatCodeRun.Provider value={codeRun}>
     <ReplyChoicesChat.Provider value={replyChoices}>
+    <AutomationProposals.Provider value={automationProposals}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef}
@@ -5077,6 +5090,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       )}
     </div>
     </ChatImages.Provider>
+    </AutomationProposals.Provider>
     </ReplyChoicesChat.Provider>
     </ChatCodeRun.Provider>
     </MarkdownSandbox.Provider>

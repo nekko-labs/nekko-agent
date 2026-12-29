@@ -60,6 +60,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
+    "automationAnswers",
 ];
 
 /// What Move to profile drops from a chat (spec/platform/profiles.md,
@@ -262,6 +263,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "connectivityNotices",
     "allowedMcpTools",
     "knownRecipients",
+    "automationAnswers",
     "profileId",
     "chatProject",
 ];

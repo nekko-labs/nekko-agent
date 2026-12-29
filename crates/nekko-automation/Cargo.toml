@@ -12,6 +12,7 @@ chrono.workspace = true
 getrandom.workspace = true
 nekko-connectors = { path = "../nekko-connectors" }
 nekko-js = { path = "../nekko-js" }
+nekko-privacy = { path = "../nekko-privacy" }
 nekko-turn = { path = "../nekko-turn" }
 # Numbers must parse to the exact double JavaScript has, or a rewritten file differs.
 serde_json = { workspace = true, features = ["float_roundtrip"] }

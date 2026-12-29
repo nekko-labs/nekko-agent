@@ -526,7 +526,10 @@ impl AgentCore {
             let now = (self.clock)();
             out.extend(self.cards.on_event(payload, now).into_iter().map(frame));
         }
-        let event = json!({ "type": "event", "channel": channel, "payload": payload });
+        let mut event = json!({ "type": "event", "channel": channel, "payload": payload });
+        if channel == "agent:event" {
+            crate::phone::event_view(&mut event["payload"]);
+        }
         for cid in self.readers() {
             out.extend(self.send_to(&cid, &event));
         }
@@ -1164,6 +1167,20 @@ mod tests {
             assert_eq!(core.on_event("tasks:updated", &json!({})).len(), 1);
             core.set_reads("phone-1", false);
             assert!(core.on_event("tasks:updated", &json!({})).is_empty());
+        }
+
+        /// The card of a drafted automation (#5804) is only on its own computer.
+        #[test]
+        fn a_live_result_leaves_without_its_drafted_automation() {
+            let (mut core, key) = core();
+            let (_, session) = welcomed(&mut core, &key, "c1");
+            let event = json!({ "type": "tool_result", "sessionId": "s1",
+                "result": { "toolCallId": "c", "output": "drafted", "automation": { "kind": "change" } } });
+            let out = core.on_event("agent:event", &event);
+            let d: Value = serde_json::from_str(out.last().unwrap()).unwrap();
+            let d: Value = serde_json::from_str(d["data"].as_str().unwrap()).unwrap();
+            let sent = format!("{:?}", e2e::open(&session, d["enc"].as_str().unwrap()).unwrap());
+            assert!(sent.contains("drafted") && !sent.contains("automation"), "{sent}");
         }
 
         #[test]

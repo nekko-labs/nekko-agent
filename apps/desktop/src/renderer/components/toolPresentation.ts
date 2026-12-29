@@ -33,6 +33,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   search_chats: 'Search your other chats',
   read_chat: 'Read another chat',
   todos: 'Your to-dos and reminders',
+  propose_automation: 'Draft an automation',
   validate_plugin: 'Check a plugin',
   simulator: 'Reserve a simulator',
 };

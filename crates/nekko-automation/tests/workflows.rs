@@ -1420,6 +1420,24 @@ async fn an_older_version_still_finds_a_schedule_it_can_run() {
     assert_eq!(every["triggers"][0]["intervalMs"], json!(3_600_000));
 }
 
+/// An automation made in a chat and later changed to start on an event keeps
+/// its chat; a run an event started still has to say which event.
+#[tokio::test]
+async fn a_chat_automation_started_by_an_event_is_told_the_event() {
+    let (engine, fake, dir) = engine_with("one-list-event", local_settings());
+    engine.adopt(&task("a", json!({}))).unwrap();
+    let on_pr = json!([{ "id": "g", "kind": "connector", "connector": "github", "event": "pr_opened", "repo": "o/r" }]);
+    engine.update("a", &json!({ "triggers": on_pr })).unwrap();
+    let runs = engine.dispatch_event(&pr_event("OWNER", false)).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    engine.run("a").await.unwrap();
+    let turns = fake.turns.lock().unwrap().clone();
+    let text = |i: usize| turns[i]["text"].as_str().unwrap().to_string();
+    assert!(text(0).contains("## Workflow step") && text(0).contains("o/r"), "{}", text(0));
+    assert!(!text(1).contains("## Workflow step"), "by hand, the prompt goes as it was written: {}", text(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn a_task_clients_changes_reach_the_automation() {
     let (engine, fake, dir) = engine_with("one-list-patch", local_settings());

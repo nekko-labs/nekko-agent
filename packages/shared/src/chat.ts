@@ -41,6 +41,8 @@ export interface ToolResult {
    * row only: `output`, which the model reads, never names the profile.
    */
   otherProfile?: { profileId: string; root: string };
+  /** `propose_automation`: the draft the chat shows as a card. For the app only: the model reads `output`. */
+  automation?: import('./workflows.js').AutomationProposal;
 }
 
 /**
@@ -1093,6 +1095,8 @@ export interface Session {
    * approval; the user can take one back from the Permissions menu.
    */
   knownRecipients?: string[];
+  /** What the person did with each automation this chat proposed, by the proposing call's id. */
+  automationAnswers?: Record<string, import('./workflows.js').AutomationAnswer>;
   /** Connector kinds whose context this chat's turns do not fetch. */
   disabledConnectors?: string[];
   /**
