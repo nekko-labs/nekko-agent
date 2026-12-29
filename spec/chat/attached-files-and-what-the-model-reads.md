@@ -46,6 +46,17 @@ Chips wrap onto more lines, so none is out of sight.
 - A PDF with text on only some pages is not sent to OCR: the pages without are named.
 - The text is kept in memory while the file is unchanged, never saved.
 
+## Photos for a local model that needs one more file `[implemented 2026-12-29; unit-tested, a daemon test with a stand-in Hugging Face, and checked in a hidden window; a real download through the app unverified]`
+
+**Intent (Philip, 2026-12-29).** "Chat models should be able to handle images." A vision model on this computer without its projector (`mmproj`) is not a model that can't see: it is one download short. Nekko asks in the chat, then answers the photo.
+
+- Adding a photo for such a model keeps it a photo and asks with the size: **Download**, **Always install** or **Not now**. **Always install** is the same `installForFiles` as above, so it then downloads without asking.
+- The message can be sent at once. Its turn waits in the daemon until the file is here and a running model was loaded again with it, then sends the photo. This covers queued prompts, and with **Always install** on also messages from a phone. Stop ends the wait.
+- The progress and **Cancel** stay in the composer after the message is sent. After a cancel or a failure the turn goes on with the note that a picture was left out, and nothing starts on its own again until the app restarts or the person asks.
+- **Not now** leaves a line with **Download**. A repo with no such file says so and to pick another model.
+- Fusion still passes such a model over for a photo: it picks one that can see now.
+- `details.visionFile: "missing"` marks the model in the list; `engine:visionFile(modelId)` answers `{ bytes, held }`, or null when there is nothing to fetch.
+
 ## Privacy and security
 
 - PDFs are read on this computer. `attachment:inspect` and `ocr:read` return a page count or a reason, never contents, and are not open to a paired phone.
