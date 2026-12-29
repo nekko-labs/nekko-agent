@@ -840,6 +840,10 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             if arg(1).get("knownRecipients").is_some_and(|v| !recipient_list(v)) {
                 return Err(denied("value-invalid", "knownRecipients"));
             }
+            // What the person did with a drafted automation's card (#5804). The store adds it to the others.
+            if arg(1).get("automationAnswers").is_some_and(|v| !crate::phone_automations::answers_ok(v)) {
+                return Err(denied("value-invalid", "automationAnswers"));
+            }
             if let Some(effort) = arg(1).get("effort")
                 && !effort.as_str().is_some_and(|e| has(&policy().effort_levels, e))
             {
@@ -1056,7 +1060,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
         "fleet:openSetup" => pick(&result, &["shown".into()]),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
         "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
-        "session:page" => page_view(result, policy().session_text_chars),
+        "session:page" => page_view(result, policy().session_text_chars, Reader::Phone),
         "savedModes:edit" => crate::phone_modes::edit_view(&result),
         // One photo's data URL, nothing else.
         "session:photo" => match result {
@@ -1091,13 +1095,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
         "task:runNow" | "session:cancelWatch" | "session:truncate" => Value::Null,
         "pr:sessionList" => crate::phone_views::prs(&result, &policy().views),
         "session:watches" => crate::phone_views::watches(&result, &policy().watch_view, policy().views.text_chars),
-        "agent:replay" => {
-            let mut replay = result;
-            for e in replay.get_mut("events").and_then(Value::as_array_mut).into_iter().flatten() {
-                event_view(e);
-            }
-            replay
-        }
+        "agent:replay" => replay_view(result, Reader::Phone),
         "sessions:finderText" => crate::phone_finder::view(&result, &policy().finder),
         "machine:summary" => {
             crate::phone_views::machine(&result, &policy().machine_view, &policy().machine_resident_view)
@@ -1132,7 +1130,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
         c if crate::phone_files::is_files(c) => crate::phone_files::view(c, &result, &policy().files),
         c if crate::phone_artifacts::is_artifacts(c) => crate::phone_artifacts::view(c, &result, &policy().artifacts),
         c if crate::phone_git::is_git(c) => crate::phone_git::view(c, &result, &policy().git, &policy().views.pr),
-        _ => result,
+        _ => drafts_view(result),
     }
 }
 
@@ -1171,16 +1169,52 @@ fn cut_input(input: &Value, n: usize) -> (Value, bool) {
     }
 }
 
-/// A live `agent:event` as it leaves the computer: as [`phone_message`], without
-/// the card of a drafted automation.
-pub fn event_view(e: &mut Value) {
-    if let Some(r) = e.get_mut("result").and_then(Value::as_object_mut) {
-        r.shift_remove("automation");
+/// Who a chat is sent to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    Phone,
+    Computer,
+}
+
+/// The automation a tool result drafted (#5804): a phone gets a new one, without
+/// its secrets, for its card. A paired computer gets none.
+fn draft_for(result: &mut Map<String, Value>, to: Reader) {
+    let Some(proposal) = result.shift_remove("automation") else { return };
+    if to == Reader::Phone
+        && let Some(view) = crate::phone_automations::draft_view(&proposal)
+    {
+        result.insert("automation".into(), view);
     }
 }
 
+/// A live `agent:event` as it leaves the computer: as [`phone_message`], the
+/// drafted automation as [`draft_for`] leaves it.
+pub fn event_view(e: &mut Value, to: Reader) {
+    if let Some(r) = e.get_mut("result").and_then(Value::as_object_mut) {
+        draft_for(r, to);
+    }
+}
+
+/// An `agent:replay` reply, each event as [`event_view`] leaves it.
+fn replay_view(mut replay: Value, to: Reader) -> Value {
+    for e in replay.get_mut("events").and_then(Value::as_array_mut).into_iter().flatten() {
+        event_view(e, to);
+    }
+    replay
+}
+
+/// A chat a call answers with whole (a changed option), its drafts as [`draft_for`] leaves them.
+fn drafts_view(mut chat: Value) -> Value {
+    for m in chat.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(r) = m.get_mut("toolResult").and_then(Value::as_object_mut) {
+            draft_for(r, Reader::Phone);
+        }
+    }
+    chat
+}
+
 /// `phoneMessage`: one message as the phone receives it.
-fn phone_message(m: &Value, n: usize) -> Value {
+fn phone_message(m: &Value, n: usize, to: Reader) -> Value {
     let Value::Object(m) = m else { return m.clone() };
     let mut out = m.clone();
     crate::phone_voice::message(&mut out);
@@ -1188,8 +1222,7 @@ fn phone_message(m: &Value, n: usize) -> Value {
     out.remove("turnContext");
     if let Some(Value::Object(r)) = m.get("toolResult") {
         let mut r = r.clone();
-        // An automation the agent drafted (#5804) is for the card on its own computer.
-        r.shift_remove("automation");
+        draft_for(&mut r, to);
         if let Some(Value::Array(images)) = r.get("images") {
             let count = images.len();
             r.remove("images");
@@ -1233,7 +1266,7 @@ fn phone_message(m: &Value, n: usize) -> Value {
 /// `phoneSessionView`: the newest messages, tool images dropped, long tool
 /// text cut (`PHONE_SESSION_VIEW`). Not a session object: unchanged.
 pub fn session_view(session: Value) -> Value {
-    session_view_cut(session, policy().session_text_chars)
+    session_view_cut(session, policy().session_text_chars, Reader::Phone)
 }
 
 /// The most files a computer can import into one chat.
@@ -1242,11 +1275,11 @@ const MAX_COMPUTER_IMPORTS: usize = 256;
 /// What a paired computer reads of a chat: the phone's view with tool output
 /// whole, cut only when the chat would not fit in one relay frame.
 pub fn computer_session_view(session: Value) -> Value {
-    let whole = session_view_cut(session.clone(), usize::MAX);
+    let whole = session_view_cut(session.clone(), usize::MAX, Reader::Computer);
     if nekko_js::stringify(&whole).len() < policy().max_frame_bytes / 2 {
         return whole;
     }
-    session_view_cut(session, COMPUTER_FALLBACK_CHARS)
+    session_view_cut(session, COMPUTER_FALLBACK_CHARS, Reader::Computer)
 }
 
 /// `session:page(sessionId, before, limit)`, before the gate cuts it to size
@@ -1307,15 +1340,15 @@ pub const MESSAGE_GONE: &str = "message-gone";
 /// newest messages as fit `PHONE_SESSION_VIEW.pageBytes`, the others counted in
 /// `omittedMessages`. Always at least one: a message too big for a page alone
 /// has its tool text cut and marked.
-fn page_view(page: Value, chars: usize) -> Value {
-    let Value::Object(mut out) = session_view_cut(page, chars) else { return Value::Null };
+fn page_view(page: Value, chars: usize, to: Reader) -> Value {
+    let Value::Object(mut out) = session_view_cut(page, chars, to) else { return Value::Null };
     let Some(Value::Array(mut all)) = out.remove("messages") else { return Value::Null };
     let room = policy().page_bytes;
     let (mut used, mut first) = (0, all.len());
     for (i, m) in all.iter_mut().enumerate().rev() {
         let mut size = nekko_js::stringify(m).len();
         if size > room && chars > COMPUTER_FALLBACK_CHARS {
-            *m = phone_message(m, COMPUTER_FALLBACK_CHARS);
+            *m = phone_message(m, COMPUTER_FALLBACK_CHARS, to);
             size = nekko_js::stringify(m).len();
         }
         if used > 0 && used + size > room {
@@ -1334,13 +1367,13 @@ fn page_view(page: Value, chars: usize) -> Value {
 /// Tool text a computer keeps of a chat too large for one relay frame.
 const COMPUTER_FALLBACK_CHARS: usize = 16_000;
 
-fn session_view_cut(session: Value, n: usize) -> Value {
+fn session_view_cut(session: Value, n: usize, to: Reader) -> Value {
     let Value::Object(mut s) = session else { return session };
     let Some(Value::Array(all)) = s.get("messages") else { return Value::Object(s) };
     let keep_n = policy().session_messages;
     let start = all.len().saturating_sub(keep_n);
     let omitted = start;
-    let mut kept: Vec<Value> = all[start..].iter().map(|m| phone_message(m, n)).collect();
+    let mut kept: Vec<Value> = all[start..].iter().map(|m| phone_message(m, n, to)).collect();
     // Newest first: the last `images` photos small enough to be thumbnails stay.
     let mut room = policy().session_images;
     for m in kept.iter_mut().rev() {
@@ -1945,6 +1978,10 @@ impl Gate {
         if has(&p.computer_refused, channel) {
             return Some(Err(denied("channel-denied", channel).to_string()));
         }
+        // A computer is never shown a draft (#5804), so it has none to answer.
+        if channel == "session:setOptions" && args.get(1).is_some_and(|o| o.get("automationAnswers").is_some()) {
+            return Some(Err(denied("option-denied", "automationAnswers").to_string()));
+        }
         if channel == "session:get" {
             if !device.access.read {
                 return Some(Err(denied("read-off", channel).to_string()));
@@ -1971,7 +2008,9 @@ impl Gate {
                 return Some(Err(d.to_string()));
             }
             return Some(match (self.run)(channel.to_string(), args.clone()).await {
-                Ok(page) => Ok(page_view(crate::phone_thumbs::thumbnail_images(page).await, usize::MAX)),
+                Ok(page) => {
+                    Ok(page_view(crate::phone_thumbs::thumbnail_images(page).await, usize::MAX, Reader::Computer))
+                }
                 Err(e) => Err(e),
             });
         }
@@ -1987,7 +2026,12 @@ impl Gate {
             if !device.access.read {
                 return Some(Err(denied("read-off", channel).to_string()));
             }
-            return Some((self.run)(channel.to_string(), args.clone()).await);
+            let reply = (self.run)(channel.to_string(), args.clone()).await;
+            return Some(if channel == "agent:replay" {
+                reply.map(|r| replay_view(r, Reader::Computer))
+            } else {
+                reply
+            });
         }
         if let Some(out) = self.owner_call(who, &device, channel, args).await {
             return Some(out);
@@ -3911,7 +3955,11 @@ mod tests {
             let chat = json!({ "id": "s1", "messages": (0..10).map(tool).collect::<Vec<_>>() });
             let (mut before, mut read) = (None::<String>, Vec::new());
             loop {
-                let page = page_view(message_page(chat.clone(), before.as_deref(), None).unwrap(), usize::MAX);
+                let page = page_view(
+                    message_page(chat.clone(), before.as_deref(), None).unwrap(),
+                    usize::MAX,
+                    Reader::Computer,
+                );
                 assert!(nekko_js::stringify(&page).len() < policy().page_bytes + 1_000);
                 let got: Vec<String> =
                     page["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().into()).collect();
@@ -3925,21 +3973,118 @@ mod tests {
             assert_eq!(read, (0..10).map(|i| format!("m{i}")).collect::<Vec<_>>());
         }
 
-        /// The card of a drafted automation (#5804) is only on its own computer.
+        fn drafted(proposal: Value) -> (Value, Value) {
+            let result = json!({ "toolCallId": "c", "output": "drafted", "automation": proposal });
+            (
+                json!({ "id": "s1", "messages": [{ "id": "m", "role": "tool", "toolResult": result }],
+                    "automationAnswers": { "c": { "did": "on", "workflowId": "wf" } } }),
+                json!({ "sessionId": "s1", "events": [{ "type": "tool_result", "result": result }] }),
+            )
+        }
+
+        /// Every way a chat reaches a phone (#5804): a new automation, and a change to one.
         #[test]
-        fn a_drafted_automation_never_leaves_with_the_chat() {
-            let result = json!({ "toolCallId": "c", "output": "drafted", "automation": { "kind": "change" } });
-            let chat = json!({ "id": "s1", "messages": [{ "id": "m", "role": "tool", "toolResult": result }] });
-            let replay = json!({ "sessionId": "s1", "events": [{ "type": "tool_result", "result": result }] });
-            for sent in [
-                redact("session:get", chat.clone()),
-                redact("session:page", chat.clone()),
-                computer_session_view(chat),
-                redact("agent:replay", replay),
-            ] {
-                let sent = sent.to_string();
+        fn a_phone_gets_a_new_draft_and_a_change() {
+            let new = json!({ "kind": "new", "at": 5, "refused": "Pick another model.", "draft": {
+                "name": "Digest", "chat": {}, "notify": "always", "toolAccess": "read", "category": "From chats",
+                "steps": [{ "id": "a", "name": "Read", "kind": "prompt", "run": "Read the news", "inner": "x" }],
+                "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * *" }] } });
+            let (chat, replay) = drafted(new);
+            let want = json!({ "kind": "new", "at": 5, "refused": "Pick another model.", "draft": {
+                "name": "Digest", "notify": "always", "toolAccess": "read", "category": "From chats",
+                "steps": [{ "id": "a", "name": "Read", "kind": "prompt", "run": "Read the news" }],
+                "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * *" }] } });
+            for channel in ["session:get", "session:page", "session:setOptions"] {
+                let sent = redact(channel, chat.clone());
+                assert_eq!(sent["messages"][0]["toolResult"]["automation"], want, "{channel}");
+                assert_eq!(sent["automationAnswers"]["c"]["did"], "on", "{channel}");
+            }
+            assert_eq!(redact("agent:replay", replay)["events"][0]["result"]["automation"], want);
+
+            let change = json!({ "kind": "change", "at": 5, "workflowId": "wf", "name": "Digest", "updatedAt": 3,
+                "patch": { "notify": "always", "steps": [{ "keep": "a", "set": { "run": "Read it all" }, "unset": ["when"] }, { "keep": "b" }] } });
+            let (chat, replay) = drafted(change.clone());
+            for channel in ["session:get", "session:page", "session:setOptions"] {
+                assert_eq!(
+                    redact(channel, chat.clone())["messages"][0]["toolResult"]["automation"],
+                    change,
+                    "{channel}"
+                );
+            }
+            assert_eq!(redact("agent:replay", replay)["events"][0]["result"]["automation"], change);
+            // One that names no automation, or of a kind this gate does not know, is not sent.
+            for odd in
+                [json!({ "kind": "change", "patch": {} }), json!({ "kind": "fix", "workflowId": "wf", "patch": {} })]
+            {
+                let sent = redact("session:get", drafted(odd).0)["messages"].take().to_string();
                 assert!(sent.contains("drafted") && !sent.contains("automation"), "{sent}");
             }
+        }
+
+        /// A paired computer gets no draft, whatever it reads the chat with.
+        #[test]
+        fn a_computer_gets_no_draft() {
+            for kind in ["new", "change"] {
+                let (chat, replay) = drafted(json!({ "kind": kind, "at": 1, "draft": { "name": "x", "steps": [] } }));
+                let gated = |reply: Value| {
+                    let run: Dispatcher =
+                        Arc::new(move |_: String, _: Value| Box::pin(std::future::ready(Ok(reply.clone()))));
+                    let (devices, _, _) = with_device(COMPUTER);
+                    gate(run, devices)
+                };
+                for (channel, args, reply) in [
+                    ("session:get", json!(["s1"]), &chat),
+                    ("session:get", json!(["s1", { "copy": true }]), &chat),
+                    ("session:page", json!(["s1"]), &chat),
+                    ("session:setOptions", json!(["s1", { "title": "x" }]), &chat),
+                    ("agent:replay", json!(["s1"]), &replay),
+                ] {
+                    let sent = ask(&gated(reply.clone()), channel, args).unwrap().to_string();
+                    assert!(sent.contains("drafted") && !sent.contains("\"automation\""), "{channel}: {sent}");
+                }
+            }
+        }
+
+        /// What a phone may write down about a card, and that a computer may not.
+        #[test]
+        fn only_a_well_formed_answer_from_a_phone_is_taken() {
+            let set = |v: Value| screen("session:setOptions", &[json!("s1"), json!({ "automationAnswers": v })]).err();
+            for good in [
+                json!({ "call_1": { "did": "on", "workflowId": "wf-1" } }),
+                json!({ "functions.propose_automation:0": { "did": "dismissed" } }),
+                json!({ "c": { "did": "kept", "workflowId": "wf" } }),
+            ] {
+                assert_eq!(set(good.clone()), None, "{good}");
+            }
+            let many: Map<String, Value> = (0..21).map(|i| (format!("c{i}"), json!({ "did": "on" }))).collect();
+            for bad in [
+                Value::Null,
+                json!([]),
+                json!({}),
+                json!("on"),
+                Value::Object(many),
+                json!({ "c": null }),
+                json!({ "c": "on" }),
+                json!({ "c": {} }),
+                json!({ "c": { "did": "changed" } }),
+                json!({ "c": { "did": true } }),
+                json!({ "c": { "did": "on", "workflowId": 3 } }),
+                json!({ "c": { "did": "on", "workflowId": "" } }),
+                json!({ "c": { "did": "on", "workflowId": "x".repeat(201) } }),
+                json!({ "c": { "did": "on", "note": "x" } }),
+                json!({ "": { "did": "on" } }),
+                json!({ "a\nb": { "did": "on" } }),
+                json!({ "c": { "did": "on" }, "d": { "did": "changed" } }),
+            ] {
+                assert_eq!(set(bad.clone()), Some(denied("value-invalid", "automationAnswers")), "{bad}");
+            }
+            let answer = json!(["s1", { "automationAnswers": { "c": { "did": "on" } } }]);
+            let (_, calls, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "session:setOptions", answer.clone()).unwrap_err().contains("option-denied"));
+            assert!(calls.lock().unwrap().is_empty());
+            let (_, calls, phone) = with_device(PhoneDevice { computer: false, ..COMPUTER });
+            ask(&phone, "session:setOptions", answer.clone()).unwrap();
+            assert_eq!(calls.lock().unwrap()[0].1, answer);
         }
 
         #[test]
@@ -3947,8 +4092,11 @@ mod tests {
             let big = json!({ "id": "big", "role": "tool", "toolResult": {
                 "output": "x".repeat(policy().page_bytes * 2), "images": ["data:image/png;base64,AA"]
             } });
-            let page =
-                page_view(json!({ "id": "s1", "messages": [big, { "id": "m" }], "omittedMessages": 7 }), usize::MAX);
+            let page = page_view(
+                json!({ "id": "s1", "messages": [big, { "id": "m" }], "omittedMessages": 7 }),
+                usize::MAX,
+                Reader::Computer,
+            );
             let result = &page["messages"][0]["toolResult"];
             assert_eq!(result["truncated"], true);
             assert_eq!(result["outputChars"], policy().page_bytes * 2);
@@ -3956,8 +4104,11 @@ mod tests {
             assert_eq!(page["omittedMessages"], 7);
             // Text of its own is never cut: it comes alone.
             let long = json!({ "id": "long", "role": "user", "content": "x".repeat(policy().page_bytes * 2) });
-            let page =
-                page_view(json!({ "id": "s1", "messages": [{ "id": "m" }, long], "omittedMessages": 0 }), usize::MAX);
+            let page = page_view(
+                json!({ "id": "s1", "messages": [{ "id": "m" }, long], "omittedMessages": 0 }),
+                usize::MAX,
+                Reader::Computer,
+            );
             assert_eq!((page["messages"].as_array().unwrap().len(), &page["omittedMessages"]), (1, &json!(1)));
         }
 
@@ -4032,7 +4183,10 @@ mod tests {
             assert!(
                 redact(channel, page.clone())["messages"][0]["toolResult"]["output"].as_str().unwrap().len() < 9_000
             );
-            assert_eq!(page_view(page.clone(), usize::MAX)["messages"][0]["toolResult"]["output"], long.as_str());
+            assert_eq!(
+                page_view(page.clone(), usize::MAX, Reader::Computer)["messages"][0]["toolResult"]["output"],
+                long.as_str()
+            );
             assert!(redact(channel, page)["messages"][0].get("turnContext").is_none());
             for device in [PHONE, COMPUTER] {
                 let (_, calls, call) = with_device(device.clone());

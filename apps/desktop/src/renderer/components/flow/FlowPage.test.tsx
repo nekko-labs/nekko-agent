@@ -29,7 +29,7 @@ describe('the flow map page', () => {
   const api = {
     listWorkflows: vi.fn(async () => ({ workflows, runs: [] })), onWorkflowsUpdated: vi.fn(() => () => {}), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}),
     listRunners: vi.fn(async () => { throw new Error('no runner here'); }), onRunnersChanged: vi.fn(() => () => {}), computerRead: vi.fn(async (_id: string, channel: string) => (channel === 'workflows:list' ? [{ id: 'x', name: 'Far away', enabled: true, shape: ['start:schedule', 'action:gmail'] }] : [])),
-    createSession: vi.fn(async () => ({ id: 'chat' })), setSessionOptions: vi.fn(async () => ({})), getSession: vi.fn(async () => ({ messages: [], automationAnswers: { old: { did: 'kept' } } }) as object), listModels: vi.fn(async (_id: string) => [{ id: 'other' }]), abortChat: vi.fn(async () => {}), subscribeAgentEvents: vi.fn(), sendChat: vi.fn(async () => {}),
+    createSession: vi.fn(async () => ({ id: 'chat' })), setSessionOptions: vi.fn(async () => ({})), getSession: vi.fn(async () => ({ messages: [] }) as object), listModels: vi.fn(async (_id: string) => [{ id: 'other' }]), abortChat: vi.fn(async () => {}), subscribeAgentEvents: vi.fn(), sendChat: vi.fn(async () => {}),
     onAgentEvent: vi.fn((cb: typeof agent) => { agent = cb; return () => { agent = () => {}; }; }), updateWorkflow: vi.fn(async (id: string, p: object) => { workflows = workflows.map((w) => (w.id === id ? { ...w, ...p, updatedAt: 6 } : w)); return workflows.find((w) => w.id === id); }),
     listSessionSummaries: vi.fn(async () => []), runWorkflow: vi.fn(async () => ({ status: 'running' })),
   };
@@ -97,7 +97,7 @@ describe('the flow map page', () => {
     expect(api.updateWorkflow).not.toHaveBeenCalled();
     await click('[data-proposal-yes]');
     expect(api.updateWorkflow).toHaveBeenCalledTimes(1);
-    expect(api.setSessionOptions).toHaveBeenLastCalledWith('chat', { automationAnswers: { old: { did: 'kept' }, c1: { did: 'kept', workflowId: 'one' } } }, { chatOnly: true });
+    expect(api.setSessionOptions).toHaveBeenLastCalledWith('chat', { automationAnswers: { c1: { did: 'kept', workflowId: 'one' } } }, { chatOnly: true });
     expect(host.textContent).toContain('Saved. The next run uses it.');
   });
   it('Undo puts back only what the change touched, and not over a later change', async () => {
