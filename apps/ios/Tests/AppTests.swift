@@ -241,6 +241,15 @@ final class PaletteTests: XCTestCase {
         return (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
     }
 
+    /// The foot's glow follows the message box, so a swipe changes its height on every frame. New pictures each time
+    /// made the main thread wait for the screen.
+    func testTheSmokeKeepsItsPictureWhileItsHeightMoves() {
+        let sizes = stride(from: CGFloat(200), through: 580, by: 1).map { Smoke.picture(for: CGSize(width: 402, height: $0)) }
+        XCTAssertLessThanOrEqual(Set(sizes.map(\.height)).count, 4)
+        XCTAssertEqual(sizes[0], CGSize(width: 134, height: 128), "never smaller than one pixel for every 3 points")
+        XCTAssertEqual(Smoke.picture(for: .zero), CGSize(width: 1, height: 64), "never empty")
+    }
+
     func testTheSmokeSlowsToAStopAndGoesOnFromThere() {
         let clock = SmokeClock(), start = Date.now
         clock.set(moving: true, at: start)

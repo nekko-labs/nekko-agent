@@ -200,6 +200,47 @@ struct ComposerMorphLayout: Layout {
     }
 }
 
+// These read `p` on their own, so a swipe redraws them and not all of New chat.
+
+/// The panel's children, laid out for where the swipe is.
+struct MorphPanel<Content: View>: View {
+    let morph: ComposerMorph
+    @ViewBuilder var content: Content
+
+    var body: some View { ComposerMorphLayout(p: morph.p) { content } }
+}
+
+/// The box's panel: its corners tighten as it opens.
+struct MorphGround: View {
+    let morph: ComposerMorph
+
+    var body: some View { Color.clear.composerPanel(.glass, radius: 26 - clamp01(morph.p) * 6) }
+}
+
+/// The room under the composer: 4 pt as the slim bar on Agents, 12 pt open.
+struct MorphFoot: ViewModifier {
+    let morph: ComposerMorph
+
+    func body(content: Content) -> some View { content.padding(.bottom, 4 + 8 * clamp01(morph.p)) }
+}
+
+private struct MorphFade: ViewModifier {
+    let morph: ComposerMorph
+    let tappable: Bool
+    let opacity: (CGFloat) -> CGFloat
+
+    func body(content: Content) -> some View {
+        content.opacity(clamp01(opacity(morph.p))).allowsHitTesting(!tappable || morph.p > 0.9)
+    }
+}
+
+extension View {
+    /// Fades with the swipe. `tappable`: takes taps only once open.
+    func follows(_ morph: ComposerMorph, tappable: Bool = false, opacity: @escaping (CGFloat) -> CGFloat) -> some View {
+        modifier(MorphFade(morph: morph, tappable: tappable, opacity: opacity))
+    }
+}
+
 /// Nekko's head, over the panel's top edge (the design's 32 x 25 viewBox, and 2 more for the chin
 /// that shows when a laugh lifts him). The edge clips it.
 struct NekkoHead: View {
