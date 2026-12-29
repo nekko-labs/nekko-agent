@@ -108,7 +108,7 @@ async fn run_offer(
             hb_cloud.nekko_app_heartbeat(&hb_offer).await;
         }
     });
-    let runs = workflows.dispatch_event(&event).await;
+    let runs = workflows.dispatch_leased_event(&event).await;
     heartbeat.abort();
     let _ = heartbeat.await;
     outcome_of(&runs)

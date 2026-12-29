@@ -346,6 +346,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
+    "workflow-events.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",
