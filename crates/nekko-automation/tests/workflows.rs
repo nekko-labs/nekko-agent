@@ -564,7 +564,9 @@ async fn a_local_only_workflow_refuses_cloud_models_without_falling_back() {
 
 #[tokio::test]
 async fn an_action_that_sends_is_refused_until_a_step_asked_first() {
-    let (engine, fake, dir) = engine_with("sends-refused", local_settings());
+    let mut settings = local_settings();
+    settings["connectorAccounts"] = json!([{ "id": "g", "products": { "gmail": { "on": true, "compose": true } } }]);
+    let (engine, fake, dir) = engine_with("sends-refused", settings);
     let wf = engine
         .create(&json!({ "name": "S1", "toolAccess": "read",
             "steps": [{ "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "r1" } }] }))
@@ -1614,5 +1616,152 @@ async fn a_step_that_may_retry_waits_for_the_network() {
     assert_eq!(run["status"], "success");
     assert!(before.elapsed().as_secs() >= 60);
     assert!(run.get("retryAt").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/* ------------------- a step that waits for a yes (#5806) ------------------- */
+
+/// Draft, ask, send: the folder holds the file it shows.
+async fn asking(name: &str) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, String) {
+    let (engine, fake, dir) = engine_with(name, json!({}));
+    std::fs::create_dir_all(dir.join("folder")).unwrap();
+    std::fs::write(dir.join("folder/a.pdf"), "one").unwrap();
+    let mut settings = local_settings();
+    settings["workspaces"] = json!([{ "id": "w", "path": dir.join("folder").to_string_lossy() }]);
+    settings["connectorAccounts"] =
+        json!([{ "id": "g", "account": "me@x.com", "products": { "gmail": { "on": true, "compose": true } } }]);
+    *fake.settings.lock().unwrap() = settings;
+    fake.shell_results.lock().unwrap().push_back(json!({ "stdout": "Dear Sam" }));
+    let wf = engine
+        .create(&json!({ "name": "Invoice", "steps": [
+            { "id": "draft", "name": "Draft", "kind": "shell", "run": "make" },
+            { "id": "ask", "name": "Ask", "kind": "approve", "run": "{{steps.draft.output}}", "files": ["a.pdf"], "editable": true },
+            { "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "d1" }, "retries": 3 },
+            { "id": "done", "name": "Done", "kind": "shell", "run": "log" },
+        ], "triggers": [{ "id": "t", "kind": "schedule", "intervalMs": 1000 }] }))
+        .await
+        .unwrap();
+    let id = wf["id"].as_str().unwrap().to_string();
+    (engine, fake, dir, id)
+}
+
+fn say(run: &Value, yes: bool) -> Value {
+    json!({ "runId": run["id"], "hash": run["approval"]["hash"], "yes": yes })
+}
+
+async fn settled(engine: &Arc<Workflows>, id: &Value) -> Value {
+    for _ in 0..400 {
+        let run = engine.runs(None).into_iter().find(|r| r["id"] == *id).unwrap();
+        if run["status"] != "running" {
+            return run;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("the run never settled");
+}
+
+#[tokio::test]
+async fn a_waiting_run_holds_nothing_survives_a_restart_and_sends_once() {
+    let (engine, fake, dir, id) = asking("ask-restart").await;
+    let run = engine.run(&id).await.unwrap();
+    assert_eq!(run["status"], "waiting", "{run}");
+    assert_eq!(run["approval"]["text"], "Dear Sam");
+    assert_eq!(run["approval"]["files"][0]["name"], "a.pdf");
+    assert!(run.get("endedAt").is_none());
+    // Nothing is sent, no model turn was taken, and the call has returned.
+    assert!(fake.actions.lock().unwrap().is_empty() && fake.turns.lock().unwrap().is_empty());
+    // Neither the schedule nor Run starts another beside it.
+    assert!(engine.due(1e12).is_empty());
+    assert_eq!(engine.run(&id).await.unwrap()["id"], run["id"]);
+    assert_eq!(engine.runs(None).len(), 1);
+
+    let clock = fake.clone();
+    let ids = Arc::new(|| "later".to_string());
+    let again = Workflows::new(&dir, fake.clone(), Arc::new(move || *clock.now.lock().unwrap()), ids);
+    again.reconcile();
+    assert_eq!(again.runs(None)[0]["status"], "waiting");
+    let mut yes = say(&run, true);
+    yes["text"] = json!("Dear Samantha");
+    assert_eq!(again.answer(&yes)["ok"], true);
+    let run = settled(&again, &run["id"]).await;
+    assert_eq!(run["status"], "success", "{run}");
+    assert_eq!(run["approval"]["text"], "Dear Samantha");
+    assert_eq!(fake.actions.lock().unwrap().len(), 1);
+    assert_eq!(fake.shells.lock().unwrap().len(), 2, "the steps before it did not run again");
+    assert_eq!(std::fs::read_to_string(dir.join("workflow-paused.json")).unwrap().trim(), "{}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn the_first_of_two_answers_wins() {
+    let (engine, fake, dir, id) = asking("ask-two").await;
+    let run = engine.run(&id).await.unwrap();
+    let (a, b) = (engine.clone(), engine.clone());
+    let (yes, no) = (say(&run, true), say(&run, false));
+    let (x, y) = tokio::join!(tokio::spawn(async move { a.answer(&yes) }), tokio::spawn(async move { b.answer(&no) }));
+    let (x, y) = (x.unwrap(), y.unwrap());
+    assert!(x["ok"] != y["ok"], "{x} {y}");
+    let lost = if x["ok"] == true { &y } else { &x };
+    assert_eq!(lost["why"], "answered");
+    let run = settled(&engine, &run["id"]).await;
+    let sent = fake.actions.lock().unwrap().len();
+    assert_eq!(
+        (sent, run["status"].as_str().unwrap()),
+        if x["ok"] == true { (1, "success") } else { (0, "cancelled") }
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_file_changed_before_or_after_the_yes_asks_again() {
+    let (engine, fake, dir, id) = asking("ask-changed").await;
+    let run = engine.run(&id).await.unwrap();
+    std::fs::write(dir.join("folder/a.pdf"), "two").unwrap();
+    let said = engine.answer(&say(&run, true));
+    assert_eq!((said["ok"].clone(), said["why"].clone()), (json!(false), json!("changed")));
+    let next = &said["run"];
+    assert_eq!((next["status"].clone(), next["approval"]["changed"].clone()), (json!("waiting"), json!(true)));
+    assert_ne!(next["approval"]["hash"], run["approval"]["hash"]);
+    // The old question's yes is worth nothing.
+    assert_eq!(engine.answer(&say(&run, true))["why"], "changed");
+    assert!(fake.actions.lock().unwrap().is_empty());
+    // And a no needs no file.
+    std::fs::remove_file(dir.join("folder/a.pdf")).unwrap();
+    assert_eq!(engine.answer(&say(next, false))["ok"], true);
+    let run = settled(&engine, &run["id"]).await;
+    assert_eq!(run["status"], "cancelled");
+    assert!(run["message"].as_str().unwrap().contains("not now"), "{run}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn no_answer_is_never_a_yes() {
+    let (engine, fake, dir, id) = asking("ask-late").await;
+    let run = engine.run(&id).await.unwrap();
+    *fake.now.lock().unwrap() = run["approval"]["expiresAt"].as_f64().unwrap();
+    assert_eq!(engine.answer(&say(&run, true))["why"], "expired");
+    let run = engine.runs(None)[0].clone();
+    assert_eq!(run["status"], "cancelled");
+    assert!(run["message"].as_str().unwrap().contains("Nobody answered"));
+    assert!(fake.actions.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn one_yes_is_for_one_sending_and_a_failed_one_is_not_repeated() {
+    let (engine, fake, dir, id) = asking("ask-once").await;
+    let steps = json!([
+        { "id": "ask", "name": "Ask", "kind": "approve", "run": "Send it?" },
+        { "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "d1" }, "retries": 3, "continueOnError": true },
+        { "id": "more", "name": "Send more", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "d2" } },
+    ]);
+    engine.update(&id, &json!({ "steps": steps }));
+    fake.action_results.lock().unwrap().push_back(json!({ "output": "timed out", "isError": true }));
+    let run = engine.run(&id).await.unwrap();
+    assert_eq!(engine.answer(&say(&run, true))["ok"], true);
+    let run = settled(&engine, &run["id"]).await;
+    assert_eq!(fake.actions.lock().unwrap().len(), 1);
+    assert_eq!(run["status"], "failure");
+    assert!(run["message"].as_str().unwrap().contains("asks you first"), "{run}");
     let _ = std::fs::remove_dir_all(&dir);
 }
