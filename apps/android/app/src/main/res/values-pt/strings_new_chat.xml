@@ -70,4 +70,9 @@
     <string name="agents_ask_anything">Pergunte o que quiser</string>
     <string name="agents_minimize">Minimizar para Agentes</string>
     <string name="agents_add_photos">Adicionar fotos</string>
+    <string name="photo_note_blind">%1$s não consegue ver fotos.</string>
+    <string name="photo_note_needs_file">%1$s precisa de mais um arquivo para ver fotos. Baixe-o no seu computador.</string>
+    <string name="photo_note_downloads">%1$s baixa mais um arquivo primeiro e depois responde.</string>
+    <string name="photo_note_use">Usar %1$s</string>
+    <string name="photo_note_choose">Escolher outro modelo</string>
 </resources>

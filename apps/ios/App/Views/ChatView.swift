@@ -624,7 +624,7 @@ struct ChatView: View {
                     .givesWayToNekko(pull, clear)
             }
             Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
-                     openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
+                     openVideoSettings: { showMedia = true }, openModels: { showModels = true }, photoInBox: { photoInBox = $0 })
                 .glowBox(glowBox)
                 .nekkoLedge()
         }
@@ -1565,6 +1565,8 @@ struct Composer: View {
     var openVoiceSettings: () -> Void = {}
     /// A Video chat's chip under the message box: its Configurations panel.
     var openVideoSettings: () -> Void = {}
+    /// The photo note's way to another model: the chat's model picker.
+    var openModels: () -> Void = {}
     /// Told when a photo comes into or leaves the box, so the panel's task row can follow.
     var photoInBox: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var app
@@ -1703,6 +1705,10 @@ struct Composer: View {
                         photos = []
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
+                    if let note = photoNote {
+                        PhotoNoteLine(note: note, model: chat.modelName ?? "", use: { useModel($0.id) }, choose: openModels)
+                            .padding(.horizontal, 12).padding(.top, 4)
+                    }
                 }
                 if let why = fileTray.error {
                     Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
@@ -2171,6 +2177,18 @@ struct Composer: View {
     private var sendReady: Bool { canSend && !dictation.blocksComposerSend }
 
     private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
+
+    /// The chat's model can't see the photos in the box (#6060).
+    private var photoNote: PhotoNote? {
+        guard !chat.isMediaChat, let provider = chat.providerId else { return nil }
+        return PhotoNote.of(store.models[provider], modelId: chat.modelId, installsForFiles: store.pcSettings.installsForFiles)
+    }
+
+    private func useModel(_ id: String) {
+        Task {
+            do { try await chat.setOptions(providerId: chat.providerId, modelId: id) } catch { self.error = error.localizedDescription }
+        }
+    }
 
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 

@@ -38,6 +38,7 @@ import { hasAppChrome } from '../chrome.js';
 import { ServiceLoadState } from '../components/ServiceLoadState.js';
 import { ServiceManagement } from '../components/ServiceManagement.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { MergedWorktreeSettings } from '../components/MergedWorktrees.js';
 import { SettingsSearch } from '../components/SettingsSearch.js';
 import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
@@ -1101,11 +1102,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
           <option value="local-changes">{tx('HEAD plus tracked local edits')}</option>
         </select>
       } />
-      <SettingRow
-        title={tx('Remove worktrees after their PR merges')}
-        detail={tx('Checked hourly. Worktrees with local changes, untracked files or a running chat are kept.')}
-        control={<Toggle aria-label={tx('Remove worktrees after their PR merges')} on={settings.gitManagement?.removeMerged !== false} onChange={(v) => update({ gitManagement: { ...settings.gitManagement, removeMerged: v } })} />}
-      />
+      <MergedWorktreeSettings value={settings.gitManagement} onChange={(gitManagement) => update({ gitManagement })} />
     </SettingsSection>
   );
 }

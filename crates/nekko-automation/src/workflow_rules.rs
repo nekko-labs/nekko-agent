@@ -214,6 +214,15 @@ pub fn next_scheduled_run<Tz: TimeZone>(zone: &Tz, wf: &Value, from: f64) -> Opt
         if s(t, "kind") != Some("schedule") {
             continue;
         }
+        let ran = wf.get("lastRunAt").filter(|v| !v.is_null()).map(|v| nekko_js::to_number(Some(v)));
+        let time = |k: &str| t.get(k).filter(|v| !v.is_null()).map(|v| nekko_js::to_number(Some(v)));
+        // Once: due until a run started at or after it. Its `cron` is only for older versions.
+        if let Some(at) = time("runAt") {
+            if ran.is_none_or(|ran| ran < at) {
+                candidates.push(at);
+            }
+            continue;
+        }
         if truthy(t.get("cron")) {
             if let Some(next) = next_cron_run(zone, &nekko_js::display(&t["cron"]), from)
                 && next != 0.0
@@ -221,6 +230,11 @@ pub fn next_scheduled_run<Tz: TimeZone>(zone: &Tz, wf: &Value, from: f64) -> Opt
                 candidates.push(next);
             }
         } else if truthy(t.get("intervalMs")) && nekko_js::to_number(t.get("intervalMs")) > 0.0 {
+            // The first run, or the next one a moved task had.
+            if let Some(start) = time("startAt").filter(|start| ran.is_none_or(|ran| ran < *start)) {
+                candidates.push(start);
+                continue;
+            }
             let base = match wf.get("lastRunAt") {
                 Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
                 _ => from,

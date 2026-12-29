@@ -345,14 +345,7 @@ struct NewChatView: View {
         }
         .sheet(isPresented: $showModels) {
             ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
-                        setEffort: effortSetter) { p, m in
-                if model?.0 != p || model?.1 != m { effort = nil }
-                model = (p, m)
-                autoChoseModel = false
-                if let id = store.activeId { app.prefs.lastModel[id] = "\(p)::\(m)" }
-                autoPick = nil
-                autoRun += 1
-            }
+                        setEffort: effortSetter, pick: pickModel)
         }
         .sheet(isPresented: $foldersOpen) {
             foldersSheet
@@ -521,6 +514,7 @@ struct NewChatView: View {
                         images.remove(at: index)
                         photos = []
                     }
+                    photoNoteLine
                 }
                 prompt
             }
@@ -575,6 +569,7 @@ struct NewChatView: View {
                     images.remove(at: index)
                     photos = []
                 }
+                photoNoteLine
             }
             if let selectedSkill {
                 HStack(spacing: 8) {
@@ -745,6 +740,27 @@ struct NewChatView: View {
         guard let asked = app.newChatKind else { return }
         app.newChatKind = nil
         choose(asked)
+    }
+
+    private func pickModel(_ p: String, _ m: String) {
+        if model?.0 != p || model?.1 != m { effort = nil }
+        model = (p, m)
+        autoChoseModel = false
+        if let id = store.activeId { app.prefs.lastModel[id] = "\(p)::\(m)" }
+        autoPick = nil
+        autoRun += 1
+    }
+
+    /// The picked model can't see the photos in the box (#6060).
+    @ViewBuilder private var photoNoteLine: some View {
+        if onPhone {
+            if let phoneModel, !phone.acceptsImages(providerId: phoneModel.0, modelId: phoneModel.1) {
+                PhotoNoteLine(note: PhotoNote(reason: .blind), model: phoneModelParts(phoneModel).name, use: { _ in }) { pickingPhoneModel = true }
+            }
+        } else if !imageChat, !videoChat, !voiceChat, let model,
+                  let note = PhotoNote.of(store.models[model.0], modelId: model.1, installsForFiles: store.pcSettings.installsForFiles) {
+            PhotoNoteLine(note: note, model: modelParts(model).name, use: { pickModel(model.0, $0.id) }) { showModels = true }
+        }
     }
 
     /// Files go to a computer's chat: not to an image chat, nor a chat on this iPhone.

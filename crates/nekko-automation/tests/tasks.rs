@@ -73,11 +73,13 @@ impl TaskHost for Fake {
         Box::pin(async {})
     }
 
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.turns.lock().unwrap().push(opts.clone());
         let next = self.replies.lock().unwrap().pop_front().unwrap_or(json!({ "reply": "" }));
         let result = if let Some(e) = next.get("error").and_then(Value::as_str) {
             Err(e.to_string())
+        } else if let Some(e) = next.get("turnError").and_then(Value::as_str) {
+            Ok(Some(e.to_string()))
         } else {
             let sid = opts["sessionId"].as_str().unwrap().to_string();
             if let Some(s) = self.sessions.lock().unwrap().get_mut(&sid) {
@@ -85,7 +87,7 @@ impl TaskHost for Fake {
                 m.push(json!({ "role": "user", "content": opts["text"] }));
                 m.push(json!({ "role": "assistant", "content": next.get("reply").cloned().unwrap_or(json!("")) }));
             }
-            Ok(())
+            Ok(None)
         };
         Box::pin(async move { result })
     }
@@ -222,7 +224,7 @@ impl TaskHost for SlowSettings {
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
         self.0.delete_session(id)
     }
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.0.send_chat(opts)
     }
     fn notify(&self, list: &Value) {
@@ -302,7 +304,7 @@ impl TaskHost for Watched {
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
         self.0.delete_session(id)
     }
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.0.send_chat(opts)
     }
     fn notify(&self, list: &Value) {
@@ -356,6 +358,45 @@ async fn a_local_task_waits_while_the_user_is_active_and_runs_once_they_are_away
     assert_eq!(host.0.turns.lock().unwrap()[0]["background"], json!("idle"), "and steps aside if they return");
     let t = &svc.list()[0];
     assert!(t.get("waitingSince").is_none() && t.get("lastRunLowPriority").is_none(), "{t}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A turn the host refused after taking the call (a plan that may not run unattended, a
+/// provider that is down) must not read as an empty success, or as the last run's answer.
+#[tokio::test]
+async fn a_failed_turn_says_why_and_a_repeating_task_tries_again() {
+    let (dir, host, now, svc) = watched("turn-error");
+    nightly(&svc, "cloud").await;
+    host.0.replies.lock().unwrap().extend([
+        json!({ "reply": "All clear" }),
+        json!({ "turnError": "This plan cannot run unattended." }),
+        json!({ "reply": "Clear again" }),
+    ]);
+    svc.fire_if_due("t1", 1_000.0).await;
+    assert_eq!(svc.list()[0]["lastResult"], json!("All clear"));
+    let mut at = svc.list()[0]["nextRunAt"].as_f64().unwrap();
+    *now.lock().unwrap() = at;
+    svc.fire_if_due("t1", at).await;
+    let t = &svc.list()[0];
+    assert_eq!(t["lastResult"], json!("Run failed: This plan cannot run unattended."));
+    assert_eq!(t["status"], json!("active"));
+    at += 3_600_000.0;
+    assert_eq!(t["nextRunAt"].as_f64(), Some(at), "one failure does not end it");
+    *now.lock().unwrap() = at;
+    svc.fire_if_due("t1", at).await;
+    assert_eq!(svc.list()[0]["lastResult"], json!("Clear again"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_one_time_task_whose_turn_failed_ends_as_an_error() {
+    let (dir, host, _, svc) = watched("turn-error-once");
+    let input = json!({ "title": "Once", "kind": "scheduled", "prompt": "Go", "runAt": 1_000, "providerId": "cloud", "modelId": "m1" });
+    svc.create(&input).await.unwrap();
+    host.0.replies.lock().unwrap().push_back(json!({ "turnError": "Offline." }));
+    svc.fire_if_due("t1", 1_000.0).await;
+    let t = &svc.list()[0];
+    assert_eq!((&t["status"], &t["lastResult"]), (&json!("error"), &json!("Run failed: Offline.")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -414,7 +455,7 @@ impl TaskHost for Digesting {
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
         self.0.delete_session(id)
     }
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.0.send_chat(opts)
     }
     fn notify(&self, list: &Value) {

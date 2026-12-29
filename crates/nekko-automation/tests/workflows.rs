@@ -486,10 +486,11 @@ fn engine_with(name: &str, settings: Value) -> (Arc<Workflows>, Arc<Fake>, std::
     *fake.settings.lock().unwrap() = settings;
     *fake.now.lock().unwrap() = 1_000.0;
     let n = Arc::new(Mutex::new(0u32));
+    let clock = fake.clone();
     let engine = Workflows::new(
         &dir,
         fake.clone(),
-        Arc::new(|| 1_000.0),
+        Arc::new(move || *clock.now.lock().unwrap()),
         Arc::new(move || {
             let mut n = n.lock().unwrap();
             *n += 1;
@@ -1226,4 +1227,214 @@ async fn an_offered_request_skips_the_claim_step_and_still_replies() {
     assert!(!ops.contains(&"github.claimComment".to_string()), "claim step was not skipped: {ops:?}");
     // The help reply action ran.
     assert!(ops.contains(&"github.upsertPRComment".to_string()), "reply action missing: {ops:?}");
+}
+
+/* ---------------------- one list for every automation (#5803) ---------------------- */
+
+use nekko_automation::one_list;
+
+fn task(id: &str, extra: Value) -> Value {
+    let mut t = json!({ "id": id, "title": format!("Task {id}"), "kind": "recurring", "prompt": "Check it",
+        "intervalMs": 3_600_000, "status": "active", "createdAt": 5, "runCount": 2, "lastRunAt": 1_000,
+        "nextRunAt": 5_000, "lastSessionId": format!("chat-{id}"), "lastResult": "All fine." });
+    for (k, v) in extra.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+    t
+}
+
+fn write(dir: &Path, name: &str, v: &Value) {
+    std::fs::write(dir.join(name), v.to_string()).unwrap();
+}
+
+fn read(dir: &Path, name: &str) -> Value {
+    serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap()
+}
+
+fn has_chat(fake: &Fake, id: &str) {
+    fake.sessions
+        .lock()
+        .unwrap()
+        .insert(id.into(), json!({ "id": id, "messages": [{ "role": "user", "content": "hi" }] }));
+}
+
+#[tokio::test]
+async fn chat_tasks_move_into_the_one_list_with_everything_they_had() {
+    let (engine, fake, dir) = engine_with("one-list-move", local_settings());
+    *fake.now.lock().unwrap() = 2_000.0;
+    let stored = json!([
+        task("every", json!({ "runPolicy": "always", "providerId": "p", "modelId": "m", "profileId": "p_home", "workspaceId": "ws" })),
+        task("once", json!({ "kind": "scheduled", "runAt": 9_000, "nextRunAt": 9_000, "runCount": 0, "lastRunAt": null, "lastResult": null })),
+        task("paused", json!({ "status": "paused" })),
+        task("over", json!({ "kind": "scheduled", "runAt": 900, "nextRunAt": null, "status": "done" })),
+        task("broke", json!({ "status": "error", "nextRunAt": null, "lastResult": "Run failed: no" })),
+        task("agent", json!({ "kind": "background", "keepAlive": "forever" })),
+        task("sum", json!({ "system": "whatIDid.day", "digestMs": 86_400_000 })),
+        { "title": "no id", "kind": "recurring" },
+        "not a task",
+    ]);
+    write(&dir, "tasks.json", &stored);
+    assert_eq!(engine.move_tasks(), Ok(5));
+    assert_eq!(read(&dir, one_list::BACKUP), stored, "the copy from before");
+    let left: Vec<Value> = read(&dir, "tasks.json").as_array().unwrap().clone();
+    assert_eq!(left.len(), 4, "background agents, system ones and what is not a task stay: {left:?}");
+
+    let as_tasks = engine.chat_tasks();
+    let by = |id: &str| as_tasks.iter().find(|t| t["id"] == id).unwrap().clone();
+    for (id, was) in stored.as_array().unwrap()[..5].iter().map(|t| (t["id"].as_str().unwrap(), t)) {
+        let now = by(id);
+        for k in [
+            "title",
+            "kind",
+            "prompt",
+            "status",
+            "createdAt",
+            "runCount",
+            "lastSessionId",
+            "runPolicy",
+            "providerId",
+            "modelId",
+            "workspaceId",
+            "profileId",
+        ] {
+            assert_eq!(now.get(k), was.get(k), "{id}.{k}");
+        }
+        for k in ["lastResult", "lastRunAt"] {
+            assert_eq!(now.get(k), was.get(k).filter(|v| !v.is_null()), "{id}.{k}");
+        }
+    }
+    assert_eq!(by("every")["nextRunAt"], json!(5_000));
+    assert_eq!(by("once")["nextRunAt"], json!(9_000));
+    assert!(by("paused").get("nextRunAt").is_none());
+
+    // Again: nothing is left to move, and the first copy stays.
+    assert_eq!(engine.move_tasks(), Ok(0));
+    assert_eq!(engine.list().len(), 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_move_cut_short_finishes_without_doubling_and_an_older_versions_tasks_join_later() {
+    let (engine, _fake, dir) = engine_with("one-list-crash", local_settings());
+    // Stopped after the automations were written and before the tasks went.
+    write(&dir, "tasks.json", &json!([task("a", json!({})), task("b", json!({}))]));
+    write(&dir, "workflows.json", &json!([one_list::from_task(&task("a", json!({ "title": "Kept" })), 1.0)]));
+    assert_eq!(engine.move_tasks(), Ok(1));
+    let names: Vec<Value> =
+        read(&dir, "workflows.json").as_array().unwrap().iter().map(|w| w["name"].clone()).collect();
+    assert_eq!(names, [json!("Kept"), json!("Task b")]);
+    assert_eq!(read(&dir, "tasks.json"), json!([]));
+    // Back on an older version a task was added; the next update takes it in.
+    write(&dir, "tasks.json", &json!([task("c", json!({}))]));
+    assert_eq!(engine.move_tasks(), Ok(1));
+    assert_eq!(engine.list().len(), 3);
+    assert_eq!(read(&dir, one_list::BACKUP).as_array().unwrap().len(), 2, "the first copy");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_damaged_file_is_left_alone_and_loses_nothing() {
+    let (engine, _fake, dir) = engine_with("one-list-damaged", local_settings());
+    std::fs::write(dir.join("tasks.json"), "[{\"id\":\"a\",").unwrap();
+    assert!(engine.move_tasks().is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("tasks.json")).unwrap(), "[{\"id\":\"a\",");
+    let tasks = json!([task("a", json!({}))]);
+    write(&dir, "tasks.json", &tasks);
+    std::fs::write(dir.join("workflows.json"), "{ torn").unwrap();
+    assert!(engine.move_tasks().is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("workflows.json")).unwrap(), "{ torn");
+    assert_eq!(read(&dir, "tasks.json"), tasks, "still there for the version that reads it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_due_during_the_move_happens_once_in_its_own_chat() {
+    let (engine, fake, dir) = engine_with("one-list-due", local_settings());
+    *fake.now.lock().unwrap() = 6_000.0;
+    has_chat(&fake, "chat-late");
+    has_chat(&fake, "chat-cut");
+    write(
+        &dir,
+        "tasks.json",
+        &json!([
+            task("late", json!({ "kind": "scheduled", "runAt": 5_000 })),
+            // Its run was cut short: active, with no next run.
+            task("cut", json!({ "nextRunAt": null })),
+        ]),
+    );
+    engine.move_tasks().unwrap();
+    assert_eq!(engine.due(6_000.0), ["late", "cut"]);
+    for id in ["late", "cut"] {
+        fake.replies.lock().unwrap().push_back(json!({ "reply": "Done it." }));
+        assert_eq!(engine.dispatch_scheduled(id).await.unwrap()["status"], "success");
+    }
+    let turns = fake.turns.lock().unwrap().clone();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(
+        (&turns[0]["sessionId"], &turns[0]["text"]),
+        (&json!("chat-late"), &json!("Check it")),
+        "as the person wrote it"
+    );
+    assert!(fake.log.lock().unwrap().is_empty(), "no chat was made or renamed");
+    assert!(engine.due(6_001.0).is_empty(), "neither is due again");
+    let tasks = engine.chat_tasks();
+    assert_eq!((&tasks[0]["status"], &tasks[0]["lastResult"]), (&json!("done"), &json!("Done it.")));
+    assert!(tasks[0].get("nextRunAt").is_none());
+    assert_eq!(tasks[1]["nextRunAt"], json!(6_000 + 3_600_000));
+    assert_eq!(engine.due(6_000.0 + 3_600_000.0), ["cut"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_failed_once_run_says_why_and_resuming_it_runs_it_again() {
+    let (engine, fake, dir) = engine_with("one-list-fail", local_settings());
+    *fake.now.lock().unwrap() = 6_000.0;
+    has_chat(&fake, "chat-late");
+    write(&dir, "tasks.json", &json!([task("late", json!({ "kind": "scheduled", "runAt": 5_000 }))]));
+    engine.move_tasks().unwrap();
+    fake.replies.lock().unwrap().push_back(json!({ "reply": "", "event": "Your plan refuses this." }));
+    engine.dispatch_scheduled("late").await.unwrap();
+    let t = engine.chat_tasks()[0].clone();
+    assert_eq!((&t["status"], &t["lastResult"]), (&json!("error"), &json!("Run failed: Your plan refuses this.")));
+    // Turned off and on again by a client that knows tasks: due now, once.
+    *fake.now.lock().unwrap() = 7_000.0;
+    engine.update_chat_task("late", &json!({ "status": "active" }));
+    assert_eq!(engine.chat_tasks()[0]["status"], "active");
+    assert_eq!(engine.due(7_000.0), ["late"]);
+    // Pausing says nothing about how it ended.
+    engine.update_chat_task("late", &json!({ "status": "paused" }));
+    assert_eq!(engine.chat_tasks()[0]["status"], "paused");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_older_version_still_finds_a_schedule_it_can_run() {
+    let once = one_list::from_task(&task("a", json!({ "kind": "scheduled", "nextRunAt": 1_800_000_000_000i64 })), 1.0);
+    // What a version without `runAt` or `startAt` reads: a cron or an interval.
+    assert!(rules::is_valid_cron(once["triggers"][0]["cron"].as_str().unwrap()), "{once}");
+    let mut older = once.clone();
+    older["triggers"][0].as_object_mut().unwrap().remove("runAt");
+    let at = rules::next_scheduled_run(&chrono::Local, &older, 1_799_999_000_000.0).unwrap();
+    assert!((1_800_000_000_000.0 - at).abs() < 60_000.0, "to the minute: {at}");
+    let every = one_list::from_task(&task("b", json!({})), 1.0);
+    assert_eq!(every["triggers"][0]["intervalMs"], json!(3_600_000));
+}
+
+#[tokio::test]
+async fn a_task_clients_changes_reach_the_automation() {
+    let (engine, fake, dir) = engine_with("one-list-patch", local_settings());
+    *fake.now.lock().unwrap() = 2_000.0;
+    engine.adopt(&task("a", json!({}))).unwrap();
+    engine.update_chat_task(
+        "a",
+        &json!({ "title": "New", "prompt": "Ask this", "intervalMs": 1_000, "nextRunAt": 8_000 }),
+    );
+    let t = engine.chat_tasks()[0].clone();
+    assert_eq!((&t["title"], &t["prompt"]), (&json!("New"), &json!("Ask this")));
+    assert_eq!((&t["intervalMs"], &t["nextRunAt"]), (&json!(60_000), &json!(8_000)), "a minute at least");
+    let copy = engine.duplicate("a").await.unwrap().unwrap();
+    assert!(copy.get("chat").is_none(), "a copy does not write in the first one's chat");
+    engine.delete("a").await;
+    assert!(engine.chat_tasks().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

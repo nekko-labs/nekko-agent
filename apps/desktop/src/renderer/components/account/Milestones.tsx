@@ -66,7 +66,7 @@ export function Milestones({ cloud, active }: { cloud: CloudStatus | null; activ
     const n = window.nekko;
     // One that can't be read counts as none this time; it is asked again on the next visit.
     void Promise.all([
-      n.listTasks?.().then(size, () => 0), n.listWorkflows?.().then((w) => size(w?.workflows), () => 0), n.listPlugins?.().then(size, () => 0),
+      n.listTasks?.().then(size, () => 0), n.listWorkflows?.().then((w) => size(w?.workflows?.filter((f) => !f.chat)), () => 0), n.listPlugins?.().then(size, () => 0),
       n.listInstalledSkills?.().then(size, () => 0), n.getRemoteStatus?.().then((r) => size(r?.devices?.filter((d) => !d.revoked)), () => 0),
     ]).then(([tasks = 0, workflows = 0, plugins = 0, skills = 0, phones = 0]) => { if (live) setCounts({ automations: tasks + workflows, plugins, skills, phones }); });
     return () => { live = false; };

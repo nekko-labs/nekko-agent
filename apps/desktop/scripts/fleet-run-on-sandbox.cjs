@@ -145,7 +145,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
     await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
     await sleep(900);
-    await run(`(()=>{const busy={chatActive:false,userActive:false,strain:[]};window.nekko.fleetActivity=async()=>({...busy,form:'laptop'});const form={studio:'desktop',mini:'desktop',lab:'vm'};window.nekko.computerRead=async(id,what)=>what==='tasks:list'?(id==='mini'?[{id:'n1',title:'Nightly tests',status:'active',nextRunAt:Date.now()+36e5,waitingSince:Date.now()-6e5}]:[{id:'n2',title:'Dependency review',status:'active',nextRunAt:Date.now()+72e5}]):id==='studio'?{...busy,form:form[id],chatActive:true}:{...busy,form:form[id]};window.nekko.computerEngineStatus=async(id)=>({running:true,resident:[{id:id==='studio'?'qwen3-32b':'qwen3-8b'}]});})()`).catch(e => report.notes.bridge2 = String(e));
+    await run(`(()=>{const busy={chatActive:false,userActive:false,strain:[]};window.nekko.fleetActivity=async()=>({...busy,form:'laptop'});const form={studio:'desktop',mini:'desktop',lab:'vm'};window.nekko.listRunners=async()=>[{config:{id:'r1'},slots:[{state:'running',vm:'v1',job:{job:'desktop tests',repo:'acme/app'}}]}];window.nekko.computerRead=async(id,what)=>what==='workflows:list'?(id==='studio'?[{id:'w1',name:'Review pull requests',enabled:true,lastStatus:'running'}]:[]):what==='tasks:list'?(id==='mini'?[{id:'n1',title:'Nightly tests',status:'active',nextRunAt:Date.now()+36e5,waitingSince:Date.now()-6e5}]:[{id:'n2',title:'Dependency review',status:'active',nextRunAt:Date.now()+72e5}]):id==='studio'?{...busy,form:form[id],chatActive:true}:{...busy,form:form[id]};window.nekko.computerEngineStatus=async(id)=>({running:true,resident:[{id:id==='studio'?'qwen3-32b':'qwen3-8b'}]});})()`).catch(e => report.notes.bridge2 = String(e));
     await fleetOn();
     await setComputers([STUDIO, MINI, LAB]);
     await run(`layoutFixture.store.getState().setView('fleet')`);
@@ -155,6 +155,8 @@ app.whenReady().then(async () => {
       check('Fleet page has no prompt box', !(await has('[data-fleet-page] textarea')));
       await sleep(600);
       await shot('5-fleet-map', await rectOf('[data-fleet-page]'));
+      const doing = await run(`document.querySelector('[data-fleet-now]')?.textContent ?? ''`);
+      check('the whole fleet lists its automations and CI jobs', doing.includes('Review pull requests') && doing.includes('desktop tests'));
       // The map (#5856): every computer is on it, a click picks one, and its hours are set beside it (#5796).
       const drawn = () => run(`Number(document.querySelector('[data-fleet-map] canvas').dataset.drawn)`);
       check('the map draws every computer', (await drawn()) === 4);

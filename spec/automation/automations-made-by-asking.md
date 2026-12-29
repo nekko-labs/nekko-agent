@@ -7,7 +7,7 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch and phone welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch, the phone welcome and one list below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
@@ -20,6 +20,18 @@ area: automation
 - It changes nothing yet, and its description says so. The first screen that reads it changes that description in the same PR.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
 - The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
+
+## One list `[implemented 2026-12-29, #5803; engine, daemon and renderer tests, hidden captures]`
+
+- The once and recurring tasks made in chats are automations in `workflows.json`, with one step and their chat. They are in the Automations list beside the rest, under **From chats**. No switch is needed for it.
+- **They run as before:** in the same chat, with the prompt as the person wrote it, on time to the second, under the same run policy and pause. A failure is told by the chat, so the automation does not tell it a second time.
+- **The move** happens when the daemon starts, before anything runs. An automation is written before its task goes, so a move cut short finishes the next time without doubling. A file that cannot be read is left alone. `tasks-before-one-list.json` keeps the first copy.
+- **What they keep:** id, name, times, on or off, how they ended, result, run count, model, project, profile and chat. A run due during the move happens once.
+- **Going back to an older version** loses none of them: it reads the same file, and finds an interval or a cron it can run. Tasks added there join the list at the next update.
+- **Older phones, computers and the command line** still ask for tasks and still get them, and their changes reach the automation. A paired client's `workflows:list` leaves the chat ones out unless it asks (`includeChats`), so none shows twice.
+- **Once** is a time on the schedule trigger. After its run the automation is off and says done.
+- **Said once:** the first visit after the move says all of them are in one list now.
+- **Not moved:** background agents (open question 1) and the ones Nekko Agent made for the person (Built in).
 
 ## Rules for every screen
 
@@ -80,7 +92,7 @@ One screen for every new automation. The chat is on the left. The flow is on the
 
 - The list is the page. The day is on one line, then **Needs you**, **Running** and **On**, in that order. Empty groups are not shown.
 - A row has its small shape, its name, its last result in words, when it runs next and its switch.
-- Automations made in a chat and automations made on the page are the same thing in the same list (#5803). A page shown once after the update says so. All of them keep their times, results, chat and on or off state.
+- Automations made in a chat and automations made on the page are the same thing in the same list ([One list](#one-list-implemented-2026-12-29-5803-engine-daemon-and-renderer-tests-hidden-captures)).
 - **Pause all** says since when. Rows keep their own switches. Runs started by hand still work.
 - Search (names and what steps say), grouping by what starts it or by group, filters and selecting several appear once there are enough to need them. It stays fast with 200.
 - **Built in** and **CI runners** stay as tabs beside **Yours**.

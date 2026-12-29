@@ -6,7 +6,7 @@
 //! a folder that is not a repository and a timeout all answer `repo: false`.
 
 use crate::pr::Prs;
-use crate::proc::run;
+use crate::proc::{guard, run, run_env};
 use nekko_js as js;
 use regress::Regex;
 use serde_json::{Map, Value, json};
@@ -189,7 +189,9 @@ impl Git {
         }
         // Not into submodules: git would run each one's own filters to compare its files.
         let args = ["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"];
-        let res = run(&self.git, &args, TIMEOUT, Some(path), 4 * 1024 * 1024).await;
+        // No optional locks: a refreshed index would make looking at an idle worktree count as using it.
+        let env = guard(&self.git, path, &args, &[("GIT_OPTIONAL_LOCKS", "0")]).await;
+        let res = run_env(&self.git, &args, TIMEOUT, Some(path), 4 * 1024 * 1024, env).await;
         if res.missing {
             // A folder that is gone fails the spawn the same way; only a
             // missing binary should stop all further reads.

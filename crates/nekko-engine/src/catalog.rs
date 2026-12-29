@@ -962,6 +962,13 @@ impl Catalog {
         Value::Object(o)
     }
 
+    /// The size of the projector [`companions`](Self::companions) names, when the repo ships one.
+    pub async fn projector_bytes(&self, id: &str) -> Option<f64> {
+        let files = tree_files(&self.tree_for(id).await?);
+        let projector = companions_of(&files).0?;
+        files.iter().find(|f| f.path.as_deref() == Some(projector.as_str())).map(|f| f.size)
+    }
+
     /// `engine:catalog(query, format, sort)`, as the host picks the call.
     pub async fn catalog(&self, query: &Value, format: &Value, sort: &Value) -> Vec<Value> {
         let sort = Sort::from_arg(sort);
