@@ -679,6 +679,41 @@ async fn without_a_gpu_reading_only_the_resident_limit_counts() {
     assert!(kills(&fake).is_empty());
 }
 
+#[tokio::test]
+async fn a_loaded_model_picks_up_its_fetched_projector_after_the_reply_in_progress() {
+    let (fake, server) = engine_rig(
+        "projector-reload",
+        json!({ "source": "managed" }),
+        json!([{ "id": "qwen", "name": "Qwen3.8-27B", "path": "<root>/own/qwen.gguf", "architecture": "qwen35", "modality": "vision" }]),
+    );
+    server.reattach().await;
+    let own = Path::new(&fake.root).join("own");
+    std::fs::create_dir_all(&own).unwrap();
+    let params = json!({ "contextTokens": 8192 });
+    assert_eq!(server.load("qwen", params.clone()).await["ok"], true);
+    assert!(!spawn_args(&fake)[0].contains(&"--mmproj".to_string()));
+    std::fs::write(own.join("mmproj-qwen.gguf"), "x").unwrap();
+
+    fake.children.lock().unwrap()[0]["activeRequests"] = json!(1);
+    let reload = tokio::spawn({
+        let server = server.clone();
+        async move { server.reload_when_idle("qwen").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(kills(&fake).is_empty(), "the reply in progress is not cut off");
+    fake.children.lock().unwrap()[0]["activeRequests"] = json!(0);
+    reload.await.unwrap();
+
+    let args = spawn_args(&fake);
+    assert_eq!(args.len(), 2);
+    assert!(args[1].contains(&"--mmproj".to_string()), "{args:?}");
+    assert_eq!(server.resident()[0]["params"], params, "it keeps its settings");
+    // Not loaded: nothing to reload.
+    server.unload("qwen").await;
+    server.reload_when_idle("qwen").await;
+    assert_eq!(spawned(&fake), 2);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn unloading_all_shuts_down_every_model_even_one_kept_resident() {
     let models = json!([sized("kept", 2.0), sized("b", 3.0)]);

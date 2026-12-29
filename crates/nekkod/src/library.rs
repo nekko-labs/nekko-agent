@@ -115,6 +115,13 @@ impl Library {
         })
     }
 
+    /// Load a running model again so it picks up a file fetched for it.
+    pub async fn reload_when_idle(&self, id: &str) {
+        if let Some(server) = self.engine.server.get() {
+            server.reload_when_idle(id).await;
+        }
+    }
+
     /// The library's folders as the engine settings say now.
     fn config(&self) -> LibraryConfig {
         let engine = engine_settings(&self.store.get());
