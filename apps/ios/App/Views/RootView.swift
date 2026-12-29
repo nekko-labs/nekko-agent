@@ -123,6 +123,8 @@ struct RootView: View {
                 } else if old == .compact && new == .regular, morph.isOpen || !path.isEmpty {
                     // The bar's open composer becomes New chat's pane; its words, photos and files are kept outside it.
                     let carried = (morph.isOpen ? [Route.newChat] : []) + path
+                    // The bar's composer closes for the pane's one: what is being said carries on (#6077).
+                    if morph.isOpen { app.voices.handOver(VoiceSessions.newChat()) }
                     morph.finish()
                     path = []
                     panes.sync(computer: store.activeId, prefs: app.prefs)
