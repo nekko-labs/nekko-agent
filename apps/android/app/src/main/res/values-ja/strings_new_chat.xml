@@ -70,4 +70,9 @@
     <string name="agents_ask_anything">何でも聞いてください</string>
     <string name="agents_minimize">エージェントに最小化</string>
     <string name="agents_add_photos">写真を追加</string>
+    <string name="photo_note_blind">%1$s は写真を見られません。</string>
+    <string name="photo_note_needs_file">%1$s が写真を見るには、あと 1 つファイルが必要です。コンピュータでダウンロードしてください。</string>
+    <string name="photo_note_downloads">%1$s はあと 1 つファイルをダウンロードしてから回答します。</string>
+    <string name="photo_note_use">%1$s を使う</string>
+    <string name="photo_note_choose">別のモデルを選ぶ</string>
 </resources>

@@ -192,7 +192,7 @@ private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unch
         lock.withLock {
             var o: [String: JSONValue] = ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
                                           "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids), "supportingWorkspaceIds": supporting]
-            if savedModes { o.merge(chatMode) { $1 } }
+            if savedModes { o.merge(chatMode) { $1 } } else if let picked = chatMode["modelId"] { o["modelId"] = picked }
             if messages.isEmpty, !cut { o.merge(Self.opening) { $1 } }
             return .object(o)
         }
@@ -230,7 +230,7 @@ private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unch
             return chat()
         // A change from Configurations lands on the chat, as the computer saves it.
         case Channels.sessionSetOptions:
-            guard savedModes, let patch = args.dropFirst().first?.object else { return chat() }
+            guard savedModes || ProcessInfo.processInfo.arguments.contains("-photoBlind"), let patch = args.dropFirst().first?.object else { return chat() }
             lock.withLock { chatMode.merge(patch) { $1 } }
             return chat()
         case Channels.skillsRunnable:
@@ -254,6 +254,13 @@ private final class PhotoFixtureConnection: RemoteConnection, ProofCaller, @unch
         // A model whose window the catalog reports, and the context the ring counts (phone-shaped
         // `context:preview` totals): the chat's, or what a new chat starts with.
         case Channels.providersList: return [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]]
+        // `-photoBlind`: a local model that can't see the photos, beside one that can (#6060);
+        // `-photoNeedsFile`: one that lacks its vision file.
+        case Channels.modelsList where ProcessInfo.processInfo.arguments.contains("-photoBlind"):
+            return [["id": "fixture", "name": "Qwen3 8B", "sizeBytes": 5_000_000_000, "details": ["inputModalities": "text"]],
+                    ["id": "seeing", "name": "Gemma 4 E4B", "sizeBytes": 5_000_000_000, "details": ["inputModalities": "text,image"]]]
+        case Channels.modelsList where ProcessInfo.processInfo.arguments.contains("-photoNeedsFile"):
+            return [["id": "fixture", "name": "Qwen3.8 27B", "sizeBytes": 17_000_000_000, "details": ["inputModalities": "text", "visionFile": "missing"]]]
         case Channels.modelsList: return [["id": "fixture", "name": "Opus 5.5", "contextLength": 200000]]
         case MonitorChannels.contextPreview:
             if args.first?.string == "photo-fixture" {

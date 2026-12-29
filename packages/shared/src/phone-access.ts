@@ -750,6 +750,8 @@ export const PHONE_SETTINGS_VIEW = [
   'defaultProviderId',
   'machineIcon',
   'favoriteModels',
+  // Read-only: a local model fetches the file it needs to see a photo by itself.
+  'installForFiles',
   // Read-only: whether this computer shows Fleet, so the phone offers its setup.
   'experimental.fleet',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).

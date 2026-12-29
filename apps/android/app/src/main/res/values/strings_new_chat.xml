@@ -71,4 +71,9 @@
     <string name="agents_ask_anything">Ask anything</string>
     <string name="agents_minimize">Minimize to Agents</string>
     <string name="agents_add_photos">Add photos</string>
+    <string name="photo_note_blind">%1$s can’t see photos.</string>
+    <string name="photo_note_needs_file">%1$s needs one more file to see photos. Download it on your computer.</string>
+    <string name="photo_note_downloads">%1$s downloads one more file first, then answers.</string>
+    <string name="photo_note_use">Use %1$s</string>
+    <string name="photo_note_choose">Choose another model</string>
 </resources>
