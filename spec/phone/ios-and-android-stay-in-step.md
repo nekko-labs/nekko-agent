@@ -83,6 +83,7 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | Feature | iPhone | Android | Gap / follow-up |
 | --- | --- | --- | --- |
 | Large + menu rows, Mode (or New chat) last opening into Agent / Photo / Video, and **Files** over `attachment:upload` ([spec](iphone-add-menu-mode-and-files.md)) | Built 2026-12-09, simulator-tested | Old menu order; uploads only video clips (`ClipTray`) | Android: same order and a Files row reusing `ClipTray`'s upload ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
+| Videos from the photo library, in a chat and in New chat ([spec](iphone-add-menu-mode-and-files.md#videos)) | Built 2026-12-29, simulator-tested | In a chat only (`ClipTray`) | Android: videos in New chat, with the Files row ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
 
 ## Chat groups and tags (#3334)
 

@@ -361,6 +361,20 @@ const BUILDS = `
         <ol id="desktop-builds-list"></ol>
       </div>`;
 
+// A highlight acted out in the app's update prompt. The limits are the app's
+// (apps/desktop/src/renderer/updateMoments.ts), which drops a scene that breaks them.
+function checkScene(scene, fail) {
+  const fits = (v, max) => typeof v === 'string' && v.trim() && v.length <= max;
+  if (!fits(scene?.headline, 32)) fail('needs a headline of up to 32 characters');
+  if (!fits(scene.name, 32)) fail('needs a name of up to 32 characters');
+  if (!Array.isArray(scene.rows) || !scene.rows.length || scene.rows.length > 3) fail('has one to three rows');
+  for (const row of scene.rows) {
+    if (!fits(row?.title, 48)) fail('has a row without a title of up to 48 characters');
+    if ('detail' in row && !fits(row.detail, 60)) fail('has a detail over 60 characters');
+    if (!fits(row.action, 14) || !fits(row.done, 14)) fail('needs action and done of up to 14 characters on each row');
+  }
+}
+
 // Validate the highlights file and list its release lines newest first. Links
 // are built from the login, PR number and tag, so each is checked here.
 export function parseWhatsNew(data) {
@@ -385,6 +399,7 @@ export function parseWhatsNew(data) {
       if ('kind' in h && !Object.hasOwn(KINDS, h.kind)) fail(`${h.title}: kind is one of ${Object.keys(KINDS).join(', ')}`);
       if ('about' in h && !text(h.about)) fail(`${h.title}: about is empty`);
       if ('art' in h && !ART.includes(h.art)) fail(`${h.title}: art is one of ${ART.join(', ')}`);
+      if ('scene' in h) checkScene(h.scene, (why) => fail(`${h.title}: scene ${why}`));
     }
     // Everyone who merged a pull request in this line; the highlights' authors are among them.
     if (!Array.isArray(entry.contributors) || !entry.contributors.length) fail('contributors are missing');

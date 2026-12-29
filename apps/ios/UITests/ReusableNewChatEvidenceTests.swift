@@ -17,7 +17,7 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
         let skills = app.buttons["newChat.skills"]
         let prompts = app.buttons["newChat.savedPrompts"]
         if before {
-            _ = try require(labeled("Photos", in: app))
+            _ = try require(labeled("Photos and videos", alternative: "Photos", in: app))
             XCTAssertFalse(skills.exists)
             XCTAssertFalse(prompts.exists)
             attach(app, "iphone-new-chat-add")

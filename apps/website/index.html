@@ -36,7 +36,7 @@
       content="Nekko Agent is a free, open-source local AI agent and model server. Run AI models on your own computer, offline, side by side with ChatGPT and Claude."
     />
     <meta name="twitter:image" content="https://nekkoagent.com/og.png?v=plum-3" />
-    <link rel="stylesheet" href="styles.css?v=20" />
+    <link rel="stylesheet" href="styles.css?v=21" />
     <link rel="stylesheet" href="fonts.css?v=1" />
     <!-- Structured data: so search and answer engines describe Nekko Agent accurately -->
     <script type="application/ld+json">
@@ -418,10 +418,10 @@
                 <label for="beta-email">YOUR EMAIL</label>
                 <div class="beta-field">
                   <input id="beta-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required aria-describedby="beta-note beta-age" />
-                  <button class="btn btn-primary" type="submit" data-cta="beta-submit-email">Get beta invites</button>
                 </div>
-                <!-- Unticked by default: product updates are a separate choice from the beta invite -->
-                <label class="beta-opt"><input type="checkbox" name="marketing" /> Also send me product updates</label>
+                <!-- Unticked by default: news is a separate choice from the beta invite. Above the button, so nobody signs up without seeing it -->
+                <label class="beta-opt"><input type="checkbox" name="marketing" /><span><b>Send me Nekko news too</b><span class="beta-opt-more">What's new and what we're working on. One email a month at most.</span></span></label>
+                <button class="btn btn-primary beta-go" type="submit" data-cta="beta-submit-email">Get beta invites</button>
                 <p class="beta-note" id="beta-note">We'll email you when spots open and new builds are ready to try.</p>
                 <p class="beta-note" id="beta-age">You must be 16 or older to sign up.</p>
                 <!-- Bots fill every field; people never see this one. The API fakes success when it is filled. -->
@@ -443,7 +443,7 @@
                 <p>You're in. Nekko will be in touch when new builds are ready to try.</p>
               </div>
             </form>
-            <p class="beta-privacy micro">We'll only use your email (and name, if you give it) to send beta invites, and product updates only if you tick the box. No spam, and we never share it. To be removed, email <a href="mailto:hello@nekkoagent.com" data-cta="beta-email-hello">hello@nekkoagent.com</a>. <a href="/privacy" data-cta="beta-privacy-policy">Privacy policy</a>. <a href="/beta" data-cta="beta-what-beta-means">What beta means</a>.</p>
+            <p class="beta-privacy micro">We'll only use your email (and name, if you give it) to send beta invites, and Nekko news only if you tick the box. No spam, and we never share it. To be removed, email <a href="mailto:hello@nekkoagent.com" data-cta="beta-email-hello">hello@nekkoagent.com</a>. <a href="/privacy" data-cta="beta-privacy-policy">Privacy policy</a>. <a href="/beta" data-cta="beta-what-beta-means">What beta means</a>.</p>
           </div>
         </div>
       </section>

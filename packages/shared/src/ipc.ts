@@ -2297,8 +2297,11 @@ export interface NekkoApi {
   requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
-  /** Check for a newer version (desktop: GitHub feed; web: server version). */
-  checkForUpdates(): Promise<UpdateInfo>;
+  /**
+   * Check for a newer version (desktop: GitHub feed; web: server version).
+   * `quiet`: a check nobody asked for, which never reports looking or failing.
+   */
+  checkForUpdates(options?: { quiet?: boolean }): Promise<UpdateInfo>;
   /** Download the available update (desktop only; web resolves immediately). */
   downloadUpdate(): Promise<UpdateInfo>;
   /** Install + relaunch (desktop) or reload the page (web). */
