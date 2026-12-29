@@ -352,6 +352,22 @@ jobs:
           fi
           npm run release -w @nekko-agent/desktop -- "-c.electronDist=$ELECTRON_DIST" ${EXTRA[@]+"${EXTRA[@]}"}
 
+      # What this release brought, beside the update feed: an installed app
+      # reads it on an update check to show people what they are missing
+      # (spec/desktop/update-prompts.md). One platform is enough, and the next
+      # step signs it with the feeds.
+      - name: Publish the highlights
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A recovery run builds an older tag, which may predate the file.
+          [ -f docs/hub/whats-new.json ] || exit 0
+          cp docs/hub/whats-new.json apps/desktop/release/whats-new.json
+          gh release upload "$RELEASE_TAG" apps/desktop/release/whats-new.json --clobber
+
       # Sign the update feed electron-builder just published (latest*.yml) with
       # the release signing key and upload `<file>.sig` beside each one; the
       # updater checks it against the key built into the app before trusting
@@ -602,6 +618,8 @@ jobs:
     name: Build nekkod for npm
     if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
+    with:
+      version: ${{ github.ref_name }}
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
   # engine daemons use npm Trusted Publishing only. Register each package per docs/signing.md.

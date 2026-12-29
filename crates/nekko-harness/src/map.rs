@@ -1030,6 +1030,8 @@ fn tool_call(b: &Value) -> Value {
         name = "agent_watch";
     } else if name == "mcp__nekko_bridge__set_chat_title" {
         name = "set_chat_title";
+    } else if name == "mcp__nekko_bridge__simulator" {
+        name = "simulator";
     }
     json!({ "id": str_at(b, "id").unwrap_or_default(), "name": name, "input": input, "executedBy": "claude-code" })
 }

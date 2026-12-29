@@ -624,7 +624,7 @@ struct ChatView: View {
                     .givesWayToNekko(pull, clear)
             }
             Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
-                     openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
+                     openVideoSettings: { showMedia = true }, openModels: { showModels = true }, photoInBox: { photoInBox = $0 })
                 .glowBox(glowBox)
                 .nekkoLedge()
         }
@@ -1565,6 +1565,8 @@ struct Composer: View {
     var openVoiceSettings: () -> Void = {}
     /// A Video chat's chip under the message box: its Configurations panel.
     var openVideoSettings: () -> Void = {}
+    /// The photo note's way to another model: the chat's model picker.
+    var openModels: () -> Void = {}
     /// Told when a photo comes into or leaves the box, so the panel's task row can follow.
     var photoInBox: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var app
@@ -1585,9 +1587,12 @@ struct Composer: View {
     @State private var images: [String] = []
     @State private var loadingPhotos = false
     @State private var error: String?
-    @State private var dictation = Dictation()
+    /// Listening, its commands and Talk are held by the app, per chat: turning a large iPhone rebuilds this box,
+    /// and what is being said carries on (#6077).
+    private var voiceKey: String { VoiceSessions.chat(chat.sessionId) }
+    private var dictation: Dictation { app.voices.dictation(for: voiceKey) }
     /// "Nekko, ..." commands in what is dictated, and the words for the message box.
-    @State private var voice = VoiceRunner()
+    private var voice: VoiceRunner { app.voices.runner(for: voiceKey) }
     /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
     @State private var suggestionVoiceWork = 0
     /// The first tap of the mic opens the first-use sheet instead of listening.
@@ -1597,7 +1602,7 @@ struct Composer: View {
     /// The first-use sheet waits out the double tap, so it knows which of the two was asked for.
     @State private var firstTap: Task<Void, Never>?
     /// The spoken conversation in the message box's place.
-    @State private var talk = Talk()
+    private var talk: Talk { app.voices.talk(for: voiceKey) }
     @Environment(PhoneChats.self) private var phone
     @State private var voiceTip = false
     /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
@@ -1684,7 +1689,7 @@ struct Composer: View {
             // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
             // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
             if talk.open {
-                TalkBar(talk: talk)
+                TalkBar(talk: talk, owner: voiceKey)
             } else {
             if let pair = chat.interpret { TranslatingChip(pair: pair, stop: stopTranslating) }
             VStack(spacing: 0) {
@@ -1692,7 +1697,7 @@ struct Composer: View {
                 if loadingPhotos {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Adding photos…").font(.caption)
+                        Text(photos.contains(where: \.isVideo) ? "Adding video…" : "Adding photos…").font(.caption)
                     }
                     .foregroundStyle(palette.inkSoft)
                     .padding(.horizontal, 12).padding(.top, 10)
@@ -1703,6 +1708,10 @@ struct Composer: View {
                         photos = []
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
+                    if let note = photoNote {
+                        PhotoNoteLine(note: note, model: chat.modelName ?? "", use: { useModel($0.id) }, choose: openModels)
+                            .padding(.horizontal, 12).padding(.top, 4)
+                    }
                 }
                 if let why = fileTray.error {
                     Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
@@ -1751,7 +1760,8 @@ struct Composer: View {
         }
         .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
         .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,
+                      matching: takesFiles ? .any(of: [.images, .videos]) : .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
@@ -1773,6 +1783,18 @@ struct Composer: View {
         .task(id: photos) {
             guard !photos.isEmpty else { return }
             loadingPhotos = true
+            // Videos go as files. Leaving the selection runs this again for the photos alone.
+            let videos = photos.filter(\.isVideo)
+            if !videos.isEmpty {
+                if store.conn == .online {
+                    await fileTray.add(videos: videos)
+                    guard !Task.isCancelled else { return }
+                    uploadFiles()
+                } else { fileTray.error = String(localized: "Files go only while your computer is connected.") }
+                loadingPhotos = false
+                photos.removeAll(where: \.isVideo)
+                return
+            }
             let loaded = await ImageAttachments.load(photos, toEdit: chat.isImageChat)
             if !Task.isCancelled { images = loaded }
             loadingPhotos = false
@@ -1849,6 +1871,9 @@ struct Composer: View {
         }
     }
 
+    /// Files, and so videos: not in a Photo or Voice chat, nor a saved copy.
+    private var takesFiles: Bool { !chat.isMediaChat && chat.savedAt == nil }
+
     private var addMenu: some View {
         ComposerAddMenu(identifier: "composer.add") {
             // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
@@ -1867,9 +1892,9 @@ struct Composer: View {
                     }
                 }
             } else {
-                AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
+                AddMenuRow(title: chat.isImageChat ? "Photos to edit" : takesFiles ? "Photos and videos" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
             }
-            if !chat.isMediaChat && chat.savedAt == nil {
+            if takesFiles {
                 AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
             }
             // Asked for by the user, so iOS shows its paste prompt only then.
@@ -2172,6 +2197,18 @@ struct Composer: View {
 
     private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
 
+    /// The chat's model can't see the photos in the box (#6060).
+    private var photoNote: PhotoNote? {
+        guard !chat.isMediaChat, let provider = chat.providerId else { return nil }
+        return PhotoNote.of(store.models[provider], modelId: chat.modelId, installsForFiles: store.pcSettings.installsForFiles)
+    }
+
+    private func useModel(_ id: String) {
+        Task {
+            do { try await chat.setOptions(providerId: chat.providerId, modelId: id) } catch { self.error = error.localizedDescription }
+        }
+    }
+
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 
     private func restoreDraft() {
@@ -2245,10 +2282,14 @@ struct Composer: View {
     /// Each segment once, in order, while this composer is on screen: words into the message, "Nekko, ..." commands run.
     private func bindVoice() {
         let store = store, id = chat.sessionId
+        app.voices.attach(voiceKey, "composer")
         dictation.previewEnabled = true
         voice.park = nil
         dictation.park = { Self.park($0, in: id, store.drafts) }
-        dictation.sink = { words in
+        // A Talk turn that was going on when the screen was rebuilt goes on with this screen's model of the chat.
+        if talk.open, let computer = store.activeId { talk.retarget(.computer(chat, computerId: computer)) }
+        // Words kept while the screen was rebuilt come first.
+        dictation.attach { words in
             voice.host = voiceHost
             suggestionVoiceWork += 1
             Task {
@@ -2264,10 +2305,18 @@ struct Composer: View {
     }
 
     /// The chat closed: listening stops, and words still on their way go to its saved draft as plain text.
+    ///
+    /// A rotation rebuilds this box and brings it back at once (#6077): the listening ends only if no box for this chat
+    /// is on screen a moment later.
     private func unbindVoice() {
-        dictation.sink = nil
-        voice.park = dictation.park
-        dictation.stopListening()
+        let dictation = dictation, voice = voice
+        app.voices.leave(voiceKey, "composer", now: {
+            dictation.detachSink()
+            voice.park = dictation.park
+        }, stop: {
+            dictation.releaseSink()
+            dictation.stopListening()
+        })
     }
 
     /// Words for a chat whose composer is not on screen: after its saved draft, which the composer shows when it opens.

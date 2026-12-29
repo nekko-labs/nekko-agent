@@ -118,6 +118,17 @@ pub fn route(channel: &str, args: &[Value]) -> Route {
     Route::Remote(computer, args)
 }
 
+/// Leave out what the other computer's version would refuse the whole call over.
+/// `route` only records how Auto picked the model, so the prompt is worth more than it.
+pub fn fit_version(channel: &str, args: &mut [Value], features: &[String]) {
+    if channel == "chat:send"
+        && !features.iter().any(|f| f == nekko_remote::hello::SEND_ROUTE)
+        && let Some(opts) = args.first_mut().and_then(Value::as_object_mut)
+    {
+        opts.remove("route");
+    }
+}
+
 fn unqualify(computer: &str, v: &mut Value) {
     let raw = |s: &str| split(s).filter(|(c, _)| *c == computer).map(|(_, r)| r.to_string());
     match v {
@@ -216,6 +227,21 @@ mod tests {
             route("tool:approve", &[json!("@gomi1234:s_abc"), json!("call_1"), json!(true)]),
             Route::Remote("gomi1234".into(), vec![json!("s_abc"), json!("call_1"), json!(true)])
         );
+    }
+
+    #[test]
+    fn an_auto_prompt_reaches_an_older_computer_without_its_route() {
+        let sent = json!({ "sessionId": "s1", "modelId": "m", "text": "hi", "route": { "quality": "normal" } });
+        let fitted = |channel: &str, features: &[&str]| {
+            let mut args = vec![sent.clone()];
+            fit_version(channel, &mut args, &features.iter().map(|f| f.to_string()).collect::<Vec<_>>());
+            args.remove(0)
+        };
+        let without = json!({ "sessionId": "s1", "modelId": "m", "text": "hi" });
+        assert_eq!(fitted("chat:send", &[]), without);
+        assert_eq!(fitted("chat:send", &["session:page"]), without);
+        assert_eq!(fitted("chat:send", nekko_remote::hello::FEATURES), sent);
+        assert_eq!(fitted("chat:queue", &[]), sent, "only a send carries it");
     }
 
     #[test]

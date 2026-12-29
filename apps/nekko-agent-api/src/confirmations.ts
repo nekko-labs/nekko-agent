@@ -33,7 +33,7 @@ const COPY: Record<string, { subject: string; line: string; button: string; igno
   },
 };
 const copyFor = (list: string) => COPY[list] ?? COPY.beta;
-const LINK_DAYS = 7;
+export const LINK_DAYS = 7;
 
 export interface Email {
   to: string;
@@ -207,7 +207,7 @@ export function confirmationBody(list: string, confirm: string, unsubscribe: str
       para("Hi there,"),
       para(copy.line),
       action(copy.button, confirm),
-      para(`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`),
+      para(`The link lasts ${LINK_DAYS} days. ${copy.ignore}`),
       signOff("Thanks,", "The Nekko Agent team"),
     ],
     why: copy.why,
@@ -226,6 +226,23 @@ export async function confirmTokenValid(db: Db, token: string): Promise<boolean>
   return rows.length > 0;
 }
 
+/** The signup a confirm link already confirmed, so opening it again shows the same page instead of "expired". */
+export async function alreadyConfirmed(db: Db, token: string): Promise<ConfirmedSignup | null> {
+  if (!token || token.length > 100) return null;
+  const { rows } = await db.query<ConfirmedRow>(
+    `select ${CONFIRMED_COLUMNS} from signups where confirm_token_hash = $1 and status in ('confirmed', 'invited', 'joined')`,
+    [hashToken(token)],
+  );
+  return rows[0] ? confirmedSignup(rows[0]) : null;
+}
+
+/** What a confirm link that no longer works was for. Null when nothing matches it. */
+export async function confirmTokenList(db: Db, token: string): Promise<string | null> {
+  if (!token || token.length > 100) return null;
+  const { rows } = await db.query<{ list: string }>("select list from signups where confirm_token_hash = $1", [hashToken(token)]);
+  return rows[0]?.list ?? null;
+}
+
 /** Whether an unsubscribe link belongs to a signup, or was already used. */
 export async function unsubscribeTokenKnown(db: Db, token: string): Promise<boolean> {
   if (!token || token.length > 100) return false;
@@ -234,20 +251,34 @@ export async function unsubscribeTokenKnown(db: Db, token: string): Promise<bool
   return (await db.query("select 1 from used_unsubscribe_tokens where token_hash = $1", [hashToken(token)])).rows.length > 0;
 }
 
-export interface ConfirmedSignup { id: string; email: string; list: string; unsubscribeToken: string }
+export interface ConfirmedSignup {
+  id: string;
+  email: string;
+  list: string;
+  unsubscribeToken: string;
+  confirmedAt: Date;
+  /** Their place in the order beta members confirmed; never changes or gets reused. Null on other lists. */
+  betaNumber: number | null;
+}
 
-/** Uses a confirm token once. Null for an expired, used or unknown token. */
+interface ConfirmedRow { id: string; email: string; list: string; unsubscribe_token: string; confirmed_at: Date | string | null; created_at: Date | string; beta_number: number | null }
+const CONFIRMED_COLUMNS = "id, email, list, unsubscribe_token, confirmed_at, created_at, beta_number";
+const confirmedSignup = (r: ConfirmedRow): ConfirmedSignup => ({
+  id: r.id, email: r.email, list: r.list, unsubscribeToken: r.unsubscribe_token,
+  confirmedAt: new Date(r.confirmed_at ?? r.created_at), betaNumber: r.beta_number,
+});
+
+/** Uses a confirm token once, and gives a beta signup its number. Null for an expired, used or unknown token. The hash stays, for `alreadyConfirmed`. */
 export async function confirmSignup(db: Db, token: string): Promise<ConfirmedSignup | null> {
   if (!token || token.length > 100) return null;
-  const { rows } = await db.query<{ id: string; email: string; list: string; unsubscribe_token: string }>(
+  const { rows } = await db.query<ConfirmedRow>(
     `update signups set status = 'confirmed', confirmed_at = now(), updated_at = now(),
-       confirm_token_hash = null, confirm_expires_at = null
+       beta_number = case when list = 'beta' then coalesce(beta_number, nextval('beta_number_seq')::int) end
      where confirm_token_hash = $1 and confirm_expires_at > now() and status = 'pending'
-     returning id, email, list, unsubscribe_token`,
+     returning ${CONFIRMED_COLUMNS}`,
     [hashToken(token)],
   );
-  const row = rows[0];
-  return row ? { id: row.id, email: row.email, list: row.list, unsubscribeToken: row.unsubscribe_token } : null;
+  return rows[0] ? confirmedSignup(rows[0]) : null;
 }
 
 /**
@@ -271,17 +302,7 @@ export async function unsubscribe(db: Db, token: string): Promise<boolean> {
   });
 }
 
-/**
- * A page whose one button posts back to `action`. The confirm and unsubscribe
- * links land here instead of acting on open: mail security scanners open every
- * link in a message, and would otherwise confirm signups nobody made or
- * unsubscribe people who never asked.
- */
-export function buttonPage(title: string, text: string, action: string, button: string): string {
-  return page(title, `<p>${escape(text)}</p><form method="post" action="${escape(action)}"><button type="submit">${escape(button)}</button></form>`);
-}
-
-/** The small branded page the confirm and unsubscribe links land on. */
+/** The small branded page people come back to after checkout. The signup links have their own (signup-pages.ts). */
 export function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · Nekko Agent</title>

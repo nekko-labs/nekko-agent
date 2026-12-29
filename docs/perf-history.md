@@ -15,6 +15,37 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #6036 Agents stays ready behind every page (2026-12-29)
+Area: renderer, Agents
+Result: mixed: faster return, a little more memory and CPU while away
+Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, production renderer on the Local Web UI, the same debug nekkod for both. Six chats on the board, 60 chats of 400 messages. Measured on Library 14 s after leaving Agents, so past the ten seconds the earlier build kept it. Two runs per build, order before, after, after, before. `node scripts/perf/library-switch.mjs --away`.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Return to Agents, click to chats on screen | 232 / 200 ms | 140 / 143 ms |
+| Page heap, away | 18.0 / 18.0 MB | 21.6 / 21.6 MB |
+| Browser private memory, away and idle | 589 / 618 MB | 633 / 644 MB |
+| Browser private memory, away with six chats working | 548 / 552 MB | 560 / 561 MB |
+| Page main thread, away and idle | 0.5 / 0.6 % | 2.7 / 2.7 % |
+| Page main thread, away with six chats working | 0.5 / 0.8 % | 2.5 / 2.5 % |
+
+Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
+
+### #6089 iPhone: dragging New chat up and down (2026-12-29)
+Area: iPhone app, main thread
+Result: improvement
+Conditions: Apple Silicon Mac, iPhone 18 Pro simulator, iOS 27.2, 60 Hz, Release build with the debug fixtures, three synthetic computers with 1,500 chats each. A temporary probe in the app moved the open composer up to 240 pt down and back for 6 s, three times; the range is over the three. Main thread time is from each wake of the run loop to its next sleep. Not measured on an iPhone, nor at 120 Hz, where a frame has 8.3 ms.
+
+| While dragging | Before | After |
+|---|---:|---:|
+| Main thread per frame | 20.3 to 23.6 ms | 7.2 ms |
+| Gap between frames, median | 25.4 to 28.5 ms | 16.7 ms |
+| Gap between frames, 95th percentile | 43.4 to 46.7 ms | 16.7 ms |
+| Smoke pictures drawn in 6 s | 441 to 511 | 184 to 188 |
+| Waiting for a smoke picture in 6 s | 973 to 1,172 ms | 24 to 29 ms |
+
+Why: the smoke behind New chat is as tall as what sits on it, so each step of a drag gave it a new size, new pictures and two or three drawings a frame, and past the third picture the main thread waits for the screen. It now keeps its picture and stretches it, and draws only on its own 30 a second. With the smoke off the old build still took 11.0 to 11.6 ms a frame, because each step built the whole New chat screen again; only the parts that move read the drag now (8.3 to 8.5 ms with both). Moving Agents behind it only where it is drawn, not in layout, gave the rest: its rows were laid out again on every frame. Scrolling an open chat with the smoke moving was already smooth (16.7 ms at the 95th percentile, 1.6 to 2.0 ms a frame).
+
 ### #6021 Going back and forth between Agents and Library (2026-12-29)
 Area: renderer, Library, Agents
 Result: improvement

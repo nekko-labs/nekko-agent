@@ -16,6 +16,7 @@
 //! `nekko-tools`' shell, which kills the whole tree on a timeout.
 
 use crate::hub::Hub;
+use nekko_automation::one_list;
 pub use nekko_automation::tasks::CHANNELS as TASK_CHANNELS;
 use nekko_automation::tasks::{self, TaskHost, Tasks};
 pub use nekko_automation::training::{CHANNELS as TRAINING_CHANNELS, TOOL_CHANNEL as TRAINING_TOOL};
@@ -27,7 +28,7 @@ use nekko_store::SessionStore;
 use serde_json::{Value, json};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -51,12 +52,22 @@ impl Automation {
         let dispatch: Arc<OnceLock<Dispatcher>> = Arc::default();
         let cloud: Arc<OnceLock<Arc<Cloud>>> = Arc::default();
         let dir = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-        let engine = Arc::new(Engine { store, settings, hub, dispatch: dispatch.clone(), cloud: cloud.clone() });
+        let lists: Arc<OnceLock<Lists>> = Arc::default();
+        let engine = Arc::new(Engine {
+            store,
+            settings,
+            hub,
+            dispatch: dispatch.clone(),
+            cloud: cloud.clone(),
+            lists: lists.clone(),
+            told: Mutex::default(),
+        });
         let clock = Tasks::system_clock();
         let ids: tasks::Ids = Arc::new(tasks::random_uuid);
         let tasks = Tasks::new(&dir, engine.clone(), clock.clone(), ids.clone());
         let workflows = Workflows::new(&dir, engine.clone(), clock.clone(), ids.clone());
         let training = Training::new(&dir, engine, clock, ids);
+        let _ = lists.set(Lists { tasks: Arc::downgrade(&tasks), workflows: Arc::downgrade(&workflows) });
         Self { dir, tasks, workflows, training, dispatch, cloud }
     }
 
@@ -93,6 +104,12 @@ impl Automation {
     }
 
     pub fn start(&self) {
+        // Before anything runs, so a task due now runs once, from the one list.
+        match self.workflows.move_tasks() {
+            Ok(0) => {}
+            Ok(n) => eprintln!("automations: moved {n} chat task(s) into the one list"),
+            Err(e) => eprintln!("automations: {e}"),
+        }
         self.tasks.start();
         let w = self.workflows.clone();
         let dir = self.dir.clone();
@@ -108,7 +125,7 @@ impl Automation {
 
     pub async fn route(&self, channel: &str, args: &[Value]) -> Result<Value, String> {
         if TASK_CHANNELS.contains(&channel) {
-            self.tasks.route(channel, args).await
+            self.route_task(channel, args).await
         } else if WORKFLOW_CHANNELS.contains(&channel) {
             self.workflows.route(channel, args).await
         } else if TRAINING_CHANNELS.contains(&channel) || channel == TRAINING_TOOL {
@@ -117,6 +134,46 @@ impl Automation {
             Err(format!("{channel} is not served here"))
         }
     }
+}
+
+impl Automation {
+    /// The task channels, over both stores: once and recurring tasks are kept
+    /// with the automations (#5803), and clients that know tasks see them here.
+    async fn route_task(&self, channel: &str, args: &[Value]) -> Result<Value, String> {
+        let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
+        let id = arg(0).as_str().unwrap_or("");
+        match channel {
+            "tasks:list" => {}
+            "task:create" if one_list::belongs(arg(0)) => {
+                let task = self.tasks.build(arg(0)).await?;
+                self.workflows.adopt(&task)?;
+            }
+            "task:update" if self.workflows.is_chat_task(id) => self.workflows.update_chat_task(id, arg(1)),
+            "task:delete" if self.workflows.is_chat_task(id) => self.workflows.delete(id).await,
+            "task:runNow" if self.workflows.is_chat_task(id) => {
+                let (workflows, id) = (self.workflows.clone(), id.to_string());
+                tokio::spawn(async move { workflows.run(&id).await });
+                return Ok(Value::Null);
+            }
+            _ => {
+                let answer = self.tasks.route(channel, args).await?;
+                if !answer.is_array() {
+                    return Ok(answer);
+                }
+            }
+        }
+        let mut all = self.tasks.list();
+        all.extend(self.workflows.chat_tasks());
+        let made = |t: &Value| nekko_js::to_number(t.get("createdAt"));
+        all.sort_by(|a, b| nekko_automation::json::cmp_numbers(made(b), made(a)));
+        Ok(Value::Array(all))
+    }
+}
+
+/// The two stores, for telling clients about tasks in either.
+struct Lists {
+    tasks: Weak<Tasks>,
+    workflows: Weak<Workflows>,
 }
 
 /// Run a chat turn (`send`), listening on the bus meanwhile for the chat's
@@ -171,6 +228,9 @@ struct Engine {
     hub: Hub,
     dispatch: Arc<OnceLock<Dispatcher>>,
     cloud: Arc<OnceLock<Arc<Cloud>>>,
+    lists: Arc<OnceLock<Lists>>,
+    /// The chat automations last sent as tasks, so a run elsewhere sends nothing.
+    told: Mutex<Vec<Value>>,
 }
 
 /// Before main.rs sets the router.
@@ -247,12 +307,17 @@ impl TaskHost for Engine {
         Box::pin(Engine::delete_session(self, id.to_string()))
     }
 
-    fn send_chat(&self, opts: Value) -> tasks::BoxFut<'_, Result<(), String>> {
-        Box::pin(Engine::send(self, opts))
+    /// With the turn's own failure, so the task can say why it did nothing.
+    fn send_chat(&self, opts: Value) -> tasks::BoxFut<'_, Result<Option<String>, String>> {
+        Box::pin(async move { capture_turn_error(&self.hub, &opts, Engine::send(self, opts.clone())).await })
     }
 
     fn notify(&self, list: &Value) {
-        self.hub.publish("tasks:updated", list.clone(), false);
+        let mut all = list.as_array().cloned().unwrap_or_default();
+        if let Some(w) = self.lists.get().and_then(|l| l.workflows.upgrade()) {
+            all.extend(w.chat_tasks());
+        }
+        self.hub.publish("tasks:updated", Value::Array(all), false);
     }
 
     fn activity(&self, idle_after_secs: f64) -> tasks::BoxFut<'_, Option<Value>> {
@@ -450,6 +515,21 @@ impl WorkflowHost for Engine {
 
     fn notify(&self, snapshot: &Value) {
         self.hub.publish("workflows:updated", snapshot.clone(), false);
+        // Clients that know tasks hear of the ones kept here too. Both reads
+        // are lock-free: this runs while a store's lock is held.
+        let Some(lists) = self.lists.get() else { return };
+        let (Some(tasks), Some(workflows)) = (lists.tasks.upgrade(), lists.workflows.upgrade()) else { return };
+        let mut chats = workflows.chat_tasks();
+        {
+            let mut told = self.told.lock().unwrap_or_else(|e| e.into_inner());
+            if *told == chats {
+                return;
+            }
+            *told = chats.clone();
+        }
+        let mut all = tasks.peek();
+        all.append(&mut chats);
+        self.hub.publish("tasks:updated", Value::Array(all), false);
     }
 
     fn activity(&self, idle_after_secs: f64) -> BoxFut<'_, Option<Value>> {

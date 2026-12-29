@@ -402,6 +402,7 @@ internal fun Composer(
             // Photos going with the message sit in the box with its text, as on the iPhone (#2043).
             if (attach != null && (photos.isNotEmpty() || attach.state.busy)) {
                 Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { PhotoStrip(photos, attach.state.adding, attach.onRemove) }
+                attach.note?.let { Box(Modifier.padding(horizontal = 6.dp)) { it() } }
             }
             if (attach != null && clips.isNotEmpty()) {
                 Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { ClipStrip(clips, attach.onRemoveClip) }
@@ -771,6 +772,8 @@ class AttachUi(
     val onRemoveClip: (String) -> Unit = {},
     /** Pictures pasted from the clipboard (the long-press menu's Paste on a copied image): added like picked photos. */
     val onPasteImages: ((List<android.net.Uri>) -> Unit)? = null,
+    /** Under the photos: the picked model can't see them ([PhotoNoteLine]). */
+    val note: (@Composable () -> Unit)? = null,
     /** A Voice chat: + attaches a recording or video (it goes to the computer like a clip), not photos. */
     val recordings: Boolean = false,
 )
@@ -902,6 +905,41 @@ private fun PlusMenu(
         if (create?.chats == true) {
             HorizontalDivider(color = p.line)
             row(stringResource(PlusList.NEW_CHAT.label), Icons.Filled.AddComment, "composer.newChat") { category = PlusList.NEW_CHAT }
+        }
+    }
+}
+
+/** Under the photos, before sending: [model] can't see them, with a model that can (#6060, the iPhone's `PhotoNoteLine`). */
+@Composable
+internal fun PhotoNoteLine(note: com.nekko.protocol.PhotoNote, model: String, onUse: (com.nekko.protocol.ModelInfo) -> Unit, onChoose: () -> Unit) {
+    val p = Nekko.palette
+    val waits = note.reason == com.nekko.protocol.PhotoNote.Reason.DOWNLOADS
+    Column {
+        Text(
+            stringResource(
+                when (note.reason) {
+                    com.nekko.protocol.PhotoNote.Reason.BLIND -> R.string.photo_note_blind
+                    com.nekko.protocol.PhotoNote.Reason.NEEDS_FILE -> R.string.photo_note_needs_file
+                    com.nekko.protocol.PhotoNote.Reason.DOWNLOADS -> R.string.photo_note_downloads
+                },
+                model,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (waits) p.inkSoft else p.warning,
+            modifier = Modifier.padding(top = 4.dp).testTag("composer.photoNote"),
+        )
+        if (!waits) {
+            TextButton(
+                onClick = { note.use?.let(onUse) ?: onChoose() },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("composer.photoNote.switch"),
+            ) {
+                Text(
+                    note.use?.let { stringResource(R.string.photo_note_use, it.name) } ?: stringResource(R.string.photo_note_choose),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.accent,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

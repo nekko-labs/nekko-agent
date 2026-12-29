@@ -213,6 +213,9 @@ public enum Channels {
         fleetRunners, "sessions:finderText",
         // Allowed for clients that aren't this app: a connected computer's plan changes and model settings.
         "chat:steer", chatInterruptQueued, "engine:settings", "engine:saveModelPreset", "engine:unloadAll", "model:load",
+        // Making and changing automations after the owner's yes on the computer (#5832). No screen here calls them yet.
+        "automations:access", "automations:flow", "task:create", "task:delete", "task:update",
+        "workflow:cancel", "workflow:create", "workflow:delete", "workflow:update",
         // IO-33 FA-3, FA-6 (Terminal.swift).
         TerminalChannels.list, TerminalChannels.tail, TerminalChannels.sshHosts, TerminalChannels.create, TerminalChannels.sshOpen,
         TerminalChannels.write, TerminalChannels.resize, TerminalChannels.signal, TerminalChannels.close,
@@ -868,6 +871,8 @@ public struct PcSettings: Equatable, Sendable {
     public var connectors: [String]? = nil
     /// The computer shows Fleet (`experimental.fleet`); read only here.
     public var fleet = false
+    /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
+    public var installsForFiles = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -907,6 +912,7 @@ public struct PcSettings: Equatable, Sendable {
         if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.fleet = v["experimental"]?.flag("fleet") == true
+        out.installsForFiles = v.flag("installForFiles")
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
         if v["mediaConfigurations"] != nil {

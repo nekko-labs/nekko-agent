@@ -5,6 +5,8 @@
  * user's data). Report only, about half a minute.
  *
  *   node scripts/perf/library-switch.mjs [--renderer <built renderer dir>] [--laps 6] [--slowdown 4]
+ *   node scripts/perf/library-switch.mjs --away   what Agents costs while you are on Library: memory, and
+ *                                                 the page's main-thread time with no chat and six chats working
  *
  * Per click: `shown` is click to the page laid out plus a frame, `gap` the
  * longest wait between frames and `blocked` the long-task time in the 1.5 s
@@ -17,7 +19,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPortFree, killTree, launchBrowser } from './lib/browser.mjs';
 import { connectCdp } from './lib/cdp.mjs';
+import { boardMemory } from './lib/board-memory.mjs';
 import { transcript } from './lib/content.mjs';
+import { STREAM_TRIGGER, startMockProvider } from './lib/mock-provider.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -27,6 +31,8 @@ const LAPS = Number(opt('laps', 6));
 const SLOWDOWN = Number(opt('slowdown', 1));
 const PORT = 4396;
 const CDP_PORT = 9396;
+const MOCK_PORT = 4397;
+const AWAY = args.includes('--away');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const data = mkdtempSync(join(tmpdir(), 'nekko-library-perf-'));
@@ -60,7 +66,7 @@ function seed() {
   };
   writeFileSync(join(data, 'settings.json'), JSON.stringify({
     theme: 'dark', defaultProviderId: 'mock', defaultModelId: 'mock-1', commandWall: wall,
-    providers: [{ id: 'mock', kind: 'openai-compat', label: 'Perf mock', baseUrl: 'http://127.0.0.1:9/v1', enabled: true }],
+    providers: [{ id: 'mock', kind: 'openai-compat', label: 'Perf mock', baseUrl: `http://127.0.0.1:${MOCK_PORT}/v1`, enabled: true }],
     workspaces: [{ id: 'w1', name: 'project', path: project }], onboarding: { completedAt: now },
   }));
   return wall;
@@ -91,9 +97,31 @@ async function visit(name, selector) {
   return { shown: Math.round(shown), gap: Math.round(gap), blocked: Math.round(blocked), chats: count('session:get'), dirs: count('dir:list'), channels };
 }
 
-let server, browser, cdp;
+/** Agents left for Library: past the ten seconds an earlier build kept it, then idle, then with six chats working. */
+async function away(url) {
+  const open = (name) => cdp.evaluate(`document.querySelector('nav button[aria-label="${name}"]').click()`);
+  const mainThread = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value;
+  const busy = async (seconds) => { const a = await mainThread(); await sleep(seconds * 1000); return Math.round(((await mainThread()) - a) / seconds * 1000) / 10; };
+  const memory = async () => { const m = await boardMemory(cdp, browser.proc.pid, server.pid); return { heapMB: Math.round(m.usedSize / 1e5) / 10, browserMB: Math.round((m.browserPrivate ?? 0) / 1e6), nodes: m.nodes }; };
+  await cdp.send('Performance.enable');
+  console.log('on Agents', JSON.stringify(await memory()));
+  await open('Library');
+  await sleep(14_000);
+  console.log('on Library, idle', JSON.stringify({ ...(await memory()), mainThreadPct: await busy(8) }));
+  for (const id of ids.slice(0, 6)) {
+    void fetch(`${url}api/chat:send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: [{ sessionId: id, providerId: 'mock', modelId: 'mock-1', text: `${STREAM_TRIGGER} write the report` }] }) }).catch(() => {});
+  }
+  await sleep(4000);
+  const working = mock.state.streamsStarted - mock.state.streamsFinished;
+  const mainThreadPct = await busy(8);
+  console.log('on Library, chats working', JSON.stringify({ working, stillWorking: mock.state.streamsStarted - mock.state.streamsFinished, mainThreadPct, ...(await memory()) }));
+  console.log('back to Agents', JSON.stringify({ shown: (await cdp.call(visit, 'Agents', 'main .msg-ai')).shown }));
+}
+
+let server, browser, cdp, mock;
 try {
   await assertPortFree(PORT);
+  mock = await startMockProvider({ port: MOCK_PORT, tokensPerSecond: 100, replyTokens: 7000 });
   const wall = seed();
   server = spawn(process.execPath, [join(ROOT, 'apps/local-web-ui/dist/index.js')], {
     cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
@@ -122,13 +150,15 @@ try {
   }
   await sleep(3000);
   if (SLOWDOWN > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
+  if (AWAY) await away(url);
   const rows = { Library: [], Agents: [] };
-  for (let lap = 0; lap < LAPS; lap++) {
+  for (let lap = 0; lap < (AWAY ? 0 : LAPS); lap++) {
     rows.Library.push(await cdp.call(visit, 'Library', '[data-library-tile]'));
     rows.Agents.push(await cdp.call(visit, 'Agents', 'main .msg-ai'));
   }
   const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
   for (const [name, list] of Object.entries(rows)) {
+    if (!list.length) continue;
     const again = list.slice(1);
     const { channels, ...first } = list[0];
     console.log(name, 'first', JSON.stringify(first));
@@ -139,6 +169,7 @@ try {
   try { cdp?.close(); } catch { /* gone */ }
   await browser?.close();
   if (server) killTree(server);
+  await mock?.close();
   await sleep(500);
   rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }

@@ -7,10 +7,10 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch and phone welcome below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except the switch, the phone welcome, one list and what a phone may change below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
-- Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (proposed).
+- Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (phone changes accepted, the icon still open).
 - Designs: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-experience-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-automations-design.html). The approved [office welcome](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-welcome-options-design-v2.html) replaces the train in the earlier designs.
 - The page's place in the sidebar and its icon are #5802 and #5830.
 
@@ -20,6 +20,18 @@ area: automation
 - It changes nothing yet, and its description says so. The first screen that reads it changes that description in the same PR.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
 - The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
+
+## One list `[implemented 2026-12-29, #5803; engine, daemon and renderer tests, hidden captures]`
+
+- The once and recurring tasks made in chats are automations in `workflows.json`, with one step and their chat. They are in the Automations list beside the rest, under **From chats**. No switch is needed for it.
+- **They run as before:** in the same chat, with the prompt as the person wrote it, on time to the second, under the same run policy and pause. A failure is told by the chat, so the automation does not tell it a second time.
+- **The move** happens when the daemon starts, before anything runs. An automation is written before its task goes, so a move cut short finishes the next time without doubling. A file that cannot be read is left alone. `tasks-before-one-list.json` keeps the first copy.
+- **What they keep:** id, name, times, on or off, how they ended, result, run count, model, project, profile and chat. A run due during the move happens once.
+- **Going back to an older version** loses none of them: it reads the same file, and finds an interval or a cron it can run. Tasks added there join the list at the next update.
+- **Older phones, computers and the command line** still ask for tasks and still get them, and their changes reach the automation. A paired client's `workflows:list` leaves the chat ones out unless it asks (`includeChats`), so none shows twice.
+- **Once** is a time on the schedule trigger. After its run the automation is off and says done.
+- **Said once:** the first visit after the move says all of them are in one list now.
+- **Not moved:** background agents (open question 1) and the ones Nekko Agent made for the person (Built in).
 
 ## Rules for every screen
 
@@ -44,7 +56,7 @@ The office shows Nekko and his crew working on five examples:
 
 ### Phone office welcome (#5838)
 
-**Status: implemented for iPhone and Android; not shipped.** Saving on the phone is outside this change and remains #5832.
+**Status: implemented for iPhone and Android; not shipped.** Saving on the phone is outside this change: the computer accepts it since #5832, and no phone screen uses it yet.
 
 - Open **Automations** after the computer successfully returns no scheduled tasks or workflows. Loading, errors, and populated lists do not show the office or change their existing controls.
 - Tap a room or one of the five named example controls, or swipe across the illustration. The room zooms in, the runners return to their desks, and the example plays through its steps top to bottom, including parallel checks, retries and a wait for approval. Reduced motion shows the still office and completed steps. The example data is fictional and the preview does not run a job.
@@ -80,7 +92,7 @@ One screen for every new automation. The chat is on the left. The flow is on the
 
 - The list is the page. The day is on one line, then **Needs you**, **Running** and **On**, in that order. Empty groups are not shown.
 - A row has its small shape, its name, its last result in words, when it runs next and its switch.
-- Automations made in a chat and automations made on the page are the same thing in the same list (#5803). A page shown once after the update says so. All of them keep their times, results, chat and on or off state.
+- Automations made in a chat and automations made on the page are the same thing in the same list ([One list](#one-list-implemented-2026-12-29-5803-engine-daemon-and-renderer-tests-hidden-captures)).
 - **Pause all** says since when. Rows keep their own switches. Runs started by hand still work.
 - Search (names and what steps say), grouping by what starts it or by group, filters and selecting several appear once there are enough to need them. It stays fast with 200.
 - **Built in** and **CI runners** stay as tabs beside **Yours**.
@@ -143,7 +155,27 @@ iPhone and Android have the same features, each in its own platform's style.
 - **Answer** from the lock screen after unlocking. Nothing private shows on a locked screen unless the person allows it.
 - **Away from the computer:** the phone shows what it last knew and says so. A change waits and is sent when the computer is back. If both changed, the newer one is shown and the other is kept.
 
-**What a phone may change `[proposed, waiting for Philip]`.** Today a paired computer lets a phone list automations and run one, and refuses making, changing, stopping and deleting. The proposal: one yes on the computer for each phone, asked the first time that phone turns on or changes an automation. The Change switch must be on too, and each change carries the signed proof phones already use. The yes is listed with that phone in Settings and can be taken back there. Turning one off or pausing never waits for it. The computer does the checking, not the phone's screen. Until this is confirmed the computer keeps refusing.
+### What a phone may change (#5832)
+
+**Status: implemented on the computer; tested with a simulated phone against the real daemon. No phone screen uses it yet** (#5834, #5836, #5839, #5840), so nothing changes for someone holding a phone today.
+
+- **One yes on the computer for each phone.** The first time a phone tries to make, change, delete or stop an automation, the computer refuses it with `automations-ask` and asks its owner. The question says that automations keep running after the phone is gone and can run commands and use connected accounts. **Not now** has the focus, so Enter is never a yes. After a no, the same phone cannot ask again for 10 minutes.
+- **What the yes does not replace.** The Change switch must be on, and every change carries a fresh signed proof. The yes is held for the key that signed the asking call; another key needs its own.
+- **Where it is kept.** Settings > Remote access > What phones can do lists who allowed the phone and when, with **Take back**. Revoking the phone, signing out of remote access or rotating the secret clears it. Phones signed in through a Nekko Cloud account are listed and asked the same way.
+- **A phone cannot give itself the yes.** Allowing and taking back are `remote:` calls, which no phone or paired computer may make. Allowing also takes the authenticator on the computer when that is set up.
+- **Turning off never waits for the yes.** A patch that is exactly `{ enabled: false }` or `{ status: 'paused' }` passes without it. Anything beside it makes it an ordinary change. The Change switch and the proof still apply.
+- **Reading a flow.** `automations:flow` gives a phone one automation's steps. Values that look like credentials, environment values and webhook secrets arrive as hidden markers. Saving a marker back restores the value only in the same step with nothing else in it changed, so a phone cannot move a hidden value into a step that sends it somewhere. `automations:access` tells a phone whether it has the yes.
+- **What a phone can never set.** A webhook secret (the computer makes a new one and does not show it to the phone), another agent profile, and fields the computer keeps for itself. Unknown fields are refused, not dropped. Copying an automation and sending it a made-up event stay on the computer.
+- **Changes that let an automation do more** also take the authenticator code when it is set up:
+  - wider tools, dropping "local models only" or the separate checkout for a pull request, and a new webhook start;
+  - making a task, or an automation with every tool. A task has every tool of its folder;
+  - in one that runs commands, starts another automation or has more than reading tools: any change to what its steps do, to their order, or to its folder. A command is filled in from the steps before it, so an edit to any of them can change what runs;
+  - in one that runs commands or starts another automation: its name and what triggers it, except its times. Those are filled in too;
+  - for a task: its words, its end condition or its folder.
+  Turning one back on, changing its times, and renaming one without commands never take the code. An automation made in a chat is judged the same whether the phone changes it as a task or as an automation.
+- **The yes is a large one.** An automation can run commands, so a phone that has the yes can in effect run commands on that computer. The question says so.
+- **Activity.** Every one of these calls is in that phone's activity, done or refused, with the reason.
+- **Old and new together.** An old phone never calls these and works as before. A new phone on an old computer is refused `channel-denied`, as today.
 
 ### Android setup request lifetime (#5838)
 
@@ -170,4 +202,3 @@ iPhone and Android have the same features, each in its own platform's style.
 
 1. **A one-off background task** (send now, keep working): an automation, or only a chat? Recommended: only a chat. #5803 can build that and change it later.
 2. **How many times must something be asked before it is suggested?** The design shows two. Three gives fewer and better suggestions. It is one number, so #5813 can start.
-3. **Is one yes on the computer for each phone the right check?** Phone screens can be built against a computer that still refuses. Only #5832 waits for the answer.

@@ -55,6 +55,13 @@ async fn reads_a_repository_and_a_plain_folder() {
     );
     assert_eq!(s["head"].as_str().map(str::len), Some(7));
     assert!(s.get("worktree").is_none() && s.get("pr").is_none());
+    // Looking is not using: a read that finds a file newer than the index leaves the index alone,
+    // so an idle worktree keeps its age.
+    let index = dir.join(".git/index");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(73 * 60 * 60);
+    std::fs::File::options().write(true).open(&index).unwrap().set_modified(old).unwrap();
+    g.status("w2", Some(&dir.to_string_lossy()), true).await;
+    assert!(std::fs::metadata(&index).unwrap().modified().unwrap().elapsed().unwrap().as_secs() > 72 * 60 * 60);
     // Cached: a new file does not show until the cache ages out or a caller forces it.
     std::fs::write(dir.join("c.txt"), "c").unwrap();
     assert_eq!(g.status("w2", Some(&dir.to_string_lossy()), false).await["dirtyCount"], json!(1));

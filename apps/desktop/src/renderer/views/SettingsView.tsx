@@ -38,6 +38,7 @@ import { hasAppChrome } from '../chrome.js';
 import { ServiceLoadState } from '../components/ServiceLoadState.js';
 import { ServiceManagement } from '../components/ServiceManagement.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { MergedWorktreeSettings } from '../components/MergedWorktrees.js';
 import { SettingsSearch } from '../components/SettingsSearch.js';
 import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
@@ -1101,11 +1102,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
           <option value="local-changes">{tx('HEAD plus tracked local edits')}</option>
         </select>
       } />
-      <SettingRow
-        title={tx('Remove worktrees after their PR merges')}
-        detail={tx('Checked hourly. Worktrees with local changes, untracked files or a running chat are kept.')}
-        control={<Toggle aria-label={tx('Remove worktrees after their PR merges')} on={settings.gitManagement?.removeMerged !== false} onChange={(v) => update({ gitManagement: { ...settings.gitManagement, removeMerged: v } })} />}
-      />
+      <MergedWorktreeSettings value={settings.gitManagement} onChange={(gitManagement) => update({ gitManagement })} />
     </SettingsSection>
   );
 }
@@ -1354,7 +1351,9 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
     ? isWeb ? tx('A newer build is ready.') : tx('Update available: v{version}', { version: status?.version ?? '' })
     : stage === 'downloaded'
       ? tx('Ready to install v{version}.', { version: status?.version ?? '' })
-      : stage === 'downloading'
+      : stage === 'waiting'
+        ? tx('Restarting when your agents finish.')
+        : stage === 'downloading'
         ? tx('Downloading v{version}', { version: status?.version ?? '' })
         : stage === 'installing'
           ? tx('Installing v{version} and restarting.', { version: status?.version ?? '' })
@@ -1410,6 +1409,7 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
             <button className="btn btn-ghost py-1 text-xs" onClick={updater.skip}>{tx('Skip')}</button>
           </>
         )}
+        {stage === 'waiting' && <button className="btn btn-ghost py-1 text-xs" onClick={updater.cancelInstall}>{tx('Cancel')}</button>}
         {stage === 'failed' && <button className="btn btn-ghost py-1 text-xs" onClick={() => void updater.retry()}>{tx('Retry')}</button>}
         {statusText && <span className={`text-xs ${stage === 'failed' ? 'text-danger-text' : 'text-ink-faint'}`} role="status" aria-live="polite">{statusText}</span>}
       </div>

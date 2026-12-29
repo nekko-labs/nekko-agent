@@ -10,6 +10,7 @@
 //! this process is their only writer.
 
 use crate::json::{self, num};
+use crate::one_list;
 use crate::run_policy::{self, Gate};
 use crate::skill_steps;
 use crate::workflow_rules::{
@@ -162,6 +163,8 @@ pub struct Workflows {
     io: Mutex<()>,
     /// Connector triggers: polling flag, ids seen, last poll.
     listeners: Mutex<HashMap<String, Listener>>,
+    /// The scheduler looks again at once: something may now be due.
+    wake: tokio::sync::Notify,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -247,7 +250,66 @@ impl Workflows {
             cancelled: Mutex::default(),
             io: Mutex::new(()),
             listeners: Mutex::default(),
+            wake: tokio::sync::Notify::new(),
         })
+    }
+
+    /* ------------------- automations made in a chat ------------------- */
+
+    /// The automations made in a chat, as the tasks older clients know.
+    /// Lock-free: a notification reads them while a file's lock is held.
+    pub fn chat_tasks(&self) -> Vec<Value> {
+        let list = self.load_workflows();
+        if !list.iter().any(one_list::is_chat) {
+            return Vec::new();
+        }
+        let (now, runs) = (self.now(), self.load_runs());
+        list.iter()
+            .filter(|w| one_list::is_chat(w))
+            .map(|w| {
+                let mut mine = runs.iter().filter(|r| r.get("workflowId") == w.get("id"));
+                one_list::as_task(w, mine.next_back(), now, |from| self.host.next_run(w, from))
+            })
+            .collect()
+    }
+
+    /// Whether `id` is an automation made in a chat.
+    pub fn is_chat_task(&self, id: &str) -> bool {
+        self.load_workflows().iter().any(|w| id_of(w) == Some(id) && one_list::is_chat(w))
+    }
+
+    /// Keep a task made in a chat as an automation.
+    pub fn adopt(&self, task: &Value) -> Result<(), String> {
+        let _io = lock(&self.io);
+        let mut list = self.load_workflows();
+        list.push(one_list::from_task(task, self.now()));
+        json::write_json(&self.dir.join("workflows.json"), &Value::Array(list))
+            .map_err(|e| format!("could not save the automation: {e}"))?;
+        self.announce();
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    /// A client's change to one, in a task's words.
+    pub fn update_chat_task(&self, id: &str, patch: &Value) {
+        let wf = self.load_workflows().into_iter().find(|w| id_of(w) == Some(id));
+        if let Some(wf) = wf {
+            self.update(id, &one_list::patch_of(&wf, patch, self.now()));
+        }
+    }
+
+    /// Bring `tasks.json`'s once and recurring tasks into the one list.
+    pub fn move_tasks(&self) -> Result<usize, String> {
+        let _io = lock(&self.io);
+        one_list::move_tasks(&self.dir, self.now())
+    }
+
+    fn patch_workflow(&self, id: &str, change: impl FnOnce(&mut Map<String, Value>)) {
+        let _io = lock(&self.io);
+        let mut list = self.load_workflows();
+        let Some(Value::Object(wf)) = list.iter_mut().find(|w| id_of(w) == Some(id)) else { return };
+        change(wf);
+        self.write_workflows(&list);
     }
 
     fn now(&self) -> f64 {
@@ -389,6 +451,7 @@ impl Workflows {
         wf.insert("createdAt".into(), num(now));
         wf.insert("updatedAt".into(), num(now));
         wf.insert("runCount".into(), json!(0));
+        one_list::sync_once(&mut wf);
         let wf = Value::Object(wf);
         {
             let _io = lock(&self.io);
@@ -396,6 +459,7 @@ impl Workflows {
             list.push(wf.clone());
             self.write_workflows(&list);
         }
+        self.wake.notify_one();
         Ok(wf)
     }
 
@@ -420,20 +484,35 @@ impl Workflows {
                 }
             }
             wf.insert("updatedAt".into(), num(now));
+            // One that ended is on again, or is only cleared.
+            if nekko_js::truthy(wf.get("enabled")) || wf.get("ended").is_some_and(Value::is_null) {
+                wf.shift_remove("ended");
+            }
+            one_list::sync_once(wf);
         }
         let wf = list[i].clone();
         self.write_workflows(&list);
+        self.wake.notify_one();
         Some(wf)
     }
 
     /// `deleteWorkflow(id)`: its runs go too, and any chat a run made that stayed empty.
     pub async fn delete(&self, id: &str) {
-        let runs = {
+        let (runs, chat) = {
             let _io = lock(&self.io);
-            let list: Vec<Value> = self.load_workflows().into_iter().filter(|w| id_of(w) != Some(id)).collect();
+            let (gone, list): (Vec<Value>, Vec<Value>) =
+                self.load_workflows().into_iter().partition(|w| id_of(w) == Some(id));
             self.write_workflows(&list);
-            self.load_runs()
+            let chat = gone.first().and_then(|w| w.pointer("/chat/sessionId")).map(nekko_js::display);
+            (self.load_runs(), chat)
         };
+        // Its own chat goes only if it never produced anything.
+        if let Some(sid) = chat
+            && let Some(s) = self.host.get_session(&sid)
+            && s.get("messages").and_then(Value::as_array).is_some_and(Vec::is_empty)
+        {
+            self.host.delete_session(&sid).await;
+        }
         let mut keep = Vec::new();
         for run in runs {
             if str_field(&run, "workflowId") != Some(id) {
@@ -542,6 +621,16 @@ impl Workflows {
             _ => 0.0,
         };
         wf.insert("runCount".into(), num(count + 1.0));
+        let failed = str_field(run, "status") == Some("failure");
+        if let Some(Value::Object(chat)) = wf.get_mut("chat") {
+            chat.insert("lastResult".into(), json!(chat_result(run, failed)));
+        }
+        // A once automation is over after its run.
+        let whole = Value::Object(wf.clone());
+        if nekko_js::truthy(whole.get("enabled")) && one_list::is_spent(&whole) {
+            wf.insert("enabled".into(), json!(false));
+            wf.insert("ended".into(), json!(if failed { "error" } else { "done" }));
+        }
         self.write_workflows(&list);
     }
 
@@ -804,7 +893,10 @@ impl Workflows {
 
             // One chat for the whole run, so a verify step sees what build did.
             let name = nekko_js::display(wf.get("name").unwrap_or(&Value::Null));
-            let mut fields: Vec<(&'static str, Value)> = vec![("title", json!(format!("{name} \u{b7} run")))];
+            // One made in a chat runs in that chat, which keeps its context.
+            let chat = one_list::is_chat(&wf);
+            let title = if chat { name } else { format!("{name} \u{b7} run") };
+            let mut fields: Vec<(&'static str, Value)> = vec![("title", json!(title))];
             if let Some(p) = wf.get("profileId").filter(|p| p.is_string()) {
                 fields.push(("profileId", p.clone()));
             }
@@ -817,8 +909,13 @@ impl Workflows {
             // Nobody watches the run: approvals it would need are denied, it is
             // never offered ask_user, and its tools are what the workflow's
             // access allows. A local-only workflow's chat is offline.
-            fields.push(("unattended", json!(true)));
-            fields.push(("workflowRunId", json!(run_id)));
+            if chat {
+                fields.push(("taskId", json!(workflow_id)));
+            } else {
+                fields.push(("unattended", json!(true)));
+                fields.push(("workflowRunId", json!(run_id)));
+            }
+            let basics = fields.len();
             if nekko_js::truthy(wf.get("localModelOnly")) {
                 fields.push(("offline", json!(true)));
             }
@@ -877,10 +974,30 @@ impl Workflows {
                     }
                 };
             }
-            let session = match prepared {
-                Ok(()) => self.host.create_session(wf.get("workspaceId").cloned(), fields).await,
-                Err(e) => Err(e),
+            let kept = wf
+                .pointer("/chat/sessionId")
+                .filter(|s| nekko_js::truthy(Some(s)))
+                .map(nekko_js::display)
+                .filter(|sid| self.host.get_session(sid).is_some());
+            let session = match (prepared, kept) {
+                (Err(e), _) => Err(e),
+                (Ok(()), Some(sid)) => {
+                    // The chat has its name and model; only what the automation limits is said again.
+                    let limits = fields.split_off(basics);
+                    match limits.is_empty() {
+                        true => Ok(sid),
+                        false => self.host.update_session(&sid, limits).await.map(|()| sid),
+                    }
+                }
+                (Ok(()), None) => self.host.create_session(wf.get("workspaceId").cloned(), fields).await,
             };
+            if chat && let Ok(sid) = &session {
+                self.patch_workflow(workflow_id, |wf| {
+                    if let Some(Value::Object(chat)) = wf.get_mut("chat") {
+                        chat.insert("sessionId".into(), json!(sid));
+                    }
+                });
+            }
 
             let mut run_info = Map::new();
             run_info.insert("id".into(), json!(run_id));
@@ -909,7 +1026,8 @@ impl Workflows {
             }
             lock(&self.cancelled).remove(&run_id);
             // A run whose steps were all shell commands never wrote to its chat.
-            if let Ok(sid) = &session
+            if !chat
+                && let Ok(sid) = &session
                 && let Some(fresh) = self.host.get_session(sid)
                 && fresh.get("messages").and_then(Value::as_array).is_some_and(Vec::is_empty)
             {
@@ -1337,13 +1455,16 @@ impl Workflows {
             || nekko_js::truthy(step.get("onFailure"));
         let with = with.map(|w| nekko_js::trim(&w).to_string()).filter(|w| !w.is_empty());
         let step_name = nekko_js::display(step.get("name").unwrap_or(&Value::Null));
+        // A chat's own one-step automation asks what the person asked, as they wrote it.
+        let bare = one_list::is_chat(wf) && wf.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() == 1);
+        let framed = |s: String| if bare { String::new() } else { s };
         let parts = [
-            format!("## Workflow step: {step_name}"),
+            framed(format!("## Workflow step: {step_name}")),
             body,
             with.map(|w| format!("### Context\n{w}")).unwrap_or_default(),
-            event.map(event_context).unwrap_or_default(),
+            framed(event.map(event_context).unwrap_or_default()),
             if pr.is_some_and(|p| !p.trusted) { skill_steps::UNTRUSTED_NOTE.to_string() } else { String::new() },
-            step_outcome_instruction(can_retry),
+            framed(step_outcome_instruction(can_retry)),
         ];
         let prompt = parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n");
         let before = self
@@ -1458,6 +1579,29 @@ impl Workflows {
             .collect()
     }
 
+    /// How long until an automation with an exact time is due, at most
+    /// [`TICK`], so it starts on time. A cron waits for the tick; one already
+    /// due was just looked at, and is held or running.
+    fn sleep_for(&self, now: f64) -> Duration {
+        let exact = |wf: &Value| {
+            wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| {
+                ts.iter().any(|t| nullish(t.get("runAt")).or_else(|| nullish(t.get("startAt"))).is_some())
+            })
+        };
+        let list = {
+            let _io = lock(&self.io);
+            self.load_workflows()
+        };
+        let soonest = list
+            .iter()
+            .filter(|wf| nekko_js::truthy(wf.get("enabled")) && exact(wf))
+            .filter_map(|wf| self.host.next_run(wf, now))
+            .filter(|at| *at > now)
+            .fold(f64::INFINITY, f64::min);
+        let wait = soonest - now;
+        if wait.is_finite() { Duration::from_millis(wait.ceil() as u64).min(TICK) } else { TICK }
+    }
+
     /// Start a workflow because its schedule came due.
     pub async fn dispatch_scheduled(self: &Arc<Self>, id: &str) -> Option<Value> {
         self.execute(id, json!("schedule"), Some(json!({ "kind": "schedule" })), 0).await
@@ -1511,11 +1655,13 @@ impl Workflows {
         self.reconcile();
         let me = self.clone();
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(TICK);
-            tick.tick().await;
             loop {
-                tick.tick().await;
                 me.tick();
+                let wait = me.sleep_for(me.now()).max(Duration::from_millis(50));
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = me.wake.notified() => {}
+                }
             }
         });
         let me = self.clone();
@@ -1772,6 +1918,18 @@ fn step_allowlist(wf: &Value, step: &Value, skill: Option<&Value>, pr: Option<&P
         "workspace" if untrusted => Some(narrow(&own.filter(|o| !o.is_empty()).unwrap_or_else(untrusted_default))),
         _ => None,
     }
+}
+
+/// What a finished run says on a chat's automation: its answer, or why it failed.
+fn chat_result(run: &Value, failed: bool) -> String {
+    let last = run.get("steps").and_then(Value::as_array).and_then(|s| s.last());
+    let step = |k: &str| last.and_then(|s| str_field(s, k));
+    let said = if failed {
+        format!("Run failed: {}", step("error").or_else(|| str_field(run, "message")).unwrap_or("no details"))
+    } else {
+        without_outcome_tokens(step("output").or_else(|| str_field(run, "message")).unwrap_or(""))
+    };
+    head16(&said, 400).to_string()
 }
 
 fn put_opt(m: &mut Map<String, Value>, k: &str, v: Option<Value>) {

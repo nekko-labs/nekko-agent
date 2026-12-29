@@ -17,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -81,6 +81,17 @@ export function fleetSetupNotice(): Notice {
   return { sessionId: 'fleet:setup', kind: 'fleet-setup', title: tx('Set up Fleet on this computer?'), body: tx('Asked from your phone'), link: FLEET_SETUP_LINK };
 }
 
+/** A phone asked to change automations here (#5832). The app shows the question itself when it comes to the front. */
+export function phoneAutomationsNotice(phone: { id: string; name?: string }): Notice {
+  return {
+    sessionId: `automations:${phone.id}`,
+    kind: 'phone-automations',
+    title: tx('Let {name} change automations?', { name: phone.name || tx('your phone') }),
+    body: tx('It can’t until you say yes on this computer'),
+    link: 'nekko-agent://settings',
+  };
+}
+
 /** Opens a workflow run in the Workflows view. */
 export function workflowRunLink(workflowId: string, runId: string): string {
   return `nekko-agent://workflow/run?workflow=${encodeURIComponent(workflowId)}&run=${encodeURIComponent(runId)}`;
@@ -110,9 +121,10 @@ const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(B
  * notify unless the workflow says never; passes only when it asks for every
  * run (a digest). Pure.
  */
-export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'>, ctx: RunNoticeContext): Notice | null {
+export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps' | 'chat'>, ctx: RunNoticeContext): Notice | null {
   if (!ctx.enabled || ctx.workflowsVisible) return null;
-  const notify = wf.notify ?? 'failure';
+  // One made in a chat answers there, and the chat says how its reply went.
+  const notify = wf.notify ?? (wf.chat ? 'off' : 'failure');
   if (notify === 'off') return null;
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);

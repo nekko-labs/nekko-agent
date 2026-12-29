@@ -180,6 +180,7 @@ mod taint;
 mod telemetry;
 mod todos;
 mod tooling;
+mod trace;
 mod turns;
 mod voice;
 mod watches;
@@ -208,6 +209,10 @@ fn main() -> std::process::ExitCode {
     for name in nekko_harness::host_session_vars(names) {
         // SAFETY: first thing in main, before any other thread exists.
         unsafe { std::env::remove_var(name) };
+    }
+    if let Some(path) = std::env::var_os("PATH").and_then(|p| nekko_machine::simulators::path_with_android(&p)) {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("PATH", path) };
     }
     // One attached PDF, read in a process of its own (nekko-docs): no config, no lock, no logs.
     let mut args = std::env::args().skip(1);
@@ -250,7 +255,7 @@ fn main() -> std::process::ExitCode {
     // Plugin code never reads or writes the data folder or the CLI's link (#4337).
     nekko_tools::os_sandbox::protect(vec![machine_dir.dir().to_path_buf(), cli_install::cli_link_dir()]);
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
-    logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
+    logs::note(&format!("nekkod {} starting, pid {}", config::VERSION, std::process::id()));
     // Before the move below: its secrets step reads the keychain, and a
     // consent dialog then must hold the app's ready timeout, not trip it.
     report_keychain_waits();
@@ -599,7 +604,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // the legacy profile's remote access gate) only the legacy profile's.
     let host: profile_cloud::HostOf = {
         let (app_version, store, library, remote, desktop) = (
-            cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            cfg.app_version.clone().unwrap_or_else(|| config::VERSION.to_string()),
             settings.store.clone(),
             library.clone(),
             remote.clone(),
@@ -714,7 +719,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
                 .with_claude_policy(claude_policy.clone())
                 .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
-                .with_media(server.clone()),
+                .with_media(server.clone())
+                .with_downloads(model_downloads.clone()),
         ),
         admission,
         machine: machine.clone(),
@@ -866,7 +872,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         cfg.plugin_raw_url.clone(),
         cfg.plugin_counts_url.clone(),
         cfg.plugin_community_folder.clone(),
-        cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+        cfg.app_version.clone().unwrap_or_else(|| config::VERSION.to_string()),
     );
     plugin_catalog::start(ctx.clone());
     // A `plugin dev --official` that was killed leaves its `dev.` copy behind (#4948): remove it.

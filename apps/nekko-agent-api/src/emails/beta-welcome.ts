@@ -6,20 +6,20 @@ import { action, ART, DOJO_URL, facts, nightEmail, para, signOff } from "./night
 export const BETA_WELCOME_SUBJECT = "You're in the Nekko Agent beta";
 
 /** No name: the one on the signup form is whatever the person who filled it in typed. */
-export function betaWelcome(joinedAt: Date, unsubscribeUrl: string, address?: string): { html: string; text: string } {
+export function betaWelcome(betaNumber: number | null, unsubscribeUrl: string, address?: string): { html: string; text: string } {
   return nightEmail({
-    preview: "Thank you so much for joining. We're really glad to have you.",
+    preview: "Thank you so much for joining. We're really glad you're here.",
     art: ART.happy,
     title: "You're in the beta",
     body: [
       para("Hi there,"),
-      para("I'm Philip, the founder of Nekko Labs. Thank you so much for joining the beta. We're really glad to have you, and we're excited to see what we can build with you."),
-      para("You'll be one of the first to hear about new features, and you'll have a voice in the community as we work on them."),
-      facts(["Nekko Agent beta", `Joined ${joinedAt.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}`]),
-      // No account link: new accounts are by invitation, and the invite is its own email.
-      para("We'd love to meet you too, so come and say hi in the Nekko Dojo, our community on Discord."),
+      para("I'm Philip, the founder of Nekko Labs. Thank you so much for joining the beta. We're really glad you're here."),
+      ...(betaNumber ? [facts(["Nekko Agent beta", `No. ${String(betaNumber).padStart(4, "0")}`])] : []),
+      para("You've joined us early. We're still building Nekko Agent, and we want to shape it together with the people who use it."),
+      para("So if you have an idea, or there's something you wish Nekko could do, come and tell us in the Nekko Dojo, our community on Discord. You're just as welcome to drop in and say hi."),
       action("Join the Nekko Dojo", DOJO_URL),
-      para("We'll be in touch."),
+      // No account link: new accounts are by invitation, and the invite is its own email.
+      para("We'll email you when your spot is ready, with a link to create your account."),
       signOff("See you soon,", "Philip and the Nekko Agent team"),
     ],
     why: "You're getting this because you signed up for the Nekko Agent beta.",
@@ -37,7 +37,7 @@ export async function sendBetaWelcome(db: Db, mailer: Mailer | undefined, signup
     kind: "beta_welcome",
     key: signup.id,
     subject: BETA_WELCOME_SUBJECT,
-    ...betaWelcome(new Date(), unsubscribe, process.env.NEKKO_POSTAL_ADDRESS),
+    ...betaWelcome(signup.betaNumber, unsubscribe, process.env.NEKKO_POSTAL_ADDRESS),
     headers: unsubscribeHeaders(unsubscribe),
   });
 }

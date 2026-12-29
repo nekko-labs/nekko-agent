@@ -266,7 +266,7 @@ pub const CHOICES_RULE: &str = "When you offer several independent options the u
 
 /// When to test a phone app on a simulator, for Nekko's agents and Claude Code.
 /// One line, with no `"` or `%`: Claude Code's note is a command argument on Windows.
-pub const SIMULATOR_RULE: &str = "When a change affects how a phone app looks, behaves or performs, test it in an iOS simulator (needs a Mac with Xcode) or an Android emulator installed on this computer, without waiting to be asked. Skip this when a unit test proves the change. Use a device no other chat is using, and shut down any you boot. Compare before and after on the same device and data, using a release build for speed. Simulator timings are not phone timings: say so, and ask for a check on a real phone when speed matters. If neither is available, say what was not tested, and ask before installing one.";
+pub const SIMULATOR_RULE: &str = "When a change affects how a phone app looks, behaves or performs, test it in an iOS simulator (needs a Mac with Xcode) or an Android emulator installed on this computer, without waiting to be asked. Skip this when a unit test proves the change. If you have the simulator tool, reserve a device with it and release it when done; otherwise use one no other chat is using, and shut down any you boot. Compare before and after on the same device and data, using a release build for speed. Simulator timings are not phone timings: say so, and ask for a check on a real phone when speed matters. If neither is available, say what was not tested, and ask before installing one.";
 
 /// Teaches the `secure-run` block (nekko-tools `secure_run`), which the chat
 /// draws as a form the person fills in without the agent seeing it. One line,

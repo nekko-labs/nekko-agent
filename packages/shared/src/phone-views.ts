@@ -201,10 +201,14 @@ export function phoneTasksView(tasks: unknown): Obj[] {
   });
 }
 
-/** `workflows:list` (definitions and runs) as the phone's list of workflows. */
-export function phoneWorkflowsView(snapshot: unknown): Obj[] {
+/**
+ * `workflows:list` (definitions and runs) as the phone's list of workflows.
+ * The ones made in a chat are left out unless asked for: phones from before the
+ * one list (#5803) also read `tasks:list`, which has them.
+ */
+export function phoneWorkflowsView(snapshot: unknown, includeChats = false): Obj[] {
   const list = isObj(snapshot) && Array.isArray(snapshot.workflows) ? snapshot.workflows : [];
-  return list.filter(isObj).map((w) => {
+  return list.filter((w): w is Obj => isObj(w) && (includeChats || !isObj(w.chat))).map((w) => {
     const out = pickKeys(w, PHONE_WORKFLOW_VIEW);
     cutField(out, 'description');
     out.stepCount = Array.isArray(w.steps) ? w.steps.length : 0;
@@ -520,7 +524,8 @@ export function phoneMonitorView(sources: PhoneMonitorSources, now: number): Obj
   const wf = sources['workflows:list'];
   const workflows = isObj(wf) && Array.isArray(wf.workflows) ? wf.workflows : [];
   for (const w of workflows) {
-    if (isObj(w) && w.enabled !== false && typeof w.id === 'string' && finite(w.nextRunAt)) {
+    // One made in a chat is among the tasks already.
+    if (isObj(w) && !isObj(w.chat) && w.enabled !== false && typeof w.id === 'string' && finite(w.nextRunAt)) {
       automations.push({ kind: 'workflow', id: w.id, name: label(w.name), nextRunAt: w.nextRunAt });
     }
   }

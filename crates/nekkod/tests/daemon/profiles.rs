@@ -113,7 +113,12 @@ async fn a_scheduled_task_runs_in_its_creator_s_profile_whichever_is_active() {
     assert_eq!(chat(&first)["profileId"], "p_work");
     let task_id = list[0]["id"].clone();
     let tasks = || -> Value {
-        serde_json::from_str(&std::fs::read_to_string(data.join("tasks.json")).unwrap_or_default()).unwrap_or(json!([]))
+        let list: Value = std::fs::read_to_string(data.join("workflows.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(json!([]));
+        let as_task = |w: &Value| nekko_automation::one_list::as_task(w, None, 0.0, |_| w["lastRunAt"].as_f64());
+        list.as_array().unwrap().iter().map(as_task).collect()
     };
     // Finished: re-armed for the next hour.
     wait_for("the first run", || tasks()[0]["runCount"] == json!(1) && tasks()[0]["nextRunAt"].is_number()).await;

@@ -1220,6 +1220,22 @@ function TriggerEditor({
       </div>
 
       {trigger.kind === 'schedule' && (
+        <label className="mt-2 block">
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Once, at')}</span>
+          <input
+            type="datetime-local"
+            className="input w-full text-xs sm:w-56"
+            value={trigger.runAt ? localTime(trigger.runAt) : ''}
+            onChange={(e) => {
+              const at = e.target.value ? new Date(e.target.value).getTime() : NaN;
+              onPatch(Number.isNaN(at) ? { runAt: undefined, cron: undefined } : { runAt: at, cron: undefined, intervalMs: undefined, startAt: undefined });
+            }}
+          />
+          {trigger.runAt && <span className="mt-1 block text-2xs text-ink-faint">{tx('Clear the time to make it repeat.')}</span>}
+        </label>
+      )}
+
+      {trigger.kind === 'schedule' && !trigger.runAt && (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Cron')}</span>
@@ -1227,7 +1243,7 @@ function TriggerEditor({
               className="input w-full font-mono text-xs"
               placeholder="0 3 * * *"
               value={trigger.cron ?? ''}
-              onChange={(e) => onPatch({ cron: e.target.value || undefined })}
+              onChange={(e) => onPatch({ cron: e.target.value || undefined, startAt: undefined })}
             />
             {trigger.cron && !cronValid && (
               <span className="mt-1 block text-2xs text-danger">
@@ -1249,7 +1265,7 @@ function TriggerEditor({
               placeholder="60"
               disabled={!!trigger.cron}
               value={trigger.intervalMs ? Math.round(trigger.intervalMs / 60_000) : ''}
-              onChange={(e) => onPatch({ intervalMs: Number(e.target.value) ? Number(e.target.value) * 60_000 : undefined })}
+              onChange={(e) => onPatch({ intervalMs: Number(e.target.value) ? Number(e.target.value) * 60_000 : undefined, startAt: undefined })}
             />
             {trigger.intervalMs && !trigger.cron && (
               <span className="mt-1 block text-2xs text-ink-faint">{tx('Runs every {interval}.', { interval: formatEvery(trigger.intervalMs) })}</span>
@@ -1446,4 +1462,10 @@ export function WorkflowModelField({
       )}
     </div>
   );
+}
+
+/** A time as a `datetime-local` field takes it: local, to the minute. */
+function localTime(at: number): string {
+  const d = new Date(at);
+  return new Date(at - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }

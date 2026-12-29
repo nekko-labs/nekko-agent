@@ -244,6 +244,10 @@ fn engine_reads_check(model: &Value, engine: &EngineInUse) -> Option<LoadCheck> 
         return None;
     }
     let probe_reason = reads.get("reason").and_then(Value::as_str).unwrap_or_default();
+    // Saved before the probe knew better: the engine never started, so this is no verdict.
+    if crate::launch::missing_library(probe_reason).is_some() {
+        return None;
+    }
     let (_, pin_tag) = builds::release_pin("llama");
 
     // What to do depends on whether the installed engine is behind the pin.

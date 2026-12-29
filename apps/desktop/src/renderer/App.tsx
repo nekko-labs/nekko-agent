@@ -41,8 +41,10 @@ import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { UpdateMoments } from './components/UpdateMoments.js';
 import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
 import { NetworkAskDialog } from './components/NetworkAskDialog.js';
+import { PhoneAutomationsDialog } from './components/PhoneAutomationsAsk.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
@@ -132,17 +134,15 @@ export function App() {
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
   const agentsVisible = !openPage && view === 'command';
-  // Keep one board for a short Settings, Models or Library round trip. Activity disconnects its
-  // effects (shortcuts, subscriptions and draft sync) while it is hidden.
+  // Once opened, the board stays behind every other page, so coming back to it is a
+  // switch and not a rebuild. Activity disconnects its effects (shortcuts, subscriptions
+  // and draft sync) while it is hidden. Another profile or saved wall lets it go.
   const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
-  const canPark = !openPage && !onboardingOpen && settingsLoaded &&
-    (view === 'models' || view === 'modelserver' || view === 'settings' || view === 'artifacts');
+  const canPark = !onboardingOpen && settingsLoaded;
   const [parkedKey, setParkedKey] = useState<string | null>(null);
   useEffect(() => {
-    if (agentsVisible) { setParkedKey(wallKey); return; }
-    if (!canPark || parkedKey !== wallKey) { setParkedKey(null); return; }
-    const timer = setTimeout(() => setParkedKey(null), 10_000);
-    return () => clearTimeout(timer);
+    if (agentsVisible) setParkedKey(wallKey);
+    else if (!canPark || parkedKey !== wallKey) setParkedKey(null);
   }, [agentsVisible, canPark, wallKey, parkedKey]);
   const hasFleet = useStore((s) => s.hasFleet);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
@@ -444,9 +444,11 @@ export function App() {
       {settings?.themePreset === 'winter' && <WinterBackground />}
       <ErrorBoundary label={msg('Customize')}><CustomizeExperience /></ErrorBoundary>
       <ErrorBoundary label={msg('Updates')}><UpdateBanner /></ErrorBoundary>
+      <ErrorBoundary label={msg('Updates')}><UpdateMoments /></ErrorBoundary>
       {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
       <ErrorBoundary label={msg('Updates offer')}><UpdatesDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Network access')}><NetworkAskDialog /></ErrorBoundary>
+      <ErrorBoundary label={msg('Phone automations')}><PhoneAutomationsDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Notices')}><AppNotices /></ErrorBoundary>
       <ErrorBoundary label={msg('Pairing')}><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

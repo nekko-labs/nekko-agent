@@ -13,11 +13,13 @@
  */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
 import type { Mailer, Email } from "./confirmations.js";
 import { escape, isRetryable, unsubscribeHeaders } from "./confirmations.js";
+import { PAGE_POLICY } from "./page-policy.js";
+import { newsUnsubscribedPage, newsUnsubscribePage, previewLinkPage, signupPagePolicy, unknownLinkPage } from "./signup-pages.js";
 import { COMPANY_ADDRESS } from "./emails/layout.js";
 import { ART, nightEmail, styleMarkdown } from "./emails/night.js";
 import { updatesUnsubscribeUrl } from "./emails/unsubscribe.js";
@@ -1347,26 +1349,24 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
   // Newsletter unsubscribe (public, no auth)
   // -------------------------------------------------------------------------
 
+  const landing = (reply: FastifyReply, html: string) =>
+    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer")
+      .header("content-security-policy", signupPagePolicy(PAGE_POLICY)).send(html);
+
   app.get("/v1/newsletters/unsubscribe", async (req, reply) => {
     const q = req.query as Record<string, string>;
     const token = q.token || "";
     if (!token || token === "PREVIEW" || token === "TEST") {
-      return reply.type("text/html; charset=utf-8").send(`<!doctype html><html><body><p>This is a preview link.</p></body></html>`);
+      return landing(reply, previewLinkPage());
     }
 
     const { rows } = await db.query<{ email_hash: string; used_at: string | null }>(
       "select email_hash, used_at from newsletter_unsubscribe_tokens where token = $1",
       [token],
     );
-    if (!rows.length) return reply.code(404).type("text/html; charset=utf-8").send(`<!doctype html><html><body><p>Link not found.</p></body></html>`);
+    if (!rows.length) return landing(reply.code(404), unknownLinkPage());
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:sans-serif;max-width:460px;margin:40px auto;padding:20px">
-<h1>Unsubscribe from Nekko Agent</h1>
-<p>Click the button to unsubscribe from newsletter emails.</p>
-<form method="post" action="/v1/newsletters/unsubscribe?token=${encodeURIComponent(token)}">
-<button type="submit" style="padding:10px 20px;background:#5a2352;color:#fff;border:none;border-radius:6px;cursor:pointer">Unsubscribe</button>
-</form></body></html>`;
-    return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(html);
+    return landing(reply, newsUnsubscribePage(`/v1/newsletters/unsubscribe?token=${encodeURIComponent(token)}`));
   });
 
   app.post("/v1/newsletters/unsubscribe", async (req, reply) => {
@@ -1378,7 +1378,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       "select email_hash, used_at from newsletter_unsubscribe_tokens where token = $1",
       [token],
     );
-    if (!rows.length) return reply.code(404).type("text/html; charset=utf-8").send(`<!doctype html><html><body><p>Link not found.</p></body></html>`);
+    if (!rows.length) return landing(reply.code(404), unknownLinkPage());
 
     if (!rows[0].used_at) {
       // Withdraw consent across all sources without removing an account or waitlist place.
@@ -1397,9 +1397,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       });
     }
 
-    return reply.type("text/html; charset=utf-8").send(`<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:sans-serif;max-width:460px;margin:40px auto;padding:20px">
-<h1>Unsubscribed</h1><p>You won't receive newsletter emails from Nekko Agent. <a href="https://nekkoagent.com">nekkoagent.com</a></p>
-</body></html>`);
+    return landing(reply, newsUnsubscribedPage());
   });
 
   // -------------------------------------------------------------------------

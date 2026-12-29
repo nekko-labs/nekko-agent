@@ -6,11 +6,12 @@ import {
   simulatorDetail,
   simulatorDuration,
   simulatorIdleLabel,
+  simulatorReservedLabel,
   simulatorUsedLabel,
   simulatorsCpu,
   simulatorsForSession,
 } from '@nekko-agent/shared';
-import { ChevronIcon, PhoneIcon } from '../icons.js';
+import { ChevronIcon, ClockIcon, PhoneIcon } from '../icons.js';
 import { useStore } from '../store.js';
 import { onSimulatorUsed, refreshSimulators, useSimulators } from '../simulators.js';
 import { StatusDot } from './primitives/index.js';
@@ -111,7 +112,7 @@ export function SimulatorAutoShutdown() {
       .catch(() => {});
   };
   return (
-    <label className="mt-1 flex items-center justify-between gap-2 text-2xs text-ink-soft" title="Shut down simulators an agent used once no agent has touched them for this long and they are nearly idle" data-simulator-auto-shutdown>
+    <label className="mt-1 flex items-center justify-between gap-2 text-2xs text-ink-soft" title="Shut down simulators an agent used once no agent has touched them for this long and they are nearly idle. One a chat reserved is given back after this long unused, or after 15 minutes when this is Never." data-simulator-auto-shutdown>
       <span>Auto shutdown</span>
       <select className="input w-auto py-0.5 text-2xs" value={minutes} onChange={(e) => change(Number(e.target.value))}>
         {SIMULATOR_AUTO_SHUTDOWN_CHOICES.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
@@ -145,7 +146,9 @@ export function SimulatorLimit({ automatic }: { automatic?: number }) {
 export function simulatorRowDetail(d: BootedSimulator, now: number): string {
   const idle = simulatorIdleLabel(d, now);
   const used = simulatorUsedLabel(d, now);
-  return [cpuText(d.cpuPct), idle ?? used ?? simulatorDetail(d), `up ${simulatorDuration(d.upSecs * 1000)}`].filter(Boolean).join(' · ');
+  const reserved = simulatorReservedLabel(d, now);
+  // A narrow row cuts the end off, and who has it matters more than its CPU.
+  return [reserved, cpuText(d.cpuPct), reserved ? null : idle ?? used ?? simulatorDetail(d), `up ${simulatorDuration(d.upSecs * 1000)}`].filter(Boolean).join(' · ');
 }
 
 /**
@@ -173,27 +176,42 @@ export function SimulatorRows({ state, dense = true, collapsed: collapsedProp, r
       <ul className="mt-1">
         {devices.map((d) => {
           const idle = simulatorIdleLabel(d, now);
+          const chat = d.reserved?.sessionId ?? (idle ? null : d.lastUse?.sessionId);
           return (
             <li key={d.id} className="group/sim flex min-w-0 items-center gap-2 rounded-lg py-1" data-simulator-row={d.id}>
               <PhoneIcon className="h-4 w-4 shrink-0 text-ink-soft" />
               <span className="flex min-w-0 flex-1 flex-col">
                 {/* The CPU leads the detail line, so a narrow dock keeps the name whole. */}
                 <span className={`min-w-0 truncate font-medium ${dense ? 'text-xs' : 'text-sm'}`} title={[d.name, simulatorDetail(d)].filter(Boolean).join(' · ')}>{d.name}</span>
-                {d.lastUse && !idle
-                  ? <button type="button" className="simulator-link min-w-0 truncate text-left text-2xs text-ink-faint hover:text-ink-soft" title={`${simulatorRowDetail(d, now)}. Open this chat`} onClick={() => openChat(d.lastUse!.sessionId)}>{simulatorRowDetail(d, now)}</button>
+                {chat
+                  ? <button type="button" className="simulator-link min-w-0 truncate text-left text-2xs text-ink-faint hover:text-ink-soft" title={`${simulatorRowDetail(d, now)}. Open this chat`} onClick={() => openChat(chat)}>{simulatorRowDetail(d, now)}</button>
                   : <span className="min-w-0 truncate text-2xs text-ink-faint" title={simulatorRowDetail(d, now)} data-simulator-idle={idle ? '' : undefined}>{simulatorRowDetail(d, now)}</span>}
               </span>
               {/* Stacked, so a narrow panel keeps room for the name. */}
               <span className="simulator-row-actions flex shrink-0 flex-col items-end">
                 {(d.canOpen || d.lastUse) && <button type="button" className="simulator-action text-2xs" style={{ color: 'var(--ink-soft)' }} onClick={() => openSimulatorAndChat(d, openChat)} title={openTitle(d)}>Open</button>}
-                <button type="button" className="simulator-action text-2xs" style={{ color: 'var(--danger-text)' }} disabled={busy === d.id} onClick={() => void shutdown(d)} title={`Shut down ${d.name}`}>
-                  {busy === d.id ? 'Stopping…' : 'Shut down'}
+                <button type="button" className="simulator-action text-2xs" style={{ color: 'var(--danger-text)' }} disabled={busy === d.id} onClick={() => void shutdown(d)} title={d.reserved ? `Take ${d.name} back from its chat and shut it down` : `Shut down ${d.name}`}>
+                  {busy === d.id ? 'Stopping…' : d.reserved ? 'Take back' : 'Shut down'}
                 </button>
               </span>
             </li>
           );
         })}
       </ul>
+      {!!s?.waiting?.length && (
+        <ol className="mt-1" aria-label="Waiting for a simulator" data-simulator-waiting>
+          {s.waiting.map((w, i) => (
+            <li key={w.sessionId} className="flex min-w-0 items-center gap-2 rounded-lg py-1">
+              <ClockIcon className="h-4 w-4 shrink-0 text-warning" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <button type="button" className={`simulator-waiting-chat min-w-0 truncate text-left font-medium ${dense ? 'text-xs' : 'text-sm'}`} title="Open this chat" onClick={() => openChat(w.sessionId)}>{w.title?.trim() || 'A chat'}</button>
+                <span className="min-w-0 truncate text-2xs text-ink-faint">Waiting for {w.what}</span>
+              </span>
+              <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{i === 0 ? 'Next' : `${i + 1} in line`}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       <SimulatorLimit automatic={s?.automaticLimit} />
       <SimulatorAutoShutdown />
   </>;

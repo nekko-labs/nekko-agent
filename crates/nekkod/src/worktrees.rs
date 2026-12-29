@@ -206,8 +206,12 @@ pub(crate) fn run_with_env(
 }
 
 /// `git(cwd, args)`: trimmed stdout, or the error `execFileSync` throws.
+///
+/// Never takes an optional lock. A `git status` that did would rewrite the index,
+/// which can collide with an agent committing in that worktree at the same moment,
+/// and would make looking at an idle worktree count as using it ([`last_activity`]).
 pub fn git(cwd: &str, args: &[&str]) -> Result<String, GitError> {
-    git_env(cwd, args, &[])
+    git_env(cwd, args, &[("GIT_OPTIONAL_LOCKS".into(), "0".into())])
 }
 
 fn git_env(cwd: &str, args: &[&str], env: &[(String, String)]) -> Result<String, GitError> {
@@ -1040,21 +1044,14 @@ pub(crate) struct Candidate {
 /// processes, and a repository can have dozens of worktrees.
 const LIST_THREADS: usize = 8;
 
-/// Git status for a listing never takes the index lock, so it cannot collide
-/// with an agent committing in that worktree at the same moment.
-fn git_no_locks(cwd: &str, args: &[&str]) -> Result<String, GitError> {
-    git_env(cwd, args, &[("GIT_OPTIONAL_LOCKS".into(), "0".into())])
-}
-
 /// `(dirtyCount, unmergedCount)` of one worktree.
 fn worktree_counts(c: &Candidate) -> (usize, f64) {
-    let dirty = git_no_locks(&c.root, &["status", "--porcelain"])
-        .map(|o| o.split('\n').filter(|l| !l.is_empty()).count())
-        .unwrap_or(0);
+    let dirty =
+        git(&c.root, &["status", "--porcelain"]).map(|o| o.split('\n').filter(|l| !l.is_empty()).count()).unwrap_or(0);
     let unmerged = c
         .branch
         .as_ref()
-        .and_then(|br| git_no_locks(&c.source_root, &["rev-list", "--count", &format!("HEAD..{br}")]).ok())
+        .and_then(|br| git(&c.source_root, &["rev-list", "--count", &format!("HEAD..{br}")]).ok())
         .map(|n| nekko_js::string_to_number(&n))
         .filter(|n| nekko_js::truthy_number(*n))
         .unwrap_or(0.0);
@@ -1095,7 +1092,7 @@ pub(crate) fn parallel_map<T: Sync, R: Send + Default + Clone>(
 /// the configured projects' repositories, found through Git, so deleted
 /// chats' checkouts show too, and so do worktrees made outside Nekko (by an
 /// agent running `git worktree add`, or another tool). `madeByChat` tells
-/// them apart: only those are ever removed automatically.
+/// them apart: the others are removed automatically only with `removeMergedOutside` on.
 #[cfg(test)]
 fn list(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<Value> {
     list_with(settings, lookup, &|_| true, LIST_THREADS)
@@ -1316,6 +1313,8 @@ pub enum Kept {
     Locked,
     Open,
     Ignored,
+    Linked,
+    Unmerged,
 }
 
 impl Kept {
@@ -1328,6 +1327,8 @@ impl Kept {
             Kept::Locked => "locked",
             Kept::Open => "open",
             Kept::Ignored => "ignored",
+            Kept::Linked => "linked",
+            Kept::Unmerged => "unmerged",
         }
     }
 }
@@ -1365,7 +1366,7 @@ fn check(
     if now.duration_since(last_activity(c)?).unwrap_or_default() < IDLE_AFTER {
         return Err(Kept::Recent);
     }
-    match git_no_locks(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]) {
+    match git(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]) {
         Ok(out) if out.trim().is_empty() => return Ok("pushed"),
         Ok(_) => {}
         Err(_) => return Err(Kept::Unpushed),
@@ -1374,8 +1375,7 @@ fn check(
         Some(m)
             if c.branch.is_some()
                 && !m.is_empty()
-                && git_no_locks(&c.root, &["rev-parse", "HEAD"])
-                    .is_ok_and(|head| head.trim().eq_ignore_ascii_case(m)) =>
+                && git(&c.root, &["rev-parse", "HEAD"]).is_ok_and(|head| head.trim().eq_ignore_ascii_case(m)) =>
         {
             Ok("merged")
         }
@@ -1385,7 +1385,7 @@ fn check(
 
 /// Most recent activity on the checkout or its private Git metadata (not the branch commit date).
 fn last_activity(c: &Candidate) -> Result<std::time::SystemTime, Kept> {
-    let gitdir = git_no_locks(&c.root, &["rev-parse", "--absolute-git-dir"]).map_err(|_| Kept::Dirty)?;
+    let gitdir = git(&c.root, &["rev-parse", "--absolute-git-dir"]).map_err(|_| Kept::Dirty)?;
     let gitdir = gitdir.trim();
     ["HEAD", "index", "logs/HEAD"]
         .iter()
@@ -1418,14 +1418,51 @@ fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Ke
     clean(c)
 }
 
+const LINKED: &str =
+    "A folder in it links to files outside it, which removing it would delete. Remove that link first.";
+
+/// Whether something inside `root` links to a folder outside it. Git for Windows
+/// removes a worktree straight through a junction (a `node_modules` shared with
+/// the main checkout, say) and empties the folder it points at. A link that
+/// cannot be read counts. `deep` walks every folder, for right before a removal;
+/// otherwise the places a shared folder is put: three levels, not inside packages.
+fn links_outside(root: &Path, deep: bool) -> bool {
+    let Ok(real) = std::fs::canonicalize(root) else { return true };
+    let mut folders = vec![(real.clone(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { return true };
+        for entry in entries {
+            let Ok((path, kind)) = entry.and_then(|e| Ok((e.path(), e.file_type()?))) else { return true };
+            if kind.is_symlink() {
+                // One that points nowhere has nothing to lose.
+                match std::fs::canonicalize(&path) {
+                    Ok(target) if target.starts_with(&real) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    _ => return true,
+                }
+            } else if kind.is_dir() && (deep || (depth < 3 && !regenerable(&entry_name(&path)))) {
+                folders.push((path, depth + 1));
+            }
+        }
+    }
+    false
+}
+
+fn entry_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Everywhere else Git removes the link and leaves what it points at.
+fn unsafe_links(root: &str, deep: bool) -> bool {
+    cfg!(windows) && links_outside(Path::new(root), deep)
+}
+
 fn clean(c: &Candidate) -> Result<(), Kept> {
     // Untracked and ignored files both: `git worktree remove` deletes ignored files without asking,
     // so only build output a tool recreates may be ignored. Flags override any status config.
-    let status = git_no_locks(
-        &c.root,
-        &["status", "--porcelain", "--ignored", "--untracked-files=normal", "--ignore-submodules=none"],
-    )
-    .map_err(|_| Kept::Dirty)?;
+    let status =
+        git(&c.root, &["status", "--porcelain", "--ignored", "--untracked-files=normal", "--ignore-submodules=none"])
+            .map_err(|_| Kept::Dirty)?;
     let mut ignored = false;
     for line in status.lines().filter(|l| !l.is_empty()) {
         match line.strip_prefix("!! ") {
@@ -1436,6 +1473,9 @@ fn clean(c: &Candidate) -> Result<(), Kept> {
     }
     if ignored {
         return Err(Kept::Ignored);
+    }
+    if unsafe_links(&c.root, false) {
+        return Err(Kept::Linked);
     }
     Ok(())
 }
@@ -1454,9 +1494,9 @@ fn old_candidate(c: &Candidate, now: std::time::SystemTime, cwds: &[std::path::P
         return None;
     }
     clean_and_unused(c, cwds).ok()?;
-    let head = git_no_locks(&c.root, &["rev-parse", "--verify", "HEAD"]).ok()?;
+    let head = git(&c.root, &["rev-parse", "--verify", "HEAD"]).ok()?;
     // A feature remote ref is not a merge. Use origin's recorded default, never the main checkout's current HEAD.
-    if git_no_locks(&c.root, &["merge-base", "--is-ancestor", head.trim(), "refs/remotes/origin/HEAD"]).is_ok() {
+    if git(&c.root, &["merge-base", "--is-ancestor", head.trim(), "refs/remotes/origin/HEAD"]).is_ok() {
         return Some(MergeProof::Integrated);
     }
     Some(MergeProof::NeedsPr { root: c.root.clone(), branch: c.branch.clone()?, head: head.trim().into() })
@@ -1529,8 +1569,7 @@ fn preview_check<'a>(
         return Err(Kept::Dirty);
     }
     if remote_tips().contains(head)
-        || git_no_locks(&c.root, &["rev-list", "-n1", head, "--not", "--remotes"])
-            .is_ok_and(|out| out.trim().is_empty())
+        || git(&c.root, &["rev-list", "-n1", head, "--not", "--remotes"]).is_ok_and(|out| out.trim().is_empty())
     {
         return Ok("pushed");
     }
@@ -1548,13 +1587,25 @@ fn remove_idle(
     expected_key: Option<&str>,
     still_running: impl FnOnce() -> bool,
 ) -> Result<(), String> {
+    remove_checked(c, || check(c, now, cwds, merged_head), expected_key, still_running)
+}
+
+fn remove_checked(
+    c: &Candidate,
+    verdict: impl FnOnce() -> Result<&'static str, Kept>,
+    expected_key: Option<&str>,
+    still_running: impl FnOnce() -> bool,
+) -> Result<(), String> {
     let before = c.incarnation().map(|(identity, _)| identity);
-    let reason = check(c, now, cwds, merged_head).map_err(kept_message)?;
+    let reason = verdict().map_err(kept_message)?;
+    if unsafe_links(&c.root, true) {
+        return Err(LINKED.into());
+    }
     if expected_key.is_some_and(|key| c.review_key(reason).as_deref() != Some(key)) {
         return Err(REVIEW_CHANGED.into());
     }
-    let branch = git_no_locks(&c.root, &["rev-parse", "--abbrev-ref", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
-    let head = git_no_locks(&c.root, &["rev-parse", "--verify", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
+    let branch = git(&c.root, &["rev-parse", "--abbrev-ref", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
+    let head = git(&c.root, &["rev-parse", "--verify", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
     if branch.trim() != c.branch.as_deref().unwrap_or("HEAD")
         || head.trim() != c.listed_head
         || c.incarnation().map(|(identity, _)| identity) != before
@@ -1579,6 +1630,8 @@ fn kept_message(kept: Kept) -> &'static str {
         Kept::Locked => "It is locked.",
         Kept::Open => "A program is working in it.",
         Kept::Ignored => "It has ignored files that aren't build output.",
+        Kept::Linked => LINKED,
+        Kept::Unmerged => "No pull request merged at its current commit.",
     }
 }
 
@@ -1620,6 +1673,9 @@ fn remove_with(
         ));
     }
     let (source, wt) = (s(&entry, "sourceRoot").to_string(), s(&entry, "root").to_string());
+    if unsafe_links(&wt, true) {
+        return Err(LINKED.into());
+    }
     let managed = managed::reserved(&wt) || managed::reserved(&norm(&wt));
     let _managed_lock = if managed {
         let c = target_in(settings, &wt, lookup)?;
@@ -1687,7 +1743,8 @@ fn sweep_candidates(entries: Vec<Value>) -> Vec<Value> {
 /// (from GitHub) says the work landed, and the branch is force-deleted. The
 /// PR only counts when its head commit is the local branch tip; anything
 /// dirty, locked, a running chat, an unmerged PR or a failed lookup is left
-/// alone, and so is every worktree made outside Nekko. Never fails: one
+/// alone. Worktrees made outside Nekko go through `sweep_outside`, only when
+/// `removeMergedOutside` is on. Never fails: one
 /// stuck worktree does not stop the others. `(root, branch)` of each one removed.
 pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     let settings = crate::settings::current(ctx).await;
@@ -1744,6 +1801,165 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
         if done {
             ctx.storage.invalidate_worktrees();
             removed.push((root, branch));
+        }
+    }
+    if settings.pointer("/gitManagement/removeMergedOutside") == Some(&Value::Bool(true)) {
+        // Reading hundreds of worktrees takes a minute or more, and none is due sooner than a day.
+        static LAST: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+        let mut last = LAST.lock().await;
+        if last.is_none_or(|at| at.elapsed() >= OUTSIDE_EVERY) {
+            *last = Some(Instant::now());
+            removed.extend(sweep_outside(ctx).await);
+        }
+    }
+    removed
+}
+
+/// Quiet this long before the sweep takes a merged worktree made outside Nekko:
+/// no chat record says whether its agent is done, so its own activity does.
+const MERGED_QUIET: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often worktrees made outside Nekko are looked at.
+const OUTSIDE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Everything but the merge itself: on a branch, not in use, quiet for a day, nothing to lose.
+fn done_with(c: &Candidate, now: std::time::SystemTime, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    protect_in_use(c, cwds)?;
+    if now.duration_since(last_activity(c)?).unwrap_or_default() < MERGED_QUIET {
+        return Err(Kept::Recent);
+    }
+    if c.branch.is_none() {
+        return Err(Kept::Unmerged);
+    }
+    clean(c)
+}
+
+/// `done_with`, and its branch's PR merged with exactly the commit it has checked out.
+fn merged_and_done(
+    c: &Candidate,
+    now: std::time::SystemTime,
+    cwds: &[std::path::PathBuf],
+    merged_head: &str,
+) -> Result<&'static str, Kept> {
+    done_with(c, now, cwds)?;
+    match git(&c.root, &["rev-parse", "HEAD"]) {
+        Ok(head) if !merged_head.is_empty() && head.trim().eq_ignore_ascii_case(merged_head) => Ok("merged"),
+        _ => Err(Kept::Unmerged),
+    }
+}
+
+/// The worktrees made outside Nekko that the sweep would remove, and how many it keeps for each reason.
+async fn merged_outside(ctx: &crate::routes::Ctx) -> Result<(Vec<Candidate>, Map<String, Value>), String> {
+    use futures_util::{StreamExt, stream};
+    let settings = crate::settings::current(ctx).await;
+    let (sets, running, local) = (ctx.profiles.each(), crate::routes::running_chats(ctx), ctx.clone());
+    let cs = tokio::task::spawn_blocking(move || {
+        let sessions = every_chat_meta(&sets);
+        let mut cs = candidates(&settings, &|r| owner_in(&sessions, &running, r));
+        cs.retain(|c| !c.made_by_chat);
+        cs
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    // GitHub is asked while the worktrees are read: both take a while with hundreds of them.
+    let repos: std::collections::BTreeSet<String> = cs.iter().map(|c| c.source_root.clone()).collect();
+    let asked = async {
+        let mut heads = std::collections::HashMap::new();
+        for repo in repos {
+            let merged = crate::workspace::active(ctx).prs().merged_heads(&repo).await;
+            heads.insert(repo, merged);
+        }
+        heads
+    };
+    let read = tokio::task::spawn_blocking(move || {
+        let (cwds, now) = (active_cwds(&local), std::time::SystemTime::now());
+        let states = parallel_map(&cs, LIST_THREADS, |c| Some(done_with(c, now, &cwds)));
+        cs.into_iter().zip(states).map(|(c, st)| (c, st.unwrap_or(Err(Kept::Dirty)))).collect::<Vec<_>>()
+    });
+    let (merged, checked) = tokio::join!(asked, read);
+    let (merged, checked) = (&merged, checked.map_err(|e| e.to_string())?);
+    let checked: Vec<_> = stream::iter(checked)
+        .map(|(c, state)| async move {
+            let listed = c.listed_head.to_ascii_lowercase();
+            let known = merged.get(&c.source_root);
+            let state = match (&state, &c.branch) {
+                (Ok(()), _) if known.is_some_and(|(heads, _)| heads.contains(&listed)) => Ok(()),
+                (Ok(()), _) if known.is_some_and(|(_, all)| *all) => Err(Kept::Unmerged),
+                (Ok(()), Some(branch)) => match merged_head(ctx, &c.root, branch).await {
+                    Some(head) if head.eq_ignore_ascii_case(&c.listed_head) => Ok(()),
+                    _ => Err(Kept::Unmerged),
+                },
+                _ => state,
+            };
+            (c, state)
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    let (mut merged, mut kept) = (Vec::new(), Map::new());
+    for (c, state) in checked {
+        match state {
+            Ok(()) => merged.push(c),
+            Err(k) => {
+                let n = kept.get(k.key()).and_then(Value::as_u64).unwrap_or(0);
+                kept.insert(k.key().into(), json!(n + 1));
+            }
+        }
+    }
+    Ok((merged, kept))
+}
+
+/// What the sweep would remove if it ran now, in the shape of the idle preview. Removes nothing.
+async fn merged_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+    let (merged, kept) = merged_outside(ctx).await?;
+    let sizes = ctx.storage.cached(&ctx.profiles.active());
+    let total = merged.len() as u64 + kept.values().filter_map(Value::as_u64).sum::<u64>();
+    let idle: Vec<Value> = merged
+        .iter()
+        .map(|c| {
+            json!({
+                "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name, "branch": c.branch,
+                "head": c.listed_head, "reason": "merged", "bytes": sizes.as_ref().and_then(|s| s.bytes(c)),
+            })
+        })
+        .collect();
+    Ok(json!({ "id": 0, "total": total, "checked": total, "preview": { "idle": idle, "kept": kept } }))
+}
+
+/// `removeMergedOutside`: remove merged worktrees made outside Nekko, each checked
+/// again right before it goes. Never forced, and the branch is always kept.
+async fn sweep_outside(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
+    let Ok((merged, _)) = merged_outside(ctx).await else { return Vec::new() };
+    let mut removed = Vec::new();
+    for found in merged {
+        let lock = ctx.idle_scans.removing.clone().lock_owned().await;
+        // The switch may have been turned off, or a chat started, since the check began.
+        let settings = crate::settings::current(ctx).await;
+        if settings.pointer("/gitManagement/removeMerged") == Some(&Value::Bool(false))
+            || settings.pointer("/gitManagement/removeMergedOutside") != Some(&Value::Bool(true))
+        {
+            break;
+        }
+        let ctx = ctx.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let _lock = lock;
+            let sessions = every_chat_meta(&ctx.profiles.each());
+            let running = crate::routes::running_chats(&ctx);
+            let c = target_in(&settings, &found.root, &|r| owner_in(&sessions, &running, r))?;
+            if c.made_by_chat {
+                return Err("A chat uses this worktree now.".to_string());
+            }
+            let cwds = active_cwds(&ctx);
+            let verdict = || merged_and_done(&c, std::time::SystemTime::now(), &cwds, &found.listed_head);
+            remove_checked(&c, verdict, None, || {
+                owner_in(&sessions, &crate::routes::running_chats(&ctx), &c.root).is_some_and(|o| o.running)
+            })?;
+            ctx.storage.invalidate_worktrees();
+            Ok((c.root, c.branch.unwrap_or_default()))
+        })
+        .await;
+        if let Ok(Ok(gone)) = done {
+            removed.push(gone);
         }
     }
     removed
@@ -1918,6 +2134,9 @@ pub(crate) async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, Stri
 
 async fn idle_scan_route(ctx: &crate::routes::Ctx, request: Option<&Value>) -> Result<Value, String> {
     let Some(request) = request else { return idle_preview(ctx).await };
+    if request["action"] == "merged" {
+        return merged_preview(ctx).await;
+    }
     if request["action"] == "start" {
         let (id, _, _) = subscribe_scan(ctx, true).await?;
         return Ok(json!({ "total": null, "checked": 0, "id": id }));
@@ -1979,7 +2198,7 @@ async fn scan_idle(
             }
             let remote_tips = || {
                 tips[&c.source_root].get_or_init(|| {
-                    git_no_locks(&c.source_root, &["for-each-ref", "--format=%(objectname)", "refs/remotes"])
+                    git(&c.source_root, &["for-each-ref", "--format=%(objectname)", "refs/remotes"])
                         .map(|out| out.lines().map(str::to_owned).collect())
                         .unwrap_or_default()
                 })
@@ -2129,8 +2348,8 @@ async fn remove_one(
     // with no remote proof need an external lookup at all.
     let pending_merge = tokio::task::spawn_blocking(move || {
         let c = target_in(&settings, &path, &|_| None)?;
-        let pushed = git_no_locks(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"])
-            .is_ok_and(|out| out.trim().is_empty());
+        let pushed =
+            git(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]).is_ok_and(|out| out.trim().is_empty());
         let proof = (!pushed).then(|| Some((c.branch.clone()?, c.review_key("merged")?))).flatten();
         Ok::<_, String>(proof)
     })
@@ -2414,6 +2633,97 @@ mod tests {
         std::fs::write(Path::new(&wt).join("file.txt"), "edited\n").unwrap();
         assert!(remove_idle(&candidate(&r, &wt), now(), &[], None, None, || false).is_err());
         assert!(Path::new(&wt).exists());
+    }
+
+    #[test]
+    fn a_merged_worktree_goes_only_after_a_quiet_day_at_the_merged_commit() {
+        let r = Repo::new("merged-outside");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules/\n.shots/\n").unwrap();
+        let wt = linked(&r, "topic", &["-b", "topic"]);
+        let c = candidate(&r, &wt);
+        let head = c.listed_head.clone();
+        let last = last_activity(&c).unwrap();
+        let later = last + MERGED_QUIET + Duration::from_secs(3600);
+        assert_eq!(merged_and_done(&c, last + MERGED_QUIET / 2, &[], &head), Err(Kept::Recent));
+        assert_eq!(merged_and_done(&c, later, &[], &head), Ok("merged"));
+        assert_eq!(merged_and_done(&c, later, &[], ""), Err(Kept::Unmerged));
+        assert_eq!(merged_and_done(&c, later, &[], &"0".repeat(40)), Err(Kept::Unmerged));
+        assert_eq!(merged_and_done(&c, later, &[std::fs::canonicalize(&wt).unwrap()], &head), Err(Kept::Open));
+        std::fs::create_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::write(Path::new(&wt).join(".shots/proof.png"), "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Ignored));
+        std::fs::remove_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Dirty));
+        std::fs::remove_file(Path::new(&wt).join("draft")).unwrap();
+        // A chat that starts at the last moment keeps it.
+        let verdict = || merged_and_done(&c, later, &[], &head);
+        assert!(remove_checked(&c, verdict, None, || true).is_err());
+        assert!(Path::new(&wt).exists());
+        remove_checked(&c, verdict, None, || false).unwrap();
+        assert!(!Path::new(&wt).exists());
+        assert_eq!(r.git(&["branch", "--list", "topic"]).trim(), "topic");
+    }
+
+    #[test]
+    fn looking_at_a_worktree_does_not_count_as_using_it() {
+        let r = Repo::new("look");
+        let wt = linked(&r, "a", &["-b", "a"]);
+        let index = format!("{}/index", git(&wt, &["rev-parse", "--absolute-git-dir"]).unwrap().trim());
+        let old = std::time::SystemTime::now() - Duration::from_secs(73 * 60 * 60);
+        std::fs::File::options().write(true).open(&index).unwrap().set_modified(old).unwrap();
+        git(&wt, &["status", "--porcelain"]).unwrap();
+        let age = std::fs::metadata(&index).unwrap().modified().unwrap().elapsed().unwrap();
+        assert!(age > Duration::from_secs(72 * 60 * 60), "{age:?}");
+    }
+
+    #[test]
+    fn a_detached_worktree_is_never_swept_as_merged() {
+        let r = Repo::new("merged-detached");
+        let c = candidate(&r, &linked(&r, "d", &["--detach"]));
+        let later = std::time::SystemTime::now() + MERGED_QUIET * 2;
+        assert_eq!(merged_and_done(&c, later, &[], &c.listed_head), Err(Kept::Unmerged));
+    }
+
+    /// Git for Windows deletes through a junction: a shared `node_modules` must survive every kind of removal.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_shared_through_a_junction_is_never_emptied() {
+        let junction = |link: &Path, target: &Path| {
+            let native = |p: &Path| p.to_string_lossy().replace('/', "\\");
+            let made =
+                Command::new("cmd").args(["/c", "mklink", "/J", &native(link), &native(target)]).output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        let r = Repo::new("junction");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules\n").unwrap();
+        let shared = Path::new(&r.root).join("node_modules");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("keep.js"), "x").unwrap();
+        let later = std::time::SystemTime::now() + IDLE_AFTER * 2;
+
+        let top = linked(&r, "top", &["-b", "top"]);
+        junction(&Path::new(&top).join("node_modules"), &shared);
+        let c = candidate(&r, &top);
+        assert_eq!(merged_and_done(&c, later, &[], &c.listed_head), Err(Kept::Linked));
+        assert_eq!(remove(&r.settings(), &top, &|_| None).unwrap_err(), LINKED);
+
+        // Deep inside build output the quick look misses it; the one before removal does not.
+        let deep = linked(&r, "deep", &["-b", "deep"]);
+        let inside = Path::new(&deep).join("node_modules/a/b/c");
+        std::fs::create_dir_all(&inside).unwrap();
+        junction(&inside.join("shared"), &shared);
+        let c = candidate(&r, &deep);
+        let verdict = || merged_and_done(&c, later, &[], &c.listed_head);
+        assert_eq!(remove_checked(&c, verdict, None, || false).unwrap_err(), LINKED);
+        assert!(shared.join("keep.js").exists());
+
+        // A link that stays inside the worktree (an npm workspace) is no reason to keep it.
+        let own = linked(&r, "own", &["-b", "own"]);
+        std::fs::create_dir_all(Path::new(&own).join("node_modules")).unwrap();
+        std::fs::create_dir_all(Path::new(&own).join("node_modules/pkg")).unwrap();
+        junction(&Path::new(&own).join("node_modules/link"), &Path::new(&own).join("node_modules/pkg"));
+        assert!(!unsafe_links(&own, true));
     }
 
     #[test]

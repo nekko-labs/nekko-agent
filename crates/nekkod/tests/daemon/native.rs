@@ -200,6 +200,12 @@ async fn fake_feed(
                     (axum::http::StatusCode::OK, yml.into_bytes())
                 } else if file == name {
                     (axum::http::StatusCode::OK, bytes.to_vec())
+                } else if file == "whats-new.json" {
+                    let doc = json!({
+                        "0.9": { "highlights": [{ "title": "New", "detail": "d", "pr": 9, "authors": ["a"] }] },
+                        "0.7": { "highlights": [{ "title": "Seen", "detail": "d", "pr": 7 }] },
+                    });
+                    (axum::http::StatusCode::OK, serde_json::to_vec(&doc).unwrap())
                 } else {
                     (axum::http::StatusCode::NOT_FOUND, Vec::new())
                 }
@@ -243,11 +249,16 @@ async fn updates_from_a_release_feed_with_checksums_and_events() {
     assert_eq!(state["version"], "0.9.0");
     assert_eq!(state["currentVersion"], "0.8.1");
     assert_eq!(state["edition"], "desktop");
+    let highlights = json!({ "0.9": { "highlights": [{ "title": "New", "detail": "d", "pr": 9 }] } });
+    assert_eq!(state["highlights"], highlights, "only what this version has not seen");
     let (_, state) = post(d.port, "update:download", json!([]), Some(TOKEN)).await;
     assert_eq!(
         state,
-        json!({ "state": "downloaded", "currentVersion": "0.8.1", "notesUrl": "https://github.com/nekko-labs/nekko-agent/releases/latest", "edition": "desktop", "version": "0.9.0", "percent": 100 })
+        json!({ "state": "downloaded", "currentVersion": "0.8.1", "notesUrl": "https://github.com/nekko-labs/nekko-agent/releases/latest", "edition": "desktop", "version": "0.9.0", "percent": 100, "releaseDate": "2026-10-17T00:00:00.000Z", "highlights": highlights })
     );
+    // A check nobody asked for leaves the finished download alone.
+    let (_, quiet) = post(d.port, "update:check", json!([{ "quiet": true }]), Some(TOKEN)).await;
+    assert_eq!(quiet["state"], "downloaded");
     let kept = cache.join("pending").join(&name);
     assert_eq!(nekko_native::update::sha512_file(&kept).unwrap(), sha, "the download is kept, verified");
 
@@ -313,6 +324,19 @@ async fn updates_from_a_release_feed_with_checksums_and_events() {
     );
     let (_, state) = post(d.port, "update:check", json!([]), Some(TOKEN)).await;
     assert_eq!(state["state"], "none", "{state}");
+    assert_eq!(state.get("highlights"), None);
+    drop(d);
+
+    // Unreachable: a check someone asked for says so, an automatic one does not.
+    let d = native_daemon(
+        &data,
+        &bridge,
+        json!({ "isPackaged": false, "exePath": "x", "updateFeedUrl": "http://127.0.0.1:9/", "dialogs": "bridge" }),
+    );
+    let (_, state) = post(d.port, "update:check", json!([{ "quiet": true }]), Some(TOKEN)).await;
+    assert_eq!(state["state"], "idle", "{state}");
+    let (_, state) = post(d.port, "update:check", json!([]), Some(TOKEN)).await;
+    assert_eq!(state["state"], "error", "{state}");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }

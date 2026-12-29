@@ -72,5 +72,8 @@
   "{chat}: continuing where it stopped.": "{chat}: 止まったところから続けています。",
   "{chat}: open it and press Retry to carry on.": "{chat}: 続けるには、開いて「もう一度試す」を押してください。",
   "{name} failed": "{name} が失敗しました",
-  "{name} finished": "{name} が完了しました"
+  "{name} finished": "{name} が完了しました",
+  "Let {name} change automations?": "{name} に自動化の変更を許可しますか？",
+  "your phone": "お使いのスマートフォン",
+  "It can’t until you say yes on this computer": "このコンピューターで許可するまで変更できません"
 }

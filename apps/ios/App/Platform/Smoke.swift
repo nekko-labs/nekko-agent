@@ -9,8 +9,16 @@ import UIKit
 /// so nothing is lost, and a full-size drawing would take 81 times the pixels on a 3x screen.
 enum Smoke {
     static let coarse: CGFloat = 3
+    /// The picture's height goes in steps of this many pixels, so a glow that follows a moving message box
+    /// stretches the picture it has instead of needing new ones on every frame.
+    static let step: CGFloat = 64
     /// Pictures a second while it moves.
     static let rate: Float = 30
+    /// The picture's size in pixels for a glow of `size` points.
+    static func picture(for size: CGSize) -> CGSize {
+        CGSize(width: max(1, (size.width / coarse).rounded(.up)), height: max(1, (size.height / coarse / step).rounded(.up)) * step)
+    }
+
     /// How long the smoke takes to slow to a stop, in seconds.
     static let slowing = 3.0
 
@@ -211,6 +219,8 @@ final class SmokeView: UIView {
     private var still = false
     private var link: CADisplayLink?
     private var drawn: Smoke.Look?
+    /// The glow changed since the last picture.
+    private var stale = false
 
     init(clock: SmokeClock) {
         self.clock = clock
@@ -234,30 +244,38 @@ final class SmokeView: UIView {
         if on, self.on == false { clock.restart() }
         (self.look, self.on, self.still) = (look, on, still)
         clock.set(moving: moving && !still)
+        refresh()
+    }
+
+    /// The first picture at once, so nothing opens blank. Later ones wait for the display link: a drag changes the
+    /// glow several times a frame, and each picture past the third makes the main thread wait for the screen.
+    private func refresh() {
+        stale = true
+        if drawn == nil { draw() }
         run()
-        draw()
     }
 
     func stop() { link?.invalidate(); link = nil }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        run()
-        draw()
+        refresh()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let small = CGSize(width: max(1, (bounds.width / Smoke.coarse).rounded(.up)), height: max(1, (bounds.height / Smoke.coarse).rounded(.up)))
-        if metal.drawableSize != small { metal.drawableSize = small }
-        draw()
+        let picture = Smoke.picture(for: bounds.size)
+        if metal.drawableSize != picture { metal.drawableSize = picture }
+        refresh()
     }
 
-    @objc private func woke() { drawn = nil; run(); draw() }
+    @objc private func woke() { drawn = nil; refresh() }
 
-    /// Frames only while the smoke moves where someone can see it.
+    private var rests: Bool { still || clock.rests(at: .now) }
+
+    /// Frames only while the smoke moves, or changed, where someone can see it.
     private func run() {
-        guard window != nil, on == true, !still, !clock.rests(at: .now) else { stop(); return }
+        guard window != nil, on == true, stale || !rests else { stop(); return }
         guard link == nil else { return }
         let link = CADisplayLink(target: SmokeTarget(self), selector: #selector(SmokeTarget.fire))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: Smoke.rate, preferred: Smoke.rate)
@@ -267,10 +285,11 @@ final class SmokeView: UIView {
 
     fileprivate func tick() {
         draw()
-        if clock.rests(at: .now) { stop() }
+        if rests { stop() }
     }
 
     private func draw() {
+        stale = false
         guard window != nil, on == true, bounds.width > 1, bounds.height > 1, UIApplication.shared.applicationState != .background else { return }
         var now = look
         now.seed(still ? 1 : clock.seed)

@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIRM_FROM, CONFIRM_REPLY_TO, CONFIRM_SUBJECT, hashToken, resendMailer, retryConfirmations, type Email, type Mailer } from "./confirmations.js";
@@ -38,6 +39,16 @@ const link = (email: Email, path: string) => {
 /** Presses the button on a confirm or unsubscribe page: a POST to the link. */
 const press = (app: ReturnType<typeof server>, url: string) =>
   app.inject({ method: "POST", url, payload: "", headers: { "content-type": "application/x-www-form-urlencoded" } });
+
+/** The page's policy allows exactly the scripts it carries, or a browser would block them. */
+const allowsItsScripts = (res: { body: string; headers: Record<string, unknown> }, scripts: number) => {
+  const policy = String(res.headers["content-security-policy"]);
+  expect(policy).toMatch(/default-src 'none'/);
+  expect(policy).not.toMatch(/script-src[^;]*unsafe/);
+  const found = res.body.split("<script>").slice(1).map((s) => s.split("</script>")[0]);
+  expect(found).toHaveLength(scripts);
+  for (const s of found) expect(policy).toContain(`'sha256-${createHash("sha256").update(s).digest("base64")}'`);
+};
 
 const count = async (table: string) =>
   (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`, [])).rows[0].n;
@@ -81,7 +92,7 @@ describe("signup confirmation", () => {
     const unsubscribe = `${PUBLIC}${link(email, "/v1/signups/unsubscribe")}`;
     for (const body of [email.text, email.html.replace(/&#39;/g, "'")]) {
       expect(body).toContain("Someone signed up for the Nekko Agent beta with this email address.");
-      expect(body).toContain("for 7 days");
+      expect(body).toContain("lasts 7 days");
       expect(body).toContain("The Nekko Agent team");
       expect(body).toContain("30 North Gould Street");
       expect(body).toContain(confirm);
@@ -127,23 +138,103 @@ describe("signup confirmation", () => {
     });
   });
 
-  it("confirms once, on the page's button, then the link is spent", async () => {
+  it("confirms from the page the link opens, and opening it again says so", async () => {
     const app = server();
     await signup(app, "ada@example.com");
     const url = link(sent[0], "/v1/signups/confirm");
-    // Opening the link (as a mail scanner would) only shows the button.
+    // Requesting the link without running the page (as a mail scanner would) confirms nothing.
     const opened = await app.inject({ method: "GET", url });
     expect(opened.statusCode).toBe(200);
     expect(opened.headers["content-type"]).toContain("text/html");
     expect(opened.body).toContain(`<form method="post" action="${url}">`);
     expect(await status("ada@example.com")).toBe("pending");
+    // The page's policy allows exactly the script it carries, or a browser would block it.
+    expect(opened.body).toContain("form.submit()");
+    allowsItsScripts(opened, 2);
     const ok = await press(app, url);
     expect(ok.statusCode).toBe(200);
-    expect(ok.body).toContain("on the list");
+    expect(ok.body).toContain("You&#39;re in the beta");
+    expect(ok.body).toContain("welcome letter");
+    allowsItsScripts(ok, 1);
     expect(await status("ada@example.com")).toBe("confirmed");
-    expect((await press(app, url)).statusCode).toBe(400);
-    expect((await app.inject({ method: "GET", url })).statusCode).toBe(400);
+    const emails = sent.length;
+    for (const again of [await press(app, url), await app.inject({ method: "GET", url })]) {
+      expect(again.statusCode).toBe(200);
+      expect(again.body).toContain("You&#39;re in the beta");
+      expect(again.body).not.toContain("welcome letter");
+      expect(again.body).not.toContain("form.submit()");
+    }
+    expect(sent).toHaveLength(emails);
     expect((await app.inject({ method: "GET", url: "/v1/signups/confirm?token=nope" })).statusCode).toBe(400);
+  });
+
+  it("gives beta members a number in the order they confirm, and never reuses one", async () => {
+    const app = server();
+    for (const who of ["ada", "bob", "cy"]) await signup(app, `${who}@example.com`);
+    const [ada, bob, cy] = sent.map((e) => link(e, "/v1/signups/confirm"));
+    const bobOut = link(sent[1], "/v1/signups/unsubscribe");
+    expect((await press(app, bob)).body).toContain("No. 0001");
+    await press(app, bobOut);
+    expect((await press(app, ada)).body).toContain("No. 0002");
+    // Pressing or opening it again keeps the number, and uses none up.
+    expect((await press(app, ada)).body).toContain("No. 0002");
+    expect((await app.inject({ method: "GET", url: ada })).body).toContain("No. 0002");
+    expect((await press(app, cy)).body).toContain("No. 0003");
+  });
+
+  it("numbers the members who joined before there were numbers", async () => {
+    const old = pgliteDb(new PGlite());
+    const sql = readFileSync(new URL("../migrations/0045_beta_numbers.sql", import.meta.url), "utf8");
+    try {
+      await migrate(old, undefined, { lock: false });
+      await old.query("drop sequence beta_number_seq; alter table signups drop column beta_number");
+      await old.query(`insert into signups (email, list, status, confirmed_at, created_at) values
+        ('second@example.com', 'beta', 'confirmed', '2026-12-02', '2026-11-01'),
+        ('first@example.com', 'beta', 'joined', '2026-12-01', '2026-11-02'),
+        ('waiting@example.com', 'beta', 'pending', null, '2026-10-01'),
+        ('cloud@example.com', 'cloud', 'confirmed', '2026-11-01', '2026-11-01')`, []);
+      await old.query(sql);
+      const { rows } = await old.query("select email, beta_number from signups order by beta_number nulls last, email", []);
+      expect(rows).toEqual([
+        { email: "first@example.com", beta_number: 1 }, { email: "second@example.com", beta_number: 2 },
+        { email: "cloud@example.com", beta_number: null }, { email: "waiting@example.com", beta_number: null },
+      ]);
+      expect((await old.query("select nextval('beta_number_seq')::int as n", [])).rows).toEqual([{ n: 3 }]);
+    } finally { await old.close(); }
+  });
+
+  it("shows the card only for joining something, and sharing only for the beta", async () => {
+    const app = server();
+    const join = async (list: string) => {
+      await app.inject({ method: "POST", url: "/v1/signups", headers: { origin: ORIGIN }, payload: { email: `${list}@example.com`, list } });
+      const confirm = link(sent.filter((e) => e.to === `${list}@example.com`)[0], "/v1/signups/confirm");
+      return { confirm, body: (await press(app, confirm)).body };
+    };
+    const has = (body: string) => [body.includes('class="card"'), body.includes("data-share hidden"), body.includes("No. 0")];
+    const beta = await join("beta");
+    expect(has(beta.body)).toEqual([true, true, true]);
+    // What gets shared is the public form: this page's own address holds a private token.
+    expect(beta.body).toContain('data-link="https://nekkoagent.com/beta"');
+    expect(beta.body).not.toContain(beta.confirm.split("token=")[1]);
+    expect(beta.body).not.toContain("beta@example.com");
+    const cloud = (await join("cloud")).body;
+    expect(cloud).toContain("You&#39;re on the waitlist");
+    expect(has(cloud)).toEqual([true, false, false]);
+    const updates = (await join("app")).body;
+    expect(updates).toContain("Updates are on");
+    expect(has(updates)).toEqual([false, false, false]);
+  });
+
+  it("points an expired link back to the form it came from", async () => {
+    const app = server();
+    for (const [list, back] of [["beta", "nekkoagent.com/beta"], ["cloud", "nekkoagent.com/account"], ["app", "in the Nekko Agent app"]]) {
+      await app.inject({ method: "POST", url: "/v1/signups", headers: { origin: ORIGIN }, payload: { email: "ada@example.com", list } });
+      await db.query("update signups set confirm_expires_at = now() - interval '1 second'", []);
+      const res = await app.inject({ method: "GET", url: link(sent.at(-1)!, "/v1/signups/confirm") });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain("This link has expired");
+      expect(res.body).toContain(back);
+    }
   });
 
   it("escapes the token it echoes into the confirm page", async () => {
@@ -152,7 +243,8 @@ describe("signup confirmation", () => {
     await db.query("update signups set confirm_token_hash = $1", [hashToken('x"><script>')]);
     const res = await app.inject({ method: "GET", url: `/v1/signups/confirm?token=${encodeURIComponent('x"><script>')}` });
     expect(res.statusCode).toBe(200);
-    expect(res.body).not.toContain("<script>");
+    expect(res.body).not.toContain('x"><script>');
+    expect(res.body.split("<script>")).toHaveLength(3);
   });
 
   it("refuses a link older than 7 days", async () => {

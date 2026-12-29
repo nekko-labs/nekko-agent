@@ -152,10 +152,13 @@ pub fn app_info(facts: &AppFacts) -> Value {
     let version = facts
         .version
         .clone()
+        .or_else(|| option_env!("NEKKO_BUILD_VERSION").map(str::to_string))
         .or_else(source_release)
         .or_else(|| std::env::var("NEKKO_VERSION").ok())
         .unwrap_or_else(|| "0.0.0".into());
-    let edition = facts.edition.clone().unwrap_or_else(|| "web".into());
+    // The command line's engine answers as `web`: a phone paired with `nekko-agent computer serve`
+    // knows only the two. Usage reports read the fact itself (telemetry.rs).
+    let edition = if facts.edition.as_deref() == Some("desktop") { "desktop" } else { "web" };
     let hostname = crate::host_name::raw_host_name();
     // Support, not readiness: an installed model and a working local runtime are still required.
     json!({ "version": version, "platform": crate::admission::platform(), "edition": edition, "hostname": hostname,
@@ -340,6 +343,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "messaging-state.json",
     // Automation.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
@@ -1007,6 +1011,7 @@ mod tests {
             })
         );
         assert_eq!(app_info(&AppFacts::default())["edition"], "web");
+        assert_eq!(app_info(&AppFacts { version: None, edition: Some("cli".into()) })["edition"], "web");
     }
 
     #[test]

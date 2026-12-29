@@ -96,6 +96,27 @@ describe('Fusion strategies', () => {
   });
 });
 
+describe('Fusion and photos', () => {
+  const said = (id: string, inputModalities: string): ModelInfo => ({ ...model(id, 'local'), details: { inputModalities } });
+  const local = (...models: ModelInfo[]): ProviderPool => ({ providerId: 'local', providerLabel: 'local', models, local: true });
+  const blind = said('qwen-70b', 'text');
+  const cloud = pool('cloud', ['claude-sonnet']);
+  const pick = (pools: ProviderPool[], photos: boolean, primary?: { providerId: string; modelId: string }) =>
+    pickAcrossProviders(pools, 'What are these?', { strategy: 'quality', switchOnCapacity: true, homeProviderId: 'local', photos, primary });
+  it('picks a model that can see when the message or chat has a photo', () => {
+    expect(pick([local(blind), cloud], false)?.modelId).toBe('qwen-70b');
+    expect(pick([local(blind), cloud], true)?.modelId).toBe('claude-sonnet');
+    expect(pick([local(blind, said('qwen-32b', 'text,image'))], true)?.modelId).toBe('qwen-32b');
+  });
+  it('passes over a primary model that cannot see', () => {
+    expect(pick([local(blind), cloud], true, { providerId: 'local', modelId: 'qwen-70b' })?.modelId).toBe('claude-sonnet');
+  });
+  it('keeps a model whose inputs are unknown, and still answers when nothing can see', () => {
+    expect(pick([local(model('qwen-70b', 'local')), cloud], true)?.modelId).toBe('qwen-70b');
+    expect(pick([local(blind)], true)?.modelId).toBe('qwen-70b');
+  });
+});
+
 describe('Fusion lead, subagents and model list (#4527)', () => {
   const cloud = pool('cloud', ['claude-haiku', 'claude-sonnet', 'claude-opus']);
   const local = pool('local', ['qwen-8b', 'qwen-32b'], true);

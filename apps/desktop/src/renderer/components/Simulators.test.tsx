@@ -64,6 +64,18 @@ describe('Simulators group in the Hardware monitor', () => {
     for (const label of ['Never', 'After 5 min', 'After 15 min', 'After 30 min', 'After 1 hour', 'After 4 hours']) expect(html).toContain(`>${label}<`);
   });
 
+  it('names the chat a device is reserved for, and who waits', () => {
+    const now = STATE.sampledAt;
+    const d = { ...STATE.devices[0], reserved: { sessionId: 'chat-r', title: 'Large text', endsAt: now + 6 * 60_000 } };
+    const html = renderToStaticMarkup(<SimulatorRows state={{ ...STATE, devices: [d], waiting: [{ sessionId: 'chat-w', title: 'Share sheet', what: 'iPhone 17 Pro' }] }} />);
+    expect(html).toContain('reserved by Large text, ends in 6 min');
+    expect(html).toContain('>Take back<');
+    expect(html).not.toContain('>Shut down<');
+    expect(html.slice(html.indexOf('data-simulator-waiting'))).toMatch(/Share sheet.*Waiting for iPhone 17 Pro.*Next/);
+    const running = { ...d, reserved: { ...d.reserved, endsAt: null } };
+    expect(simulatorRowDetail(running, now)).toContain('reserved by Large text ·');
+  });
+
   it('says how many an agent may have booted at once, automatic unless changed', () => {
     const html = renderToStaticMarkup(<SimulatorRows state={{ ...STATE, automaticLimit: 7 }} />);
     const limit = html.slice(html.indexOf('data-simulator-limit'));

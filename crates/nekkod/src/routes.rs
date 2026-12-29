@@ -268,7 +268,7 @@ impl Table {
             &["daemon:info"],
             handler!(|ctx, channel, args| Ok(json!({
                 "app": "nekkod",
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": crate::config::VERSION,
                 "pid": std::process::id(),
             }))),
         );
