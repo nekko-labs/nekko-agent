@@ -247,8 +247,9 @@ impl TaskHost for Engine {
         Box::pin(Engine::delete_session(self, id.to_string()))
     }
 
-    fn send_chat(&self, opts: Value) -> tasks::BoxFut<'_, Result<(), String>> {
-        Box::pin(Engine::send(self, opts))
+    /// With the turn's own failure, so the task can say why it did nothing.
+    fn send_chat(&self, opts: Value) -> tasks::BoxFut<'_, Result<Option<String>, String>> {
+        Box::pin(async move { capture_turn_error(&self.hub, &opts, Engine::send(self, opts.clone())).await })
     }
 
     fn notify(&self, list: &Value) {
