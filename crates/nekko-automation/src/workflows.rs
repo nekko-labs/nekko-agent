@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -189,6 +190,8 @@ pub struct Workflows {
     lanes: Mutex<HashMap<String, Lane>>,
     cancelled: Mutex<HashSet<String>>,
     io: Mutex<()>,
+    /// Nekko Agent is quitting ([`Workflows::stop`]). Set while holding `io`.
+    stopping: AtomicBool,
     /// Connector triggers: polling flag, ids seen, last poll.
     listeners: Mutex<HashMap<String, Listener>>,
 }
@@ -292,6 +295,7 @@ impl Workflows {
             lanes: Mutex::default(),
             cancelled: Mutex::default(),
             io: Mutex::new(()),
+            stopping: AtomicBool::new(false),
             listeners: Mutex::default(),
         })
     }
@@ -716,6 +720,26 @@ impl Workflows {
         lock(&self.cancelled).contains(run_id)
     }
 
+    /// Nekko Agent is quitting: no run starts, goes on or ends from here. The
+    /// quit ends what a step is running, which must not read as the step
+    /// failing and hand its turn to the next event. The restart sorts out what
+    /// is left ([`Workflows::start`]).
+    pub fn stop(&self) {
+        let _io = lock(&self.io);
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// Goes no further once Nekko Agent is quitting. The run keeps its turn.
+    async fn halt_if_stopping(&self) {
+        if self.is_stopping() {
+            std::future::pending::<()>().await;
+        }
+    }
+
     fn lane(&self, workflow_id: &str) -> Lane {
         lock(&self.lanes)
             .entry(workflow_id.to_string())
@@ -996,12 +1020,18 @@ impl Workflows {
                 // run them again if the history still said queued.
                 loop {
                     let mut started = false;
+                    let mut stopping = false;
                     let saved = self.persist_run(&run_id, |r| {
-                        started = str_field_of(r, "status") == Some("queued");
+                        // Under the lock `stop` takes: after it, the run stays queued.
+                        stopping = self.is_stopping();
+                        started = !stopping && str_field_of(r, "status") == Some("queued");
                         if started {
                             *r = run.clone();
                         }
                     });
+                    if stopping {
+                        self.halt_if_stopping().await;
+                    }
                     // Cancelled between its turn and its start.
                     if !started {
                         return self.run_of(&run_id);
@@ -1012,6 +1042,7 @@ impl Workflows {
                     tokio::time::sleep(SAVE_RETRY).await;
                 }
             } else {
+                self.halt_if_stopping().await;
                 self.append_run(&Value::Object(run));
             }
 
@@ -1111,7 +1142,10 @@ impl Workflows {
 
             let outcome = match &session {
                 Ok(sid) => self.walk(&wf, &steps, &run_id, sid, event.as_ref(), depth, &run_info, pr.as_ref()).await,
-                Err(e) => (json!("failure"), Some(format!("Run failed: {e}"))),
+                Err(e) => {
+                    self.halt_if_stopping().await;
+                    (json!("failure"), Some(format!("Run failed: {e}")))
+                }
             };
             // The checkout goes however the run ended; the chat stays, without it.
             if let Some(c) = &checkout {
@@ -1256,6 +1290,7 @@ impl Workflows {
                 if self.is_cancelled(run_id) {
                     return cancelled();
                 }
+                self.halt_if_stopping().await;
                 let entry = json!({ "stepId": step.get("id"), "status": "running", "attempt": attempt, "startedAt": num(self.now()) });
                 self.persist_run(run_id, |r| {
                     if let Some(Value::Array(s)) = r.get_mut("steps") {
@@ -1266,6 +1301,7 @@ impl Workflows {
                 result = self
                     .run_step(wf, step, session_id, if first { event } else { None }, event, depth, run_info, &tctx, pr)
                     .await;
+                self.halt_if_stopping().await;
                 first = false;
                 let out = result.output.clone().or_else(|| result.error.clone()).unwrap_or_default();
                 let out = without_outcome_tokens(&out);

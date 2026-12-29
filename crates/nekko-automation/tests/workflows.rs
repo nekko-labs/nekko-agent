@@ -1122,6 +1122,58 @@ async fn a_quit_during_a_polled_run_does_not_run_its_event_again() {
 }
 
 #[tokio::test]
+async fn a_step_the_quit_ends_neither_fails_its_run_nor_starts_the_next() {
+    let (engine, fake, dir, id, gate) = held_builds("quit-stop").await;
+    // A failed step would be tried again, then go on to the next.
+    engine.update(&id, &json!({ "steps": [
+        { "id": "b", "name": "b", "kind": "shell", "run": "build {{trigger.number}}", "retries": 1, "onFailure": { "goto": "next" } },
+        { "id": "c", "name": "c", "kind": "shell", "run": "report {{trigger.number}}" },
+    ] }));
+    fake.shell_results.lock().unwrap().push_back(json!({ "error": "ended by the quit" }));
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+
+    engine.stop();
+    gate.add_permits(9);
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    assert_eq!(statuses(&engine), ["running", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2", "report 2"]);
+    assert_eq!(statuses(&engine), ["failure", "success"]);
+    assert_eq!(messages(&engine)[0], INTERRUPTED);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_whose_turn_comes_during_a_quit_stays_queued() {
+    let (engine, _, dir, _, _gate) = held_builds("quit-turn").await;
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+
+    // Its turn comes at once here, and the quit is already under way.
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.stop();
+    engine.start();
+    settle().await;
+    assert!(commands(&fake).is_empty());
+    assert_eq!(statuses(&engine), ["failure", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn events_waiting_at_a_quit_run_once_after_it_in_order() {
     let (engine, fake, dir, _gate) = held_polls("quit-waiting").await;
     // Newest first, as some connectors list them.
