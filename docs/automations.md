@@ -123,12 +123,31 @@ chat and see the same text.
 Expand a scheduled task to see its runs. The selected run shows how long it took and when it started,
 then either:
 
-- **Failed at "step"**: the step that failed, its error, and a **Transcript** button for that
-  step's chat, or
+- **What stopped it**, in one message: what happened, whether the later steps ran, and one thing
+  to do. The exact error is under **Technical details**, or
 - **Result**: the last agent step's answer, which for a digest is the digest itself.
 
 The history on the right lists the last ten runs with their status, duration, what started
 them, and the step a failed run stopped at.
+
+## Finish setup
+
+A step can use something that is not connected yet: an app such as Slack, a sign-in Hypergate
+holds, or a model. The automation then says **Needs Gmail** (or whatever it is) and offers
+**Finish setup**, with a button for each thing to connect. Nothing has failed, so no run is
+recorded and no notification is sent. Its schedule starts by itself after you connect them.
+
+## When a run stops
+
+| What it says | What it means | What to do |
+| --- | --- | --- |
+| **Needs setup** | Something it uses was never connected | **Connect** it |
+| **Needs you** | An account it uses is signed out | **Sign in** again, then **Run it again** |
+| **No connection** | The internet or the service didn't answer | Nothing yet if the step may retry: it tries again after 1, 5 and 15 minutes, up to the number of retries you set. Otherwise **Run it again** |
+| **Stopped** | Something else went wrong | **Ask Nekko to look**, which opens a chat about it |
+
+A step you didn't give any retries is never repeated by itself, because repeating it might send
+or change something twice.
 
 ## Notifications
 

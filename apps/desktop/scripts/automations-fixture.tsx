@@ -54,6 +54,17 @@ const chats = [
   { ...local, id: 'wf-chat', name: 'Summarize yesterday’s commits', category: 'From chats', localModelOnly: undefined, toolAccess: undefined, waitingSince: undefined, triggers: [{ id: 'c1', kind: 'schedule', intervalMs: 86_400_000 }], steps: [step('ask', 'Summarize yesterday’s commits.')], lastRunAt: NOW - 3 * 3_600_000, nextRunAt: NOW + 21 * 3_600_000, chat: { sessionId: 's1', moved: true } },
   { ...local, id: 'wf-once', name: 'Check the release notes draft', category: 'From chats', localModelOnly: undefined, toolAccess: undefined, waitingSince: undefined, lastRunAt: undefined, lastStatus: undefined, runCount: 0, triggers: [{ id: 'c2', kind: 'schedule', runAt: NOW + 3 * 3_600_000 }], steps: [step('ask', 'Check the release notes draft.')], nextRunAt: NOW + 3 * 3_600_000, chat: { sessionId: 's2', moved: true } },
 ];
+// An invoice whose mail account was never connected, and one that stopped for an unknown reason (#5816).
+const invoiceSteps = [
+  { id: 'due', name: 'Check for the next invoice', kind: 'shell', run: 'python3 invoice.py due' },
+  { id: 'prepare', name: 'Prepare the invoice', kind: 'shell', run: 'python3 invoice.py prepare' },
+  { id: 'send', name: 'Email it', kind: 'shell', run: 'hypergate run --agent nekko --with gmail -- python3 invoice.py send' },
+];
+const invoice = { ...local, id: 'wf-invoice', name: 'Monthly invoice', category: 'Billing', description: 'Prepares and emails the monthly invoice.', localModelOnly: undefined, waitingSince: undefined, triggers: [{ id: 'i', kind: 'schedule', cron: '0 9 1 * *' }], steps: invoiceSteps, lastRunAt: NOW - 20 * MIN, lastStatus: 'failure', runCount: 1 };
+const invoiceRun = (error: string) => ({ id: 'ri', workflowId: 'wf-invoice', status: 'failure', triggerKind: 'schedule', triggerLabel: 'cron 0 9 1 * *', startedAt: NOW - 20 * MIN, endedAt: NOW - 20 * MIN + 4_000, message: error, steps: [
+  { stepId: 'due', status: 'success', attempt: 1, startedAt: NOW - 20 * MIN, output: 'Invoice 12 is due.' }, { stepId: 'prepare', status: 'success', attempt: 1, startedAt: NOW - 20 * MIN, output: 'Wrote invoice-12.pdf' }, { stepId: 'send', status: 'failure', attempt: 1, startedAt: NOW - 20 * MIN, error },
+] });
+let listedRuns: object[] = runs;
 let listed: object[] = [local, review];
 const settings = { providers, defaultProviderId: 'nekko-engine', defaultModelId: 'qwen3-8b', workspaceFolders: [], workspaces: [], monitors: { cpu: true, memory: true, gpu: true, vram: true }, theme: 'dark', experimental: {}, agent: {}, ui: {}, connectors: [] };
 // What `background:state` answers; the integration sets it per capture.
@@ -62,7 +73,7 @@ const bridge: any = {
   backgroundState: async () => background,
   getSystemStats: async () => ({ cpuPct: 18, cpuCores: 18, memUsedMB: 61_440, memTotalMB: 131_072 }),
   getGpuStats: async () => ({ source: 'ioreg', unified: true, totalMB: 131_072, usedMB: 9_800, freeMB: 121_272, devices: [{ name: 'Apple M5 Max', memoryTotalMB: 131_072, memoryUsedMB: 9_800, memoryFreeMB: 121_272, utilizationPct: 4 }] }),
-  listWorkflows: async () => ({ workflows: listed, runs }),
+  listWorkflows: async () => ({ workflows: listed, runs: listedRuns }),
   // No CI runners connected; the panel then says so in one line.
   listRunners: async () => [],
   imageStatus: async () => { throw new Error('fixture has no image builder'); },
@@ -72,7 +83,7 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 
-type Scene = 'workflows' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
+type Scene = 'workflows' | 'needs-setup' | 'stopped' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
 
 function DockScene() {
   const [wall, setWall] = useState({ ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, show: true, side: 'right' as const, monitors: { ...DEFAULT_WALL_STATE.dock.monitors, hardware: true }, monitorOrder: ['hardware'] as any, minimized: {} } });
@@ -120,7 +131,8 @@ function Fixture() {
   const [epoch, setEpoch] = useState(0);
   const show = (next: Scene) => {
     localStorage.clear();
-    listed = next === 'one-list' ? [local, review, ...chats] : [local, review];
+    listedRuns = next === 'needs-setup' ? [invoiceRun('Command failed (exit code 1): hypergate: /api/credentials/resolve failed (403): not permitted: gmail')] : next === 'stopped' ? [invoiceRun('Command failed (exit code 1): Traceback (most recent call last):\n  File "invoice.py", line 212, in send\nKeyError: \'recipient\'')] : runs;
+    listed = next === 'needs-setup' ? [{ ...invoice, needs: [{ kind: 'hypergate', id: 'gmail', label: 'Gmail', stepIds: ['send'] }] }] : next === 'stopped' ? [invoice] : next === 'one-list' ? [local, review, ...chats] : [local, review];
     useStore.setState({ view: 'workflows', providers, models: [], sessions: [], terminals: [], workspaces: [], settings: next === 'pane-paused' ? { ...settings, automationsPaused: true } : settings, settingsLoaded: true, installedSkillDefs: [] } as any);
     setScene(next);
     setEpoch((e) => e + 1);
@@ -129,7 +141,7 @@ function Fixture() {
   Object.assign(window, { integration: { show, setBackground, hasSettingsSection: typeof (Settings as any).AutomationsSection === 'function' } });
   const AutomationsSection = (Settings as any).AutomationsSection;
   return <div style={{ height: '100vh', overflow: 'auto' }} className="bg-paper" key={epoch} data-scene={scene}>
-    {(scene === 'workflows' || scene === 'one-list') && <WorkflowsView />}
+    {(scene === 'workflows' || scene === 'needs-setup' || scene === 'stopped' || scene === 'one-list') && <WorkflowsView />}
     {scene === 'once-editor' && <WorkflowEditor workflow={chats[1] as any} workflows={chats as any} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'editor' && <WorkflowEditor workflow={local as any} workflows={[local as any]} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'pane' && <div style={{ width: 640, height: 360, margin: 24 }} className="card"><AutomationsPane tasks={tasks as any} running={new Set()} now={NOW} onOpen={() => {}} /></div>}

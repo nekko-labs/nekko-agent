@@ -1,4 +1,7 @@
 {
+  "{name} needs setup": "{name}は設定が必要です",
+  "{name} needs you": "{name}はあなたの操作が必要です",
+  "{name} stopped": "{name}が停止しました",
   "A chat": "チャット",
   "A step failed.": "ステップが失敗しました。",
   "About {app}": "{app} について",
@@ -71,7 +74,6 @@
   "Your trial ends tomorrow": "試用期間は明日終わります",
   "{chat}: continuing where it stopped.": "{chat}: 止まったところから続けています。",
   "{chat}: open it and press Retry to carry on.": "{chat}: 続けるには、開いて「もう一度試す」を押してください。",
-  "{name} failed": "{name} が失敗しました",
   "{name} finished": "{name} が完了しました",
   "Let {name} change automations?": "{name} に自動化の変更を許可しますか？",
   "your phone": "お使いのスマートフォン",

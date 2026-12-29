@@ -20,11 +20,17 @@ describe('workflow run notices', () => {
     expect(decideRunNotice(failed, wf, ctx)).toEqual({
       sessionId: 'run:r1',
       kind: 'run-failed',
-      title: 'Nightly dependency check failed',
+      title: 'Nightly dependency check stopped',
       body: 'At "Check for outdated packages": Command failed: npm outdated',
       link: 'nekko-agent://workflow/run?workflow=w1&run=r1',
     });
     expect(decideRunNotice(run({ status: 'failure', message: 'Interrupted: Nekko Agent stopped.' }), wf, ctx)?.body).toBe('Interrupted: Nekko Agent stopped.');
+  });
+
+  it('says a known reason in plain words, without the raw text', () => {
+    const reason = { kind: 'signIn' as const, need: { kind: 'hypergate' as const, id: 'gmail', label: 'Gmail', stepIds: ['a'] } };
+    const notice = decideRunNotice({ ...failed, reason, message: '"Check" is signed out of Gmail. Sign in again to carry on.' }, wf, ctx);
+    expect(notice).toMatchObject({ title: 'Nightly dependency check needs you', body: '"Check" is signed out of Gmail. Sign in again to carry on.' });
   });
 
   it('leaves a failure to the chat it was made in, unless asked to tell', () => {

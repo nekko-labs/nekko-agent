@@ -501,6 +501,24 @@ export interface WorkflowStepRun {
   error?: string;
 }
 
+/** One thing an automation's steps use that is not set up yet (`needs.rs`). */
+export interface WorkflowNeed {
+  /** `hypergate`: a sign-in or key Hypergate holds for a command. */
+  kind: 'connector' | 'hypergate' | 'model';
+  id: string;
+  label: string;
+  /** The steps that wait for it. */
+  stepIds: string[];
+  /** It exists, but this agent may not use it yet. */
+  access?: boolean;
+}
+
+/** Why a run stopped, when it is something a person can act on in a known way. */
+export interface WorkflowRunReason {
+  kind: 'setup' | 'signIn' | 'network' | 'circles';
+  need?: WorkflowNeed;
+}
+
 export interface WorkflowRun {
   id: string;
   workflowId: string;
@@ -514,6 +532,10 @@ export interface WorkflowRun {
   steps: WorkflowStepRun[];
   /** Why the run ended, when it wasn't a clean pass. */
   message?: string;
+  /** Absent on a failure nobody can name: its raw text is on the step. */
+  reason?: WorkflowRunReason;
+  /** The network was not there; the step tries again then (epoch ms). */
+  retryAt?: number;
   /** Started beside the user (an event, a low-priority policy) or after the wait cap. */
   lowPriority?: boolean;
   /** How long the run waited for the run policy, when it did. */
@@ -578,6 +600,8 @@ export interface Workflow {
   nextRunAt?: number;
   /** A due scheduled run held back by the run policy since then (epoch ms). */
   waitingSince?: number;
+  /** What its steps use that is not set up yet. While there is any, no run starts and none fails. */
+  needs?: WorkflowNeed[];
   /** A once automation that had its run, and how that went. Gone when it is turned on again. */
   ended?: 'done' | 'error';
   /**
@@ -902,7 +926,7 @@ export interface WorkflowNode {
   id: string;
   label: string;
   /** The step's kind, or 'terminal' for the Done / Failed boxes. */
-  kind: WorkflowStepKind | 'terminal';
+  kind: WorkflowStepKind | 'terminal' | 'trigger';
   detail?: string;
   step?: WorkflowStep;
 }
@@ -912,7 +936,7 @@ export interface WorkflowNode {
  * terminal where the routing actually reaches one. Terminals are nodes rather
  * than dangling arrows so the canvas reads like a pipeline with an end.
  */
-export function workflowGraph(steps: WorkflowStep[]): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
+export function workflowGraph(steps: WorkflowStep[], start?: string): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   const edges = workflowEdges(steps);
   const nodes: WorkflowNode[] = steps.map((s) => ({
     id: s.id,
@@ -923,6 +947,11 @@ export function workflowGraph(steps: WorkflowStep[]): { nodes: WorkflowNode[]; e
   }));
   if (edges.some((e) => e.to === 'end')) nodes.push({ id: 'end', label: 'Done', kind: 'terminal' });
   if (edges.some((e) => e.to === 'fail')) nodes.push({ id: 'fail', label: 'Failed', kind: 'terminal' });
+  // What starts it comes first, so the picture reads from the beginning.
+  if (start && steps[0]) {
+    nodes.unshift({ id: 'start', label: start, kind: 'trigger' });
+    edges.unshift({ from: 'start', to: steps[0].id, kind: 'success', back: false });
+  }
   return { nodes, edges };
 }
 
