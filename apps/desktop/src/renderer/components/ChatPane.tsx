@@ -2046,12 +2046,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // equivalent model elsewhere. Never in offline chats, which must stay local.
   const autoSwitch = fusionEnabled(session);
 
+  // Earlier photos go to the model with every turn, so they count as much as the ones being sent.
+  const chatHasPhotos = pendingImages.length > 0 || !!session?.messages.some((m) => m.role === 'user' && m.images?.length);
+
   /**
    * Resolve Fusion against a prompt, with the reasoning for the chip. Across
    * every provider when the chat may switch; otherwise the same Approach and
    * model list on this chat's provider alone (#4527).
    */
-  const autoPickFor = (text: string, cross = crossModels, load?: Record<string, number>): AutoProviderPick | null => {
+  const autoPickFor = (text: string, cross = crossModels, load?: Record<string, number>, photos = chatHasPhotos): AutoProviderPick | null => {
     const favSet = new Set(settings?.favoriteModels ?? []);
     const legacy = () => {
       const favs = new Set(models.filter((m) => favSet.has(`${providerId}::${m.id}`)).map((m) => m.id));
@@ -2077,6 +2080,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       lead: autoSwitch ? fusionLead(settings?.fusion) : undefined,
       excluded,
       primary: session?.fusionPrimary,
+      photos,
     });
     // A provider whose models have no tier yet (a custom server) still answers on its own provider.
     return fused ?? (autoSwitch || !pools.length || (session?.fusionPrimary && excluded.size) ? null : legacy());
@@ -2084,12 +2088,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   // Read account counts only when dispatching a Fusion turn, not on renders or
   // token events. Quota comes from the existing cached limits hooks.
-  const autoPickForSend = async (text: string): Promise<AutoProviderPick | null> => {
+  const autoPickForSend = async (text: string, photos = chatHasPhotos): Promise<AutoProviderPick | null> => {
     const cross = await ensureCrossModels();
     const hasSubscription = providers.some((p) => p.enabled && subscriptionKeyFor(p) && (autoSwitch || p.id === providerId));
     const load = hasSubscription && !session?.incognito
       ? await window.nekko.subscriptionLoad?.(sessionId).catch(() => undefined) : undefined;
-    return autoPickFor(text, cross, load);
+    return autoPickFor(text, cross, load, photos);
   };
 
   // The provider + concrete model this turn will run on: the picked ones, or,
@@ -2607,7 +2611,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const text = queueItemText(item);
     // Resolve Auto for the queued text, not for the unsent draft. The host
     // receives a concrete provider and model before it stops the current turn.
-    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
+    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text, chatHasPhotos || (typeof item !== 'string' && !!item.images?.length)) : null;
     const brain = requireBrain(text, pick);
     if (!brain) return;
     try {
@@ -3226,8 +3230,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
   const applyWorkflow = (text: string) => workflowText(allowWorkflow ? settings?.agentWorkflow : undefined, text);
   // What the picked model can look at. Drives the Photo / Video menu row and
-  // the note under it; Auto is treated as sighted, since the pick happens at
-  // send time and the common cloud picks all take images.
+  // the note under it; Auto is treated as sighted: with a photo it picks
+  // a model that can see (`photos` in pickAcrossProviders).
   const activeModel = models.find((m) => m.id === modelId) ?? null;
   const mediaSupport = useMemo(
     () => modelId === AUTO_MODEL_ID
