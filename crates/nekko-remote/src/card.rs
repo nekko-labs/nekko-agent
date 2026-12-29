@@ -500,7 +500,9 @@ impl Cards {
                 let mcp = e["call"]["name"].as_str().is_some_and(|n| n.starts_with("mcp__"));
                 let call = e["call"]["id"].as_str().map(|id| (id.to_string(), sev.to_string(), mcp));
                 // The verb only: what a gate asks about is what could carry data out.
-                self.running(&sid, now, tool_verb(&e["call"]), Some(call))
+                // A web task's prompt says its kind instead, in fixed words.
+                let step = web_task_step(&e["webTask"]).map(str::to_string).unwrap_or_else(|| tool_verb(&e["call"]));
+                self.running(&sid, now, step, Some(call))
             }
             "question" => {
                 let q =
@@ -763,6 +765,28 @@ impl LiveCardState {
 
 const TOOL_KEYS: [&str; 9] = ["command", "path", "file_path", "pattern", "query", "url", "name", "prompt", "task"];
 
+/// What a web task's prompt is waiting on (spec/agents/web-tasks.md), for the
+/// card: the kind of step in fixed words. Never the site, the amount, the
+/// file or the goal, which the prompt's detail also carries: the card reaches
+/// the relay and the push service as plain text.
+pub fn web_task_step(detail: &Value) -> Option<&'static str> {
+    Some(match detail.get("kind").and_then(Value::as_str)? {
+        "task" => "Start a web task",
+        "download" => "Save a file",
+        "sign_in" => "Sign in on your computer",
+        "stop" => match detail.get("stop").and_then(Value::as_str)? {
+            "pay" => "Spend money",
+            "password" => "Type a password",
+            "send" => "Send or post",
+            "delete" => "Delete or cancel",
+            "script" => "Run a script in a page",
+            "site" => "Use another site",
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// `Transcript.toolVerb`: what a tool call does, without what it acts on.
 pub fn tool_verb(call: &Value) -> String {
     let name = call.get("name").and_then(Value::as_str).unwrap_or("");
@@ -1004,6 +1028,42 @@ mod tests {
         assert_eq!(chat.step, "Run", "a waiting call shows its verb, never its arguments");
         let (_, card) = only(&c.on_event(&ev("tool_result", "s1", json!({})), T0 + 13.0));
         assert_eq!((card.chats[0].state, card.chats[0].call_id.as_deref()), (LiveChatState::Working, None));
+    }
+
+    #[test]
+    fn a_web_task_prompt_shows_its_kind_and_nothing_it_is_about() {
+        let mut c = standard();
+        let ask = |id: &str, detail: Value| {
+            ev(
+                "tool_approval_required",
+                "s1",
+                json!({ "call": { "id": id, "name": "browser", "input": { "action": "click" } }, "severity": "high", "webTask": detail }),
+            )
+        };
+        let pay = json!({ "kind": "stop", "stop": "pay", "host": "fly.io", "step": "click \"Pay $11.40 now\"" });
+        let (_, card) = only(&c.on_event(&ask("c1", pay), T0));
+        let chat = &card.chats[0];
+        assert_eq!(
+            (chat.state, chat.step.as_str(), chat.call_id.as_deref()),
+            (LiveChatState::NeedsYou, "Spend money", Some("c1"))
+        );
+        let sent = chat.to_value().to_string();
+        assert!(!sent.contains("fly.io") && !sent.contains("11.40"), "{sent}");
+        for (i, (detail, step)) in [
+            (json!({ "kind": "task", "goal": "Get my invoices", "sites": ["fly.io"] }), "Start a web task"),
+            (json!({ "kind": "download", "name": "secret.pdf", "host": "fly.io" }), "Save a file"),
+            (json!({ "kind": "sign_in", "host": "fly.io" }), "Sign in on your computer"),
+            (json!({ "kind": "stop", "stop": "site", "host": "mail.example" }), "Use another site"),
+            // A kind this build does not know falls back to the tool's verb.
+            (json!({ "kind": "stop", "stop": "bribe" }), "browser"),
+            (json!({ "kind": "teleport" }), "browser"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (_, card) = only(&c.on_event(&ask(&format!("n{i}"), detail), T0 + 20.0 * (i as f64 + 1.0)));
+            assert_eq!(card.chats[0].step, step);
+        }
     }
 
     #[test]
