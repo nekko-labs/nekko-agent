@@ -1742,6 +1742,10 @@ export interface NekkoApi {
   listAgentItems?(): Promise<import('./storage.js').AgentItems>;
   /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
+  /** Desktop only: the sites the browser that keeps web task sign-ins holds something for. Absent in the Local Web UI. */
+  webTaskSites?(): Promise<string[]>;
+  /** Desktop only: forget one site's sign-in in that browser, or every site's. */
+  webTaskSignOut?(site?: string): Promise<void>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */

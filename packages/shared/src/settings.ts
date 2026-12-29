@@ -527,6 +527,8 @@ export interface AppSettings {
    * and archives ask whatever is set here.
    */
   webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
+  /** Sites a web task may never use (Settings > Browser). Hosts; a site covers its subdomains. */
+  webTaskBlockedSites?: string[];
   /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.

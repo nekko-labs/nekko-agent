@@ -519,6 +519,9 @@ async fn start_task(
         Err(e) => return err(call, e),
     };
     for site in &sites {
+        if let Some(blocked) = web_task::blocked_site(site, &ctx.web_task_blocked) {
+            return err(call, web_task::blocked_reason(blocked));
+        }
         if let Err(e) = nekko_net::check("web-tools", site) {
             return err(call, e);
         }
@@ -712,6 +715,12 @@ pub async fn browser_tool(
             // A site the kept browser is signed in to is not entered on the mode's say-so.
             let signed_in = kind == StopKind::Site && stop.get("signedIn") == Some(&json!(true));
             let reason = if signed_in { web_task::signed_in_site_reason(&host) } else { reason };
+            // A site the person blocked is refused without asking.
+            if kind == StopKind::Site
+                && let Some(blocked) = web_task::blocked_site(&host, &ctx.web_task_blocked)
+            {
+                return err(call, web_task::blocked_reason(blocked));
+            }
             let detail = json!({
                 "kind": "stop",
                 "stop": kind.as_str(),
