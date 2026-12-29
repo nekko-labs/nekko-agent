@@ -54,6 +54,14 @@ app.whenReady().then(async () => {
         await check(`${theme}: the event workflow does not`, "!document.querySelector('[data-workflow-row=\"wf-review\"] [data-workflow-waiting]')");
         await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"] [data-run-policy-note]')?.textContent.includes('low priority · waited 2 hr')");
       }
+      if (!base) {
+        await show('one-list', theme); await capture(`one-list-${theme}`);
+        await check(`${theme}: chat automations are in the list, and it says so once`, "document.querySelectorAll('[data-workflow-row]').length===4 && document.querySelector('[data-one-list]').textContent.includes('All 4 of your automations')");
+        await show('once-editor', theme);
+        await run("document.querySelector('input[type=datetime-local]').scrollIntoView({block:'center'})"); await sleep(200);
+        await capture(`once-editor-${theme}`);
+        await check(`${theme}: a once automation shows its time`, "!!document.querySelector('input[type=datetime-local]').value");
+      }
       await show('editor', theme); await run(toRuns); await sleep(300);
       await capture(`editor-runs-${theme}`);
       await check(`${theme}: editor renders its Runs section`, toRuns);

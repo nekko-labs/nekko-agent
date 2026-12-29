@@ -616,6 +616,8 @@ pub struct Turns {
     agent_dispatch: OnceLock<AgentDispatcher>,
     /// The model server, for the picture tools (media_tools.rs).
     media: Option<Arc<crate::model_server::Server>>,
+    /// The model downloads, for a photo whose model is still getting its projector.
+    downloads: Option<Arc<crate::downloads::ModelDownloads>>,
     /// Live control queues for each Claude Code child (stop_task / background_tasks
     /// from the UI). Weak references: when the child dies the Arc drops and the
     /// entry is pruned on next access.
@@ -673,6 +675,7 @@ impl Turns {
             dispatch: OnceLock::new(),
             agent_dispatch: OnceLock::new(),
             media: None,
+            downloads: None,
             control_queues: Mutex::default(),
             chat_access: Mutex::default(),
         }
@@ -731,6 +734,11 @@ impl Turns {
     /// The model server, so a chat's agent can make pictures with its local models.
     pub fn with_media(mut self, server: Arc<crate::model_server::Server>) -> Self {
         self.media = Some(server);
+        self
+    }
+
+    pub fn with_downloads(mut self, downloads: Arc<crate::downloads::ModelDownloads>) -> Self {
+        self.downloads = Some(downloads);
         self
     }
 
@@ -2643,6 +2651,17 @@ impl Turns {
         let events = shared.events.clone();
         let latest = shared.latest.clone();
         let str_of = |v: &Value, k: &str| str_at(v, k).map(str::to_string);
+        // A photo for our own model that has no projector yet: answer once it lands.
+        let mut image_input = facts.get("imageInput").and_then(Value::as_bool);
+        if let (Some(false), Some(downloads), Some(model)) = (image_input, &self.downloads, str_at(opts, "modelId"))
+            && facts.pointer("/provider/managedCachePrompt") == Some(&json!(true))
+            && history.iter().any(|m| m["images"].as_array().is_some_and(|i| !i.is_empty()))
+        {
+            tokio::select! {
+                sees = downloads.can_see_by_now(model) => image_input = Some(sees),
+                () = shared.cancel.cancelled() => {}
+            }
+        }
         let run = RunOptions {
             session_id: session_id.clone(),
             model: str_of(opts, "modelId").unwrap_or_default(),
@@ -2656,7 +2675,7 @@ impl Turns {
             max_history_turns: opts.get("maxHistoryTurns").and_then(Value::as_f64),
             context_window: facts.get("contextWindow").and_then(Value::as_f64).filter(|w| *w > 0.0),
             max_output_tokens: None,
-            image_input: facts.get("imageInput").and_then(Value::as_bool),
+            image_input,
             resume: opts.get("resume") == Some(&json!(true)),
             cancel: shared.cancel.clone(),
             steering: shared.steering.clone(),

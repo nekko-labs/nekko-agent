@@ -670,9 +670,17 @@ where
         draft.insert("providerId".into(), json!(provider));
         draft.insert("modelId".into(), json!(model));
     }
-    // Made in a chat, but it answers in a chat of its own, made at its first run:
-    // a run lays its limits and model on its chat, which must not be the person's.
-    draft.insert("chat".into(), json!({}));
+    draft.insert("category".into(), json!(crate::one_list::CATEGORY));
+    // One step at a time of day is an automation made in a chat, as in the one
+    // list (#5803): it keeps one chat. That chat is its own, made at its first
+    // run: a run lays its limits and model on it, which must not land on the
+    // person's. Such a run sends the bare prompt, so an event's details or
+    // several steps need an ordinary automation.
+    let one_step = draft["steps"].as_array().is_some_and(|s| s.len() == 1);
+    let timed = draft["triggers"].as_array().is_some_and(|t| t.iter().all(|t| t["kind"] == "schedule"));
+    if one_step && timed {
+        draft.insert("chat".into(), json!({}));
+    }
     let draft = Value::Object(draft);
     let mut text = format!(
         "The user now sees a card with this draft:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that they turn it on with the button on the card.",

@@ -64,9 +64,21 @@ fn a_whole_request_becomes_a_new_workflow_that_reads_only() {
             "workspaceId": "ws",
             "providerId": "p",
             "modelId": "m",
+            "category": "From chats",
             "chat": {},
         })
     );
+}
+
+/// A run in an automation's own chat sends the bare prompt: no event details,
+/// no step results. So only one step at a set time is that kind.
+#[test]
+fn an_event_or_several_steps_make_an_ordinary_automation() {
+    let chat = |input: Value| draft(input).get("chat").cloned();
+    let two = json!([{ "name": "A", "do": "a" }, { "name": "B", "do": "b" }]);
+    assert_eq!(chat(json!({ "start": "once", "in_minutes": 5, "steps": "x" })), Some(json!({})));
+    assert_eq!(chat(json!({ "start": "pr_opened", "repo": "acme/app", "steps": "x" })), None);
+    assert_eq!(chat(json!({ "start": "daily", "time": "7:00", "steps": two })), None);
 }
 
 #[test]

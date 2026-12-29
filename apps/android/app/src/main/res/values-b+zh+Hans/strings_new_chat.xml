@@ -70,4 +70,9 @@
     <string name="agents_ask_anything">随便问</string>
     <string name="agents_minimize">最小化到智能体</string>
     <string name="agents_add_photos">添加照片</string>
+    <string name="photo_note_blind">%1$s 无法查看照片。</string>
+    <string name="photo_note_needs_file">%1$s 还需要一个文件才能查看照片。请在电脑上下载。</string>
+    <string name="photo_note_downloads">%1$s 会先下载一个文件,然后回答。</string>
+    <string name="photo_note_use">使用 %1$s</string>
+    <string name="photo_note_choose">选择其他模型</string>
 </resources>

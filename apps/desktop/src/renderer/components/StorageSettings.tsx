@@ -27,7 +27,7 @@ const COLOUR: Record<StorageCategoryId, string> = {
 const OTHER_APPS = 'color-mix(in srgb, var(--neutral) 45%, var(--paper))';
 const HATCH = 'repeating-linear-gradient(135deg, var(--surface-2) 0 6px, color-mix(in srgb, var(--neutral) 30%, var(--paper)) 6px 9px)';
 
-const KEPT_TEXT: Record<KeptReason, string> = {
+export const KEPT_TEXT: Record<KeptReason, string> = {
   recent: msg('{n} used in the last 3 days'),
   dirty: msg('{n} with uncommitted changes'),
   unpushed: msg('{n} with commits on no remote'),
@@ -35,9 +35,11 @@ const KEPT_TEXT: Record<KeptReason, string> = {
   locked: msg('{n} locked'),
   open: msg('{n} open in another program'),
   ignored: msg("{n} with ignored files that aren't build output"),
+  linked: msg('{n} linked to folders outside them'),
+  unmerged: msg('{n} with no pull request merged at their current commit'),
 };
 
-const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+export const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 const toast = (kind: 'success' | 'error', message: string) => useStore.getState().pushToast(kind, message);
 const errorText = (e: unknown) => String((e as Error)?.message ?? e);
 

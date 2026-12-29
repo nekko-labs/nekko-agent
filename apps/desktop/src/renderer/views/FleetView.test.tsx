@@ -78,6 +78,8 @@ it('lists scheduled tasks with chat tasks, soonest first, and leaves out ones tu
   const flows = [{ id: 'a', name: 'Later', enabled: true, nextRunAt: 30 }, { id: 'b', name: 'Off', enabled: false, nextRunAt: 5 }];
   expect(automated([{ id: 't', title: 'Soon', status: 'active', nextRunAt: 10 }], flows).next.map((a) => a.title)).toEqual(['Soon', 'Later']);
   expect(automated([], { workflows: flows, runs: [] }).next.map((a) => a.title)).toEqual(['Later']);
+  // One made in a chat is in both answers and counts once.
+  expect(automated([{ id: 't', title: 'Soon', status: 'active', nextRunAt: 10 }], [{ id: 't', name: 'Soon', enabled: true, nextRunAt: 10, chat: {} }]).next).toHaveLength(1);
 });
 
 it('counts another computer’s CI jobs once, though two organizations list it', () => {

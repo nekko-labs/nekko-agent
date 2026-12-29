@@ -137,6 +137,7 @@ import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
 import { AttachedFiles } from './AttachedFiles.js';
+import { VisionFile } from './VisionFile.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -3234,11 +3235,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // the note under it; Auto is treated as sighted: with a photo it picks
   // a model that can see (`photos` in pickAcrossProviders).
   const activeModel = models.find((m) => m.id === modelId) ?? null;
+  // A model on this computer that sees once one more file is downloaded: its
+  // photos stay photos, and VisionFile offers the file.
+  const needsVisionFile = activeModel?.details?.visionFile === 'missing' && !isRemoteChat(sessionId);
   const mediaSupport = useMemo(
     () => modelId === AUTO_MODEL_ID
       ? { image: 'yes' as const, video: 'unknown' as const }
-      : modelMediaSupport({ modelId: modelId ?? undefined, providerKind, model: activeModel }),
-    [modelId, providerKind, activeModel],
+      : { ...modelMediaSupport({ modelId: modelId ?? undefined, providerKind, model: activeModel }), ...(needsVisionFile && { image: 'yes' as const }) },
+    [modelId, providerKind, activeModel, needsVisionFile],
   );
   const modelLabel = activeModel?.name ?? modelId ?? 'This model';
   const photoNotice = mediaSupportNotice('image', mediaSupport.image, modelLabel);
@@ -4700,6 +4704,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     />
                   </div>
                 )}
+                {needsVisionFile && <VisionFile key={activeModel.id} modelId={activeModel.id} name={modelLabel} photo={pendingImages.length > 0} />}
                 {activeSkills.length > 0 && (
                   <div className="flex shrink-0 items-center gap-2 px-5 pt-2" data-composer-skill>
                     <PillList

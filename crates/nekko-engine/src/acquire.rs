@@ -701,14 +701,18 @@ pub fn finished_projectors(jobs: &[Value], seen: &HashMap<String, String>) -> Ve
     let str_of = |j: &Value, k: &str| j.get(k).map(nekko_js::display).unwrap_or_default();
     jobs.iter()
         .filter(|j| {
-            let id = str_of(j, "id");
-            id.starts_with("companions:")
-                && last_segment(&id).to_lowercase().contains("mmproj")
+            is_projector_job(j)
                 && str_of(j, "state") == "done"
-                && seen.get(&id).map(String::as_str) != Some("done")
+                && seen.get(&str_of(j, "id")).map(String::as_str) != Some("done")
         })
         .map(|j| str_of(j, "target"))
         .collect()
+}
+
+/// Whether a job fetches the projector of a model already in the library.
+pub fn is_projector_job(job: &Value) -> bool {
+    let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
+    id.starts_with("companions:") && last_segment(id).to_lowercase().contains("mmproj")
 }
 
 /// Model download groups whose ALL jobs just became done: `(group_id, first_shard_dest)`.
