@@ -549,6 +549,11 @@ Only a vision model with its projector file (`mmproj-*.gguf`) beside it can look
 picture. The Nekko engine tells the app which of its models have one, so for a text-only
 model such as Qwen3 4B the composer greys out **Photo / Video** and says why.
 
+A vision model whose projector was never downloaded (common when the weights came from
+another app) answers text only. Its row under **Models** says **No projector**: open it and
+press **Fetch it now**. If the model is running, Nekko loads it again with the projector as
+soon as it finishes the reply it is on. Then send the picture again.
+
 A picture can still end up in a text-only chat: you attached it while a vision model was
 picked and then switched, or you used a server the app cannot classify. Such a server
 rejects every request that carries an image, and the image stays in the conversation, so

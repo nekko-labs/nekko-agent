@@ -1779,6 +1779,22 @@ impl ModelServer {
         reply(true, format!("Unloaded {id}."))
     }
 
+    /// Load a running model again with the settings it has, once it is not
+    /// answering anything: one started before its projector was fetched runs
+    /// without it, and refuses the pictures its row now says it takes.
+    pub async fn reload_when_idle(&self, id: &str) {
+        loop {
+            self.sync().await;
+            let Some(child) = get(&self.state.lock().unwrap().children, id).cloned() else { return };
+            if child.active_requests == 0.0 {
+                self.unload(id).await;
+                self.load(id, child.params).await;
+                return;
+            }
+            tokio::time::sleep(SYNC_INTERVAL).await;
+        }
+    }
+
     fn ttl_ms(&self, child: &Child) -> f64 {
         let ttl = child
             .params

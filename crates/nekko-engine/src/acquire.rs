@@ -695,6 +695,22 @@ pub fn finished_model_jobs(jobs: &[Value], seen: &mut HashMap<String, String>) -
     finished
 }
 
+/// The models whose fetched projector just landed, by library id. Reads
+/// `seen` before [`finished_model_jobs`] brings it up to date.
+pub fn finished_projectors(jobs: &[Value], seen: &HashMap<String, String>) -> Vec<String> {
+    let str_of = |j: &Value, k: &str| j.get(k).map(nekko_js::display).unwrap_or_default();
+    jobs.iter()
+        .filter(|j| {
+            let id = str_of(j, "id");
+            id.starts_with("companions:")
+                && last_segment(&id).to_lowercase().contains("mmproj")
+                && str_of(j, "state") == "done"
+                && seen.get(&id).map(String::as_str) != Some("done")
+        })
+        .map(|j| str_of(j, "target"))
+        .collect()
+}
+
 /// Model download groups whose ALL jobs just became done: `(group_id, first_shard_dest)`.
 ///
 /// A group is identified by the `group` field shared by all its jobs. The

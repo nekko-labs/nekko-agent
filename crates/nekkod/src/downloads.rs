@@ -100,11 +100,18 @@ impl ModelDownloads {
     /// The queue changed: tell the UI, follow up finished models, and run
     /// engine-compat probes when a whole download group lands.
     fn changed(self: &Arc<Self>, jobs: Vec<Value>) {
-        let finished = acquire::finished_model_jobs(&jobs, &mut self.seen.lock().unwrap());
+        let (projectors, finished) = {
+            let mut seen = self.seen.lock().unwrap();
+            (acquire::finished_projectors(&jobs, &seen), acquire::finished_model_jobs(&jobs, &mut seen))
+        };
         let finished_groups = acquire::finished_model_groups(&jobs, &mut self.seen_groups.lock().unwrap());
         let engine_installed = self.engine_jobs_just_done(&jobs);
         self.publish(jobs);
 
+        for id in projectors {
+            let library = self.library.clone();
+            tokio::spawn(async move { library.reload_when_idle(&id).await });
+        }
         let me = self.clone();
         if !finished.is_empty() || !finished_groups.is_empty() || engine_installed {
             tokio::spawn(async move {
