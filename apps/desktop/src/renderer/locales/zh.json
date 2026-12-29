@@ -4698,5 +4698,13 @@
   "CI job, {repo}": "CI 作业，{repo}",
   "1 CI job": "1 个 CI 作业",
   "{n} CI jobs": "{n} 个 CI 作业",
-  "Starting a job": "正在启动作业"
+  "Starting a job": "正在启动作业",
+  "Always install also covers what later files need. Change it in Models, under System models.": "“始终安装”也包括以后的文件所需的内容。可在“模型”的“系统模型”中更改。",
+  "Always install": "始终安装",
+  "The download failed.": "下载失败。",
+  "Download what {name} needs to see photos?": "下载 {name} 查看照片所需的文件?",
+  "It reads only text until it has one more file. {size} download. Send your message any time: the answer comes when the file is here.": "还缺一个文件,在此之前它只能读取文字。下载大小为 {size}。你可以随时发送消息:文件到位后就会回答。",
+  "Downloading what {name} needs to see photos… {percent}%. It answers when the file is here.": "正在下载 {name} 查看照片所需的文件… {percent}%。文件到位后就会回答。",
+  "{name} needs one more file to see photos. {size} download.": "{name} 还需要一个文件才能查看照片。下载大小为 {size}。",
+  "Nekko found no file that lets {name} see photos. Pick a model that can.": "Nekko 没有找到能让 {name} 查看照片的文件。请选择能查看照片的模型。"
 }

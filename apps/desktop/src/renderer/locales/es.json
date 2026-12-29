@@ -4698,5 +4698,13 @@
   "CI job, {repo}": "Trabajo de CI, {repo}",
   "1 CI job": "1 trabajo de CI",
   "{n} CI jobs": "{n} trabajos de CI",
-  "Starting a job": "Iniciando un trabajo"
+  "Starting a job": "Iniciando un trabajo",
+  "Always install also covers what later files need. Change it in Models, under System models.": "«Instalar siempre» también incluye lo que necesiten archivos posteriores. Cámbialo en Modelos, en Modelos del sistema.",
+  "Always install": "Instalar siempre",
+  "The download failed.": "La descarga falló.",
+  "Download what {name} needs to see photos?": "¿Descargar lo que {name} necesita para ver fotos?",
+  "It reads only text until it has one more file. {size} download. Send your message any time: the answer comes when the file is here.": "Solo lee texto hasta que tenga un archivo más. Descarga de {size}. Envía tu mensaje cuando quieras: la respuesta llega cuando el archivo esté aquí.",
+  "Downloading what {name} needs to see photos… {percent}%. It answers when the file is here.": "Descargando lo que {name} necesita para ver fotos… {percent} %. Responde cuando el archivo esté aquí.",
+  "{name} needs one more file to see photos. {size} download.": "{name} necesita un archivo más para ver fotos. Descarga de {size}.",
+  "Nekko found no file that lets {name} see photos. Pick a model that can.": "Nekko no encontró ningún archivo que permita a {name} ver fotos. Elige un modelo que pueda."
 }

@@ -4698,5 +4698,13 @@
   "CI job, {repo}": "CI ジョブ、{repo}",
   "1 CI job": "CI ジョブ 1 件",
   "{n} CI jobs": "CI ジョブ {n} 件",
-  "Starting a job": "ジョブを開始しています"
+  "Starting a job": "ジョブを開始しています",
+  "Always install also covers what later files need. Change it in Models, under System models.": "「常にインストール」にすると、今後のファイルに必要なものも対象になります。「モデル」の「システムモデル」で変更できます。",
+  "Always install": "常にインストール",
+  "The download failed.": "ダウンロードできませんでした。",
+  "Download what {name} needs to see photos?": "{name} が写真を見るために必要なファイルをダウンロードしますか?",
+  "It reads only text until it has one more file. {size} download. Send your message any time: the answer comes when the file is here.": "あと 1 つファイルがそろうまでは文字しか読めません。ダウンロードは {size} です。メッセージはいつでも送信できます。ファイルが届いたら回答します。",
+  "Downloading what {name} needs to see photos… {percent}%. It answers when the file is here.": "{name} が写真を見るために必要なファイルをダウンロード中… {percent}%。届いたら回答します。",
+  "{name} needs one more file to see photos. {size} download.": "{name} が写真を見るには、あと 1 つファイルが必要です。ダウンロードは {size} です。",
+  "Nekko found no file that lets {name} see photos. Pick a model that can.": "{name} が写真を見られるようにするファイルは見つかりませんでした。写真を見られるモデルを選んでください。"
 }
