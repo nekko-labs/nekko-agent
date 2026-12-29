@@ -585,6 +585,61 @@ export interface NewWorkflow {
   toolAccess?: import('./workflow-access.js').WorkflowToolAccess | null;
   prCheckout?: boolean | null;
   runPolicy?: import('./tasks.js').AutomationRunPolicy | null;
+  /** Made in a chat. Without a `sessionId` its first run makes the chat its runs answer in. */
+  chat?: { sessionId?: string };
+}
+
+/**
+ * What `propose_automation` drafted (`nekko_automation::draft`), for the card
+ * in the chat. It is only a proposal: the card saves it when the person says so.
+ */
+export type AutomationProposal =
+  | {
+    kind: 'new';
+    /** When it was drafted (epoch ms). */
+    at: number;
+    draft: NewWorkflow;
+    /** Why the chat's own model may not run it with nobody there; the person picks another. */
+    refused?: string;
+  }
+  | {
+    kind: 'change';
+    at: number;
+    workflowId: string;
+    /** Its name when the change was drafted. */
+    name: string;
+    /** The automation's `updatedAt` then: a later one means it changed since. */
+    updatedAt: number | null;
+    /** Only what the call said. What the automation holds now is read where it is saved, never copied into the chat. */
+    patch: AutomationChange;
+  };
+
+/** The changed fields. `triggers` take the place of the starts `replacedByStart` names; `steps` is the whole new order. */
+export type AutomationChange = Omit<Partial<NewWorkflow>, 'steps'> & { steps?: AutomationStepEdit[] };
+
+/** A new step in full, or a kept one by its id with only the fields that change. */
+export type AutomationStepEdit =
+  | { add: WorkflowStep }
+  | { keep: string; set?: Partial<WorkflowStep>; unset?: string[] };
+
+/** One edit over the saved steps; undefined when the step it keeps is gone. */
+export function editedStep(saved: readonly WorkflowStep[], edit: AutomationStepEdit): WorkflowStep | undefined {
+  if ('add' in edit) return edit.add;
+  const was = saved.find((s) => s.id === edit.keep);
+  if (!was) return undefined;
+  const kept = Object.entries(was).filter(([k]) => !edit.unset?.includes(k));
+  return { ...Object.fromEntries(kept), ...edit.set } as WorkflowStep;
+}
+
+/** What the person did with a proposal. */
+export interface AutomationAnswer {
+  did: 'on' | 'kept' | 'dismissed';
+  workflowId?: string;
+}
+
+/** The starts a proposed start takes the place of: times and GitHub events (draft.rs `replaced_by_start`). */
+export function replacedByStart(t: WorkflowTrigger): boolean {
+  return t.kind === 'schedule' || (t.kind === 'connector' && t.connector === 'github');
 }
 
 /** Categories offered in the editor. Any string is valid; these are the nudge. */

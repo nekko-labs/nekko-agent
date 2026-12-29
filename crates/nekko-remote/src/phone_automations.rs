@@ -21,6 +21,9 @@
 //! packages/shared/src/phone-automations.ts).
 
 use crate::phone::{Denied, denied};
+use nekko_privacy::holds_secret;
+/// The one set of rules, shared with automations drafted in a chat (#5804).
+pub use nekko_privacy::secretish;
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
@@ -340,47 +343,6 @@ const HIDEABLE: &[&str] = &["name", "run", "with", "args", "cwd", "allowedTools"
 /// What a step does and where: fixed from a phone while the step keeps a hidden value.
 const DOES: &[&str] =
     &["kind", "run", "with", "args", "params", "cwd", "providerId", "modelId", "tools", "allowedTools", "when"];
-
-/// Whether `s` looks like it holds a key or a password. Leans to yes: a wrong
-/// yes hides a step's text on the phone, a wrong no sends a key to it.
-pub fn secretish(s: &str) -> bool {
-    static RULES: OnceLock<Vec<regress::Regex>> = OnceLock::new();
-    let rules = RULES.get_or_init(|| {
-        [
-            r"\b(?:bearer|basic)\s+(?![${<])[A-Za-z0-9._~+/=-]{8,}",
-            r"[?&#](?:[a-z_-]*(?:token|key|secret|signature|password)|sig|auth|code|pwd)=(?![${<{])[^&\s]{4,}",
-            r"(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*[\x22']?\s*=\s*[\x22']?(?![${<])[^\s\x22']{4,}",
-            r"(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*[\x22']?\s*:\s*[\x22']?(?![${<])(?=[^\s\x22']*\d)[^\s\x22']{6,}",
-            r"--?(?:password|passwd|pass|token|secret|api-?key|auth)[ =]+[\x22']?(?![${<-])[^\s\x22']{4,}",
-            r"(?:^|\s)(?:-u|--user)[ =]?[\x22']?(?![${<])[^\s:\x22']+:(?![${<])[^\s\x22']{3,}",
-            r"hooks\.slack\.com/(?:services|workflows|triggers)/|/api/webhooks/\d+/|webhook\.office\.com/|\.logic\.azure\.com/",
-            r"\b[0-9a-f]{32,}\b",
-        ]
-        .iter()
-        .map(|p| regress::Regex::with_flags(p, "i").expect("automation secret pattern compiles"))
-        .collect()
-    });
-    // A long run of mixed letters and digits is a key, not a word.
-    let random = |run: &str| {
-        run.len() >= 24
-            && run.bytes().any(|b| b.is_ascii_uppercase())
-            && run.bytes().any(|b| b.is_ascii_lowercase())
-            && run.bytes().any(|b| b.is_ascii_digit())
-    };
-    !nekko_privacy::scan(s, &|k| k == nekko_privacy::Kind::Secret, &[], &[]).is_empty()
-        || rules.iter().any(|r| r.find(s).is_some())
-        || s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(random)
-}
-
-/// Whether any text inside `v` looks like it holds a key.
-fn holds_secret(v: &Value) -> bool {
-    match v {
-        Value::String(s) => secretish(s),
-        Value::Array(a) => a.iter().any(holds_secret),
-        Value::Object(o) => o.values().any(holds_secret),
-        _ => false,
-    }
-}
 
 /// Output and errors: each line that looks like it holds a key replaced, then cut.
 fn clean(s: &str) -> String {

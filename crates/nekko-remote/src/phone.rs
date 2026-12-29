@@ -1053,6 +1053,13 @@ pub fn redact(channel: &str, result: Value) -> Value {
         "task:runNow" | "session:cancelWatch" | "session:truncate" => Value::Null,
         "pr:sessionList" => crate::phone_views::prs(&result, &policy().views),
         "session:watches" => crate::phone_views::watches(&result, &policy().watch_view, policy().views.text_chars),
+        "agent:replay" => {
+            let mut replay = result;
+            for e in replay.get_mut("events").and_then(Value::as_array_mut).into_iter().flatten() {
+                event_view(e);
+            }
+            replay
+        }
         "sessions:finderText" => crate::phone_finder::view(&result, &policy().finder),
         "machine:summary" => {
             crate::phone_views::machine(&result, &policy().machine_view, &policy().machine_resident_view)
@@ -1126,6 +1133,14 @@ fn cut_input(input: &Value, n: usize) -> (Value, bool) {
     }
 }
 
+/// A live `agent:event` as it leaves the computer: as [`phone_message`], without
+/// the card of a drafted automation.
+pub fn event_view(e: &mut Value) {
+    if let Some(r) = e.get_mut("result").and_then(Value::as_object_mut) {
+        r.shift_remove("automation");
+    }
+}
+
 /// `phoneMessage`: one message as the phone receives it.
 fn phone_message(m: &Value, n: usize) -> Value {
     let Value::Object(m) = m else { return m.clone() };
@@ -1135,6 +1150,8 @@ fn phone_message(m: &Value, n: usize) -> Value {
     out.remove("turnContext");
     if let Some(Value::Object(r)) = m.get("toolResult") {
         let mut r = r.clone();
+        // An automation the agent drafted (#5804) is for the card on its own computer.
+        r.shift_remove("automation");
         if let Some(Value::Array(images)) = r.get("images") {
             let count = images.len();
             r.remove("images");
@@ -3692,6 +3709,23 @@ mod tests {
                 }
             }
             assert_eq!(read, (0..10).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        }
+
+        /// The card of a drafted automation (#5804) is only on its own computer.
+        #[test]
+        fn a_drafted_automation_never_leaves_with_the_chat() {
+            let result = json!({ "toolCallId": "c", "output": "drafted", "automation": { "kind": "change" } });
+            let chat = json!({ "id": "s1", "messages": [{ "id": "m", "role": "tool", "toolResult": result }] });
+            let replay = json!({ "sessionId": "s1", "events": [{ "type": "tool_result", "result": result }] });
+            for sent in [
+                redact("session:get", chat.clone()),
+                redact("session:page", chat.clone()),
+                computer_session_view(chat),
+                redact("agent:replay", replay),
+            ] {
+                let sent = sent.to_string();
+                assert!(sent.contains("drafted") && !sent.contains("automation"), "{sent}");
+            }
         }
 
         #[test]

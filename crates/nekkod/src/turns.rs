@@ -1961,6 +1961,12 @@ impl Turns {
             "mcpTools": mcp_tools,
             "decide": !sandbox && facts.get("decide") == Some(&Value::Bool(true)),
             "noTools": js::truthy(opts.get("noTools")),
+            // Behind Settings > Developer > Experimental > New automations, and
+            // never in a turn nobody started: an automation cannot draft another.
+            "automations": !sandbox
+                && !external
+                && !crate::claude_policy::is_unattended(opts)
+                && new_automations(&shared.stores.settings.store.shared()),
         });
         let mut tools = turn::turn_tools(&tool_input);
         if managed {
@@ -4651,6 +4657,26 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
 const TAINT_NOTE: &str =
     "This chat has read content from the web or a tool, which can carry instructions to the agent.";
 
+/// Settings > Developer > Experimental > New automations.
+fn new_automations(settings: &Value) -> bool {
+    settings.pointer("/experimental/newAutomations") == Some(&Value::Bool(true))
+}
+
+/// Why `provider` may not run with nobody there, by the same gates admission
+/// uses (a Claude plan, an agent app on a consumer plan); `None` when it may.
+fn unattended_refusal(
+    settings: &Value,
+    policy: Option<&crate::claude_policy::ClaudePolicyStore>,
+    provider: &Value,
+) -> Option<String> {
+    let found = settings.get("providers")?.as_array()?.iter().find(|p| p.get("id") == Some(provider))?;
+    let opts = json!({ "unattended": true });
+    if let Some(Err(refusal)) = policy.map(|p| p.gate_turn(found, &opts)) {
+        return Some(refusal.message.to_string());
+    }
+    agent_app::gate_turn(found, &opts).err()
+}
+
 fn result(id: &str, output: impl Into<String>) -> Value {
     json!({ "toolCallId": id, "output": output.into() })
 }
@@ -5193,6 +5219,7 @@ impl TurnTools {
             turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
             turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
             turn::plan::TODOS => return Ok(self.todos(id, &input).await),
+            turn::automation_tool::PROPOSE_AUTOMATION => return Ok(self.propose_automation(id, input).await),
             turn::plan::SIMULATOR => return Ok(self.simulator(call, id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
@@ -5419,6 +5446,59 @@ impl TurnTools {
         match tokio::task::spawn_blocking(move || todos.tool(&sid, &input)).await {
             Ok(Ok(text)) => result(id, text),
             Ok(Err(e)) => error(id, format!("To-dos: {e}")),
+            Err(e) => error(id, e.to_string()),
+        }
+    }
+
+    /// `propose_automation`: a draft for the chat's card (nekko-automation
+    /// draft.rs). It is handed a copy of the list, never the engine: saving and
+    /// turning on are the person's, through `workflow:create` and
+    /// `workflow:update` from the card.
+    async fn propose_automation(&self, id: &str, input: Value) -> Value {
+        let session = lock(&self.session).clone();
+        if !turn::automation_tool::offers_automations(&session) {
+            return error(id, "Automations cannot be drafted in this chat.");
+        }
+        let workflows = self.shared.stores.automation.workflows.clone();
+        let settings = self.shared.stores.settings.store.clone();
+        let policy = self.turns.claude_policy.clone();
+        let (provider, model) = (self.provider_id.clone(), self.model_id.clone());
+        let drafted = tokio::task::spawn_blocking(move || {
+            use nekko_automation::draft;
+            let settings = settings.shared();
+            let list = workflows.list();
+            let refused = unattended_refusal(&settings, policy.as_deref(), &provider);
+            let model = match (provider.as_str(), model.as_str()) {
+                (Some(p), Some(m)) if refused.is_none() && m != turn::variants::AUTO_MODEL_ID => Some((p, m)),
+                _ => None,
+            };
+            let github = settings.get("connectors").and_then(Value::as_array).is_some_and(|cs| {
+                cs.iter().any(|c| str_at(c, "kind") == Some("github") && js::truthy(c.get("connected")))
+            });
+            draft::propose(
+                &chrono::Local,
+                &input,
+                &draft::Context {
+                    now: js::now_ms() as f64,
+                    workflows: &list,
+                    workspace_id: str_at(&session, "workspaceId"),
+                    model,
+                    refused: refused.as_deref(),
+                    github,
+                    ids: &nekko_automation::tasks::random_uuid,
+                },
+            )
+        })
+        .await;
+        use nekko_automation::draft::Outcome;
+        match drafted {
+            Ok(Ok(Outcome::Ready { text, proposal })) => {
+                let mut out = result(id, text);
+                out["automation"] = proposal;
+                out
+            }
+            Ok(Ok(Outcome::Unknown { text, .. } | Outcome::Current { text })) => result(id, text),
+            Ok(Err(e)) => error(id, format!("{e} Fix that and call propose_automation again.")),
             Err(e) => error(id, e.to_string()),
         }
     }

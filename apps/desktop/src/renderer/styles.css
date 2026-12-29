@@ -5256,6 +5256,12 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .secret-box .quiet-field { width: auto; background: var(--paper); }
 .secret-box .quiet-field:focus { background: var(--paper); }
 
+/* An automation the agent drafted (#5804): one plain surface, its facts as label and value, side by side where there is room. */
+.automation-proposal { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; font-family: var(--font-sans); }
+.automation-proposal-line { display: flex; align-items: center; gap: 8px; margin-block: 8px; font-family: var(--font-sans); font-size: 12px; color: var(--ink-faint); max-width: 48rem; }
+.automation-proposal-field { display: grid; gap: 4px; }
+@container (min-width: 480px) { .automation-proposal-field { grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: baseline; } }
+
 /* A reply's secure run card: tinted while it needs the person, plain once it runs or ends. */
 .secure-run { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; }
 .secure-run-asks { background: var(--attention-soft); }

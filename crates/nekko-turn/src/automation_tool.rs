@@ -1,0 +1,84 @@
+//! `propose_automation` (#5804): the agent drafts something that runs by
+//! itself, or a change to one, and the chat shows it as a card. The tool only
+//! ever returns a proposal (`nekko_automation::draft` reads the call): saving
+//! it and turning it on are the person's, on the card.
+//!
+//! The schema is small and flat on purpose: a model on this computer has to
+//! fill it in, and it is part of every prompt that offers it.
+
+use serde_json::{Value, json};
+
+pub const PROPOSE_AUTOMATION: &str = "propose_automation";
+
+/// Whether a chat's agent may draft automations: a chat a person reads, never
+/// incognito, a sub-agent, an automation's own chat, a workflow run or a goal run.
+pub fn offers_automations(session: &Value) -> bool {
+    let set = |k: &str| nekko_js::truthy(session.get(k));
+    crate::plan::turn_can_ask(session) && !set("incognito") && !set("unattended")
+}
+
+/// The system prompt's line for a chat that has the tool: without it a small
+/// model does the work now, or sets a watch that ends with the chat.
+pub const AUTOMATION_INSTRUCTIONS: &str = "When the user wants something done later, repeatedly or whenever something happens (every morning, each Friday, in 30 minutes, tomorrow at 9, when a pull request opens), do not do it now and do not use agent_watch, start_process or cron for it: call propose_automation with what they said. When they want to change something that already runs by itself, call it with `change`. agent_watch is only for your own unfinished work in this chat. If they did not say when or what, ask; never make up a time, a day or a repository.";
+
+pub fn propose_automation_tool() -> Value {
+    json!({
+        "name": PROPOSE_AUTOMATION,
+        "description": "The way to set up anything that happens later by itself: every morning, each Friday, every 15 minutes, tomorrow at 9, whenever a pull request opens. Also changes one the user has (\"make my X run at 9\"). Use it for these instead of agent_watch, a background process or cron, which stop with this chat. It shows the user a card with your draft and does nothing else: nothing is saved, turned on or run until they press its button, so never say it is on. Call it at once with everything the user said, times included. Leave out what they did not say; the result tells you what to ask. Not for work to do now.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "description": "Short name, 2 to 5 words." },
+                "change": { "type": "string", "description": "Only to change an existing automation: its name. Then give only the fields that change. Alone, it returns that automation as it is now, which you need before changing steps." },
+                "start": { "type": "string", "enum": ["once", "minutes", "hours", "daily", "weekdays", "weekly", "monthly", "pr_opened", "pr_updated", "checks_failed"], "description": "What starts it. daily, weekdays, weekly and monthly need time. minutes and hours need every. pr_opened, pr_updated and checks_failed need repo." },
+                "every": { "type": "integer", "description": "With minutes or hours: every this many." },
+                "in_minutes": { "type": "integer", "description": "With once: this many minutes from now." },
+                "date": { "type": "string", "description": "With once: the day, YYYY-MM-DD." },
+                "time": { "type": "string", "description": "Local time, HH:MM. Several: 08:00,18:00." },
+                "days": { "type": "array", "items": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, "description": "With weekly." },
+                "day_of_month": { "type": "integer", "description": "With monthly." },
+                "repo": { "type": "string", "description": "GitHub repository, owner/name." },
+                "steps": {
+                    "type": "array",
+                    "description": "The work in order. One step is usually enough. An agent like you does it, with web, files and the user's GitHub already signed in, but it has not read this chat.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "do": { "type": "string", "description": "The full instruction in plain words, never a shell command." },
+                            "if_fails": { "type": "string", "description": "stop (default), continue, or the name of the step to go back to." }
+                        },
+                        "required": ["name", "do"]
+                    }
+                },
+                "changes_things": { "type": "boolean", "description": "true only when the work itself edits files, runs programs or sends something. Leave it out for work that only looks at files, web pages, git or GitHub and tells the user." },
+                "tell_me": { "type": "string", "enum": ["always", "problems"], "description": "Notify after every run (default), or only when one fails." }
+            },
+            "additionalProperties": false
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_chat_a_person_reads_may_draft() {
+        assert!(offers_automations(&json!({ "id": "s" })));
+        for k in ["incognito", "taskId", "workflowRunId", "trainingRunId", "parentSessionId", "unattended"] {
+            assert!(!offers_automations(&json!({ "id": "s", k: "x" })), "{k}");
+        }
+    }
+
+    /// It rides in every prompt that offers it, and a small model has to fill it in.
+    #[test]
+    fn the_schema_stays_small_and_has_no_way_to_turn_one_on() {
+        let tool = propose_automation_tool();
+        assert!(tool.to_string().len() < 4_000, "{}", tool.to_string().len());
+        let props = tool["parameters"]["properties"].as_object().unwrap();
+        for word in ["enabled", "enable", "save", "run", "run_now", "confirm", "turn_on"] {
+            assert!(!props.contains_key(word), "{word}");
+        }
+    }
+}
