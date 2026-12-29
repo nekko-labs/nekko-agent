@@ -27,6 +27,11 @@ describe('workflow run notices', () => {
     expect(decideRunNotice(run({ status: 'failure', message: 'Interrupted: Nekko Agent stopped.' }), wf, ctx)?.body).toBe('Interrupted: Nekko Agent stopped.');
   });
 
+  it('leaves a failure to the chat it was made in, unless asked to tell', () => {
+    expect(decideRunNotice(failed, { ...wf, chat: { sessionId: 's' } }, ctx)).toBeNull();
+    expect(decideRunNotice(failed, { ...wf, chat: { sessionId: 's' }, notify: 'failure' }, ctx)?.kind).toBe('run-failed');
+  });
+
   it('tells a pass only when the workflow asks for every run', () => {
     expect(decideRunNotice(passed, wf, ctx)).toBeNull();
     expect(decideRunNotice(passed, { ...wf, notify: 'always' }, ctx)).toMatchObject({ kind: 'run-finished', title: 'Nightly dependency check finished', body: 'Two updates matter: react and vite.' });

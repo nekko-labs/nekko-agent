@@ -36,6 +36,7 @@ import { FirstWorkflowWizard } from '../components/FirstWorkflowWizard.js';
 import { setAutomationsPaused } from '../automationsPause.js';
 import { ComputerIcon, PlusIcon } from '../icons.js';
 import { SystemAutomations } from '../components/SystemAutomations.js';
+import { dismissIntro, introSeen } from '../components/PageIntro.js';
 import { STATUS } from '../tokens.js';
 import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
@@ -104,6 +105,8 @@ export function WorkflowsView() {
   const [picking, setPicking] = useState(false);
   const [setup, setSetup] = useState<WorkflowTemplate | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** Said once after the update that brought the ones made in chats in here. */
+  const [oneListSeen, setOneListSeen] = useState(() => introSeen('one-list'));
   const paused = useStore((s) => s.settings?.automationsPaused === true);
   const ciRunnersFocus = useStore((s) => s.ciRunnersFocus);
   // The sub-navigation's page: the task list, or this Mac's CI runners.
@@ -360,6 +363,16 @@ export function WorkflowsView() {
 
           {paused && <AutomationsPausedLine className="mt-2" onResume={() => void togglePaused(false)} />}
 
+          {!oneListSeen && workflows.some((w) => w.chat?.moved) && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2" role="status" data-one-list>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">{tx('All {n} of your automations, in one list', { n: workflows.length })}</p>
+                <p className="mt-1 text-xs text-ink-soft">{tx('The ones you made in chats are here too. They run exactly as before.')}</p>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => { dismissIntro('one-list'); setOneListSeen(true); }}>{tx('Got it')}</button>
+            </div>
+          )}
+
           <details className="mt-2 rounded-xl border px-3 py-2 text-xs text-ink-soft" style={{ borderColor: 'var(--line)' }} open={workflows.length === 0}>
             <summary className="cursor-pointer font-medium text-ink-faint">{tx('How scheduled tasks work')}</summary>
             <dl className="mt-2 space-y-1">
@@ -573,6 +586,9 @@ function WorkflowRow({
   onToggle: () => void;
   focusRunId?: string;
 }) {
+  const openChatPane = useStore((s) => s.openChatPane);
+  const setView = useStore((s) => s.setView);
+  const openChat = (id: string) => { openChatPane(id); setView('command'); };
   const live = runs.find((r) => r.status === 'running');
   const last = runs[0];
   const waiting = runs.filter((r) => r.status === 'queued').length;
@@ -585,7 +601,7 @@ function WorkflowRow({
           <span className="w-3 shrink-0 text-2xs text-ink-faint">{expanded ? '▾' : '▸'}</span>
           <StatusDot color={tone?.color ?? STATUS.neutral} pulse={!!live} title={tone ? tx(tone.label) : tx('never run')} />
           <span className={`truncate text-sm font-medium ${wf.enabled ? '' : 'text-ink-faint'}`}>{wf.name}</span>
-          {!wf.enabled && <Badge tone="neutral">{tx('off')}</Badge>}
+          {!wf.enabled && <Badge tone="neutral">{wf.ended === 'done' ? tx('done') : tx('off')}</Badge>}
           <span className="shrink-0 font-mono text-2xs text-ink-faint">
             {wf.steps.length === 1 ? tx('1 step') : tx('{n} steps', { n: wf.steps.length })}
           </span>
@@ -637,6 +653,9 @@ function WorkflowRow({
             >
               {busy ? tx('Running…') : tx('Run')}
             </button>
+          )}
+          {wf.chat?.sessionId && (
+            <button className="btn btn-ghost py-1! text-xs" title={tx('Open the chat it was made in, where its runs answer')} onClick={() => openChat(wf.chat!.sessionId!)}>{tx('Chat')}</button>
           )}
           <button className="btn btn-ghost py-1! text-xs" onClick={onEdit}>{tx('Edit')}</button>
           <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title={wf.enabled ? tx('Disable') : tx('Enable')} onClick={onToggle}>

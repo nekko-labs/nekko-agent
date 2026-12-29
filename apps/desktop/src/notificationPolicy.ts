@@ -110,9 +110,10 @@ const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(B
  * notify unless the workflow says never; passes only when it asks for every
  * run (a digest). Pure.
  */
-export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'>, ctx: RunNoticeContext): Notice | null {
+export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps' | 'chat'>, ctx: RunNoticeContext): Notice | null {
   if (!ctx.enabled || ctx.workflowsVisible) return null;
-  const notify = wf.notify ?? 'failure';
+  // One made in a chat answers there, and the chat says how its reply went.
+  const notify = wf.notify ?? (wf.chat ? 'off' : 'failure');
   if (notify === 'off') return null;
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);

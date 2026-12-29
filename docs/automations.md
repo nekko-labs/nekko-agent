@@ -6,6 +6,16 @@ ready-made ones, how you hear about their runs, and how to stop them all at once
 your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
 
+## Automations made in a chat
+
+What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is in the same list,
+under **From chats**. Each run answers in the chat it was made in; **Chat** on its row opens it. Edit
+one like any other: the **Schedule** trigger takes a time to run once, an interval or a cron
+expression. A background agent (keep working until something is done) stays on the Agents wall.
+
+After the update that brought them together, the ones you already had move over by themselves with
+their times, results, chats and on or off state. Going back to an older version keeps them.
+
 ## Explore examples on iPhone and Android
 
 If your paired computer has no automations, **Automations** shows Nekko's office. Tap a room or an example dot, or swipe the office to see how each job works. The examples do not run anything.
@@ -137,7 +147,7 @@ Phone notifications for failed runs are not available yet.
 The **Pause all automations** switch in the Automations header is the kill switch:
 
 - schedules, pull request and push events, Slack messages, connector polls and webhooks start no
-  runs, and scheduled tasks (from a chat's **⚡ Automate** menu) wait;
+  runs, and the ones made from a chat's **⚡ Automate** menu wait;
 - whatever is running when you switch it on is stopped;
 - the **Run** button, a task's **Run now** and `nekko-agent scheduled-task run` still work.
 
