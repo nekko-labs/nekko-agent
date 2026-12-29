@@ -43,6 +43,24 @@ final class NewChatManyChatsTests: XCTestCase {
         check(app, hide)
     }
 
+    /// The rows dissolve before the slim bar, and scrolled to the end the last one rests clear of the fade.
+    func testRowsFadeBeforeTheSlimBar() {
+        let app = launch()
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 2)
+        attach(app, "agents-bar-top")
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "agents-bar-scrolled")
+        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, "agents-bar-end")
+        bar.tap()
+        XCTAssertTrue(app.input("newChat.prompt").waitForExistence(timeout: 10))
+        attach(app, "agents-bar-open")
+    }
+
     private func check(_ app: XCUIApplication, _ hide: XCUIElement) {
         Thread.sleep(forTimeInterval: 0.6)
         let row = app.buttons["newChat.configurations"].frame
