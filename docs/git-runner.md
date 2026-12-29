@@ -73,6 +73,9 @@ The template ships a disarmed **Connector** trigger as the starter:
    duplicated page can't refire (events are deduped by id, and the cursor survives restarts).
    Each event is stored before its run starts, so quitting mid-run doesn't run it again.
 
+Each trigger is polled on its own interval. A long run or a slow provider holds up no other trigger,
+and a poll that gets no answer within 2 minutes is given up and tried again at the next interval.
+
 Polling is eventually-consistent by design: expect up to a poll interval of latency, and note
 that repo events APIs are shallow (recent events only).
 
@@ -226,9 +229,12 @@ their code executed on this machine. Guardrails that actually help:
   or add a `prompt` step that reviews the diff before the shell steps run.
 - One run per workflow at a time: events that arrive while a run is in flight wait and run after
   it, in order, each with its own event. The history shows them as *queued*. Up to 50 wait; a
-  flood past that is refused, and the history says so. Events found by polling are never refused:
-  all of a poll's events wait, and the next poll comes after their runs. **Cancel** beside a
-  waiting run takes it out of the line; the others still run.
+  flood past that is refused, and the history says so. Polling holds off instead, and picks up
+  the rest once there is room. **Cancel** beside a waiting run takes it out of the line; the others
+  still run.
+- Across workflows, event runs on a local model go one at a time too, since they share one machine.
+  The rest show as *queued*. Runs on a cloud model, and workflows with only shell and action steps,
+  go side by side.
 - Quitting Nekko Agent keeps what is still waiting: it runs after the next start, in order. The run
   in progress is marked *Interrupted* and does not start again, because its steps may already have
   posted. Run it again yourself if you need it.
