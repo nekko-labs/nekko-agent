@@ -103,6 +103,20 @@ pub trait Approver: Send + Sync {
         self.approve(call, reason, Severity::High)
     }
 
+    /// Asks before a file a web task downloaded is kept. `rule` is true when
+    /// the file is one the person's standing download choices may cover (a
+    /// safe file from a site of the task); an approver that knows those
+    /// choices may then answer without asking. Defaults to asking in every mode.
+    fn approve_download<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _host: &'a str,
+        _rule: bool,
+    ) -> BoxFuture<'a, bool> {
+        self.approve_always(call, reason)
+    }
+
     /// Asks before a call reaches a path outside the chat's folders. Defaults
     /// to [`Approver::approve`], so whatever policy the approver applies to
     /// its prompts (the daemon's YOLO skip, audited) applies here too.

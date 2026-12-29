@@ -41,12 +41,18 @@ impl Bridge for Scripted {
 struct Person {
     yolo: bool,
     answer: bool,
+    /// The person's standing download choice covers safe files.
+    saves_safe_files: bool,
     asked: Mutex<Vec<(&'static str, String)>>,
 }
 
 impl Person {
     fn new(yolo: bool, answer: bool) -> Arc<Self> {
-        Arc::new(Self { yolo, answer, asked: Mutex::default() })
+        Arc::new(Self { yolo, answer, saves_safe_files: false, asked: Mutex::default() })
+    }
+
+    fn saving_safe_files() -> Arc<Self> {
+        Arc::new(Self { yolo: false, answer: true, saves_safe_files: true, asked: Mutex::default() })
     }
 
     fn asked(&self) -> Vec<(&'static str, String)> {
@@ -65,6 +71,22 @@ impl Approver for Person {
         })
     }
 
+    fn approve_download<'a>(
+        &'a self,
+        _call: &'a ToolCall,
+        reason: &'a str,
+        _host: &'a str,
+        rule: bool,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            if rule && self.saves_safe_files {
+                return true;
+            }
+            self.asked.lock().unwrap().push(("download", reason.to_string()));
+            self.answer
+        })
+    }
+
     fn approve_always<'a>(&'a self, _call: &'a ToolCall, reason: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             self.asked.lock().unwrap().push(("always", reason.to_string()));
@@ -76,6 +98,7 @@ impl Approver for Person {
 fn ctx(person: &Arc<Person>) -> ToolContext {
     let mut ctx = ToolContext::new(person.clone());
     ctx.session_id = Some("chat-1".into());
+    ctx.default_cwd = Some("/chat/folder".into());
     ctx
 }
 
@@ -476,4 +499,138 @@ async fn a_task_ends_on_close_and_a_bad_task_is_refused() {
     let out = run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
     assert_eq!(out["output"], json!("Web task not approved."));
     assert!(browsers.task_sites("chat-1").is_none());
+}
+
+fn downloaded(name: &str, host: &str) -> Value {
+    json!({ "output": "Clicked.", "downloads": [{ "id": "d1", "name": name, "host": host, "bytes": 2048 }] })
+}
+
+const CLICK: &str = r#"{ "mode": "dedicated", "action": "click", "selector": "@e3" }"#;
+
+fn click() -> Value {
+    serde_json::from_str(CLICK).unwrap()
+}
+
+#[tokio::test]
+async fn a_download_asks_even_in_yolo_and_is_saved_to_the_chats_folder() {
+    let person = Person::new(true, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[
+        downloaded("invoice.pdf", "fly.io"),
+        json!({ "done": false }),
+        json!({ "done": true, "path": "/chat/folder/invoice.pdf" }),
+    ]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert!(!failed(&out), "{out}");
+    assert_eq!(out["output"], json!("Clicked.\nSaved invoice.pdf to /chat/folder/invoice.pdf."));
+    assert_eq!(person.asked(), vec![("download", "Save invoice.pdf (2 KB) from fly.io to /chat/folder?".to_string())]);
+    let requests = bridge.requests();
+    assert_eq!(requests.len(), 3);
+    for r in &requests[1..] {
+        assert_eq!(r["tool"], json!("webTask"));
+        assert_eq!(r["op"], json!("downloadSave"));
+        assert_eq!(r["id"], json!("d1"));
+        assert_eq!(r["dir"], json!("/chat/folder"));
+        assert_eq!(r["name"], json!("invoice.pdf"));
+    }
+}
+
+#[tokio::test]
+async fn a_declined_download_is_dropped_and_not_retried() {
+    let person = Person::new(false, false);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[downloaded("invoice.pdf", "fly.io"), json!({ "output": "Dropped." })]);
+    browsers_with_task(&browsers, &ctx, &bridge, &["fly.io"]).await;
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert!(!failed(&out), "the click itself happened: {out}");
+    let text = out["output"].as_str().unwrap();
+    assert!(text.contains("invoice.pdf was not saved: the person chose not to keep it"), "{text}");
+    assert!(text.contains("Do not download it again"), "{text}");
+    let requests = bridge.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1]["op"], json!("downloadDrop"));
+    assert_eq!(requests[1]["id"], json!("d1"));
+}
+
+#[tokio::test]
+async fn a_standing_choice_saves_safe_files_from_the_tasks_sites_without_asking() {
+    let person = Person::saving_safe_files();
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[
+        downloaded("invoice.pdf", "dash.fly.io"),
+        json!({ "done": true, "path": "/chat/folder/invoice.pdf" }),
+    ]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    person.asked();
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert!(out["output"].as_str().unwrap().ends_with("Saved invoice.pdf to /chat/folder/invoice.pdf."), "{out}");
+    assert!(person.asked().is_empty(), "the standing choice answered");
+}
+
+#[tokio::test]
+async fn a_standing_choice_never_covers_a_program_an_archive_or_another_site() {
+    for (name, host) in [
+        ("setup.exe", "fly.io"),
+        ("files.zip", "fly.io"),
+        ("invoice.pdf.exe", "fly.io"),
+        ("invoice.pdf", "cdn.example"),
+    ] {
+        let person = Person::saving_safe_files();
+        let (ctx, browsers) = (ctx(&person), Browsers::new());
+        let bridge = Scripted::new(&[downloaded(name, host), json!({ "done": true, "path": "/chat/folder/x" })]);
+        run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+        person.asked();
+        run(&ctx, &bridge, &browsers, click()).await;
+        let asked = person.asked();
+        assert_eq!(asked.len(), 1, "{name} from {host}");
+        assert_eq!(asked[0].0, "download");
+        assert!(asked[0].1.starts_with(&format!("Save {name} (2 KB) from {host} to /chat/folder?")), "{}", asked[0].1);
+    }
+}
+
+#[tokio::test]
+async fn a_download_name_from_the_page_cannot_leave_the_folder() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[
+        downloaded("../../.ssh/authorized_keys", "fly.io"),
+        json!({ "done": true, "path": "/chat/folder/authorized_keys" }),
+    ]);
+    browsers_with_task(&browsers, &ctx, &bridge, &["fly.io"]).await;
+    run(&ctx, &bridge, &browsers, click()).await;
+    assert_eq!(bridge.requests()[1]["name"], json!("authorized_keys"));
+    assert!(person.asked()[0].1.starts_with("Save authorized_keys (2 KB) from fly.io"));
+}
+
+#[tokio::test]
+async fn a_download_that_fails_or_has_no_folder_says_so() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[downloaded("invoice.pdf", "fly.io"), json!({ "done": true })]);
+    browsers_with_task(&browsers, &ctx, &bridge, &["fly.io"]).await;
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert!(
+        out["output"].as_str().unwrap().ends_with("invoice.pdf did not finish downloading; nothing was saved."),
+        "{out}"
+    );
+
+    let mut homeless = ctx.clone();
+    homeless.default_cwd = None;
+    let bridge = Scripted::new(&[downloaded("invoice.pdf", "fly.io"), json!({})]);
+    person.asked();
+    let out = run(&homeless, &bridge, &browsers, click()).await;
+    assert!(out["output"].as_str().unwrap().contains("this chat has no folder"), "{out}");
+    assert!(person.asked().is_empty());
+    assert_eq!(bridge.requests()[1]["op"], json!("downloadDrop"));
+}
+
+#[tokio::test]
+async fn without_a_task_a_download_report_is_ignored() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[downloaded("invoice.pdf", "fly.io")]);
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert_eq!(out["output"], json!("Clicked."));
+    assert_eq!(bridge.requests().len(), 1);
 }

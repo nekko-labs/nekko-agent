@@ -217,6 +217,78 @@ pub fn sign_out_reason(site: Option<&str>) -> String {
     }
 }
 
+/// Most downloads one step may leave waiting for an answer.
+pub const MAX_DOWNLOADS: usize = 3;
+/// Longest a download may take once the person has agreed to keep it.
+pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// Documents, images and spreadsheets: files that are read, not run. Macro
+/// documents, SVG and HTML (they carry script), archives and anything without
+/// an extension are not here.
+const SAFE_EXTENSIONS: &[&str] = &[
+    "pdf", "txt", "md", "rtf", "csv", "tsv", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "png",
+    "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic",
+];
+
+/// Whether a file of this name is one the "safe files" rules may save without
+/// asking. Decided from the last extension only, so `invoice.pdf.exe` is not safe.
+pub fn safe_download(name: &str) -> bool {
+    let name = name.trim().trim_end_matches(['.', ' ']);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => SAFE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()),
+        _ => false,
+    }
+}
+
+/// A download's name as a plain file name: no folders, no leading dot, no
+/// characters a file system refuses.
+pub fn download_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = base
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).to_string();
+    let clean: String = clean.chars().take(120).collect();
+    if clean.is_empty() { "download".to_string() } else { clean }
+}
+
+/// The person's standing choices about downloads (the `webTaskDownloads`
+/// setting). They only ever cover safe files from a site of the task.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DownloadRules {
+    /// "Always save safe files."
+    pub safe_files: bool,
+    /// "Always from this site."
+    pub sites: Vec<String>,
+}
+
+impl DownloadRules {
+    /// Whether this download is saved without asking.
+    pub fn allows(&self, host: &str, safe: bool) -> bool {
+        safe && (self.safe_files || host_in_sites(host, &self.sites))
+    }
+}
+
+fn size(bytes: u64) -> String {
+    match bytes {
+        0 => String::new(),
+        b if b < 1024 => format!(" ({b} bytes)"),
+        b if b < 1024 * 1024 => format!(" ({} KB)", b.div_ceil(1024)),
+        b => format!(" ({:.1} MB)", b as f64 / (1024.0 * 1024.0)),
+    }
+}
+
+/// The prompt before a download is kept.
+pub fn download_reason(name: &str, host: &str, bytes: u64, safe: bool, folder: &str) -> String {
+    let kind = if safe {
+        ""
+    } else {
+        " This kind of file can run or unpack other files, so Nekko always asks before saving it."
+    };
+    format!("Save {name}{} from {host} to {folder}?{kind}", size(bytes))
+}
+
 /// What the model is told when the person says no to a stop.
 pub fn declined(kind: StopKind) -> String {
     let what = match kind {
@@ -244,7 +316,7 @@ pub fn task_reason(goal: &str, sites: &[String]) -> String {
 /// What the model is told once a task is approved.
 pub fn task_started(sites: &[String]) -> String {
     format!(
-        "Web task approved for: {}. Work on these sites in dedicated mode without further approval. The app, not you, stops and asks the person before paying, typing a password, sending, deleting or using another site; if they decline a step, do not retry it another way. This browser keeps the person's sign-ins, so evaluate is not available: read pages with snapshot, extract or inspect. If a site asks you to sign in, open its sign-in page and call sign_in so the person can do it; never type a password yourself. Call close when the task is finished.",
+        "Web task approved for: {}. Work on these sites in dedicated mode without further approval. The app, not you, stops and asks the person before paying, typing a password, sending, deleting or using another site; if they decline a step, do not retry it another way. This browser keeps the person's sign-ins, so evaluate is not available: read pages with snapshot, extract or inspect. A file a page downloads is saved to the chat's folder once the person agrees; the result of the step says where. If a site asks you to sign in, open its sign-in page and call sign_in so the person can do it; never type a password yourself. Call close when the task is finished.",
         sites.join(", ")
     )
 }
@@ -344,5 +416,63 @@ mod tests {
         scope.add("stripe.com".into());
         assert_eq!(scope.sites, sites(&["fly.io", "stripe.com"]));
         assert!(scope.covers("checkout.stripe.com"));
+    }
+
+    #[test]
+    fn only_files_that_are_read_count_as_safe() {
+        for name in ["invoice.pdf", "Report.XLSX", "photo.jpeg", "notes.txt", "a.b.csv"] {
+            assert!(safe_download(name), "{name}");
+        }
+        for name in [
+            "setup.exe",
+            "app.dmg",
+            "run.sh",
+            "files.zip",
+            "invoice.pdf.exe",
+            "macro.xlsm",
+            "page.html",
+            "logo.svg",
+            "README",
+            ".pdf",
+            "",
+        ] {
+            assert!(!safe_download(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_download_name_is_a_plain_file_name() {
+        assert_eq!(download_name("invoice.pdf"), "invoice.pdf");
+        assert_eq!(download_name("../../.ssh/authorized_keys"), "authorized_keys");
+        assert_eq!(download_name("C:\\Windows\\a:b?.txt"), "a_b_.txt");
+        assert_eq!(download_name(".bashrc"), "bashrc");
+        assert_eq!(download_name(" .. "), "download");
+        assert_eq!(download_name(&"x".repeat(400)).len(), 120);
+    }
+
+    #[test]
+    fn download_rules_cover_safe_files_only() {
+        let none = DownloadRules::default();
+        assert!(!none.allows("fly.io", true));
+        let site = DownloadRules { safe_files: false, sites: sites(&["fly.io"]) };
+        assert!(site.allows("fly.io", true));
+        assert!(site.allows("www.fly.io", true));
+        assert!(!site.allows("vercel.com", true));
+        assert!(!site.allows("fly.io", false));
+        let all = DownloadRules { safe_files: true, sites: vec![] };
+        assert!(all.allows("vercel.com", true));
+        assert!(!all.allows("vercel.com", false));
+    }
+
+    #[test]
+    fn the_download_prompt_names_the_file_the_site_and_the_folder() {
+        assert_eq!(
+            download_reason("invoice.pdf", "fly.io", 120_000, true, "/Users/me/taxes"),
+            "Save invoice.pdf (118 KB) from fly.io to /Users/me/taxes?"
+        );
+        assert!(
+            download_reason("setup.exe", "example.com", 0, false, "/x")
+                .starts_with("Save setup.exe from example.com to /x? This kind of file can run")
+        );
     }
 }
