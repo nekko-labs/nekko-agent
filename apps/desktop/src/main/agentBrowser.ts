@@ -8,6 +8,7 @@ import { quietLoadFailures } from './quietLoadFailures.js';
 import { nativeDriver } from './agentNativeDriver.js';
 import { isAllowedNavigation } from './agentCdpTransport.js';
 import { describeLogs, runPageAction, watchPage, type PageLogEntry } from './agentBrowserActions.js';
+import { findStop, refsFromSnapshot, type Stop } from './agentBrowserStops.js';
 import { phaseRecorder, untimed, type BrowserTiming, type PhaseMark } from './agentBrowserTiming.js';
 
 export type { BrowserTiming } from './agentBrowserTiming.js';
@@ -54,7 +55,10 @@ export interface ShellBridge {
 }
 
 
-interface Tab { win: BrowserWindow; page: Page; log: PageLogEntry[]; renderer: TabRenderer }
+/** What a browser request answers: the text for the model, a screenshot, or a stop the engine must ask about first. */
+export interface BrowserReply { output: string; image?: { data: string; mime: 'image/png'; width: number; height: number }; stop?: Stop }
+
+interface Tab { win: BrowserWindow; page: Page; log: PageLogEntry[]; renderer: TabRenderer; /** What each ref of the last snapshot is (agentBrowserStops). */ refs: Map<string, { role: string; label: string }> }
 
 /** Actions that wait on the page's next frame: a click's input ack, a screenshot's paint. */
 const FRAME_ACTIONS = new Set(['click', 'screenshot']);
@@ -249,7 +253,7 @@ export async function startAgentBrowser(options: {
         await mark('window', () => win.loadURL('about:blank'));
         return chat.driver.adopt(win, mark);
       });
-      const tab: Tab = { win, page, log: [], renderer };
+      const tab: Tab = { win, page, log: [], renderer, refs: new Map() };
       watchPage(page, tab.log);
       win.on('closed', () => {
         tab.renderer.dispose();
@@ -289,7 +293,7 @@ export async function startAgentBrowser(options: {
 
   const describeTabs = (chat: ChatBrowser) => chat.tabs.map((tab, i) => `${i === chat.active ? '*' : ' '} [${i}] ${tab.page.url()}${tab.win.isDestroyed() ? '' : ` ${tab.win.webContents.getTitle()}`}`).join('\n') || 'No tabs open.';
 
-  async function run(sessionId: string, input: Record<string, unknown>, trace: { mark: PhaseMark; fresh: boolean } = { mark: untimed, fresh: false }): Promise<{ output: string; image?: { data: string; mime: 'image/png'; width: number; height: number } }> {
+  async function run(sessionId: string, input: Record<string, unknown>, trace: { mark: PhaseMark; fresh: boolean } = { mark: untimed, fresh: false }): Promise<BrowserReply> {
     const action = input.action;
     if (action === 'close') { closeChat(sessionId); return { output: 'In-app browser closed.' }; }
     if (action === 'tabs' && !chats.has(sessionId)) return { output: 'No tabs open.' };
@@ -329,14 +333,20 @@ export async function startAgentBrowser(options: {
       if (action === 'logs') { const text = describeLogs(tab.log); tab.log.length = 0; return { output: text }; }
       // Every page action runs with the renderer awake: a sleeping page has
       // no frames, throttled timers and no IntersectionObserver updates.
-      if (options.wakeFrames !== false && FRAME_ACTIONS.has(String(action))) return tab.renderer.hold(() => withFramesAwake(tab.win, () => pageAction(tab, chat, input, mark)));
-      return tab.renderer.hold(() => pageAction(tab, chat, input, mark));
+      // A step that would pay, type a password, send, delete, run a script
+      // or act outside the task's sites is not taken: the engine asks first.
+      const guarded = async (): Promise<BrowserReply> => {
+        const stop = await findStop(tab.page, input, tab.refs);
+        return stop ? { output: '', stop } : pageAction(tab, chat, input, mark);
+      };
+      if (options.wakeFrames !== false && FRAME_ACTIONS.has(String(action))) return tab.renderer.hold(() => withFramesAwake(tab.win, guarded));
+      return tab.renderer.hold(guarded);
     }).finally(() => { chat.lastUsed = Date.now(); });
     chat.queue = result.catch(() => {});
     return result;
   }
 
-  async function pageAction(tab: Tab, chat: ChatBrowser, input: Record<string, unknown>, mark: PhaseMark): Promise<{ output: string; image?: { data: string; mime: 'image/png'; width: number; height: number } }> {
+  async function pageAction(tab: Tab, chat: ChatBrowser, input: Record<string, unknown>, mark: PhaseMark): Promise<BrowserReply> {
     if (input.action === 'screenshot') {
       // The native page waits for rendering before capturing its owned hidden
       // compositor, preserving real scrollbars without changing page layout.
@@ -346,7 +356,9 @@ export async function startAgentBrowser(options: {
       const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
       return { output: `Screenshot of tab ${chat.active} (${width}x${height}, ${tab.page.url()}). Page content only, without native window chrome.`, image: { data: png.toString('base64'), mime: 'image/png' as const, width, height } };
     }
-    return { output: await runPageAction(tab.page, input, mark) };
+    const output = await runPageAction(tab.page, input, mark);
+    if (input.action === 'snapshot') tab.refs = refsFromSnapshot(output);
+    return { output };
   }
 
   let recorderUrl: string | undefined;

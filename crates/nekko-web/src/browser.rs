@@ -11,6 +11,7 @@
 //! Screenshots travel as image attachments, never as base64 in the text.
 
 use crate::cdp::Cdp;
+use crate::web_task::{self, StopKind, TaskScope};
 use nekko_js as js;
 use nekko_tools::path::native;
 use nekko_tools::{BoxFuture, Cancel, Severity, ToolCall, ToolContext, assert_in_jail, resolve_path};
@@ -206,6 +207,8 @@ impl Bridge for HttpBridge {
 pub struct Browsers {
     dedicated: Mutex<HashSet<String>>,
     existing: Mutex<HashMap<String, Arc<Cdp>>>,
+    /// Each chat's approved web task ([`crate::web_task`]).
+    tasks: Mutex<HashMap<String, TaskScope>>,
 }
 
 impl Browsers {
@@ -217,6 +220,31 @@ impl Browsers {
     pub fn forget(&self, session_id: &str) {
         lock(&self.existing).remove(session_id);
         lock(&self.dedicated).remove(session_id);
+        lock(&self.tasks).remove(session_id);
+    }
+
+    /// The sites of the chat's web task, if one is approved and still in use.
+    /// Reading them counts as use.
+    pub fn task_sites(&self, session_id: &str) -> Option<Vec<String>> {
+        let mut tasks = lock(&self.tasks);
+        if tasks.get(session_id).is_some_and(TaskScope::expired) {
+            tasks.remove(session_id);
+        }
+        let scope = tasks.get_mut(session_id)?;
+        scope.last_used = std::time::Instant::now();
+        Some(scope.sites.clone())
+    }
+
+    fn start_task(&self, session_id: &str, sites: Vec<String>) {
+        lock(&self.tasks).insert(session_id.to_string(), TaskScope::new(sites));
+    }
+
+    /// Add a site the person approved mid-task; the task's sites afterwards.
+    fn add_task_site(&self, session_id: &str, site: String) -> Option<Vec<String>> {
+        let mut tasks = lock(&self.tasks);
+        let scope = tasks.get_mut(session_id)?;
+        scope.add(site);
+        Some(scope.sites.clone())
     }
 }
 
@@ -239,6 +267,66 @@ async fn approve(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
         ok = ctx.approver.approve(call, reason, Severity::High) => ok,
         _ = ctx.cancel.cancelled() => false,
     }
+}
+
+/// A stop that asks in every mode (paying, a password).
+async fn approve_always(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_always(call, reason) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// The host of an address the agent named, lowercased.
+fn url_host(v: Option<&Value>) -> Option<String> {
+    let u = url::Url::parse(js::trim(v?.as_str()?)).ok()?;
+    Some(u.host_str()?.to_ascii_lowercase())
+}
+
+/// `action: "task"`: ask once for the whole task (spec/agents/web-tasks.md).
+async fn start_task(call: &ToolCall, ctx: &ToolContext, sid: &str, browsers: &Browsers) -> Value {
+    let input = &call.input;
+    if input.get("mode").and_then(Value::as_str) != Some("dedicated") {
+        return err(call, "A web task runs in dedicated mode (the in-app browser).");
+    }
+    if lock(&browsers.existing).contains_key(sid) {
+        return err(call, "Close the current browser session before switching modes or ports.");
+    }
+    let goal = match input.get("goal") {
+        Some(Value::String(g)) if !js::trim(g).is_empty() && js::len16(g) <= web_task::MAX_GOAL => {
+            js::trim(g).to_string()
+        }
+        _ => {
+            return err(
+                call,
+                format!(
+                    "task needs a goal: one plain sentence of at most {} characters saying what you will do.",
+                    web_task::MAX_GOAL
+                ),
+            );
+        }
+    };
+    let raw: Option<Vec<String>> = input
+        .get("sites")
+        .and_then(Value::as_array)
+        .and_then(|a| a.iter().map(|s| s.as_str().map(str::to_string)).collect());
+    let Some(raw) = raw else {
+        return err(call, "task needs sites: the hosts you will use, for example [\"example.com\"].");
+    };
+    let sites = match web_task::normalize_sites(&raw) {
+        Ok(s) => s,
+        Err(e) => return err(call, e),
+    };
+    for site in &sites {
+        if let Err(e) = nekko_net::check("web-tools", site) {
+            return err(call, e);
+        }
+    }
+    if !approve(call, ctx, &web_task::task_reason(&goal, &sites)).await {
+        return err(call, "Web task not approved.");
+    }
+    browsers.start_task(sid, sites.clone());
+    ok(call, web_task::task_started(&sites))
 }
 
 /// `String(v)`, for values a template literal shows.
@@ -333,6 +421,9 @@ pub async fn browser_tool(
         return err(call, "Browser control is available only in a local desktop chat.");
     };
     let input = &call.input;
+    if input.get("action").and_then(Value::as_str) == Some("task") {
+        return start_task(call, ctx, &sid, browsers).await;
+    }
     let (mode, action, port) = match browser_preflight(input) {
         Ok(p) => p,
         Err(e) => return err(call, e),
@@ -350,18 +441,84 @@ pub async fn browser_tool(
     {
         return err(call, "Close the current browser session before switching modes or ports.");
     }
-    if !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
+    // An approved web task covers its sites: no prompt for each step. Opening
+    // a site outside it still asks, and adds the site when the person agrees.
+    let mut task = if mode == "dedicated" { browsers.task_sites(&sid) } else { None };
+    if let Some(sites) = &task {
+        if (action == "navigate" || action == "tab_new")
+            && let Some(host) = url_host(input.get("url"))
+            && !web_task::host_in_sites(&host, sites)
+        {
+            if !approve(call, ctx, &web_task::stop_reason(StopKind::Site, &action, "", None, &host, "")).await {
+                return err(call, web_task::declined(StopKind::Site));
+            }
+            task = browsers.add_task_site(&sid, host);
+        }
+    } else if !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
         return err(call, "Browser action not approved.");
     }
     if mode == "dedicated" {
         let Some(bridge) = bridge else {
             return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
         };
+        if action == "close" {
+            lock(&browsers.tasks).remove(&sid);
+        }
         let mut body = input.as_object().cloned().unwrap_or_default();
+        body.remove("confirmed");
+        body.remove("sites");
         body.insert("sessionId".into(), json!(sid));
-        let (status_ok, result) = match bridge.post(&Value::Object(body), &ctx.cancel).await {
-            Ok(r) => r,
-            Err(e) => return err(call, e),
+        if let Some(sites) = &task {
+            body.insert("sites".into(), json!(sites));
+        }
+        // The bridge answers with a stop instead of acting when the step would
+        // pay, type a password, send, delete, run a script or act on a site
+        // outside the task. Ask, then send the step again with the stop confirmed.
+        let mut confirmed: Vec<&'static str> = Vec::new();
+        let (status_ok, result) = loop {
+            let (status_ok, result) = match bridge.post(&Value::Object(body.clone()), &ctx.cancel).await {
+                Ok(r) => r,
+                Err(e) => return err(call, e),
+            };
+            let Some(stop) = result.get("stop").filter(|s| status_ok && s.is_object()) else {
+                break (status_ok, result);
+            };
+            let Some(kind) = stop.get("kind").and_then(Value::as_str).and_then(StopKind::parse) else {
+                return err(call, "In-app browser stopped for a reason this version does not know. Update the app.");
+            };
+            if confirmed.contains(&kind.as_str()) || confirmed.len() >= 3 {
+                return err(call, "In-app browser did not accept the confirmation; nothing was done.");
+            }
+            let text = |key: &str| stop.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            let (label, host, expression) = (text("label"), text("host"), show(input.get("expression")));
+            let reason = web_task::stop_reason(
+                kind,
+                &action,
+                js::slice16(&label, 120),
+                input.get("key").and_then(Value::as_str),
+                &host,
+                js::slice16(&expression, 300),
+            );
+            // Outside a task the step itself was just approved; only what asks
+            // in every mode asks again.
+            let agreed = if kind.always() {
+                approve_always(call, ctx, &reason).await
+            } else if task.is_some() {
+                approve(call, ctx, &reason).await
+            } else {
+                true
+            };
+            if !agreed {
+                return err(call, web_task::declined(kind));
+            }
+            if kind == StopKind::Site && !host.is_empty() {
+                task = browsers.add_task_site(&sid, host);
+                if let Some(sites) = &task {
+                    body.insert("sites".into(), json!(sites));
+                }
+            }
+            confirmed.push(kind.as_str());
+            body.insert("confirmed".into(), json!(confirmed));
         };
         if status_ok {
             if action == "close" {

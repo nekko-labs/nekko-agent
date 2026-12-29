@@ -95,6 +95,14 @@ pub struct Workspace {
 pub trait Approver: Send + Sync {
     fn approve<'a>(&'a self, call: &'a ToolCall, reason: &'a str, severity: Severity) -> BoxFuture<'a, bool>;
 
+    /// Asks in every mode, YOLO included: a step that would spend the
+    /// person's money or type a password for them. Defaults to
+    /// [`Approver::approve`]; the daemon never skips it and denies it in an
+    /// unattended run.
+    fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> BoxFuture<'a, bool> {
+        self.approve(call, reason, Severity::High)
+    }
+
     /// Asks before a call reaches a path outside the chat's folders. Defaults
     /// to [`Approver::approve`], so whatever policy the approver applies to
     /// its prompts (the daemon's YOLO skip, audited) applies here too.

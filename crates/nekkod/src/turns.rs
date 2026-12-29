@@ -4330,6 +4330,15 @@ impl nekko_tools::Approver for DaemonApprover {
             self.turns.request_folder_approval(&self.shared, &call, reason).await
         })
     }
+
+    /// A browser step that would pay or type a password: asked like a spend,
+    /// in every mode (spec/agents/web-tasks.md).
+    fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_spend_approval(&self.shared, &call, reason).await
+        })
+    }
 }
 
 /// The built-in tools' context, or `None` (no built-in tool then runs) when

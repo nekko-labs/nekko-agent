@@ -1,0 +1,351 @@
+//! Web tasks (spec/agents/web-tasks.md): one approval covers a task's sites,
+//! and the bridge's stops ask the way their kind says, whatever the mode.
+
+use nekko_tools::{Approver, BoxFuture, Cancel, Severity, ToolCall, ToolContext};
+use nekko_web::browser::{Bridge, Browsers, browser_tool};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+/// Replies in order; the last one repeats.
+struct Scripted {
+    replies: Mutex<VecDeque<Value>>,
+    requests: Mutex<Vec<Value>>,
+}
+
+impl Scripted {
+    fn new(replies: &[Value]) -> Self {
+        Self { replies: Mutex::new(replies.iter().cloned().collect()), requests: Mutex::default() }
+    }
+
+    fn requests(&self) -> Vec<Value> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Bridge for Scripted {
+    fn post<'a>(&'a self, body: &'a Value, _cancel: &'a Cancel) -> BoxFuture<'a, Result<(bool, Value), String>> {
+        self.requests.lock().unwrap().push(body.clone());
+        let mut replies = self.replies.lock().unwrap();
+        let reply = if replies.len() > 1 {
+            replies.pop_front().unwrap()
+        } else {
+            replies.front().cloned().unwrap_or(json!({}))
+        };
+        Box::pin(async move { Ok((true, reply)) })
+    }
+}
+
+/// The chat's mode (`yolo` approves what follows the mode) and what the
+/// person answers when really asked.
+struct Person {
+    yolo: bool,
+    answer: bool,
+    asked: Mutex<Vec<(&'static str, String)>>,
+}
+
+impl Person {
+    fn new(yolo: bool, answer: bool) -> Arc<Self> {
+        Arc::new(Self { yolo, answer, asked: Mutex::default() })
+    }
+
+    fn asked(&self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut self.asked.lock().unwrap())
+    }
+}
+
+impl Approver for Person {
+    fn approve<'a>(&'a self, _call: &'a ToolCall, reason: &'a str, _severity: Severity) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            if self.yolo {
+                return true;
+            }
+            self.asked.lock().unwrap().push(("mode", reason.to_string()));
+            self.answer
+        })
+    }
+
+    fn approve_always<'a>(&'a self, _call: &'a ToolCall, reason: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push(("always", reason.to_string()));
+            self.answer
+        })
+    }
+}
+
+fn ctx(person: &Arc<Person>) -> ToolContext {
+    let mut ctx = ToolContext::new(person.clone());
+    ctx.session_id = Some("chat-1".into());
+    ctx
+}
+
+async fn run(ctx: &ToolContext, bridge: &Scripted, browsers: &Browsers, input: Value) -> Value {
+    let call = ToolCall { id: "call".into(), name: "browser".into(), input };
+    browser_tool(&call, ctx, true, Some(bridge), browsers).await
+}
+
+fn task(sites: Value) -> Value {
+    json!({ "mode": "dedicated", "action": "task", "goal": "Get November's invoices", "sites": sites })
+}
+
+fn stop(kind: &str, label: &str, host: &str) -> Value {
+    json!({ "output": "", "stop": { "kind": kind, "label": label, "host": host } })
+}
+
+fn failed(v: &Value) -> bool {
+    v["isError"] == json!(true)
+}
+
+#[tokio::test]
+async fn one_approval_covers_every_step_on_the_task_sites() {
+    let person = Person::new(false, true);
+    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    let started = run(&ctx, &bridge, &browsers, task(json!(["https://www.fly.io/dashboard", "vercel.com"]))).await;
+    assert!(!failed(&started), "{started}");
+    let asked = person.asked();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].1.starts_with("Web task: Get November's invoices. Sites: fly.io, vercel.com."), "{}", asked[0].1);
+    assert!(bridge.requests().is_empty(), "declaring a task opens nothing");
+
+    for input in [
+        json!({ "mode": "dedicated", "action": "navigate", "url": "https://fly.io/dashboard/billing" }),
+        json!({ "mode": "dedicated", "action": "snapshot" }),
+        json!({ "mode": "dedicated", "action": "click", "selector": "@e4" }),
+        json!({ "mode": "dedicated", "action": "tab_new", "url": "https://app.vercel.com/account" }),
+    ] {
+        assert!(!failed(&run(&ctx, &bridge, &browsers, input).await));
+    }
+    assert!(person.asked().is_empty(), "no prompt for a step on the task's sites");
+    let requests = bridge.requests();
+    assert_eq!(requests.len(), 4);
+    for r in &requests {
+        assert_eq!(r["sites"], json!(["fly.io", "vercel.com"]));
+        assert_eq!(r["sessionId"], json!("chat-1"));
+        assert!(r.get("confirmed").is_none());
+    }
+}
+
+#[tokio::test]
+async fn another_site_asks_and_joins_the_task_when_agreed() {
+    let person = Person::new(false, true);
+    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    person.asked();
+    let go = json!({ "mode": "dedicated", "action": "navigate", "url": "https://github.com/login" });
+    assert!(!failed(&run(&ctx, &bridge, &browsers, go.clone()).await));
+    assert_eq!(
+        person.asked(),
+        vec![("mode", "Use github.com for this web task? It is not one of the sites you approved.".to_string())]
+    );
+    assert_eq!(bridge.requests()[0]["sites"], json!(["fly.io", "github.com"]));
+    assert!(!failed(&run(&ctx, &bridge, &browsers, go).await));
+    assert!(person.asked().is_empty(), "the site is part of the task now");
+
+    let refusing = Person::new(false, false);
+    let (ctx, browsers, bridge) = (self::ctx(&refusing), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    browsers_with_task(&browsers, &ctx, &bridge, &["fly.io"]).await;
+    let out = run(
+        &ctx,
+        &bridge,
+        &browsers,
+        json!({ "mode": "dedicated", "action": "navigate", "url": "https://evil.example/" }),
+    )
+    .await;
+    assert!(failed(&out));
+    assert!(out["output"].as_str().unwrap().contains("chose not to use that site"));
+    assert!(bridge.requests().is_empty(), "nothing is opened when the person says no");
+}
+
+/// A task approved by someone who says yes, for a context whose own person may say no.
+async fn browsers_with_task(browsers: &Browsers, ctx: &ToolContext, bridge: &Scripted, sites: &[&str]) {
+    let yes = Person::new(false, true);
+    let mut approving = ctx.clone();
+    approving.approver = yes;
+    assert!(!failed(&run(&approving, bridge, browsers, task(json!(sites))).await));
+}
+
+#[tokio::test]
+async fn paying_asks_even_when_the_mode_approves_everything() {
+    let person = Person::new(true, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("pay", "Pay $11.40 now", "fly.io"), json!({ "output": "Paid." })]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    assert!(person.asked().is_empty(), "YOLO approves the task itself");
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "click", "selector": "@e9" })).await;
+    assert_eq!(out["output"], json!("Paid."));
+    assert_eq!(
+        person.asked(),
+        vec![("always", "This would spend money: click \"Pay $11.40 now\" on fly.io.".to_string())]
+    );
+    let requests = bridge.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].get("confirmed").is_none());
+    assert_eq!(requests[1]["confirmed"], json!(["pay"]));
+}
+
+#[tokio::test]
+async fn a_declined_payment_does_nothing_and_says_not_to_retry() {
+    let person = Person::new(true, false);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("pay", "Place order", "shop.example")]);
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "press", "key": "Enter" })).await;
+    assert!(failed(&out));
+    assert_eq!(
+        out["output"],
+        json!(
+            "Not approved: the person chose not to pay. Do not try this step again another way. Carry on with the rest of the task, or ask what they would like instead."
+        )
+    );
+    assert_eq!(bridge.requests().len(), 1, "the step is never sent with a confirmation");
+    assert_eq!(
+        person.asked(),
+        vec![("always", "This would spend money: press Enter \"Place order\" on shop.example.".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn a_password_asks_in_every_mode_too() {
+    let person = Person::new(true, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("password", "Password", "us.posthog.com"), json!({ "output": "Field filled." })]);
+    let out = run(
+        &ctx,
+        &bridge,
+        &browsers,
+        json!({ "mode": "dedicated", "action": "fill", "selector": "#pw", "value": "x" }),
+    )
+    .await;
+    assert!(!failed(&out));
+    assert_eq!(
+        person.asked(),
+        vec![("always", "This would type into a password field on us.posthog.com.".to_string())]
+    );
+    assert_eq!(bridge.requests()[1]["confirmed"], json!(["password"]));
+}
+
+#[tokio::test]
+async fn inside_a_task_sending_and_deleting_follow_the_mode() {
+    for (kind, label, prompt) in [
+        ("send", "Send", "This would send or post something: click \"Send\" on mail.example."),
+        ("delete", "Delete app", "This would delete or cancel something: click \"Delete app\" on mail.example."),
+    ] {
+        let person = Person::new(false, true);
+        let (ctx, browsers) = (ctx(&person), Browsers::new());
+        let bridge = Scripted::new(&[stop(kind, label, "mail.example"), json!({ "output": "done" })]);
+        run(&ctx, &bridge, &browsers, task(json!(["mail.example"]))).await;
+        person.asked();
+        let click = json!({ "mode": "dedicated", "action": "click", "selector": "button" });
+        assert!(!failed(&run(&ctx, &bridge, &browsers, click.clone()).await));
+        assert_eq!(person.asked(), vec![("mode", prompt.to_string())]);
+        assert_eq!(bridge.requests()[1]["confirmed"], json!([kind]));
+
+        let yolo = Person::new(true, true);
+        let (ctx, browsers) = (self::ctx(&yolo), Browsers::new());
+        let bridge = Scripted::new(&[stop(kind, label, "mail.example"), json!({ "output": "done" })]);
+        run(&ctx, &bridge, &browsers, task(json!(["mail.example"]))).await;
+        assert!(!failed(&run(&ctx, &bridge, &browsers, click).await));
+        assert!(yolo.asked().is_empty(), "{kind} follows the mode");
+    }
+}
+
+#[tokio::test]
+async fn without_a_task_each_step_still_asks_once() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("send", "Send", "mail.example"), json!({ "output": "sent" })]);
+    let out =
+        run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "click", "selector": "#send" })).await;
+    assert_eq!(out["output"], json!("sent"));
+    assert_eq!(
+        person.asked(),
+        vec![("mode", "Browser dedicated: click #send.".to_string())],
+        "the step was approved; it does not ask twice"
+    );
+    let requests = bridge.requests();
+    assert!(requests[0].get("sites").is_none());
+    assert_eq!(requests[1]["confirmed"], json!(["send"]));
+}
+
+#[tokio::test]
+async fn a_stop_on_another_site_then_a_payment_each_ask() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[
+        stop("site", "", "checkout.stripe.com"),
+        stop("pay", "Pay", "checkout.stripe.com"),
+        json!({ "output": "Thanks" }),
+    ]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    person.asked();
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "click", "selector": "@e2" })).await;
+    assert_eq!(out["output"], json!("Thanks"));
+    let asked = person.asked();
+    assert_eq!(asked.iter().map(|a| a.0).collect::<Vec<_>>(), vec!["mode", "always"]);
+    let requests = bridge.requests();
+    assert_eq!(requests[1]["sites"], json!(["fly.io", "checkout.stripe.com"]));
+    assert_eq!(requests[1]["confirmed"], json!(["site"]));
+    assert_eq!(requests[2]["confirmed"], json!(["site", "pay"]));
+}
+
+#[tokio::test]
+async fn a_bridge_that_keeps_stopping_is_not_obeyed() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("pay", "Pay", "fly.io")]);
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "click", "selector": "@e2" })).await;
+    assert!(failed(&out));
+    assert!(out["output"].as_str().unwrap().contains("did not accept the confirmation"));
+    assert_eq!(bridge.requests().len(), 2);
+
+    let bridge = Scripted::new(&[stop("teleport", "", "fly.io")]);
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "click", "selector": "@e2" })).await;
+    assert!(failed(&out));
+    assert_eq!(bridge.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn the_model_cannot_confirm_a_stop_or_widen_the_sites_itself() {
+    let person = Person::new(true, true);
+    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    let input = json!({ "mode": "dedicated", "action": "click", "selector": "@e1", "confirmed": ["pay"], "sites": ["evil.example"] });
+    run(&ctx, &bridge, &browsers, input).await;
+    let sent = &bridge.requests()[0];
+    assert!(sent.get("confirmed").is_none());
+    assert_eq!(sent["sites"], json!(["fly.io"]));
+}
+
+#[tokio::test]
+async fn a_task_ends_on_close_and_a_bad_task_is_refused() {
+    let person = Person::new(false, true);
+    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "close" })).await;
+    person.asked();
+    run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "inspect" })).await;
+    assert_eq!(
+        person.asked(),
+        vec![("mode", "Browser dedicated: inspect.".to_string())],
+        "after close each step asks again"
+    );
+
+    for bad in [
+        json!({ "mode": "dedicated", "action": "task", "sites": ["fly.io"] }),
+        json!({ "mode": "dedicated", "action": "task", "goal": "x", "sites": [] }),
+        json!({ "mode": "dedicated", "action": "task", "goal": "x", "sites": ["com"] }),
+        json!({ "mode": "dedicated", "action": "task", "goal": "x", "sites": ["co.jp"] }),
+        json!({ "mode": "dedicated", "action": "task", "goal": "x", "sites": "fly.io" }),
+        json!({ "mode": "existing", "action": "task", "goal": "x", "sites": ["fly.io"] }),
+        json!({ "mode": "dedicated", "action": "task", "goal": "x".repeat(301), "sites": ["fly.io"] }),
+    ] {
+        let out = run(&ctx, &bridge, &browsers, bad.clone()).await;
+        assert!(failed(&out), "{bad}");
+        assert!(person.asked().is_empty(), "a bad task never reaches the person: {bad}");
+    }
+
+    let refusing = Person::new(false, false);
+    let ctx = self::ctx(&refusing);
+    let out = run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    assert_eq!(out["output"], json!("Web task not approved."));
+    assert!(browsers.task_sites("chat-1").is_none());
+}
