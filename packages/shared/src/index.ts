@@ -91,6 +91,7 @@ export * from './pairing-link.js';
 export * from './phone-access.js';
 export * from './phone-changes.js';
 export * from './phone-files.js';
+export * from './phone-automations.js';
 export * from './html-preview.js';
 export * from './library-thumbnails.js';
 export * from './shared-files.js';

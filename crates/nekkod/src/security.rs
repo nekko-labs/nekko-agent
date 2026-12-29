@@ -1129,11 +1129,14 @@ mod tests {
             "remote:pairComputer",
             "remote:rotate",
             "remote:setAccess",
+            "remote:allowAutomations",
             "providers:save",
         ] {
             assert!(action_of(c).is_some(), "{c}");
         }
-        for c in ["remote:disable", "remote:status", "app:quit", "remote:stop", "device:signOut"] {
+        for c in
+            ["remote:disable", "remote:stopAutomations", "remote:status", "app:quit", "remote:stop", "device:signOut"]
+        {
             assert_eq!(action_of(c), None, "{c}: never guarded");
         }
     }

@@ -236,6 +236,9 @@ export const IpcChannels = {
   simulatorsScreenshot: 'simulators:screenshot',
   /** The phone's Monitors pane (FD-1): answered by the phone gate from the other monitor, chat and automation reads. */
   monitorSummary: 'monitor:summary',
+  // #5832: a phone's own reads, answered by its gate (phone-automations.ts). The desktop reads `workflows:list`.
+  automationsAccess: 'automations:access',
+  automationsFlow: 'automations:flow',
 
   sessionsList: 'sessions:list',
   sessionNextWatch: 'session:nextWatch',
@@ -689,6 +692,9 @@ export const IpcChannels = {
   // IO-33: a paired phone's Read and Change switches, and its Change activity. Never phone-callable.
   remoteSetAccess: 'remote:setAccess',
   remoteActivity: 'remote:activity',
+  // #5832: the owner's yes for one phone to change automations, and taking it back (or *Not now*). Never phone-callable.
+  remoteAllowAutomations: 'remote:allowAutomations',
+  remoteStopAutomations: 'remote:stopAutomations',
   /** Decision 0116: limit a paired device to Nekko Cloud Relay or to direct routes, or allow both. */
   remoteSetRoute: 'remote:setRoute',
   /** Decision 0116: the relays this computer is also reachable through (Nekko Cloud Relay beside Tailscale). */
@@ -895,6 +901,8 @@ export const IpcEvents = {
   engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
+  /** #5832: a phone asked to change automations, or the owner answered or took it back (`RemoteAutomationsChange`). */
+  remoteAutomationsChanged: 'remote:automationsChanged',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
   /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
@@ -2180,6 +2188,12 @@ export interface NekkoApi {
   rotateRemoteSecret(): Promise<import('./remote.js').RemoteStatus>;
   /** Turn a paired phone's Read or Change access on or off (IO-33). Returns every device. */
   setRemoteAccess(deviceId: string, access: { read?: boolean; change?: boolean }): Promise<import('./remote.js').RemoteDevice[]>;
+  /** #5832: let this phone make, change, stop and delete automations. */
+  allowRemoteAutomations?(deviceId: string): Promise<import('./remote.js').RemoteStatus>;
+  /** #5832: take that back, or turn the question down. */
+  stopRemoteAutomations?(deviceId: string): Promise<import('./remote.js').RemoteStatus>;
+  /** #5832: a phone asked, or an answer changed (`RemoteStatus.automationPhones`). */
+  onRemoteAutomations?(cb: (change: import('./remote.js').RemoteAutomationsChange) => void): () => void;
   /** Decision 0116: how a paired device may reach this computer. */
   setRemoteRoute?(deviceId: string, route: import('./remote.js').DeviceRoute): Promise<import('./remote.js').RemoteDevice[]>;
   /** Decision 0116: the relays this computer is also reachable through, besides the main one. */

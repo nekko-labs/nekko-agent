@@ -819,12 +819,13 @@ changes how the computer itself is set up:
   whether it may read your other chats, and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
   or the screen lock (a phone sees only an MCP server's name and whether it is on, never its command or address);
   git in a chat's folder and its terminals and SSH (below); a chat's or saved folder's files and the computer's logs (below);
+  making, changing, stopping and deleting automations, once you said yes to that phone on the computer (below; no phone screen for it yet);
   and a few settings (below).
 - **Never allowed from a phone:** wiping data or resetting settings, remote access itself (pairing,
   revoking, rotating the secret), terminals not opened for a chat, files by a path on the computer or outside a chat's or
   saved folder, creating files, accepting or reverting changes,
-  git outside a chat's own folder, restacking or linking stacked pull requests, making, changing or
-  deleting automations, adding or removing folders, installing
+  git outside a chat's own folder, restacking or linking stacked pull requests, copying an automation or
+  setting its webhook secret, adding or removing folders, installing
   or removing voice models, connecting or disconnecting connectors, provider keys and sign-ins, MCP
   servers and hooks. Everything not on the allowed list is refused too, with an error that starts
   *Not allowed from a paired phone*.
@@ -926,6 +927,12 @@ on its own doesn't count.
 Your computer trusts the first key a phone gives it. A phone that later shows up with a different
 key is refused until you remove it and pair it again. *Forget all computers* on the iPhone deletes
 its key too; on Android, forgetting the last paired computer does.
+
+**Making and changing automations needs one more yes, on the computer.** An automation keeps running after
+the phone is gone, and it can run commands and use your connected accounts. So the first time a phone tries to
+make, change, stop or delete one, your computer asks you, once for that phone. *Remote access → What phones
+can do* shows who allowed it and when, with **Take back**. Turning an automation off or pausing it never waits
+for this. The phone apps don't have the screens for it yet; the computer is ready for them.
 
 **Activity.** *Activity* under each phone lists every change it made or tried, prompts and approvals
 included, newest first, with why one was refused (Change off, no fresh Face ID or passcode, a changed

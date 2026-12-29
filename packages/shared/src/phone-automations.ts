@@ -1,0 +1,141 @@
+/**
+ * Automations from a paired phone (#5832): making, changing, stopping and
+ * deleting them, after one yes on the computer per phone.
+ *
+ * Its own access class. A call here needs the phone's Change switch and a
+ * signed Change proof like a change-class call, and then the owner's yes for
+ * that phone, asked on the computer the first time the phone makes such a call
+ * (`remote:allowAutomations`). An automation keeps running after the phone is
+ * gone, which is why switches alone are not enough. The one exception is a
+ * patch that does nothing but turn an automation off or pause it: that never
+ * waits for the yes.
+ *
+ * The daemon's gate decides (crates/nekko-remote/src/phone_automations.rs); it
+ * reads these lists from `phone-access.json` (`automations`).
+ */
+import type { WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind, WorkflowNotify } from './workflows.js';
+import type { WorkflowToolAccess } from './workflow-access.js';
+import type { AutomationRunPolicy } from './tasks.js';
+
+/** Calls that need the yes. `workflow:duplicate` and `workflow:event` stay refused. */
+export const PHONE_AUTOMATION_CHANNELS: readonly string[] = [
+  'task:create',
+  'task:delete',
+  'task:update',
+  'workflow:cancel',
+  'workflow:create',
+  'workflow:delete',
+  'workflow:update',
+];
+
+/**
+ * Read class, answered by the gate itself: `automations:access` says whether
+ * this phone has the yes, `automations:flow [workflowId]` gives one automation
+ * to draw. A computer from before #5832 refuses both with `channel-denied`,
+ * which is how a phone knows it cannot change automations there.
+ */
+export const PHONE_AUTOMATION_READ_CHANNELS: readonly string[] = ['automations:access', 'automations:flow'];
+
+/** What a phone may send, key by key. A key that is not here refuses the whole call. */
+export const PHONE_AUTOMATION_KEYS = {
+  workflow: ['category', 'description', 'enabled', 'localModelOnly', 'modelId', 'name', 'notify', 'prCheckout', 'providerId', 'runPolicy', 'steps', 'toolAccess', 'triggers', 'workspaceId'],
+  task: ['condition', 'intervalMs', 'keepAlive', 'kind', 'modelId', 'prompt', 'providerId', 'runAt', 'runPolicy', 'title', 'workspaceId'],
+  step: ['allowedTools', 'args', 'continueOnError', 'cwd', 'id', 'kind', 'modelId', 'name', 'onFailure', 'onSuccess', 'params', 'providerId', 'retries', 'run', 'timeoutSec', 'tools', 'when', 'with'],
+  trigger: ['action', 'actor', 'branches', 'channel', 'command', 'connector', 'cron', 'enabled', 'event', 'events', 'filter', 'id', 'includeDrafts', 'intervalMs', 'keyword', 'kind', 'pollIntervalMs', 'provider', 'repo', 'runAt', 'startAt'],
+  /** `automations:flow`: the workflow's own fields beside `steps` and `triggers`. */
+  flow: ['category', 'createdAt', 'description', 'enabled', 'id', 'lastRunAt', 'lastStatus', 'localModelOnly', 'modelId', 'name', 'nextRunAt', 'notify', 'prCheckout', 'providerId', 'runCount', 'runPolicy', 'toolAccess', 'updatedAt', 'waitingSince', 'workspaceId'],
+  run: ['endedAt', 'id', 'lowPriority', 'message', 'startedAt', 'status', 'triggerKind', 'triggerLabel', 'waitedMs'],
+  stepRun: ['attempt', 'endedAt', 'error', 'output', 'sessionId', 'startedAt', 'status', 'stepId'],
+} as const;
+
+export const PHONE_AUTOMATION_LIMITS = {
+  steps: 100,
+  triggers: 50,
+  listItems: 200,
+  nameChars: 200,
+  /** One instruction, command or parameter. */
+  textChars: 64_000,
+  /** A whole call's arguments, as JSON. */
+  callBytes: 512 * 1024,
+  /** `automations:flow`: the newest runs, and the step attempts and text kept of each. */
+  runs: 20,
+  runSteps: 100,
+  outputChars: 600,
+  /** After *Not now* or *Take back* the computer does not ask about that phone again for this long. */
+  askAgainMs: 10 * 60 * 1000,
+} as const;
+
+/** The policy as data, for the Rust gate. */
+export function phoneAutomationsPolicy() {
+  return {
+    channels: [...PHONE_AUTOMATION_CHANNELS],
+    keys: Object.fromEntries(Object.entries(PHONE_AUTOMATION_KEYS).map(([k, v]) => [k, [...v]])),
+    limits: { ...PHONE_AUTOMATION_LIMITS },
+  };
+}
+
+/** `automations:access`: `asked` while the question is open on the computer. */
+export interface PhoneAutomationsAccess {
+  allowed: boolean;
+  asked: boolean;
+}
+
+/**
+ * A value that stays on the computer because it holds a key or a password. The
+ * phone sends the marker back unchanged and the computer puts the value back;
+ * such a step's instruction, parameters and folder can't be changed from a phone.
+ */
+export interface PhoneHiddenValue {
+  hidden: true;
+  /** The address's host, for a webhook. */
+  hint?: string;
+}
+type Shown<T> = T | PhoneHiddenValue;
+
+export interface PhoneFlowStep {
+  id: string;
+  kind: string;
+  name: Shown<string>;
+  run: Shown<string>;
+  with?: Shown<string>;
+  args?: Shown<string>;
+  cwd?: Shown<string>;
+  params?: Record<string, Shown<string>>;
+  allowedTools?: Shown<string[]>;
+  [key: string]: unknown;
+}
+
+export interface PhoneFlowTrigger {
+  id: string;
+  kind: WorkflowTriggerKind;
+  /** webhook: it has a secret, which is only ever shown on the computer. */
+  hasSecret?: true;
+  [key: string]: unknown;
+}
+
+/** `automations:flow [workflowId]`: `null` when there is no such automation. */
+export interface PhoneAutomationFlow {
+  workflow: {
+    id: string;
+    name: string;
+    enabled: boolean;
+    category?: string;
+    description?: string;
+    steps: PhoneFlowStep[];
+    triggers: PhoneFlowTrigger[];
+    toolAccess?: WorkflowToolAccess | null;
+    notify?: WorkflowNotify;
+    runPolicy?: AutomationRunPolicy | null;
+    [key: string]: unknown;
+  };
+  /** Newest first. */
+  runs: Array<{
+    id: string;
+    status: WorkflowRunStatus;
+    startedAt: number;
+    endedAt?: number;
+    message?: string;
+    steps: Array<{ stepId: string; status: WorkflowStepStatus; attempt: number; startedAt: number; endedAt?: number; sessionId?: string; output?: string; error?: string }>;
+    [key: string]: unknown;
+  }>;
+}

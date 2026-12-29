@@ -9,6 +9,9 @@ import UIKit
 /// the next message, and the chat stays readable over both (voice-conversation-design-v3.html).
 struct TalkBar: View {
     let talk: Talk
+    /// Whose conversation this is (`VoiceSessions`): a rebuilt bar finds it going on.
+    let owner: String
+    @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
@@ -38,7 +41,9 @@ struct TalkBar: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
             if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { talk.stop() }
         }
-        .onDisappear { talk.end() }
+        .onAppear { app.voices.attach(owner, "talk") }
+        // A rotation rebuilds the bar and brings it back at once (#6077): the conversation ends only if none is on screen a moment later.
+        .onDisappear { let talk = talk; app.voices.leave(owner, "talk") { talk.end() } }
     }
 
     /// The person's next message, as they say it.

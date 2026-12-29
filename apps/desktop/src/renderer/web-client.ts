@@ -61,6 +61,7 @@ function makeWebClient(): NekkoApi {
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
+  const automationPhoneCbs = new Set<(c: import('@nekko-agent/shared').RemoteAutomationsChange) => void>();
   const todoCbs = new Set<(b: import('@nekko-agent/shared').TodoBook) => void>();
   const imageCbs = new Set<(view: import('@nekko-agent/shared').ImageView) => void>();
   const linuxImageCbs = new Set<(view: import('@nekko-agent/shared').LinuxImageView) => void>();
@@ -95,6 +96,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.simulatorsUpdated) simulatorsCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.trainingUpdated) trainingCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.workflowsUpdated) workflowCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.remoteAutomationsChanged) automationPhoneCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.todosUpdated) todoCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerImageChanged) imageCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerLinuxImageChanged) linuxImageCbs.forEach((cb) => cb(payload));
@@ -569,6 +571,10 @@ function makeWebClient(): NekkoApi {
     networkAskStatus: async () => ({ waiting: [], later: [] }),
     networkAskAnswer: async () => ({ waiting: [], later: [] }),
     onNetworkAsk: () => () => {},
+    onRemoteAutomations: (cb) => {
+      automationPhoneCbs.add(cb);
+      return () => automationPhoneCbs.delete(cb);
+    },
     // Settings → Security over the Local Web UI's socket (SK-5): the same channels as the desktop.
     // In a browser WebAuthn runs in this page, bound to its own host: it needs a secure context.
     webAuthnCeremony: async (request) => {

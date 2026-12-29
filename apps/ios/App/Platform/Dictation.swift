@@ -155,6 +155,32 @@ final class Dictation {
     var transcribe: ((Data) async throws -> String?)?
     /// Where each segment's words go while the chat's composer is on screen.
     var sink: ((Words) -> Void)? { didSet { if sink == nil { clearPreview() } } }
+    /// Words that came while the view that takes them was being rebuilt (a rotation): given to the next one.
+    private var keptWords: [Words] = []
+
+    /// The view that takes the words is going away, and may come back rebuilt (#6077): keep the words that
+    /// arrive meanwhile instead of writing them into a box that is gone. Listening itself goes on.
+    func detachSink() {
+        guard sink != nil else { return }
+        sink = { [weak self] words in self?.keptWords.append(words) }
+    }
+
+    /// Nobody took over: the words kept meanwhile are parked in the chat's draft, and no view takes more.
+    func releaseSink() {
+        let waiting = keptWords
+        keptWords = []
+        sink = nil
+        waiting.forEach { park?($0.text) }
+    }
+
+    /// The rebuilt view takes over: the words kept meanwhile go first, in the order they came.
+    func attach(sink next: @escaping (Words) -> Void) {
+        let waiting = keptWords
+        keptWords = []
+        sink = next
+        waiting.forEach(next)
+    }
+
     /// With no composer on screen (the chat closed while words were still being transcribed),
     /// they are kept as plain text in that chat's saved draft, and no command runs.
     var park: ((String) -> Void)?

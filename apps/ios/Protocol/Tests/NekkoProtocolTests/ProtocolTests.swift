@@ -204,6 +204,15 @@ final class WireTests: XCTestCase {
                     .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) })
             }
         }
+        // Changing automations is a class of its own, in its own file (#5832).
+        for name in ["PHONE_AUTOMATION_CHANNELS", "PHONE_AUTOMATION_READ_CHANNELS"] where expected.remove("...\(name)") != nil {
+            let automationsFile = file.deletingLastPathComponent().appendingPathComponent("phone-automations.ts")
+            let automations = try String(contentsOf: automationsFile, encoding: .utf8)
+            let begin = try XCTUnwrap(automations.range(of: "export const \(name): readonly string[] = ["))
+            let end = try XCTUnwrap(automations.range(of: "]", range: begin.upperBound..<automations.endIndex))
+            expected.formUnion(automations[begin.upperBound..<end.lowerBound]
+                .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) }.filter { !$0.isEmpty })
+        }
         // The redo and version channels are the keys of the voice policy's `redoChannels`.
         if expected.remove("...PHONE_VOICE_REDO_CHANNELS") != nil {
             let voiceFile = file.deletingLastPathComponent().appendingPathComponent("phone-access-voice.ts")

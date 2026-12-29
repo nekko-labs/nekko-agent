@@ -39,8 +39,11 @@ struct ComposerDictationMic: View {
     let dictation: Dictation
     @Binding var draft: String
     let allowComputer: Bool
+    /// Whose listening this is (`VoiceSessions`), so a rebuilt mic finds it going on.
+    let owner: String
     var enabled = true
     let showTalk: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
@@ -51,8 +54,11 @@ struct ComposerDictationMic: View {
     @State private var lastTap: Date?
     @State private var capture: Task<Void, Never>?
     @State private var visible = false
+    /// The tap was taken and listening is about to start (it waits out the double tap first): shown at once, so
+    /// the button never looks dead (#6077).
+    @State private var armed = false
 
-    private var canStop: Bool { dictation.recording || dictation.starting }
+    private var canStop: Bool { dictation.recording || dictation.starting || armed }
 
     var body: some View {
         @Bindable var intro = intro
@@ -79,9 +85,9 @@ struct ComposerDictationMic: View {
         .sheet(isPresented: $intro.showing, onDismiss: {
             intro.closed(prefs) { if $0 == .talk { talk() } else { start() } }
         }) { VoiceFirstUseSheet(allowComputer: allowComputer, onStart: intro.turnOn) }
-        .onAppear { visible = true }
-        .onDisappear { visible = false; cancelCapture() }
-        .onChange(of: enabled) { _, on in if !on { cancelCapture() } }
+        .onAppear { appeared() }
+        .onDisappear { disappeared() }
+        .onChange(of: enabled) { _, on in if !on && !app.voices.isHandingOver(owner) { cancelCapture() } }
         .onChange(of: allowComputer) { _, _ in cancelCapture() }
         .onChange(of: store.activeId) { _, _ in cancelCapture() }
         .onChange(of: phase) { _, next in
@@ -99,15 +105,46 @@ struct ComposerDictationMic: View {
         }
     }
 
+    /// On screen again after the layout changed (a rotation rebuilds the composer): listening that was going on
+    /// goes on, and its words land in this box (#6077).
+    private func appeared() {
+        visible = true
+        app.voices.attach(owner, "mic")
+        guard dictation.recording || dictation.starting || dictation.transcribing else { return }
+        // After the screen's own onAppear: it restores the saved draft, which these words go after.
+        Task { @MainActor in installSink() }
+    }
+
+    /// The screen is going away: it may be a rebuild, so listening ends after a short grace, not now.
+    private func disappeared() {
+        visible = false
+        let dictation = dictation
+        app.voices.leave(owner, "mic", now: { dictation.detachSink() }) {
+            dictation.discard()
+            dictation.releaseSink()
+        }
+    }
+
+    private func installSink() {
+        let draft = $draft
+        dictation.attach { words in
+            draft.wrappedValue = addSpoken(words.text, to: draft.wrappedValue).draft
+        }
+    }
+
     private func tapped() {
-        guard enabled, visible, phase == .active else { return }
+        guard enabled, phase == .active else { return }
+        // The tap itself proves the button is on screen: do not depend on an appear that may have been missed.
+        visible = true
         if !voiceOver, MicTaps.isSecond(lastTap) { openTalk(); return }
         if canStop { stop(); return }
         guard !dictation.transcribing, !intro.showing else { return }
         lastTap = .now
+        Haptics.tap()
         if voiceOver {
             beginOrShowIntro()
         } else {
+            armed = true
             // Do not let either the intro or an iOS permission prompt steal the second tap.
             capture = Task {
                 guard (try? await Task.sleep(for: .seconds(MicTaps.window))) != nil, !Task.isCancelled else { return }
@@ -117,19 +154,17 @@ struct ComposerDictationMic: View {
     }
 
     private func beginOrShowIntro() {
-        guard visible, enabled, phase == .active else { return }
-        if intro.intercept(prefs) { lastTap = nil } else { start() }
+        guard visible, enabled, phase == .active else { armed = false; return }
+        if intro.intercept(prefs) { lastTap = nil; armed = false } else { start() }
     }
 
     private func start() {
-        guard visible, enabled, phase == .active, !dictation.blocksComposerSend else { return }
+        guard visible, enabled, phase == .active, !dictation.blocksComposerSend else { armed = false; return }
         dictation.previewEnabled = true
         dictation.allowComputer = allowComputer
-        let draft = $draft
-        dictation.sink = { words in
-            draft.wrappedValue = addSpoken(words.text, to: draft.wrappedValue).draft
-        }
+        installSink()
         capture = Task {
+            defer { armed = false }
             guard !Task.isCancelled else { return }
             await dictation.startComposerListening(store: store)
         }
@@ -155,6 +190,7 @@ struct ComposerDictationMic: View {
         capture?.cancel()
         capture = nil
         lastTap = nil
+        armed = false
     }
 
     private func cancelCapture() {

@@ -122,6 +122,7 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 
 Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
 
+- **The rows dissolve before they reach the slim bar** `[implemented 2026-12-29, iPhone; simulator]`, so the bar stands out and no text reads behind or under it. The fade is long, eased and slightly uneven from side to side, with no visible line; it holds still, and the ground keeps its colour. Scrolled to the end, the last row rests clear of it.
 - The text slides left, **+** drops into the row below, and the settings (model and effort with the mic and Send; then computer, folder and what it may do) fade in under it. Agents fades out behind it.
 - Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them.
 - A tap on Nekko there makes him laugh for 1.2 seconds, with the keyboard still up, as on New chat's pushed page on iPhone. With Reduce Motion he only smiles. Behind the edge he takes no taps.

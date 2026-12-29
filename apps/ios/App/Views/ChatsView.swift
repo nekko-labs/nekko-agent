@@ -67,6 +67,9 @@ struct ChatsView: View {
                 List { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
+        // What scrolls toward the slim bar dissolves before it, and the last row can still rest clear of the fade.
+        .contentMargins(.bottom, phoneBar && !searching ? FloatingBarFade.reach : nil, for: .scrollContent)
+        .modifier(FloatingBarFade(bar: phoneBar && !searching, open: morph.mounted))
         .modifier(GivesWay(morph: morph))
         // Quiet surfaces (docs/design-system.md): flat rows straight on the
         // ground, kept apart by space and type, never a rule, on iPhone and iPad.
