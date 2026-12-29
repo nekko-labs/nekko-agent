@@ -1227,3 +1227,93 @@ async fn an_offered_request_skips_the_claim_step_and_still_replies() {
     // The help reply action ran.
     assert!(ops.contains(&"github.upsertPRComment".to_string()), "reply action missing: {ops:?}");
 }
+
+/// A shell automation on one connector trigger, polled as `id`.
+async fn watch(engine: &Arc<Workflows>, id: &str, trigger: Value) {
+    let mut t = json!({ "id": id, "kind": "connector" });
+    for (k, v) in trigger.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+
+    engine
+        .create(&json!({
+            "name": id,
+            "workspaceId": "w",
+            "steps": [{ "id": "s", "name": "S", "kind": "shell", "run": format!("run {id}") }],
+            "triggers": [t],
+        }))
+        .await
+        .unwrap();
+}
+
+fn connected() -> Value {
+    let mut s = local_settings();
+    s["connectors"] = json!([
+        { "kind": "github", "connected": true, "token": "t" },
+        { "kind": "slack", "connected": true, "token": "x" },
+    ]);
+    s
+}
+
+fn one_event(event: &str) -> Value {
+    json!({ "events": [{ "id": "e1", "cursor": 2_000, "event": event, "payload": { "number": 42 } }], "nextCursor": 2_000 })
+}
+
+#[tokio::test]
+async fn a_polled_event_starts_only_automations_for_its_repo() {
+    let (engine, fake, dir) = engine_with("repo-match", connected());
+    let pr = |repo: &str| json!({ "connector": "github", "event": "pr_opened", "repo": repo, "pollIntervalMs": 0 });
+    watch(&engine, "a", pr("o/a")).await;
+    watch(&engine, "b", pr("o/b")).await;
+
+    // Only o/a's poll finds something.
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run a"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_message_starts_only_automations_for_its_channel() {
+    let (engine, fake, dir) = engine_with("channel-match", connected());
+    let message = |c: &str| json!({ "connector": "slack", "event": "message", "channel": c, "pollIntervalMs": 0 });
+    watch(&engine, "builds", message("#builds")).await;
+    watch(&engine, "ops", message("#ops")).await;
+
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("message"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run builds"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_sent_event_matches_its_repo_in_any_case_and_needs_one_when_the_trigger_names_it() {
+    let (engine, fake, dir) = engine_with("repo-sent", connected());
+    watch(&engine, "named", json!({ "connector": "github", "event": "pr_opened", "repo": " Alice/App " })).await;
+    watch(&engine, "any", json!({ "connector": "github", "event": "pr_opened" })).await;
+
+    let started = |repo: Value| {
+        let (engine, fake) = (engine.clone(), fake.clone());
+        async move {
+            fake.shells.lock().unwrap().clear();
+            engine
+                .dispatch_event(
+                    &json!({ "kind": "connector", "connector": "github", "event": "pr_opened", "repo": repo }),
+                )
+                .await;
+            let mut c = commands(&fake);
+            c.sort();
+            c
+        }
+    };
+    assert_eq!(started(json!("alice/app")).await, ["run any", "run named"]);
+    assert_eq!(started(json!("alice/other")).await, ["run any"]);
+    assert_eq!(started(Value::Null).await, ["run any"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
