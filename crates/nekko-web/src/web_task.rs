@@ -210,6 +210,14 @@ pub fn stop_reason(kind: StopKind, action: &str, label: &str, key: Option<&str>,
     }
 }
 
+/// `fetch_url` to a host outside the chat's task: the request leaves the
+/// browser's limits, so it is asked like a site outside the task.
+pub fn fetch_outside_reason(url: &str, host: &str) -> String {
+    format!(
+        "Fetch {url}? A web task is running and {host} is not one of its sites. A request can carry what the agent read on those sites out. Approve only if you expected the agent to go there."
+    )
+}
+
 /// A site outside the task that the kept browser is signed in to.
 pub fn signed_in_site_reason(host: &str) -> String {
     format!(

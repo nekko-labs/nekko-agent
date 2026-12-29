@@ -5716,6 +5716,14 @@ impl TurnTools {
             // Outbound DLP (decision 0064): the address itself carries data.
             let carried =
                 if self.mode == "yolo" { Vec::new() } else { crate::dlp::in_text(&url, &self.private_terms().await) };
+            // While the chat has a web task, a host outside it is asked as a
+            // site outside the task is: what the agent read on a signed-in
+            // page could leave in the address (spec/agents/web-tasks.md). By the
+            // chat's mode, as that stop is: YOLO does not ask.
+            let outside_task = nekko_web::fetch::parse_url(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .filter(|host| self.mode != "yolo" && self.turns.browsers.outside_task(&self.shared.session_id, host));
             let ask = if !carried.is_empty() {
                 Some((
                     format!(
@@ -5724,6 +5732,8 @@ impl TurnTools {
                     ),
                     "high",
                 ))
+            } else if let Some(host) = &outside_task {
+                Some((nekko_web::web_task::fetch_outside_reason(&url, host), "high"))
             } else if asks {
                 Some((format!("Fetch {url}"), "low"))
             } else if unseen {

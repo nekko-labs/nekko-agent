@@ -235,6 +235,13 @@ impl Browsers {
         Some(scope.sites.clone())
     }
 
+    /// Whether the chat has a live web task that does not cover `host`.
+    /// Looking does not count as use, so another tool asking cannot keep a
+    /// task alive.
+    pub fn outside_task(&self, session_id: &str, host: &str) -> bool {
+        lock(&self.tasks).get(session_id).is_some_and(|scope| !scope.expired() && !scope.covers(host))
+    }
+
     fn start_task(&self, session_id: &str, sites: Vec<String>) {
         lock(&self.tasks).insert(session_id.to_string(), TaskScope::new(sites));
     }
@@ -1066,6 +1073,21 @@ async fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_is_outside_only_a_live_task_that_does_not_name_it() {
+        let browsers = Browsers::new();
+        assert!(!browsers.outside_task("chat-1", "evil.example"), "no task, nothing to be outside of");
+        browsers.start_task("chat-1", vec!["fly.io".into()]);
+        assert!(browsers.outside_task("chat-1", "evil.example"));
+        assert!(!browsers.outside_task("chat-1", "fly.io"));
+        assert!(!browsers.outside_task("chat-1", "billing.fly.io"));
+        assert!(!browsers.outside_task("chat-2", "evil.example"), "another chat's task does not reach this one");
+        // A task left idle has ended, and asking did not keep it alive.
+        let idle = std::time::Instant::now().checked_sub(web_task::IDLE).expect("the clock is past the idle limit");
+        lock(&browsers.tasks).get_mut("chat-1").expect("the task").last_used = idle;
+        assert!(!browsers.outside_task("chat-1", "evil.example"));
+    }
 
     #[test]
     fn navigating_to_a_local_address_says_so_in_the_prompt() {
