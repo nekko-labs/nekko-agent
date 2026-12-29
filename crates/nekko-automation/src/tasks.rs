@@ -43,8 +43,9 @@ pub trait TaskHost: Send + Sync + 'static {
     ) -> BoxFut<'_, Result<String, String>>;
     fn get_session(&self, id: &str) -> Option<Value>;
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()>;
-    /// `sendChat(opts)`: resolves when the turn (and its queue) is over.
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>>;
+    /// `sendChat(opts)`: resolves when the turn (and its queue) is over, with
+    /// the turn's own failure when it had one. `Err` is a refusal of the call.
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>>;
     /// The task list changed (`tasks:updated`, with the list as saved).
     fn notify(&self, tasks: &Value);
     /// Whether someone is using the computer (`activity:state`), judged
@@ -127,16 +128,30 @@ pub fn task_prompt(task: &Value) -> String {
     prompt
 }
 
+/// When a repeating task fires again after a run that ended at `now`.
+fn next_after(task: &Value, now: f64) -> Value {
+    let n = match task.get("intervalMs") {
+        Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
+        _ => DEFAULT_BG_INTERVAL,
+    };
+    num(now + json::js_max(60_000.0, n))
+}
+
+/// What a fire whose turn failed writes back: why, in place of a result. One
+/// failure does not end a repeating task; it tries again at its next time.
+fn failed_run_patch(task: &Value, error: &str, now: f64) -> Vec<(&'static str, Option<Value>)> {
+    let said = format!("Run failed: {error}");
+    let next = match task.get("kind").and_then(Value::as_str) {
+        Some("scheduled") => ("status", Some(json!("error"))),
+        _ => ("nextRunAt", Some(next_after(task, now))),
+    };
+    vec![("lastResult", Some(json!(cut16(&said, 400)))), next]
+}
+
 /// What a finished fire writes back (`taskRunPatch`).
 pub fn task_run_patch(task: &Value, result: &str, now: f64) -> Vec<(&'static str, Option<Value>)> {
     let mut patch: Vec<(&'static str, Option<Value>)> = vec![("lastResult", Some(json!(cut16(result, 400))))];
-    let interval = || {
-        let n = match task.get("intervalMs") {
-            Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
-            _ => DEFAULT_BG_INTERVAL,
-        };
-        num(now + json::js_max(60_000.0, n))
-    };
+    let interval = || next_after(task, now);
     match task.get("kind").and_then(Value::as_str) {
         Some("scheduled") => patch.push(("status", Some(json!("done")))),
         Some("recurring") => patch.push(("nextRunAt", Some(interval()))),
@@ -429,7 +444,8 @@ impl Tasks {
             }
         }
         Some(match self.drive(id, &task, provider, model, ran).await {
-            Ok(answer) => task_run_patch(&task, &answer, (self.clock)()),
+            Ok(Ok(answer)) => task_run_patch(&task, &answer, (self.clock)()),
+            Ok(Err(failed)) => failed_run_patch(&task, &failed, (self.clock)()),
             Err(e) => vec![("status", Some(json!("error"))), ("lastResult", Some(json!(format!("Run failed: {e}"))))],
         })
     }
@@ -445,7 +461,14 @@ impl Tasks {
     }
 
     /// The fire's turn; the last answer, or why it failed.
-    async fn drive(&self, id: &str, task: &Value, provider: Value, model: Value, ran: RunAs) -> Result<String, String> {
+    async fn drive(
+        &self,
+        id: &str,
+        task: &Value,
+        provider: Value,
+        model: Value,
+        ran: RunAs,
+    ) -> Result<Result<String, String>, String> {
         // A digest of a period: what happened in it, appended to the prompt.
         let digest_ms = task.get("digestMs").and_then(Value::as_f64).filter(|ms| *ms > 0.0);
         // Reuse the task's chat across fires so background agents keep context.
@@ -520,7 +543,10 @@ impl Tasks {
         if let Some(mode) = ran.background {
             opts["background"] = json!(mode);
         }
-        self.host.send_chat(opts).await?;
+        // The chat may hold an earlier run's answer, which is not this run's.
+        if let Some(failed) = self.host.send_chat(opts).await? {
+            return Ok(Err(failed));
+        }
         let done = self.host.get_session(&sid);
         let messages = done.as_ref().and_then(|s| s.get("messages")).and_then(Value::as_array);
         let last = messages.and_then(|m| {
@@ -529,7 +555,7 @@ impl Tasks {
                     && !nekko_js::trim(m.get("content").and_then(Value::as_str).unwrap_or("")).is_empty()
             })
         });
-        Ok(last.and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string())
+        Ok(Ok(last.and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string()))
     }
 
     /// The tasks due now, in file order (`nextRunAt <= now`, active, not firing).

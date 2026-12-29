@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { ciScope, codeqlLanguages, FILE_LIST_CAP } from './ci-scope.mjs';
 
 const pr = (files, labels = []) => ciScope({ event: 'pull_request', files, labels });
@@ -18,9 +21,56 @@ test('a docs-only change runs build and the itests, not the speed contract', () 
   assert.deepEqual(pr(docs), p(none));
 });
 
-test('a Rust change: no per-OS daemon on the PR without a label; the speed contract runs on the PR', () => {
-  assert.deepEqual(pr(['crates/nekkod/src/main.rs']), p({ ...none, perf: true }));
-  assert.deepEqual(pr(['crates/nekkod/src/main.rs'], ['deploy:linux', 'deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: [], perf: true }));
+test('a Rust change runs the Linux daemon job and the speed contract with no label; Windows needs its label', () => {
+  assert.deepEqual(pr(['crates/nekkod/src/main.rs']), p({ ...none, daemon_os: ['ubuntu-latest'], perf: true }));
+  assert.deepEqual(pr(['crates/nekkod/src/main.rs'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: [], perf: true }));
+});
+
+test('a path the daemon job tests runs it on Linux with no label; other paths do not', () => {
+  for (const file of ['crates/nekkod/tests/daemon/automation.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml', 'packages/shared/src/phone-access.ts', 'packages/profile/src/user-data.ts', 'plugins/notes/nekko.json']) {
+    assert.deepEqual(pr([file]).daemon_os, ['ubuntu-latest'], file);
+  }
+  for (const file of ['apps/desktop/src/renderer/App.tsx', 'packages/profile/src/legacy-profiles.ts', 'apps/ios/App/AppModel.swift', 'docs/guide.md']) {
+    assert.deepEqual(pr([file]).daemon_os, [], file);
+  }
+});
+
+// Files the daemon job need not run for, and why.
+const NOT_TESTED = new Set([
+  'AGENTS.md', // Sample guidance for an ignored measurement (tests/daemon/turns.rs); no check reads it.
+]);
+
+/** The repo files outside crates/ that the crates name in a string: `include_str!`, or a path joined to the crate's folder. */
+function readByCrates() {
+  const cwd = fileURLToPath(new URL('..', import.meta.url));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0').filter(Boolean);
+  const files = new Set(tracked);
+  const read = new Map();
+
+  for (const source of tracked.filter(file => /^crates\/.*\.rs$/.test(file))) {
+    const text = readFileSync(posix.join(cwd, source), 'utf8');
+    const crate = source.split('/').slice(0, 2).join('/');
+    // A helper that joins "../.." to the crate's folder: its other strings are paths from the repo root.
+    const fromRoot = /CARGO_MANIFEST_DIR[\s\S]{0,40}"\.\.\/\.\."/.test(text);
+
+    for (const [, literal] of text.matchAll(/"([^"\\\n]+)"/g)) {
+      const path = literal.replace(/^cargo:rerun-if-changed=/, '').replace(/^\//, '');
+      const candidates = path.includes('../') ? [posix.join(posix.dirname(source), path), posix.join(crate, path)] : fromRoot ? [path] : [];
+      for (const file of candidates) if (files.has(file) && !file.startsWith('crates/')) read.set(file, source);
+    }
+  }
+  return read;
+}
+
+test('every file the crates read outside crates/ runs the daemon job', () => {
+  const read = readByCrates();
+  // One of each way a crate names a file, so a scan that stops finding them fails here.
+  for (const file of ['packages/profile/src/user-data.ts', 'plugins/index.json', 'apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/step-up.json']) {
+    assert.ok(read.has(file), `the scan finds ${file}`);
+  }
+
+  const missing = [...read].filter(([file]) => !NOT_TESTED.has(file) && !pr([file]).daemon_os.length);
+  assert.deepEqual(missing.map(([file, source]) => `${file} (read by ${source})`), [], 'add these to DAEMON in ci-scope.mjs');
 });
 
 test('a renderer change: capture only with deploy:windows on the PR; the speed contract runs on the PR', () => {
@@ -45,17 +95,22 @@ test('a native browser patch or build-script change runs capture, which builds i
 });
 
 test('a shared contract change runs the daemon job, capture and the speed contract', () => {
-  assert.deepEqual(pr(['packages/shared/src/phone-access.ts'], ['deploy:linux', 'deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true }));
+  assert.deepEqual(pr(['packages/shared/src/phone-access.ts'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true }));
 });
 
-test('a profile change runs capture but not the daemon', () => {
-  assert.deepEqual(pr(['packages/profile/src/user-data.ts'], ['deploy:linux', 'deploy:windows']), p({ daemon_os: [], capture_os: ['windows-latest'], perf: true }));
+test('a profile change runs capture; the daemon only for the file its tests read', () => {
+  assert.deepEqual(pr(['packages/profile/src/legacy-profiles.ts'], ['deploy:windows']), p({ daemon_os: [], capture_os: ['windows-latest'], perf: true }));
+  assert.deepEqual(pr(['packages/profile/src/user-data.ts'], ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true }));
 });
 
-test('labels opt a PR into each OS; the speed contract follows its paths, or ci:perf', () => {
+test("an iPhone-only change to a golden copy runs the daemon job, not build or the itests", () => {
+  assert.deepEqual(pr(['apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/step-up.json']), p({ build: false, daemon_os: ['ubuntu-latest'], capture_os: [], perf: false }));
+});
+
+test('labels opt a PR into Windows and macOS; the speed contract follows its paths, or ci:perf', () => {
   assert.deepEqual(pr(['crates/nekkod/src/main.rs', 'apps/desktop/src/main/index.ts'], ['deploy:macos']),
-    p({ daemon_os: ['macos-latest'], capture_os: ['macos-latest'], perf: true }));
-  assert.deepEqual(pr(['crates/nekkod/src/main.rs', 'apps/desktop/src/main/index.ts'], ['deploy:linux', 'deploy:windows', 'deploy:macos']),
+    p({ daemon_os: ['ubuntu-latest', 'macos-latest'], capture_os: ['macos-latest'], perf: true }));
+  assert.deepEqual(pr(['crates/nekkod/src/main.rs', 'apps/desktop/src/main/index.ts'], ['deploy:windows', 'deploy:macos']),
     p({ daemon_os: ['ubuntu-latest', 'windows-latest', 'macos-latest'], capture_os: ['windows-latest', 'macos-latest'], perf: true }));
   assert.equal(pr(['README.md'], ['ci:perf']).perf, true);
   assert.equal(pr(['README.md']).perf, false);
@@ -71,8 +126,8 @@ test('there is no merge queue tier: a merge_group event runs only what a PR woul
 test('CI, dependency and unknown file lists fall back to every job of the tier', () => {
   for (const files of [['.github/workflows/ci.yml'], ['package-lock.json'], ['scripts/ci-scope.mjs'], [], Array(FILE_LIST_CAP).fill('docs/x.md')]) {
     const label = JSON.stringify(files.slice(0, 1));
-    assert.deepEqual(pr(files), p({ daemon_os: [], capture_os: [], perf: true, licenses: true }), label);
-    assert.deepEqual(pr(files, ['deploy:linux', 'deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true, licenses: true }), label);
+    assert.deepEqual(pr(files), p({ daemon_os: ['ubuntu-latest'], capture_os: [], perf: true, licenses: true }), label);
+    assert.deepEqual(pr(files, ['deploy:windows']), p({ daemon_os: ['ubuntu-latest', 'windows-latest'], capture_os: ['windows-latest'], perf: true, licenses: true }), label);
   }
 });
 
@@ -85,8 +140,8 @@ test('the loopback itests run on every PR that builds, and nightly', () => {
 });
 
 // The workflow's wiring for them: the job follows the scope output, and `gate`
-// waits for it and for the speed contract, so either one stops a PR before main.
-test('ci.yml runs the itests job from the scope, and gate waits for it and perf', () => {
+// waits for it, the speed contract and the daemon job, so any one stops a PR before main.
+test('ci.yml runs the itests job from the scope, and gate waits for it, perf and the daemon', () => {
   const yml = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(yml, /^ {6}itests: \$\{\{ steps\.scope\.outputs\.itests \}\}$/m, 'scope exposes itests');
   const job = yml.match(/^ {2}itests:\n([\s\S]*?)(?=^ {2}\S)/m)?.[1];
@@ -102,12 +157,13 @@ test('ci.yml runs the itests job from the scope, and gate waits for it and perf'
   const needs = gate.split(',').map((s) => s.trim());
   assert.ok(needs.includes('itests'), 'gate waits for itests');
   assert.ok(needs.includes('perf'), 'gate waits for perf');
+  assert.ok(needs.includes('daemon'), 'gate waits for the daemon job');
 });
 
 test('a deploy label adds its OS only to the jobs a change already needs', () => {
   // #1023: two Swift UI test files with a macOS label ran the Rust daemon and desktop capture on macOS.
   assert.deepEqual(pr(['apps/ios/UITests/ComputersTests.swift'], ['deploy:macos']), p({ build: false, daemon_os: [], capture_os: [], perf: false }));
-  assert.deepEqual(pr(['README.md'], ['deploy:macos', 'deploy:windows']), p({ daemon_os: [], capture_os: [], perf: false }));
+  assert.deepEqual(pr(['README.md'], ['deploy:linux', 'deploy:macos', 'deploy:windows']), p({ daemon_os: [], capture_os: [], perf: false }));
   assert.deepEqual(pr(['crates/nekkod/src/main.rs'], ['deploy:macos']).capture_os, []);
 });
 

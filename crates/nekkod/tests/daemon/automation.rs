@@ -119,6 +119,8 @@ async fn a_scheduled_task_fires_when_it_is_due_not_a_tick_later() {
     let data = std::env::temp_dir().join(format!("nekkod-tasks-due-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let model = scripted_model(vec![say_text("On time.")]).await;
+    scripted_p1(&data, &model, json!({}));
     let d = start_with(&data);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
     let run_at = now + 2_000.0;

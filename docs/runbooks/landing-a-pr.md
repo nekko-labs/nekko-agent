@@ -152,8 +152,13 @@ passes. With no queue, `gate` on the PR is the last check before `main`, so it
 also waits for the speed contract (`perf`, when the PR touches what it measures:
 the renderer, the Local Web UI, `packages/`, the Rust crates or `scripts/perf/`;
 `ci:perf` forces it) and the loopback itests (every PR that needs `build`)
-([decision 0059](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)).
-Both also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
+([decision 0059](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)),
+and the Linux `daemon` job (clippy and every crate's tests) when the PR touches
+`crates/`, the Cargo or Rust toolchain files, `packages/shared/`, or another
+file the crates read (`plugins/`, the runner images, the iPhone's golden copies;
+`DAEMON` in `scripts/ci-scope.mjs` is the list, and its test fails when one is missing)
+([decision 0199](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0199-the-linux-daemon-job-runs-on-every-pr-that-touches-it.md)).
+All three also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
 budget on unchanged code about half the time; see
 [failing checks](failing-checks.md). Do not merge with `--admin`: it skips `gate`.
 
@@ -188,12 +193,13 @@ a batch that never comes. Marking the PR ready or removing `hold` re-runs the
 head's red CI (auto-merge.yml's `rerun-gate`; ci.yml has no trigger for either),
 and the re-run `gate` waits for the next batch.
 
-Platform builds run nightly, not per change. With a `deploy:linux`, `deploy:windows`,
+Every platform build but the Linux daemon job runs nightly, not per change. With a `deploy:windows`,
 `deploy:macos`, `deploy:ios` or `deploy:android` label, `gate` on the PR waits for the
 runs the label turns on (ci.yml's per-OS daemon and capture, Native iOS, Native Android,
 Installers, Dev identity, CodeQL's Swift pass, Decision models' CoreML job, nekkod-npm's
 darwin build) and fails if any of them fails, so the PR does not merge until they are
 green. macOS runners queue, so that can take an hour or more. Adding the label re-runs CI.
+`deploy:linux` turns on no job any more.
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
