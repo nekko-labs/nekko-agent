@@ -4703,5 +4703,12 @@
   "Include worktrees agents made themselves": "Incluir los worktrees que crearon los agentes",
   "Those made with git worktree add, a day after they were last used. You see the first list before anything is removed.": "Los creados con git worktree add, un día después de su último uso. Verás la primera lista antes de que se quite nada.",
   "{n} linked to folders outside them": "{n} enlazados a carpetas externas",
-  "{n} with no pull request merged at their current commit": "{n} sin un pull request fusionado en su commit actual"
+  "{n} with no pull request merged at their current commit": "{n} sin un pull request fusionado en su commit actual",
+  "Working now": "En curso ahora",
+  "Nothing is running.": "No hay nada en curso.",
+  "CI job": "Trabajo de CI",
+  "CI job, {repo}": "Trabajo de CI, {repo}",
+  "1 CI job": "1 trabajo de CI",
+  "{n} CI jobs": "{n} trabajos de CI",
+  "Starting a job": "Iniciando un trabajo"
 }

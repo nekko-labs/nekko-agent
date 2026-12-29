@@ -4703,5 +4703,12 @@
   "Include worktrees agents made themselves": "エージェントが自分で作成したワークツリーも含める",
   "Those made with git worktree add, a day after they were last used. You see the first list before anything is removed.": "git worktree add で作成したものを、最後の使用から 1 日後に削除します。削除の前に最初の一覧を確認できます。",
   "{n} linked to folders outside them": "外部のフォルダーにリンクしているもの {n} 件",
-  "{n} with no pull request merged at their current commit": "現在のコミットでマージ済みのプルリクエストがないもの {n} 件"
+  "{n} with no pull request merged at their current commit": "現在のコミットでマージ済みのプルリクエストがないもの {n} 件",
+  "Working now": "作業中",
+  "Nothing is running.": "実行中のものはありません。",
+  "CI job": "CI ジョブ",
+  "CI job, {repo}": "CI ジョブ、{repo}",
+  "1 CI job": "CI ジョブ 1 件",
+  "{n} CI jobs": "CI ジョブ {n} 件",
+  "Starting a job": "ジョブを開始しています"
 }

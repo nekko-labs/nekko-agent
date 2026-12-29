@@ -4703,5 +4703,12 @@
   "Include worktrees agents made themselves": "包括代理自行创建的工作树",
   "Those made with git worktree add, a day after they were last used. You see the first list before anything is removed.": "使用 git worktree add 创建的工作树，在最后一次使用一天后移除。移除任何内容之前，你会先看到首次清理的列表。",
   "{n} linked to folders outside them": "{n} 个链接到外部文件夹",
-  "{n} with no pull request merged at their current commit": "{n} 个在当前提交上没有已合并的拉取请求"
+  "{n} with no pull request merged at their current commit": "{n} 个在当前提交上没有已合并的拉取请求",
+  "Working now": "正在进行",
+  "Nothing is running.": "当前没有正在运行的内容。",
+  "CI job": "CI 作业",
+  "CI job, {repo}": "CI 作业，{repo}",
+  "1 CI job": "1 个 CI 作业",
+  "{n} CI jobs": "{n} 个 CI 作业",
+  "Starting a job": "正在启动作业"
 }
