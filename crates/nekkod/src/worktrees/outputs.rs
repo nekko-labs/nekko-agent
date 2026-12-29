@@ -26,7 +26,7 @@ pub(super) async fn route(ctx: &crate::routes::Ctx, request: Option<&Value>) -> 
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
-    use crate::worktrees::{Candidate, candidates, git_no_locks};
+    use crate::worktrees::{Candidate, candidates, git};
     use sha2::{Digest, Sha256};
     use std::ffi::CString;
     use std::fs::{self, File, Metadata, OpenOptions};
@@ -131,7 +131,7 @@ mod mac {
     }
 
     fn git_proof(c: &Candidate) -> Option<Stamp> {
-        let git = |args: &[&str]| git_no_locks(&c.root, args).ok();
+        let git = |args: &[&str]| git(&c.root, args).ok();
         let gitdir = PathBuf::from(git(&["rev-parse", "--absolute-git-dir"])?);
         let index_stamp = || {
             if gitdir.join("index.lock").symlink_metadata().err()?.kind() != io::ErrorKind::NotFound {

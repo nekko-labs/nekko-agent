@@ -365,8 +365,10 @@ export interface AppSettings {
   /**
    * `removeMerged` (on unless false): a chat worktree whose branch's PR has
    * merged is removed in the background when it is clean and its chat is idle.
+   * `removeMergedOutside` (off unless true, and only with `removeMerged`): so is
+   * one made outside Nekko, a day after it was last used; its branch is kept.
    */
-  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean };
+  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean; removeMergedOutside?: boolean };
   /**
    * Work tracking (Settings > Project management). `createIssue` is on unless
    * false. The include choices are unset until the user answers; unset means the

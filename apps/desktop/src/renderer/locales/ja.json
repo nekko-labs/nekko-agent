@@ -4691,5 +4691,17 @@
   "macOS will ask about your local network": "macOS がローカルネットワークについて確認します",
   "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "CI ランナーがルーターに公開アドレスを問い合わせ、ジョブをそのアドレスに近づけないようにします。",
   "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "使うには「許可」を選んでください。許可しなくても、ほかの機能はすべて使えます。あとからシステム設定 › プライバシーとセキュリティ › ローカルネットワークで変更できます。",
-  "Off for now: macOS has to ask about your local network first.": "今はオフです。先に macOS がローカルネットワークについて確認する必要があります。"
+  "Off for now: macOS has to ask about your local network first.": "今はオフです。先に macOS がローカルネットワークについて確認する必要があります。",
+  "The worktrees could not be checked.": "ワークツリーを確認できませんでした。",
+  "Checking worktrees and their pull requests. With hundreds of them this takes a minute or two.": "ワークツリーとそのプルリクエストを確認しています。数百件ある場合は 1～2 分かかります。",
+  "Nothing to remove now.": "今削除するものはありません。",
+  "The first cleanup will remove 1 worktree. Its branch is kept.": "最初のクリーンアップで 1 件のワークツリーを削除します。ブランチは残ります。",
+  "The first cleanup will remove {n} worktrees. Their branches are kept.": "最初のクリーンアップで {n} 件のワークツリーを削除します。ブランチは残ります。",
+  "Worktrees to remove": "削除するワークツリー",
+  "Kept: {list}": "残すもの: {list}",
+  "{n} used in the last day": "直近 1 日に使用 {n} 件",
+  "Include worktrees agents made themselves": "エージェントが自分で作成したワークツリーも含める",
+  "Those made with git worktree add, a day after they were last used. You see the first list before anything is removed.": "git worktree add で作成したものを、最後の使用から 1 日後に削除します。削除の前に最初の一覧を確認できます。",
+  "{n} linked to folders outside them": "外部のフォルダーにリンクしているもの {n} 件",
+  "{n} with no pull request merged at their current commit": "現在のコミットでマージ済みのプルリクエストがないもの {n} 件"
 }
