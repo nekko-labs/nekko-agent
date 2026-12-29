@@ -2,7 +2,9 @@ import Foundation
 import NekkoKit
 import NekkoProtocol
 import Observation
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Files going with a message (composer-add-menu-design.html), as Android's clips (ClipTray.kt):
 /// a file is not carried in the message. It goes to the computer in pieces over `attachment:upload`,
@@ -57,6 +59,18 @@ final class FileTray {
         error = refused.isEmpty ? nil : refused.joined(separator: " ")
     }
 
+    /// Takes videos picked from the photo library.
+    func add(videos: [PhotosPickerItem]) async {
+        var copies: [URL] = [], unread = false
+        for item in videos {
+            if let movie = try? await item.loadTransferable(type: PickedMovie.self) { copies.append(movie.file) } else { unread = true }
+        }
+        defer { for copy in copies { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
+        guard !Task.isCancelled else { return }
+        add(copies)
+        if unread { error = [error, String(localized: "Couldn’t read that video.")].compactMap(\.self).joined(separator: " ") }
+    }
+
     /// Sends every waiting file to `chat`, each in order, piece after piece.
     func upload(to chat: String, via caller: Caller) async {
         for file in files where file.status == .waiting {
@@ -107,6 +121,30 @@ final class FileTray {
     private func set(_ id: UUID, _ change: (inout File) -> Void) {
         guard let i = files.firstIndex(where: { $0.id == id }) else { return }
         change(&files[i])
+    }
+}
+
+/// A video from the photo library, copied as it arrives: the library takes its own file back at once.
+private struct PickedMovie: Transferable {
+    let file: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("picked-videos/\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let copy = dir.appendingPathComponent(received.file.lastPathComponent)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedMovie(file: copy)
+        }
+    }
+}
+
+extension PhotosPickerItem {
+    /// A Live Photo holds a movie too, and goes as the photo it is.
+    var isVideo: Bool { Self.isVideo(supportedContentTypes) }
+
+    static func isVideo(_ types: [UTType]) -> Bool {
+        types.contains { $0.conforms(to: .movie) } && !types.contains { $0.conforms(to: .image) || $0.conforms(to: .livePhoto) }
     }
 }
 

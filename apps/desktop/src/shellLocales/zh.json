@@ -72,5 +72,8 @@
   "{chat}: continuing where it stopped.": "{chat}：正在从停下的地方继续。",
   "{chat}: open it and press Retry to carry on.": "{chat}：打开它并按“重试”即可继续。",
   "{name} failed": "{name} 失败",
-  "{name} finished": "{name} 已完成"
+  "{name} finished": "{name} 已完成",
+  "Let {name} change automations?": "允许 {name} 更改自动化吗？",
+  "your phone": "你的手机",
+  "It can’t until you say yes on this computer": "在你于此电脑上同意之前，它无法更改"
 }

@@ -1,6 +1,6 @@
 import { useSharedTick, useVisibleInterval } from '../visibleInterval.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { CLOUD_RELAY_URL, pairingLink, relayRoute, phoneDeviceAccess, PHONE_KEY_CHANNEL, PROTECT_COMPUTER_DOCS_URL, relayHost, relayUrlProblem, relayVia, remoteStoppedBanner, type CloudStatus, type DeviceRoute, type SecurityStatus, type LocalRelayStatus, type NetworkVisibilityStatus, type PairingGrant, type PhoneActivityEntry, type RemoteDevice, type RemoteStatus } from '@nekko-agent/shared';
+import { CLOUD_RELAY_URL, pairingLink, relayRoute, phoneDeviceAccess, PHONE_KEY_CHANNEL, PROTECT_COMPUTER_DOCS_URL, relayHost, relayUrlProblem, relayVia, remoteStoppedBanner, type CloudStatus, type DeviceRoute, type SecurityStatus, type LocalRelayStatus, type NetworkVisibilityStatus, type AutomationPhone, type PairingGrant, type PhoneActivityEntry, type RemoteDevice, type RemoteStatus } from '@nekko-agent/shared';
 import { StatusDot } from './primitives/index.js';
 import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
@@ -9,6 +9,7 @@ import { CheckIcon, ComputerIcon, GlobeIcon, PhoneIcon } from '../icons.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { tx, useTexts, msg } from '../texts.js';
+import { PhoneAutomationsAskView, PhoneAutomationsRow } from './PhoneAutomationsAsk.js';
 import { NetworkAskNote, startLocalRelay } from '../networkAsk.js';
 
 /**
@@ -537,7 +538,7 @@ export function RemoteAccess() {
           {cloud?.signedIn && <AccountDevicesSwitch on={status.accountDevices !== false} onChanged={setStatus} />}
           <NetworkVisibilitySwitch />
           <PhoneChangesSwitch />
-          <PhoneAccess devices={active} onChanged={() => void refresh()} />
+          <PhoneAccess devices={active} automations={status.automationPhones} onChanged={() => void refresh()} />
           <LockPhonesSwitch devices={active} onChanged={() => void refresh()} />
           <QuitFromPhoneSwitch />
 
@@ -1017,6 +1018,10 @@ export function activityReason(reason: string | undefined): string {
       return tx('Refused: no fresh Face ID or passcode');
     case 'key-mismatch':
       return tx('Refused: the phone’s key changed (pair it again)');
+    case 'automations-ask':
+      return tx('Refused: waiting for your yes on this computer');
+    case 'automations-refused':
+      return tx('Refused: not allowed to change automations');
     case 'failed':
       return tx('Failed on this computer');
     case 'legacy-protocol':
@@ -1031,7 +1036,21 @@ function activityAction(channel: string): string {
   if (channel === PHONE_KEY_CHANNEL) return tx('Set up Face ID for changes');
   // The daemon writes this when a phone connects with an app from before relay replay protection.
   if (channel === 'relay:hello') return tx('Connected with an older app');
-  return channel;
+  switch (channel) {
+    case 'workflow:create':
+    case 'task:create':
+      return tx('Made an automation');
+    case 'workflow:update':
+    case 'task:update':
+      return tx('Changed an automation');
+    case 'workflow:delete':
+    case 'task:delete':
+      return tx('Deleted an automation');
+    case 'workflow:cancel':
+      return tx('Stopped an automation’s run');
+    default:
+      return channel;
+  }
 }
 
 /**
@@ -1039,10 +1058,11 @@ function activityAction(channel: string): string {
  * the phone's Change activity. Each Change action also needs Face ID or the
  * passcode on the phone within the last 5 minutes, checked by this computer.
  */
-export function PhoneAccess({ devices, onChanged }: { devices: RemoteDevice[]; onChanged: () => void }) {
+export function PhoneAccess({ devices, automations, onChanged }: { devices: RemoteDevice[]; automations?: AutomationPhone[]; onChanged: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [activity, setActivity] = useState<Record<string, PhoneActivityEntry[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [allowing, setAllowing] = useState<AutomationPhone | null>(null);
 
   const loadActivity = (id: string) =>
     void window.nekko.getRemoteActivity(id).then((list) => setActivity((a) => ({ ...a, [id]: list }))).catch(() => {});
@@ -1060,9 +1080,25 @@ export function PhoneAccess({ devices, onChanged }: { devices: RemoteDevice[]; o
       setBusy(null);
     }
   };
-  return (
+  // The yes for changing automations (#5832): given here with the same words as when the phone asks.
+  const answer = async (id: string, ok: boolean) => {
+    setBusy(id);
+    try {
+      await (ok ? window.nekko.allowRemoteAutomations?.(id) : window.nekko.stopRemoteAutomations?.(id));
+      setAllowing(null);
+      onChanged();
+    } catch (e) {
+      useStore.getState().pushToast('error', String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (<>
+    {allowing && <PhoneAutomationsAskView phone={allowing} busy={busy === allowing.id} onAnswer={(ok) => (ok ? void answer(allowing.id, true) : setAllowing(null))} />}
     <PhoneAccessView
       devices={devices}
+      automations={automations}
+      onAutomations={(phone, ok) => (ok ? setAllowing(phone) : void answer(phone.id, false))}
       activity={activity}
       openId={openId}
       busyId={busy}
@@ -1070,11 +1106,13 @@ export function PhoneAccess({ devices, onChanged }: { devices: RemoteDevice[]; o
       onSet={(id, patch) => void set(id, patch)}
       onOpen={(id) => setOpenId((o) => (o === id ? null : id))}
     />
-  );
+  </>);
 }
 
 export function PhoneAccessView({
   devices,
+  automations = [],
+  onAutomations = () => {},
   activity,
   openId,
   busyId,
@@ -1083,6 +1121,8 @@ export function PhoneAccessView({
   onOpen,
 }: {
   devices: RemoteDevice[];
+  automations?: AutomationPhone[];
+  onAutomations?: (phone: AutomationPhone, ok: boolean) => void;
   activity: Record<string, PhoneActivityEntry[]>;
   openId: string | null;
   busyId?: string | null;
@@ -1090,7 +1130,10 @@ export function PhoneAccessView({
   onSet: (id: string, patch: { read?: boolean; change?: boolean }) => void;
   onOpen: (id: string) => void;
 }) {
-  if (devices.length === 0) return null;
+  // A phone of the account has no pairing to show, only what it was allowed.
+  const account = automations.filter((a) => a.account);
+  if (devices.length + account.length === 0) return null;
+  const phones: RemoteDevice[] = [...devices, ...account.map((a) => ({ id: a.id, name: a.name || tx('Phone'), platform: a.platform ?? 'phone', createdAt: a.at, lastSeenAt: a.at }))];
   return (
     <div data-shot="phone-access">
       <div className="text-sm font-medium">{tx('What phones can do')}</div>
@@ -1098,11 +1141,12 @@ export function PhoneAccessView({
         <span className="font-medium text-ink-soft">Read</span>: see chats, files, git, logs and boards.{' '}
         <span className="font-medium text-ink-soft">Change</span>: send prompts, approve tools, run automations, edit
         and save files, commit and push, type in terminals. File, git and terminal changes, and switching a chat to
-        Ask when it matters or No restrictions, need Face ID or the passcode on the phone within the last 5 minutes. Every change is listed
-        here. Revoke a phone to stop everything.
+        Ask when it matters or No restrictions, need Face ID or the passcode on the phone within the last 5 minutes. Making or changing
+        automations also needs your yes here, once per phone. Every change is listed here. Revoke a phone to stop everything.
       </p>
       <ul className="mt-(--q-inline)">
-        {devices.map((d) => {
+        {phones.map((d) => {
+          const automation = automations.find((a) => a.id === d.id);
           const access = phoneDeviceAccess(d);
           const list = activity[d.id];
           const open = openId === d.id;
@@ -1115,6 +1159,7 @@ export function PhoneAccessView({
                     <span className="ml-2 text-xs font-normal text-ink-faint">{tx('Older app: update it on the phone')}</span>
                   )}
                 </span>
+                {automation?.account ? <span className="text-ink-faint">{tx('From your Nekko Cloud account')}</span> : <>
                 <label className="flex items-center gap-2 text-ink-soft">
                   {tx('Read')}
                   <Toggle value={access.read} onChange={(v) => onSet(d.id, { read: v })} disabled={busyId === d.id} label={tx('Read from {name}', { name: d.name })} />
@@ -1123,10 +1168,12 @@ export function PhoneAccessView({
                   {tx('Change')}
                   <Toggle value={access.change} onChange={(v) => onSet(d.id, { change: v })} disabled={busyId === d.id} label={tx('Change from {name}', { name: d.name })} />
                 </label>
+                </>}
                 <button className="btn btn-ghost py-1 text-xs" aria-expanded={open} onClick={() => onOpen(d.id)}>
                   {open ? tx('Hide activity') : tx('Activity')}
                 </button>
               </div>
+              {automation && <PhoneAutomationsRow phone={automation} ago={ago(automation.at, now)} busy={busyId === d.id} onAnswer={(ok) => onAutomations(automation, ok)} />}
               {open && (
                 <div className="mt-(--q-inline)" data-shot="phone-activity">
                   {!list ? (
@@ -1139,7 +1186,7 @@ export function PhoneAccessView({
                         .slice()
                         .reverse()
                         .map((e, i) => (
-                          <li key={`${e.at}-${i}`} className="flex items-center gap-2 text-xs">
+                          <li key={`${e.at}-${i}`} className="flex flex-wrap items-center gap-x-2 text-xs">
                             <span className="w-24 shrink-0 text-ink-faint">{ago(e.at, now)}</span>
                             <span className="truncate font-mono text-xs">{activityAction(e.channel)}</span>
                             <span className={`ml-auto shrink-0 ${e.ok ? 'text-success-text' : 'text-danger-text'}`}>

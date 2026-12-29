@@ -72,5 +72,8 @@
   "{chat}: continuing where it stopped.": "{chat}: continua de onde parou.",
   "{chat}: open it and press Retry to carry on.": "{chat}: abra e clique em Tentar de novo para continuar.",
   "{name} failed": "{name} falhou",
-  "{name} finished": "{name} terminou"
+  "{name} finished": "{name} terminou",
+  "Let {name} change automations?": "Permitir que {name} altere automações?",
+  "your phone": "seu celular",
+  "It can’t until you say yes on this computer": "Só poderá depois que você aceitar neste computador"
 }

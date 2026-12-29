@@ -42,6 +42,8 @@ final class AppModel {
     /// Drafts and the outbox, per computer.
     let offlineFiles: OfflineFileStore
     private let activities = RunActivities()
+    /// Listening and Talk per chat, kept while a rotation rebuilds the screen that shows them (#6077).
+    let voices = VoiceSessions()
     /// The card's mic: its own microphone use, apart from any composer's (they share one microphone).
     private let cardDictation = Dictation()
     /// Nekko in CarPlay (`CarPlaySceneDelegate`): what the driver's words do, and the Results list.
