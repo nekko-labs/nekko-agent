@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session as electronSession } from 'electron';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AgentPage as Page } from './agentPage.js';
@@ -8,7 +8,7 @@ import { quietLoadFailures } from './quietLoadFailures.js';
 import { nativeDriver } from './agentNativeDriver.js';
 import { isAllowedNavigation } from './agentCdpTransport.js';
 import { describeLogs, runPageAction, watchPage, type PageLogEntry } from './agentBrowserActions.js';
-import { findStop, refsFromSnapshot, type Stop } from './agentBrowserStops.js';
+import { findStop, hostInSites, hostOf, navigationStop, refsFromSnapshot, stringList, type Stop } from './agentBrowserStops.js';
 import { phaseRecorder, untimed, type BrowserTiming, type PhaseMark } from './agentBrowserTiming.js';
 
 export type { BrowserTiming } from './agentBrowserTiming.js';
@@ -21,6 +21,14 @@ const REAP_EVERY_MS = 30_000;
 /** A tab no action has needed for this long stops rendering (see `tabRenderer`). */
 const SLEEP_AFTER_MS = 15_000;
 const MAX_TABS = 8;
+/**
+ * The one browser profile that keeps sign-ins (spec/agents/web-tasks.md). A
+ * chat uses it only while it has an approved web task; every other chat keeps
+ * its own in-memory profile. Stored on this computer, never synced.
+ */
+export const KEPT_PARTITION = 'persist:nekko-web-tasks';
+/** How long one `signInWait` request waits before answering "not yet". */
+const SIGN_IN_POLL_MS = 20_000;
 /** Screenshot pixels above this size are not attached to the model. */
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 
@@ -162,7 +170,11 @@ export function errorLine(error: unknown): string {
   return (typeof message === 'string' && message.trim() ? message : 'Browser request failed.').split('\n')[0];
 }
 
-interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown> }
+/** A tab the person has in front of them to sign in. Nothing reads or drives it until they close the window. */
+interface HandOver { tab: Tab; done: boolean; finish: () => void; waiters: Array<() => void> }
+interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown>; /** Uses the profile that keeps sign-ins. */ kept: boolean; handOver?: HandOver }
+
+const PERSON_HAS_IT = 'The person has the browser window to sign in. Nothing can be done in it until they close the window.';
 
 /** Private tool bridge. Only the backend receives its capability token, never page content. */
 export async function startAgentBrowser(options: {
@@ -183,6 +195,8 @@ export async function startAgentBrowser(options: {
   wakeFrames?: boolean;
   /** How long a tab keeps rendering after its last action (default 15 s; tests shorten it). */
   sleepAfterMs?: number;
+  /** How long one sign-in wait request blocks (default 20 s; tests shorten it). */
+  signInPollMs?: number;
   /** Called once per chat's partition: Settings > Connections' request guard. */
   guard?: (session: Electron.Session) => void;
 } = {}): Promise<{ url: string; token: string; close: () => void }> {
@@ -195,7 +209,7 @@ export async function startAgentBrowser(options: {
   // per launch) keeps chats isolated and is reused when a window reopens.
   const partitionSalt = randomBytes(16).toString('hex');
   const guardedPartitions = new Set<string>();
-  const partitionFor = (sessionId: string) => `nekko-browser-${createHash('sha256').update(partitionSalt + sessionId).digest('hex').slice(0, 32)}`;
+  const partitionFor = (sessionId: string, kept: boolean) => kept ? KEPT_PARTITION : `nekko-browser-${createHash('sha256').update(partitionSalt + sessionId).digest('hex').slice(0, 32)}`;
 
   const activeTab = (chat: ChatBrowser | undefined): Tab | undefined => chat?.tabs[chat.active];
 
@@ -203,6 +217,7 @@ export async function startAgentBrowser(options: {
     const chat = chats.get(sessionId);
     if (!chat) return;
     chats.delete(sessionId);
+    chat.handOver?.finish();
     // Detach before destroying: destroying a window whose debugger is still
     // attached stalls Electron's main thread.
     for (const tab of chat.tabs) chat.driver.forget(tab.win);
@@ -219,7 +234,7 @@ export async function startAgentBrowser(options: {
   }, REAP_EVERY_MS);
   reaper.unref();
 
-  const makeWindow = (sessionId: string): BrowserWindow => {
+  const makeWindow = (sessionId: string, kept: boolean): BrowserWindow => {
     const win = new BrowserWindow({
       width: 1100, height: 760, title: 'Nekko Browser',
       show: false, skipTaskbar: true,
@@ -227,7 +242,7 @@ export async function startAgentBrowser(options: {
       paintWhenInitiallyHidden: false,
       // On Linux, focusable=false changes window-manager stacking behavior.
       ...(process.platform !== 'linux' ? { focusable: false } : {}),
-      webPreferences: { partition: partitionFor(sessionId), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true, disableDialogs: true },
+      webPreferences: { partition: partitionFor(sessionId, kept), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true, disableDialogs: true },
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // The agent already gets a failed navigation back; keep Electron's
@@ -238,14 +253,14 @@ export async function startAgentBrowser(options: {
     win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     win.webContents.session.setPermissionCheckHandler(() => false);
     // The partition outlives a reaped window; listen once, not per reopen.
-    const partition = partitionFor(sessionId);
+    const partition = partitionFor(sessionId, kept);
     if (!guardedPartitions.has(partition)) { guardedPartitions.add(partition); win.webContents.session.on('will-download', (event) => event.preventDefault()); options.guard?.(win.webContents.session); }
     return win;
   };
 
   const openTab = async (sessionId: string, chat: ChatBrowser, mark: PhaseMark = untimed): Promise<Tab> => {
     if (chat.tabs.length >= MAX_TABS) throw new Error(`At most ${MAX_TABS} tabs per chat; close one first.`);
-    const win = makeWindow(sessionId);
+    const win = makeWindow(sessionId, chat.kept);
     const renderer = tabRenderer(win, options.sleepAfterMs);
     try {
       // Awake while the driver attaches, as an action would be.
@@ -274,13 +289,16 @@ export async function startAgentBrowser(options: {
     }
   };
 
-  const ensureChat = async (sessionId: string, mark: PhaseMark = untimed): Promise<ChatBrowser> => {
+  const ensureChat = async (sessionId: string, mark: PhaseMark = untimed, kept = false): Promise<ChatBrowser> => {
     const existing = chats.get(sessionId);
-    if (existing) return existing;
+    if (existing && existing.kept === kept) return existing;
+    // A task starting or ending moves the chat between profiles: its old
+    // windows belong to the other one.
+    if (existing) closeChat(sessionId);
     let start = starting.get(sessionId);
     if (!start) {
       start = (async () => {
-        const chat: ChatBrowser = { tabs: [], active: 0, driver: await mark('driver', createDriver), lastUsed: Date.now(), queue: Promise.resolve() };
+        const chat: ChatBrowser = { tabs: [], active: 0, driver: await mark('driver', createDriver), lastUsed: Date.now(), queue: Promise.resolve(), kept };
         chats.set(sessionId, chat);
         try { await openTab(sessionId, chat, mark); }
         catch (error) { closeChat(sessionId); throw error; }
@@ -291,6 +309,103 @@ export async function startAgentBrowser(options: {
     return start;
   };
 
+  /** The kept profile's session: a live window's, or the partition's when none is open. */
+  const keptSession = (): Electron.Session | undefined => {
+    for (const chat of chats.values()) {
+      const win = chat.kept ? chat.tabs.find((t) => !t.win.isDestroyed())?.win : undefined;
+      if (win) return win.webContents.session;
+    }
+    return electronSession?.fromPartition?.(KEPT_PARTITION);
+  };
+
+  const cookiesFor = async (host: string): Promise<Electron.Cookie[]> => {
+    try { return await keptSession()?.cookies.get({ domain: host.replace(/^www\./, '') }) ?? []; } catch { return []; }
+  };
+
+  /** A site outside the task that the kept browser is signed in to asks in every mode. */
+  const withSignedIn = async (chat: ChatBrowser, stop: Stop): Promise<Stop> =>
+    stop.kind === 'site' && chat.kept && (await cookiesFor(stop.host)).length ? { ...stop, signedIn: true } : stop;
+
+  /**
+   * Hand the active tab to the person: a real, focusable window titled with
+   * the site it is on. While it is open nothing reads, drives or captures it.
+   * Closing the window gives it back (it is hidden, never destroyed).
+   */
+  const handOver = (chat: ChatBrowser, tab: Tab): HandOver => {
+    const { win } = tab;
+    const title = () => { if (!win.isDestroyed()) win.setTitle(`Sign in to ${hostOf(tab.page.url()) || 'this site'} · Nekko cannot see this window · close it when you are done`); };
+    const keepTitle = (event: { preventDefault(): void }) => { event.preventDefault(); title(); };
+    const onNavigate = () => title();
+    const onClose = (event: { preventDefault(): void }) => { event.preventDefault(); state.finish(); };
+    const state: HandOver = {
+      tab, done: false, waiters: [],
+      finish: () => {
+        if (state.done) return;
+        state.done = true;
+        if (!win.isDestroyed()) {
+          win.off('close', onClose);
+          win.webContents.off('page-title-updated', keepTitle);
+          win.webContents.off('did-navigate', onNavigate);
+          win.hide();
+          win.setSkipTaskbar(true);
+          if (process.platform !== 'linux') win.setFocusable(false);
+        }
+        for (const wake of state.waiters.splice(0)) wake();
+      },
+    };
+    win.on('close', onClose);
+    win.webContents.on('page-title-updated', keepTitle);
+    win.webContents.on('did-navigate', onNavigate);
+    if (process.platform !== 'linux') win.setFocusable(true);
+    win.setSkipTaskbar(false);
+    title();
+    // The one place an owned window takes focus: the person asked to sign in.
+    win.show();
+    win.focus();
+    return state;
+  };
+
+  /** The web task requests that are not page actions: where the tab is, the sign-in hand-over, signing out. */
+  async function webTask(sessionId: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const op = input.op;
+    if (op === 'signOut') {
+      const site = typeof input.site === 'string' && input.site ? input.site : undefined;
+      // Open pages hold what they loaded; close them before clearing.
+      for (const [id, chat] of [...chats]) if (chat.kept) closeChat(id);
+      const kept = keptSession();
+      if (!kept) throw new Error('The browser that keeps sign-ins is not available.');
+      if (!site) { await kept.clearStorageData(); return { output: 'Signed out of every site.' }; }
+      const cookies = await kept.cookies.get({ domain: site });
+      await Promise.all(cookies.map((c) => kept.cookies.remove(`http${c.secure ? 's' : ''}://${(c.domain ?? site).replace(/^\./, '')}${c.path ?? '/'}`, c.name)));
+      for (const origin of [`https://${site}`, `https://www.${site}`]) await kept.clearStorageData({ origin });
+      return { output: `Signed out of ${site}.` };
+    }
+    const chat = chats.get(sessionId);
+    if (op === 'signInWait' || op === 'signInEnd') {
+      const state = chat?.handOver;
+      if (!state) return { done: true };
+      if (op === 'signInEnd') state.finish();
+      if (!state.done) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, options.signInPollMs ?? SIGN_IN_POLL_MS);
+          timer.unref?.();
+          state.waiters.push(() => { clearTimeout(timer); resolve(); });
+        });
+      }
+      if (!state.done) return { done: false };
+      if (chat) { chat.handOver = undefined; chat.lastUsed = Date.now(); }
+      return { done: true, host: hostOf(state.tab.page.url()) };
+    }
+    const sites = stringList(input.sites);
+    const tab = chat?.kept ? activeTab(chat) : undefined;
+    const host = tab && !tab.win.isDestroyed() ? hostOf(tab.page.url()) : '';
+    if (op === 'where') return { host, signedIn: host ? (await cookiesFor(host)).length > 0 : false };
+    if (op !== 'signIn') throw new Error('Unknown web task request.');
+    if (!chat || !tab || !sites || !host || !hostInSites(host, sites)) throw new Error("Open the sign-in page on one of the task's sites first.");
+    if (!chat.handOver || chat.handOver.done) chat.handOver = handOver(chat, tab);
+    return { output: `Sign-in window open for ${host}.`, host };
+  }
+
   const describeTabs = (chat: ChatBrowser) => chat.tabs.map((tab, i) => `${i === chat.active ? '*' : ' '} [${i}] ${tab.page.url()}${tab.win.isDestroyed() ? '' : ` ${tab.win.webContents.getTitle()}`}`).join('\n') || 'No tabs open.';
 
   async function run(sessionId: string, input: Record<string, unknown>, trace: { mark: PhaseMark; fresh: boolean } = { mark: untimed, fresh: false }): Promise<BrowserReply> {
@@ -299,13 +414,19 @@ export async function startAgentBrowser(options: {
     if (action === 'tabs' && !chats.has(sessionId)) return { output: 'No tabs open.' };
     if (action === 'logs' && !chats.has(sessionId)) return { output: describeLogs([]) };
     if (action === 'tab_close' && !chats.has(sessionId)) return { output: 'No tabs open.' };
-    const fresh = !chats.has(sessionId);
+    const kept = stringList(input.sites) !== undefined;
+    const fresh = chats.get(sessionId)?.kept !== kept;
     trace.fresh = fresh;
     const { mark } = trace;
-    const chat = await ensureChat(sessionId, mark);
+    const chat = await ensureChat(sessionId, mark, kept);
     chat.lastUsed = Date.now();
+    if (chat.handOver && !chat.handOver.done) throw new Error(PERSON_HAS_IT);
+    // A script can read a signed-in page's tokens and hand them to the model.
+    if (chat.kept && action === 'evaluate') throw new Error('Scripts are not available in the browser that keeps your sign-ins. Use snapshot, extract or inspect to read the page.');
     // One action at a time per chat, so tab bookkeeping never interleaves.
-    const result = chat.queue.then(async () => {
+    const result = chat.queue.then(async (): Promise<BrowserReply> => {
+      const leaving = navigationStop(input);
+      if (leaving) return { output: '', stop: await withSignedIn(chat, leaving) };
       if (action === 'tab_new') {
         const tab = fresh ? activeTab(chat)! : await openTab(sessionId, chat, mark);
         if (typeof input.url === 'string') { const url = input.url; return { output: await tab.renderer.hold(() => runPageAction(tab.page, { action: 'navigate', url }, mark)) }; }
@@ -337,7 +458,7 @@ export async function startAgentBrowser(options: {
       // or act outside the task's sites is not taken: the engine asks first.
       const guarded = async (): Promise<BrowserReply> => {
         const stop = await findStop(tab.page, input, tab.refs);
-        return stop ? { output: '', stop } : pageAction(tab, chat, input, mark);
+        return stop ? { output: '', stop: await withSignedIn(chat, stop) } : pageAction(tab, chat, input, mark);
       };
       if (options.wakeFrames !== false && FRAME_ACTIONS.has(String(action))) return tab.renderer.hold(() => withFramesAwake(tab.win, guarded));
       return tab.renderer.hold(guarded);
@@ -414,7 +535,10 @@ export async function startAgentBrowser(options: {
       }
       const { sessionId } = input;
       if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 200) throw new Error(input.tool === 'capture' ? 'Invalid capture session' : 'Invalid browser request.');
+      if (input.tool === 'webTask') { reply(200, await webTask(sessionId, input)); return; }
       if (input.tool === 'capture') {
+        // Nothing sees the window the person is signing in through.
+        if (chats.get(sessionId)?.handOver && !chats.get(sessionId)!.handOver!.done) throw new Error(PERSON_HAS_IT);
         const tab = activeTab(chats.get(sessionId));
         const owned = tab?.win;
         const capture = () => captureWindow(sessionId, input, recorderUrl, owned);

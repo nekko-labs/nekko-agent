@@ -192,6 +192,31 @@ pub fn stop_reason(kind: StopKind, action: &str, label: &str, key: Option<&str>,
     }
 }
 
+/// A site outside the task that the kept browser is signed in to.
+pub fn signed_in_site_reason(host: &str) -> String {
+    format!(
+        "Use {host} for this web task? It is not one of the sites you approved, and Nekko's browser is signed in there."
+    )
+}
+
+/// Longest the sign-in window stays open before it is taken back.
+pub const SIGN_IN_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// The prompt before the browser window is handed over to sign in.
+pub fn sign_in_reason(host: &str) -> String {
+    format!(
+        "Nekko needs you to sign in to {host}. A window will open on its page. Sign in, then close the window. Nekko cannot see the page while the window is open, and the sign-in is kept on this computer only."
+    )
+}
+
+/// The prompt before signing the kept browser out.
+pub fn sign_out_reason(site: Option<&str>) -> String {
+    match site {
+        Some(site) => format!("Sign Nekko's browser out of {site}."),
+        None => "Sign Nekko's browser out of every site.".to_string(),
+    }
+}
+
 /// What the model is told when the person says no to a stop.
 pub fn declined(kind: StopKind) -> String {
     let what = match kind {
@@ -219,7 +244,7 @@ pub fn task_reason(goal: &str, sites: &[String]) -> String {
 /// What the model is told once a task is approved.
 pub fn task_started(sites: &[String]) -> String {
     format!(
-        "Web task approved for: {}. Work on these sites in dedicated mode without further approval. The app, not you, stops and asks the person before paying, typing a password, sending, deleting, running a script or acting on another site; if they decline a step, do not retry it another way. Call close when the task is finished.",
+        "Web task approved for: {}. Work on these sites in dedicated mode without further approval. The app, not you, stops and asks the person before paying, typing a password, sending, deleting or using another site; if they decline a step, do not retry it another way. This browser keeps the person's sign-ins, so evaluate is not available: read pages with snapshot, extract or inspect. If a site asks you to sign in, open its sign-in page and call sign_in so the person can do it; never type a password yourself. Call close when the task is finished.",
         sites.join(", ")
     )
 }

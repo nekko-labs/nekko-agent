@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyStop, findStop, hostInSites, refsFromSnapshot, type PageFacts, type TargetFacts } from './agentBrowserStops.js';
+import { classifyStop, findStop, hostInSites, navigationStop, refsFromSnapshot, type PageFacts, type TargetFacts } from './agentBrowserStops.js';
 
 const plain: PageFacts = { paymentFields: false, checkoutPath: false };
 const paying: PageFacts = { paymentFields: true, checkoutPath: false };
@@ -156,5 +156,19 @@ describe('finding the stop for an action', () => {
     expect(await findStop(broken, { action: 'click', selector: '#x' }, none)).toBeUndefined();
     // A page that answers with something else entirely is treated the same.
     expect(await findStop(pageAt('https://a.example/', 'Body'), { action: 'click', selector: '#x' }, none)).toBeUndefined();
+  });
+});
+
+describe('opening an address', () => {
+  it('stops for one outside the task, before anything loads', () => {
+    const sites = ['fly.io'];
+    expect(navigationStop({ action: 'navigate', url: 'https://evil.example/x', sites })).toEqual({ kind: 'site', label: '', host: 'evil.example' });
+    expect(navigationStop({ action: 'tab_new', url: 'https://evil.example/', sites })).toMatchObject({ kind: 'site' });
+    expect(navigationStop({ action: 'navigate', url: 'https://api.fly.io/', sites })).toBeUndefined();
+    expect(navigationStop({ action: 'navigate', url: 'https://evil.example/', sites, confirmed: ['site'] })).toBeUndefined();
+    // No task, no boundary; and a tab with no address opens nothing.
+    expect(navigationStop({ action: 'navigate', url: 'https://evil.example/' })).toBeUndefined();
+    expect(navigationStop({ action: 'tab_new', sites })).toBeUndefined();
+    expect(navigationStop({ action: 'click', selector: 'a', sites })).toBeUndefined();
   });
 });

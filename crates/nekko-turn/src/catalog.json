@@ -295,7 +295,7 @@
    },
    {
     "name": "browser",
-    "description": "Control a local Chromium browser. Dedicated mode (use this by default) drives an isolated, hidden in-app Nekko browser with Playwright; it never takes focus. Set visible=true only when the user needs to see the window; it shows without activation. Existing mode attaches only to an explicitly started localhost CDP port and supports navigate, inspect, click, fill and close. Each action requires approval unless the user has enabled allow-all (YOLO) for this chat, or a web task covers it. For work that takes several steps on known sites, start with action=task in dedicated mode: give goal (one plain sentence saying what you will do) and sites (the hosts you will use, for example [\"example.com\"]). The person approves the task once, and steps on those sites then run without asking. The app itself still stops and asks the person before a step that pays, types a password, sends, deletes, runs a script or acts on another site, and it asks before paying or typing a password even in YOLO. If the person declines a step, do not attempt it another way. Never type a password, card number or one-time code the person did not give you for this task. Start with navigate or inspect, then use CSS selectors. Dedicated-only actions: wait (selector or text to reach a state), type (keyboard text, into selector or the focused element), press (a key such as Enter or Control+A), scroll (direction and amount, or a selector into view), extract (what=text of a selector, or what=links), evaluate (a JavaScript expression in the page; the JSON result is returned, keep it read-only), screenshot (attaches the page pixels to this chat, requires vision support), tabs, tab_new, tab_switch, tab_close, logs (console messages, page errors and failed requests since the last logs call), and snapshot (a compact list of the page's interactive elements, each with a ref such as @e1; optional selector to snapshot part of the page). A ref works as the selector for click, fill, type, press, wait and extract, and is usually the quickest way to act on a page you have not seen: snapshot, then act on refs. Refs expire when the page changes; take a new snapshot. Only HTTP(S) pages; downloads, popups, dialogs and device permissions are blocked. No cloud browser is used.",
+    "description": "Control a local Chromium browser. Dedicated mode (use this by default) drives an isolated, hidden in-app Nekko browser with Playwright; it never takes focus. Set visible=true only when the user needs to see the window; it shows without activation. Existing mode attaches only to an explicitly started localhost CDP port and supports navigate, inspect, click, fill and close. Each action requires approval unless the user has enabled allow-all (YOLO) for this chat, or a web task covers it. For work that takes several steps on known sites, start with action=task in dedicated mode: give goal (one plain sentence saying what you will do) and sites (the hosts you will use, for example [\"example.com\"]). The person approves the task once, and steps on those sites then run without asking. The app itself still stops and asks the person before a step that pays, types a password, sends, deletes, runs a script or acts on another site, and it asks before paying or typing a password even in YOLO. If the person declines a step, do not attempt it another way. A task runs in the browser that keeps the person's sign-ins on this computer, so evaluate is not available there. When a site needs signing in, open its sign-in page and use action=sign_in: the person signs in themselves in a window you cannot see, and the call returns when they close it. action=sign_out forgets a site's sign-in (site) or every site's. Never type a password, card number or one-time code yourself. Start with navigate or inspect, then use CSS selectors. Dedicated-only actions: wait (selector or text to reach a state), type (keyboard text, into selector or the focused element), press (a key such as Enter or Control+A), scroll (direction and amount, or a selector into view), extract (what=text of a selector, or what=links), evaluate (a JavaScript expression in the page; the JSON result is returned, keep it read-only), screenshot (attaches the page pixels to this chat, requires vision support), tabs, tab_new, tab_switch, tab_close, logs (console messages, page errors and failed requests since the last logs call), and snapshot (a compact list of the page's interactive elements, each with a ref such as @e1; optional selector to snapshot part of the page). A ref works as the selector for click, fill, type, press, wait and extract, and is usually the quickest way to act on a page you have not seen: snapshot, then act on refs. Refs expire when the page changes; take a new snapshot. Only HTTP(S) pages; downloads, popups, dialogs and device permissions are blocked. No cloud browser is used.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -327,7 +327,9 @@
         "tab_close",
         "logs",
         "snapshot",
-        "task"
+        "task",
+        "sign_in",
+        "sign_out"
        ]
       },
       "url": {
@@ -404,6 +406,10 @@
         "type": "string"
        },
        "description": "task: the hosts you will use (1 to 10), for example [\"fly.io\", \"vercel.com\"]. A host covers its subdomains."
+      },
+      "site": {
+       "type": "string",
+       "description": "sign_out: the host to sign out of, for example fly.io. Leave it out to sign out of every site."
       },
       "tab": {
        "type": "number",

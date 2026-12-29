@@ -2,6 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const fake = vi.hoisted(() => {
   const windows: any[] = [];
+  // The kept profile's cookie jar, shared by every window that uses it.
+  const jar: Array<{ name: string; domain: string; path: string; secure: boolean }> = [];
+  const keptCookies = {
+    get: vi.fn(async ({ domain }: { domain: string }) => jar.filter((c) => c.domain.replace(/^\./, '') === domain || c.domain.endsWith(`.${domain}`))),
+    remove: vi.fn(async (_url: string, name: string) => { const i = jar.findIndex((c) => c.name === name); if (i >= 0) jar.splice(i, 1); }),
+  };
+  const keptClear = vi.fn(async () => {});
   class Window {
     static getAllWindows() { return windows; }
     opts: any;
@@ -12,8 +19,13 @@ const fake = vi.hoisted(() => {
       setWindowOpenHandler: vi.fn(), on: vi.fn(), getTitle: () => 'Example',
       beginFrameSubscription: vi.fn(), endFrameSubscription: vi.fn(),
       setBackgroundThrottling: vi.fn(), off: vi.fn(), executeJavaScript: vi.fn(async () => undefined),
-      session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), on: vi.fn() },
+      session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), on: vi.fn(), cookies: keptCookies, clearStorageData: keptClear },
     };
+    setTitle = vi.fn();
+    setSkipTaskbar = vi.fn();
+    setFocusable = vi.fn();
+    focus = vi.fn();
+    off = vi.fn((name: string) => { this.handlers.delete(name); });
     capturePage = vi.fn(async () => ({ isEmpty: () => false, getSize: () => ({ width: 1100, height: 760 }), toPNG: () => Buffer.from('png') }));
     constructor(opts: any) { this.opts = opts; windows.push(this); }
     on(name: string, cb: (...args: any[]) => void) { this.handlers.set(name, cb); }
@@ -25,12 +37,12 @@ const fake = vi.hoisted(() => {
     hide = vi.fn();
     loadURL = vi.fn(async () => {});
   }
-  return { Window, windows };
+  return { Window, windows, jar, keptCookies, keptClear };
 });
-vi.mock('electron', () => ({ BrowserWindow: fake.Window, app: { userAgentFallback: 'test', getPath: () => '' }, desktopCapturer: { getSources: async () => [] } }));
-import { errorLine, startAgentBrowser, tabRenderer, withFramesAwake, type BrowserDriver } from './agentBrowser.js';
+vi.mock('electron', () => ({ BrowserWindow: fake.Window, session: { fromPartition: () => ({ cookies: fake.keptCookies, clearStorageData: fake.keptClear }) }, app: { userAgentFallback: 'test', getPath: () => '' }, desktopCapturer: { getSources: async () => [] } }));
+import { KEPT_PARTITION, errorLine, startAgentBrowser, tabRenderer, withFramesAwake, type BrowserDriver } from './agentBrowser.js';
 
-afterEach(() => { fake.windows.length = 0; });
+afterEach(() => { fake.windows.length = 0; fake.jar.length = 0; fake.keptClear.mockClear(); });
 
 // The 24 bytes of a PNG that matter here: signature, IHDR length, IHDR, 1100x760.
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 0x04, 0x4c, 0, 0, 0x02, 0xf8])]);
@@ -61,19 +73,124 @@ function fakeDriver() {
 }
 
 describe('private Electron browser bridge', () => {
+  it('keeps sign-ins only for a chat with a web task, and never lets a script read them', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    const post = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
+    try {
+      await post({ action: 'navigate', url: 'https://example.com/' });
+      expect(fake.windows[0].opts.webPreferences.partition).not.toContain('persist:');
+      // The task starts: the chat moves to the kept profile and its private window goes.
+      await post({ action: 'navigate', url: 'https://fly.io/', sites: ['fly.io'] });
+      expect(fake.windows[0].destroyed).toBe(true);
+      expect(fake.windows[1].opts.webPreferences).toMatchObject({ partition: KEPT_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false });
+      expect(await post({ action: 'evaluate', expression: 'document.cookie', sites: ['fly.io'] })).toEqual({ error: expect.stringContaining('Scripts are not available') });
+      // The task ends: back to a private profile, in a fresh window.
+      await post({ action: 'navigate', url: 'https://example.com/' });
+      expect(fake.windows[1].destroyed).toBe(true);
+      expect(fake.windows[2].opts.webPreferences.partition).not.toContain('persist:');
+    } finally { bridge.close(); }
+  });
+
+  it('stops before opening an address outside the task, and says when the browser is signed in there', async () => {
+    const { driver, pages } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    const post = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', sites: ['fly.io'], ...input }) })).json();
+    try {
+      await post({ action: 'navigate', url: 'https://fly.io/' });
+      expect(await post({ action: 'navigate', url: 'https://docs.example/' })).toEqual({ output: '', stop: { kind: 'site', label: '', host: 'docs.example' } });
+      fake.jar.push({ name: 'sid', domain: '.mail.example', path: '/', secure: true });
+      expect(await post({ action: 'navigate', url: 'https://mail.example/inbox' })).toEqual({ output: '', stop: { kind: 'site', label: '', host: 'mail.example', signedIn: true } });
+      expect(await post({ action: 'tab_new', url: 'https://www.mail.example/' })).toMatchObject({ stop: { kind: 'site', signedIn: true } });
+      expect(pages[0].goto).toHaveBeenCalledTimes(1);
+      expect(fake.windows).toHaveLength(1);
+      // Agreed by the person: it opens.
+      expect(await post({ action: 'navigate', url: 'https://mail.example/inbox', confirmed: ['site'] })).toEqual({ output: 'Example\nBody' });
+    } finally { bridge.close(); }
+  });
+
+  it('hands the window to the person to sign in, sees nothing meanwhile, and takes it back when they close it', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver, signInPollMs: 20 });
+    const send = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
+    const task = (op: string, more: Record<string, unknown> = {}) => send({ tool: 'webTask', op, ...more });
+    try {
+      // Nothing to hand over before a page of the task is open.
+      expect(await task('where', { sites: ['fly.io'] })).toEqual({ host: '', signedIn: false });
+      expect(await task('signIn', { sites: ['fly.io'] })).toEqual({ error: "Open the sign-in page on one of the task's sites first." });
+      await send({ action: 'navigate', url: 'https://fly.io/app/sign-in', sites: ['fly.io'] });
+      expect(await task('where', { sites: ['fly.io'] })).toEqual({ host: 'fly.io', signedIn: false });
+      // A page somewhere else is not handed over under this task's name.
+      expect(await task('signIn', { sites: ['vercel.com'] })).toMatchObject({ error: expect.any(String) });
+      const win = fake.windows[0];
+      expect(win.show).not.toHaveBeenCalled();
+
+      expect(await task('signIn', { sites: ['fly.io'] })).toEqual({ output: 'Sign-in window open for fly.io.', host: 'fly.io' });
+      expect(win.show).toHaveBeenCalledOnce();
+      expect(win.focus).toHaveBeenCalledOnce();
+      expect(win.setSkipTaskbar).toHaveBeenLastCalledWith(false);
+      expect(win.setTitle).toHaveBeenLastCalledWith(expect.stringContaining('Sign in to fly.io'));
+      expect(win.setTitle).toHaveBeenLastCalledWith(expect.stringContaining('Nekko cannot see this window'));
+      if (process.platform !== 'linux') expect(win.setFocusable).toHaveBeenLastCalledWith(true);
+
+      // While the person has it: no reading, no acting, no screenshot, no capture.
+      for (const input of [{ action: 'inspect' }, { action: 'snapshot' }, { action: 'screenshot' }, { action: 'fill', selector: '#pw', value: 'x' }]) {
+        expect(await send({ ...input, sites: ['fly.io'] })).toEqual({ error: expect.stringContaining('The person has the browser window') });
+      }
+      expect(await send({ tool: 'capture', action: 'screenshot', window_id: `nekko:${win.id}` })).toEqual({ error: expect.stringContaining('The person has the browser window') });
+      expect(await task('signInWait')).toEqual({ done: false });
+
+      // Closing the window gives it back: hidden, not destroyed.
+      const closing = { preventDefault: vi.fn() };
+      const wait = task('signInWait');
+      win.handlers.get('close')!(closing);
+      expect(closing.preventDefault).toHaveBeenCalledOnce();
+      expect(await wait).toEqual({ done: true, host: 'fly.io' });
+      expect(win.destroyed).toBe(false);
+      expect(win.hide).toHaveBeenCalledOnce();
+      expect(win.setSkipTaskbar).toHaveBeenLastCalledWith(true);
+      if (process.platform !== 'linux') expect(win.setFocusable).toHaveBeenLastCalledWith(false);
+      expect(await send({ action: 'inspect', sites: ['fly.io'] })).toEqual({ output: 'Example\nBody' });
+      expect(await task('signInWait')).toEqual({ done: true });
+
+      // Taken back without the person: a stop or a timeout ends it.
+      await task('signIn', { sites: ['fly.io'] });
+      expect(await task('signInEnd')).toEqual({ done: true, host: 'fly.io' });
+      expect(win.hide).toHaveBeenCalledTimes(2);
+    } finally { bridge.close(); }
+  });
+
+  it('signs the kept browser out of one site or all of them', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    const send = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
+    try {
+      fake.jar.push({ name: 'a', domain: '.fly.io', path: '/', secure: true }, { name: 'b', domain: 'app.fly.io', path: '/x', secure: false }, { name: 'c', domain: '.vercel.com', path: '/', secure: true });
+      await send({ action: 'navigate', url: 'https://fly.io/', sites: ['fly.io'] });
+      expect(await send({ tool: 'webTask', op: 'signOut', site: 'fly.io' })).toEqual({ output: 'Signed out of fly.io.' });
+      expect(fake.windows[0].destroyed).toBe(true); // the page that held the sign-in is closed
+      expect(fake.jar.map((c) => c.name)).toEqual(['c']);
+      expect(fake.keptCookies.remove).toHaveBeenCalledWith('https://fly.io/', 'a');
+      expect(fake.keptCookies.remove).toHaveBeenCalledWith('http://app.fly.io/x', 'b');
+      expect(fake.keptClear).toHaveBeenCalledWith({ origin: 'https://fly.io' });
+      expect(await send({ tool: 'webTask', op: 'signOut' })).toEqual({ output: 'Signed out of every site.' });
+      expect(fake.keptClear).toHaveBeenLastCalledWith();
+    } finally { bridge.close(); }
+  });
+
   it('answers with a stop instead of taking a step that pays, until the stop is confirmed', async () => {
     const { driver, pages } = fakeDriver();
     const bridge = await startAgentBrowser({ driver: async () => driver });
     const post = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
     try {
-      await post({ action: 'navigate', url: 'https://fly.io/dashboard/billing' });
+      await post({ action: 'navigate', url: 'https://fly.io/dashboard/billing', sites: ['fly.io'] });
       const click = vi.fn(async () => {});
       pages[0].locator = vi.fn(() => ({ first: () => ({ click }) }));
       // The bridge's look at the element, then the page summary after a click.
       pages[0].evaluate = vi.fn(async (fn: unknown) => typeof fn === 'function' && fn.name === 'probeInPage'
         ? { target: { tag: 'button', label: 'Pay $11.40 now', paymentForm: false }, page: { paymentFields: false, checkoutPath: false } }
         : 'Paid');
-      expect(await post({ action: 'click', selector: '#pay' })).toEqual({ output: '', stop: { kind: 'pay', label: 'Pay $11.40 now', host: 'fly.io' } });
+      expect(await post({ action: 'click', selector: '#pay', sites: ['fly.io'] })).toEqual({ output: '', stop: { kind: 'pay', label: 'Pay $11.40 now', host: 'fly.io' } });
       expect(click).not.toHaveBeenCalled();
       // Outside the task's sites, acting on the page stops first.
       expect(await post({ action: 'click', selector: '#pay', sites: ['vercel.com'] })).toEqual({ output: '', stop: { kind: 'site', label: '', host: 'fly.io' } });

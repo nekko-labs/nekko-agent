@@ -128,7 +128,8 @@ async fn one_approval_covers_every_step_on_the_task_sites() {
 #[tokio::test]
 async fn another_site_asks_and_joins_the_task_when_agreed() {
     let person = Person::new(false, true);
-    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[stop("site", "", "github.com"), json!({ "output": "ok" })]);
     run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
     person.asked();
     let go = json!({ "mode": "dedicated", "action": "navigate", "url": "https://github.com/login" });
@@ -137,12 +138,17 @@ async fn another_site_asks_and_joins_the_task_when_agreed() {
         person.asked(),
         vec![("mode", "Use github.com for this web task? It is not one of the sites you approved.".to_string())]
     );
-    assert_eq!(bridge.requests()[0]["sites"], json!(["fly.io", "github.com"]));
+    let requests = bridge.requests();
+    assert_eq!(requests[0]["sites"], json!(["fly.io"]));
+    assert_eq!(requests[1]["sites"], json!(["fly.io", "github.com"]));
+    assert_eq!(requests[1]["confirmed"], json!(["site"]));
     assert!(!failed(&run(&ctx, &bridge, &browsers, go).await));
     assert!(person.asked().is_empty(), "the site is part of the task now");
+    assert_eq!(bridge.requests()[2]["sites"], json!(["fly.io", "github.com"]));
 
     let refusing = Person::new(false, false);
-    let (ctx, browsers, bridge) = (self::ctx(&refusing), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    let (ctx, browsers) = (self::ctx(&refusing), Browsers::new());
+    let bridge = Scripted::new(&[stop("site", "", "evil.example")]);
     browsers_with_task(&browsers, &ctx, &bridge, &["fly.io"]).await;
     let out = run(
         &ctx,
@@ -153,7 +159,129 @@ async fn another_site_asks_and_joins_the_task_when_agreed() {
     .await;
     assert!(failed(&out));
     assert!(out["output"].as_str().unwrap().contains("chose not to use that site"));
-    assert!(bridge.requests().is_empty(), "nothing is opened when the person says no");
+    assert_eq!(bridge.requests().len(), 1, "the address is never sent with a confirmation");
+}
+
+#[tokio::test]
+async fn a_signed_in_site_outside_the_task_asks_even_in_yolo() {
+    let person = Person::new(true, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let mut signed_in = stop("site", "", "mail.example");
+    signed_in["stop"]["signedIn"] = json!(true);
+    let bridge = Scripted::new(&[signed_in, json!({ "output": "Inbox" })]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    let out = run(
+        &ctx,
+        &bridge,
+        &browsers,
+        json!({ "mode": "dedicated", "action": "navigate", "url": "https://mail.example/" }),
+    )
+    .await;
+    assert_eq!(out["output"], json!("Inbox"));
+    assert_eq!(
+        person.asked(),
+        vec![("always", "Use mail.example for this web task? It is not one of the sites you approved, and Nekko's browser is signed in there.".to_string())]
+    );
+
+    // A site it is not signed in to follows the mode.
+    let bridge = Scripted::new(&[stop("site", "", "docs.example"), json!({ "output": "Docs" })]);
+    run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "navigate", "url": "https://docs.example/" }))
+        .await;
+    assert!(person.asked().is_empty());
+}
+
+#[tokio::test]
+async fn signing_in_hands_the_window_over_and_waits_for_the_person() {
+    let person = Person::new(true, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[
+        json!({ "host": "us.posthog.com", "signedIn": false }),
+        json!({ "output": "Sign-in window open for us.posthog.com.", "host": "us.posthog.com" }),
+        json!({ "done": false }),
+        json!({ "done": true, "host": "us.posthog.com" }),
+    ]);
+    let sign_in = json!({ "mode": "dedicated", "action": "sign_in" });
+    let early = run(&ctx, &bridge, &browsers, sign_in.clone()).await;
+    assert!(failed(&early), "signing in is part of a task");
+    assert!(bridge.requests().is_empty());
+
+    run(&ctx, &bridge, &browsers, task(json!(["posthog.com"]))).await;
+    let out = run(&ctx, &bridge, &browsers, sign_in).await;
+    assert_eq!(
+        out["output"],
+        json!(
+            "The person closed the sign-in window on us.posthog.com. Take a snapshot to see whether they are signed in."
+        )
+    );
+    let asked = person.asked();
+    assert_eq!(asked.len(), 1, "asked in YOLO too, and only once");
+    assert_eq!(asked[0].0, "always");
+    assert!(asked[0].1.starts_with("Nekko needs you to sign in to us.posthog.com."), "{}", asked[0].1);
+    let ops: Vec<String> = bridge.requests().iter().map(|r| r["op"].as_str().unwrap_or_default().to_string()).collect();
+    assert_eq!(ops, vec!["where", "signIn", "signInWait", "signInWait"]);
+    assert!(bridge.requests().iter().all(|r| r["tool"] == json!("webTask") && r["sessionId"] == json!("chat-1")));
+}
+
+#[tokio::test]
+async fn signing_in_needs_a_page_on_a_task_site_and_a_yes() {
+    let yes = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&yes), Browsers::new());
+    let bridge = Scripted::new(&[json!({ "host": "evil.example" })]);
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    yes.asked();
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "sign_in" })).await;
+    assert!(failed(&out));
+    assert!(out["output"].as_str().unwrap().starts_with("Open the sign-in page on one of the task's sites first"));
+    assert!(yes.asked().is_empty(), "nobody is asked to sign in to a site outside the task");
+
+    let no = Person::new(true, false);
+    let ctx = self::ctx(&no);
+    let bridge = Scripted::new(&[json!({ "host": "fly.io" })]);
+    let out = run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "sign_in" })).await;
+    assert!(failed(&out));
+    assert_eq!(bridge.requests().len(), 1, "no window opens after a no");
+}
+
+#[tokio::test]
+async fn signing_out_follows_the_mode_and_names_the_site() {
+    let person = Person::new(false, true);
+    let (ctx, browsers) = (ctx(&person), Browsers::new());
+    let bridge = Scripted::new(&[json!({ "output": "Signed out of fly.io." })]);
+    let out = run(
+        &ctx,
+        &bridge,
+        &browsers,
+        json!({ "mode": "dedicated", "action": "sign_out", "site": "https://www.fly.io/" }),
+    )
+    .await;
+    assert_eq!(out["output"], json!("Signed out of fly.io."));
+    assert_eq!(person.asked(), vec![("mode", "Sign Nekko's browser out of fly.io.".to_string())]);
+    assert_eq!(
+        bridge.requests()[0],
+        json!({ "tool": "webTask", "op": "signOut", "sessionId": "chat-1", "site": "fly.io" })
+    );
+
+    run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "sign_out" })).await;
+    assert_eq!(person.asked(), vec![("mode", "Sign Nekko's browser out of every site.".to_string())]);
+    assert_eq!(bridge.requests()[1]["site"], Value::Null);
+    assert!(failed(
+        &run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "sign_out", "site": "com" })).await
+    ));
+    assert!(failed(&run(&ctx, &bridge, &browsers, json!({ "mode": "existing", "action": "sign_out" })).await));
+}
+
+#[tokio::test]
+async fn starting_a_task_closes_the_pages_the_chat_had_open() {
+    let person = Person::new(true, true);
+    let (ctx, browsers, bridge) = (ctx(&person), Browsers::new(), Scripted::new(&[json!({ "output": "ok" })]));
+    run(&ctx, &bridge, &browsers, json!({ "mode": "dedicated", "action": "navigate", "url": "https://example.com/" }))
+        .await;
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    let requests = bridge.requests();
+    assert_eq!(requests[1], json!({ "action": "close", "sessionId": "chat-1" }));
+    // A second task has nothing of the first's to close.
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    assert_eq!(bridge.requests().len(), 2);
 }
 
 /// A task approved by someone who says yes, for a context whose own person may say no.
