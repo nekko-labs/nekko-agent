@@ -17,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -79,6 +79,17 @@ export const FLEET_SETUP_LINK = 'nekko-agent://fleet/setup';
 /** A phone asked for Fleet setup while someone is at this computer. */
 export function fleetSetupNotice(): Notice {
   return { sessionId: 'fleet:setup', kind: 'fleet-setup', title: tx('Set up Fleet on this computer?'), body: tx('Asked from your phone'), link: FLEET_SETUP_LINK };
+}
+
+/** A phone asked to change automations here (#5832). The app shows the question itself when it comes to the front. */
+export function phoneAutomationsNotice(phone: { id: string; name?: string }): Notice {
+  return {
+    sessionId: `automations:${phone.id}`,
+    kind: 'phone-automations',
+    title: tx('Let {name} change automations?', { name: phone.name || tx('your phone') }),
+    body: tx('It can’t until you say yes on this computer'),
+    link: 'nekko-agent://settings',
+  };
 }
 
 /** Opens a workflow run in the Workflows view. */

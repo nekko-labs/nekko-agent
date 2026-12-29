@@ -29,6 +29,7 @@ import type { ImageCompanionRole } from './engine.js';
 import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationsPolicy } from './phone-automations.js';
 import { skillTurnText } from './skills.js';
 import { stepUpPolicy, STEP_UP_CHALLENGE } from './step-up.js';
 import { phoneChangesView, PHONE_CHANGES_VIEW } from './phone-changes.js';
@@ -170,6 +171,9 @@ export const PHONE_CHANNELS = [
   'artifact:read',
   'attachment:upload',
   'audit:read',
+  // #5832: one automation to draw, and changing them after the owner's yes for this phone (phone-automations.ts).
+  ...PHONE_AUTOMATION_READ_CHANNELS,
+  ...PHONE_AUTOMATION_CHANNELS,
   'changes:list',
   'chat:abort',
   'chat:answer',
@@ -370,20 +374,13 @@ export const PHONE_DENIED_FOR_NOW: Record<'files' | 'git' | 'terminal' | 'undeci
       'connectorAccounts:providers',
       // Makes this computer fetch an arbitrary URL; a phone shows remote images itself.
       'image:fetch',
-      // Making, changing or deleting automations stays on the computer; a phone may run one.
-      'task:create',
-      'task:delete',
-      'task:update',
       'voice:cancel',
       'voice:install',
       'voice:permission',
       'voice:uninstall',
-      'workflow:cancel',
-      'workflow:create',
-      'workflow:delete',
+      // The rest of an automation's calls are `PHONE_AUTOMATION_CHANNELS`: a phone copies one by making it, and never fakes an event.
       'workflow:duplicate',
       'workflow:event',
-      'workflow:update',
     ],
     /** MCP servers. */
     prefixes: ['mcp:'],
@@ -417,8 +414,9 @@ export const COMPUTER_ACCESS = {
    * Phone channels a computer does not get. A phone's change proof means Face
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
+   * The yes for automations (#5832) is given to a phone, never to a computer.
    */
-  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
+  refused: [...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS, 'providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
   read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:toolOutput'],
@@ -506,6 +504,7 @@ export const PHONE_READ_CHANNELS: readonly string[] = [
   ...SERVICE_READ_CHANNELS,
   ...PHONE_NOTEBOOK_READ_CHANNELS,
   ...PHONE_CHAT_READ_CHANNELS,
+  ...PHONE_AUTOMATION_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
   ...PHONE_GIT_READ_CHANNELS,
@@ -610,12 +609,14 @@ export const PHONE_TOKEN_CHANNELS: readonly string[] = [...PHONE_TERMINAL_TOKEN_
 /**
  * `change`: Change level with a proof per call. `agent`: Change level, no
  * proof (except a mode raise). `token`: Change level, with a terminal session
- * token. `open`: no switch. `null`: unclassified, so refused.
+ * token. `automation`: as `change`, and then the owner's yes for this phone
+ * (phone-automations.ts). `open`: no switch. `null`: unclassified, so refused.
  */
-export type PhoneChannelClass = 'read' | 'change' | 'agent' | 'token' | 'open' | null;
+export type PhoneChannelClass = 'read' | 'change' | 'automation' | 'agent' | 'token' | 'open' | null;
 
 export function phoneChannelClass(channel: string): PhoneChannelClass {
   if (PHONE_CHANGE_CHANNELS.includes(channel)) return 'change';
+  if (PHONE_AUTOMATION_CHANNELS.includes(channel)) return 'automation';
   if (PHONE_AGENT_CHANNELS.includes(channel)) return 'agent';
   if (PHONE_TOKEN_CHANNELS.includes(channel)) return 'token';
   if (PHONE_READ_CHANNELS.includes(channel)) return 'read';
@@ -710,7 +711,7 @@ export function checkPhoneAccess(channel: string, access: PhoneDeviceAccess): vo
   if (cls === null) throw new PhoneAccessError('channel-denied', channel);
   if (cls === 'read' && !access.read) throw new PhoneAccessError('read-off', channel);
   if (PHONE_SAFETY_EXIT_CHANNELS.includes(channel)) return;
-  if ((cls === 'change' || cls === 'agent' || cls === 'token') && !access.change) throw new PhoneAccessError('change-off', channel);
+  if ((cls === 'change' || cls === 'automation' || cls === 'agent' || cls === 'token') && !access.change) throw new PhoneAccessError('change-off', channel);
 }
 
 /**
@@ -1135,7 +1136,10 @@ export type PhoneAccessCode =
   | 'step-up-invalid'
   | 'step-up-stale'
   | 'step-up-replayed'
-  | 'quit-disabled';
+  | 'quit-disabled'
+  // #5832: changing automations waits for the owner's yes for this phone, or was turned down a moment ago.
+  | 'automations-ask'
+  | 'automations-refused';
 
 /** Why the computer refused a phone's request. The wire carries `message`. */
 export class PhoneAccessError extends Error {
@@ -1247,6 +1251,8 @@ export function screenPhoneCall(
   args: unknown[],
 ): { settingsPatch?: Array<[string, unknown]>; skill?: { name: string; input: string }; callArgs?: unknown[] } {
   if (!phoneChannelAllowed(channel)) throw new PhoneAccessError('channel-denied', channel);
+  // Only the daemon's gate holds the owner's yes, so nothing passes here without it.
+  if (PHONE_AUTOMATION_CHANNELS.includes(channel) || PHONE_AUTOMATION_READ_CHANNELS.includes(channel)) throw new PhoneAccessError('automations-ask', channel);
   if ((PHONE_TERMINAL_CHANNELS as readonly string[]).includes(channel)) {
     const problem = phoneTerminalProblem(channel, args);
     if (problem) throw new PhoneAccessError(problem[0] as PhoneAccessCode, problem[1]);
@@ -2161,5 +2167,6 @@ export function phoneAccessPolicy() {
     finderView: { ...PHONE_FINDER_VIEW },
     upload: { ...PHONE_UPLOAD },
     stepUp: stepUpPolicy(),
+    automations: phoneAutomationsPolicy(),
   };
 }

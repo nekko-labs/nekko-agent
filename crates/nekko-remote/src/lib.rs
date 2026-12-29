@@ -20,6 +20,7 @@ pub mod hello;
 pub mod jsobj;
 pub mod phone;
 pub mod phone_artifacts;
+pub mod phone_automations;
 pub mod phone_changes;
 pub mod phone_files;
 pub mod phone_finder;

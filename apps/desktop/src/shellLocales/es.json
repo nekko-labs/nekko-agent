@@ -72,5 +72,8 @@
   "{chat}: continuing where it stopped.": "{chat}: continúa donde se detuvo.",
   "{chat}: open it and press Retry to carry on.": "{chat}: ábrelo y pulsa Reintentar para continuar.",
   "{name} failed": "{name} ha fallado",
-  "{name} finished": "{name} ha terminado"
+  "{name} finished": "{name} ha terminado",
+  "Let {name} change automations?": "¿Permitir que {name} cambie automatizaciones?",
+  "your phone": "tu teléfono",
+  "It can’t until you say yes on this computer": "No podrá hasta que lo aceptes en este ordenador"
 }

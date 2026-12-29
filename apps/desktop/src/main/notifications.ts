@@ -1,5 +1,5 @@
-import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, fleetSetupNotice, type Notice } from '../notificationPolicy.js';
+import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteAutomationsChange, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
+import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -116,6 +116,16 @@ export function startMainNotifications(
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
   };
 
+  /** A phone asked to change automations (#5832): only the question, never the answers that follow it. */
+  const notifyAutomationsAsk = async (change: RemoteAutomationsChange) => {
+    if (change?.state !== 'asked' || typeof change.id !== 'string') return;
+    try {
+      const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+      if (disposed || settings?.desktopNotifications === false || !context().windowHidden) return;
+      post(phoneAutomationsNotice(change));
+    } catch { /* Settings unavailable: do not bypass an opt-out. */ }
+  };
+
   /** A phone asked for Fleet setup here (#5794): open it when nobody is at the computer, else ask with a notification. */
   const showFleetSetup = async (asked: { id?: unknown; open?: unknown }) => {
     if (typeof asked?.id !== 'number') return;
@@ -172,6 +182,8 @@ export function startMainNotifications(
             void notifyRuns(frame.payload as WorkflowsSnapshot);
           } else if (frame.channel === IpcEvents.remoteSafetyExit && frame.payload) {
             notifySafetyExit(frame.payload as RemoteSafetyExit);
+          } else if (frame.channel === IpcEvents.remoteAutomationsChanged && frame.payload) {
+            void notifyAutomationsAsk(frame.payload as RemoteAutomationsChange);
           } else if (frame.channel === IpcEvents.runnersFleetAlert && frame.payload) {
             void notifyFleetAlert(frame.payload);
           } else if (frame.channel === IpcEvents.fleetSetupAsked && frame.payload) {
