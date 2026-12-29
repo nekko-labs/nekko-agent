@@ -9,6 +9,7 @@ import { CHAT_TIMEOUT_DEFAULT_S, CHAT_TIMEOUT_MAX_S, runMcpServer } from './mcp.
 import { findNekkod } from './engine.js';
 
 const toolCases = [
+  ['connectors_search', 'listTools', { query: 'posthog', live: true }],
   ['chat', 'getSession', { sessionId: 'session', prompt: 'hello' }],
   ['list_sessions', 'listSessionSummaries', {}],
   ['new_session', 'createSession', {}],
@@ -91,6 +92,19 @@ describe('MCP tool identity and legacy dispatch', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it('searches without consulting settings, and includes only MCP names on an explicit live search', async () => {
+    const search = async (live: boolean) => {
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_connectors_search', arguments: { query: 'PostHog', live } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      return JSON.parse(messages.pop().result.content[0].text);
+    };
+    expect((await search(false)).results[0].registry).toBe('com.posthog/mcp');
+    expect(client.listTools).not.toHaveBeenCalled();
+    client.listTools.mockResolvedValue([{ name: 'mcp__team__posthog__dashboard-get', description: 'not for display' }, { name: 'posthog_builtin' }]);
+    expect((await search(true)).visibleActions).toEqual(['mcp__team__posthog__dashboard-get']);
+    expect(client.getSettings).not.toHaveBeenCalled();
+  });
 
   it('advertises only canonical tools and skill targets', () => {
     receive(JSON.stringify({ id: 1, method: 'tools/list' }) + '\n');
