@@ -106,7 +106,7 @@ describe('the Monitors pane (monitor:summary)', () => {
       { id: 't2', title: 'Paused', status: 'paused', nextRunAt: 10 },
       ...Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, title: `R${i}`, status: 'active', nextRunAt: 60_000 + i })),
     ],
-    'workflows:list': { workflows: [{ id: 'w1', name: 'Deploy', enabled: true, nextRunAt: 20_000, steps: [{ command: 'secret.sh' }] }, { id: 'w2', name: 'Off', enabled: false, nextRunAt: 1 }] },
+    'workflows:list': { workflows: [{ id: 'w1', name: 'Deploy', enabled: true, nextRunAt: 20_000, steps: [{ command: 'secret.sh' }] }, { id: 'w2', name: 'Off', enabled: false, nextRunAt: 1 }, { id: 't1', name: 'Nightly', enabled: true, nextRunAt: 50_000, chat: { sessionId: 's' } }] },
   };
   const ask = (s: Record<string, unknown>) => (channel: string) => s[channel];
 

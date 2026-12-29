@@ -409,6 +409,13 @@ export interface WorkflowTrigger {
   cron?: string;
   /** schedule: fire every N ms, for people who don't want to write cron. */
   intervalMs?: number;
+  /**
+   * schedule: run once at this time (epoch ms). It wins over `cron`, which the
+   * engine then fills in only for versions that do not know `runAt`.
+   */
+  runAt?: number;
+  /** schedule with `intervalMs`: when the first run is (epoch ms). */
+  startAt?: number;
 
   /** cli: the name it answers to. Defaults to the workflow's slug. */
   command?: string;
@@ -540,6 +547,13 @@ export interface Workflow {
   nextRunAt?: number;
   /** A due scheduled run held back by the run policy since then (epoch ms). */
   waitingSince?: number;
+  /** A once automation that had its run, and how that went. Gone when it is turned on again. */
+  ended?: 'done' | 'error';
+  /**
+   * Made in a chat, which every run answers in (`sessionId`), so it keeps its
+   * context. `moved`: it was a chat task before the one list (#5803).
+   */
+  chat?: { sessionId?: string; lastResult?: string; moved?: boolean };
 }
 
 /**
@@ -616,6 +630,7 @@ export function triggerLabel(t: WorkflowTrigger, wf?: Workflow): string {
     case 'manual':
       return 'Manual';
     case 'schedule':
+      if (t.runAt) return `Once at ${new Date(t.runAt).toLocaleString()}`;
       if (t.cron) return `Cron ${t.cron}`;
       return t.intervalMs ? `Every ${formatEvery(t.intervalMs)}` : 'Schedule (unset)';
     case 'cli':
