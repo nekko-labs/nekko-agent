@@ -147,6 +147,11 @@ export interface WorkflowActionSpec {
   group: string;
   label: string;
   hint?: string;
+  /**
+   * The action sends something to other people that cannot be taken back (an email). The engine runs it
+   * only after a step that asks the person first has approved it in the same run; until it does, it refuses.
+   */
+  sends?: boolean;
   params: WorkflowActionParam[];
 }
 
@@ -321,6 +326,32 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
     label: 'Post a message',
     hint: 'Posts through the Teams incoming webhook saved on the connector.',
     params: [{ key: 'text', label: 'Message', required: true, multiline: true }],
+  },
+  {
+    // Needs a Google account with "Save drafts and send email" turned on under Connectors, not a key
+    // connector, so no `connector`: the daemon checks the account (#6107, decision 0201).
+    op: 'gmail.createDraft',
+    group: 'Gmail',
+    label: 'Save an email as a draft',
+    hint: 'Leaves a draft in Gmail for you to look over. Needs "Save drafts and send email" turned on for the account under Connectors. The step\'s result is the draft id.',
+    params: [
+      { key: 'account', label: 'Account', placeholder: 'me@example.com (optional when one account can save drafts)' },
+      { key: 'to', label: 'To', required: true, placeholder: 'a@example.com, b@example.com' },
+      { key: 'subject', label: 'Subject', required: true },
+      { key: 'body', label: 'Message', multiline: true, placeholder: 'Plain text' },
+      { key: 'attachments', label: 'Attachments', multiline: true, hint: "One file path per line, inside the automation's folder. Up to 10 files and 5 MB together." },
+    ],
+  },
+  {
+    op: 'gmail.sendDraft',
+    group: 'Gmail',
+    label: 'Send a saved draft',
+    hint: 'Sends exactly that draft. Only runs after a step that asks you first has approved it.',
+    sends: true,
+    params: [
+      { key: 'draftId', label: 'Draft id', required: true, placeholder: '{{steps.draft.output}}' },
+      { key: 'account', label: 'Account', placeholder: 'me@example.com (optional when one account can send)' },
+    ],
   },
   {
     op: 'webhook.post',

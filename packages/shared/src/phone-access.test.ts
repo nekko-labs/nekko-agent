@@ -671,3 +671,14 @@ describe('session:page (#3439)', () => {
     }
   });
 });
+
+describe('a phone cannot turn on Gmail drafts and sending (#6107)', () => {
+  it('has no way to start the sign-in or flip the switch', () => {
+    // "Save drafts and send email" is added by `connectorAccount:begin` (access: compose) and switched by
+    // `connectorAccount:update` (compose): both stay on the computer, whatever else a phone is let do.
+    for (const channel of ['connectorAccount:begin', 'connectorAccount:update', 'connectorAccount:cancel', 'connectorAccount:remove']) {
+      expect(phoneAlwaysDenied(channel), channel).toBe(true);
+      expect(phoneChannelAllowed(channel), channel).toBe(false);
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { PlusIcon } from '../icons.js';
 import { useStore } from '../store.js';
 import { Group, Row, StatusDot, Toggle } from './primitives/index.js';
 import { Avatar } from './ConnectorAccountParts.js';
+import { ComposeRow } from './ConnectorAccountCompose.js';
 import { ConnectorAccountWizard, type WizardStart } from './ConnectorAccountWizard.js';
 import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
 import { ConnectorRow, type useConnectorSetup } from './ConnectorGrid.js';
@@ -111,6 +112,7 @@ export function ConnectorAccountsSection({ state, setup }: { state: ConnectorAcc
                 onRemove={() => remove(a)}
                 onUpdated={setAccounts}
                 onWizard={setWizard}
+                reload={reload}
               />
             ))}
             {g.keyKinds.map((kind) => {
@@ -157,7 +159,7 @@ export function ConnectorAccountsSection({ state, setup }: { state: ConnectorAcc
 
 /** One account: who it is, the marks of what it serves, its state; opens to its products (frame 1b). */
 function AccountRow({
-  account, open, leaving, onToggle, onReconnect, onRemove, onUpdated, onWizard,
+  account, open, leaving, onToggle, onReconnect, onRemove, onUpdated, onWizard, reload,
 }: {
   account: ConnectorAccount;
   open: boolean;
@@ -167,6 +169,7 @@ function AccountRow({
   onRemove: () => void;
   onUpdated: (accounts: ConnectorAccount[]) => void;
   onWizard: (start: WizardStart) => void;
+  reload: () => Promise<ConnectorAccount[]>;
 }) {
   const state = statusWord(account);
   const on = onProducts(account);
@@ -200,7 +203,7 @@ function AccountRow({
       />
       <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
         <div className="min-h-0 overflow-hidden">
-          {open && <AccountPanel account={account} onUpdated={onUpdated} onWizard={onWizard} onRemove={onRemove} />}
+          {open && <AccountPanel account={account} onUpdated={onUpdated} onWizard={onWizard} onRemove={onRemove} reload={reload} />}
         </div>
       </div>
     </div>
@@ -209,12 +212,13 @@ function AccountRow({
 
 /** An account opened: a switch per product, what each reads, Sign in again and Remove account. */
 function AccountPanel({
-  account, onUpdated, onWizard, onRemove,
+  account, onUpdated, onWizard, onRemove, reload,
 }: {
   account: ConnectorAccount;
   onUpdated: (accounts: ConnectorAccount[]) => void;
   onWizard: (start: WizardStart) => void;
   onRemove: () => void;
+  reload: () => Promise<ConnectorAccount[]>;
 }) {
   const meta = providerMeta(account.provider);
   const [error, setError] = useState('');
@@ -261,6 +265,7 @@ function AccountPanel({
                 </span>
               )}
             />
+            {k === 'gmail' && <ComposeRow account={account} onUpdated={onUpdated} reload={reload} />}
             </div>
           );
         })}

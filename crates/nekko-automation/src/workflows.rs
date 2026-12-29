@@ -1274,6 +1274,12 @@ impl Workflows {
                 nekko_js::display(step.get("run").unwrap_or(&Value::Null))
             ));
         };
+        // Until a step that asks the person first can approve it, nothing that sends runs (decision 0201).
+        if crate::templates::action_sends(&op) {
+            return StepResult::fail(format!(
+                "{op} sends email and needs a step that asks you first. Add one before it."
+            ));
+        }
         let mut config = None;
         if let Some(kind) = connector {
             let settings = self.host.settings().await;

@@ -364,6 +364,7 @@ fn open_stores(
     );
     // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
+    automation.set_connector_accounts(connector_accounts.clone());
     let _ = accounts.cloud.set(Arc::downgrade(&cloud));
     // Its connected computers: their keys in its namespace, their Model Servers in its settings.
     let computers = computers::Computers::of_scope(machine, &scope, hub.clone(), settings.clone());

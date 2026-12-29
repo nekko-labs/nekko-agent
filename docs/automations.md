@@ -37,6 +37,8 @@ Choose **Start with this one** to edit the example's setup request, or **Make my
 
 Each card marks what you already have. Click one to open its setup sheet:
 
+**Email drafts and sending.** Two Gmail steps exist for automations you build. **Save an email as a draft** (`gmail.createDraft`: To, Subject, Message, optional Attachments and Account) leaves a draft in Gmail and gives the draft id as its result. **Send a saved draft** (`gmail.sendDraft`: the draft id) sends exactly that draft, and refuses to run until a step that asks you first has approved it. Both need **Save drafts and send email** turned on for the Google account under Settings > Connectors (it is off by default, and an account that only reads is refused with a message that says so). Attachments are file paths, one per line, inside the automation's folder: up to 10 files and 5 MB together, and nothing outside the folder or reached by a link out of it is attached. Chats never get these steps.
+
 1. **What it needs.** Anything missing has a button: **Connect** opens Connectors, **Choose a
    model** opens Models. A template that runs in a project asks which folder. One that runs on
    a local model only lists your local models to pick from (your default model, if it is local,

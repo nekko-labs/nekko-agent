@@ -125,6 +125,20 @@ pub fn product_scopes(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// Gmail's "save drafts and send email" scope (restricted). It is its own permission, never part of a
+/// product's scopes: a sign-in asks for it only when the person turns it on for one account (#6107, decision 0201).
+pub const GMAIL_COMPOSE: &str = "https://www.googleapis.com/auth/gmail.compose";
+
+/// The scopes of the sign-in that adds "Save drafts and send email" to a Google account: that one scope and
+/// the provider's own. `include_granted_scopes` keeps what the account already allowed.
+pub fn compose_scopes() -> Vec<String> {
+    let mut out = vec![GMAIL_COMPOSE.to_string()];
+    if let Some(s) = spec("google") {
+        out.extend(s.identity_scopes.iter().map(|s| (*s).to_string()));
+    }
+    out
+}
+
 /// The scopes of a sign-in for these products: theirs, then the provider's own.
 pub fn request_scopes(provider: &str, products: &[String]) -> Result<Vec<String>, String> {
     let spec = spec(provider).ok_or_else(|| format!("{provider} is not a service Nekko Agent signs in to."))?;
@@ -569,6 +583,42 @@ mod tests {
         assert!(request_scopes("google", &["jira".into()]).is_err());
         assert!(request_scopes("google", &[]).is_err());
         assert!(request_scopes("nope", &["x".into()]).is_err());
+    }
+
+    #[test]
+    fn reading_never_asks_to_compose_and_composing_asks_for_nothing_else() {
+        // Every product's own scopes, and so every default sign-in, are reads.
+        for spec in SPECS {
+            for p in spec.products {
+                assert!(!product_scopes(p).iter().any(|s| s.contains("compose") || s.contains("send")), "{p}");
+            }
+        }
+        let default = request_scopes("google", &["gmail".into(), "gdrive".into(), "gcal".into()]).unwrap();
+        assert!(!default.iter().any(|s| has_scope(s, GMAIL_COMPOSE)), "{default:?}");
+        // Adding it asks for that scope and the identity scopes, not gmail.readonly again.
+        assert_eq!(compose_scopes().join(" "), format!("{GMAIL_COMPOSE} openid email profile"));
+        assert!(has_scope("openid https://www.googleapis.com/auth/gmail.compose", GMAIL_COMPOSE));
+        assert!(!has_scope("https://www.googleapis.com/auth/gmail.readonly", GMAIL_COMPOSE));
+    }
+
+    #[test]
+    fn the_compose_sign_in_keeps_earlier_grants_and_names_the_account() {
+        let scopes = compose_scopes();
+        let url = authorize_url(&Authorize {
+            provider: "google",
+            client_id: "cid",
+            redirect_uri: "http://127.0.0.1:5000/callback",
+            state: "st",
+            challenge: "ch",
+            scopes: &scopes,
+            login_hint: Some("me@x.com"),
+            app_key: "",
+        })
+        .unwrap();
+        assert_eq!(q(&url, "include_granted_scopes").as_deref(), Some("true"));
+        assert_eq!(q(&url, "login_hint").as_deref(), Some("me@x.com"));
+        let asked = q(&url, "scope").unwrap();
+        assert!(asked.contains("gmail.compose") && !asked.contains("readonly"), "{asked}");
     }
 
     #[test]

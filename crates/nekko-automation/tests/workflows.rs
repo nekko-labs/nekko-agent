@@ -562,6 +562,25 @@ async fn a_local_only_workflow_refuses_cloud_models_without_falling_back() {
 }
 
 #[tokio::test]
+async fn an_action_that_sends_is_refused_until_a_step_asked_first() {
+    let (engine, fake, dir) = engine_with("sends-refused", local_settings());
+    let wf = engine
+        .create(&json!({ "name": "S1", "toolAccess": "read",
+            "steps": [{ "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft", "params": { "draftId": "r1" } }] }))
+        .await
+        .unwrap();
+    let run = engine.run(wf["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(run["status"], "failure", "{run}");
+    let said = run.to_string();
+    assert!(said.contains("needs a step that asks you first"), "{said}");
+    assert!(fake.actions.lock().unwrap().is_empty(), "the host was never asked to send");
+    assert!(nekko_automation::templates::action_sends("gmail.sendDraft"));
+    assert!(!nekko_automation::templates::action_sends("gmail.createDraft"));
+    assert!(!nekko_automation::templates::action_sends("slack.postMessage"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn a_local_only_run_is_offline_and_still_runs_action_steps() {
     let (engine, fake, dir) = engine_with("local-actions", local_settings());
     fake.replies.lock().unwrap().push_back(json!({ "reply": "diagnosis ⟦PASS⟧" }));
