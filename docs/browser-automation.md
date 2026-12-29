@@ -59,5 +59,16 @@ The app still stops and asks you before a step that:
 
 The app decides what a stop is by looking at the page, not the model. If you say no, nothing is done and the agent is told not to try another way. The checks read button labels, field types and the address, in English and Japanese; they catch ordinary cases and cannot promise to catch a page built to disguise a button, so name only sites you trust for a task.
 
-A task ends when the agent closes the browser or after 30 minutes without a browser action. Sign-ins are not kept between tasks yet.
+A task ends when the agent closes the browser or after 30 minutes without a browser action.
+
+### Signing in
+
+A web task works in a browser of its own that keeps your sign-ins on this computer, so you sign in to a site once. They are never synced.
+
+- When a site needs you to sign in, the agent asks, then shows you the browser window. **The agent cannot see the window while you have it.** Sign in, then close the window.
+- The agent never types your password. If it tries, the app stops and asks you.
+- Sites you are signed in to are only reachable from a task. A site outside the task that you are signed in to always asks first, in every mode.
+- To sign out, ask the agent: "sign out of fly.io in your browser", or "sign out of everything".
+
+Sites that sign in through a pop-up, and some providers that refuse embedded browsers, do not work yet.
 

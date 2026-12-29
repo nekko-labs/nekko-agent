@@ -14,7 +14,7 @@ import { isElementRef } from './agentPage.js';
  * list of sites is the outer boundary, not this file.
  */
 export type StopKind = 'pay' | 'password' | 'send' | 'delete' | 'script' | 'site';
-export interface Stop { kind: StopKind; label: string; host: string }
+export interface Stop { kind: StopKind; label: string; host: string; /** A `site` stop for a site the kept browser is signed in to: asked in every mode. */ signedIn?: boolean }
 
 /** Actions that can change something on the page; the rest only read. */
 export const GUARDED_ACTIONS = new Set(['click', 'fill', 'type', 'press', 'evaluate']);
@@ -150,7 +150,19 @@ export function hostInSites(host: string, sites: readonly string[]): boolean {
   return sites.some((site) => bare === site || (site !== 'localhost' && !/^[\d.]+$|:/.test(site) && bare.endsWith(`.${site}`)));
 }
 
-const stringList = (value: unknown): string[] | undefined => Array.isArray(value) && value.every((v) => typeof v === 'string') ? value as string[] : undefined;
+export const stringList = (value: unknown): string[] | undefined => Array.isArray(value) && value.every((v) => typeof v === 'string') ? value as string[] : undefined;
+
+/**
+ * Opening an address outside the task's sites stops before anything loads.
+ * (`findStop` covers acting on a page that is already somewhere else.)
+ */
+export function navigationStop(input: Record<string, unknown>): Stop | undefined {
+  if (input.action !== 'navigate' && input.action !== 'tab_new') return undefined;
+  const sites = stringList(input.sites);
+  const host = typeof input.url === 'string' ? hostOf(input.url) : '';
+  if (!sites || !host || hostInSites(host, sites) || stringList(input.confirmed)?.includes('site')) return undefined;
+  return { kind: 'site', label: '', host };
+}
 
 /**
  * The stop this action must wait at, or undefined when it may run. A stop the

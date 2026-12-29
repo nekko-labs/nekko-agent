@@ -5,7 +5,7 @@ area: agents
 
 # Web tasks
 
-`[first part implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site; engine and bridge unit-tested against scripted pages; not yet run against a live site or a live model. Kept sign-ins, hand-over, downloads, the task and stop cards, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
+`[implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site. Implemented 2026-12-30: sign-ins kept on this computer, the sign-in window handed to the person, signing out. Engine and bridge unit-tested against scripted pages and a scripted window; not yet run against a live site, a live model or a real window. Downloads, the task and stop cards, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
 
 **User intent (Philip, 2026-12-27):** "I want to add functionality for models to be able to utilize a browser and do work on behalf of the user."
 
@@ -55,6 +55,27 @@ A stop is a step the browser will not take until the person has been asked. **Th
 - Reading never stops: `inspect`, `snapshot`, `extract`, `scroll`, `wait`, `screenshot`, `tabs` and `logs`. Reading a page of another site is not acting on it.
 - The prompt says what would happen in plain words: `This would spend money: click "Pay $11.40 now" on fly.io.`
 
+## Sign-ins
+
+**User intent (Philip, 2026-12-28):** sign-ins are kept, and stay on the one computer.
+
+- **One kept browser.** A chat with an approved task works in one browser profile that keeps cookies and site storage on disk, on this computer, under the app's own data. Sign in to a site once and later tasks find it signed in. It is never synced and never sent anywhere.
+- **Only inside a task.** A chat without a task keeps its own private, in-memory browser as before, and cannot see the kept sign-ins. When a task starts, the pages the chat had open are closed; nothing carries over in either direction.
+- **The person signs in, not the model.** The agent opens the site's sign-in page and calls `sign_in`. The person is asked first, in every mode, with the site named: `Nekko needs you to sign in to fly.io.` Then the browser window is shown to them, titled with the site it is on.
+- **Nothing sees the window while they have it.** Until they close it, every browser action and every capture of that window is refused: no page text, no snapshot, no screenshot reaches the model. Closing the window hides it and gives it back; the tool call returns then. After 10 minutes, or if the turn is stopped, the window is taken back.
+- **Only a page of the task can be handed over.** `sign_in` is refused unless the tab is on one of the task's sites, so a page cannot have itself presented for a password under another site's name. The window has no address bar; its title is set by the app and follows the page's site if it moves (to a single sign-on provider, say).
+- **A typed password still stops.** If the model tries to type into a password field itself, the password stop asks as before.
+- **No scripts where sign-ins are.** `evaluate` is refused in the kept browser: a script can read a signed-in page's tokens and return them to the model. Pages are read with `snapshot`, `extract` and `inspect`.
+- **A signed-in site outside the task always asks.** Opening or acting on a site that is not part of the task follows the chat's mode, except when the kept browser is signed in there: then it asks in every mode, YOLO included, and the prompt says so.
+- **Signing out.** `sign_out` forgets one site's sign-in (cookies and stored data for the site and its subdomains) or every site's, after asking by the chat's mode. A Settings page for this is planned; until then the person asks the agent.
+
+Limits known today:
+
+- Sites that sign in through a pop-up window do not work: pop-ups are denied.
+- Some providers refuse to sign in to an embedded browser.
+- Cookies are protected on disk the way Chromium protects them on each OS (the keychain on macOS, DPAPI on Windows; on Linux it depends on the desktop's keyring).
+- What a signed-in page shows goes to the model the chat uses, like any page the agent reads.
+
 ### What the stops can and cannot promise
 
 The stops are judged from the page as it is: the words on a button, the type of a field, whether a form or a payment provider's frame takes a card, and the address. They catch the ordinary cases on ordinary sites, in English and Japanese.
@@ -63,14 +84,14 @@ The stops are judged from the page as it is: the words on a button, the type of 
 - A site that charges a saved card behind a button with no payment words, on a page with no card fields and no checkout address, is not caught.
 - Other languages are not covered yet.
 - A ref the last snapshot did not list cannot be read; on a page where money can be spent, pressing one is treated as paying.
-- A threat review (prompt injection from page text, what kept sign-ins expose) comes before sign-ins are kept.
+- Text on a page can still try to steer the model. What holds is outside the model: it cannot leave the task's sites, reach a signed-in site outside the task, pay, type a password, or run a script in the kept browser without the person. It can still misread, or send something within a site of the task when the chat's mode approves sending. The [threat review](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/web-tasks-threat-review-2026-12-30.md) is in the private team repo.
 
 ## Privacy and security
 
 - Everything runs on the person's computer. No cloud browser is used.
 - Page content goes only to the model the chat uses.
 - The audit trail records that a stop was asked and how it was answered, never the prompt (it quotes labels and sites).
-- The browser itself is unchanged in this part: sandboxed, per chat, storage not kept, downloads, popups and device permissions denied.
+- The browser is sandboxed, with downloads, popups and device permissions denied. A chat without a task keeps nothing; a task uses the kept profile above.
 
 ## Status
 
@@ -79,10 +100,10 @@ Implemented:
 - The `task` action, its one approval, the task's sites and its 30 minute limit (`crates/nekko-web/src/web_task.rs`, `browser.rs`).
 - Stops, found in the desktop bridge (`apps/desktop/src/main/agentBrowserStops.ts`) and asked by the engine.
 - An approval that asks in every mode for the built-in tools (`Approver::approve_always`).
+- The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
 
 Planned, each its own change:
 
-- **Sign-ins kept, and hand-over.** One browser profile kept on this computer; the agent hands the window to the person to sign in, and nothing on the page reaches the model while they type. Never synced.
 - **Downloads.** Ask each time, with "always from this site" and "always save safe files" (documents, images and spreadsheets from a site in the task). Apps, installers, scripts and archives always ask.
 - **The task and stop cards.** The plan as a card with its sites, the stop as a card that shows the step, and a live view with Pause and Take over.
 - **Why not.** After a stop is skipped, one optional tap: I didn't ask for this, wrong amount or item, I'll do it myself, not now, I don't trust it with this.

@@ -277,14 +277,122 @@ async fn approve_always(call: &ToolCall, ctx: &ToolContext, reason: &str) -> boo
     }
 }
 
-/// The host of an address the agent named, lowercased.
-fn url_host(v: Option<&Value>) -> Option<String> {
-    let u = url::Url::parse(js::trim(v?.as_str()?)).ok()?;
-    Some(u.host_str()?.to_ascii_lowercase())
+/// A web task request to the bridge that is not a page action.
+async fn web_task_op(bridge: &dyn Bridge, cancel: &Cancel, sid: &str, op: &str, extra: Value) -> Result<Value, String> {
+    let mut body = extra.as_object().cloned().unwrap_or_default();
+    body.insert("tool".into(), json!("webTask"));
+    body.insert("op".into(), json!(op));
+    body.insert("sessionId".into(), json!(sid));
+    let (status_ok, result) = bridge.post(&Value::Object(body), cancel).await?;
+    if status_ok {
+        return Ok(result);
+    }
+    Err(result
+        .get("error")
+        .filter(|e| !e.is_null())
+        .map(js::display)
+        .unwrap_or_else(|| "In-app browser action failed.".into()))
+}
+
+/// `action: "sign_in"`: hand the window to the person to sign in. Asked in
+/// every mode, because a password follows; the tool then waits for them to
+/// close the window. Nothing reads or drives the page meanwhile.
+async fn sign_in(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
+    let Some(sites) = browsers.task_sites(sid) else {
+        return err(call, "Signing in is part of a web task. Declare the task first (action: task).");
+    };
+    let Some(bridge) = bridge else {
+        return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
+    };
+    let here = match web_task_op(bridge, &ctx.cancel, sid, "where", json!({ "sites": sites })).await {
+        Ok(v) => v,
+        Err(e) => return err(call, e),
+    };
+    let host = here.get("host").and_then(Value::as_str).unwrap_or_default().to_string();
+    if host.is_empty() || !web_task::host_in_sites(&host, &sites) {
+        return err(call, "Open the sign-in page on one of the task's sites first, then call sign_in.");
+    }
+    if !approve_always(call, ctx, &web_task::sign_in_reason(&host)).await {
+        return err(
+            call,
+            "Not approved: the person chose not to sign in. Carry on with what does not need it, or ask what they would like instead.",
+        );
+    }
+    if let Err(e) = web_task_op(bridge, &ctx.cancel, sid, "signIn", json!({ "sites": sites })).await {
+        return err(call, e);
+    }
+    let deadline = tokio::time::Instant::now() + web_task::SIGN_IN_LIMIT;
+    loop {
+        match web_task_op(bridge, &ctx.cancel, sid, "signInWait", json!({})).await {
+            Ok(v) if v.get("done") == Some(&json!(true)) => {
+                // Signing in is use: the task does not run out while they type.
+                browsers.task_sites(sid);
+                return ok(
+                    call,
+                    format!(
+                        "The person closed the sign-in window on {host}. Take a snapshot to see whether they are signed in."
+                    ),
+                );
+            }
+            Ok(_) if tokio::time::Instant::now() < deadline && !ctx.cancel.is_cancelled() => {
+                browsers.task_sites(sid);
+            }
+            other => {
+                // Stopped, timed out or failed: take the window back whatever happened.
+                let _ = web_task_op(bridge, &Cancel::new(), sid, "signInEnd", json!({})).await;
+                return err(call, match other {
+                    Err(e) => e,
+                    Ok(_) => "The sign-in window was open for 10 minutes and has been closed. Ask the person whether they want to try again.".to_string(),
+                });
+            }
+        }
+    }
+}
+
+/// `action: "sign_out"`: forget a site's sign-in, or every site's.
+async fn sign_out(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
+    let site = match call.input.get("site") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => match web_task::normalize_site(s) {
+            Ok(site) => Some(site),
+            Err(e) => return err(call, e),
+        },
+        Some(_) => return err(call, "site is a host such as example.com; leave it out to sign out of every site."),
+    };
+    let Some(bridge) = bridge else {
+        return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
+    };
+    if !approve(call, ctx, &web_task::sign_out_reason(site.as_deref())).await {
+        return err(call, "Sign-out not approved.");
+    }
+    // The bridge closes the pages that held the sign-in.
+    lock(&browsers.dedicated).remove(sid);
+    match web_task_op(bridge, &ctx.cancel, sid, "signOut", json!({ "site": site })).await {
+        Ok(v) => ok(call, v.get("output").and_then(Value::as_str).unwrap_or("Signed out.")),
+        Err(e) => err(call, e),
+    }
 }
 
 /// `action: "task"`: ask once for the whole task (spec/agents/web-tasks.md).
-async fn start_task(call: &ToolCall, ctx: &ToolContext, sid: &str, browsers: &Browsers) -> Value {
+async fn start_task(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
     let input = &call.input;
     if input.get("mode").and_then(Value::as_str) != Some("dedicated") {
         return err(call, "A web task runs in dedicated mode (the in-app browser).");
@@ -324,6 +432,13 @@ async fn start_task(call: &ToolCall, ctx: &ToolContext, sid: &str, browsers: &Br
     }
     if !approve(call, ctx, &web_task::task_reason(&goal, &sites)).await {
         return err(call, "Web task not approved.");
+    }
+    // A task works in the browser that keeps sign-ins. Pages the chat had
+    // open belong to its own private one: close them, nothing carries over.
+    if lock(&browsers.dedicated).remove(sid)
+        && let Some(bridge) = bridge
+    {
+        let _ = bridge.post(&json!({ "action": "close", "sessionId": sid }), &ctx.cancel).await;
     }
     browsers.start_task(sid, sites.clone());
     ok(call, web_task::task_started(&sites))
@@ -421,8 +536,14 @@ pub async fn browser_tool(
         return err(call, "Browser control is available only in a local desktop chat.");
     };
     let input = &call.input;
-    if input.get("action").and_then(Value::as_str) == Some("task") {
-        return start_task(call, ctx, &sid, browsers).await;
+    match input.get("action").and_then(Value::as_str) {
+        Some("task") => return start_task(call, ctx, &sid, bridge, browsers).await,
+        Some("sign_in" | "sign_out") if input.get("mode").and_then(Value::as_str) != Some("dedicated") => {
+            return err(call, "Signing in and out is for dedicated mode (the in-app browser).");
+        }
+        Some("sign_in") => return sign_in(call, ctx, &sid, bridge, browsers).await,
+        Some("sign_out") => return sign_out(call, ctx, &sid, bridge, browsers).await,
+        _ => {}
     }
     let (mode, action, port) = match browser_preflight(input) {
         Ok(p) => p,
@@ -443,18 +564,9 @@ pub async fn browser_tool(
     }
     // An approved web task covers its sites: no prompt for each step. Opening
     // a site outside it still asks, and adds the site when the person agrees.
+    // (The bridge stops an address outside the task before anything loads.)
     let mut task = if mode == "dedicated" { browsers.task_sites(&sid) } else { None };
-    if let Some(sites) = &task {
-        if (action == "navigate" || action == "tab_new")
-            && let Some(host) = url_host(input.get("url"))
-            && !web_task::host_in_sites(&host, sites)
-        {
-            if !approve(call, ctx, &web_task::stop_reason(StopKind::Site, &action, "", None, &host, "")).await {
-                return err(call, web_task::declined(StopKind::Site));
-            }
-            task = browsers.add_task_site(&sid, host);
-        }
-    } else if !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
+    if task.is_none() && !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
         return err(call, "Browser action not approved.");
     }
     if mode == "dedicated" {
@@ -501,7 +613,10 @@ pub async fn browser_tool(
             );
             // Outside a task the step itself was just approved; only what asks
             // in every mode asks again.
-            let agreed = if kind.always() {
+            // A site the kept browser is signed in to is not entered on the mode's say-so.
+            let signed_in = kind == StopKind::Site && stop.get("signedIn") == Some(&json!(true));
+            let reason = if signed_in { web_task::signed_in_site_reason(&host) } else { reason };
+            let agreed = if kind.always() || signed_in {
                 approve_always(call, ctx, &reason).await
             } else if task.is_some() {
                 approve(call, ctx, &reason).await
