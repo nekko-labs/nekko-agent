@@ -2,12 +2,13 @@
 //
 // - pull_request: `build`, gated by the paths the PR touches; the speed
 //   contract (`perf`) when the PR changes what it measures (`ci:perf` forces
-//   it); and `itests`, the loopback end-to-end scripts (Local Web UI + nekkod +
-//   scripted models), whenever the PR needs `build`. `gate` waits for both. The
-//   per-OS jobs (the daemon, capture) run on a PR only with a `deploy:<os>`
-//   label (`deploy:linux`, `deploy:windows`, `deploy:macos`), and only when the
-//   change touches what they test. Labels are read when a run starts; adding
-//   one re-runs CI.
+//   it); `itests`, the loopback end-to-end scripts (Local Web UI + nekkod +
+//   scripted models), whenever the PR needs `build`; and the Linux `daemon` job
+//   (clippy and every crate's tests) when the PR changes what it tests. `gate`
+//   waits for them all. The Windows and macOS rows of the per-OS jobs (the
+//   daemon, capture) run on a PR only with a `deploy:windows` or `deploy:macos`
+//   label, and only when the change touches what they test. Labels are read
+//   when a run starts; adding one re-runs CI.
 // - schedule, push to main, workflow_dispatch (full tier): every job on every
 //   OS, macOS included, plus the speed contract and itests. The schedule is
 //   nightly: platform builds run once a day, not per change, unless a
@@ -15,7 +16,8 @@
 //
 // There is no merge queue (removed 2026-11-06), so nothing runs between a PR's
 // `gate` and main: the PR is the last place to stop a speed or itest
-// regression (decision 0059, superseding 0056's nightly-only runs).
+// regression (decision 0059, superseding 0056's nightly-only runs), or a broken
+// daemon test (decision 0199: #6069 merged green with one).
 //
 // Unknown changed files (none listed, or a list at the API's 3,000-file cap) and
 // changes to CI itself fall back to every job of the tier.
@@ -61,7 +63,7 @@ export function ciScope({ event, files = [], labels = [] }) {
   const capture = all || touches(files, CAPTURE);
   return {
     build,
-    daemon_os: [...(daemon && os('linux') ? ['ubuntu-latest'] : []), ...(daemon && os('windows') ? ['windows-latest'] : []), ...(daemon && os('macos') ? ['macos-latest'] : [])],
+    daemon_os: [...(daemon ? ['ubuntu-latest'] : []), ...(daemon && os('windows') ? ['windows-latest'] : []), ...(daemon && os('macos') ? ['macos-latest'] : [])],
     capture_os: [...(capture && os('windows') ? ['windows-latest'] : []), ...(capture && os('macos') ? ['macos-latest'] : [])],
     perf: labels.includes('ci:perf') || all || touches(files, PERF),
     itests: build,
