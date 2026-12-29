@@ -206,11 +206,27 @@ impl PendingInner {
 
 impl Pending {
     fn park_approval(&self, session_id: &str, call: &Value, reason: &str, severity: &Value) -> oneshot::Receiver<bool> {
+        self.park_detailed_approval(session_id, call, reason, severity, None)
+    }
+
+    /// [`Self::park_approval`] for a web task's prompt: `detail` says what it
+    /// is about, so a client that reconnects can still draw its card.
+    fn park_detailed_approval(
+        &self,
+        session_id: &str,
+        call: &Value,
+        reason: &str,
+        severity: &Value,
+        detail: Option<&Value>,
+    ) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();
         let mut p = lock(&self.inner);
         let id = str_at(call, "id").unwrap_or_default().to_string();
-        let approval =
+        let mut approval =
             json!({ "call": call, "reason": reason, "severity": severity, "requestedAt": nekko_js::now_ms() });
+        if let Some(detail) = detail {
+            approval["webTask"] = detail.clone();
+        }
         p.approvals.insert(id, (session_id.into(), tx, approval.clone()));
         p.set(session_id, "approval", Some(approval));
         rx
@@ -385,6 +401,9 @@ fn subscription_chat_counts<'a>(
 struct Shared {
     admitted: bool,
     session_id: String,
+    /// Why the person said no to a web task's prompt, by call id, until the
+    /// tool that asked reads it.
+    decline_reasons: Mutex<HashMap<String, String>>,
     /// Opaque sign-in reference of the actual route, not the chat’s home provider.
     subscription_key: Option<String>,
     /// The stores of the chat's profile, found once when the turn starts.
@@ -1059,14 +1078,28 @@ impl Turns {
     /// The approval prompt: the live policy first (the user can allow the
     /// rest of the turn while it waits), then park and ask.
     async fn request_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value) -> bool {
-        self.ask_approval(shared, call, reason, severity, false).await
+        self.ask_approval(shared, call, reason, severity, false, None).await
     }
 
     /// A call that spends the user's money (a paid cloud picture): asked in
     /// every mode, YOLO included (decided 2026-11-19), and denied outright in
     /// an unattended run, whatever its tool policy allows.
     async fn request_spend_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
-        self.ask_approval(shared, call, reason, &json!("high"), true).await
+        self.ask_approval(shared, call, reason, &json!("high"), true, None).await
+    }
+
+    /// A web task's prompt (spec/agents/web-tasks.md): `detail` goes to the
+    /// app with the prompt, and the person's reason for a no is kept for the
+    /// tool to read. `every_mode` asks as a spend does.
+    async fn request_web_task_approval(
+        &self,
+        shared: &Shared,
+        call: &Value,
+        reason: &str,
+        detail: &Value,
+        every_mode: bool,
+    ) -> bool {
+        self.ask_approval(shared, call, reason, &json!("high"), every_mode, Some(detail)).await
     }
 
     /// A built-in tool reaching a path outside the chat's folders. YOLO ("No
@@ -1082,10 +1115,18 @@ impl Turns {
             }));
             return true;
         }
-        self.ask_approval(shared, call, reason, &json!("high"), true).await
+        self.ask_approval(shared, call, reason, &json!("high"), true, None).await
     }
 
-    async fn ask_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value, spend: bool) -> bool {
+    async fn ask_approval(
+        &self,
+        shared: &Shared,
+        call: &Value,
+        reason: &str,
+        severity: &Value,
+        spend: bool,
+        detail: Option<&Value>,
+    ) -> bool {
         let call_id = str_at(call, "id").unwrap_or_default().to_string();
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
@@ -1111,19 +1152,31 @@ impl Turns {
             lock(&shared.unattended.denied).insert(call_id, turn::workflow_access::unattended_denial(name, reason));
             return false;
         }
-        let rx = self.pending.park_approval(&shared.session_id, call, reason, severity);
-        shared.emit(json!({
+        let rx = self.pending.park_detailed_approval(&shared.session_id, call, reason, severity, detail);
+        let mut event = json!({
             "type": "tool_approval_required",
             "sessionId": shared.session_id,
             "call": call,
             "reason": reason,
             "severity": severity,
-        }));
+        });
+        if let Some(detail) = detail {
+            event["webTask"] = detail.clone();
+        }
+        shared.emit(event);
         let answer = rx.await;
         // Answered (or dropped): every client can stop showing it as waiting
         // now, not only when the approved tool's result lands minutes later.
         shared.emit(json!({ "type": "approval_resolved", "sessionId": shared.session_id, "callId": call_id }));
         let by = self.pending.take_answered_by(&call_id).unwrap_or(Value::Null);
+        // The person's reason for a no (one of the fixed ones; the route
+        // dropped anything else) waits for the tool that asked.
+        if detail.is_some()
+            && answer == Ok(false)
+            && let Some(why) = by.get("reason").and_then(Value::as_str)
+        {
+            lock(&shared.decline_reasons).insert(call_id.clone(), why.to_string());
+        }
         match answer {
             Ok(true) => note("approved", by),
             Ok(false) if !by.is_null() => note("denied", by),
@@ -1558,6 +1611,7 @@ impl Turns {
         let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            decline_reasons: Mutex::default(),
             admitted,
             session_id,
             subscription_key: turn_subscription_key(&spec),
@@ -4345,6 +4399,7 @@ impl nekko_tools::Approver for DaemonApprover {
         &'a self,
         call: &'a ToolCall,
         reason: &'a str,
+        detail: &'a Value,
         host: &'a str,
         rule: bool,
     ) -> nekko_tools::BoxFuture<'a, bool> {
@@ -4361,8 +4416,25 @@ impl nekko_tools::Approver for DaemonApprover {
                     return true;
                 }
             }
-            self.turns.request_spend_approval(&self.shared, &call, reason).await
+            self.turns.request_web_task_approval(&self.shared, &call, reason, detail, true).await
         })
+    }
+
+    fn approve_detailed<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        detail: &'a Value,
+        every_mode: bool,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_web_task_approval(&self.shared, &call, reason, detail, every_mode).await
+        })
+    }
+
+    fn decline_reason(&self, call: &ToolCall) -> Option<String> {
+        lock(&self.shared.decline_reasons).remove(&call.id)
     }
 
     /// A browser step that would pay or type a password: asked like a spend,
@@ -7249,6 +7321,19 @@ mod tests {
         assert!(rx.await.unwrap());
         assert_eq!(p.snapshot(), json!({}));
         assert!(!p.approve("s1", "c1", true), "an answered approval cannot be answered twice");
+    }
+
+    #[tokio::test]
+    async fn a_web_task_prompt_keeps_what_it_is_about_for_a_client_that_reconnects() {
+        let p = Pending::default();
+        let detail = json!({ "kind": "stop", "stop": "pay", "host": "fly.io", "step": "click \"Pay\"" });
+        let rx = p.park_detailed_approval("s1", &call("c1"), "This would spend money", &json!("high"), Some(&detail));
+        assert_eq!(p.snapshot()["s1"]["approval"]["webTask"], detail);
+        let _plain = p.park_approval("s2", &call("c2"), "Delete", &json!("high"));
+        assert!(p.snapshot()["s2"]["approval"].get("webTask").is_none());
+        assert!(p.approve_by("s1", "c1", false, json!({ "via": "this computer", "reason": "wrong_item" })));
+        assert!(!rx.await.unwrap());
+        assert_eq!(p.take_answered_by("c1").unwrap()["reason"], "wrong_item");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@ area: agents
 
 # Web tasks
 
-`[implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site. Implemented 2026-12-30: sign-ins kept on this computer, the sign-in window handed to the person, signing out; downloads that ask before a file is kept, and the engine's side of the standing download choices. Engine and bridge unit-tested against scripted pages, a scripted window and scripted downloads; not yet run against a live site, a live model or a real window. The buttons that set a standing download choice, the task and stop cards, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
+`[implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site. Implemented 2026-12-30: sign-ins kept on this computer, the sign-in window handed to the person, signing out; downloads that ask before a file is kept, and the engine's side of the standing download choices. Engine and bridge unit-tested against scripted pages, a scripted window and scripted downloads; not yet run against a live site, a live model or a real window. The prompts are drawn as cards on the desktop, with the reasons for a no and the buttons that set a standing download choice. Watching the browser, Pause and Take over, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
 
 **User intent (Philip, 2026-12-27):** "I want to add functionality for models to be able to utilize a browser and do work on behalf of the user."
 
@@ -78,7 +78,7 @@ Limits known today:
 
 ## Downloads
 
-`[implemented 2026-12-30: holding, asking, saving and the standing choices as a setting the engine reads. The buttons that set a standing choice are planned with the stop card and Settings > Browser]`
+`[implemented 2026-12-30: holding, asking, saving, the standing choices and the buttons on the download card that set them. Seeing and undoing a choice is planned with Settings > Browser]`
 
 A page of a web task may start a download: an invoice, an export, a receipt.
 
@@ -93,7 +93,22 @@ Limits known today:
 
 - The kind of a file is judged by its name, not its contents. A harmful file named `.pdf` is saved like a PDF; nothing here opens or runs what it saves.
 - The file is fetched before the person answers, as a browser does while it shows its own prompt. Declining deletes it.
-- The standing choices are a setting (`webTaskDownloads`) with no button yet.
+- The standing choices can be set from the download card; seeing and undoing them waits for Settings > Browser.
+
+## The prompts as cards
+
+`[implemented 2026-12-30 on the desktop chat: captured in a hidden window, not yet used with a live task. Other surfaces (the phone, the command line, messaging bridges) still show the sentence]`
+
+Each web task prompt says what it is about, so the person reads a card and not a sentence with a command under it.
+
+- **The task.** Its goal, its sites as chips, and one line on what still asks. Start, or Not now.
+- **A stop.** What the step would do as the title ("This would spend money"), the exact step (`click "Pay $11.40 now"`), and the site. Paying, a password, and a site the browser is signed in to are marked with a red edge. Allow, or Skip this step.
+- **A download.** The file, its size, the site and the folder. Save, or Don't save. A file a standing choice can cover also offers "Always from this site" and "Always save safe files"; the choice is saved before the file is released, and shows in the setting.
+- **Signing in.** What the window is for and that Nekko cannot see it. Open the sign-in window, or Not now.
+- **No "allow all".** A card never offers to stop asking for the rest of the chat. The task is the wide approval; what stops inside one is asked each time.
+- **Paying and passwords are never one keypress away.** Y approves the other cards; on these two it does nothing. N and Esc always say no.
+- **Why not.** Under the buttons, one optional tap says no with a reason: I didn't ask for this, Wrong amount or item, I'll do it myself, Not now, I don't trust it with this. Each card offers only the reasons that can be true of it. The reason is one of these fixed five; it goes into the chat's audit trail and the agent is told in fixed words, so it can ask what was wanted instead of trying again. Anything that is not one of the five is dropped by the engine and never reaches the model.
+- A prompt the app does not recognise (a newer engine, a damaged message) shows as the plain prompt.
 
 ### What the stops can and cannot promise
 
@@ -120,13 +135,13 @@ Implemented:
 - Stops, found in the desktop bridge (`apps/desktop/src/main/agentBrowserStops.ts`) and asked by the engine.
 - An approval that asks in every mode for the built-in tools (`Approver::approve_always`).
 - The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
+- The prompts as cards (`WebTaskCard.tsx`), what each is about as data (`packages/shared/src/web-task.ts`, `Approver::approve_detailed`), and the reason for a no (`Approver::decline_reason`).
 - Downloads: held by the bridge, asked by the engine (`Approver::approve_download`), saved to the chat's folder; the `webTaskDownloads` setting.
 
 Planned, each its own change:
 
-- **The download choices as buttons.** "Always from this site" and "always save safe files" on the download prompt and in Settings > Browser. The engine already honours the setting.
-- **The task and stop cards.** The plan as a card with its sites, the stop as a card that shows the step, and a live view with Pause and Take over.
-- **Why not.** After a stop is skipped, one optional tap: I didn't ask for this, wrong amount or item, I'll do it myself, not now, I don't trust it with this.
+- **Watch, Pause and Take over.** A live view of the browser beside the chat, pausing the task, and taking the window over outside a sign-in.
+- **The download choices in Settings > Browser**, to see and undo them. They can already be set from the download card.
 - **Usage reports.** For people who have reports on: tasks started and ended, stops and how they were answered, the reason when one is given, take-overs. Fixed choices and counts only, with the kind of site and never its name, an amount, page text or the task's words.
 - **Phone.** A stop arrives as a notification and can be approved or skipped there.
 - **Settings > Browser.** The sites the agent is signed in to, a rule for each (including never use), sign out of one or all, and the download choice.

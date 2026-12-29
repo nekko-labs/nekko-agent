@@ -407,10 +407,17 @@ impl Table {
                 // Who answered, for the chat's audit trail: the phone gate and
                 // the messaging bridges say so in a fourth argument; the UI on
                 // this computer sends none.
-                let by = match arg(&args, 3) {
+                let mut by = match arg(&args, 3) {
                     Value::Object(o) if o.get("via").is_some_and(Value::is_string) => Value::Object(o.clone()),
                     _ => json!({ "via": "this computer" }),
                 };
+                // A reason for saying no to a web task's prompt is one of a
+                // fixed few; anything else is dropped, never passed on.
+                if let Some(o) = by.as_object_mut()
+                    && o.get("reason").is_some_and(|r| r.as_str().and_then(nekko_web::web_task::decline_note).is_none())
+                {
+                    o.remove("reason");
+                }
                 // "Allow all this session" / "Always allow all" from this computer's
                 // prompt also switch the chat's folder boundary off, before the turn
                 // resumes; the scope is a fourth string argument.

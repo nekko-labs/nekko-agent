@@ -79,3 +79,11 @@ In a web task, `will-download` on the kept profile does not refuse the file. `on
 The engine (`settle_downloads` in `crates/nekko-web/src/browser.rs`) asks through `Approver::approve_download`, then posts `{ tool: 'webTask', op: 'downloadSave', id, dir, name }` until `done` (each request waits up to 20 s), or `downloadDrop`. Only `downloadSave` writes into the chat's folder, to a path that does not exist yet. The daemon's approver reads the `webTaskDownloads` setting and answers for a safe file from a site of the task; everything else asks in every mode.
 
 File names come from the site. Both sides reduce them to a plain name (`download_name` in Rust, `plainFileName` in the bridge), and the engine decides what is safe from the last extension (`safe_download`).
+
+### Prompts as cards
+
+Every web task prompt goes through `Approver::approve_detailed` (or `approve_download`) with a `detail` value: `{ kind: 'task' | 'stop' | 'download' | 'sign_in', ... }`. The daemon parks it with the approval and sends it as `webTask` on `tool_approval_required` and in `chat:pending`. The renderer checks it with `parseWebTaskAsk` (`packages/shared/src/web-task.ts`); a shape it does not know is ignored and the plain `ApprovalBar` shows. `ApprovalBar` draws `WebTaskCard` when the prompt has a checked `webTask` and the surface passes `onChooseWebTask`.
+
+A no with a reason is `tool:approve` with `{ via: 'this computer', reason }` as its fourth argument. The route drops a reason that is not one of `DECLINE_REASONS` (`crates/nekko-web/src/web_task.rs`), the audit trail keeps it in `by`, and the tool reads it once with `Approver::decline_reason` to tell the model in fixed words.
+
+Evidence: `node scripts/web-task-cards-evidence.cjs` (hidden window, before and after, both themes).

@@ -1508,7 +1508,7 @@ export interface NekkoApi {
   /** Brings in the panel's old browser-storage lists, once per profile. */
   importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
-  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always' | { via: 'this computer'; /** Why not, for a web task's prompt (`DECLINE_REASONS`). */ reason: import('./web-task.js').DeclineReason }): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on

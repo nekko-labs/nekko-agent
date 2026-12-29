@@ -1277,7 +1277,7 @@ export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
   | { type: 'tool_call'; sessionId: string; call: ToolCall }
-  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high' }
+  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high'; /** What a web task's prompt is about (`web-task.ts`); check it with `parseWebTaskAsk`. */ webTask?: unknown }
   | { type: 'tool_result'; sessionId: string; result: ToolResult }
   /** The agent stopped to ask before carrying on. See `ask.ts`. */
   | { type: 'question'; sessionId: string; request: import('./ask.js').AskRequest }
@@ -1418,6 +1418,8 @@ export interface PendingInput {
     reason: string;
     severity: 'low' | 'medium' | 'high';
     requestedAt: number;
+    /** What a web task's prompt is about (`web-task.ts`). */
+    webTask?: unknown;
   };
   /** An `ask_user` call waiting on answers. */
   question?: import('./ask.js').AskRequest;
