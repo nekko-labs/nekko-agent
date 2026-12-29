@@ -4691,5 +4691,12 @@
   "macOS will ask about your local network": "macOS va vous interroger sur votre réseau local",
   "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "Permet aux runners CI de demander à votre routeur son adresse publique, pour en tenir les tâches à l’écart.",
   "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "Choisissez Autoriser pour l’utiliser. Sans cela, tout le reste fonctionne. Vous pourrez changer d’avis dans Réglages Système › Confidentialité et sécurité › Réseau local.",
-  "Off for now: macOS has to ask about your local network first.": "Désactivé pour l’instant : macOS doit d’abord vous interroger sur votre réseau local."
+  "Off for now: macOS has to ask about your local network first.": "Désactivé pour l’instant : macOS doit d’abord vous interroger sur votre réseau local.",
+  "Working now": "En cours",
+  "Nothing is running.": "Rien n’est en cours.",
+  "CI job": "Tâche CI",
+  "CI job, {repo}": "Tâche CI, {repo}",
+  "1 CI job": "1 tâche CI",
+  "{n} CI jobs": "{n} tâches CI",
+  "Starting a job": "Démarrage d’une tâche"
 }

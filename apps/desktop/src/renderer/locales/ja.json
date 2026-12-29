@@ -4691,5 +4691,12 @@
   "macOS will ask about your local network": "macOS がローカルネットワークについて確認します",
   "Lets CI runners ask your router for its public address, so jobs can be kept away from it.": "CI ランナーがルーターに公開アドレスを問い合わせ、ジョブをそのアドレスに近づけないようにします。",
   "Choose Allow to use this. Without it, everything else still works. You can change it later in System Settings › Privacy & Security › Local Network.": "使うには「許可」を選んでください。許可しなくても、ほかの機能はすべて使えます。あとからシステム設定 › プライバシーとセキュリティ › ローカルネットワークで変更できます。",
-  "Off for now: macOS has to ask about your local network first.": "今はオフです。先に macOS がローカルネットワークについて確認する必要があります。"
+  "Off for now: macOS has to ask about your local network first.": "今はオフです。先に macOS がローカルネットワークについて確認する必要があります。",
+  "Working now": "作業中",
+  "Nothing is running.": "実行中のものはありません。",
+  "CI job": "CI ジョブ",
+  "CI job, {repo}": "CI ジョブ、{repo}",
+  "1 CI job": "CI ジョブ 1 件",
+  "{n} CI jobs": "CI ジョブ {n} 件",
+  "Starting a job": "ジョブを開始しています"
 }

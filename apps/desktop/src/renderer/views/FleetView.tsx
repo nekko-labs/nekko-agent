@@ -68,13 +68,13 @@ export function FleetView() {
   }, [fleet.profile, fleet.setupSeen]);
 
   const work = useFleetWork(ids);
-  const rows: FleetRow[] = pool.map((p) => ({ id: p.id, name: p.name, online: p.online, host: fleet.hosts[p.id], kind: kindOf(fleet.forms[p.id], p.icon), live: liveOf(p.online, fleet.hosts[p.id], looks[p.id]?.activity) }));
+  const rows: FleetRow[] = pool.map((p) => ({ id: p.id, name: p.name, online: p.online, host: fleet.hosts[p.id], kind: kindOf(fleet.forms[p.id], p.icon), live: work.now[p.id]?.length ? 'working' : liveOf(p.online, fleet.hosts[p.id], looks[p.id]?.activity) }));
   const openAllocation = (id: string) => { setFocus(id); setTab('allocation'); };
 
   const map = tab === 'map' && !guide;
   const dots: MapComputer[] = map ? rows.map((r) => ({
     id: r.id, name: nameOf(r), kind: r.kind, state: ART[r.live], person: r.live === 'person',
-    word: r.live === 'working' && work.jobs[r.id]?.[0]?.title || liveWord(r.live),
+    word: r.live === 'working' && work.now[r.id]?.[0]?.title || liveWord(r.live),
     waiting: (work.automations[r.id] ?? []).filter((a) => a.waitingSince).length, dim: !!only && totalOf(r.live) !== only,
   })) : [];
 
