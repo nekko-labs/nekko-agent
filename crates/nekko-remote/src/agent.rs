@@ -48,6 +48,7 @@
 
 use crate::card::{CARD_CHANNEL, Cards, REFERENCE_DATE};
 use crate::e2e::{self, Ephemeral, Key};
+use crate::phone::Reader;
 use crate::phone_terminal::{Coalescer, PhoneTerminals, data_event};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -135,6 +136,8 @@ struct Conn {
     seq: u64,
     /// The owner's Read switch: without it a connection gets no events.
     reads: bool,
+    /// A paired computer, not a phone.
+    computer: bool,
 }
 
 /// Who this agent is: the room it serves and the key its devices pinned.
@@ -406,7 +409,10 @@ impl AgentCore {
         if welcomed {
             let device = reply.pointer("/device/id").map(nekko_js::display);
             let reads = reply.pointer("/device/access/read") != Some(&Value::Bool(false));
+            let computer =
+                reply.pointer("/device/kind").and_then(Value::as_str) == Some(crate::hello::COMPUTER_PLATFORM);
             let conn = self.conn(cid);
+            conn.computer = computer;
             conn.device = device.clone();
             conn.session = Some(key.clone());
             conn.bound = issued;
@@ -526,12 +532,22 @@ impl AgentCore {
             let now = (self.clock)();
             out.extend(self.cards.on_event(payload, now).into_iter().map(frame));
         }
-        let mut event = json!({ "type": "event", "channel": channel, "payload": payload });
-        if channel == "agent:event" {
-            crate::phone::event_view(&mut event["payload"]);
-        }
+        let event = json!({ "type": "event", "channel": channel, "payload": payload });
+        // Only a drafted automation reads differently on a phone and on a computer.
+        let for_reader = |to| {
+            let mut event = event.clone();
+            crate::phone::event_view(&mut event["payload"], to);
+            event
+        };
+        let drafted = channel == "agent:event" && payload.pointer("/result/automation").is_some();
+        let views = drafted.then(|| (for_reader(Reader::Phone), for_reader(Reader::Computer)));
         for cid in self.readers() {
-            out.extend(self.send_to(&cid, &event));
+            let event = match &views {
+                Some((_, computer)) if self.conns[&cid].computer => computer,
+                Some((phone, _)) => phone,
+                None => &event,
+            };
+            out.extend(self.send_to(&cid, event));
         }
         out
     }
@@ -1169,18 +1185,33 @@ mod tests {
             assert!(core.on_event("tasks:updated", &json!({})).is_empty());
         }
 
-        /// The card of a drafted automation (#5804) is only on its own computer.
+        /// A live draft (#5804): a phone gets a new one, a paired computer none, and nobody a change.
         #[test]
-        fn a_live_result_leaves_without_its_drafted_automation() {
-            let (mut core, key) = core();
-            let (_, session) = welcomed(&mut core, &key, "c1");
-            let event = json!({ "type": "tool_result", "sessionId": "s1",
-                "result": { "toolCallId": "c", "output": "drafted", "automation": { "kind": "change" } } });
-            let out = core.on_event("agent:event", &event);
-            let d: Value = serde_json::from_str(out.last().unwrap()).unwrap();
-            let d: Value = serde_json::from_str(d["data"].as_str().unwrap()).unwrap();
-            let sent = format!("{:?}", e2e::open(&session, d["enc"].as_str().unwrap()).unwrap());
-            assert!(sent.contains("drafted") && !sent.contains("automation"), "{sent}");
+        fn a_live_draft_goes_to_phones_only() {
+            let (mut core, _) = core();
+            let phone = hello_on(&mut core, "c1", "phone-1");
+            let as_computer =
+                |h: &Value| json!({ "type": "welcome", "device": { "id": h["deviceId"], "kind": "computer" } });
+            let computer = core.say_hello("c2", json!({ "type": "hello", "deviceId": "mac-1" }), &as_computer).1;
+            let mut sent = |kind: &str| {
+                let event = json!({ "type": "tool_result", "sessionId": "s1", "result": { "toolCallId": "c", "output": "drafted",
+                    "automation": { "kind": kind, "at": 1, "draft": { "name": "Digest", "steps": [], "triggers": [] } } } });
+                let out = core.on_event("agent:event", &event);
+                let read = |cid: &str, key: &Key| {
+                    let mut frames = out.iter().map(|t| serde_json::from_str::<Value>(t).unwrap());
+                    let frame = frames.rfind(|f| f["cid"] == cid).unwrap();
+                    let d: Value = serde_json::from_str(frame["data"].as_str().unwrap()).unwrap();
+                    format!("{:?}", e2e::open(key, d["enc"].as_str().unwrap()).unwrap())
+                };
+                (read("c1", &phone), read("c2", &computer))
+            };
+            let (to_phone, to_computer) = sent("new");
+            assert!(to_phone.contains("automation") && to_phone.contains("Digest"), "{to_phone}");
+            assert!(to_computer.contains("drafted") && !to_computer.contains("automation"), "{to_computer}");
+            let (to_phone, to_computer) = sent("change");
+            for text in [to_phone, to_computer] {
+                assert!(text.contains("drafted") && !text.contains("automation"), "{text}");
+            }
         }
 
         #[test]

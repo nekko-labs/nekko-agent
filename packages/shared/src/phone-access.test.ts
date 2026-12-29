@@ -40,7 +40,7 @@ const SETTINGS = {
   phoneChanges: true,
   accent: '#6d5efc',
   accent2: '#22d3ee',
-  experimental: { fleet: true, voice: true },
+  experimental: { fleet: true, newAutomations: true, voice: true },
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',
@@ -256,7 +256,7 @@ describe('settings from a phone', () => {
       expect(view.connectors).toEqual([{ connected: true, kind: 'github' }]);
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
-      expect(view.experimental).toEqual({ fleet: true });
+      expect(view.experimental).toEqual({ fleet: true, newAutomations: true });
       expect(view.defaultModelId).toBe('m1');
       expect(view.effort).toBe('high');
     }
@@ -401,6 +401,13 @@ describe('chat options from a phone', () => {
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: [''] }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: ['x'.repeat(201)] }]))).toBe('value-invalid');
     expect(PHONE_GUARDED_OPTION_KEYS).toContain('knownRecipients');
+    // What was done with an automation drafted in the chat (#5804).
+    const answers = (automationAnswers: unknown) => code(() => screenPhoneCall('session:setOptions', ['s1', { automationAnswers }]));
+    for (const good of [{ c: { did: 'on', workflowId: 'w' } }, { 'functions.x:0': { did: 'dismissed' } }]) expect(answers(good), JSON.stringify(good)).toBe('ok');
+    const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`c${i}`, { did: 'on' }]));
+    for (const bad of [null, [], {}, 'on', many, { c: null }, { c: {} }, { c: { did: 'kept' } }, { c: { did: 'on', workflowId: 3 } }, { c: { did: 'on', workflowId: '' } }, { c: { did: 'on', note: 'x' } }, { '': { did: 'on' } }, { 'a\nb': { did: 'on' } }]) {
+      expect(answers(bad), JSON.stringify(bad)).toBe('value-invalid');
+    }
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { disabledTools: [] }]))).toBe('ok');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { executionMode: 'local' }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { workMode: 'design', autoModel: true }]))).toBe('ok');

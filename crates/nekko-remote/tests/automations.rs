@@ -915,3 +915,58 @@ fn what_looks_like_a_key() {
         assert!(!secretish(s), "{s}");
     }
 }
+
+/* ------------------------------ drafts made in a chat (#5804) ------------------------------ */
+
+/// The card's draft as a phone gets it from the chat.
+fn drafted(draft: Value) -> Value {
+    let result = json!({ "toolCallId": "c", "output": "x", "automation": { "kind": "new", "at": 1, "draft": draft } });
+    let chat = json!({ "id": "s", "messages": [{ "id": "m", "role": "tool", "toolResult": result }] });
+    nekko_remote::phone::redact("session:get", chat)["messages"][0]["toolResult"]["automation"]["draft"].take()
+}
+
+#[test]
+fn a_draft_is_turned_on_from_a_phone_as_it_came() {
+    let r = rig();
+    let draft = drafted(json!({
+        "name": "Digest", "enabled": true, "notify": "always", "toolAccess": "read", "category": "From chats", "chat": {},
+        "workspaceId": "w1", "providerId": "p", "modelId": "m",
+        "steps": [{ "id": "a", "name": "Read", "kind": "prompt", "run": "Read the news" }],
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * *" }],
+    }));
+    // The owner's yes for this phone still comes first.
+    assert_eq!(r.ask("workflow:create", json!([draft])), refused("automations-ask", "workflow:create"));
+    r.allow();
+    r.ask("workflow:create", json!([draft])).unwrap();
+    assert_eq!(r.changes(), vec![("workflow:create".to_string(), json!([draft]))]);
+    // `chat` is the computer's to say.
+    let mut chat = draft.clone();
+    chat["chat"] = json!({});
+    assert_eq!(r.ask("workflow:create", json!([chat])), refused("value-invalid", "automation field chat"));
+}
+
+#[test]
+fn a_draft_with_a_hidden_value_is_only_turned_on_at_the_computer() {
+    let r = rig();
+    r.allow();
+    let step = |k: &str, run: &str| json!({ "id": "a", "name": "A", "kind": k, "run": run });
+    let hook = json!({ "id": "a", "name": "A", "kind": "action", "run": "webhook.post", "params": { "url": HOOK } });
+    let drafts = [
+        json!({ "name": "x", "steps": [step("shell", &format!("curl -H 'Authorization: Bearer {TOKEN}'"))], "triggers": [] }),
+        json!({ "name": "x", "steps": [hook], "triggers": [] }),
+        json!({ "name": format!("Use {TOKEN}"), "steps": [step("prompt", "hi")], "triggers": [] }),
+        json!({ "name": "x", "steps": [], "triggers": [{ "id": "t", "kind": "slack", "keyword": TOKEN }] }),
+    ];
+    for (i, draft) in drafts.into_iter().enumerate() {
+        let seen = drafted(draft);
+        let text = seen.to_string();
+        assert!(!text.contains(TOKEN) && !text.contains("9f8e7d"), "draft {i} left with its secret");
+        assert!(text.contains("hidden"), "{text}");
+        assert_eq!(
+            r.ask("workflow:create", json!([seen])),
+            refused("value-invalid", "this holds a hidden value, so only the computer can turn it on"),
+            "draft {i}"
+        );
+    }
+    assert!(r.changes().is_empty());
+}

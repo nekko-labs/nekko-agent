@@ -3692,8 +3692,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const automationProposals = useMemo<AutomationProposalsValue | null>(() => (messages ? {
     messages,
     answers: automationAnswers,
+    // Only this answer: the computer adds it to the ones it has, which a phone may have changed meanwhile.
     answer: proposalsAnswerable ? async (callId, answer) => {
-      const saved = await window.nekko.setSessionOptions(sessionId, { automationAnswers: { ...automationAnswers, [callId]: answer } }, { chatOnly: true });
+      const saved = await window.nekko.setSessionOptions(sessionId, { automationAnswers: { [callId]: answer } }, { chatOnly: true });
       if (saved) { putCachedSession(saved); setSession(saved); }
     } : undefined,
   } : null), [messages, automationAnswers, proposalsAnswerable, sessionId]);

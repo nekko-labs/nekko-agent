@@ -61,9 +61,47 @@ export const PHONE_AUTOMATION_LIMITS = {
   runs: 20,
   runSteps: 100,
   outputChars: 600,
+  /** `automationAnswers`: the cards one `session:setOptions` may answer. */
+  answers: 20,
   /** After *Not now* or *Take back* the computer does not ask about that phone again for this long. */
   askAgainMs: 10 * 60 * 1000,
 } as const;
+
+/**
+ * Whether a phone's `automationAnswers` (`session:setOptions`) is one it may send: what the person did with the
+ * drafts of a chat, by tool-call id. The computer adds them to the ones it has. A phone never answers a change.
+ */
+export function phoneAutomationAnswersOk(value: unknown): boolean {
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  // eslint-disable-next-line no-control-regex
+  const id = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v.length <= PHONE_AUTOMATION_LIMITS.nameChars && !/[\u0000-\u001f\u007f-\u009f]/.test(v);
+  if (!isObj(value)) return false;
+  const all = Object.entries(value);
+  return all.length > 0 && all.length <= PHONE_AUTOMATION_LIMITS.answers && all.every(([call, a]) =>
+    id(call) && isObj(a) && (a.did === 'on' || a.did === 'dismissed') &&
+    Object.entries(a).every(([k, v]) => k === 'did' || (k === 'workflowId' && id(v))));
+}
+
+/**
+ * `toolResult.automation` as a phone gets it (#5804), for the card of a new automation the agent drafted. `draft` holds
+ * only what `workflow:create` takes from a phone, so it is sent back as it came. With a hidden value in it the computer
+ * refuses that: it is turned on there. A `change` is never sent, and a paired computer gets neither.
+ */
+export interface PhoneAutomationProposal {
+  kind: 'new';
+  /** When it was drafted (epoch ms). */
+  at: number;
+  draft: {
+    name: string;
+    steps: PhoneFlowStep[];
+    triggers: PhoneFlowTrigger[];
+    toolAccess?: WorkflowToolAccess | null;
+    notify?: WorkflowNotify;
+    [key: string]: unknown;
+  };
+  /** Why the chat's own model may not run it with nobody there: the person picks another. */
+  refused?: string;
+}
 
 /** The policy as data, for the Rust gate. */
 export function phoneAutomationsPolicy() {

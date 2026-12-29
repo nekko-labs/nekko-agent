@@ -29,7 +29,7 @@ import type { ImageCompanionRole } from './engine.js';
 import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
-import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationsPolicy } from './phone-automations.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationAnswersOk, phoneAutomationsPolicy } from './phone-automations.js';
 import { skillTurnText } from './skills.js';
 import { stepUpPolicy, STEP_UP_CHALLENGE } from './step-up.js';
 import { phoneChangesView, PHONE_CHANGES_VIEW } from './phone-changes.js';
@@ -755,6 +755,8 @@ export const PHONE_SETTINGS_VIEW = [
   'installForFiles',
   // Read-only: whether this computer shows Fleet, so the phone offers its setup.
   'experimental.fleet',
+  // Read-only: New automations is on, so the phone shows the card of one drafted in a chat (#5804).
+  'experimental.newAutomations',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).
   'orchestration.strategy',
   // Read-only: show the computer's effort before the phone has a saved choice.
@@ -876,6 +878,8 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'autoModel',
   'autoProviderSwitch',
   'autoQuality',
+  // What the person did with the automations drafted in the chat (`phoneAutomationAnswersOk`); a phone only.
+  'automationAnswers',
   'chatGroup',
   'chatType',
   'cloudOnly',
@@ -1509,6 +1513,7 @@ export function screenPhoneCall(
       if (own(patch, 'mode')) chatMode(patch.mode, 'mode');
       if (own(patch, 'allowedMcpTools') && !isMcpToolList(patch.allowedMcpTools)) throw new PhoneAccessError('value-invalid', 'allowedMcpTools');
       if (own(patch, 'knownRecipients') && !isRecipientList(patch.knownRecipients)) throw new PhoneAccessError('value-invalid', 'knownRecipients');
+      if (own(patch, 'automationAnswers') && !phoneAutomationAnswersOk(patch.automationAnswers)) throw new PhoneAccessError('value-invalid', 'automationAnswers');
       if (own(patch, 'effort') && !(PHONE_EFFORT_LEVELS as readonly unknown[]).includes(patch.effort)) throw new PhoneAccessError('value-invalid', 'effort');
       for (const [key, allowed] of Object.entries(PHONE_OPTION_VALUES)) {
         if (own(patch, key) && !(allowed as readonly unknown[]).includes(patch[key])) throw new PhoneAccessError('value-invalid', key);
@@ -1821,7 +1826,8 @@ function phoneMessage(m: unknown, n: number): unknown {
   const out: Obj = phoneVoiceMessage(m);
   if (isObj(m.toolResult)) {
     const r: Obj = { ...m.toolResult };
-    // An automation the agent drafted (#5804) is for the card on its own computer.
+    // An automation the agent drafted (#5804). Only the daemon can tell what in it is secret, so only its gate
+    // (`draft_view`, phone_automations.rs) sends one to a phone.
     delete r.automation;
     if (Array.isArray(r.images)) {
       if (r.images.length) r.omittedImages = r.images.length;

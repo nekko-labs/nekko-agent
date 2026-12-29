@@ -17,9 +17,9 @@ area: automation
 ## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
 
 - Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
-- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Nothing else reads it yet.
+- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). A phone reads it (`experimental.newAutomations` in the settings a paired computer shows it, read only), to know whether to show the card.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
-- The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
+- The setting is changed on the computer only.
 
 ## One list `[implemented 2026-12-29, #5803; engine, daemon and renderer tests, hidden captures]`
 
@@ -44,7 +44,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 - **A change** shows only what changes, each with what it was before. **Keep** saves all of it, **Undo** none of it. If the automation was changed after the draft, Keep refuses and says to ask again. New times replace the old times and GitHub starts; a webhook, a command or another connector's start stays.
 - **Nothing is changed unseen.** Every field Keep would change has a line on the card: tries after a failure, where a step goes next, the tools it may use, the order. A step that is a command, an action, a skill or another automation says so. When the access is held to reading, the card adds that commands and actions still run as they are written.
 - **Stored values stay out of the chat.** A step can hold a webhook address, a key or a password, and a chat is saved, copied and read by its model. So the proposal carries only what the call said, and the ids of the steps it keeps. The card reads the current values from the list on the computer, and Keep lays the change over the automation as it is saved. In the text for the agent, a stored text that looks like it holds a key is replaced by a mark; the agent can keep that step or write a whole new one, not edit around the mark. The check is the one paired phones use (`nekko_privacy::secretish`). It goes by looks, so a password that reads like an ordinary word in a command is not recognised.
-- **Phones and paired computers** get the words of the draft, not the card's data.
+- **Phones** get a new draft for their own card ([A draft on a phone](#a-draft-on-a-phone-5804)), and only the words of a change. **Paired computers** get only the words of both.
 - A later draft of the same automation in the chat takes the buttons off the earlier card.
 - **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
 - **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
@@ -54,6 +54,15 @@ Say in a chat what should happen by itself, or what should change about an autom
 - **Where it is not offered:** with the switch off; in a turn nobody started, a sub-agent, an automation's own chat, a training run, incognito and Sandbox chats; and in chats Claude Code or another agent app runs, which have their own tools.
 - The MCP tool `nekko-agent_task_create` keeps what it does and reads its input through the same checks (`draft::check_task`).
 - Code: `crates/nekko-turn/src/automation_tool.rs` (the tool), `crates/nekko-automation/src/draft.rs` (reading a call), `AutomationProposalCard.tsx` and `automationProposal.ts` (the card). What the person answered is kept on the chat as `automationAnswers`.
+
+### A draft on a phone (#5804)
+
+**Status: the computer's side is implemented; crate tests with a simulated phone. The cards on iPhone and Android are separate changes.**
+
+- A phone receives `toolResult.automation` in the saved chat, its pages, a live event and a replay, and only for a new automation: `{ kind: 'new', at, draft, refused? }`. `draft` holds only the fields a phone may send, so `workflow:create` takes it as it came. A proposed change is answered on the computer.
+- A value that looks like a key or a password arrives as a hidden marker, as in `automations:flow`. A draft that holds one is turned on at the computer: from a phone `workflow:create` is refused with the reason, before the owner is asked anything.
+- **Turn on** from a phone is `workflow:create` through the owner's yes for that phone, the Change proof and the authenticator ([What a phone may change](#what-a-phone-may-change-5832)). A phone cannot mark an automation as made in a chat (`chat`).
+- The answer is written on the chat with `session:setOptions`: `automationAnswers: { [callId]: { did: 'on' | 'dismissed', workflowId? } }`. Anything of another shape is refused. The computer adds it to the answers it has and tells every open copy of the chat, so an answer on one device shows on the others. A paired computer cannot answer.
 
 ### Measured
 

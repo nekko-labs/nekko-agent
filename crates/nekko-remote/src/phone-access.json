@@ -862,6 +862,7 @@
   "favoriteModels",
   "installForFiles",
   "experimental.fleet",
+  "experimental.newAutomations",
   "orchestration.strategy",
   "effort",
   "phoneChanges",
@@ -1001,6 +1002,7 @@
   "autoModel",
   "autoProviderSwitch",
   "autoQuality",
+  "automationAnswers",
   "chatGroup",
   "chatType",
   "cloudOnly",
@@ -1891,6 +1893,7 @@
    "runs": 20,
    "runSteps": 100,
    "outputChars": 600,
+   "answers": 20,
    "askAgainMs": 600000
   }
  }
