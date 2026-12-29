@@ -42,9 +42,16 @@ Say in a chat what should happen by itself, or what should change about an autom
 
 ### Measured
 
-`scripts/automation-drafts/requests.json` holds 38 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's real tool list and the real drafter, and counts those that come out right. A short system prompt stands in for the app's.
+`scripts/automation-drafts/requests.json` holds 38 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
 
-MEASURED_TABLE
+| Model | Where | Right | Date |
+| --- | --- | --- | --- |
+| Qwen3 8B, Q4_K_M, llama.cpp b12900, temperature 0.7, one run | Local | 19 of 38 | 2026-12-29 |
+| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | |
+
+- The local number is after two rounds of work on the tool's text and the drafter, done with this same set in view: 11, then 13 (both at temperature 0 with a short stand-in system prompt), then 19. So it flatters the model a little, and half is not good enough to rely on an 8B model.
+- What it still gets wrong: weekdays or one day drafted as every day, a time that was said left out, a time made up when none was said, too much access for work that only reads, and changes to an automation it does not know by name. The card shows all of these before anything is saved.
+- To measure a cloud model: `node scripts/automation-drafts/run.mjs --url <endpoint>/v1 --model <name> --key-env <variable>`.
 
 ## Rules for every screen
 

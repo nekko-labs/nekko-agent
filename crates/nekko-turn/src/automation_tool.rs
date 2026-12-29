@@ -17,16 +17,20 @@ pub fn offers_automations(session: &Value) -> bool {
     crate::plan::turn_can_ask(session) && !set("incognito") && !set("unattended")
 }
 
+/// The system prompt's line for a chat that has the tool: without it a small
+/// model does the work now, or sets a watch that ends with the chat.
+pub const AUTOMATION_INSTRUCTIONS: &str = "When the user wants something done later, repeatedly or whenever something happens (every morning, each Friday, in 30 minutes, tomorrow at 9, when a pull request opens), do not do it now and do not use agent_watch, start_process or cron for it: call propose_automation with what they said. When they want to change something that already runs by itself, call it with `change`. agent_watch is only for your own unfinished work in this chat. If they did not say when or what, ask; never make up a time, a day or a repository.";
+
 pub fn propose_automation_tool() -> Value {
     json!({
         "name": PROPOSE_AUTOMATION,
-        "description": "Draft an automation: work an agent does later by itself, at a time, again and again, or when something happens on GitHub (\"every morning\u{2026}\", \"when a PR opens\u{2026}\", \"tomorrow at 9 check\u{2026}\"). Also drafts a change to one the user has. It only shows the user a card. Nothing is saved, turned on or run until they press the button on it, so never say it is on. Fill in what the user said and leave out what they did not say: the result lists what to ask. Not for reminders to the user, and not for work to do now.",
+        "description": "The way to set up anything that happens later by itself: every morning, each Friday, every 15 minutes, tomorrow at 9, whenever a pull request opens. Also changes one the user has (\"make my X run at 9\"). Use it for these instead of agent_watch, a background process or cron, which stop with this chat. It shows the user a card with your draft and does nothing else: nothing is saved, turned on or run until they press its button, so never say it is on. Call it at once with everything the user said, times included. Leave out what they did not say; the result tells you what to ask. Not for work to do now.",
         "parameters": {
             "type": "object",
             "properties": {
                 "name": { "type": "string", "description": "Short name, 2 to 5 words." },
-                "change": { "type": "string", "description": "Only to change an existing automation: its name. Alone, it returns that automation as it is now. With other fields, only those change." },
-                "start": { "type": "string", "enum": ["once", "minutes", "hours", "daily", "weekdays", "weekly", "monthly", "pr_opened", "pr_updated", "checks_failed"], "description": "What starts it. minutes and hours need every; pr_opened, pr_updated and checks_failed need repo." },
+                "change": { "type": "string", "description": "Only to change an existing automation: its name. Then give only the fields that change. Alone, it returns that automation as it is now, which you need before changing steps." },
+                "start": { "type": "string", "enum": ["once", "minutes", "hours", "daily", "weekdays", "weekly", "monthly", "pr_opened", "pr_updated", "checks_failed"], "description": "What starts it. daily, weekdays, weekly and monthly need time. minutes and hours need every. pr_opened, pr_updated and checks_failed need repo." },
                 "every": { "type": "integer", "description": "With minutes or hours: every this many." },
                 "in_minutes": { "type": "integer", "description": "With once: this many minutes from now." },
                 "date": { "type": "string", "description": "With once: the day, YYYY-MM-DD." },
@@ -36,20 +40,19 @@ pub fn propose_automation_tool() -> Value {
                 "repo": { "type": "string", "description": "GitHub repository, owner/name." },
                 "steps": {
                     "type": "array",
-                    "description": "The work in order, all of it. One step is usually enough. The agent that runs it has not read this chat, so say everything it needs.",
+                    "description": "The work in order. One step is usually enough. An agent like you does it, with web, files and the user's GitHub already signed in, but it has not read this chat.",
                     "items": {
                         "type": "object",
                         "properties": {
                             "name": { "type": "string" },
-                            "do": { "type": "string", "description": "The full instruction." },
+                            "do": { "type": "string", "description": "The full instruction in plain words, never a shell command." },
                             "if_fails": { "type": "string", "description": "stop (default), continue, or the name of the step to go back to." }
                         },
                         "required": ["name", "do"]
                     }
                 },
-                "can": { "type": "string", "enum": ["read", "change"], "description": "read: files, web pages, git and GitHub, changing nothing. change: also edit, run commands, send. Use read unless the work needs more." },
-                "tell_me": { "type": "string", "enum": ["always", "problems"], "description": "Notify after every run, or only when one fails." },
-                "ask": { "type": "array", "items": { "type": "string" }, "description": "What else must be known before this can work, as questions." }
+                "changes_things": { "type": "boolean", "description": "true only when the work itself edits files, runs programs or sends something. Leave it out for work that only looks at files, web pages, git or GitHub and tells the user." },
+                "tell_me": { "type": "string", "enum": ["always", "problems"], "description": "Notify after every run (default), or only when one fails." }
             },
             "additionalProperties": false
         }

@@ -1,5 +1,5 @@
 //! What `scripts/automation-drafts/run.mjs` measures a model against: the real
-//! tool list of a chat (`tools`), and one `propose_automation` call read by the
+//! tool list and system prompt of a chat (`tools`), and one `propose_automation` call read by the
 //! real drafter (`call`, a JSON object on stdin). It saves and runs nothing.
 
 use nekko_automation::draft::{Context, Outcome, propose};
@@ -9,7 +9,11 @@ use std::cell::Cell;
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("tools") {
         let session = json!({ "id": "s", "messages": [], "workspaceId": "w" });
-        println!("{}", json!(nekko_turn::plan::turn_tools(&json!({ "session": session, "automations": true }))));
+        let tools = nekko_turn::plan::turn_tools(&json!({ "session": session, "automations": true }));
+        let system = nekko_turn::plan::turn_system_prompt(&json!({
+            "tools": tools, "settings": {}, "platform": "win32", "workspaces": [{ "name": "shop", "path": "/code/shop" }],
+        }));
+        println!("{}", json!({ "tools": tools, "system": system }));
         return;
     }
     let input: Value = serde_json::from_reader(std::io::stdin()).expect("a JSON object on stdin");

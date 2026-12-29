@@ -233,14 +233,14 @@ fn triggers<Tz: TimeZone>(
     let times = times(input)?;
     let Some(start) = start_of(input)? else {
         ask.push(match times.is_empty() {
-            true => "when it should run: at a time, how often, or what has to happen first".into(),
-            false => "how often: once, every day, on weekdays, or on which days".into(),
+            true => "when it should run: at a time, how often, or what has to happen first (`start`)".into(),
+            false => "how often: once, every day, on weekdays, or on which days (`start`)".into(),
         });
         return Ok(None);
     };
     let need_time = |ask: &mut Vec<String>| {
         if times.is_empty() {
-            ask.push("at what time of day".into());
+            ask.push("at what time of day (`time`)".into());
         }
         !times.is_empty()
     };
@@ -251,32 +251,38 @@ fn triggers<Tz: TimeZone>(
             }
             Some(n) => Err(format!("`every` must be 1 or more, not {n}.")),
             None => {
-                ask.push(format!("how many {word} between runs"));
+                ask.push(format!("how many {word} between runs (`every`)"));
                 Ok(None)
             }
         }
     };
+    let on_days = |ask: &mut Vec<String>| -> Result<Option<Vec<Value>>, String> {
+        let days = days(input)?;
+        if days.is_empty() {
+            ask.push("on which day or days of the week (`days`)".into());
+        }
+        let spec = match days.as_slice() {
+            [1, 2, 3, 4, 5] => "1-5".to_string(),
+            [_, _, _, _, _, _, _] => "*".to_string(),
+            some => some.iter().map(u32::to_string).collect::<Vec<_>>().join(","),
+        };
+        Ok((need_time(ask) && !days.is_empty()).then(|| cron_triggers(&times, &format!("* * {spec}"), ctx.ids)))
+    };
     Ok(match start {
         Start::Minutes => interval(60_000, ask, "minutes")?,
         Start::Hours => interval(3_600_000, ask, "hours")?,
+        // "Every day" with days named means those days.
+        Start::Daily | Start::Weekdays if !days(input)?.is_empty() => on_days(ask)?,
         Start::Daily => need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids)),
         Start::Weekdays => need_time(ask).then(|| cron_triggers(&times, "* * 1-5", ctx.ids)),
-        Start::Weekly => {
-            let days = days(input)?;
-            if days.is_empty() {
-                ask.push("on which day or days of the week".into());
-            }
-            let ok = need_time(ask) && !days.is_empty();
-            let spec = days.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-            ok.then(|| cron_triggers(&times, &format!("* * {spec}"), ctx.ids))
-        }
+        Start::Weekly => on_days(ask)?,
         Start::Monthly => {
             let day = int(input, "day_of_month")?;
             if day.is_some_and(|d| !(1..=31).contains(&d)) {
                 return Err("`day_of_month` must be 1 to 31.".into());
             }
             if day.is_none() {
-                ask.push("on which day of the month".into());
+                ask.push("on which day of the month (`day_of_month`)".into());
             }
             let ok = need_time(ask);
             day.filter(|_| ok).map(|d| cron_triggers(&times, &format!("{d} * *"), ctx.ids))
@@ -291,7 +297,7 @@ fn triggers<Tz: TimeZone>(
             });
             match repo {
                 None => {
-                    ask.push("which GitHub repository, as owner/name".into());
+                    ask.push("which GitHub repository, as owner/name (`repo`)".into());
                     None
                 }
                 Some(r) => {
@@ -353,7 +359,14 @@ fn once<Tz: TimeZone>(
         }
     };
     let Some(time) = times.first().copied().or(inner) else {
-        ask.push(if day.is_some() { "at what time that day" } else { "on which day and at what time" }.into());
+        ask.push(
+            if day.is_some() {
+                "at what time that day (`time`)"
+            } else {
+                "on which day and at what time (`date`, `time`)"
+            }
+            .into(),
+        );
         return Ok(None);
     };
     let at = |day: NaiveDate| zone.from_local_datetime(&day.and_time(time)).earliest().map(|t| t.timestamp_millis());
@@ -541,8 +554,14 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
     Ok(Some(out))
 }
 
-/// `can`: whether a run may change things.
+/// `changes_things`, or `can`: whether a run may change things.
 fn may_change(input: &Value) -> Result<Option<bool>, String> {
+    match input.get("changes_things").filter(|v| !v.is_null()).map(|v| nekko_js::display(v).to_lowercase()).as_deref() {
+        Some("true" | "yes") => return Ok(Some(true)),
+        Some("false" | "no") => return Ok(Some(false)),
+        Some(other) => return Err(format!("`changes_things` must be true or false, not {other:?}.")),
+        None => {}
+    }
     let Some(raw) = field(input, &["can", "access"]) else { return Ok(None) };
     match raw.to_lowercase().replace(['-', ' '], "_").as_str() {
         "read" | "read_only" | "readonly" | "look" => Ok(Some(false)),
@@ -599,7 +618,7 @@ where
 
 fn unknown(missing: Vec<String>) -> Outcome {
     let text = format!(
-        "Nothing was shown to the user yet. Still unknown:\n{}\nAsk the user only for this, one thing at a time and in plain words, then call propose_automation again with the whole draft. Do not guess.",
+        "Nothing was shown to the user yet. Still unknown:\n{}\nIf the user already said it, call propose_automation again with it filled in. Otherwise ask them only for this, one thing at a time and in plain words, then call again with the whole draft. Do not guess.",
         missing.iter().map(|m| format!("- {m}")).collect::<Vec<_>>().join("\n")
     );
     Outcome::Unknown { text, missing }
@@ -616,7 +635,7 @@ where
     let mut ask = Vec::new();
     let found = steps(input, None, &mut ask)?;
     if found.is_none() {
-        ask.push("what it should do each time".into());
+        ask.push("what it should do each time (`steps`)".into());
     }
     let nothing = found.is_none() && start_of(input)?.is_none();
     let starts = triggers(zone, input, ctx, &mut ask)?;
@@ -632,6 +651,12 @@ where
     let (Some(mut steps), Some(starts), true) = (found, starts, ask.is_empty()) else { return Ok(unknown(ask)) };
     let name = field(input, &["name", "title"])
         .map_or_else(|| name_from(steps[0]["run"].as_str().unwrap_or("")), |n| cut(&n, MAX_NAME));
+    // "Make my X run at 9" sent as a new one: a second X is hardly ever meant.
+    if ctx.workflows.iter().any(|w| w.get("name").and_then(Value::as_str).is_some_and(|have| same(have, &name))) {
+        return Err(format!(
+            "The user already has an automation called {name:?}. To change it, give `change`: {name:?} and only the fields that change. For a second one, use another name."
+        ));
+    }
     let mut draft = Map::new();
     draft.insert("name".into(), json!(name));
     draft.insert("triggers".into(), Value::Array(starts));
@@ -849,9 +874,9 @@ where
         });
     }
     out.push(match wf.get("toolAccess").and_then(Value::as_str) {
-        None | Some("workspace") => "can: change".into(),
-        Some("none") => "can: use no tools".to_string(),
-        _ => "can: read".to_string(),
+        None | Some("workspace") => "changes things: yes".into(),
+        Some("none") => "changes things: no, and it has no tools".to_string(),
+        _ => "changes things: no".to_string(),
     });
     for (i, s) in wf["steps"].as_array().into_iter().flatten().enumerate() {
         out.push(format!(

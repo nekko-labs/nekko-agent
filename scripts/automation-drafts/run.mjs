@@ -3,9 +3,9 @@
 // (#5804): node scripts/automation-drafts/run.mjs --url http://127.0.0.1:PORT/v1 --model NAME
 //   --only id,id   some requests   --out FILE   every answer, as JSON   --min-free GB   stop below this much free memory
 // The endpoint speaks OpenAI chat completions; a key, if it needs one, is read from
-// the variable named by --key-env and never printed. The tool list and the reading of
-// each call are the app's own (crates/nekko-automation/examples/draft_call.rs); the
-// system prompt is a short stand-in. Nothing is saved, turned on or run.
+// the variable named by --key-env and never printed. The tool list, the system prompt
+// and the reading of each call are the app's own (crates/nekko-automation/examples/draft_call.rs).
+// Nothing is saved, turned on or run.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
@@ -26,9 +26,10 @@ const target = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--for
 const drafter = `${target}/debug/examples/draft_call${process.platform === 'win32' ? '.exe' : ''}`;
 const draft = (cmd, input) => JSON.parse(execFileSync(drafter, [cmd], { input: input ?? '', encoding: 'utf8' }));
 
-const tools = draft('tools').map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+const chat = draft('tools');
+const tools = chat.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
 const now = new Date(set.now);
-const system = `You are Nekko Agent, an assistant in a desktop app. You can use the tools you are given. Answer briefly, in the user's language.\nNow: ${now.toLocaleString('en-GB', { timeZone: set.zone, dateStyle: 'full', timeStyle: 'short' })} (${set.zone}).`;
+const system = `${chat.system}\n\nNow: ${now.toLocaleString('en-GB', { timeZone: set.zone, dateStyle: 'full', timeStyle: 'short' })} (${set.zone}).`;
 const key = args['key-env'] ? process.env[args['key-env']] : undefined;
 const MAX_CALLS = 6;
 

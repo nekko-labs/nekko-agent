@@ -577,6 +577,8 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
+    let automations =
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS);
     // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
     // an id that no longer names a saved prompt adds nothing.
     // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
@@ -596,6 +598,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let instructions = [
         own,
         watch,
+        automations,
         Some(approach_skills.as_str()),
         Some(saved_prompts.as_str()),
         Some(tracking.as_str()),

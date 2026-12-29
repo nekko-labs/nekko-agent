@@ -162,14 +162,17 @@ fn a_wrong_call_says_what_is_wrong() {
 
 #[test]
 fn what_was_not_said_is_asked_and_never_guessed() {
-    assert_eq!(missing(json!({ "start": "daily", "steps": "x" })), ["at what time of day"]);
+    assert_eq!(missing(json!({ "start": "daily", "steps": "x" })), ["at what time of day (`time`)"]);
     assert_eq!(
         missing(json!({ "start": "weekly", "steps": "x" })),
-        ["on which day or days of the week", "at what time of day"]
+        ["on which day or days of the week (`days`)", "at what time of day (`time`)"]
     );
-    assert_eq!(missing(json!({ "start": "daily", "time": "8:00" })), ["what it should do each time"]);
-    assert_eq!(missing(json!({ "start": "pr_opened", "steps": "x" })), ["which GitHub repository, as owner/name"]);
-    assert_eq!(missing(json!({ "start": "hours", "steps": "x" })), ["how many hours between runs"]);
+    assert_eq!(missing(json!({ "start": "daily", "time": "8:00" })), ["what it should do each time (`steps`)"]);
+    assert_eq!(
+        missing(json!({ "start": "pr_opened", "steps": "x" })),
+        ["which GitHub repository, as owner/name (`repo`)"]
+    );
+    assert_eq!(missing(json!({ "start": "hours", "steps": "x" })), ["how many hours between runs (`every`)"]);
     assert!(missing(json!({ "time": "8:00", "steps": "x" }))[0].starts_with("how often"));
     assert!(missing(json!({ "steps": "x" }))[0].starts_with("when it should run"));
     let own = missing(json!({ "start": "daily", "time": "8:00", "steps": "x", "ask": ["Which shop?"] }));
@@ -339,4 +342,32 @@ fn the_task_tool_shares_the_check_and_keeps_what_it_took() {
     }
     assert!(check_task(&json!({ "title": "t", "kind": "hourly" })).is_err());
     assert!(check_task(&json!({ "title": "t", "kind": "scheduled", "runAt": "soon" })).is_err());
+}
+
+#[test]
+fn every_day_with_days_named_means_those_days() {
+    let cron = |days: Value| {
+        draft(json!({ "start": "daily", "time": "7:00", "days": days, "steps": "x" }))["triggers"][0]["cron"].clone()
+    };
+    assert_eq!(cron(json!(["mon", "tue", "wed", "thu", "fri"])), "0 7 * * 1-5");
+    assert_eq!(cron(json!(["sat", "sun"])), "0 7 * * 0,6");
+    assert_eq!(cron(json!(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])), "0 7 * * *");
+}
+
+#[test]
+fn a_new_one_named_like_one_there_is_sent_back_as_a_change() {
+    let there = [json!({ "id": "w", "name": "Morning news", "triggers": [], "steps": [] })];
+    let call = json!({ "name": "morning News", "start": "daily", "time": "9:30", "steps": "x" });
+    let refused = call_with(call, &there, |_| {}).unwrap_err();
+    assert!(refused.contains("`change`"), "{refused}");
+}
+
+#[test]
+fn the_plain_yes_or_no_for_access_reads_like_can() {
+    let access = |v: Value| {
+        draft(json!({ "start": "daily", "time": "7:00", "steps": "x", "changes_things": v }))["toolAccess"].clone()
+    };
+    assert_eq!(access(json!(true)), "workspace");
+    assert_eq!(access(json!("true")), "workspace");
+    assert_eq!(access(json!(false)), "allowlist");
 }
