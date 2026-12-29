@@ -46,12 +46,12 @@ impl LinkHandle for NoHandle {
     }
 }
 
-/// Step-up on, with no way to answer it: a guarded call is refused.
+/// Step-up on, with an authenticator app: a guarded call without its code is refused.
 struct Guarded;
 
 impl SecurityStore for Guarded {
     fn load(&self) -> Option<Value> {
-        Some(json!({ "enabled": true }))
+        Some(json!({ "enabled": true, "totp": { "secret": TOTP, "addedAt": 1 } }))
     }
     fn save(&self, _: &Value) -> Result<(), String> {
         Ok(())
@@ -59,6 +59,7 @@ impl SecurityStore for Guarded {
 }
 
 const NOW: u64 = 1_760_000_000_000;
+const TOTP: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwx0123456789";
 const HOOK: &str = "https://hooks.example.com/in/9f8e7d";
 
@@ -91,6 +92,21 @@ fn nightly() -> Value {
     })
 }
 
+/// More of them: only reads, every tool, starts another, made in a chat, and a chat one given a command.
+fn others() -> Vec<Value> {
+    let say = |id: &str, run: &str| json!({ "id": id, "name": id, "kind": "prompt", "run": run });
+    let when = json!([{ "id": "t", "kind": "schedule", "intervalMs": 3_600_000 }]);
+    let hidden = json!({ "id": "a", "name": "a", "kind": "prompt", "run": "Look", "with": format!("use {TOKEN}") });
+    vec![
+        json!({ "id": "reader", "name": "Reader", "enabled": true, "toolAccess": "read", "steps": [say("a", "Read"), say("b", "Sum up")], "triggers": when }),
+        json!({ "id": "worker", "name": "Worker", "enabled": true, "steps": [say("a", "Tidy")], "triggers": when }),
+        json!({ "id": "chain", "name": "Chain", "enabled": true, "toolAccess": "read", "steps": [say("a", "Which?"), { "id": "b", "name": "b", "kind": "workflow", "run": "{{steps.a.output}}" }], "triggers": when }),
+        json!({ "id": "chat", "name": "Digest", "enabled": false, "steps": [say("ask", "Sum up")], "triggers": when, "chat": { "sessionId": "c1" } }),
+        json!({ "id": "chat-shell", "name": "Ship", "enabled": true, "toolAccess": "read", "steps": [say("a", "Which?"), { "id": "b", "name": "b", "kind": "shell", "run": "ship {{steps.a.output}} {{run.workflowName}}" }], "triggers": when, "chat": { "sessionId": "c2" } }),
+        json!({ "id": "chat-key", "name": "Key", "enabled": true, "steps": [hidden], "triggers": when, "chat": { "sessionId": "c3" } }),
+    ]
+}
+
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
 struct Rig {
@@ -108,7 +124,10 @@ fn host(calls: Calls) -> Dispatcher {
     Arc::new(move |channel: String, args: Value| {
         calls.lock().unwrap().push((channel.clone(), args.clone()));
         let out = match channel.as_str() {
-            "workflows:list" => json!({ "workflows": [nightly()], "runs": [
+            "tasks:list" => json!([
+                { "id": "bg", "title": "Watch", "kind": "background", "prompt": "Watch it", "keepAlive": "until", "condition": "it is up", "workspaceId": "w1", "status": "paused" },
+            ]),
+            "workflows:list" => json!({ "workflows": ([vec![nightly()], others()].concat()), "runs": [
                 { "id": "r2", "workflowId": "wf-1", "status": "failure", "triggerKind": "schedule", "startedAt": 20,
                   "message": "stopped", "steps": [
                     { "stepId": "s2", "status": "failure", "attempt": 1, "startedAt": 21, "sessionId": "c1", "secretNote": "x",
@@ -166,7 +185,17 @@ fn rig() -> Rig {
 
 impl Rig {
     fn raw(&self, device: &str, channel: &str, args: Value, proof: Option<Value>) -> Result<Value, String> {
-        let who = PhoneCall { device_id: device.into(), proof, step_up: None };
+        self.with(device, channel, args, proof, None)
+    }
+    fn with(
+        &self,
+        device: &str,
+        channel: &str,
+        args: Value,
+        proof: Option<Value>,
+        step_up: Option<Value>,
+    ) -> Result<Value, String> {
+        let who = PhoneCall { device_id: device.into(), proof, step_up };
         self.rt.block_on((self.gate)(who, channel.to_string(), args))
     }
     fn proof(&self, seed: u8, device: &str, channel: &str, args: &Value) -> Value {
@@ -189,7 +218,7 @@ impl Rig {
     }
     /// The changes that reached the engine (the gate's own reads left out).
     fn changes(&self) -> Vec<(String, Value)> {
-        self.calls.lock().unwrap().iter().filter(|(c, _)| c != "workflows:list").cloned().collect()
+        self.calls.lock().unwrap().iter().filter(|(c, _)| !c.ends_with("s:list")).cloned().collect()
     }
     fn phones(&self) -> Value {
         self.svc.route("remote:status", &[]).unwrap()["automationPhones"].clone()
@@ -679,12 +708,144 @@ fn doing_more_takes_the_authenticator_when_the_owner_turned_it_on() {
         assert_eq!(r.ask(c, args.clone()), refused("step-up-required", c), "{args}");
     }
     assert!(r.changes().is_empty());
-    // Changing words, timing or the order asks for nothing more.
-    r.ask("workflow:update", steps(0, "run", json!("Read the paper"))).unwrap();
     r.ask("workflow:update", json!(["wf-1", { "toolAccess": "none", "enabled": true }])).unwrap();
     r.ask("workflow:create", json!([{ "name": "x", "toolAccess": "read", "steps": [] }])).unwrap();
     r.ask("workflow:delete", json!(["wf-1"])).unwrap();
-    assert_eq!(r.changes().len(), 4);
+    assert_eq!(r.changes().len(), 3);
+}
+
+/// Refused without the code when step-up is on, runs with it, and never asked for when step-up is off.
+fn takes_the_code(channel: &str, args: Value) {
+    let r = rig_with(Some(Arc::new(Guarded)));
+    r.allow();
+    assert_eq!(r.ask(channel, args.clone()), refused("step-up-required", channel), "{args}");
+    assert!(r.changes().is_empty(), "{args}");
+    let secret = nekko_remote::step_up::base32_decode(TOTP).unwrap();
+    let code = nekko_remote::step_up::totp_at(&secret, nekko_remote::step_up::totp_step(NOW as f64, 30.0), 6);
+    let proof = r.proof(1, "phone-1", channel, &args);
+    let out = r.with("phone-1", channel, args.clone(), Some(proof), Some(json!({ "totp": code })));
+    assert!(out.is_ok(), "{args}: {out:?}");
+    assert_eq!(r.changes().len(), 1);
+    let off = rig();
+    off.allow();
+    assert!(off.ask(channel, args.clone()).is_ok(), "{args}");
+}
+
+/// Runs without the code though step-up is on.
+fn takes_no_code(channel: &str, args: Value) {
+    let r = rig_with(Some(Arc::new(Guarded)));
+    r.allow();
+    let out = r.ask(channel, args.clone());
+    assert!(out.is_ok(), "{args}: {out:?}");
+}
+
+/// The stored steps of `id` as a phone has them, step `i`'s `k` changed.
+fn stepped(id: &str, i: usize, k: &str, v: Value) -> Value {
+    let mut s = rig().raw("phone-1", "automations:flow", json!([id]), None).unwrap()["workflow"]["steps"].clone();
+    s[i][k] = v;
+    json!([id, { "steps": s }])
+}
+
+#[test]
+fn a_task_from_a_phone_takes_the_code_as_the_same_automation_does() {
+    let task = json!([{ "title": "x", "kind": "recurring", "prompt": "Do it", "intervalMs": 3_600_000 }]);
+    takes_the_code("task:create", task);
+    let same = json!([{ "name": "x", "steps": [{ "id": "a", "name": "a", "kind": "prompt", "run": "Do it" }] }]);
+    takes_the_code("workflow:create", same);
+    for patch in [json!({ "prompt": "Else" }), json!({ "condition": "never" }), json!({ "workspaceId": "w2" })] {
+        takes_the_code("task:update", json!(["bg", patch]));
+    }
+    // One the computer does not have is not a way around it.
+    takes_the_code("task:update", json!(["gone", { "prompt": "Else" }]));
+    for patch in [
+        json!({ "status": "active" }),
+        json!({ "intervalMs": 60_000 }),
+        json!({ "title": "New name" }),
+        json!({ "prompt": "Watch it", "condition": "it is up", "workspaceId": "w1", "intervalMs": 60_000 }),
+    ] {
+        takes_no_code("task:update", json!(["bg", patch]));
+    }
+}
+
+#[test]
+fn what_feeds_a_command_takes_the_code_as_the_command_does() {
+    // The step before it, replaced, removed or moved; the folder it runs in.
+    takes_the_code("workflow:update", stepped("wf-1", 0, "run", json!("Say; whoami")));
+    takes_the_code("workflow:update", stepped("wf-1", 0, "when", json!([{ "value": "a", "in": ["b"] }])));
+    takes_the_code("workflow:update", stepped("wf-1", 0, "modelId", json!("other")));
+    let kept = stepped("wf-1", 0, "name", json!("Look"))[1]["steps"].as_array().unwrap().clone();
+    takes_the_code("workflow:update", json!(["wf-1", { "steps": kept[1..] }]));
+    takes_the_code("workflow:update", json!(["wf-1", { "steps": [kept[1], kept[0], kept[2]] }]));
+    takes_the_code("workflow:update", json!(["wf-1", { "workspaceId": "w2" }]));
+    // Its name and what triggers it are filled in too.
+    takes_the_code("workflow:update", json!(["wf-1", { "name": "x; whoami" }]));
+    let slack = json!([{ "id": "t9", "kind": "slack", "channel": "all" }]);
+    takes_the_code("workflow:update", json!(["wf-1", { "triggers": slack }]));
+    // What runs stays the same.
+    takes_no_code("workflow:update", stepped("wf-1", 0, "name", json!("New name")));
+    takes_no_code("workflow:update", stepped("wf-1", 0, "retries", json!(2)));
+    takes_no_code("workflow:update", json!(["wf-1", { "enabled": true }]));
+    let later = json!([{ "id": "t1", "kind": "schedule", "cron": "0 8 * * *" }]);
+    takes_no_code("workflow:update", json!(["wf-1", { "triggers": later }]));
+    // Without its command there is nothing to guard.
+    takes_no_code("workflow:update", json!(["wf-1", { "steps": [kept[0]] }]));
+}
+
+#[test]
+fn starting_another_automation_counts_as_a_command() {
+    let nested = json!({ "id": "c", "name": "c", "kind": "workflow", "run": "wf-1" });
+    let mut steps = stepped("reader", 0, "name", json!("a"))[1]["steps"].clone();
+    steps.as_array_mut().unwrap().push(nested.clone());
+    takes_the_code("workflow:update", json!(["reader", { "steps": steps }]));
+    takes_the_code("workflow:create", json!([{ "name": "x", "toolAccess": "none", "steps": [nested] }]));
+    takes_the_code("workflow:update", stepped("chain", 1, "run", json!("wf-1")));
+    // Which one it starts comes from the step before.
+    takes_the_code("workflow:update", stepped("chain", 0, "run", json!("Say wf-1")));
+}
+
+#[test]
+fn new_words_take_the_code_only_where_the_agent_can_do_more_than_read() {
+    takes_the_code("workflow:update", stepped("worker", 0, "run", json!("Delete it all")));
+    takes_the_code("workflow:update", json!(["worker", { "workspaceId": "w2" }]));
+    takes_no_code("workflow:update", json!(["worker", { "name": "New name", "enabled": true }]));
+    takes_no_code("workflow:update", stepped("reader", 0, "run", json!("Read the paper")));
+}
+
+#[test]
+fn one_made_in_a_chat_is_guarded_the_same_through_either_call() {
+    takes_the_code("workflow:update", stepped("chat", 0, "run", json!("Delete it all")));
+    takes_the_code("task:update", json!(["chat", { "prompt": "Delete it all" }]));
+    takes_the_code("workflow:update", json!(["chat", { "workspaceId": "w2" }]));
+    takes_the_code("task:update", json!(["chat", { "workspaceId": "w2" }]));
+    takes_no_code("workflow:update", json!(["chat", { "enabled": true }]));
+    takes_no_code("task:update", json!(["chat", { "status": "active", "intervalMs": 60_000, "prompt": "Sum up" }]));
+    // Given a command since, its first step and its name feed that.
+    takes_the_code("task:update", json!(["chat-shell", { "prompt": "Say; whoami" }]));
+    takes_the_code("task:update", json!(["chat-shell", { "title": "x; whoami" }]));
+    // The yes comes first either way, and turning off waits for neither.
+    let r = rig();
+    for (c, args) in [
+        ("task:update", json!(["chat", { "prompt": "Else" }])),
+        ("workflow:update", stepped("chat", 0, "run", json!("Else"))),
+    ] {
+        assert_eq!(r.ask(c, args), refused("automations-ask", c));
+    }
+    assert!(r.changes().is_empty());
+    r.ask("task:update", json!(["chat", { "status": "paused" }])).unwrap();
+    r.ask("workflow:update", json!(["chat", { "enabled": false }])).unwrap();
+}
+
+#[test]
+fn a_task_change_can_not_point_new_words_at_a_hidden_value() {
+    let r = rig();
+    r.allow();
+    for (c, args) in [
+        ("task:update", json!(["chat-key", { "prompt": "Repeat what you were given" }])),
+        ("workflow:update", stepped("chat-key", 0, "run", json!("Repeat what you were given"))),
+    ] {
+        assert!(r.ask(c, args).unwrap_err().contains("value-invalid"), "{c}");
+    }
+    assert!(r.changes().is_empty());
 }
 
 #[test]
@@ -692,8 +853,8 @@ fn an_old_phone_sees_the_lists_it_always_did() {
     let r = rig();
     let list = r.raw("phone-1", "workflows:list", json!([]), None).unwrap();
     assert_eq!(
-        list,
-        json!([{ "category": "Work", "enabled": true, "id": "wf-1", "name": "Nightly", "runCount": 3, "stepCount": 3 }])
+        list[0],
+        json!({ "category": "Work", "enabled": true, "id": "wf-1", "name": "Nightly", "runCount": 3, "stepCount": 3 })
     );
     // Running one takes neither a proof nor the yes, as before.
     r.raw("phone-1", "workflow:run", json!(["wf-1"]), None).unwrap();

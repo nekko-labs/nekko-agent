@@ -154,7 +154,13 @@ iPhone and Android have the same features, each in its own platform's style.
 - **Turning off never waits for the yes.** A patch that is exactly `{ enabled: false }` or `{ status: 'paused' }` passes without it. Anything beside it makes it an ordinary change. The Change switch and the proof still apply.
 - **Reading a flow.** `automations:flow` gives a phone one automation's steps. Values that look like credentials, environment values and webhook secrets arrive as hidden markers. Saving a marker back restores the value only in the same step with nothing else in it changed, so a phone cannot move a hidden value into a step that sends it somewhere. `automations:access` tells a phone whether it has the yes.
 - **What a phone can never set.** A webhook secret (the computer makes a new one and does not show it to the phone), another agent profile, and fields the computer keeps for itself. Unknown fields are refused, not dropped. Copying an automation and sending it a made-up event stay on the computer.
-- **Changes that widen what an automation may do** also take the authenticator code when it is set up: a new or changed command step, wider tools, dropping "local models only", or a new webhook start.
+- **Changes that let an automation do more** also take the authenticator code when it is set up:
+  - wider tools, dropping "local models only" or the separate checkout for a pull request, and a new webhook start;
+  - making a task, or an automation with every tool. A task has every tool of its folder;
+  - in one that runs commands, starts another automation or has more than reading tools: any change to what its steps do, to their order, or to its folder. A command is filled in from the steps before it, so an edit to any of them can change what runs;
+  - in one that runs commands or starts another automation: its name and what triggers it, except its times. Those are filled in too;
+  - for a task: its words, its end condition or its folder.
+  Turning one back on, changing its times, and renaming one without commands never take the code. An automation made in a chat is judged the same whether the phone changes it as a task or as an automation.
 - **The yes is a large one.** An automation can run commands, so a phone that has the yes can in effect run commands on that computer. The question says so.
 - **Activity.** Every one of these calls is in that phone's activity, done or refused, with the reason.
 - **Old and new together.** An old phone never calls these and works as before. A new phone on an old computer is refused `channel-denied`, as today.

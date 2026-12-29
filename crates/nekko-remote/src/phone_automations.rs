@@ -581,15 +581,40 @@ pub fn prepare(was: Option<&Value>, mut fields: Value, secret: &dyn Fn() -> Stri
     Ok(fields)
 }
 
+/// The rank of `read`.
+const READS: usize = 1;
+
 /// `WorkflowToolAccess`, from least to most; not set is the whole workspace.
 fn access_rank(w: &Value) -> usize {
     ["none", "read", "allowlist"].iter().position(|a| w["toolAccess"] == **a).unwrap_or(3)
 }
 
+/// What the steps do, in order: everything but their names, retries and time limits.
+fn acts(w: &Value) -> Vec<Map<String, Value>> {
+    let steps = w["steps"].as_array().into_iter().flatten().filter_map(Value::as_object);
+    let does = |(k, v): &(&String, &Value)| !v.is_null() && !["name", "retries", "timeoutSec"].contains(&k.as_str());
+    steps.map(|s| s.iter().filter(does).map(|(k, v)| (k.clone(), v.clone())).collect()).collect()
+}
+
+/// The triggers whose words reach the steps (`{{trigger.text}}`), on or off.
+fn events(w: &Value) -> Vec<Map<String, Value>> {
+    let all = w["triggers"].as_array().into_iter().flatten().filter_map(Value::as_object);
+    let says = |t: &&Map<String, Value>| !t.get("kind").is_some_and(|k| k == "schedule" || k == "manual");
+    let what = |(k, v): &(&String, &Value)| !v.is_null() && *k != "enabled";
+    all.filter(says).map(|t| t.iter().filter(what).map(|(k, v)| (k.clone(), v.clone())).collect()).collect()
+}
+
 /// Whether the change lets an automation do more on the computer than it did:
-/// a new or changed command, more tools, a local-only automation let onto the
-/// internet, a pull request run outside its own checkout, or a new address
-/// others can start it from. A new automation is measured against one that only reads.
+/// more tools, a local-only automation let onto the internet, a pull request
+/// run outside its own checkout, or a new address others can start it from.
+///
+/// One that already runs commands, starts another automation or has more than
+/// reading tools does something new whenever its steps or its folder change: a
+/// command is filled in from the steps before it (`{{steps.a.output}}`), so an
+/// edit to any of them can change what runs. The automation's own name and what
+/// triggers it are filled in too, so for a command those count as well.
+///
+/// A new automation is measured against one that only reads.
 pub fn widens(was: Option<&Value>, fields: &Value) -> bool {
     let nothing = json!({ "toolAccess": "read", "steps": [], "triggers": [] });
     let old = was.unwrap_or(&nothing);
@@ -603,17 +628,53 @@ pub fn widens(was: Option<&Value>, fields: &Value) -> bool {
     {
         return true;
     }
+    let runs = new["steps"].as_array().into_iter().flatten().any(|s| s["kind"] == "shell" || s["kind"] == "workflow");
+    if (runs || access_rank(&new) > READS) && (new["workspaceId"] != old["workspaceId"] || acts(&new) != acts(old)) {
+        return true;
+    }
+    if runs {
+        let had = events(old);
+        if new["name"] != old["name"] || events(&new).iter().any(|t| !had.contains(t)) {
+            return true;
+        }
+    }
     let steps = new["steps"].as_array().into_iter().flatten().any(|s| {
         let was = stored(Some(old), "steps", &s["id"]).unwrap_or(&Value::Null);
-        let shell = s["kind"] == "shell" && ["kind", "run", "cwd"].iter().any(|k| s[*k] != was[*k]);
         let had = was["allowedTools"].as_array().map_or(&[][..], Vec::as_slice);
         let tools = s["allowedTools"].as_array().into_iter().flatten().any(|t| !had.contains(t));
-        shell || tools || (was["tools"] == "none" && s["tools"] != "none")
+        tools || (was["tools"] == "none" && s["tools"] != "none")
     });
     let webhooks = new["triggers"].as_array().into_iter().flatten().any(|t| {
         t["kind"] == "webhook" && stored(Some(old), "triggers", &t["id"]).is_none_or(|w| w["kind"] != "webhook")
     });
     steps || webhooks
+}
+
+/// A phone's `task:update` of an automation made in a chat (#5803), as the
+/// `workflow:update` it amounts to, so [`prepare`] and [`widens`] judge both alike.
+pub fn task_fields_of(was: &Value, patch: &Value) -> Value {
+    let mut out = Map::new();
+    for (from, to) in [("title", "name"), ("workspaceId", "workspaceId")] {
+        if let Some(v) = patch.get(from) {
+            out.insert(to.into(), v.clone());
+        }
+    }
+    if let Some(prompt) = patch.get("prompt").filter(|p| **p != was["steps"][0]["run"]) {
+        let mut steps: Vec<Value> = was["steps"].as_array().into_iter().flatten().map(step_view).collect();
+        if let Some(first) = steps.first_mut() {
+            first["run"] = prompt.clone();
+        }
+        out.insert("steps".into(), Value::Array(steps));
+    }
+    Value::Object(out)
+}
+
+/// Whether a `task:update` gives a task something new to do. A task has every
+/// tool of its folder, so new words, a new end condition or another folder
+/// count; its times, its name and turning it back on do not. `was` is null for
+/// a task the computer does not have.
+pub fn task_widens(was: &Value, patch: &Value) -> bool {
+    ["prompt", "condition", "workspaceId"].iter().any(|k| patch.get(k).is_some_and(|v| *v != was[*k]))
 }
 
 /// A new webhook secret: 32 random bytes, hex.

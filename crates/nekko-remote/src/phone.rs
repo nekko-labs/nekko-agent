@@ -1747,6 +1747,21 @@ impl Gate {
             let was = was.ok_or_else(|| denied("value-invalid", "automation id").to_string())?;
             args[1] = auto::prepare(Some(was), args[1].take(), &auto::new_secret).map_err(refuse)?;
             widens = auto::widens(Some(was), &args[1]);
+        } else if channel == "task:create" {
+            // A task has every tool of its folder, as an automation made without `toolAccess` does.
+            widens = true;
+        } else if channel == "task:update" && !off {
+            let id = args[0].as_str().unwrap_or_default();
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            if let Some(was) = auto::find(&all, id) {
+                let fields = auto::task_fields_of(was, &args[1]);
+                let fields = auto::prepare(Some(was), fields, &auto::new_secret).map_err(refuse)?;
+                widens = auto::widens(Some(was), &fields);
+            } else {
+                let all = (self.run)("tasks:list".to_string(), json!([])).await?;
+                let was = all.as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(id));
+                widens = auto::task_widens(was.unwrap_or(&Value::Null), &args[1]);
+            }
         }
         if !off {
             match self.devices.automations_asked(&who.device_id) {
