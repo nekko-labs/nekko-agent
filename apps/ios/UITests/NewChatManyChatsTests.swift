@@ -4,10 +4,10 @@ import XCTest
 /// grows under a photo, and the model picker marks the pick in Recent and keeps its account in view.
 @MainActor
 final class NewChatManyChatsTests: XCTestCase {
-    private func launch(chats: String? = nil) -> XCUIApplication {
+    private func launch(chats: String? = nil, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestManyChats", chats ?? ProcessInfo.processInfo.environment["NEKKO_MANY_CHATS"] ?? "1500", "-uiTestReset", "YES",
-                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"]
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"] + extra
         app.launch()
         return app
     }
@@ -45,9 +45,7 @@ final class NewChatManyChatsTests: XCTestCase {
 
     /// The rows dissolve before the slim bar, and scrolled to the end the last one rests clear of the fade.
     func testRowsFadeBeforeTheSlimBar() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .unspecified }
-        let app = launch(chats: "8")
+        let app = launch(chats: "8", extra: ["-theme", "nekko-plum"])
         let bar = app.buttons["agents.compose"]
         XCTAssertTrue(bar.waitForExistence(timeout: 30))
         let done = app.buttons["chats.group.status:done"]
