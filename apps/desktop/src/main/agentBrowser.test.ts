@@ -40,7 +40,7 @@ const fake = vi.hoisted(() => {
   return { Window, windows, jar, keptCookies, keptClear };
 });
 vi.mock('electron', () => ({ BrowserWindow: fake.Window, session: { fromPartition: () => ({ cookies: fake.keptCookies, clearStorageData: fake.keptClear }) }, app: { userAgentFallback: 'test', getPath: () => '' }, desktopCapturer: { getSources: async () => [] } }));
-import { KEPT_PARTITION, errorLine, startAgentBrowser, tabRenderer, withFramesAwake, type BrowserDriver } from './agentBrowser.js';
+import { KEPT_PARTITION, errorLine, freePath, plainFileName, startAgentBrowser, tabRenderer, withFramesAwake, type BrowserDriver } from './agentBrowser.js';
 
 afterEach(() => { fake.windows.length = 0; fake.jar.length = 0; fake.keptClear.mockClear(); });
 
@@ -157,6 +157,95 @@ describe('private Electron browser bridge', () => {
       await task('signIn', { sites: ['fly.io'] });
       expect(await task('signInEnd')).toEqual({ done: true, host: 'fly.io' });
       expect(win.hide).toHaveBeenCalledTimes(2);
+    } finally { bridge.close(); }
+  });
+
+  it('holds a download of a web task until the person answers, and only then puts it in the folder', async () => {
+    const { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const folder = mkdtempSync(join(tmpdir(), 'nekko-chat-'));
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver, downloadPollMs: 20, downloadSettleMs: 0 });
+    const post = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', sites: ['fly.io'], ...input }) })).json();
+    // What Electron hands `will-download`: the item writes to the path it is given.
+    const download = (name: string, total = 5) => {
+      const handlers = new Map<string, (...args: any[]) => void>();
+      const item = {
+        path: '', cancelled: false,
+        getFilename: () => name, getURL: () => 'https://files.storage.example/abc', getTotalBytes: () => total, getReceivedBytes: () => 5,
+        setSavePath(path: string) { this.path = path; },
+        cancel() { this.cancelled = true; },
+        on: (event: string, cb: (...args: any[]) => void) => handlers.set(event, cb),
+        once: (event: string, cb: (...args: any[]) => void) => handlers.set(event, cb),
+        finish(state = 'completed') { if (state === 'completed') writeFileSync(this.path, 'bytes'); handlers.get('done')?.({}, state); },
+      };
+      const event = { prevented: false, preventDefault() { this.prevented = true; } };
+      const win = fake.windows.find((w) => !w.destroyed)!;
+      const onDownload = win.webContents.session.on.mock.calls.find((c: any[]) => c[0] === 'will-download')![1];
+      onDownload(event, item, win.webContents);
+      return { item, event };
+    };
+    try {
+      await post({ action: 'navigate', url: 'https://fly.io/billing' });
+      const first = download('../../Invoice Nov.pdf');
+      expect(first.event.prevented).toBe(false);
+      expect(first.item.path).not.toContain(folder);
+      const reply = await post({ action: 'click', selector: '#download' });
+      expect(reply.downloads).toEqual([{ id: expect.any(String), name: 'Invoice Nov.pdf', host: 'fly.io', bytes: 5 }]);
+      // Told once: the next step does not repeat it.
+      expect((await post({ action: 'click', selector: '#next' })).downloads).toBeUndefined();
+      const { id } = reply.downloads[0];
+      expect(readdirSync(folder)).toEqual([]);
+      // Agreed, but still arriving.
+      expect(await post({ tool: 'webTask', op: 'downloadSave', id, dir: folder, name: 'Invoice Nov.pdf' })).toEqual({ done: false });
+      first.item.finish();
+      const saved = await post({ tool: 'webTask', op: 'downloadSave', id, dir: folder, name: 'Invoice Nov.pdf' });
+      expect(saved).toEqual({ done: true, path: join(folder, 'Invoice Nov.pdf'), bytes: 5 });
+      expect(readFileSync(saved.path, 'utf8')).toBe('bytes');
+      expect(existsSync(first.item.path)).toBe(false);
+
+      // The same name again never replaces the first file.
+      const second = download('Invoice Nov.pdf');
+      second.item.finish();
+      const again = (await post({ action: 'click', selector: '#next' })).downloads[0];
+      expect((await post({ tool: 'webTask', op: 'downloadSave', id: again.id, dir: folder, name: again.name })).path).toBe(join(folder, 'Invoice Nov (2).pdf'));
+
+      // Declined: cancelled and deleted, nothing reaches the folder.
+      const third = download('setup.exe');
+      third.item.finish();
+      const unwanted = (await post({ action: 'click', selector: '#next' })).downloads[0];
+      expect(await post({ tool: 'webTask', op: 'downloadDrop', id: unwanted.id })).toEqual({ done: true });
+      await vi.waitFor(() => expect(existsSync(third.item.path)).toBe(false));
+      expect(readdirSync(folder).sort()).toEqual(['Invoice Nov (2).pdf', 'Invoice Nov.pdf']);
+
+      // A download that fails saves nothing.
+      const broken = download('report.csv');
+      const failing = (await post({ action: 'click', selector: '#next' })).downloads[0];
+      broken.item.finish('interrupted');
+      expect(await post({ tool: 'webTask', op: 'downloadSave', id: failing.id, dir: folder, name: 'report.csv' })).toEqual({ done: true });
+
+      // No more than three wait at once, and an oversized file is refused outright.
+      for (const name of ['a.pdf', 'b.pdf', 'c.pdf']) expect(download(name).event.prevented).toBe(false);
+      expect(download('d.pdf').event.prevented).toBe(true);
+      const waiting = (await post({ action: 'click', selector: '#next' })).downloads;
+      expect(waiting).toHaveLength(3);
+      // Closing the browser cancels what was still held.
+      await post({ action: 'close' });
+      expect(await post({ tool: 'webTask', op: 'downloadSave', id: waiting[0].id, dir: folder, name: 'a.pdf' })).toEqual({ done: true });
+      expect(readdirSync(folder)).toHaveLength(2);
+    } finally { bridge.close(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it('refuses every download in a chat without a web task', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    try {
+      await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', action: 'navigate', url: 'https://example.com/' }) });
+      const onDownload = fake.windows[0].webContents.session.on.mock.calls.find((c: any[]) => c[0] === 'will-download')![1];
+      const event = { prevented: false, preventDefault() { this.prevented = true; } };
+      onDownload(event, {}, fake.windows[0].webContents);
+      expect(event.prevented).toBe(true);
     } finally { bridge.close(); }
   });
 
@@ -549,5 +638,20 @@ describe('errorLine', () => {
     expect(errorLine({ message: 'denied\nstack' })).toBe('denied');
     expect(errorLine(new Error('first\nsecond'))).toBe('first');
     expect(errorLine('plain')).toBe('plain');
+  });
+});
+
+describe('download names', () => {
+  it('makes a page-given name a plain file name', () => {
+    expect(plainFileName('invoice.pdf')).toBe('invoice.pdf');
+    expect(plainFileName('../../.ssh/authorized_keys')).toBe('authorized_keys');
+    expect(plainFileName('C:\\Windows\\a:b?.txt')).toBe('a_b_.txt');
+    expect(plainFileName('.bashrc')).toBe('bashrc');
+    expect(plainFileName(' .. ')).toBe('download');
+    expect(plainFileName('x'.repeat(400))).toHaveLength(120);
+  });
+
+  it('never picks a path that exists', async () => {
+    expect(await freePath('/definitely/not/here', 'a.pdf')).toMatch(/a\.pdf$/);
   });
 });

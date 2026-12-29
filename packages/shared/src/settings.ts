@@ -521,6 +521,13 @@ export interface AppSettings {
   machineName?: string;
   phoneChanges?: boolean;
   /**
+   * Web tasks' standing download choices (spec/agents/web-tasks.md): save safe
+   * files (documents, images, spreadsheets) without asking, from any site of a
+   * task (`safeFiles`) or from the sites listed. Programs, installers, scripts
+   * and archives ask whatever is set here.
+   */
+  webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
+  /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.
    */

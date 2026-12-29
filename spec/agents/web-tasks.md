@@ -5,7 +5,7 @@ area: agents
 
 # Web tasks
 
-`[implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site. Implemented 2026-12-30: sign-ins kept on this computer, the sign-in window handed to the person, signing out. Engine and bridge unit-tested against scripted pages and a scripted window; not yet run against a live site, a live model or a real window. Downloads, the task and stop cards, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
+`[implemented 2026-12-29: one approval per task, the task's sites, and stops that ask before paying, typing a password, sending, deleting, running a script or acting on another site. Implemented 2026-12-30: sign-ins kept on this computer, the sign-in window handed to the person, signing out; downloads that ask before a file is kept, and the engine's side of the standing download choices. Engine and bridge unit-tested against scripted pages, a scripted window and scripted downloads; not yet run against a live site, a live model or a real window. The buttons that set a standing download choice, the task and stop cards, the reasons, the phone, settings, usage reports and screen control are planned, see Status]`
 
 **User intent (Philip, 2026-12-27):** "I want to add functionality for models to be able to utilize a browser and do work on behalf of the user."
 
@@ -76,6 +76,25 @@ Limits known today:
 - Cookies are protected on disk the way Chromium protects them on each OS (the keychain on macOS, DPAPI on Windows; on Linux it depends on the desktop's keyring).
 - What a signed-in page shows goes to the model the chat uses, like any page the agent reads.
 
+## Downloads
+
+`[implemented 2026-12-30: holding, asking, saving and the standing choices as a setting the engine reads. The buttons that set a standing choice are planned with the stop card and Settings > Browser]`
+
+A page of a web task may start a download: an invoice, an export, a receipt.
+
+- **Nothing reaches the person's folders without a yes.** The file arrives in a private holding folder under a random name, where nothing opens it. Nekko asks: the file's name, its size, the site, and the folder it would go to. Yes moves it into the chat's folder. No deletes it, and the agent is told not to fetch it another way.
+- **It asks in every mode**, YOLO included, like paying. An automation or workflow running unattended is refused.
+- **Standing choices.** The person can choose to always save safe files, or to always save them from one site. Safe files are documents, images and spreadsheets (PDF, text, CSV, Word, Excel, PowerPoint and their open formats, and common pictures), from a page on a site of the task. With a choice set those are saved without asking, and the audit trail says a download rule answered.
+- **What always asks.** Programs, installers, scripts, archives, macro documents, web pages and anything without a known extension ask every time, whatever is set. The kind is judged from the last extension of the name, so `invoice.pdf.exe` is a program.
+- **A download never replaces a file.** A name that is taken gets a number: `invoice (2).pdf`. The name comes from the site, so it is reduced to a plain file name first: no folders, no leading dot.
+- **Limits.** Three downloads may wait for an answer at once and a file over 1 GB is refused. Closing the browser cancels what is still held. A chat without a task refuses every download, as before.
+
+Limits known today:
+
+- The kind of a file is judged by its name, not its contents. A harmful file named `.pdf` is saved like a PDF; nothing here opens or runs what it saves.
+- The file is fetched before the person answers, as a browser does while it shows its own prompt. Declining deletes it.
+- The standing choices are a setting (`webTaskDownloads`) with no button yet.
+
 ### What the stops can and cannot promise
 
 The stops are judged from the page as it is: the words on a button, the type of a field, whether a form or a payment provider's frame takes a card, and the address. They catch the ordinary cases on ordinary sites, in English and Japanese.
@@ -91,7 +110,7 @@ The stops are judged from the page as it is: the words on a button, the type of 
 - Everything runs on the person's computer. No cloud browser is used.
 - Page content goes only to the model the chat uses.
 - The audit trail records that a stop was asked and how it was answered, never the prompt (it quotes labels and sites).
-- The browser is sandboxed, with downloads, popups and device permissions denied. A chat without a task keeps nothing; a task uses the kept profile above.
+- The browser is sandboxed, with popups and device permissions denied, and downloads denied outside a task. A chat without a task keeps nothing; a task uses the kept profile above.
 
 ## Status
 
@@ -101,10 +120,11 @@ Implemented:
 - Stops, found in the desktop bridge (`apps/desktop/src/main/agentBrowserStops.ts`) and asked by the engine.
 - An approval that asks in every mode for the built-in tools (`Approver::approve_always`).
 - The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
+- Downloads: held by the bridge, asked by the engine (`Approver::approve_download`), saved to the chat's folder; the `webTaskDownloads` setting.
 
 Planned, each its own change:
 
-- **Downloads.** Ask each time, with "always from this site" and "always save safe files" (documents, images and spreadsheets from a site in the task). Apps, installers, scripts and archives always ask.
+- **The download choices as buttons.** "Always from this site" and "always save safe files" on the download prompt and in Settings > Browser. The engine already honours the setting.
 - **The task and stop cards.** The plan as a card with its sites, the stop as a card that shows the step, and a live view with Pause and Take over.
 - **Why not.** After a stop is skipped, one optional tap: I didn't ask for this, wrong amount or item, I'll do it myself, not now, I don't trust it with this.
 - **Usage reports.** For people who have reports on: tasks started and ended, stops and how they were answered, the reason when one is given, take-overs. Fixed choices and counts only, with the kind of site and never its name, an amount, page text or the task's words.

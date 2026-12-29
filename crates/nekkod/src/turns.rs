@@ -4337,6 +4337,34 @@ impl nekko_tools::Approver for DaemonApprover {
         })
     }
 
+    /// A file a web task downloaded. The person's standing choices
+    /// (`webTaskDownloads` in settings) answer for a safe file from a site of
+    /// the task; anything else asks in every mode, and an unattended run
+    /// denies it (spec/agents/web-tasks.md).
+    fn approve_download<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        host: &'a str,
+        rule: bool,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            if rule && !self.shared.unattended.is_on() {
+                let settings = self.shared.stores.settings.store.get();
+                if download_rules(&settings).allows(host, true) {
+                    self.shared.audit(json!({
+                        "type": "approval", "callId": str_at(&call, "id").unwrap_or_default(),
+                        "tool": call.get("name"), "severity": "high", "answer": "approved",
+                        "by": { "via": "download rule" },
+                    }));
+                    return true;
+                }
+            }
+            self.turns.request_spend_approval(&self.shared, &call, reason).await
+        })
+    }
+
     /// A browser step that would pay or type a password: asked like a spend,
     /// in every mode (spec/agents/web-tasks.md).
     fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> nekko_tools::BoxFuture<'a, bool> {
@@ -4344,6 +4372,21 @@ impl nekko_tools::Approver for DaemonApprover {
             let call = serde_json::to_value(call).unwrap_or(Value::Null);
             self.turns.request_spend_approval(&self.shared, &call, reason).await
         })
+    }
+}
+
+/// The `webTaskDownloads` setting: `{ safeFiles?: bool, sites?: [host] }`.
+fn download_rules(settings: &Value) -> nekko_web::web_task::DownloadRules {
+    let rules = settings.get("webTaskDownloads");
+    nekko_web::web_task::DownloadRules {
+        safe_files: rules.and_then(|r| r.get("safeFiles")) == Some(&Value::Bool(true)),
+        sites: rules
+            .and_then(|r| r.get("sites"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter().filter_map(Value::as_str).filter_map(|s| nekko_web::web_task::normalize_site(s).ok()).collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

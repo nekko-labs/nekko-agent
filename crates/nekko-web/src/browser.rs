@@ -277,6 +277,85 @@ async fn approve_always(call: &ToolCall, ctx: &ToolContext, reason: &str) -> boo
     }
 }
 
+/// Keeping a downloaded file: the person's standing choices may answer for a
+/// safe file from a site of the task, otherwise it asks in every mode.
+async fn approve_download(call: &ToolCall, ctx: &ToolContext, reason: &str, host: &str, rule: bool) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_download(call, reason, host, rule) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// The files a step started downloading. The bridge holds each one outside
+/// the person's folders; here the person (or their standing choice) decides
+/// whether it is kept, and only then does it reach the chat's folder. Returns
+/// what the model is told about each.
+async fn settle_downloads(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: &dyn Bridge,
+    browsers: &Browsers,
+    sites: &[String],
+    downloads: &[Value],
+) -> Vec<String> {
+    let folder = ctx.default_cwd.clone().or_else(|| ctx.workspaces.first().map(|w| w.path.clone()));
+    let mut notes = Vec::new();
+    for download in downloads.iter().take(web_task::MAX_DOWNLOADS) {
+        let text = |key: &str| download.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (id, host) = (text("id"), text("host"));
+        if id.is_empty() {
+            continue;
+        }
+        let name = web_task::download_name(&text("name"));
+        let drop = || async {
+            let _ = web_task_op(bridge, &Cancel::new(), sid, "downloadDrop", json!({ "id": id })).await;
+        };
+        let Some(folder) = folder.as_deref() else {
+            drop().await;
+            notes.push(format!("{name} was not saved: this chat has no folder to save it in."));
+            continue;
+        };
+        let safe = web_task::safe_download(&name);
+        let bytes = download.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+        let rule = safe && !host.is_empty() && web_task::host_in_sites(&host, sites);
+        let from = if host.is_empty() { "this page" } else { &host };
+        let reason = web_task::download_reason(&name, from, bytes, safe, folder);
+        if !approve_download(call, ctx, &reason, &host, rule).await {
+            drop().await;
+            notes.push(format!(
+                "{name} was not saved: the person chose not to keep it. Do not download it again another way."
+            ));
+            continue;
+        }
+        let deadline = tokio::time::Instant::now() + web_task::DOWNLOAD_LIMIT;
+        let note = loop {
+            let wait = json!({ "id": id, "dir": folder, "name": name });
+            match web_task_op(bridge, &ctx.cancel, sid, "downloadSave", wait).await {
+                Ok(v) if v.get("done") == Some(&json!(true)) => {
+                    break match v.get("path").and_then(Value::as_str) {
+                        Some(path) => format!("Saved {name} to {path}."),
+                        None => format!("{name} did not finish downloading; nothing was saved."),
+                    };
+                }
+                Ok(_) if tokio::time::Instant::now() < deadline && !ctx.cancel.is_cancelled() => {
+                    // A long download is use: the task does not run out meanwhile.
+                    browsers.task_sites(sid);
+                }
+                other => {
+                    drop().await;
+                    break match other {
+                        Err(e) => format!("{name} was not saved: {e}"),
+                        Ok(_) => format!("{name} was not saved: the download took too long or was stopped."),
+                    };
+                }
+            }
+        };
+        notes.push(note);
+    }
+    notes
+}
+
 /// A web task request to the bridge that is not a page action.
 async fn web_task_op(bridge: &dyn Bridge, cancel: &Cancel, sid: &str, op: &str, extra: Value) -> Result<Value, String> {
     let mut body = extra.as_object().cloned().unwrap_or_default();
@@ -652,7 +731,14 @@ pub async fn browser_tool(
                     .unwrap_or_else(|| "In-app browser action failed.".into()),
             );
         }
-        let output = result.get("output").filter(|o| !o.is_null()).map(js::display);
+        let mut output = result.get("output").filter(|o| !o.is_null()).map(js::display);
+        if let (Some(sites), Some(downloads)) = (&task, result.get("downloads").and_then(Value::as_array)) {
+            let notes = settle_downloads(call, ctx, &sid, bridge, browsers, sites, downloads).await;
+            if !notes.is_empty() {
+                let before = output.take().filter(|o| !o.is_empty());
+                output = Some(before.into_iter().chain(notes).collect::<Vec<_>>().join("\n"));
+            }
+        }
         if action == "screenshot" {
             let image = result.get("image");
             let data = image.and_then(|i| i.get("data")).and_then(Value::as_str).filter(|d| !d.is_empty());
