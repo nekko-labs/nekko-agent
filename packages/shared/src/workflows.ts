@@ -573,8 +573,8 @@ export interface NewWorkflow {
   toolAccess?: import('./workflow-access.js').WorkflowToolAccess | null;
   prCheckout?: boolean | null;
   runPolicy?: import('./tasks.js').AutomationRunPolicy | null;
-  /** The chat it was made in, which its runs answer in. */
-  chat?: { sessionId: string };
+  /** Made in a chat. Without a `sessionId` its first run makes the chat its runs answer in. */
+  chat?: { sessionId?: string };
 }
 
 /**

@@ -30,7 +30,6 @@ pub struct Context<'a> {
     /// The automations there are (`workflows:list`), to change one.
     pub workflows: &'a [Value],
     /// The chat it is drafted in: it runs there, in that chat's folder.
-    pub session_id: &'a str,
     pub workspace_id: Option<&'a str>,
     /// The chat's model, when it may run with nobody there.
     pub model: Option<(&'a str, &'a str)>,
@@ -646,7 +645,9 @@ where
         draft.insert("providerId".into(), json!(provider));
         draft.insert("modelId".into(), json!(model));
     }
-    draft.insert("chat".into(), json!({ "sessionId": ctx.session_id }));
+    // Made in a chat, but it answers in a chat of its own, made at its first run:
+    // a run lays its limits and model on its chat, which must not be the person's.
+    draft.insert("chat".into(), json!({}));
     let draft = Value::Object(draft);
     let mut text = format!(
         "The user now sees a card with this draft:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that they turn it on with the button on the card.",

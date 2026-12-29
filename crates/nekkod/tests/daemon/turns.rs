@@ -3300,7 +3300,7 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
     let card = &all[2]["automation"];
     assert_eq!(card["kind"], "new", "{}", all[2]);
     assert_eq!(card["draft"]["triggers"][0]["cron"], "0 8 * * 1-5");
-    assert_eq!(card["draft"]["chat"]["sessionId"], "s_draft");
+    assert_eq!(card["draft"]["chat"], json!({}), "its runs never land in, or limit, this chat");
     assert!(card["draft"].get("enabled").is_none());
     let read = model.requests.lock().unwrap().last().unwrap().to_string();
     assert!(!read.contains("allowedTools"), "the model reads the words, not the card's data");

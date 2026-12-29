@@ -23,7 +23,6 @@ fn main() {
     let ctx = Context {
         now: input["now"].as_f64().expect("now"),
         workflows: &workflows,
-        session_id: "s",
         workspace_id: Some("w"),
         model: Some(("p", "m")),
         refused: None,

@@ -18,7 +18,6 @@ fn call_with(input: Value, workflows: &[Value], change: impl FnOnce(&mut Context
     let mut ctx = Context {
         now: NOW,
         workflows,
-        session_id: "s_chat",
         workspace_id: Some("ws"),
         model: Some(("p", "m")),
         refused: None,
@@ -65,7 +64,7 @@ fn a_whole_request_becomes_a_new_workflow_that_reads_only() {
             "workspaceId": "ws",
             "providerId": "p",
             "modelId": "m",
-            "chat": { "sessionId": "s_chat" },
+            "chat": {},
         })
     );
 }

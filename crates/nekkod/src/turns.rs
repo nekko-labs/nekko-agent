@@ -5434,7 +5434,7 @@ impl TurnTools {
         let workflows = self.shared.stores.automation.workflows.clone();
         let settings = self.shared.stores.settings.store.clone();
         let policy = self.turns.claude_policy.clone();
-        let (sid, provider, model) = (self.shared.session_id.clone(), self.provider_id.clone(), self.model_id.clone());
+        let (provider, model) = (self.provider_id.clone(), self.model_id.clone());
         let drafted = tokio::task::spawn_blocking(move || {
             use nekko_automation::draft;
             let settings = settings.shared();
@@ -5453,7 +5453,6 @@ impl TurnTools {
                 &draft::Context {
                     now: js::now_ms() as f64,
                     workflows: &list,
-                    session_id: &sid,
                     workspace_id: str_at(&session, "workspaceId"),
                     model,
                     refused: refused.as_deref(),

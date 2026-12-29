@@ -18,7 +18,7 @@ import { AutomationProposalCard, AutomationProposals, type AutomationProposalsVa
 const draft: NewWorkflow = {
   name: 'Morning mail', triggers: [{ id: 't1', kind: 'schedule', cron: '0 8 * * 1-5' }], toolAccess: 'allowlist', notify: 'always',
   steps: [{ id: 'read', name: 'Read', kind: 'prompt', run: 'Say who is waiting.', allowedTools: ['Read', 'Bash(gh *)'] }],
-  providerId: 'cloud', modelId: 'big', chat: { sessionId: 's1' },
+  providerId: 'cloud', modelId: 'big', chat: {},
 };
 const change: AutomationProposal = {
   kind: 'change', at: 1, workflowId: 'w1', name: 'Morning mail', updatedAt: 5,
