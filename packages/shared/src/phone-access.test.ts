@@ -92,7 +92,7 @@ describe('phone channel allowlist', () => {
       'data:wipe', 'settings:reset', 'remote:revoke', 'remote:rotate', 'remote:enable', 'remote:pair',
       'terminal:run', 'terminal:update', 'terminals:list:native', 'terminal:attach', 'file:write',
       'voice:install', 'voice:uninstall', 'connector:connect', 'connector:disconnect',
-      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'task:create',
+      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'workflow:duplicate', 'workflow:event',
       'turn:pending', 'runner:list', 'runner:connect', 'runner:githubStart', 'runner:githubCancel', 'runner:setForkApproval', 'no:such',
     ]) {
       expect(phoneChannelAllowed(c), c).toBe(false);

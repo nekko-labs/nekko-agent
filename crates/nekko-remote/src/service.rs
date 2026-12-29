@@ -9,6 +9,7 @@ use crate::client::SigningKey;
 use crate::fleet::{Admitted, Binding, FleetGate};
 use crate::hello::{self, Grant, PAIRING_TTL_MS, Random, Verdict};
 use crate::jsobj::JsObj;
+use crate::phone::AutomationsYes;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -165,7 +166,24 @@ pub struct RemoteService {
     /// The folder a chat's files live in (its profile's, with profiles);
     /// none set means the folder `remote.json` is in.
     chat_dir: Mutex<Option<ChatDir>>,
+    /// Phones that asked to change automations or were turned down (#5832).
+    /// Memory only: a restart asks again when the phone next tries.
+    asks: Mutex<std::collections::HashMap<String, Ask>>,
+    /// Told whenever a phone asks or an answer changes: `{ id, name, state }`.
+    on_automations: Mutex<Option<AutomationsNotice>>,
 }
+
+/// One phone's open question, or the owner's *Not now*, tied to the key that
+/// asked, so another phone under the same id inherits neither.
+#[derive(Debug, Clone)]
+struct Ask {
+    key: String,
+    at: f64,
+    declined: bool,
+}
+
+/// Who hears that a phone asked to change automations, or that an answer changed.
+pub type AutomationsNotice = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// Where chat `chat`'s files are kept: its profile's folder.
 pub type ChatDir = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
@@ -191,6 +209,8 @@ impl RemoteService {
             fleet_gate: Mutex::new(None),
             fleet: Mutex::default(),
             chat_dir: Mutex::new(None),
+            asks: Mutex::default(),
+            on_automations: Mutex::new(None),
         })
     }
 
@@ -231,6 +251,8 @@ impl RemoteService {
                     .with("acceptLegacyPhones", get("acceptLegacyPhones"))
                     // SK-3: `{ deviceId, name, at }` when a phone stopped remote access, for the desktop's banner.
                     .with("stoppedBy", get("stoppedBy"))
+                    // #5832: `[{ id, key, name, platform, at, by }]`, the phones that may change automations.
+                    .with(YES, get(YES))
             }
         }
     }
@@ -601,12 +623,15 @@ impl RemoteService {
                 .with("relays", routes.map(|r| r.rows()))
                 // Decision 0128, only once the owner turned it off: the shape is unchanged for everyone else.
                 .with("accountDevices", Some(json!(false)).filter(|_| cfg.get("accountDevices") == Some(&json!(false))))
+                // #5832, only while a phone asked or was answered.
+                .with("automationPhones", self.automation_rows(cfg))
                 .to_value()
         } else {
             JsObj::new()
                 .with("enabled", Some(json!(false)))
                 .with("devices", cfg.get("devices").cloned())
                 .with("stoppedBy", cfg.get("stoppedBy").cloned())
+                .with("automationPhones", self.automation_rows(cfg))
                 .to_value()
         }
     }
@@ -802,8 +827,9 @@ impl RemoteService {
                 d => d,
             })
             .collect();
-        self.save(&cfg.with("devices", Some(Value::Array(devices.clone()))))?;
-        self.forget_hello_key(device_id.as_str().unwrap_or_default());
+        let id = device_id.as_str().unwrap_or_default();
+        self.save(&self.without_yes(cfg, id).with("devices", Some(Value::Array(devices.clone()))))?;
+        self.forget_hello_key(id);
         drop(_io);
         if let (Some(h), Some(id)) = (self.handle(), device_id.as_str()) {
             h.kick_device(id);
@@ -1056,8 +1082,10 @@ impl RemoteService {
             .with("secret", Some(json!(secret)))
             .with("hostKey", Some(self.new_host_key()))
             .with("pairing", Some(json!(PAIRING_VERSION)))
-            .with("devices", Some(json!([])));
+            .with("devices", Some(json!([])))
+            .with(YES, None);
         self.save(&cfg)?;
+        lock(&self.asks).clear();
         // Every device is gone, and so is what they did.
         lock(&self.fleet).clear();
         let _ = std::fs::remove_file(self.activity_file());
@@ -1116,6 +1144,8 @@ impl RemoteService {
             "remote:rename" => self.rename(arg(0), arg(1)),
             "remote:rotate" => self.rotate(),
             "remote:setAccess" => self.set_access(arg(0), arg(1)),
+            "remote:allowAutomations" => self.allow_automations(arg(0)),
+            "remote:stopAutomations" => self.stop_automations(arg(0)),
             "remote:activity" => Ok(self.activity(arg(0))),
             other => Err(format!("Unknown channel: {other}")),
         }
@@ -1194,8 +1224,9 @@ impl crate::phone::Devices for RemoteService {
     }
 
     fn record(&self, id: &str, entry: crate::phone::Activity) {
-        // A fleet device has no record here, so nothing about it is kept on disk.
-        if crate::fleet::is_fleet_id(id) {
+        // A fleet device has no record here, so nothing about it is kept on disk,
+        // but a change to an automation outlives it: that is always written down.
+        if crate::fleet::is_fleet_id(id) && !crate::phone_automations::is_change(&entry.channel) {
             return;
         }
         let _io = lock(&self.io);
@@ -1218,6 +1249,37 @@ impl crate::phone::Devices for RemoteService {
             .and_then(|d| d.get("name").and_then(Value::as_str).map(String::from))
     }
 
+    fn automations(&self, id: &str) -> AutomationsYes {
+        let Some(key) = self.phone_key(id) else { return AutomationsYes::None };
+        let cfg = {
+            let _io = lock(&self.io);
+            self.load()
+        };
+        let yes = Self::yes_of(&cfg);
+        if yes.iter().any(|y| y["id"] == id && y["key"] == key.as_str()) {
+            return AutomationsYes::Allowed;
+        }
+        match lock(&self.asks).get(id) {
+            Some(a) if a.key == key && a.declined => {
+                let again = a.at + crate::phone_automations::ask_again_ms();
+                if (self.clock)() < again { AutomationsYes::Declined } else { AutomationsYes::None }
+            }
+            Some(a) if a.key == key => AutomationsYes::Asked,
+            _ => AutomationsYes::None,
+        }
+    }
+
+    fn automations_asked(&self, id: &str) -> AutomationsYes {
+        let known = self.automations(id);
+        if known != AutomationsYes::None {
+            return known;
+        }
+        let Some(key) = self.phone_key(id) else { return AutomationsYes::Declined };
+        lock(&self.asks).insert(id.to_string(), Ask { key, at: (self.clock)(), declined: false });
+        self.tell(id, "asked");
+        AutomationsYes::Asked
+    }
+
     fn sign_out(&self, id: &str) -> Result<(), String> {
         self.sign_out_device(id)
     }
@@ -1234,6 +1296,10 @@ impl RemoteService {
     pub fn sign_out_device(&self, id: &str) -> Result<(), String> {
         if crate::fleet::is_fleet_id(id) {
             // Nothing to revoke: it is forgotten and kicked, and may come back while the account allows it.
+            {
+                let _io = lock(&self.io);
+                self.save(&self.without_yes(self.load(), id))?;
+            }
             lock(&self.fleet).remove(id);
             if let Some(h) = self.handle() {
                 h.kick_device(id);
@@ -1254,7 +1320,7 @@ impl RemoteService {
                 d => d,
             })
             .collect();
-        self.save(&cfg.with("devices", Some(Value::Array(devices))))?;
+        self.save(&self.without_yes(cfg, id).with("devices", Some(Value::Array(devices))))?;
         self.forget_hello_key(id);
         drop(_io);
         if let Some(h) = self.handle() {
@@ -1280,6 +1346,144 @@ impl RemoteService {
         let by = json!({ "deviceId": id, "name": name, "at": hello::nekko_num(at) });
         self.save(&self.load().with("stoppedBy", Some(by)))
     }
+}
+
+/// Where `remote.json` keeps the phones that may change automations (#5832).
+const YES: &str = "automationYes";
+
+/// The owner's yes for a phone changing automations (#5832). It lives here, not
+/// on the device record, so a phone of the account, which has no record, is held
+/// to it too. It counts only for the key that asked.
+impl RemoteService {
+    /// Told on every ask and every answer (nekkod's remote.rs puts it on the hub).
+    pub fn set_automations_notice(&self, notice: AutomationsNotice) {
+        *lock(&self.on_automations) = Some(notice);
+    }
+
+    fn tell(&self, id: &str, state: &str) {
+        let notice = lock(&self.on_automations).clone();
+        if let Some(notice) = notice {
+            let name = crate::phone::Devices::name(self, id).unwrap_or_default();
+            notice(json!({ "id": id, "name": name, "state": state }));
+        }
+    }
+
+    /// The key a live phone signs with; none for a computer or an unknown device.
+    fn phone_key(&self, id: &str) -> Option<String> {
+        crate::phone::Devices::device(self, id).filter(|d| !d.computer)?.key
+    }
+
+    fn yes_of(cfg: &JsObj) -> Vec<Value> {
+        cfg.get(YES).and_then(Value::as_array).cloned().unwrap_or_default()
+    }
+
+    /// `cfg` with nothing said about `id`: it is gone, or answered anew.
+    fn without_yes(&self, cfg: JsObj, id: &str) -> JsObj {
+        lock(&self.asks).remove(id);
+        let left: Vec<Value> = Self::yes_of(&cfg).into_iter().filter(|y| y["id"] != id).collect();
+        cfg.with(YES, Some(Value::Array(left)).filter(|l| l.as_array().is_some_and(|a| !a.is_empty())))
+    }
+
+    /// `remote:allowAutomations(deviceId)`: only the desktop calls it, as every
+    /// `remote:` channel, and behind the authenticator when that is on.
+    pub fn allow_automations(&self, device_id: &Value) -> Result<Value, String> {
+        let id = device_id.as_str().unwrap_or_default();
+        let gone = || "remote:allowAutomations: that phone is not connected to this computer any more".to_string();
+        let key = self.phone_key(id).ok_or_else(gone)?;
+        // The question on screen was about the phone that asked, not one paired since under its id.
+        if lock(&self.asks).get(id).is_some_and(|a| a.key != key) {
+            return Err(gone());
+        }
+        let name = crate::phone::Devices::name(self, id).unwrap_or_default();
+        {
+            let _io = lock(&self.io);
+            let cfg = self.load();
+            let platform = Self::devices_of(&cfg)
+                .iter()
+                .find(|d| d["id"] == id)
+                .map_or(Value::Null, |d| d.get("platform").cloned().unwrap_or(Value::Null));
+            let cfg = self.without_yes(cfg, id);
+            let mut yes = Self::yes_of(&cfg);
+            yes.push(json!({
+                "id": id, "key": key, "name": name, "platform": platform,
+                "at": hello::nekko_num((self.clock)()), "by": computer_user(),
+            }));
+            self.save(&cfg.with(YES, Some(Value::Array(yes))))?;
+        }
+        self.tell(id, "allowed");
+        Ok(self.status())
+    }
+
+    /// `remote:stopAutomations(deviceId)`: *Not now*, or the yes taken back. The
+    /// phone's next call is refused, and the computer does not ask again at once.
+    pub fn stop_automations(&self, device_id: &Value) -> Result<Value, String> {
+        let id = device_id.as_str().unwrap_or_default();
+        let key = self.phone_key(id);
+        {
+            let _io = lock(&self.io);
+            self.save(&self.without_yes(self.load(), id))?;
+        }
+        if let Some(key) = key {
+            lock(&self.asks).insert(id.to_string(), Ask { key, at: (self.clock)(), declined: true });
+        }
+        self.tell(id, "declined");
+        Ok(self.status())
+    }
+
+    /// `remote:status` `automationPhones`: each phone that asked and what was
+    /// said, never its key. A phone of the account stays listed while it is away,
+    /// so its yes can still be taken back.
+    fn automation_rows(&self, cfg: &JsObj) -> Option<Value> {
+        let devices = Self::devices_of(cfg);
+        let paired = |id: &str| devices.iter().find(|d| d["id"] == id && !nekko_js::truthy(d.get("revoked")));
+        let row = |id: &str, name: Value, platform: Value, state: &str, at: Value| {
+            let mut row = json!({ "id": id, "name": name, "state": state, "at": at });
+            if platform.is_string() {
+                row["platform"] = platform;
+            }
+            if crate::fleet::is_fleet_id(id) {
+                row["account"] = json!(true);
+            }
+            row
+        };
+        let mut rows = Vec::new();
+        for y in Self::yes_of(cfg) {
+            let id = y["id"].as_str().unwrap_or_default();
+            let device = paired(id);
+            // A paired phone's yes counts only while its key is the one that got it.
+            if !crate::fleet::is_fleet_id(id) && device.is_none_or(|d| d["changeKey"] != y["key"]) {
+                continue;
+            }
+            let name = device.map_or(&y["name"], |d| &d["name"]).clone();
+            let mut r = row(id, name, y["platform"].clone(), "allowed", y["at"].clone());
+            r["by"] = y["by"].clone();
+            rows.push(r);
+        }
+        let mut asks: Vec<(String, Ask)> = lock(&self.asks).iter().map(|(k, a)| (k.clone(), a.clone())).collect();
+        asks.sort_by(|a, b| a.1.at.total_cmp(&b.1.at).then_with(|| a.0.cmp(&b.0)));
+        for (id, a) in asks {
+            let over = a.declined && (self.clock)() >= a.at + crate::phone_automations::ask_again_ms();
+            let (name, platform, key) = match paired(&id) {
+                Some(d) => (d["name"].clone(), d["platform"].clone(), d["changeKey"].as_str().map(String::from)),
+                None => match lock(&self.fleet).get(&id) {
+                    Some(d) => (json!(d.admitted.name), Value::Null, Some(d.key.clone())),
+                    None => continue,
+                },
+            };
+            if over || key.as_deref() != Some(a.key.as_str()) {
+                continue;
+            }
+            let state = if a.declined { "declined" } else { "asked" };
+            rows.push(row(&id, name, platform, state, hello::nekko_num(a.at)));
+        }
+        (!rows.is_empty()).then_some(Value::Array(rows))
+    }
+}
+
+/// Who is signed in on this computer, for *who said yes*.
+fn computer_user() -> String {
+    let name = ["USERNAME", "USER", "LOGNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
+    name.unwrap_or_else(|| "this computer".into())
 }
 
 /// The activity channel a legacy phone's HELLO is written under.
@@ -1319,6 +1523,8 @@ pub const CHANNELS: &[&str] = &[
     "remote:rename",
     "remote:rotate",
     "remote:setAccess",
+    "remote:allowAutomations",
+    "remote:stopAutomations",
     "remote:activity",
     "remote:setRoute",
     "remote:setRelays",

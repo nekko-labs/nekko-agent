@@ -49,6 +49,24 @@ describe('main desktop notifications', () => {
     expect(s.post).toHaveBeenCalledTimes(1);
   });
 
+  it('tells when a phone asks to change automations and the window is away, not when it is answered', async () => {
+    let windowHidden = true;
+    const s = setup(() => ({ windowHidden, visibleSessionId: null })); await flush(); s.sockets[0].onopen?.();
+    const say = async (state: string) => {
+      s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.remoteAutomationsChanged, payload: { id: 'p1', name: 'Philip’s iPhone', state } }) });
+      await flush();
+    };
+    await say('asked');
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.post.mock.calls[0][0]).toMatchObject({ kind: 'phone-automations', title: 'Let Philip’s iPhone change automations?' });
+    await say('allowed'); await say('declined');
+    windowHidden = false;
+    await say('asked');
+    windowHidden = true; s.enable(false);
+    await say('asked');
+    expect(s.post).toHaveBeenCalledTimes(1);
+  });
+
   it('tells about a fleet runner alert once, and not with notifications off', async () => {
     const s = setup(); await flush(); s.sockets[0].onopen?.();
     const alert = { id: 'error:o1/d2/office', title: 'A CI runner needs attention', body: 'CI runner office on Office mini stopped with an error.' };

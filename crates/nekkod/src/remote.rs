@@ -41,6 +41,10 @@ pub struct Remote {
 /// name, at }`. The desktop's main process turns it into a notification.
 pub const SAFETY_EXIT_EVENT: &str = "remote:safetyExit";
 
+/// The hub event when a phone asks to change automations, or the owner answers
+/// or takes the yes back (#5832): `{ id, name, state }`.
+pub const AUTOMATIONS_EVENT: &str = "remote:automationsChanged";
+
 impl Remote {
     pub fn new(dir: PathBuf, hub: Hub) -> Self {
         let dispatch: Arc<OnceLock<PhoneDispatcher>> = Arc::default();
@@ -60,6 +64,8 @@ impl Remote {
         };
         let svc =
             RemoteService::new(&dir, nekko_remote::hello::os_random(), nekko_remote::system_clock(), Box::new(link));
+        let asked = events.clone();
+        svc.set_automations_notice(Arc::new(move |change| asked.publish(AUTOMATIONS_EVENT, change, false)));
         Self { svc, tickets, dispatch, router, terminals, security, hub: events }
     }
 

@@ -109,6 +109,8 @@ pub const PERSON: &[&str] = &[
     "remote:revoke",
     "remote:rotate",
     "remote:setAccess",
+    "remote:allowAutomations",
+    "remote:stopAutomations",
     "remote:setAccountDevices",
     "remote:setRelays",
     "remote:setRoute",

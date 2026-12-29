@@ -246,6 +246,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.networkAskChanged, listener);
     return () => bus.removeListener(IpcEvents.networkAskChanged, listener);
   },
+  onRemoteAutomations: (cb) => {
+    const listener = (_: unknown, change: import('@nekko-agent/shared').RemoteAutomationsChange) => cb(change);
+    bus.on(IpcEvents.remoteAutomationsChanged, listener);
+    return () => bus.removeListener(IpcEvents.remoteAutomationsChanged, listener);
+  },
   // Settings → Security (SK-4): the engine verifies; WebAuthn runs in main's loopback ceremony window.
   webAuthnCeremony: (request) => ipcRenderer.invoke(WEBAUTHN_CEREMONY_CHANNEL, request),
   setStepUpHandler: (handler) => { stepUpHandler = handler; },
