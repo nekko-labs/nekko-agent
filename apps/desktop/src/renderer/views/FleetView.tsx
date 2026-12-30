@@ -84,7 +84,7 @@ export function FleetView() {
 
   const drawn = JSON.stringify(flow ? rows.map((r) => [r.id, r.kind, ART[r.live], ['free', 'working', 'unknown'].includes(r.live) ? '' : liveWord(r.live)]) : []);
   const drawnAs = useMemo(() => Object.fromEntries((JSON.parse(drawn) as [string, FleetRow['kind'], (typeof ART)[Live], string][]).map(([id, kind, art, note]) => [id, { kind, art, ...(note ? { note } : {}) }])), [drawn]);
-  const editItem = (i: FlowItem) => { useStore.setState({ workflowFocus: { workflowId: i.id, runId: '' } }); useStore.getState().setView('workflows'); };
+  const editItem = (i: FlowItem) => { useStore.setState({ workflowFocus: { workflowId: i.id, runId: '', edit: true } }); useStore.getState().setView('workflows'); };
   const openRunners = () => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); };
 
   return <div className="fleet-page h-full overflow-y-auto" data-fleet-page>

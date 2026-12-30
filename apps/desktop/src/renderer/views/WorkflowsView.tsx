@@ -161,8 +161,17 @@ export function WorkflowsView() {
     void window.nekko.listWorkflowSkillDefs?.().then(setSkillDefs).catch(() => {});
   }, [sheetOpen]);
 
+  // Edit on Fleet's map opens the editor here, once the list has the automation.
+  const [toEdit, setToEdit] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toEdit || !loaded) return;
+    setToEdit(null);
+    const wf = snapshot.workflows.find((w) => w.id === toEdit);
+    if (wf) setEditing(wf);
+  }, [toEdit, loaded, snapshot]);
   useEffect(() => {
     if (!workflowFocus) return;
+    if (workflowFocus.edit) setToEdit(workflowFocus.workflowId);
     if (flow) {
       setListed(false);
       // The map takes its own page's place first, and that starts it afresh.

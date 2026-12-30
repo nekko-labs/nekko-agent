@@ -61,7 +61,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 
 ## Privacy
 
-- **Other computers of your own** send each automation's name, state, times and **shape**: a fixed set of words such as `start:schedule`, `prompt`, `action:slack`, at most 12. Never a step's name, prompt, command, address or parameters, nor anything outside the known kinds. `automationShape` (packages/shared) and `shape` (crates/nekko-remote) make the same words.
+- **Other computers of your own** send each automation's name, state, times and **shape**: a fixed set of words such as `start:schedule`, `prompt`, `action:slack`, at most 12. Never a step's name, prompt, command, address or parameters. An app is named only when it is one of the catalog (`shapeApps` in `phone-access.json`, one list for both languages), so free text in a step cannot come through. `automationShape` (packages/shared) and `shape` (crates/nekko-remote) make the same words.
 - So another computer's automation can be opened here and not changed. An older version sends no shape and shows no stops.
 - **Other people's computers** show what their organization already shares with you: the computer, whether it is on, and its CI runners. Not their automations, apps or chats.
 - Reading words like "what uses Gmail?" never leaves the computer.

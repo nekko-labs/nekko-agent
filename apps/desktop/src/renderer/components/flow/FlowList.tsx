@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ConnectorIcon } from '../../connectorIcons.js';
 import { reducedMotion } from '../../motion.js';
 import { tx } from '../../texts.js';
@@ -39,6 +39,9 @@ export function FlowList(props: FlowViewProps) {
     }
     setWires((was) => (was.length === out.length && was.every((w, i) => w.d === out[i].d && w.look === out[i].look && w.run === out[i].run) ? was : out));
   }, [tags.app]);
+  const due = useRef(0);
+  const scrolled = () => { due.current ||= requestAnimationFrame(() => { due.current = 0; draw(); }); };
+  useEffect(() => () => cancelAnimationFrame(due.current), []);
   useLayoutEffect(() => {
     draw();
     const list = scroll.current;
@@ -87,7 +90,7 @@ export function FlowList(props: FlowViewProps) {
   };
   return (
     <div ref={box} className="flow-narrow" data-flow-narrow>
-      <div ref={scroll} className="flow-scroll" onScroll={draw}><div>
+      <div ref={scroll} className="flow-scroll" onScroll={scrolled}><div>
         {[...people.values()].map((p) => {
           const fold = layout.folds.find((f) => f.person === p.id), mine = layout.computers.filter((c) => computers.get(c.id)?.person === p.id);
           if (fold) return <button key={p.id} type="button" className="flow-fold" title={p.title} data-flow-fold={p.id} data-flow-from={p.id} data-flow-apps={[...new Set(fold.items.flatMap((i) => i.apps))].join(' ')} data-flow-look={scoped ? (fold.items.some((i) => layout.rows.some((r) => r.item === i && r.lit)) ? 'lit' : 'dim') : 'rest'} onClick={() => onTag('person', p.id)}>

@@ -856,7 +856,7 @@ fn an_old_phone_sees_the_lists_it_always_did() {
     assert_eq!(
         list[0],
         json!({ "category": "Work", "enabled": true, "id": "wf-1", "name": "Nightly", "runCount": 3, "stepCount": 3,
-            "shape": ["start:schedule", "start:webhook", "prompt", "shell", "action:webhook"] })
+            "shape": ["start:schedule", "start:webhook", "prompt", "shell", "action"] })
     );
     // Running one takes neither a proof nor the yes, as before.
     r.raw("phone-1", "workflow:run", json!(["wf-1"]), None).unwrap();

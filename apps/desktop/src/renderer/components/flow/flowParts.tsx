@@ -97,10 +97,11 @@ export function Bubble({ saying, draft, children, itemKey, pose }: { saying?: Sa
     },
   } : null), [draft, itemKey]);
   return (
-    <div className="flow-say" data-flow-say={draft ? 'draft' : saying ? 'words' : 'more'} role="status">
+    <div className="flow-say" data-flow-say={draft ? 'draft' : saying ? 'words' : 'more'}>
       <KittHead size={34} pose={saying?.busy ? 'think' : pose ?? (draft || saying?.undo ? 'happy' : 'idle')} />
       <div className="flow-bubble">
-        {saying && (saying.text || saying.busy) && <p dir="auto" className="flow-words">{saying.text || tx('Thinking…')}</p>}
+        {/* Read out once it is all there, not word by word as it arrives. */}
+        {saying && (saying.text || saying.busy) && <p dir="auto" className="flow-words" role="status" aria-busy={saying.busy || undefined}>{saying.text || tx('Thinking…')}</p>}
         {draft && <AutomationProposals.Provider value={answers}><AutomationProposalCard key={draft.callId} result={{ toolCallId: draft.callId, output: '', automation: draft.proposal }} onlyChanges /></AutomationProposals.Provider>}
         {children}
         {saying && !saying.busy && (saying.undo || saying.chat) && <div className="flow-acts">

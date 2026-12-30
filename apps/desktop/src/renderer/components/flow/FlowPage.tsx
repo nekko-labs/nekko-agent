@@ -98,7 +98,7 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
 
   const opened = items.find((i) => i.key === open);
   // It was deleted, or its computer went away: the map goes back out.
-  useEffect(() => { if (open && data.ready && !opened) openItem(null); }, [open, data.ready, opened, openItem]);
+  useEffect(() => { if (open && !opened && (open === DRAFT_KEY || data.gone(open))) openItem(null); }, [open, data, opened, openItem]);
   const scoped = !!opened || tagged(tags);
   const picked = opened?.stops.find((s) => s.key === step);
   const problem = problemOf(opened);
@@ -132,7 +132,7 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   const empty = data.ready && page === 'automations' && !items.length;
 
   return (
-    <div ref={host} className="flow" data-flow-page={page} data-narrow={narrow || undefined} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); out(); } }}>
+    <div ref={host} className="flow" data-flow-page={page} data-narrow={narrow || undefined} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && (scoped || saying || camera)) { e.stopPropagation(); out(); } }}>
       <Filters page={page} items={items} tags={tags} narrow={narrow} onTag={view.onTag}>
         {extra?.(tags.computer)}
         {onNew && <button type="button" className="btn btn-primary shrink-0" aria-label={tx('New automation')} onClick={onNew}>{narrow ? <PlusIcon className="h-4 w-4" /> : tx('New automation')}</button>}

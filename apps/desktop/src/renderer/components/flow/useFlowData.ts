@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { computerIdOf, fleetLinkIdOf, type FleetComputerView, type RunnerView, type WorkflowsSnapshot } from '@nekko-agent/shared';
 import { useFleet } from '../../fleet.js';
 import { useRunningSessionsSnapshot } from '../../liveRuns.js';
@@ -39,16 +39,21 @@ function peopleOf(emails: string[]): FlowPerson[] {
   });
 }
 
+const NONE: Shared[] = [];
+
 /** Everything on the map: this computer read live, the others asked each minute, the team's as Fleet lists them. */
-export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson[]; computers: FlowComputer[]; items: FlowItem[]; ready: boolean } {
+export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson[]; computers: FlowComputer[]; items: FlowItem[]; ready: boolean; gone: (key: string) => boolean } {
   const others = useStore((s) => s.computers), hereIcon = useStore((s) => s.settings?.machineIcon), sessions = useStore((s) => s.sessions), team = useStore((s) => s.hasFleet);
   const forms = useFleet((f) => f.forms);
   const running = useRunningSessionsSnapshot();
   const tasks = useAutomationTasks();
   const [mine, setMine] = useState<WorkflowsSnapshot | null>(null);
   const [runners, setRunners] = useState<RunnerView[]>([]);
-  const [shared, setShared] = useState<Shared[]>([]);
+  const [shares, setTeam] = useState<Shared[] | null>(null), shared = shares ?? NONE;
   const [lists, answer] = useAnswers<{ flows: unknown; tasks: unknown }>();
+  // The same answer again must not lay the whole map out again.
+  const said = useRef(new Map<string, string>());
+  const news = (id: string, v: unknown) => { const s = JSON.stringify(v); if (said.current.get(id) === s) return false; said.current.set(id, s); return true; };
   const ids = others.filter(writable).map((c) => c.id).join(',');
 
   useEffect(() => {
@@ -68,13 +73,12 @@ export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson
       const ask = (channel: 'tasks:list' | 'workflows:list', args?: unknown[]) => Promise.resolve(window.nekko.computerRead?.(id, channel, args)).catch(() => undefined);
       void Promise.all([ask('workflows:list', [{ includeChats: true }]), ask('tasks:list')]).then(([flows, list]) => {
         // One that can't say keeps its last answer.
-        if (live() && (Array.isArray(flows) || Array.isArray(list))) answer(id, { flows, tasks: list });
+        if (live() && (Array.isArray(flows) || Array.isArray(list)) && news(id, [flows, list])) answer(id, { flows, tasks: list });
       });
     }
-    if (team) void teamComputers().then((c) => { if (live() && c) setShared(c); });
+    if (team) void teamComputers().then((c) => { if (live() && c && news('', c)) setTeam(c); });
   };
-  useEffect(() => { let live = true; read(() => live); return () => { live = false; }; }, [ids, team]);
-  useVisibleInterval(read, 60_000, { deps: [ids, team] });
+  useVisibleInterval(read, 60_000, { immediate: true, deps: [ids, team] });
 
   return useMemo(() => {
     const live = new Set(JSON.parse(running) as string[]);
@@ -104,8 +108,14 @@ export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson
       ...theirs.map((c): FlowComputer => { const id = fleetLinkIdOf(c.deviceId); return { id, name: c.name, person: c.ownerEmail!, kind: kindOf(undefined, undefined), art: !c.online ? 'off' : works.has(id) ? 'working' : 'free', ...(c.online ? {} : { note: tx('Offline') }) }; }),
     ];
     const people = [{ id: YOU, name: tx('You') }, ...peopleOf([...new Set(theirs.map((c) => c.ownerEmail!))].sort())];
-    return { people, computers, items, ready: !!mine };
-  }, [running, others, hereIcon, sessions, forms, tasks, mine, runners, shared, lists, looks]);
+    // Not on the map, and not only because its computer has yet to answer.
+    const gone = (key: string) => {
+      if (items.some((i) => i.key === key)) return false;
+      const at = computers.find((c) => key.startsWith(`${c.id}/`))?.id;
+      return at === here ? !!mine : at ? !!lists[at] || !!shares : !team || !!shares;
+    };
+    return { people, computers, items, ready: !!mine, gone };
+  }, [running, others, hereIcon, sessions, forms, tasks, mine, runners, shares, team, lists, looks]);
 }
 
 /** The computers shared with your organizations, each once. Undefined when Nekko Cloud can't say. */

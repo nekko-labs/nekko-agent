@@ -35,8 +35,8 @@ const plain = (s: string) => s.replace(/\*\*|__|`/g, '').replace(/^#+\s*/gm, '')
 export async function askAgent(text: string, names: Names): Promise<void> {
   const scope = useFlowScope.getState(), item = names.items.find((i) => i.key === scope.open), at = scope.step ?? undefined;
   const step = item?.stops.find((s) => s.key === at)?.name;
-  const topic = scope.open ?? 'map';
-  let place = topic;
+  const topic = scope.open ?? scope.page;
+  let place = scope.open ?? 'map';
   // Only what is being looked at now may change the bubble: the person may have gone elsewhere since.
   const still = () => { const s = useFlowScope.getState(); return s.page === scope.page && (s.open ?? 'map') === place; };
   const say: typeof scope.say = (saying) => { if (still()) useFlowScope.getState().say(saying && { ...saying, at }); };
@@ -47,6 +47,8 @@ export async function askAgent(text: string, names: Names): Promise<void> {
     const { providerId, modelId } = initialChatBrain(null, useStore.getState());
     if (!providerId || !modelId) { say({ text: tx('Choose a model first, then I can change automations for you.') }); return; }
     let id = scope.draft?.sessionId ?? chats.get(topic);
+    // It may have been deleted since.
+    if (id && !(await window.nekko.getSession(id).catch(() => null))) id = undefined;
     if (!id) {
       id = (await window.nekko.createSession()).id;
       chats.set(topic, id);

@@ -19,6 +19,8 @@ pub struct Views {
     pub task: Vec<String>,
     pub workflow: Vec<String>,
     pub workflow_run: Vec<String>,
+    /// `SHAPE_APPS`: the apps a shape may name.
+    pub shape_apps: Vec<String>,
     pub pr: Vec<String>,
     pub limits: Vec<String>,
     pub limit_window: Vec<String>,
@@ -65,6 +67,7 @@ impl Views {
             task: strings(&v["taskView"]),
             workflow: strings(&v["workflowView"]),
             workflow_run: strings(&v["workflowRunView"]),
+            shape_apps: strings(&v["shapeApps"]),
             pr: strings(&v["prView"]),
             limits: strings(&v["limitsView"]),
             limit_window: strings(&v["limitWindowView"]),
@@ -213,7 +216,7 @@ pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value 
                 let mut out = pick_keys(w, &views.workflow);
                 cut_field(&mut out, "description", views.text_chars);
                 out.insert("stepCount".into(), json!(w.get("steps").and_then(Value::as_array).map_or(0, Vec::len)));
-                out.insert("shape".into(), json!(shape(w)));
+                out.insert("shape".into(), json!(shape(w, &views.shape_apps)));
                 Value::Object(out)
             })
             .collect(),
@@ -221,17 +224,13 @@ pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value 
 }
 
 /// `automationShape`: the kinds of a workflow's starts and steps, and the app where
-/// one belongs to it. Fixed words and plain ids only, never a name, prompt or command.
-fn shape(w: &Value) -> Vec<String> {
+/// one belongs to it. Fixed words and apps of the catalog only, never a name, prompt or command.
+fn shape(w: &Value, apps: &[String]) -> Vec<String> {
     const MAX: usize = 12;
     const STARTS: [&str; 7] = ["manual", "schedule", "cli", "slack", "git", "connector", "webhook"];
     const STEPS: [&str; 6] = ["prompt", "skill", "workflow", "shell", "action", "approve"];
     let list = |key: &str| w.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let app = |v: Option<&str>| {
-        v.filter(|s| (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
-            .map(|s| format!(":{s}"))
-            .unwrap_or_default()
-    };
+    let app = |v: Option<&str>| v.filter(|s| apps.iter().any(|a| a == s)).map(|s| format!(":{s}")).unwrap_or_default();
     let text = |v: &'_ Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
     let starts =
         list("triggers").iter().filter(|t| t.get("enabled").and_then(Value::as_bool) != Some(false)).filter_map(|t| {

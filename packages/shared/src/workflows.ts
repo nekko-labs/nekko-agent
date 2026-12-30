@@ -739,8 +739,9 @@ export interface AutomationAnswer {
 /** Steps past this many are left out of an automation's shape. */
 export const SHAPE_MAX = 12;
 
-/** The app an action's `<connector>.<op>` belongs to, as a plain id; undefined for anything else. */
-const appId = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,24}$/.test(v) ? v : undefined);
+/** The apps a shape may name. An action's id is free text, so anything not in the catalog stays out. */
+export const SHAPE_APPS: readonly string[] = CONNECTOR_CATALOG.map((c) => c.kind);
+const appId = (v: unknown) => (typeof v === 'string' && SHAPE_APPS.includes(v) ? v : undefined);
 
 /**
  * What an automation is made of, for a list that must not carry its steps: the

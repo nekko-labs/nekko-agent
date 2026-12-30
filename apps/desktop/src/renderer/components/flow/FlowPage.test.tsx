@@ -149,6 +149,26 @@ describe('the flow map page', () => {
     await press(stage);
     expect(useFlowScope.getState()).toMatchObject({ open: 'here/one', step: null });
   });
+  it('another computer\'s open automation waits for that computer to answer again', async () => {
+    await click('[data-flow-item="far/x"]');
+    await act(async () => root.unmount());
+    let say: (v: unknown) => void = () => {};
+    api.computerRead.mockImplementation((_id: string, channel: string) => (channel === 'workflows:list' ? new Promise((r) => { say = r; }) : Promise.resolve([])) as never);
+    root = createRoot(host);
+    await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
+    expect(useFlowScope.getState().open).toBe('far/x');
+    await act(async () => { say([]); await new Promise((r) => setTimeout(r, 80)); });
+    expect(useFlowScope.getState().open).toBeNull();
+    api.computerRead.mockImplementation(async (_id: string, channel: string) => (channel === 'workflows:list' ? [{ id: 'x', name: 'Far away', enabled: true, shape: ['start:schedule', 'action:gmail'] }] : []));
+  });
+  it('a chat that was deleted is not used again', async () => {
+    await click('[data-flow-item="here/one"]');
+    await type('Make it quicker');
+    await act(async () => agent({ type: 'done', sessionId: 'chat', messageId: 'm' }));
+    api.getSession.mockResolvedValueOnce(null as never);
+    await type('And shorter');
+    expect(api.createSession).toHaveBeenCalledTimes(2);
+  });
   it('says so when no model is set up', async () => {
     useStore.setState({ providers: [], activeProviderId: null, activeModelId: null, refreshProviders: async () => {} } as never);
     await type('Make me a new one');

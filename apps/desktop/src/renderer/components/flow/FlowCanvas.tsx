@@ -52,7 +52,7 @@ export function Wires({ wires, hover }: { wires: readonly Wire[]; hover: string 
       {wires.map((w) => <path key={w.key} d={w.d} data-kind={w.kind} data-look={w.look} data-hover={(hover && w.look !== 'lit' && w.ends.includes(hover)) || undefined} data-wire={w.key}
         style={{ d: `path("${w.d}")`, ...(w.width ? { strokeWidth: w.width } : {}) } as React.CSSProperties} />)}
       {moves && wires.filter((w) => w.run).slice(0, DOTS_MAX).flatMap((w) => [0, 1].map((n) => (
-        <circle key={`${w.key}:${n}:${w.d}`} r="2.6" data-look={w.look}><animateMotion dur="2.8s" begin={`${n * -1.4}s`} repeatCount="indefinite" path={w.d} /></circle>
+        <circle key={`${w.key}:${n}`} r="2.6" data-look={w.look}><animateMotion dur="2.8s" begin={`${n * -1.4}s`} repeatCount="indefinite" path={w.d} /></circle>
       )))}
     </svg>
   );
@@ -160,6 +160,7 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
   };
 
   const hoverOn = (key: string) => ({ onPointerEnter: () => setHover(key), onPointerLeave: () => setHover((h) => (h === key ? null : h)) });
+  const rowOf = useMemo(() => new Map(layout.rows.map((r) => [r.item, r])), [layout]);
   const litIn = (f: (i: FlowItem) => boolean) => layout.rows.some((r) => r.lit && f(r.item));
   const dim = (on: boolean) => (scoped && !on ? '' : undefined);
   const zoomed = (f: number) => onCamera(zoomBy(view, f, { x: size.width / 2, y: size.height / 2 }));
@@ -216,7 +217,7 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
           </React.Fragment>;
         })}
         {layout.apps.map((a) => {
-          const on = tags.app === a.id, users = a.users.filter((i) => layout.rows.find((r) => r.item === i)?.lit), who = new Set(users.map((i) => i.person)).size;
+          const on = tags.app === a.id, users = a.users.filter((i) => rowOf.get(i)?.lit), who = new Set(users.map((i) => i.person)).size;
           return <button key={a.id} type="button" className="flow-node flow-app" style={at(a.x, a.y)} data-dim={dim(users.length > 0)} aria-pressed={on} data-flow-app={a.id} onClick={() => onTag('app', a.id)} {...hoverOn(`a:${a.id}`)}>
             <span aria-hidden="true"><ConnectorIcon kind={a.id as never} size={28} /></span><b>{appName(a.id)}</b>
             {on && <small>{who > 1 ? tx('{n} here, {people} people', { n: users.length, people: who }) : tx('{n} here', { n: users.length })}</small>}
