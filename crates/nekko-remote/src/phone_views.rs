@@ -213,10 +213,41 @@ pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value 
                 let mut out = pick_keys(w, &views.workflow);
                 cut_field(&mut out, "description", views.text_chars);
                 out.insert("stepCount".into(), json!(w.get("steps").and_then(Value::as_array).map_or(0, Vec::len)));
+                out.insert("shape".into(), json!(shape(w)));
                 Value::Object(out)
             })
             .collect(),
     )
+}
+
+/// `automationShape`: the kinds of a workflow's starts and steps, and the app where
+/// one belongs to it. Fixed words and plain ids only, never a name, prompt or command.
+fn shape(w: &Value) -> Vec<String> {
+    const MAX: usize = 12;
+    const STARTS: [&str; 7] = ["manual", "schedule", "cli", "slack", "git", "connector", "webhook"];
+    const STEPS: [&str; 6] = ["prompt", "skill", "workflow", "shell", "action", "approve"];
+    let list = |key: &str| w.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let app = |v: Option<&str>| {
+        v.filter(|s| (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+            .map(|s| format!(":{s}"))
+            .unwrap_or_default()
+    };
+    let text = |v: &'_ Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
+    let starts = list("triggers").iter().filter(|t| t.get("enabled").and_then(Value::as_bool) != Some(false)).filter_map(|t| {
+        let kind = text(t, "kind").filter(|k| STARTS.contains(&k.as_str()))?;
+        let id = match kind.as_str() {
+            "connector" => text(t, "connector"),
+            "git" => text(t, "provider"),
+            _ => None,
+        };
+        Some(format!("start:{kind}{}", app(id.as_deref())))
+    });
+    let steps = list("steps").iter().filter_map(|s| {
+        let kind = text(s, "kind").filter(|k| STEPS.contains(&k.as_str()))?;
+        let run = if kind == "action" { text(s, "run") } else { None };
+        Some(format!("{kind}{}", app(run.as_deref().and_then(|r| r.split_once('.')).map(|(id, _)| id))))
+    });
+    starts.chain(steps).take(MAX).collect()
 }
 
 /// `phonePrsView`.

@@ -736,6 +736,32 @@ export interface AutomationAnswer {
   workflowId?: string;
 }
 
+/** Steps past this many are left out of an automation's shape. */
+export const SHAPE_MAX = 12;
+
+/** The app an action's `<connector>.<op>` belongs to, as a plain id; undefined for anything else. */
+const appId = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,24}$/.test(v) ? v : undefined);
+
+/**
+ * What an automation is made of, for a list that must not carry its steps: the
+ * kinds of its starts and steps, with the app where one belongs to it
+ * (`start:schedule`, `start:connector:gmail`, `prompt`, `action:slack`). No
+ * names, prompts, commands or addresses. The Rust daemon writes the same for
+ * another computer (`phone_views.rs` `shape`).
+ */
+export function automationShape(wf: { triggers?: unknown; steps?: unknown }): string[] {
+  const objects = (v: unknown) => (Array.isArray(v) ? v : []).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
+  const starts = objects(wf.triggers).filter((t) => t.enabled !== false && WORKFLOW_TRIGGER_KINDS.some((k) => k.kind === t.kind)).map((t) => {
+    const app = appId(t.kind === 'connector' ? t.connector : t.kind === 'git' ? t.provider : undefined);
+    return `start:${t.kind as string}${app ? `:${app}` : ''}`;
+  });
+  const steps = objects(wf.steps).filter((s) => WORKFLOW_STEP_KINDS.some((k) => k.kind === s.kind)).map((s) => {
+    const app = s.kind === 'action' && typeof s.run === 'string' && s.run.includes('.') ? appId(s.run.split('.')[0]) : undefined;
+    return `${s.kind as string}${app ? `:${app}` : ''}`;
+  });
+  return [...starts, ...steps].slice(0, SHAPE_MAX);
+}
+
 /** The starts a proposed start takes the place of: times and GitHub events (draft.rs `replaced_by_start`). */
 export function replacedByStart(t: WorkflowTrigger): boolean {
   return t.kind === 'schedule' || (t.kind === 'connector' && t.connector === 'github');
