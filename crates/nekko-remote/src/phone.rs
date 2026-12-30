@@ -1001,6 +1001,20 @@ pub fn redact(channel: &str, result: Value) -> Value {
             crate::phone_profiles::add_to_settings(&mut view, &result);
             view
         }
+        "models:list" => {
+            let Value::Array(mut models) = result else { return result };
+            let claimed: std::collections::HashSet<String> = models
+                .iter()
+                .filter_map(|m| m.pointer("/config/draftModelId")?.as_str())
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect();
+            models.retain(|m| {
+                m.pointer("/details/modality").and_then(Value::as_str) != Some("draft")
+                    && !m.get("id").and_then(Value::as_str).is_some_and(|id| claimed.contains(id))
+            });
+            Value::Array(models)
+        }
         "engine:models" => crate::phone_image::models(&result),
         "chat:generateImage" | "chat:voiceTurn" => Value::Null,
         // The updated reply, as a phone reads a reply: no recordings, no paths.
@@ -2508,6 +2522,14 @@ fn computer_summaries(mut result: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn phone_model_choices_keep_the_base_but_not_its_helper_or_an_unpaired_head() {
+        let base = json!({"id":"base", "config":{"draftModelId":"small"}});
+        let normal = json!({"id":"draft-writer", "name":"Draft writer"});
+        let rows = json!([{"id":"small"}, base, {"id":"opaque", "details":{"modality":"draft"}}, normal]);
+        assert_eq!(redact("models:list", rows), json!([base, normal]));
+        assert_eq!(redact("models:list", json!([{"id":"small"}])), json!([{"id":"small"}]));
+    }
 
     #[test]
     fn paired_model_choices() {
