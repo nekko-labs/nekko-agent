@@ -31,7 +31,7 @@ struct AllOn;
 
 impl Devices for AllOn {
     fn device(&self, _id: &str) -> Option<PhoneDevice> {
-        Some(PhoneDevice { access: nekko_remote::DeviceAccess::default(), key: None, computer: false })
+        Some(PhoneDevice { access: nekko_remote::DeviceAccess::default(), key: None, computer: false, owner: false })
     }
     fn register_key(&self, id: &str, _key: &str) -> Result<bool, &'static str> {
         panic!("register_key({id})")

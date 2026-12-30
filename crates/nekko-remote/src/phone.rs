@@ -92,6 +92,9 @@ pub struct Policy {
     pub computer_read: Vec<String>,
     pub computer_agent: Vec<String>,
     pub computer_send_keys: Vec<String>,
+    pub computer_owner_read: Vec<String>,
+    pub computer_owner_change: Vec<String>,
+    pub computer_owner_settings: Vec<String>,
     pub computer_icons: Vec<String>,
     /// `PHONE_READ_CHANNELS` / `PHONE_CHANGE_CHANNELS` (IO-33).
     pub read_channels: Vec<String>,
@@ -225,6 +228,9 @@ pub fn policy() -> &'static Policy {
             computer_read: strings(&v["computerAccess"]["read"]),
             computer_agent: strings(&v["computerAccess"]["agent"]),
             computer_send_keys: strings(&v["computerAccess"]["sendKeys"]),
+            computer_owner_read: strings(&v["computerAccess"]["ownerRead"]),
+            computer_owner_change: strings(&v["computerAccess"]["ownerChange"]),
+            computer_owner_settings: strings(&v["computerAccess"]["ownerSettings"]),
             computer_icons: strings(&v["computerAccess"]["icons"]),
             read_channels: strings(&v["readChannels"]),
             change_channels: strings(&v["changeChannels"]),
@@ -414,6 +420,23 @@ pub fn check_settings_patch(patch: &Value) -> Result<Vec<(String, Value)>, Denie
         setting_value(path, value)?;
     }
     Ok(sets)
+}
+
+/// Whether a settings patch sets only what an owner may from another computer
+/// (`COMPUTER_ACCESS.ownerSettings`): model ids, or a list of favorites.
+fn owner_settings(args: &Value) -> bool {
+    let id = |v: &Value| v.as_str().is_some_and(|s| s.len() <= 1024);
+    args.as_array().is_some_and(|a| a.len() == 1)
+        && args[0].as_object().is_some_and(|patch| {
+            !patch.is_empty()
+                && patch.iter().all(|(k, v)| {
+                    has(&policy().computer_owner_settings, k)
+                        && match k.as_str() {
+                            "favoriteModels" => v.as_array().is_some_and(|a| a.len() <= 1000 && a.iter().all(id)),
+                            _ => id(v),
+                        }
+                })
+        })
 }
 
 fn keys_within(v: &Value, allowed: &[String], what: &str) -> Result<(), Denied> {
@@ -1468,6 +1491,9 @@ pub struct PhoneDevice {
     pub key: Option<String>,
     /// Enrolled through a computer grant (`kind` on the record), not a phone.
     pub computer: bool,
+    /// Proven to be on this computer's own Nekko Cloud account: it manages the
+    /// models here as the window on this computer does.
+    pub owner: bool,
 }
 
 /// One change-class call from a phone, allowed or refused (`PhoneActivityEntry`).
@@ -1898,7 +1924,9 @@ impl Gate {
         let device = self.devices.device(&who.device_id).filter(|d| d.computer)?;
         let p = policy();
         if channel == "device:access" {
-            return Some(Ok(json!({ "read": device.access.read, "change": device.access.change })));
+            return Some(Ok(
+                json!({ "read": device.access.read, "change": device.access.change, "owner": device.owner }),
+            ));
         }
         if has(&p.computer_refused, channel) {
             return Some(Err(denied("channel-denied", channel).to_string()));
@@ -1947,6 +1975,9 @@ impl Gate {
             }
             return Some((self.run)(channel.to_string(), args.clone()).await);
         }
+        if let Some(out) = self.owner_call(who, &device, channel, args).await {
+            return Some(out);
+        }
         let send = channel == "chat:send";
         let single_option = channel == "session:setOptions"
             && args.as_array().is_some_and(|a| a.len() == 2)
@@ -1980,6 +2011,60 @@ impl Gate {
         let result = (self.run)(channel.to_string(), args).await;
         self.record(who, channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
         Some(if failure { result.map(computer_session_view) } else { result })
+    }
+
+    /// This computer's models, managed from another computer of the same
+    /// account: what is on disk, the catalog, downloading and deleting. Refused
+    /// with `owner-only` for a computer that is only paired.
+    async fn owner_call(
+        &self,
+        who: &PhoneCall,
+        device: &PhoneDevice,
+        channel: &str,
+        args: &Value,
+    ) -> Option<Result<Value, String>> {
+        let p = policy();
+        // The favorites and the default model live here, so every device of the account shows the same ones.
+        if channel == "settings:update" && device.owner && owner_settings(args) {
+            if !device.access.change {
+                self.record(who, channel, Err("change-off".to_string()));
+                return Some(Err(denied("change-off", channel).to_string()));
+            }
+            let result = (self.run)(channel.to_string(), args.clone()).await;
+            self.record(who, channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
+            return Some(result.map(|s| pick(&s, &p.computer_owner_settings)));
+        }
+        let change = has(&p.computer_owner_change, channel);
+        if !change && !has(&p.computer_owner_read, channel) {
+            return None;
+        }
+        // A channel every phone may call keeps its phone view for a computer that is only paired.
+        if !device.owner && self.classes.of(channel).is_some() {
+            return None;
+        }
+        let refusal = if !device.owner {
+            Some("owner-only")
+        } else if change && !device.access.change {
+            Some("change-off")
+        } else if !change && !device.access.read {
+            Some("read-off")
+        } else if change && !args.as_array().is_some_and(|a| a.len() <= 2 && a.iter().all(Value::is_string)) {
+            // An id, a build's label or the confirmed path; never the options a download takes here.
+            Some("value-invalid")
+        } else {
+            None
+        };
+        if let Some(code) = refusal {
+            if change {
+                self.record(who, channel, Err(code.to_string()));
+            }
+            return Some(Err(denied(code, channel).to_string()));
+        }
+        let result = (self.run)(channel.to_string(), args.clone()).await;
+        if change {
+            self.record(who, channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
+        }
+        Some(result)
     }
 
     /// A computer's `chat:send`: its keys, and a skill expanded from this
@@ -2634,11 +2719,10 @@ mod tests {
     /// A registry holding `phone-1` with Read and Change on and no Change key.
     fn paired() -> Arc<MemDevices> {
         let devices = Arc::new(MemDevices::default());
-        devices
-            .devices
-            .lock()
-            .unwrap()
-            .insert("phone-1".into(), PhoneDevice { access: DeviceAccess::default(), key: None, computer: false });
+        devices.devices.lock().unwrap().insert(
+            "phone-1".into(),
+            PhoneDevice { access: DeviceAccess::default(), key: None, computer: false, owner: false },
+        );
         devices
     }
 
@@ -2737,7 +2821,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access, key: key.map(public), computer: false });
+                .insert("phone-1".into(), PhoneDevice { access, key: key.map(public), computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let classes =
                 Classes { read: vec!["tasks:list".into()], change: vec!["task:runNow".into()], ..Classes::default() };
@@ -2869,7 +2953,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access: ON, key: None, computer: false });
+                .insert("phone-1".into(), PhoneDevice { access: ON, key: None, computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let classes =
                 Classes { read: vec!["file:read".into()], change: vec!["file:write".into()], ..Classes::default() };
@@ -2991,7 +3075,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access, key: Some(public(&k)), computer: false });
+                .insert("phone-1".into(), PhoneDevice { access, key: Some(public(&k)), computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let gated = gate(host(calls.clone(), secrets()), devices.clone());
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
@@ -3041,7 +3125,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access, key: Some(public(&k)), computer: false });
+                .insert("phone-1".into(), PhoneDevice { access, key: Some(public(&k)), computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let gated = gate(host(calls.clone(), secrets()), devices.clone());
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
@@ -3105,7 +3189,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access, key: key.map(public), computer: false });
+                .insert("phone-1".into(), PhoneDevice { access, key: key.map(public), computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let (seen, mode, default) = (calls.clone(), mode.map(str::to_string), default.to_string());
             let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
@@ -3273,8 +3357,62 @@ mod tests {
             rt.block_on(gated(who, channel.to_string(), args))
         }
 
-        const COMPUTER: PhoneDevice = PhoneDevice { access: ON, key: None, computer: true };
-        const PHONE: PhoneDevice = PhoneDevice { access: ON, key: None, computer: false };
+        const COMPUTER: PhoneDevice = PhoneDevice { access: ON, key: None, computer: true, owner: false };
+        const PHONE: PhoneDevice = PhoneDevice { access: ON, key: None, computer: false, owner: false };
+
+        #[test]
+        fn only_a_computer_of_the_same_account_manages_the_models() {
+            let owner = PhoneDevice { owner: true, ..COMPUTER };
+            let (devices, calls, mine) = with_device(owner.clone());
+            for (c, args) in [
+                ("engine:models", json!([])),
+                ("engine:downloads", json!([])),
+                ("engine:catalog", json!(["qwen"])),
+                ("engine:deleteModel", json!(["org/repo/m.gguf", "/models/m.gguf"])),
+                ("engine:downloadModel", json!(["org/repo", "Q4_K_M"])),
+            ] {
+                assert!(ask(&mine, c, args.clone()).is_ok(), "{c}");
+                assert_eq!(calls.lock().unwrap().last(), Some(&(c.to_string(), args)));
+            }
+            let logged: Vec<String> = devices.log.lock().unwrap().iter().map(|(_, a)| a.channel.clone()).collect();
+            assert_eq!(logged, ["engine:deleteModel", "engine:downloadModel"], "changes are in the activity list");
+            // A download takes no options from there, and no more than ids.
+            for args in [json!(["org/repo", "Q4", { "dest": "/etc" }]), json!([{ "id": "m" }])] {
+                assert!(ask(&mine, "engine:downloadModel", args).unwrap_err().contains("value-invalid"));
+            }
+            // The favorites and the default model, and no other setting on the same call.
+            assert!(ask(&mine, "settings:update", json!([{ "favoriteModels": ["nekko-engine::m"] }])).is_ok());
+            assert!(
+                ask(&mine, "settings:update", json!([{ "defaultProviderId": "p", "defaultModelId": "m" }])).is_ok()
+            );
+            for patch in [
+                json!({ "favoriteModels": ["a"], "hfToken": "x" }),
+                json!({ "favoriteModels": [{ "id": "a" }] }),
+                json!({ "defaultModelId": null }),
+            ] {
+                assert!(ask(&mine, "settings:update", json!([patch])).unwrap_err().contains("setting-denied"));
+            }
+            let (_, _, other) = with_device(COMPUTER);
+            assert!(
+                ask(&other, "settings:update", json!([{ "favoriteModels": [] }]))
+                    .unwrap_err()
+                    .contains("setting-denied")
+            );
+            // The switches still hold.
+            let off = PhoneDevice { access: DeviceAccess { read: false, change: false }, ..owner };
+            let (_, calls, shut) = with_device(off);
+            assert!(ask(&shut, "engine:models", json!([])).unwrap_err().contains("read-off"));
+            assert!(ask(&shut, "engine:deleteModel", json!(["m"])).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
+            // Only paired, or a phone: refused, and nothing runs.
+            let (_, calls, paired) = with_device(COMPUTER);
+            let (_, phone_calls, phone) = with_device(PhoneDevice { owner: true, ..PHONE });
+            for c in ["engine:deleteModel", "engine:downloadModel", "engine:cancelDownload", "engine:catalog"] {
+                assert!(ask(&paired, c, json!(["m"])).unwrap_err().contains("owner-only"), "{c}");
+                assert!(ask(&phone, c, json!(["m"])).unwrap_err().contains("channel-denied"), "{c}");
+            }
+            assert!(calls.lock().unwrap().is_empty() && phone_calls.lock().unwrap().is_empty());
+        }
 
         #[test]
         fn every_run_setting_is_checked_and_loosening_one_needs_a_proof() {
@@ -3591,7 +3729,8 @@ mod tests {
         fn a_scoped_copy_keeps_the_existing_computer_read_gate() {
             let args = json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true }]);
             let off = DeviceAccess { read: false, change: true };
-            let (_, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
+            let (_, calls, computer) =
+                with_device(PhoneDevice { access: off, key: None, computer: true, owner: false });
             assert!(ask(&computer, "files:read", args.clone()).unwrap_err().contains("read-off"));
             assert!(calls.lock().unwrap().is_empty());
             let (_, calls, computer) = with_device(COMPUTER);
@@ -3612,7 +3751,8 @@ mod tests {
         #[test]
         fn a_computers_switches_hold_and_its_calls_are_logged() {
             let off = DeviceAccess { read: false, change: false };
-            let (devices, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
+            let (devices, calls, computer) =
+                with_device(PhoneDevice { access: off, key: None, computer: true, owner: false });
             assert!(ask(&computer, "agent:replay", json!(["s1"])).unwrap_err().contains("read-off"));
             assert!(ask(&computer, "session:get", json!(["s1"])).unwrap_err().contains("read-off"));
             assert!(ask(&computer, "chat:compact", json!(["s1"])).unwrap_err().contains("change-off"));
@@ -3622,7 +3762,10 @@ mod tests {
                     .contains("change-off")
             );
             assert!(calls.lock().unwrap().is_empty());
-            assert_eq!(ask(&computer, "device:access", json!([])).unwrap(), json!({ "read": false, "change": false }));
+            assert_eq!(
+                ask(&computer, "device:access", json!([])).unwrap(),
+                json!({ "read": false, "change": false, "owner": false })
+            );
             assert_eq!(devices.log.lock().unwrap().iter().filter(|(_, e)| !e.ok).count(), 2);
         }
 
@@ -3921,7 +4064,7 @@ mod tests {
                 .devices
                 .lock()
                 .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access: ON, key: None, computer: false });
+                .insert("phone-1".into(), PhoneDevice { access: ON, key: None, computer: false, owner: false });
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let gated = gate_with(host(calls.clone(), secrets()), devices, Classes::default());
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
@@ -4009,11 +4152,10 @@ mod tests {
         ) -> Rig {
             let devices = Arc::new(MemDevices::default());
             *devices.now.lock().unwrap() = NOW;
-            devices
-                .devices
-                .lock()
-                .unwrap()
-                .insert("phone-1".into(), PhoneDevice { access: ON, key: Some(public(k)), computer: false });
+            devices.devices.lock().unwrap().insert(
+                "phone-1".into(),
+                PhoneDevice { access: ON, key: Some(public(k)), computer: false, owner: false },
+            );
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let seen = calls.clone();
             let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
@@ -4371,7 +4513,7 @@ mod tests {
                     .devices
                     .lock()
                     .unwrap()
-                    .insert("phone-2".into(), PhoneDevice { access: ON, key: None, computer: false });
+                    .insert("phone-2".into(), PhoneDevice { access: ON, key: None, computer: false, owner: false });
                 let theirs = s.r.rt.block_on((s.r.gated)(other, "security:challenge".into(), json!([]))).unwrap();
                 let a = assert_with(&s.fido, theirs["challenge"].as_str().unwrap(), 1);
                 assert_eq!(s.raise(Some(a)), refused("step-up-invalid", YOLO));
@@ -4463,7 +4605,7 @@ mod tests {
                 *devices.now.lock().unwrap() = NOW;
                 devices.devices.lock().unwrap().insert(
                     "phone-1".into(),
-                    PhoneDevice { access: ON, key: Some(public(&signer(31))), computer: false },
+                    PhoneDevice { access: ON, key: Some(public(&signer(31))), computer: false, owner: false },
                 );
                 let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
                 let seen = calls.clone();
@@ -4601,7 +4743,7 @@ mod tests {
                     .devices
                     .lock()
                     .unwrap()
-                    .insert("phone-1".into(), PhoneDevice { access, key: None, computer: false });
+                    .insert("phone-1".into(), PhoneDevice { access, key: None, computer: false, owner: false });
                 let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
                 let seen = calls.clone();
                 let host: Dispatcher = Arc::new(move |channel: String, args: Value| {

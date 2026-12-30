@@ -17,6 +17,7 @@ import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
 import { draftSessionIds } from './composerDrafts.js';
+import type { ModelChoices } from './computerChoices.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
@@ -431,6 +432,12 @@ export interface UiState {
   /** Computers this one is connected to. Empty for almost everyone: nothing below reads it then. */
   computers: ComputerStatus[];
   computerCatalogs: Record<string, ComputerCatalog>;
+  /** The favorites and default model of each computer on this account, as its own settings have them. */
+  computerChoices: Record<string, ModelChoices>;
+  /** The computer the Models page shows in its local section; null is this one. */
+  modelsComputer: string | null;
+  /** Open the Models page on a connected computer's models. */
+  openComputerModels: (id: string) => void;
   refreshComputers: () => Promise<void>;
   setActiveSession: (id: string | null) => void;
   refreshProviders: () => Promise<void>;
@@ -866,6 +873,9 @@ export const useStore = create<UiState>((set, get) => ({
   providers: [],
   computers: [],
   computerCatalogs: {},
+  computerChoices: {},
+  modelsComputer: null,
+  openComputerModels: (id) => set((s) => (viewEnabled('modelserver', s.settings) ? { view: 'modelserver', modelsComputer: id } : {})),
   models: [],
   activeProviderId: null,
   activeModelId: null,

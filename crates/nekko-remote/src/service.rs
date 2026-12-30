@@ -150,6 +150,15 @@ struct FleetDevice {
     computer: bool,
 }
 
+/// A paired computer's proof that it is on this computer's own account. Kept
+/// when it doesn't hold yet: this computer may be locked, or behind on the
+/// account's keys, and learn better while the link is up.
+struct OwnerClaim {
+    proof: Value,
+    binding: Binding,
+    admitted: Option<Admitted>,
+}
+
 pub struct RemoteService {
     file: PathBuf,
     random: Random,
@@ -163,6 +172,9 @@ pub struct RemoteService {
     fleet_gate: Mutex<Option<Arc<dyn FleetGate>>>,
     /// Fleet devices admitted, by their link id (`fleet:<device>`).
     fleet: Mutex<std::collections::HashMap<String, FleetDevice>>,
+    /// The account proofs paired computers' last HELLOs carried, by device id.
+    /// Memory only, and checked again with the fleet's.
+    owners: Mutex<std::collections::HashMap<String, OwnerClaim>>,
     /// The folder a chat's files live in (its profile's, with profiles);
     /// none set means the folder `remote.json` is in.
     chat_dir: Mutex<Option<ChatDir>>,
@@ -208,6 +220,7 @@ impl RemoteService {
             me: me.clone(),
             fleet_gate: Mutex::new(None),
             fleet: Mutex::default(),
+            owners: Mutex::default(),
             chat_dir: Mutex::new(None),
             asks: Mutex::default(),
             on_automations: Mutex::new(None),
@@ -386,9 +399,50 @@ impl RemoteService {
             if *enrolled || new_key.is_some() {
                 st.grant = None; // single use, re-enrolling a known device included
             }
+            // Told in the welcome only: never in the registry, where it could outlive the account.
+            if computer {
+                self.claim_owner(hello_frame, id_text, &room);
+                if self.recheck_owners(cfg.get("accountDevices") != Some(&json!(false))).contains(id_text) {
+                    device["owner"] = json!(true);
+                }
+            }
             return Verdict::Welcome { device, enrolled: *enrolled }.reply();
         }
         verdict.reply()
+    }
+
+    /// Keep the account proof a paired computer's HELLO carries (its `account`
+    /// object, as an account device makes one), in place of its last one. One
+    /// with none is still welcome, as a paired computer.
+    fn claim_owner(&self, hello_frame: &Value, id: &str, room: &str) {
+        let text = |k: &str| hello_frame.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let mut owners = lock(&self.owners);
+        owners.remove(id);
+        if let Some(proof) = hello_frame.get("account").filter(|p| p.is_object()) {
+            let binding = Binding {
+                room: room.to_string(),
+                challenge: text("challenge"),
+                host_eph: text("hostEph"),
+                client_eph: text("clientEph"),
+                hello_key: text("helloKey"),
+            };
+            owners.insert(id.to_string(), OwnerClaim { proof: proof.clone(), binding, admitted: None });
+        }
+    }
+
+    /// Check every kept proof against the account as it is now. Returns the
+    /// paired computers that are owners; losing it never drops their link.
+    fn recheck_owners(&self, allowed: bool) -> std::collections::HashSet<String> {
+        let gate = lock(&self.fleet_gate).clone().filter(|_| allowed);
+        let mut owners = lock(&self.owners);
+        for c in owners.values_mut() {
+            c.admitted = c
+                .admitted
+                .take()
+                .filter(|a| gate.as_ref().is_some_and(|g| g.still(a)))
+                .or_else(|| gate.as_ref()?.admit(&c.proof, &c.binding).ok().filter(|a| a.org_id.is_empty()));
+        }
+        owners.iter().filter(|(_, c)| c.admitted.is_some()).map(|(id, _)| id.clone()).collect()
     }
 
     /// A HELLO with a `fleet` object: a device of this computer's own account,
@@ -447,6 +501,7 @@ impl RemoteService {
             "access": { "read": true, "change": true },
             "createdAt": now.clone(),
             "lastSeenAt": now,
+            "owner": true,
         });
         if computer {
             device["kind"] = json!(hello::COMPUTER_PLATFORM);
@@ -473,6 +528,7 @@ impl RemoteService {
             let _io = lock(&self.io);
             self.load().get("accountDevices") != Some(&json!(false))
         };
+        self.recheck_owners(account_devices);
         let held: Vec<(String, Admitted)> =
             lock(&self.fleet).iter().map(|(id, d)| (id.clone(), d.admitted.clone())).collect();
         let gone: Vec<String> = held
@@ -1181,6 +1237,8 @@ impl crate::phone::Devices for RemoteService {
                 access: crate::phone::DeviceAccess::default(),
                 key: Some(d.key),
                 computer: d.computer,
+                // Every fleet proof is made with this account's own keys (decisions 0102, 0128).
+                owner: true,
             });
         }
         let _io = lock(&self.io);
@@ -1192,6 +1250,7 @@ impl crate::phone::Devices for RemoteService {
             access: crate::phone::DeviceAccess::of(&d),
             key: d.get("changeKey").and_then(Value::as_str).map(String::from),
             computer: d.get("kind").and_then(Value::as_str) == Some(hello::COMPUTER_PLATFORM),
+            owner: lock(&self.owners).get(id).is_some_and(|c| c.admitted.is_some()),
         })
     }
 

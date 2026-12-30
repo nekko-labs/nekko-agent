@@ -422,6 +422,15 @@ export const COMPUTER_ACCESS = {
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
   read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:toolOutput'],
   agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:setWorkspace', 'session:truncate'],
+  /**
+   * For a computer proven to be on this computer's own Nekko Cloud account
+   * (`PhoneDevice.owner`), never one that is only paired: its models, managed
+   * as from the window here. Changes take ids only and are in the activity list.
+   */
+  ownerRead: ['engine:catalog', 'engine:catalogDetail', 'engine:downloads', 'engine:models'],
+  ownerChange: ['engine:cancelDownload', 'engine:deleteModel', 'engine:dismissDownload', 'engine:downloadModel'],
+  /** What `settings:update` may set from such a computer, beyond `PHONE_SETTINGS_KEYS`. */
+  ownerSettings: ['defaultModelId', 'defaultProviderId', 'favoriteModels'],
   sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'route', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
 
