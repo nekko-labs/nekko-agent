@@ -91,6 +91,8 @@ public final class CloudSync {
     }
 
     public private(set) var account: Account?
+    /// The profile's name, colour and icon while signed in, the same as on the person's computers.
+    public private(set) var look: ProfileLook?
     public private(set) var devices: [Device] = []
     public private(set) var chats: [Chat] = []
     public func groupName(for chat: Chat) -> String? {
@@ -218,6 +220,7 @@ public final class CloudSync {
         joinCode = state.waiting ? secrets.get("cloud.joinCode") : nil
         chats = Self.decodeChats(files?.load("cloud", "chats"))
         shareRecords = ShareRecord.decode(secrets.get("cloud.shares"))
+        if state.account != nil, secrets.get("cloud.token") != nil { look = savedLook()?.look ?? .first }
         if state.account != nil, secrets.get("cloud.token") != nil {
             reachByObject = secrets.get("cloud.reach").flatMap { try? JSONValue.parse(Data($0.utf8)) }.map(Self.decodeReach) ?? [:]
             libraryEnabled = state.library ?? false
@@ -487,9 +490,11 @@ public final class CloudSync {
             state = State()
         }
         secrets.set("cloud.token", token)
+        if let had = savedLook(), had.account != a.id { secrets.set("cloud.look", nil) }
         state.account = a
         state.keysAccount = a.id
         account = a
+        look = savedLook()?.look ?? .first
         save()
         try? await refresh()
     }
@@ -501,6 +506,8 @@ public final class CloudSync {
         state.keysAccount = state.keysAccount ?? state.account?.id
         state.account = nil
         account = nil
+        look = nil
+        secrets.set("cloud.look", nil)
         clearReach()
         clearLibrary()
         libraryEnabled = false
@@ -537,6 +544,7 @@ public final class CloudSync {
         }
         writingTogether = me["account"]?["features"]?["library-multiplayer"]?.bool ?? false
         state.together = writingTogether
+        await readLook(me["account"]?.long("lookRev"), account: a.id, token: t)
         let remote = try await request("GET", path("/v1/sync/state"), token: t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.long("currentKeyId").flatMap { UInt32(exactly: $0) }.flatMap { $0 >= 1 ? $0 : nil }
@@ -550,6 +558,25 @@ public final class CloudSync {
                           askedToJoin: !(d["joinTag"]?.isNull ?? true))
         }
         save()
+    }
+
+    /// The look as it was last read, for launch and to know when it moved.
+    private func savedLook() -> (account: String, rev: Int64, look: ProfileLook?)? {
+        guard let v = secrets.get("cloud.look").flatMap({ try? JSONValue.parse(Data($0.utf8)) }),
+              let id = v.str("account"), let rev = v.long("rev") else { return nil }
+        return (id, rev, ProfileLook(v["look"]))
+    }
+
+    /// Reads the profile's look when the account says it moved. A failure keeps the one shown; the
+    /// next refresh tries again. An older Nekko Cloud sends no `rev`.
+    private func readLook(_ rev: Int64?, account id: String, token t: String) async {
+        guard let rev, rev > 0, savedLook().map({ $0.account != id || $0.rev != rev }) ?? true,
+              let v = try? await request("GET", path("/v1/account/profile"), token: t),
+              let got = v.long("lookRev"), let read = ProfileLook(v["look"]),
+              account?.id == id, secrets.get("cloud.token") == t else { return }
+        look = read
+        let kept: JSONValue = .object(["account": .string(id), "rev": .int(got), "look": v["look"] ?? .null])
+        secrets.set("cloud.look", kept.serialized())
     }
 
     // MARK: Joining
@@ -1206,6 +1233,8 @@ public final class CloudSync {
         secrets.set("cloud.token", nil)
         state = State()
         account = nil
+        look = nil
+        secrets.set("cloud.look", nil)
         devices = []
         waitingForApproval = false
         save()

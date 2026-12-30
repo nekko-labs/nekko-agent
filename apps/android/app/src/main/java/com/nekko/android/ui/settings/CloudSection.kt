@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.R
 import com.nekko.android.ui.Routes
+import com.nekko.android.ui.components.ProfileMark
 import com.nekko.android.ui.components.SectionHeader
 
 /** Settings → Nekko Cloud, the first group (#2835): who is signed in, or the way to sign in. */
@@ -26,6 +27,7 @@ fun CloudSection(deps: SettingsDeps) {
             stringResource(R.string.cloud_title), Icons.Outlined.Cloud,
             v.account?.email?.takeIf { v.signedIn } ?: stringResource(R.string.cloud_settings_signed_out),
             Modifier.testTag("settings.cloud"),
+            mark = v.look?.let { look -> { ProfileMark(look) } },
         ) { deps.open(Routes.CLOUD) }
     }
 }

@@ -392,6 +392,8 @@ Sign in to Nekko Cloud and select **Choose PNG…** to pick a personal icon (PNG
 
 To share it, use **Publish to repository…** and check the preview for the exact checkout, including a nested repository. **Add icon.png** creates a new local file. If a root icon already exists, use **Download PNG** to review a replacement separately; nothing is overwritten. To push the icon on its own branch and open a PR, select **Copy unsent PR draft**, then paste it into a chat you can review before sending. The app does not send it or stage, commit, push, or open a PR for you.
 
+Your profile has a cat. Open **Settings → Account → About you** to pick one of twelve, each with its own character and something to wear in your profile's colour, or select **+** to use a picture. It is the same on every computer and phone where you sign in to Nekko Cloud.
+
 With **Settings → Developer → Experimental → Profiles** on, the second line of every chat row starts with the chat's profile mark (its cat or picture in its colour), then the computer it runs on, then the model.
 
 ### Chat groups and tags

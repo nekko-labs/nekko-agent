@@ -24,8 +24,32 @@ struct CloudProfileEvidenceFixture: View {
     }
 
     var body: some View {
-        NavigationStack { CloudView() }
-            .environment(cloud)
+        NavigationStack {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestProfileLook") { ProfileLookEvidence() } else { CloudView() }
+        }
+        .environment(cloud)
+        .task { try? await cloud.refresh() }
+    }
+}
+
+/// The profile's mark where the app draws it, and every cat.
+private struct ProfileLookEvidence: View {
+    var body: some View {
+        List {
+            Section { NavigationLink { AccountView() } label: { ProfileRow() }.accessibilityIdentifier("profile.row") }
+            Section {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 20) {
+                    ForEach(Array(ProfileCat.all.enumerated()), id: \.element.id) { i, cat in
+                        VStack(spacing: 6) {
+                            ProfileMark(look: ProfileLook(name: cat.name, color: [0x2FAE86, 0xE0952A, 0xE2704A, 0x4B98E0, 0xD25F93, 0x79A83A][i % 6], icon: .cat(cat.id)), size: 64)
+                            Text(cat.name).font(.caption)
+                        }
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+        }
+        .navigationTitle("Settings")
     }
 }
 
@@ -38,9 +62,11 @@ private final class CloudProfileEvidenceSecrets: SecureStore, @unchecked Sendabl
 
 private struct CloudProfileEvidenceHTTP: CloudHTTP {
     func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
-        let json = url.path.hasSuffix("/v1/auth/me")
-            ? "{\"account\":{\"id\":\"fixture-account\",\"email\":\"alex@example.com\",\"plan\":\"pro\",\"canSync\":false}}"
-            : "{\"currentKeyId\":null,\"devices\":[]}"
+        let json = switch url.path {
+        case "/v1/auth/me": #"{"account":{"id":"fixture-account","email":"alex@example.com","plan":"pro","canSync":false,"lookRev":1}}"#
+        case "/v1/account/profile": #"{"lookRev":1,"look":{"name":"Work","color":3,"icon":{"kind":"cat","id":"pixel"}}}"#
+        default: #"{"currentKeyId":null,"devices":[]}"#
+        }
         return (200, Data(json.utf8))
     }
 }

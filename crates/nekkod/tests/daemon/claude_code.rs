@@ -2517,6 +2517,12 @@ async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
     assert_eq!(status, 200, "{body}");
     let ready = rig.workspace.join("cut-ready");
     until("half a reply", Duration::from_secs(20), || async { ready.exists().then_some(()) }).await;
+    // Written by Claude Code, and read by the daemon: a stop in between has no reply to cut.
+    until("the reply to start streaming", Duration::from_secs(30), || async {
+        let streamed = rig.events.lock().unwrap().iter().any(|e| e["sessionId"] == "s_cc" && e["type"] == "text");
+        streamed.then_some(())
+    })
+    .await;
 
     // SAFETY: signalling our own child.
     unsafe { libc::kill(rig.d.child.id() as i32, libc::SIGTERM) };
