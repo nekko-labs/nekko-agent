@@ -1029,8 +1029,11 @@ mod tests {
         let list = json!({ "workflows": [{ "id": "w", "name": "Payroll", "steps": [{ "kind": "action", "name": "SECRET", "run": "SECRET" }, { "kind": "action", "run": "slack.postMessage", "params": { "text": "SECRET" } }], "triggers": [{ "kind": "webhook", "webhookSecret": "SECRET" }] }],
             "runs": [{ "id": "r1", "status": "waiting", "approval": { "text": "SECRET" } }] });
         let seen = crate::phone_automations::updated_view(&list);
-        assert_eq!(seen, json!({ "workflows": [{ "id": "w", "name": "Payroll", "stepCount": 2,
-            "shape": ["start:webhook", "action", "action:slack"] }], "runs": [] }));
+        assert_eq!(
+            seen,
+            json!({ "workflows": [{ "id": "w", "name": "Payroll", "stepCount": 2,
+            "shape": ["start:webhook", "action", "action:slack"] }], "runs": [] })
+        );
     }
 
     #[test]

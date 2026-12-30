@@ -139,6 +139,16 @@ describe('the flow map page', () => {
     await esc();
     expect(useFlowScope.getState().open).toBeNull();
   });
+  it('a press belongs to what it started on, even when the map moved before it was let go', async () => {
+    await click('[data-flow-item="here/one"]');
+    const stage = q('[data-flow-canvas]')!;
+    const press = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); stage.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const stop = q('[data-flow-stop]')!;
+    await press(stop);
+    expect(useFlowScope.getState()).toMatchObject({ open: 'here/one', step: stop.dataset.flowStop });
+    await press(stage);
+    expect(useFlowScope.getState()).toMatchObject({ open: 'here/one', step: null });
+  });
   it('says so when no model is set up', async () => {
     useStore.setState({ providers: [], activeProviderId: null, activeModelId: null, refreshProviders: async () => {} } as never);
     await type('Make me a new one');

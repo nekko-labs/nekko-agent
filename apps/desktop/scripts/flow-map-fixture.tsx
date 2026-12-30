@@ -88,7 +88,7 @@ const bridge: any = {
     say({ type: 'text', delta: 'It starts on weekdays at 10:00, and tells Slack when it is sent.' }, 700);
     say({ type: 'done', messageId: 'm' }, 800);
   },
-  onAgentEvent: on('agent'), acpApps: async () => [], getClaudeCapability: async () => ({ claude: false }),
+  listSessionSummaries: async () => [], getCustomizations: async () => ({}), onAgentEvent: on('agent'), acpApps: async () => [], getClaudeCapability: async () => ({ claude: false }),
   updateSettings: async (patch: any) => ({ ...useStore.getState().settings, ...patch }), getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get: (t, k: string) => (k in t ? t[k] : k.startsWith('on') ? () => () => {} : () => Promise.resolve(null)) }) });

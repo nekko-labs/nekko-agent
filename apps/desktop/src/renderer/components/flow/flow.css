@@ -138,7 +138,7 @@
 .flow-narrow { position: relative; display: flex; flex: 1; min-width: 0; }
 .flow-narrow .flow-wires { z-index: 1; width: 100%; height: 100%; overflow: hidden; }
 .flow-narrow .flow-wires path { transition: opacity var(--dur-slow) var(--ease-out), stroke var(--dur-slow) var(--ease-out); }
-.flow-scroll { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 28px 40vh 0; }
+.flow-scroll { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; margin-left: -14px; padding: 4px 28px 40vh 14px; }
 .flow-rail { position: relative; z-index: 2; display: flex; flex: none; flex-direction: column; justify-content: center; gap: 4px; width: 44px; padding: 8px 0 88px; overflow-y: auto; scrollbar-width: none; }
 .flow-rail button { display: grid; flex: 0 1 44px; place-items: center; min-height: 30px; border-radius: 12px; background: var(--paper); transition: opacity var(--dur-slow) var(--ease-out); }
 .flow-rail button[aria-pressed='true'] { background: var(--accent-soft); }
@@ -153,10 +153,10 @@
 .flow-line { position: relative; padding-bottom: 4px; }
 .flow-line::before { content: ''; position: absolute; top: 12px; bottom: 20px; left: 7px; width: 1.5px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
 .flow-narrow .flow-stop { position: relative; width: 100%; min-height: 60px; margin-left: -5px; }
-.flow-narrow .flow-say { position: relative; z-index: 2; margin: 0 -20px 20px -5px; }
+.flow-narrow .flow-say { scroll-margin: 8px 0 150px; position: relative; z-index: 2; margin: 0 -20px 20px -5px; }
 .flow[data-narrow] .flow-foot { bottom: 0; width: 100%; padding: 28px 0 max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 40px); }
 .flow[data-narrow] .flow-filters { flex-wrap: nowrap; }
-.flow[data-narrow] .flow-filters > div:first-child { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.flow[data-narrow] .flow-filters > div:first-child { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px; mask-image: linear-gradient(to left, transparent, #000 28px); }
 .flow[data-narrow] .flow-filters .quiet-tab { flex: none; min-height: 36px; }
 .flow[data-narrow] .flow-actions { flex-wrap: wrap; padding: 4px 0 20px 16px; }
 .flow[data-narrow] .flow-ask { flex-wrap: wrap; }

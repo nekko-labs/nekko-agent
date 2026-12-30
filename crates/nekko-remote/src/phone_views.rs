@@ -233,15 +233,16 @@ fn shape(w: &Value) -> Vec<String> {
             .unwrap_or_default()
     };
     let text = |v: &'_ Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
-    let starts = list("triggers").iter().filter(|t| t.get("enabled").and_then(Value::as_bool) != Some(false)).filter_map(|t| {
-        let kind = text(t, "kind").filter(|k| STARTS.contains(&k.as_str()))?;
-        let id = match kind.as_str() {
-            "connector" => text(t, "connector"),
-            "git" => text(t, "provider"),
-            _ => None,
-        };
-        Some(format!("start:{kind}{}", app(id.as_deref())))
-    });
+    let starts =
+        list("triggers").iter().filter(|t| t.get("enabled").and_then(Value::as_bool) != Some(false)).filter_map(|t| {
+            let kind = text(t, "kind").filter(|k| STARTS.contains(&k.as_str()))?;
+            let id = match kind.as_str() {
+                "connector" => text(t, "connector"),
+                "git" => text(t, "provider"),
+                _ => None,
+            };
+            Some(format!("start:{kind}{}", app(id.as_deref())))
+        });
     let steps = list("steps").iter().filter_map(|s| {
         let kind = text(s, "kind").filter(|k| STEPS.contains(&k.as_str()))?;
         let run = if kind == "action" { text(s, "run") } else { None };

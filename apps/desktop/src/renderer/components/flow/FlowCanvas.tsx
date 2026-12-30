@@ -129,8 +129,11 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
   // Dragging moves the map from anywhere on it; a press that did not move is a click.
   const drag = useRef<{ id: number; x: number; y: number; from: Camera; on: boolean } | null>(null);
   const dragged = useRef(false);
+  /** What a press started on: the map may move under it before it is let go, and the click then lands on the background. */
+  const pressed = useRef<HTMLElement | null>(null);
   const down = (e: React.PointerEvent) => {
     dragged.current = false;
+    pressed.current = (e.target as Element).closest('button');
     if (e.button !== 0 || (e.target as Element).closest('.flow-say, .flow-actions, input, textarea')) return;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: view, on: false };
   };
@@ -164,7 +167,12 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
   return (
     <div ref={stage} className="flow-stage" data-held={held || undefined} data-flow-canvas onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onFocus={focused}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); e.preventDefault(); } }}
-      onClick={(e) => { if (e.target === e.currentTarget || (e.target as Element).classList.contains('flow-world')) onOut(); }}
+      onClick={(e) => {
+        const on = pressed.current;
+        pressed.current = null;
+        if (e.target !== e.currentTarget && !(e.target as Element).classList.contains('flow-world')) return;
+        if (on) { if (on.isConnected) on.click(); } else onOut();
+      }}
       style={{ backgroundPosition: `${view.x}px ${view.y}px` }}>
       <div className="flow-world" data-far={view.z < CAMERA.far || undefined} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, '--flow-z': view.z } as React.CSSProperties}>
         <Wires wires={layout.wires} hover={scoped ? null : hover} />

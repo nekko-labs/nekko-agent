@@ -55,6 +55,21 @@ export function FlowList(props: FlowViewProps) {
     if (open) scroll.current?.querySelector(`[data-flow-item="${CSS.escape(open)}"]`)?.scrollIntoView?.({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [open]);
 
+  // What is said under a stop is brought clear of the message box as it arrives and grows.
+  const was = useRef(open);
+  useLayoutEffect(() => {
+    const same = was.current === open, el = scroll.current?.querySelector('.flow-say');
+    was.current = open;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let first = !same;
+    const seen = new ResizeObserver(() => {
+      if (first) { first = false; return; }
+      el.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [open, step, noteAfter]);
+
   const shown = (list: Row[]) => (scoped && !open ? list.filter((r) => r.lit) : list);
   const row = (r: Row) => {
     const { item } = r, look = !scoped ? 'rest' : r.lit ? 'lit' : 'dim';

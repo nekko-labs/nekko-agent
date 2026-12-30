@@ -133,7 +133,7 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
 
   return (
     <div ref={host} className="flow" data-flow-page={page} data-narrow={narrow || undefined} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); out(); } }}>
-      <Filters page={page} items={items} tags={tags} onTag={view.onTag}>
+      <Filters page={page} items={items} tags={tags} narrow={narrow} onTag={view.onTag}>
         {extra?.(tags.computer)}
         {onNew && <button type="button" className="btn btn-primary shrink-0" aria-label={tx('New automation')} onClick={onNew}>{narrow ? <PlusIcon className="h-4 w-4" /> : tx('New automation')}</button>}
       </Filters>
@@ -149,14 +149,14 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   );
 }
 
-function Filters({ page, items, tags, onTag, children }: { page: Page; items: readonly FlowItem[]; tags: FlowViewProps['tags']; onTag: FlowViewProps['onTag']; children: React.ReactNode }) {
+function Filters({ page, items, tags, narrow, onTag, children }: { page: Page; items: readonly FlowItem[]; tags: FlowViewProps['tags']; narrow: boolean; onTag: FlowViewProps['onTag']; children: React.ReactNode }) {
   const states = (['needs', 'running', 'waiting'] as FlowState[]).map((s) => ({ s, n: items.filter((i) => i.state === s).length })).filter((x) => x.n || tags.state === x.s);
   const kinds = page === 'automations' ? (Object.keys(KINDS) as FlowKind[]).filter((k) => tags.kind === k || items.some((i) => i.kind === k)) : [];
+  const byKind = kinds.length > 1 && kinds.map((k) => <button key={k} type="button" className="quiet-tab" aria-pressed={tags.kind === k} data-flow-kind={k} onClick={() => onTag('kind', k)}>{tx(KINDS[k])}</button>);
+  const byState = states.map(({ s, n }) => <button key={s} type="button" className="quiet-tab" aria-pressed={tags.state === s} data-flow-state={s} onClick={() => onTag('state', s)}><StateWord state={s} /> {n}</button>);
   return <div className="flow-filters">
-    <div role="group" aria-label={tx('Filters')}>
-      {kinds.length > 1 && kinds.map((k) => <button key={k} type="button" className="quiet-tab" aria-pressed={tags.kind === k} data-flow-kind={k} onClick={() => onTag('kind', k)}>{tx(KINDS[k])}</button>)}
-      {states.map(({ s, n }) => <button key={s} type="button" className="quiet-tab" aria-pressed={tags.state === s} data-flow-state={s} onClick={() => onTag('state', s)}><StateWord state={s} /> {n}</button>)}
-    </div>
+    {/* Where the row scrolls, what needs the person comes first, so it is never the part past the edge. */}
+    <div role="group" aria-label={tx('Filters')}>{narrow ? <>{byState}{byKind}</> : <>{byKind}{byState}</>}</div>
     <div className="flow-filters-end">{children}</div>
   </div>;
 }
