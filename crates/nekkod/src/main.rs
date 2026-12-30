@@ -918,6 +918,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     tokio::select! {
         r = &mut serve => r?,
         why = shutdown_signal(cfg.exit_on_stdin_close, &mut signals) => {
+            procgroup::begin_stop();
             // A second signal, or a shutdown that hangs, ends it hard.
             tokio::spawn(async move {
                 let why = signals.next().await;

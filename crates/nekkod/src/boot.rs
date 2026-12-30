@@ -116,6 +116,9 @@ fn keep_awake(ctx: &Ctx) {
     });
 }
 
+/// What the windows and phones show as an interruption, not a failure (`PERSISTED_INTERRUPTION`, interruption.ts).
+const INTERRUPTED: &str = "This reply was interrupted before it finished.";
+
 /// `reconcileInterruptedChats` with nothing still running: every chat that
 /// still carries `activeRun` gets the interrupted reply (unless its last
 /// message is the user's or already says so) and loses the marker.
@@ -142,8 +145,24 @@ fn reconcile(store: &nekko_store::SessionStore, ctx: Option<&Ctx>) -> usize {
                     list.push(interrupted_reply());
                 }
             }
-            if ctx.is_some() && let Some(token) = s["activeRun"].get("recoveryId").cloned() && let Some(last) = s["messages"].as_array().and_then(|ms| ms.last()) && matches!(last["role"].as_str(),Some("assistant"|"user")) && last.get("toolCalls").is_none() {
-                s.insert("turnFailure".into(),json!({"message":"This reply was interrupted before it finished.","afterMessageId":last["id"],"recoveryId":token}));
+            if ctx.is_some()
+                && let Some(token) = s["activeRun"].get("recoveryId").cloned()
+                && let Some(last) = s["messages"].as_array().and_then(|ms| ms.last())
+                && matches!(last["role"].as_str(), Some("assistant" | "user"))
+                && last.get("toolCalls").is_none()
+            {
+                s.insert(
+                    "turnFailure".into(),
+                    json!({"message":INTERRUPTED,"afterMessageId":last["id"],"recoveryId":token}),
+                );
+            }
+            // Nothing was written, so no reply carries the mark: the record is what offers Continue.
+            if s.get("turnFailure").is_none_or(Value::is_null)
+                && let Some(last) = s.get("messages").and_then(Value::as_array).and_then(|ms| ms.last())
+                && last["role"] == "user"
+            {
+                let failure = json!({ "message": INTERRUPTED, "afterMessageId": last["id"] });
+                s.insert("turnFailure".into(), failure);
             }
             crate::orchestrate_state::interrupt_spawn(s);
             s.remove("activeRun");
