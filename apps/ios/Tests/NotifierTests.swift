@@ -74,6 +74,28 @@ final class NotifierTests: XCTestCase {
         XCTAssertTrue(delivery.badges.isEmpty)
     }
 
+    func testAWaitingAutomationIsToldOnceWithoutSayingWhatItAsks() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        func run(_ id: String, _ asked: Int64) throws -> WaitingAutomation {
+            try XCTUnwrap(WaitingAutomation.from(["runId": .string(id), "name": "Pay Dana", "step": "Send ¥1?", "hash": .string("h-" + id), "text": "Private",
+                                                  "askedAt": .int(asked), "files": []]))
+        }
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let runs = [try run("new", 999_990_000), try run("old", 999_000_000)]
+        notifier.postWaiting(runs, computerId: "mac", now: now)
+        notifier.postWaiting(runs, computerId: "mac", now: now)
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.count, 1)
+        let note = try XCTUnwrap(delivery.requests.first?.content)
+        for private_ in ["Dana", "¥1", "Private"] { XCTAssertFalse((note.title + note.body + "\(note.userInfo)").contains(private_)) }
+        XCTAssertEqual(note.categoryIdentifier, "", "no answer from the lock screen")
+        XCTAssertEqual(note.userInfo["kind"] as? String, PushKind.needsYou.rawValue)
+        XCTAssertEqual(note.userInfo["tag"] as? String, E2E.activityTag("run:new"))
+        XCTAssertEqual(note.userInfo["computerId"] as? String, "mac")
+        XCTAssertNil(note.userInfo["sessionId"])
+    }
+
     func testPermissionsPrefsAndPrivacyApplyToLocalDeliveryWithoutCapturedBadges() async throws {
         let delivery = Delivery()
         let notifier = Notifier(delivery: delivery)

@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekko.android.beyond.AutomationsController
 import com.nekko.android.beyond.AutomationsState
+import com.nekko.android.beyond.WaitingState
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.PhonePrefs
 import com.nekko.android.ui.components.Notice
@@ -142,7 +143,7 @@ internal class OfficeSetupDraft : ViewModel() {
  * and changing them happens on the computer.
  */
 @Composable
-fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit) {
+fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit, onQuestion: (computerId: String, runId: String) -> Unit = { _, _ -> }) {
     val c by repo.state.collectAsStateWithLifecycle()
     val draft: OfficeSetupDraft = viewModel()
     val computerId = c.activeId
@@ -156,6 +157,8 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
     var failed by remember { mutableStateOf<String?>(null) }
     val computer = c.active?.name ?: stringResource(R.string.your_computer)
     val res = LocalResources.current
+    val w = rememberWaiting(repo, computerId)
+    val waiting by w.state.collectAsStateWithLifecycle()
     LaunchedEffect(a) { a.load() }
     fun run(id: String, call: suspend () -> Unit) {
         running = id
@@ -173,9 +176,14 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
     }
     AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, running, onBack,
         onSetup = { draft.update(computerId, it) },
-        onRefresh = { scope.launch { a.load() } },
+        onRefresh = {
+            scope.launch { a.load() }
+            scope.launch { w.load() }
+        },
         onRunTask = { id -> run(id) { a.runTask(id) } },
         onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
+        waiting = waiting,
+        onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
     )
     draft.forComputer(computerId)?.let { text ->
         OfficeSetupRequest(text, onEdit = { draft.update(computerId, it) }, onClose = draft::close)
@@ -202,6 +210,8 @@ internal fun AutomationsContent(
     onSetup: (String) -> Unit,
     onRunTask: (String) -> Unit = {},
     onRunWorkflow: (String) -> Unit = {},
+    waiting: WaitingState = WaitingState(),
+    onQuestion: (String) -> Unit = {},
 ) {
     val p = Nekko.palette
     val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
@@ -213,6 +223,7 @@ internal fun AutomationsContent(
     val noneYet = stringResource(R.string.settings_no_automations, computer)
     val tasksLabel = stringResource(R.string.settings_tasks)
     val workflowsLabel = stringResource(R.string.settings_workflows)
+    val needsYou = stringResource(R.string.automation_needs_you)
     Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh) { pad ->
         if (eligible && (!dismissed || examplesOpen)) {
             AutomationOfficeWelcome(pausedNote.takeIf { paused }, onDismiss = {
@@ -222,6 +233,10 @@ internal fun AutomationsContent(
             return@Page
         }
         LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (waiting.runs.isNotEmpty()) {
+                item { Label(needsYou) }
+                items(waiting.runs, key = { "q:${it.runId}" }) { q -> WaitingRow(q) { onQuestion(q.runId) } }
+            }
             if (paused) item { Notice(pausedNote, Tone.WARNING) }
             s.error?.let { item { Notice(it, Tone.DANGER) } }
             if (s.loaded && s.error == null && s.isEmpty) {
@@ -242,7 +257,7 @@ internal fun AutomationsContent(
             if (s.workflows.isNotEmpty()) {
                 item { Label(workflowsLabel) }
                 items(s.workflows, key = { "w:${it.id}" }) { w ->
-                    AutomationRow(w.name, w.detail, workflowStatus(w), w.description, w.lastRunAt, started = w.id in s.started, busy = running == w.id) {
+                    AutomationRow(w.name, w.detail, workflowStatus(w, computer.takeUnless { waiting.supported }), w.description, w.lastRunAt, started = w.id in s.started, busy = running == w.id) {
                         onRunWorkflow(w.id)
                     }
                 }
@@ -264,12 +279,14 @@ private fun taskStatus(t: AutomationTask): Pair<String, Color>? {
 }
 
 @Composable
-private fun workflowStatus(w: AutomationWorkflow): Pair<String, Color>? {
+private fun workflowStatus(w: AutomationWorkflow, answerOn: String?): Pair<String, Color>? {
     val p = Nekko.palette
     return when (w.lastStatus) {
         "success" -> stringResource(R.string.settings_last_run_passed) to p.success
         "failure" -> stringResource(R.string.settings_last_run_failed) to p.danger
         "running", "queued" -> stringResource(R.string.settings_running) to p.info
+        // An older computer can't be answered from here: say where.
+        "waiting" -> (if (answerOn == null) stringResource(R.string.automation_waits) else stringResource(R.string.automation_waits_there, answerOn)) to p.warning
         "cancelled" -> stringResource(R.string.settings_last_run_cancelled) to p.inkSoft
         else -> null
     }

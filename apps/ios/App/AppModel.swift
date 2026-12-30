@@ -70,6 +70,10 @@ final class AppModel {
     var openChat: String? { didSet { if openChat != nil { backgroundReturn.cancel() } } }
     /// A computer's page to open (a CI runner alert's tap).
     var openComputer: String? { didSet { if openComputer != nil { backgroundReturn.cancel() } } }
+    /// A waiting run whose question to open (its notification's tap).
+    var openQuestion: String? { didSet { if openQuestion != nil { backgroundReturn.cancel() } } }
+    /// The latest notification tap still looking for what it is about.
+    private var tagLookup: Task<Void, Never>?
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
     /// New chat just made this chat to talk in: its message box starts Talk as it appears.
@@ -316,9 +320,14 @@ final class AppModel {
             self.store.connect(id)
         }
         notifier.onOpenTag = { [weak self] tag in
-            guard let self, let chat = self.store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return }
-            self.store.focus(chat: chat.id)
-            self.openChat = chat.id
+            guard let self else { return }
+            self.tagLookup?.cancel()
+            if !self.openChat(tag: tag) { self.tagLookup = Task { await self.openQuestion(tag: tag) } }
+        }
+        // Out of sight only: in the app, the Automations list shows it.
+        store.onAutomationWaiting = { [weak self] computerId in
+            guard let self, !self.foreground, self.prefs.wants(.needsYou) else { return }
+            Task { await self.notifier.postWaiting(self.store.waitingAutomations(on: computerId), computerId: computerId) }
         }
         notifier.onOpenComputer = { [weak self] id in
             guard let self else { return }
@@ -358,6 +367,31 @@ final class AppModel {
                 let asked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
                 if asked { prefs.onboarded = true } else { showNotificationStep = true }
             }
+        }
+    }
+
+    private func openChat(tag: String) -> Bool {
+        guard let chat = store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return false }
+        store.focus(chat: chat.id)
+        openChat = chat.id
+        return true
+    }
+
+    /// The tag names no known chat: a waiting automation's question, or a chat not listed yet. Looked for once
+    /// the app is unlocked and a computer answers, for a short while.
+    private func openQuestion(tag: String) async {
+        var tries = 0
+        while tries < 30, !Task.isCancelled {
+            if !(prefs.appLock && lock.locked) {
+                tries += 1
+                if openChat(tag: tag) { return }
+                if store.conn == .online, let found = await store.waitingAutomation(tag: tag), !Task.isCancelled {
+                    if found.computerId != store.activeId { store.connect(found.computerId) }
+                    openQuestion = found.runId
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 

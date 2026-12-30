@@ -149,7 +149,13 @@ open. Then:
 
 A yes covers exactly what you saw. If a file changes before you answer, or right after, it asks
 again. A waiting run survives a restart and uses no model. Until you answer, the schedule starts no
-second one. You answer on the computer; answering from a phone is not available yet.
+second one. You can answer on the computer or on a paired phone, and the first answer counts.
+
+On a phone, open **Automations**: what waits for you is at the top, and a notification leads there
+once the phone is unlocked. The notification never says what is being asked. The first time, your
+computer asks you to allow automation changes from that phone. If something can't be shown in full
+on the phone, such as a very large file or a hidden key, the phone says so and you say yes on the
+computer. You can always say no.
 
 A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
 sending that failed is not tried again by itself.
