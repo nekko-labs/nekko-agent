@@ -1,4 +1,4 @@
-// Run on in a new chat's composer: the chip before the folder, its menu, and the Mode
+// Run on in a new chat's composer: the chip after the model, its menu, and the Mode
 // panel's Run on tiles, with a connected Desktop. Real ChatPane via the layout fixture's
 // showFolderComposer; synthetic bridge only. Hidden, off-screen, non-focusable; renderer input only.
 //   NEKKO_LAYOUT_SANDBOX=run-on-composer-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -58,12 +58,13 @@ app.whenReady().then(async () => {
     await run(`localStorage.setItem('nekko.pieces', JSON.stringify({ mode: 'show' })); 0`);
     await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
     await wait('.composer'); await sleep(600);
+    check('No chip with only this computer', !await has('[data-run-on]'));
     await run(`(()=>{const s=layoutFixture.store;s.setState({computers:${js([DESK, LAB])}, computerCatalogs:{desk:${js(CATALOG)}}})})()`);
     await sleep(500);
     const row = '[data-composer-mode-row]';
     await wait(row);
     if (!before) await wait('[data-run-on]');
-    check('Run on chip sits before the folder button', before || await run(`(()=>{const r=document.querySelector('[data-run-on]'), f=document.querySelector('.composer-folders');return !!r&&!!f&&!!(r.compareDocumentPosition(f)&Node.DOCUMENT_POSITION_FOLLOWING)})()`));
+    check('Run on chip immediately follows the model', before || await run(`(()=>{const r=document.querySelector('[data-run-on]'), f=document.querySelector('[data-model-trigger]');return !!r&&!!f&&f.closest('div.flex')?.nextElementSibling===r})()`));
     await shot('1-composer-row', crop([await rectOf('.composer')], 12));
     if (!before) {
       await click('[data-run-on]');
@@ -75,7 +76,7 @@ app.whenReady().then(async () => {
     }
     await click('[data-chat-mode-button]');
     await wait('[data-mode-panel]'); await sleep(500);
-    if (!before) check('Mode panel Run on offers Desktop', await has('section[aria-label="Environment"] [data-run-on-choice="desk"]'));
+    if (!before) check('Mode panel retains Run on', await has('[data-mode-panel] [data-run-on]'));
     await shot('3-mode-environment', crop([await rectOf('section[aria-label="Environment"]')], 12));
     report.background = { visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds() };
     if (report.background.visible || report.background.focused) throw Error('Unsafe window state');

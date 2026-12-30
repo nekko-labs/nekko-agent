@@ -1683,7 +1683,11 @@ impl Gate {
         let read = matches!(channel.as_str(), "session:get" | "session:page");
         let reply = self.answer(who, channel, args).await?;
         let chat = reply.get("id").is_some() && reply.get("messages").is_some_and(Value::is_array);
-        Ok(if computer && chat && !read { computer_session_view(reply) } else { reply })
+        Ok(if computer && chat && !read {
+            computer_session_view(crate::phone_thumbs::thumbnail_images(reply).await)
+        } else {
+            reply
+        })
     }
 
     async fn answer(&self, who: PhoneCall, channel: String, args: Value) -> Result<Value, String> {
@@ -1939,7 +1943,10 @@ impl Gate {
                 return Some(chat.map(crate::saved_copy::reply));
             }
             let chat = (self.run)(channel.to_string(), json!([id])).await;
-            return Some(chat.map(computer_session_view));
+            return Some(match chat {
+                Ok(chat) => Ok(computer_session_view(crate::phone_thumbs::thumbnail_images(chat).await)),
+                Err(e) => Err(e),
+            });
         }
         // A phone's page, checked the same, with tool output whole.
         if channel == "session:page" {
@@ -1949,7 +1956,10 @@ impl Gate {
             if let Err(d) = screen(channel, args.as_array().map_or(&[][..], Vec::as_slice)) {
                 return Some(Err(d.to_string()));
             }
-            return Some((self.run)(channel.to_string(), args.clone()).await.map(|page| page_view(page, usize::MAX)));
+            return Some(match (self.run)(channel.to_string(), args.clone()).await {
+                Ok(page) => Ok(page_view(crate::phone_thumbs::thumbnail_images(page).await, usize::MAX)),
+                Err(e) => Err(e),
+            });
         }
         // Computers use the reply mark for Needs review. Keep omitting the heavy plan,
         // and never accept the owner's local review migration from a peer.
@@ -3950,6 +3960,26 @@ mod tests {
             assert!(ask(&phone, "session:toolOutput", json!(["s1", "t", 0])).unwrap_err().contains("channel-denied"));
             let (_, _, computer) = with_device(COMPUTER);
             assert!(ask(&computer, "session:toolOutput", json!(["s1", "t", 0])).is_ok());
+        }
+
+        #[test]
+        fn computer_reads_and_changes_keep_a_large_sent_photo_visible() {
+            use base64::Engine;
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(16, 16).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.get_mut().resize(policy().thumb_chars + 1, 0);
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes.into_inner());
+            let chat = json!({ "id": "s1", "messages": [{"id":"m1", "role":"user", "images":[format!("data:image/png;base64,{data}")]}] });
+            let devices = Arc::new(MemDevices::default());
+            devices.devices.lock().unwrap().insert("d1".into(), COMPUTER);
+            let host: Dispatcher = Arc::new(move |_, _| Box::pin(std::future::ready(Ok(chat.clone()))));
+            let gated = gate(host, devices);
+            for (channel, args) in
+                [("session:get", json!(["s1"])), ("session:page", json!(["s1"])), ("chat:dequeue", json!(["s1", 0]))]
+            {
+                let reply = ask(&gated, channel, args).unwrap();
+                assert!(reply["messages"][0]["images"][0].as_str().unwrap().starts_with("data:image/jpeg;base64,"));
+            }
         }
 
         #[test]
