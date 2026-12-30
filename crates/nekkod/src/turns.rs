@@ -3351,7 +3351,10 @@ impl Turns {
             .clone()
             .filter(|_| last_stop.is_none())
             .map(|message| if stopped { "Stopped".to_string() } else { message });
-        if let Some(obj) = lock(session).as_object_mut() {
+        // A reply our own stop cut off did not fail: with `activeRun` left on it,
+        // the next launch marks it interrupted, as after a crash (boot.rs).
+        let restarting = failure.is_some() && !stopped && crate::procgroup::stopping();
+        if !restarting && let Some(obj) = lock(session).as_object_mut() {
             let run = obj.remove("activeRun");
             if failure.is_some() && shared.interrupted.load(Ordering::SeqCst) {
                 if let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) {
