@@ -308,6 +308,7 @@
     <string name="plan_done">已完成</string>
     <string name="plan_skipped">已跳过</string>
     <string name="plan_pending">待处理</string>
+    <string name="plan_active">进行中</string>
     <string name="response_waiting">待发送 · 连接后发送</string>
     <string name="response_sending">正在发送…</string>
     <string name="response_sent">已发送</string>
