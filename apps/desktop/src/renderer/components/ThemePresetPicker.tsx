@@ -22,7 +22,7 @@ export function slicedSwatch(colors: readonly string[]): string {
   return `conic-gradient(from 0deg, ${colors.map((color, i) => `${color} ${i * 100 / colors.length}% ${(i + 1) * 100 / colors.length}%`).join(', ')})`;
 }
 
-const WHEEL_SWATCH = slicedSwatch(['#f87171', '#fbbf24', '#4ade80', '#22d3ee', '#818cf8', '#e879f9']);
+export const WHEEL_SWATCH = slicedSwatch(['#f87171', '#fbbf24', '#4ade80', '#22d3ee', '#818cf8', '#e879f9']);
 
 /**
  * One icon per palette (a cat for Nekko, a blueberry for Blueberry, a wizard hat
@@ -135,7 +135,7 @@ export function ThemeModeSwitch({ dark, onChange }: { dark: boolean; onChange: (
 }
 
 /** The person's own accents, on top of whichever theme is on. `large` is the setup's quiet disclosure. */
-export function CustomColors({ settings, update, large = false }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void; large?: boolean }) {
+export function CustomColors({ settings, update, large = false, inline = false }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void; large?: boolean; inline?: boolean }) {
   const tr = useT();
   const prefersDark = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   const { mode, preset: activePreset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
@@ -150,9 +150,9 @@ export function CustomColors({ settings, update, large = false }: { settings: Ap
   };
   return (
     <>
-      {/* Custom colors: the wheel rides on top of the selected preset. Settings shows a tile; setup only a quiet disclosure that opens the same controls. */}
+      {/* Custom colors: the wheel rides on top of the selected preset. The gallery supplies its own trigger. */}
       <div className="theme-custom-colors mt-(--q-group)">
-        {large ? (
+        {inline ? null : large ? (
           <button
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
@@ -190,7 +190,7 @@ export function CustomColors({ settings, update, large = false }: { settings: Ap
         </button>
         )}
 
-        {open && (
+        {(inline || open) && (
           <div className="flex flex-wrap items-start gap-4 py-(--q-inline)">
             <ColorWheel
               value={editing === 'accent' ? accent : accent2}

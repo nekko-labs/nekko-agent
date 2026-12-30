@@ -3,7 +3,9 @@ import { findThemePreset, isPluginThemeId, pluginThemePresets, themePresetOf, ty
 import { useStore } from '../store.js';
 import { msg, tx } from '../texts.js';
 import { resolveThemeAppearance, themeModePatch, themePaletteDefaults, themePalettePatch } from '../themeMode.js';
-import { CustomColors, SEASONAL, ThemeModeSwitch, THEMES } from './ThemePresetPicker.js';
+import { useT } from '../i18n.js';
+import { THEME_ICON, ThemeIcon } from '../theme-icons.js';
+import { WHEEL_SWATCH, CustomColors, SEASONAL, ThemeModeSwitch, THEMES } from './ThemePresetPicker.js';
 import './ThemeGallery.css';
 
 /*
@@ -39,16 +41,17 @@ export function ThemePreview({ preset, accent }: { preset: ThemePreset; accent: 
   );
 }
 
-interface Entry { id: string; name: string; preset: ThemePreset; accent: string; from?: string }
+interface Entry { id: string; name: string; preset?: ThemePreset; accent: string; from?: string }
 
 function ThemeGroup({ title, action, entries, activeId, onPick }: { title: string; action?: React.ReactNode; entries: Entry[]; activeId: string | undefined; onPick: (id: string) => void }) {
   if (!entries.length) return null;
-  const at = entries.findIndex((e) => e.preset.id === activeId);
+  const icons = !entries[0].preset?.plugin;
+  const at = entries.findIndex((e) => (e.preset?.id ?? e.id) === activeId);
   return (
     <section className="mt-(--q-section)">
       <div className="mb-3 flex items-baseline gap-3"><h3 className="text-sm font-semibold text-ink">{title}</h3>{action}</div>
       <div
-        className="theme-gallery"
+        className={icons ? 'theme-gallery-icons' : 'theme-gallery'}
         role="radiogroup"
         aria-label={title}
         onKeyDown={(e) => {
@@ -63,9 +66,15 @@ function ThemeGroup({ title, action, entries, activeId, onPick }: { title: strin
         }}
       >
         {entries.map((e, i) => (
-          <button key={e.id} type="button" role="radio" aria-checked={i === at} tabIndex={i === (at < 0 ? 0 : at) ? 0 : -1} className="theme-tile" onClick={() => onPick(e.id)} data-theme-tile={e.id}>
-            <ThemePreview preset={e.preset} accent={e.accent} />
-            <span className="mt-2.5 block truncate text-sm font-medium">{e.name}</span>
+          <button key={e.id} type="button" role="radio" aria-checked={i === at} tabIndex={i === (at < 0 ? 0 : at) ? 0 : -1} className={icons ? 'theme-swatch-button' : 'theme-tile'} onClick={() => onPick(e.id)} data-theme-tile={e.id}>
+            {e.preset?.plugin ? <ThemePreview preset={e.preset} accent={e.accent} /> : (
+              <span className="theme-swatch" style={{ color: e.accent }}>
+                {e.preset ? <ThemeIcon name={THEME_ICON[e.id]} /> : (
+                  <span aria-hidden className="h-8 w-8 rounded-full border border-line" style={{ background: WHEEL_SWATCH }} />
+                )}
+              </span>
+            )}
+            <span className={icons ? 'text-sm font-medium' : 'mt-2.5 block truncate text-sm font-medium'}>{e.name}</span>
             {e.from && <span className="block truncate text-xs text-ink-faint">{tx('From {plugin}', { plugin: e.from })}</span>}
           </button>
         ))}
@@ -96,19 +105,31 @@ export function ThemeModeControl({ settings, update }: { settings: AppSettings; 
 export function ThemeGallery({ settings, update, catalog, more, onManage }: { settings: AppSettings; update: Update; catalog: CatalogPlugin[]; more: (c: CatalogPlugin) => React.ReactNode; onManage: () => void }) {
   // Read again when the engine's plugin themes change (#4327).
   useStore((s) => s.pluginThemes);
-  const { mode, presetId } = themeInUse(settings);
+  const tr = useT();
+  const { mode, presetId, preset, accent, accent2 } = themeInUse(settings);
+  const defaults = preset && themePaletteDefaults(preset, mode);
+  const [editingBase, setEditingBase] = React.useState<string>();
+  // Opening the editor does not write a fake preset or discard the base theme.
+  const custom = editingBase === presetId || (defaults && (accent !== defaults.accent || accent2 !== defaults.accent2));
+  const activeId = custom ? 'custom' : presetId;
   const own = (list: ReadonlyArray<{ id: string; label: string }>): Entry[] => list.map((t) => {
     const colors = themePaletteDefaults(findThemePreset(t.id)!, mode);
     const preset = findThemePreset(colors.id) ?? findThemePreset(t.id)!;
     return { id: t.id, name: t.label, preset: { ...preset, id: colors.id ?? preset.id, mode }, accent: colors.accent };
   });
   const plugins: Entry[] = pluginThemePresets().map((p) => ({ id: p.id, name: p.label, preset: p, accent: p.accent, from: p.plugin?.name }));
-  const pick = (id: string) => update(themePalettePatch(settings, id, prefersDark()));
+  const builtins = [...own(THEMES), { id: 'custom', name: tr('settings.customColors'), accent }];
+  const pick = (id: string) => {
+    if (id === 'custom') return setEditingBase(presetId);
+    setEditingBase(undefined);
+    update(themePalettePatch(settings, id, prefersDark()));
+  };
   return (
     <div data-theme-gallery>
-      <ThemeGroup title={tx('From Nekko')} entries={own(THEMES)} activeId={presetId} onPick={pick} />
-      <ThemeGroup title={tx('Seasonal')} entries={own(SEASONAL)} activeId={presetId} onPick={pick} />
-      <ThemeGroup title={tx('From your plugins')} entries={plugins} activeId={presetId} onPick={pick}
+      <ThemeGroup title={tx('From Nekko')} entries={builtins} activeId={activeId} onPick={pick} />
+      {custom && <CustomColors settings={settings} update={update} inline />}
+      <ThemeGroup title={tx('Seasonal')} entries={own(SEASONAL)} activeId={activeId} onPick={pick} />
+      <ThemeGroup title={tx('From your plugins')} entries={plugins} activeId={activeId} onPick={pick}
         action={<button type="button" className="text-xs text-ink-soft underline underline-offset-2 hover:text-ink" onClick={onManage} data-theme-manage>{tx('Manage')}</button>} />
       {catalog.length > 0 && (
         <section className="mt-(--q-section)" data-theme-more>
@@ -116,7 +137,6 @@ export function ThemeGallery({ settings, update, catalog, more, onManage }: { se
           <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>{catalog.map(more)}</div>
         </section>
       )}
-      <CustomColors settings={settings} update={update} />
     </div>
   );
 }
