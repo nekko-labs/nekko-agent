@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.nekko.android.ui.components.NEKKO_FACE
+import com.nekko.android.ui.components.NEKKO_LINE
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,6 +40,7 @@ import java.time.LocalDate
 import java.time.Month
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.round
 import kotlin.math.sin
 
 enum class SeasonalDecoration {
@@ -201,28 +204,14 @@ fun WinterSnow(modifier: Modifier = Modifier) {
 fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier, christmas: Boolean = SeasonalDecoration.isChristmas()) {
     val p = Nekko.palette
     Canvas(modifier.clearAndSetSemantics { }) {
+        if (decoration == SeasonalDecoration.WINTER) {
+            // It stands over the top of the cat's box and a little past its right edge.
+            drawBeanie(BEANIE_ROWS, 0, BEANIE_TOP)
+            if (christmas) drawBeanie(HOLLY_ROWS, 13, -1)
+            return@Canvas
+        }
         scale(size.width / 32, size.height / 32, pivot = Offset.Zero) {
             when (decoration) {
-                SeasonalDecoration.WINTER -> {
-                    val crown = polygon(4f to 10f, 4f to 2f, 10f to 5f, 16f to 4f, 22f to 5f, 28f to 2f, 28f to 10f)
-                    drawPath(crown, p.danger)
-                    drawPath(crown, p.accent.copy(alpha = 0.22f))
-                    drawPath(crown, p.paper.copy(alpha = 0.25f))
-                    drawPath(crown, p.ink.copy(alpha = 0.7f), style = Stroke(0.6f))
-                    brim(p.ink, 3f, 9f, 26f, 4f)
-                    for (x in 5..27 step 2) drawRect(p.paper.copy(alpha = 0.25f), Offset(x.toFloat(), 10f), Size(0.5f, 2f))
-                    if (christmas) {
-                        // Holly on Christmas: two leaves and a berry where the snowflake sits.
-                        for (x in listOf(11.5f, 16.5f)) {
-                            drawOval(p.success, Offset(x, 5.6f), Size(4f, 2.2f))
-                            drawOval(p.ink.copy(alpha = 0.7f), Offset(x, 5.6f), Size(4f, 2.2f), style = Stroke(0.35f))
-                        }
-                        drawCircle(p.danger, 1.1f, Offset(16f, 7.3f))
-                        drawCircle(p.ink, 1.1f, Offset(16f, 7.3f), style = Stroke(0.35f))
-                    } else {
-                        translate(16f, 7f) { scale(2f, 2f, pivot = Offset.Zero) { drawPath(WinterFlakes.snowflake(), p.ink, style = Stroke(0.35f)) } }
-                    }
-                }
                 SeasonalDecoration.SPOOKY -> {
                     val crown = polygon(6f to 10f, 13f to 0.5f, 22f to 2f, 17f to 3f, 25f to 10f)
                     drawPath(crown, p.surface2)
@@ -230,7 +219,7 @@ fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier, chr
                     brim(p.accent, 2f, 9f, 28f, 3f)
                     drawRect(p.warning, Offset(14f, 6f), Size(3f, 2f))
                 }
-                SeasonalDecoration.NONE -> Unit
+                else -> Unit
             }
         }
     }
@@ -238,3 +227,70 @@ fun MascotHat(decoration: SeasonalDecoration, modifier: Modifier = Modifier, chr
 
 private fun DrawScope.brim(color: Color, x: Float, y: Float, width: Float, height: Float) =
     drawRoundRect(color, Offset(x, y), Size(width, height), CornerRadius(1f))
+
+/** Edges land on whole screen pixels, so no seams show between art pixels. */
+private fun DrawScope.drawBeanie(rows: List<String>, left: Int, top: Int) {
+    val u = size.width / 32
+    rows.forEachIndexed { y, row ->
+        row.forEachIndexed { x, key ->
+            val color = BEANIE_COLOURS[key] ?: return@forEachIndexed
+            val from = Offset(round((left + x) * u), round((top + y) * u))
+            drawRect(color, from, Size(round((left + x + 1) * u) - from.x, round((top + y + 1) * u) - from.y))
+        }
+    }
+}
+
+private const val BEANIE_TOP = -11
+
+/**
+ * Winter's beanie, one letter per art pixel: the desktop's drawing (SeasonalHat.tsx), whose test
+ * compares the rows and colours. N and F are the cat's outline and face, for the ears it lets through.
+ */
+private val BEANIE_ROWS = listOf(
+    "....................oooo.........",
+    "...................owwtco........",
+    "..................otwwctco.......",
+    "..................owtwccto.......",
+    "..................occtctto.......",
+    "................oooocctto........",
+    ".............ooolldroooo.........",
+    "...........oolldrrdrrdddo........",
+    "..........orirrirrirrirrio.......",
+    ".........olldrrdrrdrrdrrddo......",
+    "...NNN..ollcdrrdrcdrrdrcddo......",
+    "...NNNN.olcrcrrdcrcrrdcrcdo......",
+    "...NNFNNlcrcdcrcrcdcrcrcdcNNN....",
+    "...NNFFNllcrcrrdcrcrrdcdcNNNN....",
+    "...NNFFFolrcdrrdrcdrrdrcNNFNN....",
+    "...NNFFFolrrdrrdrrdrrdrdNFFNN....",
+    "...NNFFForcrcrcrcrcrcrcrFFFNN....",
+    "...NNFFFolrrdrrdrrdrrdooooooo....",
+    "...NNFFFolooooooooooootwtwtwto...",
+    "....ooooootwtwtwtwtwtwtctctctco..",
+    "...otwtwtwtctctctctctctctctctco..",
+    "..octctctctctctctctctctctctcto...",
+    "..octctctctctctctctctcooooooo....",
+    "...otctctcoooooooooooo...........",
+    "....oooooo.......................",
+)
+private val HOLLY_ROWS = listOf(
+    "rggrrrggr",
+    "gggGrGggg",
+    "rgGgbgGgr",
+    "rrobwborr",
+    "rrroborrr",
+)
+private val BEANIE_COLOURS = mapOf(
+    'o' to Color(0xFF5E1424),
+    'r' to Color(0xFFC8475D),
+    'd' to Color(0xFFA93549),
+    'l' to Color(0xFFDD6A7E),
+    'c' to Color(0xFFF6EEE6),
+    't' to Color(0xFFD9C6B6),
+    'w' to Color(0xFFFFFAF4),
+    'i' to Color(0xFFBFE3FF),
+    'g' to Color(0xFF2F9E5B),
+    'G' to Color(0xFF14532D),
+    'b' to Color(0xFFFF3B4E),
+    'F' to NEKKO_FACE, 'N' to NEKKO_LINE,
+)

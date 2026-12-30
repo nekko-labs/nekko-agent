@@ -112,10 +112,10 @@ export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string;
       {/* The videos' happy Nekko: ^ ^ eyes and pixel sparkles twinkling around his head. */}
       {laugh && <path data-part="peek-sparkles" d={PEEK_SPARKLES} fill="var(--accent)" />}
       {/* Only the paws hang over the composer; the chin stays behind its edge.
-          The window reaches 12 units higher so the hat and the "!" fit in it,
+          The window reaches 16 units higher so the hat and the "!" fit in it,
           startled hop included: the head (and all it wears) can then sink
           below the edge and be cut off there, not paint over the composer. */}
-      <svg data-part="peek-face" y="-12" width="32" height="37" viewBox="0 -12 32 37" overflow="hidden">
+      <svg data-part="peek-face" y="-16" width="33" height="41" viewBox="0 -16 33 41" overflow="hidden">
         <g data-part="peek-head" transform={hop ? `translate(0 ${-hop})` : undefined}>
           <path d="M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z" fill="var(--nekko-face, var(--surface))" stroke="var(--nekko-line, var(--ink))" strokeWidth="2" />
           {face === 'alert' ? <g data-nekko-face="alert">
@@ -131,7 +131,7 @@ export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string;
           {/* His mouth: drawn only where a theme sets --nekko-mouth (every dark theme). */}
           {face !== 'alert' && <path data-part="peek-mouth" d="M15 20H17V21H15Z" fill="var(--nekko-mouth, transparent)" />}
           {/* Same hat art as NekkoAvatar, on the peek face's identical 32px grid. */}
-          {hat && <SeasonalHatArt hat={hat} />}
+          {hat && <SeasonalHatArt hat={hat} face="var(--nekko-face, var(--surface))" line="var(--nekko-line, var(--ink))" />}
         </g>
       </svg>
       {/* The outer group carries the show/hide motion; the inner one keeps the
