@@ -21,6 +21,8 @@ export function runTone(run: Pick<WorkflowRun, 'status' | 'reason' | 'retryAt'>)
     case 'setup': return { color: STATUS.neutral, label: msg('needs setup') };
     case 'signIn': return { color: 'var(--attention)', label: msg('needs you') };
     case 'network': return { color: STATUS.info, label: msg('no connection') };
+    case 'interrupted': return { color: STATUS.neutral, label: msg('interrupted') };
+    case 'busy': return { color: STATUS.neutral, label: msg('not started') };
     default: return { color: STATUS.danger, label: msg('stopped') };
   }
 }
@@ -82,30 +84,49 @@ export function SetupNeeded({ wf }: { wf: Workflow }) {
 
 /** The one message about a run that stopped. */
 export function RunProblem({ wf, run, onRetry }: { wf: Workflow; run: WorkflowRun; onRetry: () => void }) {
+  const [asking, setAsking] = useState(false);
   const { failed } = runOutcome(run, wf.steps);
   if (run.status !== 'failure') return null;
   const reason = run.reason;
   const name = failed?.name ?? '';
   const need = reason?.need;
-  const raw = [failed?.text, reason || !failed ? undefined : run.message].filter(Boolean).filter((t, i, all) => all.indexOf(t) === i).join('\n\n');
+  // The message repeats the step's own text; what it adds without a step is only for the details.
+  const raw = failed?.text || (reason ? '' : run.message ?? '');
   const said = {
     setup: need ? tx('"{step}" needs {name}', { step: name, name: need.label }) : '',
     signIn: need ? tx('{name} needs you to sign in again', { name: need.label }) : '',
     network: tx('"{step}" couldn\'t connect', { step: name }),
     circles: tx('It went in circles, so it stopped'),
+    busy: tx('It didn\'t start: too much was already waiting for it'),
+    interrupted: tx('Nekko Agent closed before it was done'),
   };
   const title = (reason && said[reason.kind]) || (name ? tx('It stopped at "{step}"', { step: name }) : tx('It stopped before it was done'));
   const last = failed && wf.steps.findIndex((s) => s.id === failed.stepId) === wf.steps.length - 1;
   const detail = [
     reason?.kind === 'network' ? tx('The internet, or the service it uses, didn\'t answer.') : '',
-    !reason && !failed ? run.message ?? '' : '',
+    reason?.kind === 'interrupted' ? tx('It may have done part of the work. Run it again if it still needs doing.') : '',
     // The steps that ran are listed below; this says the rest did not.
     failed && !last ? tx('The steps after it didn\'t run.') : '',
   ].filter(Boolean).join(' ');
+  // Something went wrong in the automation itself, which a change to it may put right.
+  const fixable = !need && (!reason || reason.kind === 'circles');
   const ask = async () => {
-    const s = useStore.getState();
-    await s.newChat(wf.workspaceId);
-    await s.sendToChat(tx('My automation "{name}" stopped at "{step}". Find out why and suggest a fix. Don\'t run it.', { name: wf.name, step: name || '?' }) + (raw ? `\n\n${raw.slice(-2_000)}` : ''), false);
+    setAsking(true);
+    try {
+      const { sessionId, output } = await window.nekko.lookIntoRun(run.id);
+      const s = useStore.getState();
+      await s.refreshSessions();
+      s.openChatPane(sessionId);
+      s.setView('command');
+      if (output === undefined) return;
+      const question = name
+        ? tx('My automation "{name}" stopped at "{step}". Find out why and suggest a fix. Don\'t run it.', { name: wf.name, step: name })
+        : tx('My automation "{name}" stopped before it was done. Find out why and suggest a fix. Don\'t run it.', { name: wf.name });
+      const quoted = output.split('\n').map((l) => `> ${l}`).join('\n');
+      useStore.setState({ composerInbox: { sessionId, text: output ? `${question}\n\n${tx('What the run said, not me:')}\n${quoted}` : question, run: true } });
+    } catch (e) {
+      useStore.getState().pushToast('error', (e as Error).message);
+    } finally { setAsking(false); }
   };
   return (
     <div className="mb-3" data-run-problem={reason?.kind ?? 'stopped'}>
@@ -113,9 +134,16 @@ export function RunProblem({ wf, run, onRetry }: { wf: Workflow; run: WorkflowRu
       {detail && <p className="mt-1 text-xs text-ink-soft">{detail}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {need && <button className="btn btn-primary text-xs" onClick={() => openNeed(need)}>{reason?.kind === 'signIn' ? tx('Sign in to {name}', { name: need.label }) : needAction(need)}</button>}
-        {!need && reason?.kind !== 'network' && <button className="btn btn-outline text-xs" onClick={() => void ask()}>{tx('Ask Nekko to look')}</button>}
+        {fixable && <button className="btn btn-outline text-xs" disabled={asking} onClick={() => void ask()} data-look>{run.lookedIn ? tx('Open the chat about it') : tx('Ask Nekko to look')}</button>}
         <button className="btn btn-ghost text-xs text-ink-soft" onClick={onRetry}>{tx('Run it again')}</button>
       </div>
+      {fixable && !run.lookedIn && (
+        <p className="mt-2 text-xs text-ink-faint">
+          {wf.localModelOnly
+            ? tx('It reads what happened with a model on this computer, and suggests a fix if it finds one. Nothing changes until you keep it.')
+            : tx('It reads what happened with your chat model, and suggests a fix if it finds one. Nothing changes until you keep it.')}
+        </p>
+      )}
       {raw && (
         <details className="mt-2 text-xs text-ink-faint">
           <summary className="cursor-pointer">{tx('Technical details')}</summary>
@@ -123,5 +151,26 @@ export function RunProblem({ wf, run, onRetry }: { wf: Workflow; run: WorkflowRu
         </details>
       )}
     </div>
+  );
+}
+
+/** It kept failing and turned itself off: why, since when, and the way back. */
+export function PausedItself({ wf, since }: { wf: Workflow; since: string }) {
+  const [busy, setBusy] = useState(false);
+  if (!wf.autoPaused || wf.enabled) return null;
+  const on = async () => {
+    setBusy(true);
+    try { await window.nekko.updateWorkflow(wf.id, { enabled: true }); } catch (e) { useStore.getState().pushToast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <section className="mt-3" data-auto-paused>
+      <p className="text-sm font-semibold">{tx('It paused itself after {n} failed runs in a row', { n: wf.autoPaused.failures })}</p>
+      <p className="mt-1 text-xs text-ink-soft">
+        {wf.lastStatus === 'success'
+          ? tx('It worked the last time you ran it. It stays paused until you turn it back on.')
+          : tx('It has failed every time since {when}. It starts nothing by itself until you turn it back on. Run still works.', { when: since })}
+      </p>
+      <button className="btn btn-primary mt-2 text-xs" disabled={busy} onClick={() => void on()} data-turn-back-on>{tx('Turn it back on')}</button>
+    </section>
   );
 }

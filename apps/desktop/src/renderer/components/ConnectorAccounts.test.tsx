@@ -18,7 +18,7 @@ import {
 const acct = (o: Partial<ConnectorAccount> & { id: string }): ConnectorAccount => ({
   provider: 'google', account: 'mika@nekkolabs.com', products: { gmail: { on: true } }, status: 'ok', connectedAt: 1_700_000_000_000, ...o,
 });
-const ALL_ON: AccountProviderAvailability[] = ['google', 'microsoft', 'atlassian', 'linear', 'trello', 'discord'].map((provider) => ({ provider: provider as AccountProviderAvailability['provider'], signIn: true }));
+const ALL_ON: AccountProviderAvailability[] = ['google', 'microsoft', 'atlassian', 'linear', 'trello', 'discord', 'slack'].map((provider) => ({ provider: provider as AccountProviderAvailability['provider'], signIn: true }));
 const choice = (id: string, name: string, extra: Partial<AccountChoice> = {}): AccountChoice => ({ id, name, ...extra });
 
 /** A stub of the parts of `window.nekko` the page and the wizard use, with every call recorded. */
@@ -226,7 +226,7 @@ describe('the wizard steps', () => {
     await mountWizard(makeApi());
     expect(text()).toContain('What do you want to connect?');
     expect(document.querySelector('[data-step-bar]')!.getAttribute('data-step-bar')).toBe('5');
-    for (const name of ['Google', 'Microsoft', 'Jira', 'Linear', 'Trello', 'Discord']) expect(text()).toContain(name);
+    for (const name of ['Google', 'Microsoft', 'Jira', 'Linear', 'Trello', 'Discord', 'Slack']) expect(text()).toContain(name);
   });
 
   it('skips products for a single-product service and signs in at once, with a bar of four', async () => {
@@ -511,6 +511,54 @@ describe('the done step', () => {
   });
 });
 
+describe('Slack', () => {
+  const labs = acct({ id: 'sl1', provider: 'slack', account: 'Nekko Labs', workspace: '@mika', products: { slack: { on: true } } });
+
+  it('says what it reads and that it posts as the person before the browser opens, and has nothing to choose', async () => {
+    const nekko = makeApi();
+    await mountWizard(nekko, undefined);
+    await click(/^Slack/);
+    expect(document.querySelector('[data-step-bar]')!.getAttribute('data-step-bar')).toBe('3');
+    expect(text()).toContain("The message has your name on it, not Nekko's.");
+    expect(text()).toContain('direct messages included');
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    await click('Sign in with Slack');
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('slack', ['slack'], undefined);
+    nekko.setAccounts([labs]);
+    await nekko.emit({ sessionId: 's-slack', state: 'success', accountId: 'sl1' } as AccountSignInStatus);
+    await flush();
+    expect(text()).toContain('Nekko Labs is connected');
+    expect(text()).toContain('Reads what you can see. Posts as you');
+  });
+
+  it('keeps the bot token behind the sign-in, and says those messages come from an app', async () => {
+    const nekko = makeApi();
+    await mountWizard(nekko, { provider: 'slack' });
+    await click('Post as an app with a bot token instead');
+    expect(text()).toContain('Use a bot token');
+    expect(text()).toContain('Messages come from your Slack app, not from you');
+    expect(text()).toContain('Get a token from your Slack app');
+  });
+
+  it('offers the bot token beside a signed-in workspace, and shows no key row for the account itself', async () => {
+    const configs = [{ kind: 'slack', connected: true, via: 'accounts' }] as unknown as ConnectorConfig[];
+    const nekko = makeApi({ accounts: [labs], configs });
+    await mountGrid(nekko);
+    expect(document.querySelector('[data-account="sl1"]')).toBeTruthy();
+    expect(document.querySelector('[data-key-connection]')).toBeNull();
+    await click('Add workspace');
+    await click('Post as an app with a bot token instead');
+    expect(text()).toContain('Get a token from your Slack app');
+    expect(text()).not.toContain('is connected with a key');
+  });
+
+  it('signs in again at once, for the same workspace', async () => {
+    const nekko = makeApi({ accounts: [labs] });
+    await mountWizard(nekko, { provider: 'slack', accountId: 'sl1', products: ['slack'], at: 'browser' }, { accounts: [labs] });
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('slack', ['slack'], { accountId: 'sl1', loginHint: 'Nekko Labs' });
+  });
+});
+
 describe('when there is no sign-in, or a key is wanted', () => {
   it('shows the key steps in place, with the reason, when the build has no sign-in', async () => {
     const providers = ALL_ON.map((p) => (p.provider === 'discord' ? { ...p, signIn: false, reason: "Sign-in with Discord isn't set up in this build." } : p));
@@ -557,7 +605,7 @@ describe('connector account logic', () => {
     const { groups, notConnected } = groupAccounts(accounts, new Set<ConnectorKind>(['gmail']), ALL_ON);
     expect(groups.map((g) => g.provider)).toEqual(['google', 'linear']);
     expect(groups[0]!.keyKinds).toEqual(['gmail']);
-    expect(notConnected).toEqual(['microsoft', 'atlassian', 'trello', 'discord']);
+    expect(notConnected).toEqual(['microsoft', 'atlassian', 'trello', 'discord', 'slack']);
   });
 
   it('asks a sign-in only for the products an account does not have on', () => {

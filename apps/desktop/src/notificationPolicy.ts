@@ -136,17 +136,23 @@ export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'nam
   }
   // One made in a chat answers there, and the chat says how its reply went.
   const notify = wf.notify ?? (wf.chat ? 'off' : 'failure');
-  if (notify === 'off') return null;
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);
+  // It will not run again by itself: told whatever it tells about its runs, and once.
+  if (run.pausedIt) {
+    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} paused itself', { name: wf.name }), body: tx('It failed {n} times in a row.', { n: run.failStreak ?? 0 }), link };
+  }
+  if (notify === 'off') return null;
+  // The first failure is told, and then that it paused. Not every one between.
+  if ((run.failStreak ?? 0) > 1 && notify !== 'always') return null;
   if (run.status === 'failure') {
     // A reason it can name is said in plain words, and is not a failure.
     if (run.reason && run.message) {
       const title = run.reason.kind === 'setup' ? tx('{name} needs setup', { name: wf.name }) : run.reason.kind === 'signIn' ? tx('{name} needs you', { name: wf.name }) : tx('{name} stopped', { name: wf.name });
       return { sessionId: `run:${run.id}`, kind: 'run-failed', title, body: firstLine(run.message).slice(0, 120), link };
     }
-    const why = firstLine(failed?.text ?? '') || firstLine(run.message ?? '') || tx('A step failed.');
-    const body = failed ? tx('At "{step}": {why}', { step: failed.name, why }) : why;
+    // What a command or a service wrote waits under Technical details.
+    const body = failed ? tx('It stopped at "{step}".', { step: failed.name }) : tx('It stopped before it was done.');
     return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} stopped', { name: wf.name }), body: body.slice(0, 120), link };
   }
   if (run.status === 'success' && notify === 'always') {

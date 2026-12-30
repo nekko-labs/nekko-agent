@@ -1758,6 +1758,7 @@ struct Composer: View {
             }
             }
         }
+        .modifier(SwipeHidesKeyboard(editor: editor, focused: $focused))
         .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
         .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,

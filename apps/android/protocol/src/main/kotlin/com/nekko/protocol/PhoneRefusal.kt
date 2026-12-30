@@ -40,6 +40,10 @@ data class PhoneRefusal(val code: String, val detail: String) {
         isProof -> "$computer couldn’t confirm it was you. Try again."
         code == "device-unknown" -> "$computer doesn’t know this phone any more. Pair it again."
         code == "channel-denied" -> "$computer doesn’t allow this from a phone. Update Nekko Agent on $computer if it’s new."
+        code == "automations-ask" -> "$computer now asks if this phone may change automations. Say yes there, then try again."
+        code == "automations-refused" -> "This phone may not change automations on $computer. You can allow it there in Remote access."
+        code == "approval-not-shown" -> "This phone can’t show all of it. Answer it on $computer."
+        code == "approval-gone" -> "What it asks about has changed. Look again before you answer."
         code == "value-invalid" && detail == "secret file" -> "This file may hold secrets, so it never leaves $computer."
         else -> null
     }

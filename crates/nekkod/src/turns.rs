@@ -947,8 +947,10 @@ impl Turns {
     /// Settings › Automatically resume after internet restoration (strict opt-in).
     pub(crate) async fn auto_resume_on(&self, session_id: &str) -> bool {
         let settings = self.profiles.stores_of(session_id).settings.store.clone();
+        let id = session_id.to_string();
         tokio::task::spawn_blocking(move || {
-            settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
+            let s = settings.shared();
+            s.get("autoResumeOnInternetRestore") == Some(&Value::Bool(true)) || crate::recovery::enabled(&s, &id)
         })
         .await
         .unwrap_or(false)
@@ -2020,7 +2022,8 @@ impl Turns {
             "automations": !sandbox
                 && !external
                 && !crate::claude_policy::is_unattended(opts)
-                && new_automations(&shared.stores.settings.store.shared()),
+                && (turn::automation_tool::fixes(&loaded).is_some()
+                    || new_automations(&shared.stores.settings.store.shared())),
         });
         let mut tools = turn::turn_tools(&tool_input);
         if managed {
@@ -2252,6 +2255,7 @@ impl Turns {
             "contextBlock": &parts.stable,
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
+            "automationFix": loaded.get("automationFix").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
             "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
@@ -2382,6 +2386,14 @@ impl Turns {
             if worker && let (Some(parent), Some(call)) = (obj.get("parentSessionId"), obj.get("spawnCallId")) {
                 run["spawnParentId"] = parent.clone();
                 run["spawnCallId"] = call.clone();
+            }
+            if !worker
+                && !incognito
+                && !crate::claude_policy::is_unattended(opts)
+                && !shared.unattended.is_on()
+                && crate::recovery::enabled(&shared.stores.settings.store.shared(), &shared.session_id)
+            {
+                run["recoveryId"] = json!(shared.turn_id);
             }
             obj.insert("activeRun".into(), run);
             obj.remove("turnFailure");
@@ -2549,7 +2561,9 @@ impl Turns {
                 Box::pin(async move {
                     tokio::task::spawn_blocking(move || {
                         let settings = settings.shared();
-                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true)) {
+                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true))
+                            && !crate::recovery::enabled(&settings, &sid)
+                        {
                             return false;
                         }
                         let provider =
@@ -3351,6 +3365,12 @@ impl Turns {
                 let mut saved = json!({ "message": message, "afterMessageId": after });
                 if stopped && let Some(provider) = run.as_ref().and_then(|r| r.get("providerId")) {
                     saved["providerId"] = provider.clone();
+                }
+                if !stopped
+                    && crate::recovery::transient(&message)
+                    && let Some(token) = run.as_ref().and_then(|r| r.get("recoveryId"))
+                {
+                    saved["recoveryId"] = token.clone();
                 }
                 obj.insert("turnFailure".into(), saved);
             }
@@ -5600,6 +5620,7 @@ impl TurnTools {
                     model,
                     refused: refused.as_deref(),
                     github,
+                    fix: turn::automation_tool::fixes(&session),
                     ids: &nekko_automation::tasks::random_uuid,
                 },
             )

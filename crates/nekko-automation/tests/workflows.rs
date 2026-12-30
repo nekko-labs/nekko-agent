@@ -425,6 +425,26 @@ async fn an_armed_cursor_holds_until_the_first_event() {
 }
 
 #[tokio::test]
+async fn a_slack_trigger_is_polled_through_a_signed_in_workspace() {
+    let settings =
+        json!({ "connectorAccounts": [{ "id": "s1", "provider": "slack", "products": { "slack": { "on": true } } }] });
+    let (engine, fake, dir) = engine_with("slack-account-poll", settings);
+    *fake.now.lock().unwrap() = 1_000_000.0;
+    engine
+        .create(&json!({
+            "name": "Builds",
+            "steps": [{ "id": "s", "name": "S", "kind": "prompt", "run": "x" }],
+            "triggers": [{ "id": "t1", "kind": "connector", "connector": "slack", "channel": "#ci" }],
+        }))
+        .await
+        .unwrap();
+    fake.poll_results.lock().unwrap().push_back(json!({ "events": [], "nextCursor": 0 }));
+    engine.tick_listeners().await;
+    assert_eq!(fake.polls.lock().unwrap()[0]["settings"]["channel"], "#ci");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn a_poll_state_is_kept_in_the_cursor_record_across_restarts() {
     let dir = std::env::temp_dir().join(format!("nekko-automation-poll-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1516,6 +1536,15 @@ async fn what_nobody_set_up_is_asked_for_and_makes_no_run() {
     assert_eq!(commands(&fake), ["hypergate run --check --agent a --with gmail"]);
 
     // Connected: the screen's check clears it and a run goes ahead.
+    // A workspace signed in to in the browser is as good as a token.
+    let mut signed_in = settings.clone();
+    signed_in["connectorAccounts"] =
+        json!([{ "id": "s1", "provider": "slack", "account": "Labs", "products": { "slack": { "on": true } } }]);
+    *fake.settings.lock().unwrap() = signed_in;
+    assert_eq!(engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap(), json!([]));
+    assert_eq!(engine.run(id).await.unwrap()["status"], "success");
+    let config = fake.actions.lock().unwrap()[0]["config"].clone();
+    assert_eq!(config, json!({ "kind": "slack", "connected": true, "via": "accounts" }), "the host adds the token");
     settings["connectors"] = json!([{ "kind": "slack", "connected": true, "token": "x" }]);
     *fake.settings.lock().unwrap() = settings;
     assert_eq!(engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap(), json!([]));
@@ -1767,4 +1796,341 @@ async fn one_yes_is_for_one_sending_and_a_failed_one_is_not_repeated() {
     assert_eq!(run["status"], "failure");
     assert!(run["message"].as_str().unwrap().contains("asks you first"), "{run}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/* ----------------------- when it keeps failing (#5816) ----------------------- */
+
+/// An automation with one command, started by a push.
+async fn on_push(name: &str, extra: Value) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, String) {
+    let (engine, fake, dir) = engine_with(name, local_settings());
+    let mut wf = json!({ "name": "Build", "steps": [{ "id": "b", "name": "Build it", "kind": "shell", "run": "make" }],
+        "triggers": [{ "id": "g", "kind": "git", "provider": "github", "events": ["push"] }] });
+    wf.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap());
+    let id = engine.create(&wf).await.unwrap()["id"].as_str().unwrap().to_string();
+    (engine, fake, dir, id)
+}
+
+/// One push whose command ends with `result`, a second after the last.
+async fn pushed(engine: &Arc<Workflows>, fake: &Fake, result: Value) -> Vec<Value> {
+    *fake.now.lock().unwrap() += 1_000.0;
+    fake.shell_results.lock().unwrap().push_back(result);
+    engine.dispatch_event(&push(1)).await
+}
+
+fn broken() -> Value {
+    json!({ "error": "Command failed (exit code 2)", "code": 2, "stderr": "no rule to make target" })
+}
+
+#[tokio::test]
+async fn an_automation_that_keeps_failing_pauses_itself_once() {
+    let (engine, fake, dir, id) = on_push("autopause", json!({})).await;
+    for n in 1..=2 {
+        let run = pushed(&engine, &fake, broken()).await[0].clone();
+        assert_eq!((&run["failStreak"], run.get("pausedIt")), (&json!(n), None));
+        assert_eq!(engine.list()[0]["enabled"], true);
+    }
+    let changed = engine.list()[0]["updatedAt"].clone();
+    // The count is on disk: a restart does not forget it.
+    let clock = fake.clone();
+    let ids = Arc::new(Mutex::new(100u32));
+    let engine = Workflows::new(
+        &dir,
+        fake.clone(),
+        Arc::new(move || *clock.now.lock().unwrap()),
+        Arc::new(move || {
+            let mut n = ids.lock().unwrap();
+            *n += 1;
+            format!("id-{n}")
+        }),
+    );
+    let run = pushed(&engine, &fake, broken()).await[0].clone();
+    assert_eq!(run["pausedIt"], true);
+    let wf = engine.list()[0].clone();
+    assert_eq!(wf["enabled"], false);
+    assert_eq!(wf["autoPaused"], json!({ "at": 4000, "failures": 3, "since": 2000, "runId": run["id"] }));
+    assert_eq!(wf["updatedAt"], changed, "a fix proposed before the pause can still be kept");
+    assert!(pushed(&engine, &fake, broken()).await.is_empty(), "paused: the next push starts nothing");
+    // A person's Run still works, counts for nothing and turns nothing on.
+    fake.shell_results.lock().unwrap().clear();
+    fake.shell_results.lock().unwrap().push_back(broken());
+    let run = engine.run(&id).await.unwrap();
+    assert_eq!((run["status"].as_str(), run.get("failStreak"), run.get("pausedIt")), (Some("failure"), None, None));
+    assert_eq!(engine.run(&id).await.unwrap()["status"], "success");
+    assert_eq!(engine.list()[0]["enabled"], false);
+    assert_eq!(engine.list()[0]["autoPaused"], wf["autoPaused"], "said once, and still said");
+    // On again: a fresh count.
+    let on = engine.update(&id, &json!({ "enabled": true })).unwrap();
+    assert!(on.get("autoPaused").is_none());
+    assert_eq!(pushed(&engine, &fake, broken()).await[0]["failStreak"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn only_failures_of_the_automation_itself_count() {
+    let (engine, fake, dir, id) = on_push("autopause-counts", json!({})).await;
+    let offline = json!({ "error": "failed", "code": 6, "stderr": "curl: (6) Could not resolve host: x" });
+    let signed_out =
+        json!({ "error": "failed", "code": 78, "stderr": "hypergate: needs-setup id=gmail name=\"Gmail\"" });
+    let count = || engine.list()[0].pointer("/failStreak/count").cloned();
+    for _ in 0..2 {
+        pushed(&engine, &fake, broken()).await;
+    }
+    for known in [&offline, &signed_out, &offline, &signed_out] {
+        let run = pushed(&engine, &fake, known.clone()).await[0].clone();
+        assert_eq!((run["status"].as_str(), run.get("failStreak")), (Some("failure"), None), "{run}");
+        assert_eq!(count(), Some(json!(2)), "it neither counts nor starts the count again");
+        engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap();
+    }
+    assert_eq!(engine.list()[0]["enabled"], true);
+    // One that passed starts the count again, and so does a change to its steps.
+    pushed(&engine, &fake, json!({ "stdout": "ok" })).await;
+    assert_eq!(count(), None);
+    pushed(&engine, &fake, broken()).await;
+    let steps = json!([{ "id": "b", "name": "Build it", "kind": "shell", "run": "make all" }]);
+    engine.update(&id, &json!({ "steps": steps })).unwrap();
+    assert_eq!(count(), None);
+    // No client can write the engine's own marks.
+    let wf = engine.update(&id, &json!({ "autoPaused": { "at": 1 }, "failStreak": { "count": 9 } })).unwrap();
+    assert!(wf.get("autoPaused").is_none() && wf.get("failStreak").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_no_an_expiry_and_a_cancel_are_not_failures() {
+    for how in ["no", "expiry", "cancel"] {
+        let (engine, fake, dir, _) = on_push(
+            &format!("autopause-{how}"),
+            json!({ "steps": [{ "id": "a", "name": "Ask", "kind": "approve", "run": "Go?" }] }),
+        )
+        .await;
+        for _ in 0..4 {
+            *fake.now.lock().unwrap() += 1_000.0;
+            let run = engine.dispatch_event(&push(1)).await[0].clone();
+            assert_eq!(run["status"], "waiting");
+            match how {
+                "no" => {
+                    engine.answer(&say(&run, false));
+                }
+                "expiry" => engine.expire_waiting(f64::MAX),
+                _ => engine.cancel(run["id"].as_str().unwrap()),
+            }
+            assert_eq!(settled(&engine, &run["id"]).await["status"], "cancelled");
+        }
+        let wf = engine.list()[0].clone();
+        assert!(wf["enabled"] == true && wf.get("failStreak").is_none(), "{how}: {wf}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[tokio::test]
+async fn looking_into_a_stop_makes_one_chat_that_is_held_to_that_automation() {
+    let (engine, fake, dir, id) = on_push("look", json!({ "localModelOnly": true })).await;
+    let out = json!({ "error": "Command failed (exit code 2)", "stdout": "connecting\nlogin --password hunter22x\nno such table" });
+    let run = pushed(&engine, &fake, out).await[0].clone();
+    // Local only, and the default model is a cloud one: refused, never sent there.
+    let e = engine.look(run["id"].as_str().unwrap()).await.unwrap_err();
+    assert!(e.contains("local models only"), "{e}");
+    engine.update(&id, &json!({ "providerId": "local", "modelId": "qwen" })).unwrap();
+    let looked = engine.look(run["id"].as_str().unwrap()).await.unwrap();
+    let text = looked["output"].as_str().unwrap();
+    assert!(text.contains("no such table") && text.contains("exit code 2") && !text.contains("hunter22x"), "{text}");
+    let sid = looked["sessionId"].as_str().unwrap();
+    let (_, fields) = fake.fields.lock().unwrap()[sid].clone();
+    assert_eq!(fields["automationFix"], json!({ "workflowId": id, "runId": run["id"] }));
+    assert_eq!((&fields["offline"], &fields["providerId"]), (&json!(true), &json!("local")));
+    assert_eq!(fields["mode"], "ask");
+    // Pressed again: the same chat, with nothing to send.
+    assert_eq!(engine.look(run["id"].as_str().unwrap()).await.unwrap(), json!({ "sessionId": sid }));
+    assert!(fake.turns.lock().unwrap().is_empty(), "looking starts no turn by itself");
+    assert_eq!(engine.runs(None).len(), 1, "and never runs the automation");
+    // Only a run that failed can be looked into.
+    let ok = pushed(&engine, &fake, json!({})).await[0].clone();
+    assert!(engine.look(ok["id"].as_str().unwrap()).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every way the engine can fail a run, as the page gets it. The page's test
+/// (`AutomationRunNotes.test.tsx`) reads the same file and says each in plain
+/// words. A new failure in workflows.rs that is not here fails this test.
+#[tokio::test]
+async fn every_failure_the_engine_makes_is_one_the_page_can_say() {
+    let step = |kind: &str, run: &str| json!({ "id": "x", "name": "Do it", "kind": kind, "run": run });
+    let with = |mut s: Value, extra: Value| {
+        s.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap());
+        s
+    };
+    let shell = |r: Value| (vec![step("shell", "make")], json!({}), json!({ "shell": r }));
+    let agent = |r: Value| (vec![step("prompt", "Look")], json!({}), json!({ "reply": r }));
+    let loops = with(step("shell", "make"), json!({ "onSuccess": { "goto": "step", "stepId": "x" } }));
+    let lost = with(step("shell", "make"), json!({ "onSuccess": { "goto": "step", "stepId": "gone" } }));
+    // An untrusted pull request's checkout, where commands and questions are refused.
+    let pr = json!({ "prCheckout": true, "event": "pr" });
+    type Case = (&'static str, (Vec<Value>, Value, Value));
+    let cases: Vec<Case> = vec![
+        ("command", shell(broken())),
+        ("time out", shell(json!({ "error": "x", "killed": true }))),
+        ("network", shell(json!({ "error": "x", "stderr": "curl: (6) Could not resolve host: x" }))),
+        (
+            "setup",
+            shell(json!({ "error": "x", "code": 78, "stderr": "hypergate: needs-setup id=gmail name=\"Gmail\"" })),
+        ),
+        (
+            "access",
+            shell(json!({ "error": "x", "code": 77, "stderr": "hypergate: needs-access id=gmail name=\"Gmail\"" })),
+        ),
+        ("circles", (vec![loops], json!({}), json!({}))),
+        ("lost step", (vec![lost], json!({}), json!({}))),
+        ("action", (vec![step("action", "slack.postMessage")], json!({}), json!({ "action": "channel_not_found" }))),
+        ("signed out", (vec![step("action", "slack.postMessage")], json!({}), json!({ "action": "invalid_auth" }))),
+        (
+            "late setup",
+            (
+                vec![step("shell", "make"), with(step("action", "slack.postMessage"), json!({ "id": "y" }))],
+                json!({}),
+                json!({ "disconnect": true }),
+            ),
+        ),
+        ("unknown action", (vec![step("action", "nope.nope")], json!({}), json!({}))),
+        ("sends unasked", (vec![step("action", "gmail.sendDraft")], json!({ "gmail": true }), json!({}))),
+        (
+            "cannot ask",
+            (vec![with(step("approve", "Go?"), json!({ "files": ["not-there.pdf"] }))], json!({}), json!({})),
+        ),
+        ("cannot ask in a checkout", (vec![step("approve", "Go?")], pr.clone(), json!({}))),
+        ("untrusted", (vec![step("shell", "make")], pr, json!({}))),
+        (
+            "no checkout",
+            (vec![step("shell", "make")], json!({ "prCheckout": true, "event": "pr", "noCheckout": true }), json!({})),
+        ),
+        (
+            "no model",
+            (
+                vec![step("shell", "make"), with(step("prompt", "Look"), json!({ "id": "y" }))],
+                json!({}),
+                json!({ "noModel": true }),
+            ),
+        ),
+        ("cloud model", (vec![step("prompt", "Look")], json!({ "localModelOnly": true }), json!({}))),
+        ("no skill", (vec![step("skill", "gone")], json!({}), json!({}))),
+        ("empty", (vec![step("prompt", "  ")], json!({}), json!({}))),
+        ("no answer", agent(json!({ "reply": "" }))),
+        ("model error", agent(json!({ "throws": "HTTP 500: upstream" }))),
+        ("turn error", agent(json!({ "reply": "", "event": "context window exceeded" }))),
+        ("said fail", agent(json!({ "reply": "It is broken.\n⟦FAIL⟧" }))),
+        ("nested gone", (vec![step("workflow", "gone")], json!({}), json!({}))),
+        ("nested itself", (vec![step("workflow", "id-1")], json!({}), json!({}))),
+        ("unknown kind", (vec![step("mystery", "x")], json!({}), json!({}))),
+    ];
+    let mut got = Vec::new();
+    for (name, (steps, how, prime)) in cases {
+        let mut settings = local_settings();
+        if how["gmail"] == true {
+            settings["connectorAccounts"] =
+                json!([{ "id": "a", "account": "me@x.com", "products": { "gmail": { "on": true, "compose": true } } }]);
+        }
+        let (engine, fake, dir) = engine_with(&format!("problems-{}", name.replace(' ', "-")), settings.clone());
+        let triggers = json!([{ "id": "g", "kind": "connector", "connector": "github", "event": "pr_opened" },
+            { "id": "p", "kind": "git", "provider": "github", "events": ["push"] }]);
+        let mut wf = json!({ "name": "Build", "steps": steps, "triggers": triggers });
+        for k in ["localModelOnly", "prCheckout"] {
+            wf[k] = how[k].clone();
+        }
+        engine.create(&wf).await.unwrap();
+        if let Some(r) = prime.get("shell") {
+            fake.shell_results.lock().unwrap().push_back(r.clone());
+        }
+        if let Some(r) = prime.get("reply") {
+            fake.replies.lock().unwrap().push_back(r.clone());
+        }
+        if let Some(why) = prime["action"].as_str() {
+            let out = json!({ "output": format!("Slack postMessage failed: {why}"), "isError": true });
+            fake.action_results.lock().unwrap().push_back(out);
+        }
+        if how["noCheckout"] == true {
+            *fake.checkout_error.lock().unwrap() = Some("fatal: couldn't find remote ref".into());
+        }
+        let event = if how["event"] == "pr" { pr_event("NONE", true) } else { push(1) };
+        // Taken away after the look at its setup, while the first step runs.
+        let late = prime["disconnect"] == true || prime["noModel"] == true;
+        let run = if late {
+            let gate = Arc::new(tokio::sync::Semaphore::new(0));
+            *fake.hold.lock().unwrap() = Some(gate.clone());
+            let going = send(&engine, event);
+            settle().await;
+            settings["connectors"] = json!([]);
+            settings["defaultModelId"] = Value::Null;
+            *fake.settings.lock().unwrap() = settings;
+            gate.add_permits(10);
+            going.await.unwrap()[0].clone()
+        } else {
+            engine.dispatch_event(&event).await[0].clone()
+        };
+        assert_eq!(run["status"], "failure", "{name}: {run}");
+        got.push(json!({ "case": name, "steps": steps, "run": run }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // Automations that start one another, deeper than they may.
+    let (engine, _fake, dir) = engine_with("problems-deep", local_settings());
+    let mut top = step("shell", "make");
+    for _ in 0..rules::MAX_WORKFLOW_DEPTH + 3 {
+        let made = engine.create(&json!({ "name": "Build", "steps": [top] })).await.unwrap();
+        top = step("workflow", made["id"].as_str().unwrap());
+    }
+    let id = top["run"].as_str().unwrap().to_string();
+    engine.run(&id).await.unwrap();
+    let deep = engine.runs(None).into_iter().find(|r| r["message"].as_str().is_some_and(|m| m.contains("no deeper")));
+    got.push(json!({ "case": "too deep", "steps": [top], "run": deep.unwrap() }));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The two that no step makes: a full line, and a quit in the middle of one.
+    let (engine, fake, dir) = engine_with("problems-line", local_settings());
+    let wf = json!({ "name": "Build", "steps": [step("shell", "make")], "triggers": [{ "id": "p", "kind": "git", "provider": "github", "events": ["push"] }] });
+    engine.create(&wf).await.unwrap();
+    *fake.hold.lock().unwrap() = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+    let mut waiting = Vec::new();
+    for _ in 0..51 {
+        waiting.push(send(&engine, push(1)));
+        settle().await;
+    }
+    let full = engine.dispatch_event(&push(1)).await[0].clone();
+    got.push(json!({ "case": "full line", "steps": wf["steps"], "run": full }));
+    for w in waiting {
+        w.abort();
+    }
+    engine.reconcile();
+    for (name, started) in [("quit in the middle", true), ("quit before", false)] {
+        let mut runs = engine.runs(None);
+        runs.reverse();
+        let run = runs
+            .into_iter()
+            .find(|r| r["reason"]["kind"] == "interrupted" && r["steps"].as_array().unwrap().is_empty() != started);
+        got.push(json!({ "case": name, "steps": wf["steps"], "run": run.unwrap() }));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Nothing the engine writes itself is missing from the list.
+    let source = include_str!("../src/workflows.rs");
+    let all = json!(got).to_string();
+    let made = regress::Regex::new(
+        r#"(?:fail\(|Outcome::new\(\s*"failure",\s*Some\()\s*&?(?:format!\(\s*)?"((?:[^"\\]|\\.)*)""#,
+    )
+    .unwrap();
+    let mut seen = 0;
+    for m in made.find_iter(source) {
+        let text = &source[m.group(1).unwrap()];
+        let part = text.split(['{', '}', '"', '\\']).max_by_key(|p| p.len()).unwrap().trim();
+        seen += 1;
+        assert!(all.contains(part), "no case makes this failure: {text}");
+    }
+    assert!(seen >= 14, "the search above no longer finds the engine's failures: {seen}");
+    let kinds = ["setup", "signIn", "network", "circles", "busy", "interrupted"];
+    for g in &got {
+        let kind = g.pointer("/run/reason/kind").and_then(Value::as_str);
+        assert!(kind.is_none_or(|k| kinds.contains(&k)), "{g}");
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/run-problems.json");
+    if std::env::var_os("WRITE_RUN_PROBLEMS").is_some() {
+        std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&got).unwrap())).unwrap();
+    }
+    assert_eq!(json!(got), golden("run-problems.json"), "WRITE_RUN_PROBLEMS=1 writes it again");
 }

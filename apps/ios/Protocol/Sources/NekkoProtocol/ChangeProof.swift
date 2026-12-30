@@ -169,6 +169,10 @@ public struct PhoneRefusal: Equatable, Sendable {
         case "proof-stale": return "\(computer) couldn’t confirm it was you: check that this phone’s clock is right, then try again."
         case "device-unknown": return "\(computer) doesn’t know this phone any more. Pair it again."
         case "channel-denied": return "\(computer) doesn’t allow this from a phone. Update Nekko on \(computer) if it’s new."
+        case "automations-ask": return "\(computer) now asks if this phone may change automations. Say yes there, then try again."
+        case "automations-refused": return "This phone may not change automations on \(computer). You can allow it there in Remote access."
+        case "approval-not-shown": return "This phone can’t show all of it. Answer it on \(computer)."
+        case "approval-gone": return "What it asks about has changed. Look again before you answer."
         case "value-invalid" where detail == "secret file": return "This file may hold secrets, so it never leaves \(computer)."
         // SK-6: the step-up refusals and the safety exit the owner kept off.
         case let c where StepUp.isStepUpCode(c): return StepUpCode(rawValue: c)?.message(computer: computer)

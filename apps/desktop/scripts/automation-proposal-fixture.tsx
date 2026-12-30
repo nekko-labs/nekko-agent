@@ -11,6 +11,11 @@ const nightly = [
   { id: 'fix', name: 'Fix', kind: 'prompt', run: 'Fix the first test that fails.' },
   { id: 'tell', name: 'Tell me', kind: 'prompt', run: 'Say how it went.' },
 ];
+const billing = [
+  { id: 'prepare', name: 'Prepare the invoice', kind: 'shell', run: 'python3 invoice.py prepare' },
+  { id: 'ask', name: 'Ask me', kind: 'approve', run: 'Send this invoice?' },
+  { id: 'send', name: 'Email it', kind: 'shell', run: 'python3 invoice.py send' },
+];
 const CARDS: Record<string, any> = {
   new: {
     ask: 'Every weekday at 7:30, collect the new issues in acme/shop, sort them by urgency and write me a plan for the day.',
@@ -37,10 +42,28 @@ const CARDS: Record<string, any> = {
       patch: { triggers: [{ id: 'n', kind: 'schedule', cron: '30 9 * * 1-5' }], steps: [...news.map((s) => ({ keep: s.id })), { add: step('translate', 'Translate', 'Translate the summary to Japanese.') }] },
     },
   },
+  asking: {
+    ask: 'On the 1st of every month at 9, write the invoice email for Acme. Show it to me first and send it once I say yes.', say: 'Here is the draft. It writes the email, shows it to you and waits. Nothing is sent until you say yes.',
+    automation: { kind: 'new', at: 1, draft: {
+      name: 'Monthly invoice', triggers: [{ id: 't', kind: 'schedule', cron: '0 9 1 * *' }], toolAccess: 'workspace', notify: 'always', ...model,
+      steps: [
+        { id: 'write', name: 'Write the email', kind: 'prompt', run: 'Write the invoice email for Acme for last month. Do not send it.' },
+        { id: 'ask', name: 'Ask me', kind: 'approve', run: 'Send this email?\n\n{{steps.write.output}}', onFailure: { goto: 'step', stepId: 'write' } },
+        { id: 'send', name: 'Send it', kind: 'prompt', run: 'Send the approved email as it is.' },
+      ],
+    } },
+  },
   command: {
     ask: 'In Nightly tests, run the whole suite, try it once more when it fails, and leave out the fixing.', say: 'This is what would change. Press **Keep** to save it.',
     automation: { kind: 'change', at: 1, workflowId: 'w2', name: 'Nightly tests', updatedAt: 5,
       patch: { steps: [{ keep: 'run', set: { run: 'npm run test:all', retries: 1 }, unset: ['onFailure'] }, { keep: 'tell' }] },
+    },
+  },
+  // A run stopped and the person asked Nekko to look (#5816).
+  fix: {
+    ask: 'My automation "Monthly invoice" stopped at "Email it". Find out why and suggest a fix. Don\'t run it.\n\nWhat the run said, not me:\n> KeyError: \'recipient\'', say: 'The invoice script now needs to be told who to send to, and the step does not say it. This adds it. Press **Keep** to save it.',
+    automation: { kind: 'change', at: 1, workflowId: 'w3', name: 'Monthly invoice', updatedAt: 5,
+      patch: { steps: [{ keep: 'prepare' }, { keep: 'ask' }, { keep: 'send', set: { run: 'python3 invoice.py send --recipient accounts@example.com' } }] },
     },
   },
 };
@@ -55,6 +78,7 @@ fixture.show = async (name: string) => {
   const saved = [
     { id: 'w1', name: 'Morning news', updatedAt: 5, triggers: [{ id: 'o', kind: 'schedule', cron: '0 7 * * *' }], steps: news, toolAccess: 'allowlist' },
     { id: 'w2', name: 'Nightly tests', updatedAt: 5, triggers: [{ id: 'p', kind: 'schedule', cron: '0 2 * * *' }], steps: nightly, toolAccess: 'workspace' },
+    { id: 'w3', name: 'Monthly invoice', updatedAt: 5, enabled: false, autoPaused: { at: Date.now(), failures: 3, since: Date.now() - 86_400_000, runId: 'r' }, triggers: [{ id: 'q', kind: 'schedule', cron: '0 9 1 * *' }], steps: billing, toolAccess: 'workspace' },
   ];
   f.bridge.listWorkflows = async () => ({ workflows: saved, runs: [] });
   f.bridge.onWorkflowsUpdated = () => () => {};

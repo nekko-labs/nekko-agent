@@ -118,6 +118,12 @@ object Channels {
     const val TASK_RUN_NOW = "task:runNow"
     const val WORKFLOWS_LIST = "workflows:list"
     const val WORKFLOW_RUN = "workflow:run"
+    /** Runs that wait for the owner's yes, whole or with why not ([WaitingAutomation], #5806). Read class. */
+    const val AUTOMATIONS_WAITING = "automations:waiting"
+    /** `[runId, hash, index]`: one file of a waiting run's question, as `artifact:read` sends it. Read class. */
+    const val AUTOMATIONS_FILE = "automations:file"
+    /** `[{ runId, hash, yes, text? }]`: the owner's answer. A change: signed, and only for the question it names. */
+    const val WORKFLOW_ANSWER = "workflow:answer"
     /** Provider usage ([UsageSummary]) and one provider's plan limits by id ([ProviderLimits]); read only. */
     /** Next up's to-dos and notes ([Notebook]): read class. */
     const val NOTEBOOK_GET = "notebook:get"
@@ -193,7 +199,7 @@ object Channels {
     /** The git channels the computer treats as Change (`PHONE_CHANGE_CHANNELS`): each one is signed. */
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
-    /** Every Change channel this phone calls ([ChangeProof]). */
+    /** Every Change channel this phone calls ([ChangeProof]). [WORKFLOW_ANSWER] is signed too, in a class of its own. */
     val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
@@ -205,7 +211,7 @@ object Channels {
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, SESSION_TRUNCATE, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, SESSION_TRUNCATE, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, AUTOMATIONS_WAITING, AUTOMATIONS_FILE, WORKFLOW_ANSWER, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -218,6 +224,8 @@ object Events {
     const val NOTEBOOK_CHANGED = "notebook:changed"
     /** A sign-in's plan limits were read again: `{ tokenKey, limits }`. */
     const val LIMITS_UPDATED = "limits:updated"
+    /** An automation or one of its runs changed: the list, without steps or runs. */
+    const val WORKFLOWS_UPDATED = "workflows:updated"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */

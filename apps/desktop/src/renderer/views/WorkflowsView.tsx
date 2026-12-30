@@ -29,7 +29,7 @@ import {
 import { useStore } from '../store.js';
 import { Badge, EmptyHint, StatusDot, Toggle } from '../components/primitives/index.js';
 import { WorkflowCanvas } from '../components/WorkflowCanvas.js';
-import { RunProblem, SetupNeeded, runTone } from '../components/AutomationRunNotes.js';
+import { PausedItself, RunProblem, SetupNeeded, runTone } from '../components/AutomationRunNotes.js';
 import { RunApproval } from '../components/RunApproval.js';
 import { startWords } from '../automationProposal.js';
 import { AutomationsPausedLine } from '../components/AutomationsPane.js';
@@ -613,7 +613,8 @@ function WorkflowRow({
   const waiting = runs.filter((r) => r.status === 'queued').length;
   const asks = runs.find((r) => r.status === 'waiting');
   const needsSetup = !live && !asks && !!wf.needs?.length;
-  const tone = asks && !live ? STATUS_TONE.waiting : needsSetup ? { color: STATUS.neutral, label: msg('needs setup') } : live ? toneOf(live) : last?.status === wf.lastStatus && last ? toneOf(last) : wf.lastStatus ? STATUS_TONE[wf.lastStatus] : undefined;
+  const pausedItself = !wf.enabled ? wf.autoPaused : undefined;
+  const tone = pausedItself && !live && !asks ? { color: 'var(--attention)', label: msg('paused itself') } : asks && !live ? STATUS_TONE.waiting : needsSetup ? { color: STATUS.neutral, label: msg('needs setup') } : live ? toneOf(live) : last?.status === wf.lastStatus && last ? toneOf(last) : wf.lastStatus ? STATUS_TONE[wf.lastStatus] : undefined;
 
   return (
     <div className="overflow-hidden rounded-xl" data-workflow-row={wf.id}>
@@ -622,7 +623,7 @@ function WorkflowRow({
           <span className="w-3 shrink-0 text-2xs text-ink-faint">{expanded ? '▾' : '▸'}</span>
           <StatusDot color={tone?.color ?? STATUS.neutral} pulse={!!live} title={tone ? tx(tone.label) : tx('never run')} />
           <span className={`truncate text-sm font-medium ${wf.enabled ? '' : 'text-ink-faint'}`}>{wf.name}</span>
-          {!wf.enabled && <Badge tone="neutral">{wf.ended === 'done' ? tx('done') : tx('off')}</Badge>}
+          {!wf.enabled && !pausedItself && <Badge tone="neutral">{wf.ended === 'done' ? tx('done') : tx('off')}</Badge>}
           <span className="shrink-0 font-mono text-2xs text-ink-faint">
             {wf.steps.length === 1 ? tx('1 step') : tx('{n} steps', { n: wf.steps.length })}
           </span>
@@ -654,6 +655,8 @@ function WorkflowRow({
             ? live.retryAt ? tx('no connection, trying again {when}', { when: relative(live.retryAt) }) : tx('running now')
             : asks
               ? tx('waiting for your yes')
+            : pausedItself
+              ? tx('paused {when}: {n} failed runs in a row', { when: relative(pausedItself.at), n: pausedItself.failures })
             : needsSetup
               ? tx('Needs {name}', { name: wf.needs!.map((n) => (n.kind === 'model' ? tx('A model') : n.label)).join(', ') })
             : last
@@ -682,6 +685,9 @@ function WorkflowRow({
             >
               {busy ? tx('Running…') : tx('Run')}
             </button>
+          )}
+          {pausedItself && !live && !asks && !expanded && (
+            <button className="btn btn-outline py-1! text-xs" onClick={onToggle} data-row-turn-on>{tx('Turn it back on')}</button>
           )}
           {wf.chat?.sessionId && (
             <button className="btn btn-ghost py-1! text-xs" title={tx('Open the chat it was made in, where its runs answer')} onClick={() => openChat(wf.chat!.sessionId!)}>{tx('Chat')}</button>
@@ -756,6 +762,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId, onRun }: { wf: Workflow; r
       </div>
 
       {asks.map((r) => <RunApproval key={r.id} run={r} steps={wf.steps} />)}
+      {!live && !asks.length && wf.autoPaused && <PausedItself wf={wf} since={sinceWords(wf.autoPaused.since)} />}
       {needsSetup && <SetupNeeded wf={wf} />}
 
       <div className="mt-3">
@@ -869,6 +876,8 @@ function WorkflowDetail({ wf, runs, live, focusRunId, onRun }: { wf: Workflow; r
     </div>
   );
 }
+
+const sinceWords = (at: number) => new Date(at).toLocaleString([], { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** "3m ago" / "in 2h", short enough for a dense row. */
 function relative(at: number): string {

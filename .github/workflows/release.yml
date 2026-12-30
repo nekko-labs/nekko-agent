@@ -67,6 +67,9 @@ jobs:
       # Signing). The service principal's client id is the gate, like the
       # macOS certificate above.
       AZURE_SIGNING_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+      # The Slack app's public client ID, compiled into the daemon (not a secret:
+      # the sign-in is PKCE). Unset, Slack keeps its key form.
+      NEKKO_SLACK_CLIENT_ID: ${{ vars.NEKKO_SLACK_CLIENT_ID }}
     steps:
       - name: Validate release tag
         shell: bash

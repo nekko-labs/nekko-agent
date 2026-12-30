@@ -238,7 +238,9 @@ export const IpcChannels = {
   monitorSummary: 'monitor:summary',
   // #5832: a phone's own reads, answered by its gate (phone-automations.ts). The desktop reads `workflows:list`.
   automationsAccess: 'automations:access',
+  automationsFile: 'automations:file',
   automationsFlow: 'automations:flow',
+  automationsWaiting: 'automations:waiting',
 
   sessionsList: 'sessions:list',
   sessionNextWatch: 'session:nextWatch',
@@ -578,6 +580,7 @@ export const IpcChannels = {
   workflowRuns: 'workflow:runs',
   workflowCheckSetup: 'workflow:checkSetup',
   workflowAnswer: 'workflow:answer',
+  workflowLook: 'workflow:look',
   workflowSkillDefs: 'workflow:skillDefs',
   /**
    * Feed an external event to the listeners. One door for every transport: the
@@ -2028,6 +2031,8 @@ export interface NekkoApi {
   listWorkflowRuns(workflowId?: string): Promise<WorkflowRun[]>;
   /** Look at what an automation still needs, now; kept on it as `needs`. */
   checkWorkflowSetup(id: string): Promise<import('./workflows.js').WorkflowNeed[]>;
+  /** The chat that looks into why a run stopped. `output`: it is new, and this is what the run said, to send with the question. */
+  lookIntoRun(runId: string): Promise<{ sessionId: string; output?: string }>;
   /** Answer what a waiting run asks. The first answer wins. */
   answerWorkflowRun(answer: { runId: string; hash: string; yes: boolean; text?: string }): Promise<import('./workflows.js').WorkflowAnswer>;
   /** Every skill a workflow's skill step can run, built-in first, then installs, other tools' and Claude Code plugins'. */

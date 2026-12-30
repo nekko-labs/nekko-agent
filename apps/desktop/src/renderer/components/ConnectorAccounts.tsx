@@ -3,6 +3,7 @@ import type { AccountProviderAvailability, ConnectorAccount, ConnectorKind } fro
 import { AccountProviderIcon, ConnectorIcon } from '../connectorIcons.js';
 import { PlusIcon } from '../icons.js';
 import { useStore } from '../store.js';
+import { tx } from '../texts.js';
 import { Group, Row, StatusDot, Toggle } from './primitives/index.js';
 import { Avatar } from './ConnectorAccountParts.js';
 import { ComposeRow } from './ConnectorAccountCompose.js';
@@ -10,7 +11,7 @@ import { ConnectorAccountWizard, type WizardStart } from './ConnectorAccountWiza
 import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
 import { ConnectorRow, type useConnectorSetup } from './ConnectorGrid.js';
 import {
-  ADD_WORD, CHOOSABLE, PROVIDER_BLURB, accountDetail, groupAccounts, kindLabel, onProducts, providerMeta, selectedIds, selectionSummary, statusWord,
+  ADD_WORD, CHOOSABLE, PROVIDER_BLURB, accountDetail, groupAccounts, kindLabel, onProducts, providerMeta, selectedIds, selectionSummary, servedByAccount, statusWord,
 } from '../connectorAccounts.js';
 
 type Setup = ReturnType<typeof useConnectorSetup>;
@@ -50,7 +51,7 @@ export function ConnectorAccountsSection({ state, setup }: { state: ConnectorAcc
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
-  const connectedKinds = useMemo(() => new Set<ConnectorKind>(setup.configs.filter((c) => c.connected).map((c) => c.kind)), [setup.configs]);
+  const connectedKinds = useMemo(() => new Set<ConnectorKind>(setup.configs.filter((c) => c.connected && !servedByAccount(c)).map((c) => c.kind)), [setup.configs]);
   const visible = accounts.filter((a) => !hidden.has(a.id));
   const { groups, notConnected } = groupAccounts(visible, connectedKinds, providers);
 
@@ -246,7 +247,7 @@ function AccountPanel({
           const p = account.products[k];
           const detail = p?.missing === 'declined' ? "Access wasn't allowed"
             : p?.missing === 'needs-admin' ? "Needs your admin's approval"
-              : p?.on ? (CHOOSABLE.has(k) ? readsWords(k, selectedIds(account, k)) : 'Everything') : undefined;
+              : p?.on ? (k === 'slack' ? tx('Reads what you can see. Posts as you') : CHOOSABLE.has(k) ? readsWords(k, selectedIds(account, k)) : 'Everything') : undefined;
           return (
             <div key={k} data-product={k}>
             <Row

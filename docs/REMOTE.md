@@ -605,6 +605,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 >   and limits** show the same lists and Run now.
 > - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
 >   workflows with how each last went, and **Run now**. You set them up on the computer.
+>   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git
 >   work on your computer and asks you before anything that needs approval. Or do it yourself from

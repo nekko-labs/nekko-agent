@@ -34,7 +34,7 @@ impl Http for Stub {
 
 fn clients() -> Clients {
     let mut ids = HashMap::new();
-    for p in ["google", "microsoft", "atlassian", "linear", "trello", "discord"] {
+    for p in ["google", "microsoft", "atlassian", "linear", "trello", "discord", "slack"] {
         ids.insert(p, format!("{p}-client"));
     }
     Clients { ids, google_secret: Some("gsecret".into()), cloud_base: "https://cloud.test".into() }
@@ -538,7 +538,7 @@ async fn sign_in_is_refused_without_a_client_id_or_in_the_web_edition() {
         linear,
         json!({ "provider": "linear", "signIn": false, "reason": "Sign-in with Linear is not set up in this build." })
     );
-    assert_eq!(providers.as_array().unwrap().iter().filter(|p| p["signIn"] == true).count(), 5);
+    assert_eq!(providers.as_array().unwrap().iter().filter(|p| p["signIn"] == true).count(), 6);
     assert_eq!(
         r.accounts.route("connectorAccount:begin", &[json!("linear"), json!(["linear"])]).await.unwrap_err(),
         "Sign-in with Linear is not set up in this build."
@@ -1007,4 +1007,149 @@ async fn the_gate_names_what_to_do_and_picks_among_accounts() {
         .await
         .unwrap();
     assert!(r.accounts.gmail_compose(Some("me@x.com")).await.is_err());
+}
+
+/// Slack's endpoints. Code `c1` is mika in Nekko Labs, `c2` mika in Acme; a code ending in `-short` gets a
+/// token about to end. `#builds` is Nekko Labs' channel, `#ops` Acme's.
+fn slack(renewal: &'static str) -> Arc<Stub> {
+    const SCOPES: &str = "channels:read,groups:read,channels:history,groups:history,search:read,chat:write";
+    Stub::new(move |r| {
+        let auth = r.headers.iter().find(|(k, _)| k == "Authorization").map(|(_, v)| v.clone()).unwrap_or_default();
+        let acme = auth.contains("acme");
+        let body = r.body.clone().unwrap_or_default();
+        let answer = match r.url.split('?').next().unwrap() {
+            "https://slack.com/api/oauth.v2.access" if body.contains("grant_type=refresh_token") => renewal.to_string(),
+            "https://slack.com/api/oauth.v2.access" => {
+                let who = if body.contains("code=c2") { "acme" } else { "labs" };
+                let left = if body.contains("-short") { 30 } else { 43200 };
+                json!({ "ok": true, "authed_user": { "id": "U1", "scope": SCOPES, "access_token": format!("tok-{who}"),
+                    "refresh_token": format!("ref-{who}"), "expires_in": left, "token_type": "user" } })
+                .to_string()
+            }
+            "https://slack.com/api/auth.test" => {
+                let (team, id) = if acme { ("Acme", "T2") } else { ("Nekko Labs", "T1") };
+                json!({ "ok": true, "team": team, "team_id": id, "user": "mika", "user_id": "U1" }).to_string()
+            }
+            _ if auth.contains("gone") => json!({ "ok": false, "error": "token_revoked" }).to_string(),
+            "https://slack.com/api/chat.postMessage" => {
+                json!({ "ok": true, "channel": "C1", "ts": "9.1" }).to_string()
+            }
+            "https://slack.com/api/conversations.list" => {
+                let name = if acme { "ops" } else { "builds" };
+                json!({ "ok": true, "channels": [{ "id": format!("C-{name}"), "name": name }] }).to_string()
+            }
+            "https://slack.com/api/conversations.history" => {
+                json!({ "ok": true, "messages": [{ "ts": "2000.0", "text": "build failed" }] }).to_string()
+            }
+            "https://slack.com/api/search.messages" => {
+                json!({ "ok": true, "messages": { "matches": [{ "ts": "1.1", "text": "hi", "channel": { "name": "ops" } }] } })
+                    .to_string()
+            }
+            "https://slack.com/api/auth.revoke" => json!({ "ok": true, "revoked": true }).to_string(),
+            _ => return None,
+        };
+        Some((200, answer))
+    })
+}
+
+const RENEWED: &str =
+    r#"{"ok":true,"access_token":"tok-labs-2","refresh_token":"ref-labs-2","expires_in":43200,"token_type":"user"}"#;
+
+fn slack_args() -> Vec<Value> {
+    vec![json!("slack"), json!(["slack"])]
+}
+
+fn post(text: &str) -> Value {
+    json!({ "channel": "#builds", "text": text })
+}
+
+// One test: the ports are fixed, so two of these at once would take each other's.
+#[tokio::test]
+async fn slack_signs_in_and_automations_use_it() {
+    let http = slack(RENEWED);
+    let mut r = rig("slack", http.clone(), clients(), true);
+
+    // Signing in: the registered address, the person's permissions, no secret.
+    let (begun, status) = r.flow(slack_args(), "c1").await;
+    assert_eq!(status["state"], "success", "{status}");
+    let auth = begun["authUrl"].as_str().unwrap();
+    assert!(a::SLACK_PORTS.iter().any(|p| auth.contains(&format!("localhost%3A{p}%2Fcallback"))), "{auth}");
+    let sent = http.calls("https://slack.com/api/oauth.v2.access")[0].body.clone().unwrap();
+    assert!(sent.contains("code_verifier=") && !sent.contains("client_secret"), "{sent}");
+    let list = r.list().await;
+    assert_eq!((&list[0]["account"], &list[0]["workspace"]), (&json!("Nekko Labs"), &json!("@mika")));
+    assert_eq!(list[0]["products"]["slack"]["on"], true);
+    assert!(!r.settings.get().to_string().contains("tok-"));
+
+    // Posting is as the person, with the account's token; with one workspace nothing has to be named.
+    let run = json!({ "run": { "workflowName": "Invoice" } });
+    let out = r.accounts.slack_post(&post("done"), &run).await;
+    assert_eq!(out["isError"], Value::Null, "{out}");
+    let sent = &http.calls("https://slack.com/api/chat.postMessage")[0];
+    assert!(sent.headers.iter().any(|(_, v)| v == "Bearer tok-labs"));
+
+    // The same person in a second workspace is a second account, and a post must then say which.
+    let (_, status) = r.flow(slack_args(), "c2").await;
+    assert_eq!(status["merged"], false);
+    let out = r.accounts.slack_post(&post("done"), &run).await;
+    assert!(out["output"].as_str().unwrap().contains("Nekko Labs, Acme"), "{out}");
+    let mut named = post("done");
+    named["account"] = json!("acme");
+    assert_eq!(r.accounts.slack_post(&named, &run).await["isError"], Value::Null);
+    assert_eq!(http.calls("https://slack.com/api/chat.postMessage").len(), 2);
+    named["account"] = json!("Other");
+    assert!(r.accounts.slack_post(&named, &run).await["output"].as_str().unwrap().contains("matches"));
+
+    // A trigger finds its channel in the workspace that has it.
+    let got = r.accounts.slack_poll(&json!({ "channel": "#ops" }), 1000.0).await.unwrap();
+    assert_eq!(got["events"].as_array().unwrap().len(), 1);
+    assert_eq!((&got["events"][0]["id"], &got["nextCursor"]), (&json!("C-ops:2000.0"), &json!(2_000_000)));
+    let none = r.accounts.slack_poll(&json!({ "channel": "#nowhere" }), 1000.0).await.unwrap_err();
+    assert!(none.contains("not found"), "{none}");
+
+    // Both are read in a chat.
+    for e in r.accounts.read_entries("slack").await {
+        let items = nekko_connectors::fetch_entry(http.as_ref(), &e.unwrap(), Some("in:#ops hello")).await.unwrap();
+        assert!(items[0]["subtitle"].as_str().unwrap().ends_with("#ops"), "{items}");
+    }
+
+    // Slack took the sign-in away: the account says so, a post says to sign in again, the other still works.
+    let labs = list[0]["id"].as_str().unwrap().to_string();
+    let key = format!("connector:{labs}");
+    let mut t = r.accounts.tokens.get(&key).unwrap();
+    t["accessToken"] = json!("tok-gone");
+    r.accounts.tokens.set(&key, t).unwrap();
+    named["account"] = json!("Nekko Labs");
+    let out = r.accounts.slack_post(&named, &run).await;
+    let reason = nekko_automation::needs::action_reason(Some("slack"), out["output"].as_str().unwrap()).unwrap();
+    assert_eq!((&reason["kind"], &reason["need"]["id"]), (&json!("signIn"), &json!("slack")));
+    assert_eq!(r.list().await[0]["status"], "expired");
+    assert!(r.accounts.slack_poll(&json!({ "channel": "#ops" }), 1000.0).await.is_ok());
+    let out = r.accounts.slack_poll(&json!({ "channel": "#builds" }), 1000.0).await.unwrap_err();
+    assert!(out.contains("Sign in again"), "{out}");
+
+    // Signing in again repairs the same account.
+    let (_, status) = r.flow(slack_args(), "c1-short").await;
+    assert_eq!((&status["merged"], &status["accountId"]), (&json!(true), &json!(labs)));
+    assert_eq!(r.list().await[0]["status"], "ok");
+
+    // That token is about to end: the next use renews it and keeps the new refresh token.
+    named["account"] = json!(labs);
+    assert_eq!(r.accounts.slack_post(&named, &run).await["isError"], Value::Null);
+    let kept = r.accounts.tokens.get(&key).unwrap();
+    assert_eq!((&kept["accessToken"], &kept["refreshToken"]), (&json!("tok-labs-2"), &json!("ref-labs-2")));
+    assert!(kept["scopes"].as_str().unwrap().contains("chat:write"));
+
+    // Removing it ends the access token at Slack.
+    r.accounts.route("connectorAccount:remove", &[json!(labs)]).await.unwrap();
+    let ended = http.calls("https://slack.com/api/auth.revoke");
+    assert!(ended[0].headers.iter().any(|(_, v)| v == "Bearer tok-labs-2"));
+
+    // Every registered address taken: say so, and open nothing.
+    let mut held = Vec::new();
+    for p in a::SLACK_PORTS {
+        held.extend(tokio::net::TcpListener::bind(("127.0.0.1", *p)).await.ok());
+    }
+    let e = r.accounts.route("connectorAccount:begin", &slack_args()).await.unwrap_err();
+    assert!(e.contains("28473"), "{e}");
 }

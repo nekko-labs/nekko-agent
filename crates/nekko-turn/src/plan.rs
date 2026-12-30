@@ -164,6 +164,9 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if truthy(input, "video") && !training && !incognito && !offline && !disabled.contains(name(&c.video)) {
         tools.push(c.video.clone());
     }
+    if crate::automation_tool::fixes(session).is_some() {
+        tools.retain(|t| crate::automation_tool::allowed_in_a_fix(name(t)));
+    }
     tools
 }
 
@@ -577,8 +580,13 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
-    let automations =
-        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS);
+    // A chat that looks into a stopped automation is told so even where it has no
+    // tool to draft with (another agent's app): it then says the fix in words.
+    let automations = if input.get("automationFix").is_some_and(Value::is_object) {
+        Some(crate::automation_tool::FIX_INSTRUCTIONS)
+    } else {
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS)
+    };
     // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
     // an id that no longer names a saved prompt adds nothing.
     // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.

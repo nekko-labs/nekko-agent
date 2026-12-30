@@ -438,6 +438,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listWorkflowRuns: (workflowId) => call(IpcChannels.workflowRuns, workflowId),
     answerWorkflowRun: (answer) => call(IpcChannels.workflowAnswer, answer),
     checkWorkflowSetup: (id) => call(IpcChannels.workflowCheckSetup, id),
+    lookIntoRun: (runId) => call(IpcChannels.workflowLook, runId),
     listWorkflowSkillDefs: () => call(IpcChannels.workflowSkillDefs),
     dispatchWorkflowEvent: (event) => call(IpcChannels.workflowEvent, event),
     imageStatus: () => call(IpcChannels.runnerImageStatus),

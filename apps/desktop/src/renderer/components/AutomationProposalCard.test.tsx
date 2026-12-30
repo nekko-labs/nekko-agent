@@ -214,6 +214,12 @@ describe('the card of a drafted automation (#5804)', () => {
     expect(host.textContent).toContain('You kept this change.');
   });
 
+  it('says that a kept fix leaves an automation paused', async () => {
+    workflows = [{ ...live, updatedAt: 9, enabled: false, autoPaused: { at: 1, failures: 3, since: 1, runId: 'r' } }];
+    await show(change, { answers: { c1: { did: 'kept', workflowId: 'w1' } } });
+    expect(host.textContent).toContain('The automation is still paused.');
+  });
+
   it('has no buttons once answered, replaced by a later draft, or where the person cannot act', async () => {
     const mine = resultOf({ kind: 'new', at: 1, draft });
     await show({ kind: 'new', at: 1, draft }, { messages: [{ toolResult: mine }, { toolResult: resultOf({ kind: 'new', at: 2, draft }, 'c2') }] });
@@ -224,5 +230,23 @@ describe('the card of a drafted automation (#5804)', () => {
     await show({ kind: 'new', at: 1, draft }, { answers: { c1: { did: 'on', workflowId: 'made' } } });
     expect(yes()).toBeNull();
     expect(host.textContent).toContain('You turned this on.');
+  });
+
+  it('says where it waits for a yes, what it shows there, and where a no goes', async () => {
+    const write = { id: 'write', name: 'Write email', kind: 'prompt' as const, run: 'Write it.' };
+    const ask = { id: 'ask', name: 'Ask me', kind: 'approve' as const, run: 'Send this?\n\n{{steps.write.output}}' };
+    const send = { id: 'send', name: 'Send', kind: 'prompt' as const, run: 'Send it.' };
+    await show({ kind: 'new', at: 1, draft: { ...draft, toolAccess: 'workspace', steps: [write, ask, send] } });
+    expect(host.querySelector('[data-proposal-kind="approve"]')?.textContent).toBe('Waits for your yes');
+    expect(host.textContent).toContain('Send this?\n\n[Shows what "Write email" made]');
+    expect(host.textContent).toContain('If you say no, it stops there');
+    expect(host.textContent).not.toContain('{{');
+
+    workflows = [{ ...live, steps: [write, ask, send] } as unknown as Workflow];
+    act(() => root?.unmount());
+    root = undefined;
+    await show({ kind: 'change', at: 1, workflowId: 'w1', name: 'Morning mail', updatedAt: 5, patch: { steps: [{ keep: 'write' }, { keep: 'send' }] } });
+    const gone = host.querySelector('[data-proposal-step="removed"]');
+    expect(gone?.textContent).toContain('It will no longer wait for your yes here.');
   });
 });

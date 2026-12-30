@@ -90,6 +90,20 @@ class ConnectionKeeper(
                 if (!foreground.value && prefs.get(Notices.RUNNERS)) notices.postRunner(computerId, alert, lock.enabled.value)
             }
         }
+        // Out of sight only: in the app, the Automations list shows it. An answer from anywhere takes it down.
+        val questions = AutomationNotices(now)
+        scope.launch {
+            repo.automationChanges.collect { (computerId, waits) ->
+                if (!waits && !questions.has(computerId)) return@collect
+                val caller = repo.callerFor(computerId) ?: return@collect
+                val runs = if (waits) {
+                    runCatching { com.nekko.protocol.WaitingAutomation.list(caller.call(com.nekko.protocol.Channels.AUTOMATIONS_WAITING)) }.getOrNull() ?: return@collect
+                } else emptyList()
+                val change = questions.next(computerId, runs, tell = !foreground.value && prefs.get(Notices.NEEDS_YOU))
+                change.gone.forEach(notices::clearAutomation)
+                change.fresh.forEach { notices.postAutomation(computerId, it) }
+            }
+        }
         // A minute tick so a run that went silent stops the service after IDLE_LIMIT_MS.
         val tick = flow { while (true) { emit(Unit); delay(60_000) } }
         scope.launch {

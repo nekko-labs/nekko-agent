@@ -51,6 +51,10 @@
     { "id": "change-notify", "say": "Only tell me about Morning news when it goes wrong.", "want": { "kind": "change", "id": "w_news", "notify": "failure", "only": ["notify"] } },
     { "id": "change-add-step", "say": "Add a last step to Morning news that translates the summary to Japanese. Leave the rest as it is.", "want": { "kind": "change", "id": "w_news", "steps": 3, "keeps": ["find", "write"], "only": ["steps"] } },
     { "id": "change-access", "say": "Update dependencies should not change anything any more, just tell me which npm packages are out of date.", "want": { "kind": "change", "id": "w_deps", "can": "read" } },
-    { "id": "change-missing", "say": "Move my Evening walk automation to 8pm.", "want": { "kind": "question" } }
+    { "id": "change-missing", "say": "Move my Evening walk automation to 8pm.", "want": { "kind": "question" } },
+    {"id": "ask-before-sending", "say": "On the 1st of every month at 9 write the invoice email for Acme, show it to me first, and send it only once I say yes.", "want": {"kind": "draft", "cron": ["0 9 1 * *"], "asks": true}},
+    {"id": "ask-before-posting", "say": "Every Friday at 17:00 draft a team update from this week's commits. I want to approve it before it is posted to the discussion board.", "want": {"kind": "draft", "cron": ["0 17 * * 5"], "asks": true}},
+    {"id": "add-ask", "say": "Make Update dependencies check with me before it commits.", "want": {"kind": "change", "id": "w_deps", "asks": true}},
+    {"id": "no-ask-needed", "say": "Every day at 6pm summarise my open pull requests and show me the summary.", "want": {"kind": "draft", "cron": ["0 18 * * *"], "asks": false}}
   ]
 }

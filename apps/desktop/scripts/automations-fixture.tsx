@@ -64,6 +64,8 @@ const invoice = { ...local, id: 'wf-invoice', name: 'Monthly invoice', category:
 const invoiceRun = (error: string) => ({ id: 'ri', workflowId: 'wf-invoice', status: 'failure', triggerKind: 'schedule', triggerLabel: 'cron 0 9 1 * *', startedAt: NOW - 20 * MIN, endedAt: NOW - 20 * MIN + 4_000, message: error, steps: [
   { stepId: 'due', status: 'success', attempt: 1, startedAt: NOW - 20 * MIN, output: 'Invoice 12 is due.' }, { stepId: 'prepare', status: 'success', attempt: 1, startedAt: NOW - 20 * MIN, output: 'Wrote invoice-12.pdf' }, { stepId: 'send', status: 'failure', attempt: 1, startedAt: NOW - 20 * MIN, error },
 ] });
+// It failed three times by itself and turned itself off (#5816).
+const invoicePaused = { ...invoice, enabled: false, runCount: 5, autoPaused: { at: NOW - 20 * MIN, failures: 3, since: NOW - 2 * 86_400_000, runId: 'ri' } };
 const invoiceAsk = { ...invoice, lastStatus: 'success', steps: [...invoiceSteps.slice(0, 2), { id: 'ask', name: 'Send this invoice?', kind: 'approve', run: '{{steps.prepare.output}}', files: ['invoice-12.pdf'], editable: true }, invoiceSteps[2]] };
 const waitingRun = { id: 'rw', workflowId: 'wf-invoice', status: 'waiting', triggerKind: 'schedule', triggerLabel: 'cron 0 9 1 * *', startedAt: NOW - 6 * MIN, steps: [
   { stepId: 'due', status: 'success', attempt: 1, startedAt: NOW - 6 * MIN, output: 'Invoice 12 is due.' }, { stepId: 'prepare', status: 'success', attempt: 1, startedAt: NOW - 6 * MIN, output: 'Wrote invoice-12.pdf' }, { stepId: 'ask', status: 'pending', attempt: 1, startedAt: NOW - 6 * MIN },
@@ -87,7 +89,7 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 
-type Scene = 'workflows' | 'needs-setup' | 'stopped' | 'asks' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
+type Scene = 'workflows' | 'needs-setup' | 'stopped' | 'paused-itself' | 'asks' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
 
 function DockScene() {
   const [wall, setWall] = useState({ ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, show: true, side: 'right' as const, monitors: { ...DEFAULT_WALL_STATE.dock.monitors, hardware: true }, monitorOrder: ['hardware'] as any, minimized: {} } });
@@ -135,8 +137,8 @@ function Fixture() {
   const [epoch, setEpoch] = useState(0);
   const show = (next: Scene) => {
     localStorage.clear();
-    listedRuns = next === 'asks' ? [waitingRun] : next === 'needs-setup' ? [invoiceRun('Command failed (exit code 1): hypergate: /api/credentials/resolve failed (403): not permitted: gmail')] : next === 'stopped' ? [invoiceRun('Command failed (exit code 1): Traceback (most recent call last):\n  File "invoice.py", line 212, in send\nKeyError: \'recipient\'')] : runs;
-    listed = next === 'asks' ? [invoiceAsk] : next === 'needs-setup' ? [{ ...invoice, needs: [{ kind: 'hypergate', id: 'gmail', label: 'Gmail', stepIds: ['send'] }] }] : next === 'stopped' ? [invoice] : next === 'one-list' ? [local, review, ...chats] : [local, review];
+    listedRuns = next === 'asks' ? [waitingRun] : next === 'needs-setup' ? [invoiceRun('Command failed (exit code 1): hypergate: /api/credentials/resolve failed (403): not permitted: gmail')] : next === 'stopped' || next === 'paused-itself' ? [invoiceRun('Command failed (exit code 1): Traceback (most recent call last):\n  File "invoice.py", line 212, in send\nKeyError: \'recipient\'')] : runs;
+    listed = next === 'asks' ? [invoiceAsk] : next === 'needs-setup' ? [{ ...invoice, needs: [{ kind: 'hypergate', id: 'gmail', label: 'Gmail', stepIds: ['send'] }] }] : next === 'stopped' ? [invoice] : next === 'paused-itself' ? [invoicePaused] : next === 'one-list' ? [local, review, ...chats] : [local, review];
     useStore.setState({ view: 'workflows', providers, models: [], sessions: [], terminals: [], workspaces: [], settings: next === 'pane-paused' ? { ...settings, automationsPaused: true } : settings, settingsLoaded: true, installedSkillDefs: [] } as any);
     setScene(next);
     setEpoch((e) => e + 1);
@@ -145,7 +147,7 @@ function Fixture() {
   Object.assign(window, { integration: { show, setBackground, hasSettingsSection: typeof (Settings as any).AutomationsSection === 'function' } });
   const AutomationsSection = (Settings as any).AutomationsSection;
   return <div style={{ height: '100vh', overflow: 'auto' }} className="bg-paper" key={epoch} data-scene={scene}>
-    {(scene === 'workflows' || scene === 'needs-setup' || scene === 'stopped' || scene === 'asks' || scene === 'one-list') && <WorkflowsView />}
+    {(scene === 'workflows' || scene === 'needs-setup' || scene === 'stopped' || scene === 'paused-itself' || scene === 'asks' || scene === 'one-list') && <WorkflowsView />}
     {scene === 'once-editor' && <WorkflowEditor workflow={chats[1] as any} workflows={chats as any} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'editor' && <WorkflowEditor workflow={local as any} workflows={[local as any]} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'pane' && <div style={{ width: 640, height: 360, margin: 24 }} className="card"><AutomationsPane tasks={tasks as any} running={new Set()} now={NOW} onOpen={() => {}} /></div>}

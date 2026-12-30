@@ -370,7 +370,14 @@ fn slack_error(json: &Value) -> String {
     format!("Slack: {}", json.get("error").filter(|e| !e.is_null()).map_or("error".into(), nekko_js::display))
 }
 
-async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Result<Value, String> {
+/// Whether an answer says Slack no longer takes the token.
+pub fn slack_signed_out(text: &str) -> bool {
+    ["invalid_auth", "not_authed", "token_expired", "token_revoked", "account_inactive"]
+        .iter()
+        .any(|w| text.contains(w))
+}
+
+pub(crate) async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Result<Value, String> {
     let url = match query {
         Some(q) => format!("https://slack.com/api/search.messages?query={}&count=20", encode_uri_component(q)),
         None => "https://slack.com/api/conversations.list?limit=50&exclude_archived=true".to_string(),
@@ -418,6 +425,9 @@ async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Resul
     ))
 }
 
+/// Most pages of channels one name is looked for in.
+const SLACK_CHANNEL_PAGES: usize = 10;
+
 async fn slack_poll(http: &dyn Http, token: &str, settings: &Value, cursor: f64) -> Result<Value, String> {
     let want = setting(Some(settings), "channel");
     if want.is_empty() {
@@ -425,17 +435,25 @@ async fn slack_poll(http: &dyn Http, token: &str, settings: &Value, cursor: f64)
     }
     let mut channel_id = want.strip_prefix('#').unwrap_or(&want).to_string();
     if want.starts_with('#') {
-        let list = slack_get(
-            http,
-            token,
-            "https://slack.com/api/conversations.list?limit=200&exclude_archived=true&types=public_channel,private_channel".into(),
-        )
-        .await?;
-        if !nekko_js::truthy(list.get("ok")) {
-            return Err(slack_error(&list));
+        let (mut found, mut next) = (None, String::new());
+        // 200 at a time: a workspace with more has the rest on the pages after.
+        for _ in 0..SLACK_CHANNEL_PAGES {
+            let mut url = "https://slack.com/api/conversations.list?limit=200&exclude_archived=true&types=public_channel,private_channel".to_string();
+            if !next.is_empty() {
+                url.push_str(&format!("&cursor={}", encode_uri_component(&next)));
+            }
+            let list = slack_get(http, token, url).await?;
+            if !nekko_js::truthy(list.get("ok")) {
+                return Err(slack_error(&list));
+            }
+            found = arr(list.get("channels"))
+                .into_iter()
+                .find(|c| c.get("name").and_then(Value::as_str) == Some(&channel_id));
+            next = or_empty(at(&list, &["response_metadata", "next_cursor"]));
+            if found.is_some() || next.is_empty() {
+                break;
+            }
         }
-        let found =
-            arr(list.get("channels")).into_iter().find(|c| c.get("name").and_then(Value::as_str) == Some(&channel_id));
         let Some(found) = found else { return Err(format!("Slack channel \"{want}\" not found.")) };
         channel_id = string(found.get("id"));
     }

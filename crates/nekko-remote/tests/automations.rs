@@ -244,6 +244,7 @@ fn every_change() -> Vec<(&'static str, Value)> {
         ("workflow:update", json!(["wf-1", { "enabled": true }])),
         ("workflow:delete", json!(["wf-1"])),
         ("workflow:cancel", json!(["r2"])),
+        ("workflow:answer", json!([{ "runId": "r2", "hash": "h", "yes": true }])),
         ("task:create", json!([task])),
         ("task:update", json!(["t", { "status": "active" }])),
         ("task:delete", json!(["t"])),
@@ -272,7 +273,7 @@ fn without_the_yes_every_change_is_refused_and_the_owner_is_asked_once() {
     assert_eq!(asked[0]["platform"], "ios");
     assert!(!r.svc.route("remote:status", &[]).unwrap()["automationPhones"].to_string().contains("key"));
     let log = r.log("phone-1");
-    assert_eq!(log.len(), 7);
+    assert_eq!(log.len(), 8);
     assert!(log.iter().all(|(_, ok, why)| !ok && why.as_deref() == Some("automations-ask")));
 }
 
@@ -284,7 +285,7 @@ fn after_the_yes_every_change_runs_and_is_written_down() {
     for (c, args) in every_change() {
         r.ask(c, args).unwrap_or_else(|e| panic!("{c}: {e}"));
     }
-    assert_eq!(r.changes().len(), 7);
+    assert_eq!(r.changes().len(), 8);
     let log = r.log("phone-1");
     let ok: Vec<&str> = log.iter().filter(|l| l.1).map(|l| l.0.as_str()).collect();
     assert_eq!(ok, every_change().iter().map(|(c, _)| *c).collect::<Vec<_>>());
@@ -914,4 +915,176 @@ fn what_looks_like_a_key() {
     ] {
         assert!(!secretish(s), "{s}");
     }
+}
+
+/* ------------------------------ a run that waits for a yes (#5806) ------------------------------ */
+
+mod waiting {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    /// The engine's own rule: the answer to the question there now counts once.
+    struct Engine {
+        r: Rig,
+        list: Arc<Mutex<Value>>,
+        root: tempfile::TempDir,
+    }
+
+    fn run(id: &str, text: &str, files: Value, at: u64) -> Value {
+        json!({ "id": id, "workflowId": "wf-1", "status": "waiting", "startedAt": 1, "steps": [], "approval": {
+            "stepId": "ask", "text": text, "files": files, "askedAt": at, "expiresAt": at + 1000, "hash": format!("h-{id}") } })
+    }
+
+    fn file(root: &std::path::Path, name: &str, body: &[u8]) -> Value {
+        let path = std::fs::canonicalize(root).unwrap().join(name);
+        std::fs::write(&path, body).unwrap();
+        let sha: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+        json!({ "name": name, "path": path.to_string_lossy(), "size": body.len(), "sha256": sha })
+    }
+
+    fn engine(security: Option<Arc<dyn SecurityStore>>) -> Engine {
+        let root = tempfile::tempdir().unwrap();
+        let wf = json!({ "id": "wf-1", "name": "Invoice", "steps": [{ "id": "ask", "name": "Send it?", "kind": "approve", "run": "x" }], "triggers": [{ "id": "t", "kind": "webhook", "webhookSecret": "hush-hush" }] });
+        let list = Arc::new(Mutex::new(json!({ "workflows": [wf], "runs": [
+            run("two", "Second", json!([]), 20),
+            run("one", "Send $12,000 to Opkalla", json!([file(root.path(), "invoice.pdf", b"%PDF"), file(root.path(), "note.md", b"# Hi")]), 10),
+            run("key", &format!("Use {TOKEN}\nthen send"), json!([]), 30),
+            run("big", "Look", json!([file(root.path(), "long.txt", &vec![b'a'; 200_001])]), 40),
+            { "id": "done", "workflowId": "wf-1", "status": "success", "steps": [] },
+        ] })));
+        let mut r = rig_with(security.clone());
+        let (l, calls) = (list.clone(), r.calls.clone());
+        let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
+            calls.lock().unwrap().push((channel.clone(), args.clone()));
+            let mut l = l.lock().unwrap();
+            let out = if channel == "workflow:answer" {
+                let runs = l["runs"].as_array_mut().unwrap();
+                let run = runs.iter_mut().find(|r| r["id"] == args[0]["runId"] && r["status"] == "waiting");
+                match run {
+                    None => json!({ "ok": false, "why": "answered", "run": null }),
+                    Some(r) if r["approval"]["hash"] != args[0]["hash"] => {
+                        json!({ "ok": false, "why": "changed", "run": r })
+                    }
+                    Some(r) => {
+                        r["status"] = json!("running");
+                        json!({ "ok": true, "run": r })
+                    }
+                }
+            } else {
+                l.clone()
+            };
+            Box::pin(std::future::ready(Ok(out)))
+        });
+        r.gate = gate_secured(host, r.svc.clone(), Classes::from_policy(), PhoneTerminals::new(), security);
+        Engine { r, list, root }
+    }
+
+    fn yes(id: &str) -> Value {
+        json!([{ "runId": id, "hash": format!("h-{id}"), "yes": true }])
+    }
+
+    fn read(e: &Engine, channel: &str, args: Value) -> Result<Value, String> {
+        e.r.raw("phone-1", channel, args, None)
+    }
+
+    #[test]
+    fn a_phone_is_shown_all_of_each_question_or_why_not() {
+        let e = engine(None);
+        let all = read(&e, "automations:waiting", json!([])).unwrap();
+        let ids: Vec<&str> = all.as_array().unwrap().iter().map(|r| r["runId"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["one", "two", "key", "big"], "the oldest question first");
+        assert_eq!(
+            all[0],
+            json!({ "runId": "one", "workflowId": "wf-1", "name": "Invoice", "step": "Send it?", "hash": "h-one",
+                "text": "Send $12,000 to Opkalla", "askedAt": 10, "expiresAt": 1010,
+                "files": [{ "name": "invoice.pdf", "size": 4 }, { "name": "note.md", "size": 4 }] })
+        );
+        assert_eq!((&all[2]["blocked"], &all[2]["text"]), (&json!("hidden"), &json!("Use [hidden]\nthen send")));
+        assert_eq!((&all[3]["blocked"], &all[3]["files"][0]["blocked"]), (&json!("size"), &json!("size")));
+        let sent = all.to_string();
+        for never in [TOKEN, "hush-hush", "sha256", &*e.root.path().to_string_lossy()] {
+            assert!(!sent.contains(never), "{never} left the computer");
+        }
+    }
+
+    #[test]
+    fn a_file_is_the_one_that_was_asked_about() {
+        let e = engine(None);
+        let get = |id: &str, hash: &str, i: u64| read(&e, "automations:file", json!([id, hash, i]));
+        assert_eq!(
+            get("one", "h-one", 0).unwrap(),
+            json!({ "path": "invoice.pdf", "name": "invoice.pdf", "size": 4, "kind": "binary", "base64": "JVBERg==" })
+        );
+        assert_eq!(get("one", "h-one", 1).unwrap()["content"], "# Hi");
+        let gone = refused("approval-gone", "automations:file");
+        assert_eq!(get("one", "h-old", 0), gone);
+        assert_eq!(get("one", "h-one", 9), gone);
+        assert_eq!(get("done", "h-done", 0), gone);
+        assert_eq!(get("big", "h-big", 0), refused("approval-not-shown", "automations:file"));
+        // Different bytes in the same place, and a link put there, are not the file asked about.
+        std::fs::write(e.root.path().join("invoice.pdf"), b"%PDX").unwrap();
+        assert_eq!(get("one", "h-one", 0), gone);
+        for bad in [json!([]), json!(["one", "h-one"]), json!(["one", "h-one", -1]), json!(["one", "h-one", "../x"])] {
+            assert_eq!(read(&e, "automations:file", bad), refused("value-invalid", "file"));
+        }
+        e.r.svc.route("remote:setAccess", &[json!("phone-1"), json!({ "read": false })]).unwrap();
+        assert_eq!(get("one", "h-one", 1), refused("read-off", "automations:file"));
+        assert_eq!(read(&e, "automations:waiting", json!([])), refused("read-off", "automations:waiting"));
+    }
+
+    #[test]
+    fn the_first_of_two_phones_counts() {
+        let e = engine(None);
+        e.r.allow();
+        e.r.svc.route("remote:allowAutomations", &[json!("phone-2")]).unwrap();
+        let a = yes("one");
+        let call = |device: &str, seed: u8| {
+            let who = PhoneCall {
+                device_id: device.into(),
+                proof: Some(e.r.proof(seed, device, "workflow:answer", &a)),
+                step_up: None,
+            };
+            (e.r.gate)(who, "workflow:answer".into(), a.clone())
+        };
+        let (x, y) = (call("phone-1", 1), call("phone-2", 2));
+        let (x, y) = e.r.rt.block_on(async { tokio::join!(x, y) });
+        assert_eq!(x.unwrap(), json!({ "ok": true }));
+        assert_eq!(y.unwrap(), json!({ "ok": false, "why": "answered" }), "nothing of the run beside it");
+        e.list.lock().unwrap()["runs"][0]["approval"]["hash"] = json!("h-new");
+        assert_eq!(e.r.ask("workflow:answer", yes("two")).unwrap(), json!({ "ok": false, "why": "changed" }));
+    }
+
+    #[test]
+    fn no_yes_to_what_a_phone_was_not_shown() {
+        let e = engine(None);
+        e.r.allow();
+        for id in ["key", "big"] {
+            assert_eq!(e.r.ask("workflow:answer", yes(id)), refused("approval-not-shown", "workflow:answer"));
+        }
+        assert!(e.r.changes().is_empty());
+        let no = json!([{ "runId": "key", "hash": "h-key", "yes": false }]);
+        assert_eq!(e.r.ask("workflow:answer", no).unwrap(), json!({ "ok": true }), "a no needs no more than it saw");
+    }
+
+    #[test]
+    fn an_answer_holds_nothing_else() {
+        let e = engine(None);
+        e.r.allow();
+        for (bad, what) in [
+            (json!([{ "runId": "one", "yes": true }]), "answer runId, hash and yes"),
+            (json!([{ "runId": "one", "hash": "h-one", "yes": "yes" }]), "answer yes"),
+            (json!([{ "runId": "one", "hash": "h-one", "yes": false, "text": "x" }]), "answer text"),
+            (json!([{ "runId": "one", "hash": "h-one", "yes": true, "files": [] }]), "answer files"),
+            (json!(["one"]), "answer"),
+        ] {
+            assert_eq!(e.r.ask("workflow:answer", bad), refused("value-invalid", what));
+        }
+        assert!(e.r.changes().is_empty());
+    }
+}
+
+#[test]
+fn a_yes_takes_the_code_and_a_no_does_not() {
+    takes_the_code("workflow:answer", json!([{ "runId": "r2", "hash": "h", "yes": true }]));
+    takes_no_code("workflow:answer", json!([{ "runId": "r2", "hash": "h", "yes": false }]));
 }

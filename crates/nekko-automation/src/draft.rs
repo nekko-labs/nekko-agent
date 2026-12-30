@@ -43,6 +43,10 @@ pub struct Context<'a> {
     pub refused: Option<&'a str>,
     /// GitHub is connected, which a start on a GitHub event needs.
     pub github: bool,
+    /// The chat looks into why this automation (its id) stopped. It has read
+    /// what a run said, which anyone may have written, so its proposals are
+    /// held to that automation and to what cannot give it more ([`fix_refusal`]).
+    pub fix: Option<&'a str>,
     /// Fresh ids for its triggers (they key the poll cursors).
     pub ids: &'a dyn Fn() -> String,
 }
@@ -404,6 +408,43 @@ struct StepIn {
     name: Option<String>,
     run: Option<String>,
     if_fails: Option<String>,
+    /// It stops and waits for the person's yes (#5806).
+    asks: bool,
+}
+
+/// Whether a listed step is one that asks: `ask_me`, or the word for its kind.
+fn asks(step: &Value) -> bool {
+    let word = |k: &str| step.get(k).map(|v| nekko_js::display(v).trim().to_lowercase());
+    matches!(word("ask_me").as_deref(), Some("true" | "yes"))
+        || matches!(word("kind").as_deref(), Some("approve" | "ask" | "ask_me"))
+}
+
+const REF: (&str, &str) = ("{{steps.", ".output}}");
+
+/// The steps whose results a text shows, and the text without them.
+fn results_in(text: &str) -> (Vec<String>, String) {
+    let (mut ids, mut left, mut rest) = (Vec::new(), String::new(), text);
+    while let Some((before, after)) = rest.split_once(REF.0) {
+        let Some((id, tail)) = after.split_once(REF.1).filter(|(id, _)| !id.contains(['{', '}'])) else { break };
+        left.push_str(before);
+        ids.push(id.to_string());
+        rest = tail;
+    }
+    left.push_str(rest);
+    (ids, left.trim().to_string())
+}
+
+/// What a step that asks shows: the question, then what the steps before it
+/// made. The engine fills that in, so a yes is for the thing itself and not
+/// for the agent's words about it.
+fn question(text: Option<&str>, old: Option<&str>, before: &[Value]) -> String {
+    let there = |id: &String| before.iter().any(|s| s["id"] == json!(id));
+    let mut show: Vec<String> = old.map(|o| results_in(o).0).unwrap_or_default().into_iter().filter(there).collect();
+    if show.is_empty() {
+        show.extend(before.last().and_then(|s| s["id"].as_str()).map(str::to_string));
+    }
+    let ask = text.map(|t| results_in(t).1).filter(|t| !t.is_empty()).unwrap_or_else(|| "Shall I go on?".into());
+    std::iter::once(ask).chain(show.iter().map(|id| format!("{}{id}{}", REF.0, REF.1))).collect::<Vec<_>>().join("\n\n")
 }
 
 fn steps_in(input: &Value) -> Vec<StepIn> {
@@ -429,15 +470,16 @@ fn steps_in(input: &Value) -> Vec<StepIn> {
                 name: field(s, &["name", "title"]),
                 run: field(s, &["do", "prompt", "instruction", "instructions", "description", "text", "run"]),
                 if_fails: field(s, &["if_fails"]),
+                asks: asks(s),
             },
-            other => StepIn { name: None, run: text_of(other), if_fails: None },
+            other => StepIn { name: None, run: text_of(other), if_fails: None, asks: false },
         })
-        .filter(|s| s.name.is_some() || s.run.is_some())
+        .filter(|s| s.name.is_some() || s.run.is_some() || s.asks)
         .collect();
     if out.is_empty()
         && let Some(run) = field(input, &["do", "prompt", "instruction", "task"])
     {
-        out.push(StepIn { name: None, run: Some(run), if_fails: None });
+        out.push(StepIn { name: None, run: Some(run), if_fails: None, asks: false });
     }
     out
 }
@@ -476,6 +518,7 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         });
         let name = match (&s.name, &s.run) {
             (Some(n), _) => cut(n, MAX_NAME),
+            (None, _) if s.asks => "Ask me".into(),
             (None, Some(run)) => name_from(run),
             (None, None) => continue,
         };
@@ -493,6 +536,13 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
                 "Part of the step {name:?} is hidden from you, so writing it again would lose that part. To keep the step, give only its name; the user can change it on the Automations page."
             ));
         }
+        let asked = kept.is_some_and(|k| k["kind"] == json!("approve"));
+        if s.asks && kept.is_some() && !asked {
+            return Err(format!(
+                "The step {name:?} does work, so it cannot also be the one that asks. Keep it, and add a step with another name and `ask_me` where the run should wait."
+            ));
+        }
+        let asks = s.asks || asked;
         let mut step = match kept {
             Some(k) => k.as_object().cloned().unwrap_or_default(),
             None => {
@@ -503,13 +553,29 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
                 Map::from_iter([
                     ("id".to_string(), json!(id)),
                     ("name".into(), json!(name)),
-                    ("kind".into(), json!("prompt")),
+                    ("kind".into(), json!(if asks { "approve" } else { "prompt" })),
                 ])
             }
         };
         match s.run {
             Some(run) if run.chars().count() > MAX_DO => {
                 return Err(format!("The step {name:?} is too long: at most {MAX_DO} characters."));
+            }
+            run if asks => {
+                let old = kept.and_then(|k| k["run"].as_str());
+                match old.filter(|_| run.is_none()) {
+                    // Kept as it is, but what it shows has to come before it still.
+                    Some(old) => {
+                        if results_in(old).0.iter().any(|id| !out.iter().any(|o| o["id"] == json!(id))) {
+                            return Err(format!(
+                                "The step {name:?} shows the user the result of a step that no longer comes before it. Give its `do` again, or keep that step before it."
+                            ));
+                        }
+                    }
+                    None => {
+                        step.insert("run".into(), json!(question(run.as_deref(), old, &out)));
+                    }
+                }
             }
             // An action, a skill or another automation is named by its `run`, not told in words.
             Some(_) if !matches!(step.get("kind").and_then(Value::as_str), Some("prompt" | "shell")) => {
@@ -533,6 +599,15 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         let Some(route) = route else { continue };
         let step = out[i].clone();
         let Some(step_obj) = out[i].as_object_mut() else { continue };
+        // For a step that asks this is where a no goes. A no is never a yes.
+        if step["kind"] == json!("approve")
+            && matches!(route.to_lowercase().as_str(), "continue" | "next" | "skip" | "retry" | "try again")
+        {
+            return Err(format!(
+                "`if_fails` of {} is what happens when the user says no: stop, or the name of the step to go back to.",
+                step["name"]
+            ));
+        }
         match route.to_lowercase().as_str() {
             "stop" | "fail" | "end" => {
                 step_obj.remove("onFailure");
@@ -565,6 +640,15 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
                 }
             }
         }
+    }
+    // A yes with nothing after it asks for nothing. One that was last before may stay so.
+    if let Some(last) = out.last().filter(|s| s["kind"] == json!("approve"))
+        && old.last().is_none_or(|o| o["id"] != last["id"])
+    {
+        return Err(format!(
+            "The step {} only asks. Put what should happen after the yes in a step of its own after it. If the user only wants to be shown the result, leave out the step that asks: they are told after every run.",
+            last["name"]
+        ));
     }
     // A step kept from before may lead to one that is gone.
     let ids: Vec<Value> = out.iter().map(|s| s["id"].clone()).collect();
@@ -655,7 +739,7 @@ where
     if !input.is_object() {
         return Err("The call must be a JSON object.".into());
     }
-    match field(input, &["change"]) {
+    match ctx.fix.map(str::to_string).or_else(|| field(input, &["change"])) {
         Some(name) => propose_change(zone, input, &name, ctx),
         None => propose_new(zone, input, ctx),
     }
@@ -822,12 +906,21 @@ where
         }
         _ => {}
     }
+    let waits = |steps: &[Value]| steps.iter().any(|s| s["kind"] == json!("approve"));
+    if nekko_js::truthy(wf.get("prCheckout")) && waits(&new) && !waits(&old) {
+        return Err("This automation works in a pull request's own checkout, which is gone once a run stops, so it cannot wait for a yes. Tell the user.".into());
+    }
     let stored = |id: &Value| old.iter().find(|o| &o["id"] == id);
     if patch.get("toolAccess").and_then(Value::as_str).unwrap_or(access) == "allowlist" {
         // A new step gets what reading takes, never more than that.
-        for s in new.iter_mut().filter(|s| stored(&s["id"]).is_none()) {
+        for s in new.iter_mut().filter(|s| stored(&s["id"]).is_none() && s["kind"] != json!("approve")) {
             s["allowedTools"] = json!(READ_ALLOWED);
         }
+    }
+    if ctx.fix.is_some()
+        && let Some(why) = fix_refusal(&patch, &old, &new)
+    {
+        return Err(why);
     }
     if new != old {
         let edits = new.iter().map(|s| stored(&s["id"]).map_or_else(|| json!({ "add": s }), |o| edit_of(o, s)));
@@ -868,6 +961,40 @@ where
         "updatedAt": wf.get("updatedAt").cloned().unwrap_or(Value::Null), "patch": patch,
     });
     Ok(Outcome::Ready { text, proposal })
+}
+
+/// Why a fix may not be proposed: it would do more than put right what
+/// stopped. The person sees every change on the card as well; this keeps text
+/// from a run from ever getting that far.
+fn fix_refusal(patch: &Map<String, Value>, old: &[Value], new: &[Value]) -> Option<String> {
+    if patch.get("toolAccess").and_then(Value::as_str) == Some("workspace") {
+        return Some("A fix may not let the automation do more than it may now. Leave out `changes_things`; if the work needs it, tell the user, who can change it on the Automations page.".into());
+    }
+    if patch.contains_key("triggers") {
+        return Some("A fix may not change what starts the automation. Give only `steps`.".into());
+    }
+    let asks = |s: &&Value| s["kind"] == "approve";
+    let at = |list: &[Value], id: &Value| list.iter().position(|s| &s["id"] == id);
+    const YES: &str = "A fix may not remove, change or go around the step that waits for the user's yes. Keep it, by its name alone, in its place.";
+    for ask in old.iter().filter(asks) {
+        let (Some(was), Some(now)) = (at(old, &ask["id"]), at(new, &ask["id"])) else { return Some(YES.into()) };
+        if &new[now] != ask {
+            return Some(YES.into());
+        }
+        // What came after the question still does.
+        if old[was + 1..].iter().any(|s| at(new, &s["id"]).is_some_and(|i| i < now)) {
+            return Some(YES.into());
+        }
+    }
+    // A failing step may not lead past a question it did not lead past before.
+    for (i, step) in new.iter().enumerate() {
+        let Some(to) = step.pointer("/onFailure/stepId").and_then(|id| at(new, id)) else { continue };
+        let before = old.iter().find(|o| o["id"] == step["id"]).and_then(|o| o.get("onFailure"));
+        if before != step.get("onFailure") && to > i && new[i..to].iter().any(|s| asks(&s)) {
+            return Some(YES.into());
+        }
+    }
+    None
 }
 
 /// "Make it 9 instead": a call with a time and no `start` keeps the days the
@@ -936,7 +1063,11 @@ where
             hidden if hidden == HIDDEN => told(&s["id"]),
             name => name,
         };
-        out.push(format!("step {}: {name} ({}): {}", i + 1, nekko_js::display(&s["kind"]), cut(&told(&s["run"]), 600)));
+        let kind = match s["kind"].as_str() {
+            Some("approve") => "ask_me, waits for the user's yes".into(),
+            _ => nekko_js::display(&s["kind"]),
+        };
+        out.push(format!("step {}: {name} ({kind}): {}", i + 1, cut(&told(&s["run"]), 600)));
     }
     out.join("\n")
 }

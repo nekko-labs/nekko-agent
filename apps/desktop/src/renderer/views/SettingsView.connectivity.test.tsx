@@ -18,14 +18,20 @@ describe('Internet restoration recovery', () => {
     expect(html).toContain('Claude Agent and agent app chats get a new message.');
     expect(html).toContain('That is a new request to the provider.');
   });
-  it('writes only the explicit opt-in, without changing provider retry policy', () => {
+  it.each([
+    ['Automatically resume after internet restoration', 'autoResumeOnInternetRestore'],
+    ['Automatically recover all agents', 'automaticRecovery'],
+  ])('writes only the explicit opt-in for %s, without changing provider retry policy', (label, key) => {
     const update = vi.fn();
     const tree = InternetRecoverySetting({ settings: {} as AppSettings, update });
-    const toggle = tree.props.control as React.ReactElement<any>;
+    const toggle = React.Children.toArray(tree.props.children)
+      .filter((row): row is React.ReactElement<any> => React.isValidElement(row))
+      .map(row => row.props.control)
+      .find(control => control?.props['aria-label'] === label);
     expect(toggle.type).toBe(Toggle);
     toggle.props.onChange(true);
-    expect(update).toHaveBeenLastCalledWith({ autoResumeOnInternetRestore: true });
+    expect(update).toHaveBeenLastCalledWith({ [key]: true });
     toggle.props.onChange(false);
-    expect(update).toHaveBeenLastCalledWith({ autoResumeOnInternetRestore: false });
+    expect(update).toHaveBeenLastCalledWith({ [key]: false });
   });
 });

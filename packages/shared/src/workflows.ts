@@ -179,10 +179,11 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
     connector: 'slack',
     group: 'Slack',
     label: 'Post a message',
-    hint: 'Post to a Slack channel as the connected app.',
+    hint: 'Posts as you when you signed in to Slack, or as your Slack app when it is connected with a bot token. With both, the app posts.',
     params: [
       { key: 'channel', label: 'Channel', required: true, placeholder: '#builds or a channel id' },
       { key: 'text', label: 'Message', required: true, multiline: true, placeholder: 'Build {{run.status}} on {{trigger.branch}}' },
+      { key: 'account', label: 'Workspace', placeholder: 'Optional when you are signed in to one workspace' },
     ],
   },
   {
@@ -523,7 +524,8 @@ export interface WorkflowNeed {
 
 /** Why a run stopped, when it is something a person can act on in a known way. */
 export interface WorkflowRunReason {
-  kind: 'setup' | 'signIn' | 'network' | 'circles';
+  /** `busy`: too many events already waited. `interrupted`: the app quit in the middle. */
+  kind: 'setup' | 'signIn' | 'network' | 'circles' | 'busy' | 'interrupted';
   need?: WorkflowNeed;
 }
 
@@ -564,6 +566,12 @@ export interface WorkflowRun {
   message?: string;
   /** Absent on a failure nobody can name: its raw text is on the step. */
   reason?: WorkflowRunReason;
+  /** Which failure in a row this was, when it counts: nobody pressed Run, and it is not a matter of setup, sign-in or network. */
+  failStreak?: number;
+  /** The failure that made the automation pause itself. */
+  pausedIt?: boolean;
+  /** The chat where Nekko looks into why it stopped (`workflow:look`). */
+  lookedIn?: string;
   /** What it waits for, or was told, at its last question. */
   approval?: WorkflowApproval;
   /** The network was not there; the step tries again then (epoch ms). */
@@ -634,6 +642,10 @@ export interface Workflow {
   waitingSince?: number;
   /** What its steps use that is not set up yet. While there is any, no run starts and none fails. */
   needs?: WorkflowNeed[];
+  /** Failures in a row so far. The engine's own; a change to it is dropped. */
+  failStreak?: { count: number; since: number };
+  /** It kept failing and turned itself off. Gone when it is turned on again. The engine's own. */
+  autoPaused?: { at: number; failures: number; since: number; runId: string };
   /** A once automation that had its run, and how that went. Gone when it is turned on again. */
   ended?: 'done' | 'error';
   /**
