@@ -5,6 +5,10 @@ area: phone
 
 # iPhone: All, Cloud and Local tabs on the model picker (2026-11-05)
 
+## Standalone choices on a paired phone
+
+The computer omits draft-only helpers and rows claimed as a base model's draft from the phone's model list, including the Model Server load choices. A saved favorite cannot restore a missing helper. Choose the full model; its saved pairing remains intact. A name containing “draft” does not disqualify an ordinary model. The engine still refuses a draft-only file requested directly. This requires an updated host. Native interaction verification is pending.
+
 **User intent:** Philip asked (2026-11-05) for the phone's model selection to get the desktop picker's top-level groups as a segmented slider, so the list can be narrowed to all cloud or all local models, matching the desktop.
 
 **Status `[implemented 2026-11-05 on the native iPhone app; the filter logic (NekkoKit `ModelScope`) has unit tests passing in the Linux Swift container; the SwiftUI views compile and run only on the macOS CI (Native iOS), where the UI test `ModelTabsTests` switches the tabs over a seeded computer (`-uiTestModelTabs`: one cloud provider, one local) and checks each tab's rows; this iPhone's own picker is not driven by a test; Android implemented 2026-11-07 (#2113), see below]`**
