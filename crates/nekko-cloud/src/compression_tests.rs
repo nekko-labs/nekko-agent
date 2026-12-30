@@ -208,8 +208,13 @@ async fn an_update_pulls_again_from_the_start_when_the_account_used_deflated_rec
     let s = stub(served(&ring, &fresh, 4)).await;
     let dir = tempfile::tempdir().unwrap();
     let cloud = computer(dir.path(), s.url.clone(), &ring, &saved, 7, false);
-    // Isolate the compression replay from the independent group catalog migration.
-    cloud.edit(|s| s.chat_groups_ready = true).unwrap();
+    // Isolate the compression replay from the independent one-time pulls.
+    cloud
+        .edit(|s| {
+            s.chat_groups_ready = true;
+            s.profile_settings_ready = true;
+        })
+        .unwrap();
     cloud.sync_once().await.unwrap();
     {
         let seen = lock(&s.seen);
