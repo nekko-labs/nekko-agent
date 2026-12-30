@@ -185,7 +185,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### The step that waits for a yes (#5806)
 
-**Status: implemented on the computer, with engine and page tests. Answering from a phone is not built.**
+**Status: implemented on the computer, with engine and page tests, and on iPhone and Android ([Answering from a phone](#answering-from-a-phone-5806)).**
 
 - An `approve` step shows `run` (a template) and `files` (in the automation's folder, links followed, at most 10 of 50 MB), and stops the run as `waiting`. What it shows is never shortened: too much is refused.
 - **The run is saved, not held.** Where it was (steps as they were, outputs so far, the event without its webhook secret) goes to `workflow-paused.json`; the task ends, and with it the turn and any model. A restart keeps it waiting. Edits to the automation apply from its next run.
@@ -219,7 +219,7 @@ iPhone and Android have the same features, each in its own platform's style.
 
 ### What a phone may change (#5832)
 
-**Status: implemented on the computer; tested with a simulated phone against the real daemon. No phone screen uses it yet** (#5834, #5836, #5839, #5840), so nothing changes for someone holding a phone today.
+**Status: implemented on the computer; tested with a simulated phone against the real daemon. The phones use it to answer a waiting step (#5806); no phone screen makes or changes an automation yet** (#5834, #5836, #5839, #5840).
 
 - **One yes on the computer for each phone.** The first time a phone tries to make, change, delete or stop an automation, the computer refuses it with `automations-ask` and asks its owner. The question says that automations keep running after the phone is gone and can run commands and use connected accounts. **Not now** has the focus, so Enter is never a yes. After a no, the same phone cannot ask again for 10 minutes.
 - **What the yes does not replace.** The Change switch must be on, and every change carries a fresh signed proof. The yes is held for the key that signed the asking call; another key needs its own.
@@ -238,6 +238,19 @@ iPhone and Android have the same features, each in its own platform's style.
 - **The yes is a large one.** An automation can run commands, so a phone that has the yes can in effect run commands on that computer. The question says so.
 - **Activity.** Every one of these calls is in that phone's activity, done or refused, with the reason.
 - **Old and new together.** An old phone never calls these and works as before. A new phone on an old computer is refused `channel-denied`, as today.
+
+### Answering from a phone (#5806)
+
+**Status: implemented on the computer, iPhone and Android. Tested with Rust, iOS and Android tests and on an iOS simulator and an Android emulator with made-up questions. Not yet on a physical phone, over a real push, or against a real waiting run through the relay.**
+
+- **Where it shows.** Waiting questions are first on the phone's Automations screen, oldest first. One opens to everything the step shows: the whole text and each file, which opens on the phone. **Yes, go on**, **Not now** and changing the text first do what they do on the computer.
+- **Two reads.** `automations:waiting` gives the questions of at most 100 waiting runs. `automations:file` (run, hash, index) gives one file, only while the run still waits on that hash and only if its bytes are still the ones asked about. Neither sends a path, a file hash, a step's output or a webhook secret.
+- **No yes to something the phone was not shown.** If anything shown holds a hidden credential, a file is over 4 MiB (200,000 bytes for a text file), or the phone cannot open that kind of file, the phone says so, offers no yes and points to the computer. The computer refuses such a yes as well, with `approval-not-shown`. A no is always possible.
+- **The answer** is `workflow:answer { runId, hash, yes, text? }`, a change to an automation: the Change switch, a fresh signed proof and the owner's yes for that phone, for a yes and a no alike. A yes also takes the authenticator code when that is set up. A no does not. The reply is only `{ ok }` and, when it did not count, `answered`, `expired` or `changed`, each said in plain words.
+- **The question on screen is never swapped.** If it changes while open, the answers go away and **Look again** shows the new one. The first answer wins across the computer and every phone. An answer is never kept to send later: offline, the phone says so.
+- **The notification** says an automation needs you. It names no automation, holds nothing of the question and has no yes or no, so nothing can be approved from a locked screen. Opening it leads to the question after unlocking. It goes away when the run stops waiting. How it travels: [mobile attention](../phone/mobile-attention-notifications.md#a-waiting-automation-5806).
+- **Old and new together.** An old phone never asks and is sent nothing new it must understand. A new phone with an old computer is refused `channel-denied` and shows the Automations screen as before, without the questions.
+- **`workflows:updated` is narrowed for phones.** It used to carry the computer's whole list, with steps, outputs and webhook secrets, to every connected phone. A phone now gets the same short view as `workflows:list`.
 
 ### Android setup request lifetime (#5838)
 

@@ -238,7 +238,9 @@ export const IpcChannels = {
   monitorSummary: 'monitor:summary',
   // #5832: a phone's own reads, answered by its gate (phone-automations.ts). The desktop reads `workflows:list`.
   automationsAccess: 'automations:access',
+  automationsFile: 'automations:file',
   automationsFlow: 'automations:flow',
+  automationsWaiting: 'automations:waiting',
 
   sessionsList: 'sessions:list',
   sessionNextWatch: 'session:nextWatch',

@@ -252,6 +252,36 @@ class Notices(private val context: Context) {
     }
 
     /**
+     * An automation waits for the owner's yes (#5806). It names neither the automation nor what it asks, and
+     * has no buttons: a yes is only given in the app, below the whole question, once the phone is unlocked.
+     */
+    fun postAutomation(computerId: String, run: com.nekko.protocol.WaitingAutomation, now: Long = System.currentTimeMillis()) {
+        if (!allowed()) return
+        val uri = Uri.parse("nekko-agent://automation/${Uri.encode(computerId)}/${Uri.encode(run.runId)}")
+        val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java)
+        val notification = NotificationCompat.Builder(context, CHANNEL_NEEDS_YOU)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(context.getString(R.string.automation_notice_title))
+            .setContentText(context.getString(R.string.automation_notice_text))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, uri.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply { run.expiresAt?.let { it - now }?.takeIf { it > 0 }?.let(::setTimeoutAfter) }
+            .build()
+        try {
+            manager.notify(automationTag(run.runId), ID_EVENT, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the post.
+        }
+    }
+
+    fun clearAutomation(runId: String) = manager.cancel(automationTag(runId), ID_EVENT)
+
+    private fun automationTag(runId: String) = "automation:$runId"
+
+    /**
      * *Send a test notification*: one shown by the app now, on the non-badging replies
      * channel (a test is not an awaiting chat). Android has no push from the relay yet (AN-6), so this is what
      * a notification from a chat looks like while the app runs in the background.

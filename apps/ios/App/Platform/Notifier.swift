@@ -158,6 +158,28 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         submit(content, identifier: "nekko.runner.\(tag)")
     }
 
+    /// Questions already told, so a list that changes again does not repeat them.
+    private var toldQuestions: Set<String> = []
+
+    /// Automations that wait for a yes, while connected out of sight (#5806). It names neither the automation nor
+    /// what it asks, and has no buttons: a yes is only given in the app, below the whole question.
+    func postWaiting(_ runs: [WaitingAutomation], computerId: String, now: Date = Date()) {
+        for run in runs where !toldQuestions.contains(run.hash) {
+            toldQuestions.insert(run.hash)
+            // One from before the app was connected was told by the computer's push.
+            guard now.timeIntervalSince1970 * 1000 - Double(run.askedAt) < 120_000 else { continue }
+            let tag = E2E.activityTag("run:" + run.runId)
+            let content = UNMutableNotificationContent()
+            content.threadIdentifier = "nekko.automations"
+            content.title = String(localized: "An automation needs your yes")
+            content.body = String(localized: "Open Nekko Agent to see what it asks.")
+            content.sound = .default
+            content.interruptionLevel = .timeSensitive
+            content.userInfo = ["kind": PushKind.needsYou.rawValue, "tag": tag, "computerId": computerId]
+            submit(content, identifier: "nekko.automation.\(tag)")
+        }
+    }
+
     /// *Send a test notification* when the relay can't push: shown by the app. False when iOS refused it.
     func postTest(computer: String) async -> Bool {
         let content = UNMutableNotificationContent()
@@ -236,6 +258,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         guard let sid = info.sessionId else {
+            if let computerId = info.computerId { await focusComputer(computerId) }
             if let tag = info.tag { await openTag(tag) }
             return
         }

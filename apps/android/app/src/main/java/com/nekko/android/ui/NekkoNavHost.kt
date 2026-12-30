@@ -45,6 +45,7 @@ import com.nekko.android.ui.files.FilesScreen
 import com.nekko.android.ui.files.LogsScreen
 import com.nekko.android.ui.screens.ProvidersScreen
 import com.nekko.android.ui.screens.TailscaleSetupSheet
+import com.nekko.android.ui.screens.AutomationQuestionScreen
 import com.nekko.android.ui.screens.AutomationsScreen
 import com.nekko.android.ui.components.NextUpPanelHost
 import com.nekko.android.ui.screens.ChatScreen
@@ -117,6 +118,9 @@ object Routes {
     const val LICENSES = "settings/licenses"
     const val MONITORS = "monitors"
     const val AUTOMATIONS = "settings/automations"
+    /** What one waiting run asks, and the answer (#5806). */
+    const val AUTOMATION_QUESTION = "automation/{computer}/{run}"
+    fun automationQuestion(computerId: String, runId: String) = "automation/${Uri.encode(computerId)}/${Uri.encode(runId)}"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
     /** Library: the artifacts synced through Nekko Cloud (#4388). */
@@ -201,6 +205,7 @@ fun NekkoNavHost(
         when (l) {
             is DeepLink.Pair -> nav.navigate(Routes.pair(l.raw)) { launchSingleTop = true }
             is DeepLink.Chat -> nav.navigate(Routes.chat(l.id)) { launchSingleTop = true }
+            is DeepLink.Automation -> nav.navigate(Routes.automationQuestion(l.computerId, l.runId)) { launchSingleTop = true }
             is DeepLink.Computer -> nav.navigate(Routes.computer(l.id)) { launchSingleTop = true }
             // Over whatever is open; Back from New chat returns there.
             DeepLink.NewChat -> if (nav.currentDestination?.route != Routes.NEW) nav.navigate(Routes.new())
@@ -433,7 +438,12 @@ fun NekkoNavHost(
                 LicensesScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.AUTOMATIONS) {
-                AutomationsScreen(repo = repo, prefs = phonePrefs, onBack = { nav.popBackStack() })
+                AutomationsScreen(repo = repo, prefs = phonePrefs, onBack = { nav.popBackStack() },
+                    onQuestion = { computer, run -> nav.navigate(Routes.automationQuestion(computer, run)) { launchSingleTop = true } })
+            }
+            composable(Routes.AUTOMATION_QUESTION, arguments = listOf("computer", "run").map { navArgument(it) { type = NavType.StringType } }) { entry ->
+                AutomationQuestionScreen(repo, entry.arguments?.getString("computer").orEmpty(), entry.arguments?.getString("run").orEmpty(),
+                    onBack = { nav.popBackStack() })
             }
             composable(Routes.PULL_REQUESTS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp

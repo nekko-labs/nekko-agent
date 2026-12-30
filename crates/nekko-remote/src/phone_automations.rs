@@ -14,6 +14,8 @@
 //!   `{ "hidden": true }` marker; [`prepare`] puts the stored value back when the
 //!   phone returns the marker, and only into the step it came from, unchanged, so
 //!   a phone can't move a key to where it could read it.
+//! - [`waiting_view`] is all of what a waiting run asks (#5806), or says why this
+//!   phone cannot be shown all of it, and then [`may_answer`] refuses its yes.
 //! - [`widens`] names a change that lets an automation do more than before,
 //!   which also takes the authenticator when the owner turned that on.
 //!
@@ -29,6 +31,10 @@ use std::sync::OnceLock;
 
 pub const ACCESS: &str = "automations:access";
 pub const FLOW: &str = "automations:flow";
+/// The runs that wait for a yes, and one file of what a run asks about (#5806).
+pub const WAITING: &str = "automations:waiting";
+pub const FILE: &str = "automations:file";
+pub const ANSWER: &str = "workflow:answer";
 
 struct Policy {
     channels: Vec<String>,
@@ -286,6 +292,21 @@ fn task_fields(v: &Value, patch: bool) -> Check {
     Ok(())
 }
 
+/// `{ runId, hash, yes, text? }`: the text only with a yes.
+fn answer_fields(v: &Value) -> Check {
+    let o = v.as_object().ok_or("answer")?;
+    for (k, v) in o {
+        let ok = match k.as_str() {
+            "runId" | "hash" => id_ok(v),
+            "yes" => v.is_boolean(),
+            "text" => o.get("yes") == Some(&Value::Bool(true)) && text(v),
+            _ => false,
+        };
+        need(ok, &format!("answer {}", crate::hello::cut16(k, 60)))?;
+    }
+    need(["runId", "hash", "yes"].iter().all(|k| o.contains_key(*k)), "answer runId, hash and yes")
+}
+
 /// A phone's call: known keys of the right type, or `value-invalid` with what was wrong.
 pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
     let bad = |what: String| denied("value-invalid", what);
@@ -294,7 +315,7 @@ pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
         return Err(bad("too long".into()));
     }
     let count = match channel {
-        "workflow:create" | "task:create" | "workflow:delete" | "workflow:cancel" | "task:delete" => 1,
+        "workflow:create" | "task:create" | "workflow:delete" | "workflow:cancel" | "task:delete" | ANSWER => 1,
         "workflow:update" | "task:update" => 2,
         _ => return Err(denied("channel-denied", channel)),
     };
@@ -313,6 +334,8 @@ pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
         if channel == "task:create" {
             need(list[0].get("kind").is_some() && list[0].get("prompt").is_some(), "kind and prompt").map_err(bad)?;
         }
+    } else if channel == ANSWER {
+        answer_fields(&list[0]).map_err(bad)?;
     } else {
         need(id_ok(&list[0]), "id").map_err(bad)?;
     }
@@ -349,8 +372,8 @@ const HIDEABLE: &[&str] = &["name", "run", "with", "args", "cwd", "allowedTools"
 const DOES: &[&str] =
     &["kind", "run", "with", "args", "params", "cwd", "providerId", "modelId", "tools", "allowedTools", "when"];
 
-/// Output and errors: each line that looks like it holds a key replaced, then cut.
-fn clean(s: &str) -> String {
+/// Each line that looks like it holds a key replaced.
+fn mask(s: &str) -> String {
     let mut out = String::new();
     let mut at = 0;
     for span in nekko_privacy::scan(s, &|k| k == nekko_privacy::Kind::Secret, &[], &[]) {
@@ -360,7 +383,12 @@ fn clean(s: &str) -> String {
     }
     out.push_str(&s[at..]);
     let lines: Vec<&str> = out.split('\n').map(|l| if secretish(l) { "[hidden]" } else { l }).collect();
-    crate::hello::cut16(&lines.join("\n"), limit("outputChars")).to_string()
+    lines.join("\n")
+}
+
+/// Output and errors: without keys, then cut.
+fn clean(s: &str) -> String {
+    crate::hello::cut16(&mask(s), limit("outputChars")).to_string()
 }
 
 /// A webhook's address is itself the key to it, so only the host is shown.
@@ -464,6 +492,171 @@ pub fn flow_view(snapshot: &Value, id: &str) -> Value {
     let runs = snapshot["runs"].as_array().into_iter().flatten();
     let runs = runs.filter(|r| r["workflowId"].as_str() == Some(id)).take(limit("runs")).map(run_view);
     json!({ "workflow": workflow_view(w), "runs": runs.collect::<Vec<_>>() })
+}
+
+/* ------------------------------ a run that waits for a yes ------------------------------ */
+
+const HIDDEN: &str = "hidden";
+const SIZE: &str = "size";
+
+/// Text a phone lays out whole; anything else is a picture or a document it opens.
+fn is_text_file(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "txt" | "json" | "csv" | "md" | "markdown" | "html" | "htm" | "svg")
+}
+
+/// Why a phone cannot be shown all of this file.
+fn file_block(f: &Value) -> Option<&'static str> {
+    let (name, path) = (f["name"].as_str().unwrap_or(""), f["path"].as_str().unwrap_or(""));
+    let most = limit(if is_text_file(name) { "approvalTextBytes" } else { "approvalFileBytes" }) as u64;
+    if secretish(name) || crate::phone_files::secret_path(path) {
+        Some(HIDDEN)
+    } else if f["size"].as_u64().is_none_or(|n| n > most) {
+        Some(SIZE)
+    } else {
+        None
+    }
+}
+
+fn file_view(f: &Value) -> Value {
+    let block = file_block(f);
+    let name = f["name"].as_str().filter(|n| !secretish(n)).unwrap_or("[hidden]");
+    let mut out = json!({ "name": name, "size": f["size"] });
+    if let Some(b) = block {
+        out["blocked"] = json!(b);
+    }
+    out
+}
+
+fn is_waiting(r: &Value) -> bool {
+    r["status"] == "waiting" && r["approval"].is_object()
+}
+
+/// The question of one waiting run, all of it. `blocked` when a key had to be
+/// left out or a file is too large: a yes is for all of it, so not from here.
+fn question(w: Option<&Value>, r: &Value) -> Value {
+    let ask = &r["approval"];
+    let text = ask["text"].as_str().unwrap_or("");
+    let shown = mask(text);
+    let named = |v: Option<&Value>| -> (Value, bool) {
+        match v.and_then(Value::as_str) {
+            Some(s) if secretish(s) => (json!("[hidden]"), true),
+            Some(s) => (json!(s), false),
+            None => (json!(""), false),
+        }
+    };
+    let (name, a) = named(w.and_then(|w| w.get("name")));
+    let (step, b) = named(stored(w, "steps", &ask["stepId"]).and_then(|s| s.get("name")));
+    let files: Vec<Value> = ask["files"].as_array().into_iter().flatten().map(file_view).collect();
+    let block = if a || b || shown != text {
+        json!(HIDDEN)
+    } else {
+        files.iter().find_map(|f| f.get("blocked").cloned()).unwrap_or(Value::Null)
+    };
+    let mut out = json!({
+        "runId": r["id"], "workflowId": r["workflowId"], "name": name, "step": step, "hash": ask["hash"],
+        "text": shown, "askedAt": ask["askedAt"], "expiresAt": ask["expiresAt"], "files": files,
+    });
+    for k in ["editable", "changed"] {
+        if ask[k] == Value::Bool(true) {
+            out[k] = json!(true);
+        }
+    }
+    if !block.is_null() {
+        out["blocked"] = block;
+    }
+    out
+}
+
+fn waiting_runs(snapshot: &Value) -> impl Iterator<Item = &Value> {
+    snapshot["runs"].as_array().into_iter().flatten().filter(|r| is_waiting(r))
+}
+
+/// `automations:waiting`: every run that waits for a yes, the oldest question first.
+pub fn waiting_view(snapshot: &Value) -> Value {
+    let mut runs: Vec<&Value> = waiting_runs(snapshot).collect();
+    let at = |r: &Value| r["approval"]["askedAt"].as_f64().unwrap_or(0.0);
+    runs.sort_by(|a, b| at(a).total_cmp(&at(b)));
+    let view = |r: &&Value| question(find(snapshot, r["workflowId"].as_str().unwrap_or("")), r);
+    Value::Array(runs.iter().take(limit("waitingRuns")).map(view).collect())
+}
+
+/// Whether the phone was shown all of what it says yes to. Any other question
+/// than the one there now goes on to the engine, which answers what became of it.
+pub fn may_answer(snapshot: &Value, answer: &Value) -> Result<(), Denied> {
+    let same = |r: &&Value| r["id"] == answer["runId"] && r["approval"]["hash"] == answer["hash"];
+    let Some(run) = waiting_runs(snapshot).find(same) else { return Ok(()) };
+    let asked = question(find(snapshot, run["workflowId"].as_str().unwrap_or("")), run);
+    match asked["blocked"].as_str() {
+        Some(_) if answer["yes"] == Value::Bool(true) => Err(denied("approval-not-shown", ANSWER)),
+        _ => Ok(()),
+    }
+}
+
+/// What a phone hears of its answer: whether it counted, else why not.
+pub fn answer_view(out: &Value) -> Value {
+    if out["ok"] == Value::Bool(true) { json!({ "ok": true }) } else { json!({ "ok": false, "why": out["why"] }) }
+}
+
+/// `automations:file [runId, hash, index]`: the file of the question there now.
+pub fn asked_file(snapshot: &Value, args: &Value) -> Result<Value, Denied> {
+    let bad = || denied("value-invalid", "file");
+    let a = args.as_array().filter(|a| a.len() == 3 && id_ok(&a[0]) && id_ok(&a[1])).ok_or_else(bad)?;
+    let index = a[2].as_u64().ok_or_else(bad)? as usize;
+    let run = waiting_runs(snapshot).find(|r| r["id"] == a[0] && r["approval"]["hash"] == a[1]);
+    let file = run.and_then(|r| r["approval"]["files"].get(index)).ok_or_else(|| denied("approval-gone", FILE))?;
+    match file_block(file) {
+        Some(_) => Err(denied("approval-not-shown", FILE)),
+        None => Ok(file.clone()),
+    }
+}
+
+/// The bytes that were asked about, as `artifact:read` sends a file. A file
+/// that is different or somewhere else now is not the one in the question.
+pub fn read_asked(file: &Value) -> Result<Value, Denied> {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    use std::io::Read as _;
+    let gone = || denied("approval-gone", FILE);
+    let path = std::path::Path::new(file["path"].as_str().unwrap_or(""));
+    if !std::fs::canonicalize(path).is_ok_and(|p| p == path) {
+        return Err(gone());
+    }
+    let mut bytes = Vec::new();
+    let most = limit("approvalFileBytes") as u64 + 1;
+    let open = std::fs::File::open(path).and_then(|f| f.take(most).read_to_end(&mut bytes));
+    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    if open.is_err() || file["sha256"].as_str() != Some(&sha) {
+        return Err(gone());
+    }
+    let name = file["name"].as_str().unwrap_or("");
+    let mut out = json!({ "path": name, "name": name, "size": bytes.len() });
+    match std::str::from_utf8(&bytes) {
+        Ok(text) if is_text_file(name) => {
+            out["kind"] = json!("text");
+            out["content"] = json!(text);
+        }
+        _ => {
+            out["kind"] = json!("binary");
+            out["base64"] = json!(base64::engine::general_purpose::STANDARD.encode(&bytes));
+        }
+    }
+    Ok(out)
+}
+
+/// What a phone hears when the list changed (`workflows:updated`): the list as
+/// `workflows:list` shows it, never the steps, the runs or a question.
+pub fn updated_view(snapshot: &Value) -> Value {
+    json!({ "workflows": crate::phone_views::workflows(snapshot, &crate::phone::policy().views, false), "runs": [] })
+}
+
+/// The questions in a `workflows:updated`: each run and when it asked (ms).
+pub fn asking(snapshot: &Value) -> Vec<(String, String, f64)> {
+    let row = |r: &Value| {
+        let ask = &r["approval"];
+        Some((r["id"].as_str()?.to_string(), ask["hash"].as_str()?.to_string(), ask["askedAt"].as_f64()?))
+    };
+    waiting_runs(snapshot).filter_map(row).collect()
 }
 
 /* ------------------------------ what the computer runs ------------------------------ */

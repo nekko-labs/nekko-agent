@@ -194,11 +194,14 @@ data class AutomationWorkflow(
     val enabled: Boolean = true,
     val stepCount: Int = 0,
     val lastRunAt: Long? = null,
-    /** `queued`, `running`, `success`, `failure` or `cancelled`. */
+    /** `queued`, `running`, `waiting`, `success`, `failure` or `cancelled`. */
     val lastStatus: String? = null,
     val runCount: Int = 0,
     val nextRunAt: Long? = null,
 ) {
+    /** Its newest run waits for the owner's yes (#5806). */
+    val waits: Boolean get() = lastStatus == "waiting"
+
     /** `Code · 2 steps · Off`. */
     val detail: String
         get() = listOfNotNull(category.ifEmpty { null }, if (stepCount == 1) "1 step" else "$stepCount steps", if (enabled) null else "Off").joinToString(" · ")

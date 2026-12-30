@@ -296,9 +296,10 @@ fn has(list: &[String], s: &str) -> bool {
     list.iter().any(|x| x == s)
 }
 
-/// The two automation reads the gate answers itself (#5832).
+/// The automation reads the gate answers itself (#5832, #5806).
 fn is_automation_read(channel: &str) -> bool {
-    matches!(channel, crate::phone_automations::ACCESS | crate::phone_automations::FLOW)
+    use crate::phone_automations::{ACCESS, FILE, FLOW, WAITING};
+    matches!(channel, ACCESS | FILE | FLOW | WAITING)
 }
 
 /// Whether `channel` is refused regardless of the allowlist.
@@ -1784,6 +1785,11 @@ impl Gate {
                 let was = all.as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(id));
                 widens = auto::task_widens(was.unwrap_or(&Value::Null), &args[1]);
             }
+        } else if channel == auto::ANSWER {
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            auto::may_answer(&all, &args[0]).map_err(refuse)?;
+            // A yes lets the run do what it stopped for, such as sending; a no does not.
+            widens = args[0]["yes"] == Value::Bool(true);
         }
         if !off {
             match self.devices.automations_asked(&who.device_id) {
@@ -1799,15 +1805,26 @@ impl Gate {
         Ok(match channel {
             "workflow:create" | "workflow:update" => auto::workflow_view(&out),
             "task:create" | "task:update" | "task:delete" => crate::phone_views::tasks(&out, &policy().views),
+            auto::ANSWER => auto::answer_view(&out),
             _ => Value::Null,
         })
     }
 
-    /// `automations:access` and `automations:flow`, the Read switch already checked.
+    /// The `automations:` reads, the Read switch already checked.
     async fn automation_read(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<Value, String> {
         if channel == crate::phone_automations::ACCESS {
             let yes = self.devices.automations(&who.device_id);
             return Ok(json!({ "allowed": yes == AutomationsYes::Allowed, "asked": yes == AutomationsYes::Asked }));
+        }
+        if channel == crate::phone_automations::WAITING {
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            return Ok(crate::phone_automations::waiting_view(&all));
+        }
+        if channel == crate::phone_automations::FILE {
+            let all = (self.run)("workflows:list".to_string(), json!([])).await?;
+            let file = crate::phone_automations::asked_file(&all, args).map_err(|d| d.to_string())?;
+            let read = tokio::task::spawn_blocking(move || crate::phone_automations::read_asked(&file));
+            return read.await.map_err(|e| e.to_string())?.map_err(|d| d.to_string());
         }
         let id = crate::phone_automations::flow_id(args).map_err(|d| d.to_string())?;
         let all = (self.run)("workflows:list".to_string(), json!([])).await?;

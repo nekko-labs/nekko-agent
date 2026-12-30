@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answering a waiting automation (#5806). -->
+<resources>
+    <string name="automation_notice_title">Une automatisation a besoin de votre oui</string>
+    <string name="automation_notice_text">Ouvrez Nekko Agent pour voir ce qu’elle demande.</string>
+    <string name="automation_needs_you">A besoin de vous</string>
+    <string name="automation_unnamed">Une automatisation</string>
+    <string name="automation_see_question">Voir ce qu’elle demande</string>
+    <string name="automation_waits">Attend votre oui</string>
+    <string name="automation_waits_there">Attend votre oui. Répondez sur %1$s.</string>
+    <string name="automation_waiting_for_you">Vous attend</string>
+    <string name="automation_needs_yes">Elle a besoin de votre oui</string>
+    <string name="automation_file_changed">Un fichier a changé après la question, elle la pose donc à nouveau.</string>
+    <string name="automation_will_use">Ce qu’elle utilisera</string>
+    <string name="automation_deadline">Rien d’autre ne se passe avant votre réponse. Sans réponse, elle s’arrête le %1$s.</string>
+    <string name="automation_open">Ouvrir</string>
+    <string name="automation_changed">Ce qu’elle demande a changé. Regardez à nouveau avant de répondre.</string>
+    <string name="automation_look_again">Regarder à nouveau</string>
+    <string name="automation_no">Pas maintenant</string>
+    <string name="automation_yes">Oui, continuer</string>
+    <string name="automation_block_hidden">Une partie ressemble à un mot de passe ou à une clé et reste donc sur %1$s. Vous ne pouvez pas dire oui d’ici. Répondez sur %1$s.</string>
+    <string name="automation_block_size">Un fichier est trop gros pour être affiché en entier ici, vous ne pouvez donc pas dire oui d’ici. Répondez sur %1$s.</string>
+    <string name="automation_block_kind">Ce téléphone ne peut pas ouvrir %1$s, vous ne pouvez donc pas dire oui d’ici. Répondez sur %2$s.</string>
+    <string name="automation_block_other">Ce téléphone ne peut pas tout afficher, vous ne pouvez donc pas dire oui d’ici. Répondez sur %1$s.</string>
+    <string name="automation_expired">Le délai de réponse est passé</string>
+    <string name="automation_expired_detail">Elle n’a pas continué.</string>
+    <string name="automation_gone">Elle n’attend plus</string>
+    <string name="automation_gone_detail">Elle a déjà reçu une réponse, ou elle s’est arrêtée.</string>
+    <string name="automation_answer_on">Répondez-y sur %1$s</string>
+    <string name="automation_needs_newer">Pour répondre depuis un téléphone, il faut une version plus récente de Nekko Agent sur %1$s.</string>
+    <string name="automation_read_failed">Impossible de lire la question</string>
+    <string name="automation_try_again">Réessayer</string>
+    <string name="automation_not_sent">Votre réponse n’est pas passée</string>
+    <string name="automation_step_up">Laisser l’automatisation en attente continuer sur %1$s</string>
+</resources>
