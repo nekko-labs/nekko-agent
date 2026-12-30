@@ -37,6 +37,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
+| A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 
 ## Live dashboard voice gaps (current worktree, native-unverified)
