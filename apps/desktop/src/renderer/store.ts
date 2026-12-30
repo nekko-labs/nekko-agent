@@ -20,6 +20,7 @@ import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
+import { startWithSetup } from './lastSetup.js';
 import { createChat, terminalFolder } from './newChatFolders.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
@@ -984,7 +985,7 @@ export const useStore = create<UiState>((set, get) => ({
     // A provider can be slow or unavailable. Opening an editable chat never
     // needs its catalog; refresh it independently for the model picker.
     void get().refreshProviders().catch(() => {});
-    const s = await createChat(get(), workspaceId);
+    const s = workspaceId ? await createChat(get(), workspaceId) : await startWithSetup(get());
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
     putCachedSession(s);
