@@ -291,6 +291,7 @@ impl Deps for Daemon {
 /// Follow every chat's agent events for as long as the daemon runs.
 pub fn start(ctx: &Ctx) {
     let me = AutoContinue::new(Daemon(ctx.clone()));
+    let context = ctx.clone();
     let mut rx = ctx.hub.subscribe();
     tokio::spawn(async move {
         loop {
@@ -300,7 +301,14 @@ pub fn start(ctx: &Ctx) {
                         continue;
                     }
                     let Ok(frame) = serde_json::from_str::<Value>(&ev.text) else { continue };
-                    me.on_event(&frame["payload"]);
+                    let e = &frame["payload"];
+                    if e["type"] == "error"
+                        && let (Some(id), Some(message)) = (e["sessionId"].as_str(), e["message"].as_str())
+                        && crate::recovery::transient(message)
+                    {
+                        crate::recovery::on_error(&context, id.to_owned(), message.to_owned());
+                    }
+                    me.on_event(e);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return,
