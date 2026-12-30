@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { imageSource } from './ImageSource.js';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatCodeRun } from './ChatCodeRun.js';
@@ -63,10 +64,19 @@ describe('remote images', () => {
     expect(out).not.toMatch(/<img[^>]+src="https?:/);
     expect(out).toContain('Wall mount');
   });
+  it('limits remembered choices to an exact HTTPS host and port', () => {
+    expect(imageSource('https://WWW.Example.org:443/a')).toBe('www.example.org');
+    expect(imageSource('https://example.org:8443/b')).toBe('example.org:8443');
+    expect(imageSource('http://example.org')).toBeNull();
+    expect(imageSource('https://person@example.org')).toBeNull();
+  });
+
   it('shows a single source line below a manual Load image button', () => {
     const out = html('![Wall mount](https://hamilex.example/a.jpeg)');
     expect(out).toContain('data-state="blocked"');
     expect(out).toMatch(/>Load image<.*>From hamilex\.example</);
+    expect(out).toContain('Always load from this source');
+    expect(out).toContain('>Ignore<');
     expect(out).not.toContain('Not from a search');
     expect(out).not.toContain('Loading it contacts');
   });
