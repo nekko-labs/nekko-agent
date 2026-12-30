@@ -314,6 +314,7 @@
     <string name="plan_done">Done</string>
     <string name="plan_skipped">Skipped</string>
     <string name="plan_pending">Pending</string>
+    <string name="plan_active">In progress</string>
     <!-- Answers and approvals kept as messages until the computer takes them (#2497). -->
     <string name="response_waiting">Pending · sends when connected</string>
     <string name="response_sending">Sending…</string>

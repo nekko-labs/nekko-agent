@@ -308,6 +308,7 @@
     <string name="plan_done">Concluído</string>
     <string name="plan_skipped">Ignorado</string>
     <string name="plan_pending">Pendente</string>
+    <string name="plan_active">Em andamento</string>
     <string name="response_waiting">Pendente · envia quando conectar</string>
     <string name="response_sending">Enviando…</string>
     <string name="response_sent">Enviado</string>
