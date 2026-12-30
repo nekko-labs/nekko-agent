@@ -60,7 +60,7 @@ private final class TurnDetailsFixtureConnection: RemoteConnection, @unchecked S
             }
             func status(_ s: String) -> JSONValue { .string(done ? "done" : s) }
             return ["id": "turn-details-fixture", "title": "CSV import", "updatedAt": 1793800000000,
-                    "running": .bool(flags.contains("-planRunning")), "messages": .array(messages),
+                    "activeRun": flags.contains("-planRunning") ? ["id": "run"] : .null, "messages": .array(messages),
                     // Kinds as an agent sets them: saved metadata the sheet no longer draws (#2843).
                     "agentPlan": [["id": "read", "title": "Read the importer", "status": status("done"), "kind": "build"],
                                   ["id": "check", "title": "Check the totals", "status": status("active"), "kind": "verify", "note": "Comparing 1,204 rows"],
