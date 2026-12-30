@@ -1354,8 +1354,6 @@
    "terminal:create",
    "terminal:open",
    "terminal:signal",
-   "workspace:addByPath",
-   "repos:clone",
    "plugins:setEnabled"
   ],
   "read": [
@@ -1378,6 +1376,7 @@
    "model:open",
    "session:setAttachments",
    "session:setComposerDraft",
+   "session:setWorkspace",
    "session:truncate"
   ],
   "sendKeys": [

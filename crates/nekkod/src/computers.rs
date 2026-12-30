@@ -55,6 +55,8 @@ const PAIR_LIMIT: Duration = Duration::from_secs(30);
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(250);
 const CALL_LIMIT: Duration = Duration::from_secs(120);
+/// A clone over there may take its own 15 minutes (`repos.rs`), and a little to answer.
+const CLONE_LIMIT: Duration = Duration::from_secs(16 * 60);
 /// How long the Agents refresh button waits on one computer. A link that looks
 /// online but stopped answering would otherwise hold it for five calls of
 /// `CALL_LIMIT` each; past this the computer is named as not refreshed, and
@@ -1344,7 +1346,8 @@ impl Computers {
             }
             "computers:call" => {
                 let channel = arg(1).as_str().ok_or("A channel is required.")?;
-                self.client(id)?.call(channel, arg(2).clone()).await.map_err(|e| e.to_string())
+                let limit = if channel == "repos:clone" { CLONE_LIMIT } else { CALL_LIMIT };
+                self.client(id)?.call_for(channel, arg(2).clone(), limit).await.map_err(|e| e.to_string())
             }
             "computers:catalog" => self.catalog(id).await,
             "computers:stats" => {

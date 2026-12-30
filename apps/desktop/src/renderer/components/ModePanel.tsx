@@ -285,7 +285,7 @@ type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
  */
 export function ModePanel({
   session, isCloudModel, modelId, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
-}: Deps & { openFolders?: boolean; modelId?: string | null; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
+}: Deps & { openFolders?: boolean | 'repos'; modelId?: string | null; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
   useTexts();
   const settings = useStore((s) => s.settings);
   const tools = useChatTools();
@@ -525,7 +525,7 @@ export function ModePanel({
     </div>
   );
   const foldersTip = runOnHere ? 'The folders this chat works in, on that computer. The first is its main folder.' : 'The folders and repositories this chat works in. The first is its main folder.';
-  const folderPicker = <FolderPicker initiallyOpen={openFolders && !viewChosen} sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />;
+  const folderPicker = <FolderPicker initiallyOpen={!viewChosen && openFolders} sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />;
   const approvalsRow = (
       <div className="mode-row is-stacked">
         <span className="mode-ic" data-icon-hover><ShieldQuestionIcon /></span>

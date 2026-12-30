@@ -3518,7 +3518,6 @@ mod tests {
                 "terminal:create",
                 "terminal:open",
                 "ssh:open",
-                "workspace:addByPath",
                 "providers:saveSealed",
                 "providers:setEnabled",
                 "plugins:setEnabled",
@@ -3526,6 +3525,29 @@ mod tests {
                 assert!(ask(&computer, c, json!([])).unwrap_err().contains("channel-denied"), "{c}");
             }
             assert!(calls.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_computer_adds_folders_and_repositories_only_with_change_on_and_a_proof() {
+            let repo =
+                json!({ "provider": "github", "fullName": "me/app", "cloneUrl": "https://github.com/me/app.git" });
+            for (channel, args) in [("workspace:addByPath", json!(["/srv/app"])), ("repos:clone", json!([repo]))] {
+                let (_, calls, computer) = with_device(COMPUTER);
+                // This device has no key to sign with, so it gets as far as the proof and no further.
+                assert_eq!(ask(&computer, channel, args.clone()), refused("key-missing", channel));
+                let access = DeviceAccess { read: true, change: false };
+                let (_, off_calls, off) = with_device(PhoneDevice { access, ..COMPUTER });
+                assert_eq!(ask(&off, channel, args), refused("change-off", channel));
+                assert!(calls.lock().unwrap().is_empty() && off_calls.lock().unwrap().is_empty());
+            }
+            let (_, _, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "session:setWorkspace", json!(["s1", "ws_1"])).is_ok());
+            let access = DeviceAccess { read: true, change: false };
+            let (_, _, off) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert_eq!(
+                ask(&off, "session:setWorkspace", json!(["s1", "ws_1"])),
+                refused("change-off", "session:setWorkspace")
+            );
         }
 
         #[test]

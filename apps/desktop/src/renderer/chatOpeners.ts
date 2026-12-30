@@ -7,6 +7,8 @@
 
 export const OPEN_MODEL_EVENT = 'nekko:open-model-picker';
 export const OPEN_FOLDER_EVENT = 'nekko:open-folder-picker';
+/** The folder picker, on its repository list. */
+export const ADD_REPO_EVENT = 'nekko:environment-add-repo';
 /** The chat reads itself again, as pulling it up past its end does (NekkoUnderPage.tsx). */
 export const REFRESH_CHAT_EVENT = 'nekko:refresh-chat';
 
@@ -16,6 +18,10 @@ export function openModelPicker(sessionId: string) {
 
 export function openFolderPicker(sessionId: string) {
   window.dispatchEvent(new CustomEvent(OPEN_FOLDER_EVENT, { detail: { sessionId } }));
+}
+
+export function openRepoBrowser(sessionId: string) {
+  window.dispatchEvent(new CustomEvent(ADD_REPO_EVENT, { detail: { sessionId } }));
 }
 
 export function refreshChat(sessionId: string) {

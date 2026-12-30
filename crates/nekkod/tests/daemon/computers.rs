@@ -298,6 +298,24 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     let sweep = window.call("session:delete", json!([qualified, { "onlyIfNoComposerDraft": true }])).await.unwrap_err();
     assert!(sweep.contains("composer-draft-present:"), "{sweep}");
 
+    // A folder there is added by its path and joins the chat, as the window's Add folder does.
+    let folder = host_dir.join("their-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let added = window.call("computers:call", json!([id, "workspace:addByPath", [folder]])).await.unwrap();
+    let folder_id = added[0]["id"].as_str().unwrap();
+    let main = json!([qualified, format!("@{id}:{folder_id}")]);
+    let set = window.call("session:setWorkspace", main).await.unwrap();
+    assert_eq!((&set["id"], &set["workspaceId"]), (&json!(qualified), &json!(format!("@{id}:{folder_id}"))));
+    window.call("session:setSupportingWorkspaces", json!([qualified, []])).await.unwrap();
+    let there = post(host.port, "session:get", json!([chat_id]), Some(TOKEN)).await.1;
+    assert_eq!(there["workspaceId"], folder_id);
+    // Its repositories are listed there, and a clone it may not make is its own refusal, not the gate's.
+    let repos = window.call("computers:call", json!([id, "repos:list", [""]])).await.unwrap();
+    assert_eq!(repos["providers"], json!([]), "{repos}");
+    let pick = json!({ "provider": "github", "fullName": "me/app", "cloneUrl": "https://github.com/me/app.git" });
+    let refused = window.call("computers:call", json!([id, "repos:clone", [pick]])).await.unwrap_err();
+    assert!(!refused.contains("channel-denied"), "{refused}");
+
     // It has the computer class, and no reach into the host's accounts.
     let replay = window.call("computers:call", json!([id, "agent:replay", [chat_id]])).await.unwrap();
     assert!(replay.is_null(), "{replay}");

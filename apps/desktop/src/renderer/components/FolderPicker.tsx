@@ -9,7 +9,7 @@ import { addFolderToChat, addRemoteFolderToChat, addRepoToChat, applyFolderSelec
 import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser, savedClone } from './RepoBrowser.js';
 import { ChatProfileContext, useChatSettings } from '../chatProfileSettings.js';
-import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
+import { ADD_REPO_EVENT, OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 import { tx, useTexts } from '../texts.js';
 
@@ -175,19 +175,14 @@ export function ConnectedFolders({ folders, main, onRemove }: { folders: Workspa
   </ul>;
 }
 
-/** Ask the composer's Environment menu to open on its repository list. */
-export const ADD_REPO_EVENT = 'nekko:environment-add-repo';
-export function openRepoBrowser(sessionId: string) {
-  window.dispatchEvent(new CustomEvent(ADD_REPO_EVENT, { detail: { sessionId } }));
-}
-
 /**
  * The chat's primary folder, picked from the composer's bottom strip. Picking
  * another folder keeps the old primary as supporting, as the Context
  * Inspector's Folders section does.
  */
 export function FolderPicker({ sessionId, session, disabled, onChange, selectedSummary = false, inModePanel = false, initiallyOpen = false }: {
-  initiallyOpen?: boolean;
+  /** Opened from outside: on the folder list, or straight on the repositories. */
+  initiallyOpen?: boolean | 'repos';
   sessionId: string;
   selectedSummary?: boolean;
   /** Shown inside the Mode panel: its menu counts as part of the panel, so a click there keeps the panel open. */
@@ -229,9 +224,9 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   // removed in its own profile, so from here it only picks among them.
   const otherProfile = useContext(ChatProfileContext);
   const otherProfileName = useStore((s) => (otherProfile ? s.settings?.profiles?.find((p) => p.id === otherProfile)?.name : undefined));
-  const [open, setOpen] = useState(initiallyOpen && !disabled);
+  const [open, setOpen] = useState(!!initiallyOpen && !disabled);
   // 'repos': the menu shows the connected accounts' repositories to clone.
-  const [mode, setMode] = useState<'list' | 'repos' | 'path'>('list');
+  const [mode, setMode] = useState<'list' | 'repos' | 'path'>(initiallyOpen === 'repos' && !otherProfile ? 'repos' : 'list');
   const [typed, setTyped] = useState('');
   const [position, setPosition] = useState<React.CSSProperties>({});
   const button = useRef<HTMLButtonElement>(null);
@@ -353,7 +348,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   // Tapping a repository adds it (the row shows the clone's progress), or
   // takes it back out when it is already in the chat. The menu stays open.
   const toggleRepo = async (repo: RemoteRepo) => {
-    const clone = savedClone(useStore.getState().settings?.workspaces ?? [], repo);
+    const clone = savedClone(computerId ? folders : useStore.getState().settings?.workspaces ?? [], repo);
     if (clone && inChat(clone.id)) { toggle(clone.id); return; }
     const inSandbox = sandboxRepos.find((r) => r.provider === repo.provider && r.fullName.toLowerCase() === repo.fullName.toLowerCase());
     if (inSandbox && session && !session.sandbox) {
@@ -404,7 +399,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
               <button type="button" className="mb-1 flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> {tx('Environment')}
               </button>
-              <RepoBrowser onPick={toggleRepo} onConnect={connectRepos} isAdded={repoAdded} />
+              <RepoBrowser computerId={computerId ?? undefined} onPick={toggleRepo} onConnect={connectRepos} isAdded={repoAdded} />
             </div>
           : mode === 'path'
           ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label={tx('Add a folder on that computer')}>
@@ -420,7 +415,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
           : <div ref={menu} {...panelMark} style={position} className="card fixed z-[101] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Environment')}>
               <FolderPickerMenu folders={folders} chat={chat} defaults={computerId ? NO_DEFAULTS : defaults} onToggle={toggle} onMakeMain={makeMain} onClear={clear}
                 {...(computerId
-                  ? { onAdd: () => setMode('path') }
+                  ? { onAdd: () => setMode('path'), reposConnected: true, onAddRepo: () => setMode('repos') }
                   : otherProfile
                   ? { addHint: tx('To add a folder, switch to {profile}. Folders are kept per profile.', { profile: otherProfileName ?? '' }) }
                   : { onAdd: add, onRemove: remove, onToggleDefault: star, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}

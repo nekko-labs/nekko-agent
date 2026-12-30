@@ -30,7 +30,7 @@ We care about three things:
 
 - **Use AI on your computer or online.** Run models with the built-in engine, connect Ollama, LM Studio or vLLM, or sign in with a ChatGPT subscription. Mix them in one workspace.
 - **Pick the right AI for each job.** Use a capable model for hard work and a small local one for simple tasks. Local models have no per-token bill.
-- **Forgot a folder?** Between replies on desktop, choose **+ → Folder** beside your message. You can also click the folder in the status bar and choose **Add folder…**. Your conversation and existing main folder stay in place.
+- **Forgot a folder?** Between replies on desktop, choose **+ → Folder** beside your message. You can also click the folder in the status bar and choose **Add folder…**. Your conversation and existing main folder stay in place. In a chat on another computer, **Add folder…** takes a full path on that computer, and **Add repository…** clones there with the GitHub or GitLab account connected on it. Both computers need this version.
 - **Work in your real projects.** The agent reads, edits and runs code in the folders you add, with diffs to review, guardrails and an optional sandbox.
 - **Automate repeat work.** Schedule tasks and save workflows, with retry limits and a visible history.
 - **Take it with you.** Pair your phone to drive the agent on your computer from anywhere, end-to-end encrypted.
