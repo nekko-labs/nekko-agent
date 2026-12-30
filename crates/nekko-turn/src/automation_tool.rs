@@ -46,7 +46,8 @@ pub fn propose_automation_tool() -> Value {
                         "properties": {
                             "name": { "type": "string" },
                             "do": { "type": "string", "description": "The full instruction in plain words, never a shell command." },
-                            "if_fails": { "type": "string", "description": "stop (default), continue, or the name of the step to go back to." }
+                            "ask_me": { "type": "boolean", "description": "true for a step that only stops the run, shows the user the last step's result and waits for their yes. `do` is then the question. Add one when they want to check or approve first, right before the step that sends, posts, buys or deletes." },
+                            "if_fails": { "type": "string", "description": "stop (default), continue, or the name of the step to go back to. After a no, for ask_me." }
                         },
                         "required": ["name", "do"]
                     }

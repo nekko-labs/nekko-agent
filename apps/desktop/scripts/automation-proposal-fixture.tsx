@@ -37,6 +37,17 @@ const CARDS: Record<string, any> = {
       patch: { triggers: [{ id: 'n', kind: 'schedule', cron: '30 9 * * 1-5' }], steps: [...news.map((s) => ({ keep: s.id })), { add: step('translate', 'Translate', 'Translate the summary to Japanese.') }] },
     },
   },
+  asking: {
+    ask: 'On the 1st of every month at 9, write the invoice email for Acme. Show it to me first and send it once I say yes.', say: 'Here is the draft. It writes the email, shows it to you and waits. Nothing is sent until you say yes.',
+    automation: { kind: 'new', at: 1, draft: {
+      name: 'Monthly invoice', triggers: [{ id: 't', kind: 'schedule', cron: '0 9 1 * *' }], toolAccess: 'workspace', notify: 'always', ...model,
+      steps: [
+        { id: 'write', name: 'Write the email', kind: 'prompt', run: 'Write the invoice email for Acme for last month. Do not send it.' },
+        { id: 'ask', name: 'Ask me', kind: 'approve', run: 'Send this email?\n\n{{steps.write.output}}', onFailure: { goto: 'step', stepId: 'write' } },
+        { id: 'send', name: 'Send it', kind: 'prompt', run: 'Send the approved email as it is.' },
+      ],
+    } },
+  },
   command: {
     ask: 'In Nightly tests, run the whole suite, try it once more when it fails, and leave out the fixing.', say: 'This is what would change. Press **Keep** to save it.',
     automation: { kind: 'change', at: 1, workflowId: 'w2', name: 'Nightly tests', updatedAt: 5,

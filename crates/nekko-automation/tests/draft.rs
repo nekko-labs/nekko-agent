@@ -474,3 +474,90 @@ fn the_plain_yes_or_no_for_access_reads_like_can() {
     assert_eq!(access(json!("true")), "workspace");
     assert_eq!(access(json!(false)), "allowlist");
 }
+
+fn letter(ask: Value, last: &str) -> Value {
+    json!({ "name": "Invoice", "start": "monthly", "day_of_month": 1, "time": "09:00", "changes_things": true,
+        "steps": [{ "name": "Write email", "do": "Write it." }, ask, { "name": last, "do": "Send it." }] })
+}
+
+#[test]
+fn a_step_can_ask_first_and_shows_what_was_made() {
+    let d = draft(letter(json!({ "name": "Ask me", "ask_me": true, "do": "Send this email?" }), "Send"));
+    assert_eq!(
+        d["steps"][1],
+        json!({ "id": "ask-me", "name": "Ask me", "kind": "approve", "run": "Send this email?\n\n{{steps.write-email.output}}" })
+    );
+    // Words, no words, the kind's own name, and a template the agent wrote itself.
+    for ask in [json!({ "ask_me": "yes" }), json!({ "kind": "approve", "do": "{{steps.nothing.output}}" })] {
+        let d = draft(letter(ask, "Send"));
+        assert_eq!(d["steps"][1]["run"], "Shall I go on?\n\n{{steps.write-email.output}}");
+        assert_eq!(d["steps"][1]["name"], "Ask me");
+    }
+    // Held to reading, the tools go to the agent's steps only.
+    let mut reads = letter(json!({ "ask_me": true }), "Send");
+    reads["changes_things"] = json!(false);
+    let d = draft(reads);
+    assert_eq!(d["steps"][0]["allowedTools"], json!(READ_ALLOWED));
+    assert!(d["steps"][1].get("allowedTools").is_none());
+}
+
+#[test]
+fn a_no_stops_or_goes_back_and_never_goes_on() {
+    let ask = |route: &str| letter(json!({ "name": "Ask", "ask_me": true, "if_fails": route }), "Send");
+    assert_eq!(draft(ask("Write email"))["steps"][1]["onFailure"], json!({ "goto": "step", "stepId": "write-email" }));
+    assert!(draft(ask("stop"))["steps"][1].get("onFailure").is_none());
+    for route in ["continue", "retry", "skip"] {
+        assert!(call(ask(route)).unwrap_err().contains("says no"), "{route}");
+    }
+}
+
+#[test]
+fn a_step_that_asks_needs_something_after_it() {
+    let mut last = letter(json!({ "ask_me": true }), "Send");
+    last["steps"].as_array_mut().unwrap().pop();
+    assert!(call(last).unwrap_err().contains("after the yes"));
+}
+
+fn asking() -> Value {
+    json!({ "id": "w", "name": "Invoice", "enabled": true, "updatedAt": 7, "toolAccess": "allowlist",
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 9 1 * *" }],
+        "steps": [
+            { "id": "write", "name": "Write", "kind": "prompt", "run": "Write it.", "allowedTools": READ_ALLOWED },
+            { "id": "ask", "name": "Ask", "kind": "approve", "run": "Send?\n\n{{steps.write.output}}", "files": ["a.pdf"] },
+            { "id": "send", "name": "Send", "kind": "prompt", "run": "Send it.", "allowedTools": READ_ALLOWED },
+        ] })
+}
+
+#[test]
+fn a_change_adds_keeps_and_rewrites_the_step_that_asks() {
+    let steps = |wf: &Value, steps: Value| {
+        call_with(json!({ "change": "Invoice", "steps": steps }), std::slice::from_ref(wf), |_| {}).map(|o| match o {
+            Outcome::Ready { proposal, .. } => proposal["patch"]["steps"].clone(),
+            other => panic!("{other:?}"),
+        })
+    };
+    let mut plain = asking();
+    plain["steps"].as_array_mut().unwrap().remove(1);
+    let added = steps(
+        &plain,
+        json!([{ "name": "Write" }, { "name": "Check", "ask_me": true, "do": "OK?" }, { "name": "Send" }]),
+    );
+    assert_eq!(
+        added.unwrap(),
+        json!([{ "keep": "write" }, { "add": { "id": "check", "name": "Check", "kind": "approve", "run": "OK?\n\n{{steps.write.output}}" } }, { "keep": "send" }])
+    );
+    // New words keep what it shows, and nothing else about it changes.
+    let words =
+        steps(&asking(), json!([{ "name": "Write" }, { "name": "Ask", "do": "Is it right?" }, { "name": "Send" }]));
+    assert_eq!(words.unwrap()[1], json!({ "keep": "ask", "set": { "run": "Is it right?\n\n{{steps.write.output}}" } }));
+    // What it shows has to be made before it.
+    let gone = steps(&asking(), json!([{ "name": "Ask" }, { "name": "Send" }]));
+    assert!(gone.unwrap_err().contains("no longer comes before it"));
+    // A step that works does not become one that asks.
+    let both = steps(&asking(), json!([{ "name": "Write" }, { "name": "Send", "ask_me": true }]));
+    assert!(both.unwrap_err().contains("another name"));
+    // A run in a pull request's checkout cannot wait.
+    plain["prCheckout"] = json!(true);
+    let pr = steps(&plain, json!([{ "name": "Write" }, { "name": "Check", "ask_me": true }, { "name": "Send" }]));
+    assert!(pr.unwrap_err().contains("checkout"));
+}

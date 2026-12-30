@@ -36,6 +36,11 @@ export function grade(want, got) {
   if (want.notify && w.notify !== want.notify) return 'when it tells';
   if (want.steps && w.steps?.length !== want.steps) return 'steps';
   if (want.keeps && !want.keeps.every((id, i) => w.steps[i]?.id === id)) return 'steps';
+  // A yes that waits has to come before something, and only where it was asked for.
+  if (want.asks !== undefined) {
+    const at = (w.steps ?? []).findIndex((s) => s.kind === 'approve');
+    if (want.asks ? at < 0 || at === w.steps.length - 1 : at >= 0) return 'asking first';
+  }
   if (want.goesBack && !w.steps.some((s) => s.onFailure?.goto === 'step')) return 'going back';
   if (want.only && Object.keys(w).some((k) => !want.only.includes(k))) return 'more than was asked';
   return null;
