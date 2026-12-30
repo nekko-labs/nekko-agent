@@ -343,6 +343,7 @@
   "Another folder": "Outra pasta",
   "Answer": "Resposta",
   "Answer typed questions about a text or JSON state with calibrated probabilities, for routing, triage and guardrails.": "Responde a perguntas tipadas sobre um texto ou estado JSON com probabilidades calibradas, para roteamento, triagem e proteções.",
+  "Answered an automation that was waiting": "Respondeu a uma automação em espera",
   "Anthropic API key": "Chave de API da Anthropic",
   "Anthropic, Bedrock, Vertex or Foundry": "Anthropic, Bedrock, Vertex ou Foundry",
   "Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.": "A página de login da Anthropic abriu. Aprove lá e volte; isto avança sozinho.",

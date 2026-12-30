@@ -343,6 +343,7 @@
   "Another folder": "其他文件夹",
   "Answer": "回答",
   "Answer typed questions about a text or JSON state with calibrated probabilities, for routing, triage and guardrails.": "针对一段文本或 JSON 状态回答类型化问题，并给出校准过的概率，用于路由、分诊和护栏。",
+  "Answered an automation that was waiting": "回答了一个等待中的自动化",
   "Anthropic API key": "Anthropic API 密钥",
   "Anthropic, Bedrock, Vertex or Foundry": "Anthropic、Bedrock、Vertex 或 Foundry",
   "Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.": "已打开 Anthropic 的登录页面。在那里批准后返回；这里会自动继续。",

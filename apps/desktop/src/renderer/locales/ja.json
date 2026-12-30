@@ -343,6 +343,7 @@
   "Another folder": "別のフォルダー",
   "Answer": "回答",
   "Answer typed questions about a text or JSON state with calibrated probabilities, for routing, triage and guardrails.": "テキストや JSON の状態についての型付きの質問に、較正された確率で答えます。ルーティング、トリアージ、ガードレール向けです。",
+  "Answered an automation that was waiting": "待機中の自動化に回答",
   "Anthropic API key": "Anthropic の API キー",
   "Anthropic, Bedrock, Vertex or Foundry": "Anthropic、Bedrock、Vertex、Foundry",
   "Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.": "Anthropic のサインインページを開きました。そこで承認して戻ってきてください。自動で次に進みます。",

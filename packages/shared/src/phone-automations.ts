@@ -22,6 +22,7 @@ export const PHONE_AUTOMATION_CHANNELS: readonly string[] = [
   'task:create',
   'task:delete',
   'task:update',
+  'workflow:answer',
   'workflow:cancel',
   'workflow:create',
   'workflow:delete',
@@ -33,8 +34,13 @@ export const PHONE_AUTOMATION_CHANNELS: readonly string[] = [
  * this phone has the yes, `automations:flow [workflowId]` gives one automation
  * to draw. A computer from before #5832 refuses both with `channel-denied`,
  * which is how a phone knows it cannot change automations there.
+ *
+ * `automations:waiting` lists the runs that wait for a yes (#5806), each with
+ * all it asks about, and `automations:file [runId, hash, index]` is one of the
+ * files it shows. An older computer refuses both the same way: the phone says
+ * to answer there.
  */
-export const PHONE_AUTOMATION_READ_CHANNELS: readonly string[] = ['automations:access', 'automations:flow'];
+export const PHONE_AUTOMATION_READ_CHANNELS: readonly string[] = ['automations:access', 'automations:file', 'automations:flow', 'automations:waiting'];
 
 /** What a phone may send, key by key. A key that is not here refuses the whole call. */
 export const PHONE_AUTOMATION_KEYS = {
@@ -61,6 +67,12 @@ export const PHONE_AUTOMATION_LIMITS = {
   runs: 20,
   runSteps: 100,
   outputChars: 600,
+  /** `automations:waiting`: the most runs in one reply, the oldest question first. */
+  waitingRuns: 100,
+  /** A file to approve: past this a phone cannot show all of it, so it cannot say yes. */
+  approvalFileBytes: 4 * 1024 * 1024,
+  /** The same for text, which a phone lays out whole. */
+  approvalTextBytes: 200_000,
   /** After *Not now* or *Take back* the computer does not ask about that phone again for this long. */
   askAgainMs: 10 * 60 * 1000,
 } as const;
@@ -138,4 +150,34 @@ export interface PhoneAutomationFlow {
     steps: Array<{ stepId: string; status: WorkflowStepStatus; attempt: number; startedAt: number; endedAt?: number; sessionId?: string; output?: string; error?: string }>;
     [key: string]: unknown;
   }>;
+}
+
+/** Why a phone cannot show all of what is asked, and so may not say yes: it holds what looks like a key, or it is too large. */
+export type PhoneApprovalBlock = 'hidden' | 'size';
+
+/** `automations:waiting`: a run that waits for a yes. */
+export interface PhoneWaitingRun {
+  runId: string;
+  workflowId: string;
+  /** The automation, and the step that asks. */
+  name: string;
+  step: string;
+  /** Names this exact question: `workflow:answer` carries it back. */
+  hash: string;
+  /** All of it, unless `blocked` is `hidden`. */
+  text: string;
+  /** The text may be changed with the yes. */
+  editable?: true;
+  /** It asks again because a file changed. */
+  changed?: true;
+  askedAt: number;
+  expiresAt: number;
+  files: Array<{ name: string; size: number; blocked?: PhoneApprovalBlock }>;
+  blocked?: PhoneApprovalBlock;
+}
+
+/** `workflow:answer [{ runId, hash, yes, text? }]`, as a phone hears it. */
+export interface PhoneAnswerReply {
+  ok: boolean;
+  why?: 'answered' | 'expired' | 'changed';
 }

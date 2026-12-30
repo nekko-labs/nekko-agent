@@ -164,7 +164,12 @@ pub struct AgentCore {
     /// The iPhone's Live Activity card, for the phones that asked for one.
     cards: Cards,
     clock: CardClock,
+    /// The runs that wait for a yes, by run: the question last heard of (#5806).
+    asking: HashMap<String, String>,
 }
+
+/// A question older than this was asked before this connection heard of it: no new alert.
+const FRESH_QUESTION_S: f64 = 120.0;
 
 fn frame(v: Value) -> String {
     nekko_js::stringify(&v)
@@ -185,6 +190,7 @@ impl AgentCore {
             epoch: Instant::now(),
             cards: Cards::default(),
             clock: Box::new(wall_clock),
+            asking: HashMap::new(),
         }
     }
 
@@ -527,11 +533,41 @@ impl AgentCore {
             out.extend(self.cards.on_event(payload, now).into_iter().map(frame));
         }
         let mut event = json!({ "type": "event", "channel": channel, "payload": payload });
+        if channel == "workflows:updated" {
+            out.extend(self.asking_frames(payload).into_iter().map(frame));
+            // The computer's own copy holds every step, output and webhook secret.
+            event["payload"] = crate::phone_automations::updated_view(payload);
+        }
         if channel == "agent:event" {
             crate::phone::event_view(&mut event["payload"]);
         }
         for cid in self.readers() {
             out.extend(self.send_to(&cid, &event));
+        }
+        out
+    }
+
+    /// A run that starts to wait for a yes is pushed like a chat that needs its
+    /// owner, and one that no longer waits takes its notification down. The
+    /// badge stays the count of waiting chats: its authority is withdrawn
+    /// first, so the socket reads `chat:pending` again and restores it.
+    fn asking_frames(&mut self, snapshot: &Value) -> Vec<Value> {
+        let now = ((self.clock)() + REFERENCE_DATE) * 1000.0;
+        let asked = crate::phone_automations::asking(snapshot);
+        let mut out = Vec::new();
+        let gone: Vec<String> = self.asking.keys().filter(|id| asked.iter().all(|a| a.0 != **id)).cloned().collect();
+        for id in gone {
+            self.asking.remove(&id);
+            out.push(json!({ "type": "dismiss", "tag": activity_tag(&run_key(&id)) }));
+        }
+        for (id, hash, at) in asked {
+            let new = self.asking.insert(id.clone(), hash.clone()) != Some(hash);
+            if new && now - at < FRESH_QUESTION_S * 1000.0 {
+                out.push(notify_frame("needs-you", Some(&run_key(&id)), None, Some("question")));
+            }
+        }
+        if !out.is_empty() {
+            out.insert(0, json!({ "type": "attention-unknown" }));
         }
         out
     }
@@ -874,6 +910,11 @@ pub fn notify_frame(kind: &str, session_id: Option<&str>, device_id: Option<&str
     Value::Object(o)
 }
 
+/// What a waiting run's notification tag is made of, where a chat's is its id.
+pub fn run_key(run_id: &str) -> String {
+    format!("run:{run_id}")
+}
+
 /// The content-free push for a fleet runner alert. Every Mac in the organization sees
 /// the same alert id, so the tag is the same too and a phone paired with several shows it once.
 pub fn runner_notify(alert_id: &str) -> Value {
@@ -951,6 +992,44 @@ mod tests {
         let f: Value = serde_json::from_str(text).unwrap();
         let d: Value = serde_json::from_str(f["data"].as_str().unwrap()).unwrap();
         (f["cid"].as_str().unwrap().to_string(), e2e::open(key, d["enc"].as_str().unwrap()).unwrap())
+    }
+
+    #[test]
+    fn a_run_that_waits_is_pushed_once_without_a_word_of_it() {
+        let host = Host { room: "r".into(), key: crate::client::SigningKey::from_slice(&[7; 32]).unwrap() };
+        let mut core = AgentCore::new(e2e::derive_key("k", "r"), host, Box::new(e2e::random_iv))
+            .with_clock(Box::new(|| 800_000_000.0));
+        let now = (800_000_000.0 + REFERENCE_DATE) * 1000.0;
+        let list = |hash: &str, at: f64| {
+            json!({ "workflows": [{ "id": "w", "name": "Payroll" }], "runs": [{ "id": "r1", "workflowId": "w", "status": "waiting",
+                "approval": { "hash": hash, "askedAt": at, "text": "Pay Dana", "files": [] } }] })
+        };
+        let types = |out: Vec<String>| -> Vec<String> {
+            assert!(!out.concat().contains("Pay"), "{out:?}");
+            out.iter()
+                .map(|f| serde_json::from_str::<Value>(f).unwrap())
+                .map(|f| {
+                    format!("{} {}", f["type"].as_str().unwrap(), f["tag"].as_str().unwrap_or("")).trim().to_string()
+                })
+                .collect()
+        };
+        let tag = activity_tag("run:r1");
+        let push = vec!["attention-unknown".to_string(), format!("notify {tag}")];
+        assert_eq!(types(core.on_event("workflows:updated", &list("h1", now))), push);
+        assert!(core.on_event("workflows:updated", &list("h1", now)).is_empty(), "told once");
+        assert_eq!(types(core.on_event("workflows:updated", &list("h2", now))), push, "it asks again");
+        let done = json!({ "workflows": [], "runs": [{ "id": "r1", "status": "running" }] });
+        let gone = vec!["attention-unknown".to_string(), format!("dismiss {tag}")];
+        assert_eq!(types(core.on_event("workflows:updated", &done)), gone);
+        assert!(core.on_event("workflows:updated", &list("h3", now - 300_000.0)).is_empty(), "asked long ago");
+    }
+
+    #[test]
+    fn a_changed_list_reaches_a_phone_without_steps_runs_or_secrets() {
+        let list = json!({ "workflows": [{ "id": "w", "name": "Payroll", "steps": [{ "run": "SECRET" }], "triggers": [{ "webhookSecret": "SECRET" }] }],
+            "runs": [{ "id": "r1", "status": "waiting", "approval": { "text": "SECRET" } }] });
+        let seen = crate::phone_automations::updated_view(&list);
+        assert_eq!(seen, json!({ "workflows": [{ "id": "w", "name": "Payroll", "stepCount": 1 }], "runs": [] }));
     }
 
     #[test]
