@@ -21,10 +21,20 @@ describe('workflow run notices', () => {
       sessionId: 'run:r1',
       kind: 'run-failed',
       title: 'Nightly dependency check stopped',
-      body: 'At "Check for outdated packages": Command failed: npm outdated',
+      body: 'It stopped at "Check for outdated packages".',
       link: 'nekko-agent://workflow/run?workflow=w1&run=r1',
     });
-    expect(decideRunNotice(run({ status: 'failure', message: 'Interrupted: Nekko Agent stopped.' }), wf, ctx)?.body).toBe('Interrupted: Nekko Agent stopped.');
+    expect(decideRunNotice(run({ status: 'failure', message: 'Run failed: fatal: no ref' }), wf, ctx)?.body).toBe('It stopped before it was done.');
+  });
+
+  it('tells the first of several failures, then once that it paused, whatever it tells about its runs', () => {
+    const nth = (failStreak: number, more = {}) => ({ ...failed, failStreak, ...more });
+    expect(decideRunNotice(nth(1), wf, ctx)).toMatchObject({ title: 'Nightly dependency check stopped' });
+    expect(decideRunNotice(nth(2), wf, ctx)).toBeNull();
+    expect(decideRunNotice(nth(2), { ...wf, notify: 'always' }, ctx)).not.toBeNull();
+    for (const notify of ['off', 'failure', 'always'] as const) {
+      expect(decideRunNotice(nth(3, { pausedIt: true }), { ...wf, notify }, ctx)).toMatchObject({ title: 'Nightly dependency check paused itself', body: 'It failed 3 times in a row.' });
+    }
   });
 
   it('says a known reason in plain words, without the raw text', () => {

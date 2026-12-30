@@ -39,6 +39,10 @@ const DEFAULT_SHELL_TIMEOUT_SEC: f64 = 600.0;
 /// How often a due automation that needs setup looks again by itself.
 const SETUP_RECHECK_MS: f64 = 300_000.0;
 const SETUP_CHECK_TIMEOUT_MS: f64 = 15_000.0;
+/// Failed runs in a row, that nobody started by hand, after which an automation pauses itself.
+const FAILURES_BEFORE_PAUSE: u64 = 3;
+/// Fields only the engine writes; a client's change to one is dropped.
+const ENGINE_FIELDS: &[&str] = &["failStreak", "autoPaused"];
 /// Waits before a step's next try when the network was not there.
 const NETWORK_WAITS_MS: &[f64] = &[60_000.0, 300_000.0, 900_000.0];
 const LISTENER_TICK: Duration = Duration::from_secs(5);
@@ -57,6 +61,7 @@ pub const CHANNELS: &[&str] = &[
     "workflow:runs",
     "workflow:checkSetup",
     "workflow:answer",
+    "workflow:look",
     "workflow:event",
     // Internal: a webhook the host's listener authenticated by route.
     "workflow:webhook",
@@ -576,9 +581,13 @@ impl Workflows {
         let mut list = self.load_workflows();
         let i = list.iter().position(|w| id_of(w) == Some(id))?;
         let now = self.now();
+        let mut patch = patch.clone();
+        if let Value::Object(p) = &mut patch {
+            p.retain(|k, _| !ENGINE_FIELDS.contains(&k.as_str()));
+        }
         if let Value::Object(wf) = &mut list[i] {
             let (keep_id, keep_created) = (wf.get("id").cloned(), wf.get("createdAt").cloned());
-            json::assign_value(wf, patch);
+            json::assign_value(wf, &patch);
             if let Some(v) = keep_id {
                 wf.insert("id".into(), v);
             }
@@ -594,6 +603,13 @@ impl Workflows {
             // Other steps may need other things; it is looked at again.
             if patch.get("steps").is_some() {
                 wf.shift_remove("needs");
+            }
+            // Changed or turned on by a person: it starts counting again.
+            if patch.get("steps").is_some() || nekko_js::truthy(patch.get("enabled")) {
+                wf.shift_remove("failStreak");
+            }
+            if nekko_js::truthy(wf.get("enabled")) {
+                wf.shift_remove("autoPaused");
             }
             // One that ended is on again, or is only cleared.
             if nekko_js::truthy(wf.get("enabled")) || wf.get("ended").is_some_and(Value::is_null) {
@@ -743,7 +759,45 @@ impl Workflows {
             wf.insert("enabled".into(), json!(false));
             wf.insert("ended".into(), json!(if failed { "error" } else { "done" }));
         }
+        // A run that passed ends the count, whoever started it. One that a
+        // person can fix by connecting or waiting leaves it as it was.
+        let streak = run.get("failStreak").and_then(Value::as_u64);
+        if str_field(run, "status") == Some("success") {
+            wf.shift_remove("failStreak");
+        } else if let Some(n) = streak {
+            let since = nullish(wf.get("failStreak")).map(|s| s["since"].clone());
+            let since = since.unwrap_or_else(|| run["startedAt"].clone());
+            if nekko_js::truthy(run.get("pausedIt")) && nekko_js::truthy(wf.get("enabled")) {
+                wf.insert("enabled".into(), json!(false));
+                wf.shift_remove("failStreak");
+                wf.insert(
+                    "autoPaused".into(),
+                    json!({ "at": num(self.now()), "failures": n, "since": since, "runId": run["id"] }),
+                );
+            } else {
+                wf.insert("failStreak".into(), json!({ "count": n, "since": since }));
+            }
+        }
         self.write_workflows(&list);
+    }
+
+    /// Which failure in a row this run is, and whether it is the one that
+    /// pauses the automation. `None`: it does not count. Setup, a sign-in and
+    /// the network are not the automation's fault, a person who pressed Run is
+    /// there to see it, and a once automation has nothing left to pause.
+    fn tally(&self, workflow_id: &str, run: &Value, outcome: &Outcome) -> Option<(u64, bool)> {
+        let known = outcome.reason.as_ref().is_some_and(|r| r["kind"] != "circles");
+        let by_itself = rules::PAUSABLE_TRIGGER_KINDS.contains(&str_field(run, "triggerKind").unwrap_or(""));
+        if outcome.status != "failure" || known || !by_itself {
+            return None;
+        }
+        let _io = lock(&self.io);
+        let wf = self.load_workflows().into_iter().find(|w| id_of(w) == Some(workflow_id))?;
+        let n = wf.pointer("/failStreak/count").and_then(Value::as_u64).unwrap_or(0) + 1;
+        let mut after = wf.clone();
+        after["lastRunAt"] = run["startedAt"].clone();
+        let on = nekko_js::truthy(wf.get("enabled")) && !one_list::is_spent(&after);
+        Some((n, on && n >= FAILURES_BEFORE_PAUSE))
     }
 
     /// `cancelWorkflowRun(runId)`. A queued run ends here; its turn finds it so.
@@ -1034,6 +1088,64 @@ impl Workflows {
         self.finish(&resume["wf"], &workflow_id, run_id, Some(&session), outcome).await;
     }
 
+    /* ------------------------ looking into a stop ----------------------- */
+
+    /// `workflow:look(runId)`: the chat where Nekko looks into a run that
+    /// stopped, made at a person's press. `{ sessionId, output? }`: `output` is
+    /// what the run said, for the first message; without it the chat was there
+    /// already. The chat carries `automationFix`, which holds its tools to
+    /// reading and its proposals to this one automation.
+    pub async fn look(&self, run_id: &str) -> Result<Value, String> {
+        let run = self.run_of(run_id).filter(|r| str_field(r, "status") == Some("failure"));
+        let run = run.ok_or("That run did not stop on a problem, or is no longer in the history.")?;
+        if let Some(sid) = str_field(&run, "lookedIn").filter(|sid| self.host.get_session(sid).is_some()) {
+            return Ok(json!({ "sessionId": sid }));
+        }
+        let id = str_field(&run, "workflowId").unwrap_or("").to_string();
+        let wf = {
+            let _io = lock(&self.io);
+            self.load_workflows().into_iter().find(|w| id_of(w) == Some(&id))
+        };
+        let wf = wf.ok_or("This automation no longer exists.")?;
+        let name = nekko_js::display(wf.get("name").unwrap_or(&Value::Null));
+        let mut fields: Vec<(&'static str, Value)> = vec![
+            ("title", json!(format!("{name} \u{b7} fix"))),
+            ("automationFix", json!({ "workflowId": id, "runId": run_id })),
+            // An agent app has tools of its own: every one that acts asks first.
+            ("mode", json!("ask")),
+        ];
+        if let Some(p) = wf.get("profileId").filter(|p| p.is_string()) {
+            fields.push(("profileId", p.clone()));
+        }
+        let failed = run["steps"].as_array().into_iter().flatten().rev().find(|s| s["status"] == "failure");
+        // What a local-only automation read stays on this computer here too.
+        if nekko_js::truthy(wf.get("localModelOnly")) {
+            let settings = self.host.settings().await;
+            let steps = wf["steps"].as_array().cloned().unwrap_or_default();
+            let step = failed.and_then(|f| steps.iter().find(|s| s["id"] == f["stepId"]));
+            let (provider, model) = [step, Some(&wf)]
+                .into_iter()
+                .flatten()
+                .map(|v| (v.get("providerId").cloned(), v.get("modelId").cloned()))
+                .chain([(settings.get("defaultProviderId").cloned(), settings.get("defaultModelId").cloned())])
+                .find(|(p, m)| {
+                    let row =
+                        settings["providers"].as_array().into_iter().flatten().find(|r| r.get("id") == p.as_ref());
+                    nekko_js::truthy(m.as_ref()) && row.is_some_and(nekko_turn::providers::offline_provider_allowed)
+                })
+                .ok_or("This automation uses local models only, and there is no local model to look into it with.")?;
+            fields.push(("offline", json!(true)));
+            fields.extend(provider.map(|p| ("providerId", p)));
+            fields.extend(model.map(|m| ("modelId", m)));
+        }
+        let output = failed_text(&run, failed);
+        let sid = self.host.create_session(wf.get("workspaceId").cloned(), fields).await?;
+        self.persist_run(run_id, |r| {
+            r.insert("lookedIn".into(), json!(sid));
+        });
+        Ok(json!({ "sessionId": sid, "output": output }))
+    }
+
     fn run_of(&self, run_id: &str) -> Option<Value> {
         let _io = lock(&self.io);
         self.load_runs().into_iter().find(|r| id_of(r) == Some(run_id))
@@ -1081,6 +1193,7 @@ impl Workflows {
             run["status"] = json!("failure");
             run["endedAt"] = num(self.now());
             run["message"] = json!(format!("Not started: {MAX_QUEUED} events were already waiting for this one."));
+            run["reason"] = json!({ "kind": "busy" });
             self.append_run(&run);
             return Place::Over(Some(run));
         }
@@ -1398,7 +1511,7 @@ impl Workflows {
                     )
                     .await
                 }
-                Err(e) => Outcome::new("failure", Some(format!("Run failed: {e}"))),
+                Err(e) => Outcome::new("failure", Some(format!("Run failed: {e}"))).because(needs::network_reason(e)),
             };
             // The checkout goes however the run ended; the chat stays, without it.
             if let Some(c) = &checkout {
@@ -1421,10 +1534,11 @@ impl Workflows {
         outcome: Outcome,
     ) -> Option<Value> {
         lock(&self.cancelled).remove(run_id);
-        let Outcome { status, message, reason } = outcome;
-        if status == "waiting" {
+        if outcome.status == "waiting" {
             return self.run_of(run_id);
         }
+        let tally = self.run_of(run_id).and_then(|run| self.tally(workflow_id, &run, &outcome));
+        let Outcome { status, message, reason } = outcome;
         // A run whose steps were all shell commands never wrote to its chat.
         if !one_list::is_chat(wf)
             && let Some(sid) = session
@@ -1450,6 +1564,13 @@ impl Workflows {
                 }
             }
             put_opt(r, "reason", reason.clone());
+            // On the run as well, so one notice can say it paused.
+            if let Some((n, pauses)) = tally {
+                r.insert("failStreak".into(), json!(n));
+                if pauses {
+                    r.insert("pausedIt".into(), json!(true));
+                }
+            }
         });
         let saved = self.run_of(run_id);
         if let Some(saved) = &saved {
@@ -2250,6 +2371,7 @@ impl Workflows {
             }
             let when = if waiting { "before this run could start" } else { "while this run was in progress" };
             r.insert("message".into(), json!(format!("Interrupted: Nekko Agent stopped {when}.")));
+            r.insert("reason".into(), json!({ "kind": "interrupted" }));
             if let Some(Value::Array(steps)) = r.get_mut("steps") {
                 for s in steps {
                     if let Value::Object(s) = s
@@ -2511,6 +2633,7 @@ impl Workflows {
                 Ok(Value::Array(left))
             }
             "workflow:answer" => Ok(self.answer(arg(0))),
+            "workflow:look" => self.look(&id()).await,
             "workflow:runs" => Ok(Value::Array(self.runs(arg(0).as_str()))),
             "workflow:event" => Ok(Value::Array(self.dispatch_event(arg(0)).await)),
             "workflow:webhook" => {
@@ -2551,6 +2674,23 @@ fn step_allowlist(wf: &Value, step: &Value, skill: Option<&Value>, pr: Option<&P
         "workspace" if untrusted => Some(narrow(&own.filter(|o| !o.is_empty()).unwrap_or_else(untrusted_default))),
         _ => None,
     }
+}
+
+/// What a run said when it stopped, for the agent that looks into it: its end,
+/// without the lines that look like they hold a key.
+fn failed_text(run: &Value, failed: Option<&Value>) -> String {
+    let step = |k: &str| failed.and_then(|f| str_field(f, k)).unwrap_or("");
+    let mut parts: Vec<&str> = Vec::new();
+    for text in [step("output"), step("error"), str_field(run, "message").unwrap_or("")] {
+        if !text.is_empty() && !parts.iter().any(|p| p.contains(text)) {
+            parts.push(text);
+        }
+    }
+    let all = parts.join("\n");
+    let lines = tail16(&all, OUTPUT_KEPT)
+        .lines()
+        .map(|l| if nekko_privacy::secretish(l) { "[hidden: it looks like it holds a key]" } else { l });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// What a finished run says on a chat's automation: its answer, or why it failed.

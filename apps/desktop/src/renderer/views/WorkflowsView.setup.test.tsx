@@ -107,4 +107,24 @@ describe('an automation that is not set up, or stopped (#5816)', () => {
     await press('Sign in to Gmail');
     expect(openHypergatePane).toHaveBeenCalled();
   });
+
+  it('says that it paused itself, why, and turns back on with one press', async () => {
+    const paused = { ...workflow, enabled: false, autoPaused: { at: Date.now() - 60_000, failures: 3, since: 1, runId: 'r' } };
+    await show(paused, [failed]);
+    expect(row().textContent).toContain('3 failed runs in a row');
+    expect(row().textContent).toContain('paused');
+    const updateWorkflow = vi.fn(async () => ({ ...paused, enabled: true }));
+    (window.nekko as unknown as Record<string, unknown>).updateWorkflow = updateWorkflow;
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-row-turn-on]')!.click());
+    expect(updateWorkflow).toHaveBeenCalledWith('w', { enabled: true });
+    await act(async () => (row().querySelector('button[aria-expanded]') as HTMLButtonElement).click());
+    expect(host.querySelector('[data-auto-paused]')?.textContent).toContain('It paused itself after 3 failed runs in a row');
+    expect(row().textContent).toContain('Run');
+  });
+
+  it('one a person turned off does not say it paused itself', async () => {
+    await show({ ...workflow, enabled: false }, [failed]);
+    expect(host.querySelector('[data-row-turn-on]')).toBeNull();
+    expect(row().textContent).not.toContain('in a row');
+  });
 });

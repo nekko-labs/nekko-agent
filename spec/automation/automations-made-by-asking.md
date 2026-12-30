@@ -203,9 +203,31 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 - **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
 - **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
-- **A stopped run may carry a `reason`:** `setup`, `signIn`, `network` or `circles`. Those are never red. A stop with no reason is red, names the step, says whether later steps ran, and offers **Ask Nekko to look**, which opens a chat that may not run it. The raw text is in one place, under **Technical details**.
+- **A stopped run may carry a `reason`:** `setup`, `signIn`, `network`, `circles`, `interrupted` (Nekko Agent closed during it) or `busy` (50 events were already waiting). Those are never red. A stop with no reason is red, names the step, says whether later steps ran, and offers **Ask Nekko to look** (below). The raw text is in one place, under **Technical details**.
+- **Every error is one of these kinds.** The engine's tests write each failure it can make to `run-problems.json`, and fail when the source has one that is not in it. The page's tests read that file: each has a plain message, and its raw text is only under Technical details. A notice about a run nobody can name says which step it stopped at, and never quotes the error.
 - **Waiting for the network.** Only a step with `retries` is tried again (after 1, 5 and 15 minutes, up to its retries), because repeating a step nobody allowed to repeat could send something twice.
 - **What starts it is the first box in the picture**, and a command step says **Runs a command**; the command is in its tooltip and the editor.
+
+### A suggested fix (#5816)
+
+**Status: implemented on the computer, with engine, daemon and page tests.**
+
+- **A press starts it, never a failure.** Reading a run costs a model, so nothing is read until **Ask Nekko to look**. The line under the button says which model reads it. It is offered for a stop with no reason and for one that went in circles. Setup, a sign-in and the network have their own answers.
+- **`workflow:look(runId)`** makes one chat for the run (in Ask mode, in the automation's folder) and returns the last 4,000 characters of what it said, without the lines that look like secrets. A second press opens the same chat. For **Local models only** the chat is held offline to a model on this computer, and it is refused when there is none.
+- **The chat reads and proposes, nothing else.** It has the reading tools, a question for the person and `propose_automation`, bound to this automation, even with the New automations switch off. The run's output is sent as a quote and called untrusted. It cannot run the automation or a command.
+- **The rules are in the engine, not in the prompt.** A fix is refused if it widens what may be used, changes what starts the automation, or removes, changes, moves or goes round a step that waits for a yes. A person who wants one of those asks in an ordinary chat, where the card says in words that a yes is no longer asked for.
+- **The answer is the card of any change:** before and after, **Keep**, **Undo**, a refusal when the automation changed since, and no stored value copied into the chat. With no fix to suggest, it says so plainly.
+- **Limit:** a chat answered by Claude Code or another agent app has no `propose_automation`. There the fix comes in words, and that app's own tools ask first.
+
+### Pausing itself (#5816)
+
+**Status: implemented on the computer, with engine and page tests. Phones show it as off, without the reason.**
+
+- **After 3 failures in a row** (`FAILURES_BEFORE_PAUSE`) of runs nobody started by hand, an automation turns itself off. Schedules and events both count, and so does a run that went in circles.
+- **What does not count:** unfinished setup, signed out, no network, interrupted, too many waiting, waiting for a yes, a no, no answer, and cancelled. These leave the count as it was. A success resets it, also one started by hand, and so does changing the steps or turning it on.
+- **Told once.** The first failure is told as before, those after it are not (unless it tells every run), and the pause is told once whatever it tells about its runs, because it will not run again by itself. A run that ends after the pause does not pause or tell again.
+- **The row says it** (paused, when, how many) with **Turn it back on**, which moves into the page when the row is open. The page adds since when it has failed. Run still works, and a success by hand does not turn it back on. Keeping a fix does not either; the card says that it is still paused.
+- It is kept on the automation (`failStreak`, `autoPaused`), so it survives a restart. Only the engine writes those two.
 
 ## Phones
 

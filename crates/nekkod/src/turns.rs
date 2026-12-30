@@ -2020,7 +2020,8 @@ impl Turns {
             "automations": !sandbox
                 && !external
                 && !crate::claude_policy::is_unattended(opts)
-                && new_automations(&shared.stores.settings.store.shared()),
+                && (turn::automation_tool::fixes(&loaded).is_some()
+                    || new_automations(&shared.stores.settings.store.shared())),
         });
         let mut tools = turn::turn_tools(&tool_input);
         if managed {
@@ -2252,6 +2253,7 @@ impl Turns {
             "contextBlock": &parts.stable,
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
+            "automationFix": loaded.get("automationFix").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
             "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
@@ -5600,6 +5602,7 @@ impl TurnTools {
                     model,
                     refused: refused.as_deref(),
                     github,
+                    fix: turn::automation_tool::fixes(&session),
                     ids: &nekko_automation::tasks::random_uuid,
                 },
             )

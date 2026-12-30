@@ -165,6 +165,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
   const mayMoved = !!patch && (patch.toolAccess !== undefined || (mayWas !== undefined && mayWas !== mayNow));
   const stepRows = draft ? draftSteps(stepsAfter)
     : patch?.steps ? stepChanges(patch, before?.steps ?? null, stepsNow, patch.toolAccess === undefined && live?.toolAccess === 'allowlist') : [];
+  const asksLess = stepRows.filter((r) => r.state === 'removed' && r.step.kind === 'approve').map((r) => r.step.name).join(', ');
   const order = patch?.steps && before ? orderBefore(patch, before.steps) : null;
   const stepsMoved = draft ? stepRows.length > 0 : !!order || stepRows.some((r) => r.state !== 'same');
   const stale = !!patch && !answered && !busy && live !== undefined && !before;
@@ -193,6 +194,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
           </Field>
         )}
         {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={stepRows} order={order} /></Field>}
+        {asksLess && <Field name="yes" label={tx('Your yes')}><span className="font-medium">{tx('It will no longer wait for your yes at "{step}".', { step: asksLess })}</span></Field>}
         {(draft || mayMoved) && (
           <Field name="may" label={tx('What it may do')}>
             {draft ? accessWords(draft) : <Changed was={mayWas} now={mayNow} />}
@@ -215,7 +217,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
       {answered ? (
         <div className="fade-in mt-4 flex min-w-0 items-center gap-2 text-sm text-ink-soft" role="status">
           <span style={{ color: 'var(--success)' }} aria-hidden="true"><CheckIcon className="h-4 w-4" /></span>
-          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : tx('You kept this change.')}</span>
+          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : (live?.autoPaused && !live.enabled ? tx('You kept this change. The automation is still paused.') : tx('You kept this change.'))}</span>
           <button type="button" className="btn btn-ghost ml-auto shrink-0" onClick={() => useStore.getState().setView('workflows')}>{tx('Open Automations')}</button>
         </div>
       ) : replaced ? (

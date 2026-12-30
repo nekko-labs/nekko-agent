@@ -161,22 +161,49 @@ sending that failed is not tried again by itself.
 | **Needs setup** | Something it uses was never connected | **Connect** it |
 | **Needs you** | An account it uses is signed out | **Sign in** again, then **Run it again** |
 | **No connection** | The internet or the service didn't answer | Nothing yet if the step may retry: it tries again after 1, 5 and 15 minutes, up to the number of retries you set. Otherwise **Run it again** |
+| **Interrupted** | Nekko Agent closed before it was done | **Run it again** if the work still needs doing |
+| **Not started** | 50 events were already waiting for it | **Run it again** later |
 | **Stopped** | Something else went wrong | **Ask Nekko to look**, which opens a chat about it |
 
 A step you didn't give any retries is never repeated by itself, because repeating it might send
 or change something twice.
 
+### Let Nekko suggest a fix
+
+**Ask Nekko to look** opens a chat that reads what the run said and looks for the cause. This uses a
+model, so it starts only when you press it. An automation set to **Local models only** is read by a
+model on this computer.
+
+If Nekko finds a fix, the chat shows it as a card with what it was before and what it would be.
+**Keep** saves it. Nothing changes until then, and Nekko tells you when it finds no fix. That chat
+can't run the automation, give it more access, change when it starts, or take away a step that asks
+for your yes. Pressing the button again opens the same chat.
+
+If your chats are answered by Claude Code or another agent app, the suggestion comes in words, without the card.
+
+### When it pauses itself
+
+After 3 failed runs in a row, an automation turns itself off, so it does not keep failing while you
+are away. It tells you once. Its row says **paused** and when, and has **Turn it back on**.
+
+- Only runs that started by themselves count, on a schedule or from an event.
+- Missing setup, a signed-out account, no connection, a run you cancelled and a question you didn't
+  answer or said no to do not count. A run that works starts the count again.
+- You can still press **Run** while it is paused, for example to test a fix. Keeping a fix does not
+  turn it back on.
+
 ## Notifications
 
 Each scheduled task's **Notify me** setting decides when a finished run tells you:
 
-- **When a run fails** (the default, also for scheduled tasks made before this setting existed),
+- **When a run fails** (the default, also for scheduled tasks made before this setting existed). Of
+  several failures in a row you are told the first, and then that it paused itself,
 - **After every run**, for digests, or
-- **Never**.
+- **Never**, except to ask for your yes or to say that it paused itself.
 
 Clicking a notification opens the Automations tab on that run. Notifications follow
 **Settings → Notifications → Desktop notifications**, and stay quiet while the Automations tab is on
-screen. A run cut short because the app quit is reported as a failure the next time it starts.
+screen. A run cut short because the app quit is reported the next time it starts.
 
 Phone notifications for failed runs are not available yet.
 

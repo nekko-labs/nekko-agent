@@ -214,6 +214,18 @@ describe('the card of a drafted automation (#5804)', () => {
     expect(host.textContent).toContain('You kept this change.');
   });
 
+  it('says it when a change stops asking for a yes, and that a kept fix leaves it paused', async () => {
+    const ask = { id: 'ask', name: 'Ask me', kind: 'approve' as const, run: 'Send it?' };
+    workflows = [{ ...live, steps: [step('a', 'one'), ask] }];
+    const fewer = changing({ steps: [{ keep: 'a' }] });
+    await show(fewer);
+    expect(host.querySelector('[data-proposal-field="yes"]')!.textContent).toContain('no longer wait for your yes at "Ask me"');
+    workflows = [{ ...live, updatedAt: 9, enabled: false, autoPaused: { at: 1, failures: 3, since: 1, runId: 'r' } }];
+    await act(async () => push({ workflows, runs: [] }));
+    await show(fewer, { answers: { c1: { did: 'kept', workflowId: 'w1' } } });
+    expect(host.textContent).toContain('The automation is still paused.');
+  });
+
   it('has no buttons once answered, replaced by a later draft, or where the person cannot act', async () => {
     const mine = resultOf({ kind: 'new', at: 1, draft });
     await show({ kind: 'new', at: 1, draft }, { messages: [{ toolResult: mine }, { toolResult: resultOf({ kind: 'new', at: 2, draft }, 'c2') }] });

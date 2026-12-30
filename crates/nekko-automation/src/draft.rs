@@ -43,6 +43,10 @@ pub struct Context<'a> {
     pub refused: Option<&'a str>,
     /// GitHub is connected, which a start on a GitHub event needs.
     pub github: bool,
+    /// The chat looks into why this automation (its id) stopped. It has read
+    /// what a run said, which anyone may have written, so its proposals are
+    /// held to that automation and to what cannot give it more ([`fix_refusal`]).
+    pub fix: Option<&'a str>,
     /// Fresh ids for its triggers (they key the poll cursors).
     pub ids: &'a dyn Fn() -> String,
 }
@@ -735,7 +739,7 @@ where
     if !input.is_object() {
         return Err("The call must be a JSON object.".into());
     }
-    match field(input, &["change"]) {
+    match ctx.fix.map(str::to_string).or_else(|| field(input, &["change"])) {
         Some(name) => propose_change(zone, input, &name, ctx),
         None => propose_new(zone, input, ctx),
     }
@@ -913,6 +917,11 @@ where
             s["allowedTools"] = json!(READ_ALLOWED);
         }
     }
+    if ctx.fix.is_some()
+        && let Some(why) = fix_refusal(&patch, &old, &new)
+    {
+        return Err(why);
+    }
     if new != old {
         let edits = new.iter().map(|s| stored(&s["id"]).map_or_else(|| json!({ "add": s }), |o| edit_of(o, s)));
         patch.insert("steps".into(), edits.collect());
@@ -952,6 +961,40 @@ where
         "updatedAt": wf.get("updatedAt").cloned().unwrap_or(Value::Null), "patch": patch,
     });
     Ok(Outcome::Ready { text, proposal })
+}
+
+/// Why a fix may not be proposed: it would do more than put right what
+/// stopped. The person sees every change on the card as well; this keeps text
+/// from a run from ever getting that far.
+fn fix_refusal(patch: &Map<String, Value>, old: &[Value], new: &[Value]) -> Option<String> {
+    if patch.get("toolAccess").and_then(Value::as_str) == Some("workspace") {
+        return Some("A fix may not let the automation do more than it may now. Leave out `changes_things`; if the work needs it, tell the user, who can change it on the Automations page.".into());
+    }
+    if patch.contains_key("triggers") {
+        return Some("A fix may not change what starts the automation. Give only `steps`.".into());
+    }
+    let asks = |s: &&Value| s["kind"] == "approve";
+    let at = |list: &[Value], id: &Value| list.iter().position(|s| &s["id"] == id);
+    const YES: &str = "A fix may not remove, change or go around the step that waits for the user's yes. Keep it, by its name alone, in its place.";
+    for ask in old.iter().filter(asks) {
+        let (Some(was), Some(now)) = (at(old, &ask["id"]), at(new, &ask["id"])) else { return Some(YES.into()) };
+        if &new[now] != ask {
+            return Some(YES.into());
+        }
+        // What came after the question still does.
+        if old[was + 1..].iter().any(|s| at(new, &s["id"]).is_some_and(|i| i < now)) {
+            return Some(YES.into());
+        }
+    }
+    // A failing step may not lead past a question it did not lead past before.
+    for (i, step) in new.iter().enumerate() {
+        let Some(to) = step.pointer("/onFailure/stepId").and_then(|id| at(new, id)) else { continue };
+        let before = old.iter().find(|o| o["id"] == step["id"]).and_then(|o| o.get("onFailure"));
+        if before != step.get("onFailure") && to > i && new[i..to].iter().any(|s| asks(&s)) {
+            return Some(YES.into());
+        }
+    }
+    None
 }
 
 /// "Make it 9 instead": a call with a time and no `start` keeps the days the

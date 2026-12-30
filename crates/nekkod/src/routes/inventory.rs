@@ -546,6 +546,7 @@ pub const PROFILE: &[&str] = &[
     "workflow:delete",
     "workflow:duplicate",
     "workflow:event",
+    "workflow:look",
     "workflow:run",
     "workflow:runs",
     "workflow:skillDefs",

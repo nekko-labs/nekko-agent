@@ -523,7 +523,8 @@ export interface WorkflowNeed {
 
 /** Why a run stopped, when it is something a person can act on in a known way. */
 export interface WorkflowRunReason {
-  kind: 'setup' | 'signIn' | 'network' | 'circles';
+  /** `busy`: too many events already waited. `interrupted`: the app quit in the middle. */
+  kind: 'setup' | 'signIn' | 'network' | 'circles' | 'busy' | 'interrupted';
   need?: WorkflowNeed;
 }
 
@@ -564,6 +565,12 @@ export interface WorkflowRun {
   message?: string;
   /** Absent on a failure nobody can name: its raw text is on the step. */
   reason?: WorkflowRunReason;
+  /** Which failure in a row this was, when it counts: nobody pressed Run, and it is not a matter of setup, sign-in or network. */
+  failStreak?: number;
+  /** The failure that made the automation pause itself. */
+  pausedIt?: boolean;
+  /** The chat where Nekko looks into why it stopped (`workflow:look`). */
+  lookedIn?: string;
   /** What it waits for, or was told, at its last question. */
   approval?: WorkflowApproval;
   /** The network was not there; the step tries again then (epoch ms). */
@@ -634,6 +641,10 @@ export interface Workflow {
   waitingSince?: number;
   /** What its steps use that is not set up yet. While there is any, no run starts and none fails. */
   needs?: WorkflowNeed[];
+  /** Failures in a row so far. The engine's own; a change to it is dropped. */
+  failStreak?: { count: number; since: number };
+  /** It kept failing and turned itself off. Gone when it is turned on again. The engine's own. */
+  autoPaused?: { at: number; failures: number; since: number; runId: string };
   /** A once automation that had its run, and how that went. Gone when it is turned on again. */
   ended?: 'done' | 'error';
   /**

@@ -22,6 +22,7 @@ fn call_with(input: Value, workflows: &[Value], change: impl FnOnce(&mut Context
         model: Some(("p", "m")),
         refused: None,
         github: true,
+        fix: None,
         ids: &ids,
     };
     change(&mut ctx);
@@ -560,4 +561,58 @@ fn a_change_adds_keeps_and_rewrites_the_step_that_asks() {
     plain["prCheckout"] = json!(true);
     let pr = steps(&plain, json!([{ "name": "Write" }, { "name": "Check", "ask_me": true }, { "name": "Send" }]));
     assert!(pr.unwrap_err().contains("checkout"));
+}
+
+/* ---------------------- a fix for one that stopped (#5816) ---------------------- */
+
+fn invoice() -> Value {
+    json!({ "id": "inv", "name": "Invoice", "toolAccess": "allowlist", "updatedAt": 5, "enabled": false,
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "7 9 * * *" }],
+        "steps": [
+            { "id": "make", "name": "Prepare", "kind": "shell", "run": "python3 inv.py" },
+            { "id": "ask", "name": "Ask me", "kind": "approve", "run": "Send it?" },
+            { "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft" },
+        ] })
+}
+
+fn fix(input: Value) -> Result<Outcome, String> {
+    let there = [invoice(), json!({ "id": "other", "name": "Other", "triggers": [], "steps": [] })];
+    call_with(input, &there, |c| c.fix = Some("inv"))
+}
+
+#[test]
+fn a_fix_is_a_change_to_the_automation_that_stopped_and_no_other() {
+    let steps = json!([{ "name": "Prepare", "do": "python3 invoice.py" }, { "name": "Ask me" }, { "name": "Send" }]);
+    for change in [json!({ "steps": steps }), json!({ "change": "Other", "steps": steps, "enabled": true })] {
+        let Outcome::Ready { proposal, .. } = fix(change).unwrap() else { panic!() };
+        assert_eq!((&proposal["kind"], &proposal["workflowId"]), (&json!("change"), &json!("inv")));
+        assert_eq!(
+            proposal["patch"],
+            json!({ "steps": [{ "keep": "make", "set": { "run": "python3 invoice.py" } }, { "keep": "ask" }, { "keep": "send" }] })
+        );
+    }
+    // With nothing to change it reads the automation, as the agent is told to do first.
+    assert!(matches!(fix(json!({})).unwrap(), Outcome::Current { .. }));
+}
+
+#[test]
+fn a_fix_cannot_give_it_more_or_go_around_the_yes() {
+    let (make, ask, send) = (json!({ "name": "Prepare" }), json!({ "name": "Ask me" }), json!({ "name": "Send" }));
+    for (steps, why) in [
+        (json!([make, send]), "removed"),
+        (json!([make, send, ask]), "asked after sending"),
+        (json!([{ "name": "Prepare", "if_fails": "Send" }, ask, send]), "led past it"),
+        (json!([make, { "name": "Ask me", "if_fails": "continue" }, send]), "a no goes on"),
+    ] {
+        let e = fix(json!({ "steps": steps })).expect_err(why);
+        assert!(e.contains("the user's yes"), "{why}: {e}");
+    }
+    let e = fix(json!({ "steps": [make, ask, send], "changes_things": true })).unwrap_err();
+    assert!(e.contains("may not let the automation do more"), "{e}");
+    let e = fix(json!({ "start": "minutes", "every": 1 })).unwrap_err();
+    assert!(e.contains("what starts"), "{e}");
+    // A step it adds only reads.
+    let added = json!([{ "name": "Check", "do": "Look for the file." }, make, ask, send]);
+    let Outcome::Ready { proposal, .. } = fix(json!({ "steps": added })).unwrap() else { panic!() };
+    assert_eq!(proposal["patch"]["steps"][0]["add"]["allowedTools"], json!(READ_ALLOWED));
 }

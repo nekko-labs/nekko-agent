@@ -1097,6 +1097,8 @@ export interface Session {
   knownRecipients?: string[];
   /** What the person did with each automation this chat proposed, by the proposing call's id. */
   automationAnswers?: Record<string, import('./workflows.js').AutomationAnswer>;
+  /** This chat looks into why a run stopped (`workflow:look`): it only reads, and proposes changes to this automation alone. */
+  automationFix?: { workflowId: string; runId: string };
   /** Connector kinds whose context this chat's turns do not fetch. */
   disabledConnectors?: string[];
   /**

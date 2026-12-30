@@ -73,6 +73,16 @@ app.whenReady().then(async () => {
       await check(`a command, its retry and its way on failure are said ${at}`, `(() => { const t = document.querySelector('[data-automation-proposal]').innerText; return ['Command', 'Before: npm test', 'Tries again after a failure: 1', 'Before: If it fails, back to Fix', 'If it fails, stop', 'Removed step'].every((s) => t.includes(s)); })()`);
       await check(`the command change fits ${at}`, fits);
       await shot(`command-${at}`);
+      await load(theme, 'fix');
+      await check(`a suggested fix shows before and after ${at}`, `${untouched} && document.querySelector('[data-automation-proposal]').innerText.includes('Before: python3 invoice.py send') && !document.querySelector('[data-proposal-field="yes"]')`);
+      await check(`the fix fits ${at}`, fits);
+      await shot(`fix-1-open-${at}`);
+      await click('[data-proposal-yes]');
+      await check(`a kept fix says it is still paused ${at}`, `${state('kept')} && document.querySelector('[data-automation-proposal]').innerText.includes('still paused') && !('enabled' in proposalFixture.updated[0].patch)`);
+      await shot(`fix-2-kept-${at}`);
+      await load(theme, 'unasked');
+      await check(`a change that stops asking says so ${at}`, `document.querySelector('[data-proposal-field="yes"]').innerText.includes('Ask me')`);
+      await shot(`unasked-${at}`);
     }
   } catch (e) { report.errors.push(String(e.stack || e)); await shot('failed').catch(() => {}); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
