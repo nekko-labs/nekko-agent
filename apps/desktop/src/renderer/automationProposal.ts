@@ -80,7 +80,8 @@ export function failWords(step: WorkflowStep, steps: readonly WorkflowStep[]): s
 }
 
 /** What is not an instruction to the agent, by name: a command runs as it is written. */
-const KIND: Record<string, string> = { shell: msg('Command'), action: msg('Action'), skill: msg('Skill'), workflow: msg('Automation') };
+const KIND: Record<string, string> = {
+  approve: msg('Waits for your yes'), shell: msg('Command'), action: msg('Action'), skill: msg('Skill'), workflow: msg('Automation') };
 export const kindWords = (step: WorkflowStep) => (KIND[step.kind] ? tx(KIND[step.kind]) : null);
 
 /** One line of a step's card: what it becomes, and what it was where that is known. */

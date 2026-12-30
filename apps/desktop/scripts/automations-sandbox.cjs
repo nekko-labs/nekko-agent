@@ -61,6 +61,10 @@ app.whenReady().then(async () => {
       }
       if (!base) {
         await check(`${theme}: a stop is said once, with the raw text folded`, "document.querySelectorAll('[data-run-problem]').length===1 && !document.querySelector('[data-run-problem] details').open");
+        await show('asks', theme);
+        await run("document.querySelector('[data-answer]').click()"); await sleep(500);
+        await capture(`asks-${theme}`);
+        await check(`${theme}: a waiting run shows its text and file`, "!!document.querySelector('[data-run-approval] textarea') && document.querySelector('[data-run-approval]').textContent.includes('invoice-12.pdf')");
         await show('needs-setup', theme);
         await check(`${theme}: setup is offered from the row`, "!!document.querySelector('[data-finish-setup]')");
       }

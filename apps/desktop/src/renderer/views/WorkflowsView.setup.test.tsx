@@ -49,6 +49,31 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
 
+describe('a run that waits for a yes (#5806)', () => {
+  const approval = { stepId: 'send', text: 'Dear Sam', files: [{ name: 'a.pdf', path: '/f/a.pdf', size: 3, sha256: 's' }], hash: 'h1', askedAt: 1, expiresAt: 9e12, editable: true };
+  const waiting = { ...failed, status: 'waiting', endedAt: undefined, message: undefined, steps: [], approval } as unknown as WorkflowRun;
+
+  it('shows all of it, and answers for exactly that question', async () => {
+    await show(workflow, [waiting]);
+    const answerWorkflowRun = vi.fn(async () => ({ ok: true }));
+    (window.nekko as unknown as Record<string, unknown>).answerWorkflowRun = answerWorkflowRun;
+    await press('Answer');
+    const box = host.querySelector<HTMLTextAreaElement>('[data-run-approval] textarea')!;
+    expect(box.value).toBe('Dear Sam');
+    expect(host.querySelector('[data-run-approval]')?.textContent).toContain('a.pdf');
+    await press('Yes, go on');
+    expect(answerWorkflowRun).toHaveBeenLastCalledWith({ runId: 'r', hash: 'h1', yes: true });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Dear Samantha');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('Yes, go on');
+    expect(answerWorkflowRun).toHaveBeenLastCalledWith({ runId: 'r', hash: 'h1', yes: true, text: 'Dear Samantha' });
+    await press('Not now');
+    expect(answerWorkflowRun).toHaveBeenLastCalledWith({ runId: 'r', hash: 'h1', yes: false });
+  });
+});
+
 describe('an automation that is not set up, or stopped (#5816)', () => {
   it('offers the connection in place of a failure', async () => {
     await show({ ...workflow, needs: [need] }, [failed]);
@@ -61,7 +86,7 @@ describe('an automation that is not set up, or stopped (#5816)', () => {
     expect(host.querySelectorAll('[data-needs]')).toHaveLength(1);
     expect(host.textContent).not.toContain(RAW);
     await press('Connect Gmail');
-    expect(openHypergatePane).toHaveBeenCalledWith('#credentials/gmail');
+    expect(openHypergatePane).toHaveBeenCalledWith('#connect/gmail');
   });
 
   it('says once where it stopped, with the raw text only under Technical details', async () => {

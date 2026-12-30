@@ -1,4 +1,4 @@
-//! Gmail drafts and sending for workflow actions (#6107, decision 0201): the
+//! Gmail drafts and sending for workflow actions (#6107, decision 0202): the
 //! message a draft is made of, the attachments it carries, and the two calls
 //! (`users.drafts.create`, `users.drafts.send`).
 //!

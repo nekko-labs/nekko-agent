@@ -140,9 +140,10 @@ export function draftPatch(draft: Draft): NewWorkflow {
     prCheckout: draft.prCheckout || null,
     runPolicy: draft.runPolicy ?? null,
     steps: draft.steps.map((s) => {
-      const { providerId, modelId, allowedTools, args, ...rest } = s;
+      const { providerId, modelId, allowedTools, args, files, editable, waitHours, ...rest } = s;
       const out: WorkflowStep = { ...rest };
       if (s.kind === 'skill' && args?.trim()) out.args = args;
+      if (s.kind === 'approve') Object.assign(out, { files: files?.map((f) => f.trim()).filter(Boolean), editable, waitHours });
       if (agent(s) && providerId && modelId) Object.assign(out, { providerId, modelId });
       if (agent(s) && draft.toolAccess === 'allowlist' && allowedTools?.length) out.allowedTools = allowedTools;
       return out;
@@ -714,6 +715,32 @@ function StepEditor({
               onChange={(e) => onPatch({ cwd: e.target.value || undefined })}
             />
           </div>
+        )}
+        {step.kind === 'approve' && (
+          <>
+            <textarea
+              className="input min-h-[56px] w-full resize-y text-xs"
+              placeholder={tx('What to show you. An earlier step\'s answer: {{steps.draft.output}}')}
+              value={step.run}
+              onChange={(e) => onPatch({ run: e.target.value })}
+            />
+            <textarea
+              className="input mt-2 min-h-[34px] w-full resize-y text-xs"
+              placeholder={tx('Files to show with it, one per line (optional)')}
+              value={step.files?.join('\n') ?? ''}
+              onChange={(e) => onPatch({ files: e.target.value ? e.target.value.split('\n') : undefined })}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-ink-soft">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={!!step.editable} onChange={(e) => onPatch({ editable: e.target.checked || undefined })} />
+                {tx('Let me change the text first')}
+              </label>
+              <label className="flex items-center gap-2">
+                {tx('Hours to wait for an answer')}
+                <input type="number" min={1} max={720} className="input w-20 py-1! tabular-nums" placeholder="72" value={step.waitHours ?? ''} onChange={(e) => onPatch({ waitHours: Number(e.target.value) || undefined })} />
+              </label>
+            </div>
+          </>
         )}
         {step.kind === 'skill' && <SkillStepFields step={step} skills={skills} onPatch={onPatch} />}
         {step.kind === 'workflow' && (

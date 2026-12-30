@@ -1799,6 +1799,8 @@
     "args",
     "continueOnError",
     "cwd",
+    "editable",
+    "files",
     "id",
     "kind",
     "modelId",
@@ -1811,6 +1813,7 @@
     "run",
     "timeoutSec",
     "tools",
+    "waitHours",
     "when",
     "with"
    ],

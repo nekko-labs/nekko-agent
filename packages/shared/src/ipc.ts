@@ -577,6 +577,7 @@ export const IpcChannels = {
   workflowCancel: 'workflow:cancel',
   workflowRuns: 'workflow:runs',
   workflowCheckSetup: 'workflow:checkSetup',
+  workflowAnswer: 'workflow:answer',
   workflowSkillDefs: 'workflow:skillDefs',
   /**
    * Feed an external event to the listeners. One door for every transport: the
@@ -2027,6 +2028,8 @@ export interface NekkoApi {
   listWorkflowRuns(workflowId?: string): Promise<WorkflowRun[]>;
   /** Look at what an automation still needs, now; kept on it as `needs`. */
   checkWorkflowSetup(id: string): Promise<import('./workflows.js').WorkflowNeed[]>;
+  /** Answer what a waiting run asks. The first answer wins. */
+  answerWorkflowRun(answer: { runId: string; hash: string; yes: boolean; text?: string }): Promise<import('./workflows.js').WorkflowAnswer>;
   /** Every skill a workflow's skill step can run, built-in first, then installs, other tools' and Claude Code plugins'. */
   listWorkflowSkillDefs(): Promise<import('./skills.js').SkillDef[]>;
   /** Offer an event to every listening workflow; returns the runs it started. */

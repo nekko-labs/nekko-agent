@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workflow, WorkflowRun } from '@nekko-agent/shared';
-import { decideNotification, decideReminderNotice, decideRunNotice, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
+import { decideNotification, decideReminderNotice, decideRunNotice, runNoticeKey, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
 
 const wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'> = {
   id: 'w1',
@@ -31,6 +31,15 @@ describe('workflow run notices', () => {
     const reason = { kind: 'signIn' as const, need: { kind: 'hypergate' as const, id: 'gmail', label: 'Gmail', stepIds: ['a'] } };
     const notice = decideRunNotice({ ...failed, reason, message: '"Check" is signed out of Gmail. Sign in again to carry on.' }, wf, ctx);
     expect(notice).toMatchObject({ title: 'Nightly dependency check needs you', body: '"Check" is signed out of Gmail. Sign in again to carry on.' });
+  });
+
+  it('asks what a waiting run asks even when told to stay quiet, and once per question', () => {
+    const approval = { stepId: 'b', text: 'Hi', files: [], hash: 'h1', askedAt: 5, expiresAt: 9 };
+    const asks = run({ status: 'waiting', endedAt: undefined, approval });
+    expect(decideRunNotice(asks, { ...wf, notify: 'off' }, ctx)).toMatchObject({ kind: 'run-waiting', title: 'Nightly dependency check needs your yes', body: 'Write it up' });
+    expect(runNoticeKey(asks, 5)).toBe('r1:h1');
+    expect(runNoticeKey(asks, 6)).toBeNull();
+    expect(runNoticeKey({ ...asks, status: 'running' }, 0)).toBeNull();
   });
 
   it('leaves a failure to the chat it was made in, unless asked to tell', () => {

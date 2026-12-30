@@ -1,6 +1,7 @@
 {
   "{name} needs setup": "{name} muss eingerichtet werden",
   "{name} needs you": "{name} braucht dich",
+  "{name} needs your yes": "{name} braucht dein Ja",
   "{name} stopped": "{name} hat angehalten",
   "A chat": "Ein Chat",
   "A step failed.": "Ein Schritt ist fehlgeschlagen.",

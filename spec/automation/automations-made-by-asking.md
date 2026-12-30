@@ -181,6 +181,20 @@ Every message says what happened, what it means for you, and one thing to do.
 
 A failure with nothing for you to do is written in Results and does not interrupt.
 
+### The step that waits for a yes (#5806)
+
+**Status: implemented on the computer, with engine and page tests. Answering from a phone is not built.**
+
+- An `approve` step shows `run` (a template) and `files` (in the automation's folder, links followed, at most 10 of 50 MB), and stops the run as `waiting`. What it shows is never shortened: too much is refused.
+- **The run is saved, not held.** Where it was (steps as they were, outputs so far, the event without its webhook secret) goes to `workflow-paused.json`; the task ends, and with it the turn and any model. A restart keeps it waiting. Edits to the automation apply from its next run.
+- **`workflow:answer { runId, hash, yes, text? }`.** `hash` names the exact question, and claiming it is one write under the file lock, so the first answer wins. The answers `answered`, `expired` and `changed` say why one did not count.
+- **A yes covers the bytes shown.** Files are hashed when asked, when answered, before the step right after the yes, and again before anything is sent. A different file asks again.
+- **Nothing sends without it.** An action marked `sends` (`gmail.sendDraft`) runs only after a yes in the same run. It spends that yes, and is tried once whatever its retries. This binds the yes to the run, not to the draft's contents in Gmail, which the engine cannot see.
+- **No answer is never a yes.** After `waitHours` (72 by default, at most 30 days) the run ends as cancelled. So does a no, unless `onFailure` names a step.
+- While one waits, Run opens it and the schedule starts no other. Events may each wait on their own.
+- It cannot be inside another automation's run or a pull request's checkout: neither can be left open. Every other approval in an unattended run is still refused.
+- The question is notified even when an automation tells nothing about its runs.
+
 ### Setup, and the kinds of message (#5816)
 
 **Status: implemented on the computer, with engine and page tests. Phones still show the run's plain message only.**
