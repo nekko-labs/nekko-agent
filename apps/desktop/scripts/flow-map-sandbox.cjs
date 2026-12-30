@@ -9,6 +9,11 @@ const path = require('node:path');
 const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
 const out = outputDir('Launch with layout-evidence-integration.cjs');
 useProfile(app, out);
+/** What the fixture can be asked to show. */
+const SHOW = {
+  fleet: `void flow.show('fleet')`, workflows: `void flow.show('workflows')`, 'fleet big': `void flow.show('fleet', { big: true })`,
+  'fleet off': `void flow.show('fleet', { off: true })`, 'workflows off': `void flow.show('workflows', { off: true })`,
+};
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
   isolate(session, { devtools: true });
@@ -22,8 +27,11 @@ app.whenReady().then(async () => {
   win.webContents.debugger.attach('1.3');
   const cdp = (method, params) => win.webContents.debugger.sendCommand(method, params);
   const press = async (selector, settle = 900) => {
-    const p = await run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x + Math.min(r.width / 2, 40)), y: Math.round(r.y + Math.min(r.height / 2, 12)) }; })()`);
-    if (!p) throw Error('Missing ' + selector);
+    const { root } = await cdp('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector });
+    if (!nodeId) throw Error('Missing ' + selector);
+    const [left, top, right, , , bottom] = (await cdp('DOM.getBoxModel', { nodeId })).model.border;
+    const p = { x: Math.round(left + Math.min((right - left) / 2, 40)), y: Math.round(top + Math.min((bottom - top) / 2, 12)) };
     await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...p });
     await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...p });
     await sleep(settle);
@@ -37,8 +45,8 @@ app.whenReady().then(async () => {
     win.setContentSize(width, width < 720 ? 780 : 820);
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 100 && !(await run('!!window.flow')); i++) await sleep(100);
-    await run(`document.documentElement.dataset.theme='${theme}'`);
-    await run(`void flow.show('${page}', ${JSON.stringify(opts)})`);
+    await run(theme === 'light' ? `document.documentElement.dataset.theme='light'` : `document.documentElement.dataset.theme='dark'`);
+    await run(SHOW[page + (opts.big ? ' big' : opts.off ? ' off' : '')]);
     await sleep(700);
     // Fleet's introduction opens on the first visit.
     if (await run(`!!document.querySelector('.fleet-guide')`)) await press('[data-fleet-setup-open]', 500);
