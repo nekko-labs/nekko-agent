@@ -136,7 +136,7 @@ struct PlanLine: View {
 
     private static func status(_ step: PlanStep, current: Bool) -> String {
         if current { return String(localized: "In progress") }
-        switch step.status {
+        return switch step.status {
         case .done: String(localized: "done")
         case .skipped: String(localized: "skipped")
         case .active, .pending: String(localized: "not done")
