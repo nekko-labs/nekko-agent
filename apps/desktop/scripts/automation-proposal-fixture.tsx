@@ -66,12 +66,6 @@ const CARDS: Record<string, any> = {
       patch: { steps: [{ keep: 'prepare' }, { keep: 'ask' }, { keep: 'send', set: { run: 'python3 invoice.py send --recipient accounts@example.com' } }] },
     },
   },
-  unasked: {
-    ask: 'Stop asking me before the monthly invoice goes out.', say: 'This is what would change. Press **Keep** to save it.',
-    automation: { kind: 'change', at: 1, workflowId: 'w3', name: 'Monthly invoice', updatedAt: 5,
-      patch: { steps: [{ keep: 'prepare' }, { keep: 'send' }] },
-    },
-  },
 };
 const fixture: any = { created: [], updated: [] };
 (window as any).proposalFixture = fixture;

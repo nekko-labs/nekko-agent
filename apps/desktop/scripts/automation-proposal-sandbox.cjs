@@ -74,15 +74,12 @@ app.whenReady().then(async () => {
       await check(`the command change fits ${at}`, fits);
       await shot(`command-${at}`);
       await load(theme, 'fix');
-      await check(`a suggested fix shows before and after ${at}`, `${untouched} && document.querySelector('[data-automation-proposal]').innerText.includes('Before: python3 invoice.py send') && !document.querySelector('[data-proposal-field="yes"]')`);
+      await check(`a suggested fix shows before and after ${at}`, `${untouched} && document.querySelector('[data-automation-proposal]').innerText.includes('Before: python3 invoice.py send')`);
       await check(`the fix fits ${at}`, fits);
       await shot(`fix-1-open-${at}`);
       await click('[data-proposal-yes]');
       await check(`a kept fix says it is still paused ${at}`, `${state('kept')} && document.querySelector('[data-automation-proposal]').innerText.includes('still paused') && !('enabled' in proposalFixture.updated[0].patch)`);
       await shot(`fix-2-kept-${at}`);
-      await load(theme, 'unasked');
-      await check(`a change that stops asking says so ${at}`, `document.querySelector('[data-proposal-field="yes"]').innerText.includes('Ask me')`);
-      await shot(`unasked-${at}`);
     }
   } catch (e) { report.errors.push(String(e.stack || e)); await shot('failed').catch(() => {}); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

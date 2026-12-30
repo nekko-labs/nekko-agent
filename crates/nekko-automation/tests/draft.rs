@@ -600,9 +600,9 @@ fn a_fix_cannot_give_it_more_or_go_around_the_yes() {
     let (make, ask, send) = (json!({ "name": "Prepare" }), json!({ "name": "Ask me" }), json!({ "name": "Send" }));
     for (steps, why) in [
         (json!([make, send]), "removed"),
-        (json!([make, send, ask]), "asked after sending"),
+        (json!([make, send, ask, { "name": "Tell", "do": "Say it went out." }]), "asked after sending"),
         (json!([{ "name": "Prepare", "if_fails": "Send" }, ask, send]), "led past it"),
-        (json!([make, { "name": "Ask me", "if_fails": "continue" }, send]), "a no goes on"),
+        (json!([make, { "name": "Ask me", "do": "All good?" }, send]), "asked in other words"),
     ] {
         let e = fix(json!({ "steps": steps })).expect_err(why);
         assert!(e.contains("the user's yes"), "{why}: {e}");
