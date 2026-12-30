@@ -164,7 +164,9 @@ function Filters({ page, items, tags, narrow, onTag, children }: { page: Page; i
 /** What one step does, in full, and a way to change it by saying so. */
 function StepDetail({ item, stop, onAsk }: { item: FlowItem; stop: Stop; onAsk: (text: string) => void }) {
   const steps = item.workflow!.steps, step = steps.find((s) => s.id === stop.stepId);
-  const text = step && (step.kind === 'action' ? Object.values(step.params ?? {}).filter(Boolean).join('\n') : step.kind === 'skill' ? [step.run, step.args].filter(Boolean).join(' ') : runWords(step, step.run, steps));
+  const raw = step && (step.kind === 'action' ? Object.values(step.params ?? {}).filter(Boolean).join('\n') : step.kind === 'skill' ? [step.run, step.args].filter(Boolean).join(' ') : step.run);
+  // Another step's result by that step's name; a command stays exactly as it runs.
+  const text = raw && (step.kind === 'shell' ? raw : runWords({ kind: 'approve' }, raw, steps));
   const first = tx('Ask me first');
   return <>
     <p>{step ? tx('Tell me what to change here, or what to add after it.') : tx('Tell me when it should start instead.')}</p>

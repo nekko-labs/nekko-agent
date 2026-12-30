@@ -57,7 +57,7 @@ The map does not need Kitt to be finished, and Kitt does not need to know how th
 
 ## Narrow
 
-Under 720 px (a phone's browser, a narrow pane) it is one column: people and computers are headings, automations are rows, and the apps are a rail that stays at the right edge, so each line still ends at its app. What needs the person is the first filter.
+Under 720 px (a phone's browser, a narrow pane) it is one column: people and computers are headings, automations are rows, and the apps are a rail that stays at the right edge, so each line still ends at its app. What needs the person is the first filter. Under a finger, everything that can be tapped is at least 36 px tall. `[run 2026-12-31 in Safari on an iPhone simulator and with real taps in Chrome on an Android emulator, with made-up data]`
 
 ## Privacy
 

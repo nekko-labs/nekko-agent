@@ -164,6 +164,14 @@
 .flow[data-narrow] .flow-tags { order: -1; flex-basis: 100%; max-width: none; }
 .flow[data-narrow] .flow-tag button { width: 28px; height: 28px; }
 
+@media (pointer: coarse) {
+  .flow-send { width: 44px; height: 44px; }
+  .flow-tag button, .flow[data-narrow] .flow-tag button { width: 40px; height: 36px; }
+  .flow-tag { padding-block: 0; }
+  .flow-narrow .flow-person { min-width: 44px; min-height: 44px; text-align: start; }
+  .flow[data-narrow] .flow-filters .quiet-tab { min-height: 44px; }
+}
+
 /* Kitt is a character, so its fur keeps its own colours in every theme; its outline follows light and dark. */
 .kitt { flex: none; overflow: visible; }
 .kitt-base { fill: #f6eee3; }

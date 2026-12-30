@@ -104,6 +104,6 @@ function Fixture() {
     setScene((s) => ({ page, n: s.n + 1 }));
   };
   Object.assign(window, { flow: { show, calls, store: useStore } });
-  return <div style={{ height: '100vh' }} className="bg-paper" key={scene.n}>{scene.page === 'fleet' ? <FleetView /> : <WorkflowsView />}</div>;
+  return <div style={{ height: '100dvh' }} className="bg-paper" key={scene.n}>{scene.page === 'fleet' ? <FleetView /> : <WorkflowsView />}</div>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

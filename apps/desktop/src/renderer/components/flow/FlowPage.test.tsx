@@ -161,6 +161,16 @@ describe('the flow map page', () => {
     expect(useFlowScope.getState().open).toBeNull();
     api.computerRead.mockImplementation(async (_id: string, channel: string) => (channel === 'workflows:list' ? [{ id: 'x', name: 'Far away', enabled: true, shape: ['start:schedule', 'action:gmail'] }] : []));
   });
+  it('a step says whose result it uses by name', async () => {
+    const app = { id: 'b', name: 'Write it', kind: 'action', run: 'gmail.createDraft', params: { body: '{{steps.a.output}}' } };
+    workflows = [wf('one', 'One', { steps: [wf('one', 'One').steps[0], app] })];
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
+    await click('[data-flow-item="here/one"]');
+    await click('[data-flow-stop="s:b"]');
+    expect(q('.flow-step-text')?.textContent).toBe('[Shows what "Read it" made]');
+  });
   it('a chat that was deleted is not used again', async () => {
     await click('[data-flow-item="here/one"]');
     await type('Make it quicker');
