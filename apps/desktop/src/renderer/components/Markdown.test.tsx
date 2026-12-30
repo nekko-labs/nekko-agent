@@ -75,8 +75,7 @@ describe('remote images', () => {
     const out = html('![Wall mount](https://hamilex.example/a.jpeg)');
     expect(out).toContain('data-state="blocked"');
     expect(out).toMatch(/>Load image<.*>From hamilex\.example</);
-    expect(out).toContain('Always load from this source');
-    expect(out).toContain('>Ignore<');
+    expect(out).toMatch(/>Load image<.*role="group" aria-labelledby="([^"]+)".*id="\1"[^>]*>Automatically load images from this source\?<.*>Always load<.*>Ignore</);
     expect(out).not.toContain('Not from a search');
     expect(out).not.toContain('Loading it contacts');
   });

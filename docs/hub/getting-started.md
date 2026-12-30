@@ -6,6 +6,8 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 ## Starting a chat on your phone
 
+For a local model with a draft, pick the full model. The computer loads its configured draft with it. Draft helpers are not separate chat choices on paired phones.
+
 On iPhone and Android, the row under your message holds **Configurations**, the model, and how much of the context window is used. Tap **Configurations** to choose the computer and folder the chat runs in and what it may do without asking. Tap the model to change it: the effort slider and your account's usage limits stay at the bottom of the list. The two thin lines under the model's name are its effort and how close that account is to its limit (green, then amber, then red). The chip after **+** switches between Chat, Photo, Video and Voice. Swipe down on the message box to put it away; while a long message is scrolled, the swipe scrolls it first. Connection help appears above the composer when needed.
 
 On desktop, an empty message box offers two voice buttons. The **microphone** dictates into the box. **Talk** (the sound bars) is a conversation: say something and pause, Nekko Agent sends it, reads the reply aloud with one of your computer's own voices, then listens again. Press it again to end it. Talk also ends if you say nothing for 40 seconds, if a reply takes over five minutes, if the chat needs your answer, or if the computer locks. **Send** takes Talk's place once you type or attach something. Talk isn't offered in Photo and Voice chats.
@@ -125,7 +127,7 @@ For UI work, Nekko is instructed to show the actual before/after screenshots in 
 
 Web searches default to a short answer with sources. Ask for a detailed comparison when you need one. On desktop, expand search activity to see intermediate steps. Photos from results load automatically as you scroll. Open a photo to browse its group at full size.
 
-Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. **Load image** loads just one image. **Always load from this source** and **Ignore** remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
+Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. **Load image** loads just one image. Below it, “Automatically load images from this source?” groups **Always load** and **Ignore**. Both choices remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
 
 ## Make it yours
 
