@@ -32,7 +32,7 @@ User intent: motion should never fight the user or cost frames, the Local Web UI
 
 ## Worst-case data
 
-- **Long unbroken text wraps.** Chat bubbles, inline code and error rows wrap a long path, hash or URL (`overflow-wrap: anywhere`); code blocks keep their own horizontal scroll.
+- **Long unbroken text wraps.** Chat bubbles, inline code and error rows wrap a long path, hash or URL (`overflow-wrap: anywhere`); so do code blocks marked as plain text or with no language. Blocks in a programming or shell language keep their lines and their own horizontal scroll.
 - **Right-to-left text.** Markdown paragraphs, list items and headings, and chat, file and folder names carry `dir="auto"`.
 - **Truncation keeps what matters.** Model ids, file names and paths lose their middle, not their end (`MiddleTruncate`), with the full text as the tooltip: the folder picker, file pane header, file tree, downloads, model library and provider model lists. Truncated chat, group and window names have a `title`.
 - **Controls stay reachable.** A long folder path no longer pushes the folder picker's revoke button out; a long file name no longer hides the file pane's Save and Reveal; a long automation cadence truncates and the row wraps instead of squeezing the title to nothing.
