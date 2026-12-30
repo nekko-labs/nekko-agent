@@ -37,6 +37,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
+| A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 
 ## Live dashboard voice gaps (current worktree, native-unverified)
@@ -83,6 +84,7 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | Feature | iPhone | Android | Gap / follow-up |
 | --- | --- | --- | --- |
 | Large + menu rows, Mode (or New chat) last opening into Agent / Photo / Video, and **Files** over `attachment:upload` ([spec](iphone-add-menu-mode-and-files.md)) | Built 2026-12-09, simulator-tested | Old menu order; uploads only video clips (`ClipTray`) | Android: same order and a Files row reusing `ClipTray`'s upload ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
+| Videos from the photo library, in a chat and in New chat ([spec](iphone-add-menu-mode-and-files.md#videos)) | Built 2026-12-29, simulator-tested | In a chat only (`ClipTray`) | Android: videos in New chat, with the Files row ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
 
 ## Chat groups and tags (#3334)
 
@@ -134,6 +136,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | --- | --- | --- |
 | [iPhone transcript and Simple configuration](iphone-simple-and-expert-modes.md) ([#5535](https://github.com/nekko-labs/nekko-agent/issues/5535)) | Move suggested drafts below replies, narrow outgoing prompts, simplify the configuration chip and use one caret row with a checkmark for completed work. | [#5541](https://github.com/nekko-labs/nekko-agent/issues/5541) |
 | [Live composer dictation and turn background](phone-composer-mode-line.md) (iPhone [#5524](https://github.com/nekko-labs/nekko-agent/issues/5524), physical verification pending) | Match the first-use and draft-only dictation flow, on-device-only preview, and listening and turn glow across New chat, paired chat and phone-only chat. When New chat takes the glow, light the ground behind its box too (the iPhone's rounded rise under a glass box, 2026-12-24), so the gutters do not frame a dark block; Android's chat box is solid, so chats show no difference today. | [#5525](https://github.com/nekko-labs/nekko-agent/issues/5525) |
+| [Agents' rows fade softly before the slim bar](phone-composer-panel-and-create-menu.md) (iPhone [#6084](https://github.com/nekko-labs/nekko-agent/issues/6084)) | The list stops at a straight edge above the bar; give it the same long, uneven fade. | [#6085](https://github.com/nekko-labs/nekko-agent/issues/6085) |
 | [The chat glow is smoke](phone-composer-mode-line.md) (iPhone [#6006](https://github.com/nekko-labs/nekko-agent/issues/6006)) | Replace the curtain with the same smoke, drawn small by the graphics chip. | [#6007](https://github.com/nekko-labs/nekko-agent/issues/6007) |
 | [Whose turn it is while listening, and what you can say](phone-composer-mode-line.md) (iPhone [#5596](https://github.com/nekko-labs/nekko-agent/issues/5596)) | The turn line, the two glow colours with lit edges, and the list of phrases from the message box and Settings. | [#5598](https://github.com/nekko-labs/nekko-agent/issues/5598) |
 | [A chat started on this phone opens with its first message moving to the top](phone-composer-mode-line.md) (iPhone [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)) | Chats with a computer have the motion; a phone-only chat opens on a separate screen without it. | [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186) |
@@ -280,6 +283,7 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 | A reply's `secure-run` block, filled in on the computer the chat runs on ([spec](../chat/secure-run-card.md)); the phone says so instead of drawing a form | Implemented 2026-12-27 ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931)) | Implemented 2026-12-27 ([#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) | None |
+| The card of an automation drafted in a chat, with Turn on or Keep ([spec](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804)) | Not implemented: the reply says it in words, and it is turned on at the computer | Not implemented: the same | [#5832](https://github.com/nekko-labs/nekko-agent/issues/5832) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished

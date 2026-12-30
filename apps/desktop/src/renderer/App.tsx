@@ -41,8 +41,10 @@ import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { UpdateMoments } from './components/UpdateMoments.js';
 import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
 import { NetworkAskDialog } from './components/NetworkAskDialog.js';
+import { PhoneAutomationsDialog } from './components/PhoneAutomationsAsk.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
@@ -442,9 +444,11 @@ export function App() {
       {settings?.themePreset === 'winter' && <WinterBackground />}
       <ErrorBoundary label={msg('Customize')}><CustomizeExperience /></ErrorBoundary>
       <ErrorBoundary label={msg('Updates')}><UpdateBanner /></ErrorBoundary>
+      <ErrorBoundary label={msg('Updates')}><UpdateMoments /></ErrorBoundary>
       {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
       <ErrorBoundary label={msg('Updates offer')}><UpdatesDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Network access')}><NetworkAskDialog /></ErrorBoundary>
+      <ErrorBoundary label={msg('Phone automations')}><PhoneAutomationsDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Notices')}><AppNotices /></ErrorBoundary>
       <ErrorBoundary label={msg('Pairing')}><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

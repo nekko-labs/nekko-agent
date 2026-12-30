@@ -1,4 +1,7 @@
 import XCTest
+import UniformTypeIdentifiers
+import PhotosUI
+import SwiftUI
 import NekkoKit
 import NekkoProtocol
 @testable import NekkoNative
@@ -54,6 +57,15 @@ final class FileTrayTests: XCTestCase {
         tray.add([try file(0, name: "empty.txt")])
         XCTAssertTrue(tray.files.isEmpty)
         XCTAssertEqual(tray.error, "empty.txt is empty.")
+    }
+
+    /// A screen recording is a video; a Live Photo, which holds a movie, stays a photo.
+    func testVideosAreToldFromPhotos() {
+        XCTAssertTrue(PhotosPickerItem.isVideo([.quickTimeMovie]))
+        XCTAssertTrue(PhotosPickerItem.isVideo([.mpeg4Movie]))
+        XCTAssertFalse(PhotosPickerItem.isVideo([.heic]))
+        XCTAssertFalse(PhotosPickerItem.isVideo([.livePhoto, .heic, .quickTimeMovie]))
+        XCTAssertFalse(PhotosPickerItem.isVideo([]))
     }
 
     func testARefusalKeepsTheFileToTryAgain() async throws {

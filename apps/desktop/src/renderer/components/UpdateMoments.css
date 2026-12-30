@@ -1,0 +1,109 @@
+/*
+ * The big update screens (spec/desktop/update-prompts.md): giant type on the
+ * theme's own fill. Every colour is a token; `--moment-ink` is the text on
+ * `--cta`, picked for contrast in UpdateMoments.tsx.
+ */
+.moment-overlay { padding: 28px; }
+.moment { overflow: hidden; border-radius: var(--radius-2xl); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-float); animation: moment-in var(--dur-slow) var(--ease-out); }
+.moment-sheet { width: min(1080px, 100%); height: min(720px, 100%); }
+.moment-pop { width: min(640px, 100%); max-height: 100%; overflow-y: auto; }
+.moment-body { height: 100%; outline: none; }
+.moment strong { display: block; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 0.9; letter-spacing: -0.065em; white-space: nowrap; }
+@keyframes moment-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes moment-fade { from { opacity: 0; } }
+
+.moment-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.moment-btn { flex: none; height: 44px; padding: 0 20px; border-radius: var(--radius-lg); font-size: 16px; font-weight: 500; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.moment-btn:active { transform: scale(0.97); }
+.moment button:focus-visible, .moment-panel-list:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.moment-btn-primary { background: var(--cta); color: var(--moment-ink); }
+.moment-btn-quiet { background: var(--surface-2); }
+.moment-btn-on-fill { background: var(--moment-ink); color: var(--cta); }
+@media (hover: hover) {
+  .moment-btn-primary:hover { background: color-mix(in srgb, var(--cta) 90%, var(--moment-ink)); }
+  .moment-btn-quiet:hover { background: color-mix(in srgb, var(--surface-2) 92%, var(--ink)); }
+  .moment-btn-plain:hover { background: var(--surface-2); }
+  .moment-btn-on-fill:hover { background: color-mix(in srgb, var(--moment-ink) 90%, var(--cta)); }
+  .moment-btn-plain-on-fill:hover { background: color-mix(in srgb, var(--moment-ink) 12%, transparent); }
+}
+
+/* A few weeks behind. */
+.moment-offer { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+.moment-scene { display: flex; width: 100%; flex-direction: column; align-items: center; animation: moment-in var(--dur-slow) var(--ease-out); }
+.moment-window { width: min(560px, 100%); padding: 20px; border-radius: var(--radius-xl); background: var(--paper); box-shadow: var(--shadow-float); }
+.moment-window-name { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.moment-row { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 20px; }
+.moment-row-text { min-width: 0; }
+.moment-row-text b { display: block; overflow: hidden; font-weight: 500; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.moment-row-text small { font-size: 12px; color: var(--ink-faint); }
+.moment-row-end { position: relative; flex: none; width: 104px; height: 28px; font-size: 14px; font-weight: 500; }
+.moment-row-end i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: var(--radius-lg); font-style: normal; }
+.moment-row-action { background: var(--surface-2); animation: moment-press var(--dur-med) var(--ease-out) calc(900ms + var(--row) * 600ms) forwards; }
+.moment-row-done { animation: moment-fade var(--dur-med) var(--ease-out) calc(900ms + var(--row) * 600ms) backwards; }
+@keyframes moment-press { to { opacity: 0; } }
+.moment-headline { margin-top: 40px; font-size: clamp(28px, 6.2vw, 68px); font-weight: 700; line-height: 1.15; letter-spacing: -0.045em; text-align: center; }
+.moment-dots { display: flex; margin-top: 12px; }
+.moment-dots button { padding: 12px 4px; }
+.moment-dots i { display: block; width: 28px; height: 4px; border-radius: 999px; background: var(--ink); opacity: 0.2; transition: opacity var(--dur-med) var(--ease-out); }
+.moment-dots [aria-current='true'] i { opacity: 0.8; }
+.moment-offer .moment-buttons { margin-top: 20px; justify-content: center; }
+.moment-fine { margin-top: 16px; font-size: 12px; color: var(--ink-faint); }
+
+/* A very old version. */
+.moment-field { position: relative; height: min(280px, 34vh); background: var(--surface-2); }
+.moment-layer { position: absolute; inset: 0; overflow: hidden; }
+.moment-tide { background: var(--cta); color: var(--moment-ink); transition: clip-path var(--dur-slow) linear; }
+.moment-field strong { position: absolute; bottom: -0.05em; left: 28px; font-size: min(260px, 32vh, 34vw); }
+.moment-pad { padding: 28px 32px 32px; }
+.moment-missed { display: grid; gap: 12px; margin-bottom: 28px; }
+.moment-missed li { display: flex; align-items: baseline; gap: 16px; font-size: 20px; letter-spacing: -0.01em; opacity: 0; transform: translateY(8px); transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out); }
+.moment-missed li[data-on='true'] { opacity: 1; transform: none; }
+.moment-missed b { font-weight: 600; }
+.moment-missed span { width: 40px; flex: none; font-size: 14px; color: var(--ink-faint); }
+
+/* Downloading, then ready. */
+.moment-progress { position: relative; height: 100%; min-height: min(440px, 80vh); overflow: hidden; }
+.moment-progress[data-failed='true'] { min-height: 100px; }
+.moment-progress strong { position: absolute; bottom: -0.05em; left: 28px; font-size: min(440px, 38vw, 62vh); }
+.moment-pop .moment-progress strong { font-size: min(280px, 38vw, 50vh); }
+.moment-progress strong.moment-word { bottom: 0.16em; font-size: min(300px, 28vw, 50vh); }
+.moment-pop .moment-progress strong.moment-word { font-size: min(200px, 28vw, 40vh); }
+.moment-progress small { margin-left: 0.16em; font-size: 0.3em; letter-spacing: 0; }
+.moment-over { position: absolute; top: 28px; right: 32px; left: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; transition: color var(--dur-med) var(--ease-out); }
+.moment-over p { margin-right: auto; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.moment-pop .moment-over p { font-size: 20px; }
+.moment-progress[data-full='true'] .moment-over { color: var(--moment-ink); }
+.moment-progress[data-full='true'] .moment-btn-on-fill { color: var(--cta); }
+
+/* What's new. */
+.moment-panel { display: grid; height: 100%; grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr); }
+.moment-panel-field { position: relative; overflow: hidden; background: var(--cta); color: var(--moment-ink); }
+.moment-panel-field strong { position: absolute; bottom: -0.04em; left: 22px; font-size: min(184px, 15.5vw); animation: moment-in var(--dur-slow) var(--ease-out); }
+.moment-panel-main { display: flex; min-width: 0; min-height: 0; flex-direction: column; padding: 40px; }
+.moment-panel-head { display: flex; min-height: 32px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 28px; }
+.moment-panel-head h3 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.moment-tabs { display: flex; gap: 4px; }
+.moment-tabs button { height: 32px; padding: 0 12px; border-radius: var(--radius-lg); font-size: 14px; font-weight: 500; color: var(--ink-soft); transition: background-color var(--dur-med) var(--ease-out); }
+.moment-tabs [aria-pressed='true'] { background: var(--surface-2); color: var(--ink); }
+.moment-panel-list { display: grid; min-height: 0; flex: 1; align-content: start; gap: 20px; overflow-y: auto; animation: moment-fade var(--dur-med) var(--ease-out); }
+.moment-panel-list b { display: block; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.moment-panel-list span { font-size: 14px; color: var(--ink-soft); }
+.moment-panel .moment-buttons { padding-top: 24px; }
+.moment-link { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
+@media (hover: hover) { .moment-link:hover { text-decoration: underline; } }
+
+/* Right after updating. */
+.moment-arrived .moment-body { display: flex; min-height: min(420px, 80vh); flex-direction: column; padding: 32px; background: var(--cta); color: var(--moment-ink); }
+.moment-arrived p { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.moment-arrived strong { margin: auto 0 16px -8px; font-size: min(260px, 36vw, 42vh); }
+
+@media (max-width: 767px) {
+  .moment-overlay { padding: 12px; }
+  .moment-panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: 120px minmax(0, 1fr); }
+  .moment-panel-field strong { font-size: 112px; }
+  .moment-panel-main, .moment-pad { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moment, .moment-scene, .moment-panel-field strong { animation-name: moment-fade; }
+  .moment-missed li { transform: none; }
+}

@@ -406,7 +406,7 @@ impl ChatHost {
         let _resolved =
             Resolved { shared: self.0.shared.clone(), call_id: str_at(call, "id").unwrap_or_default().to_string() };
         if folders.is_empty() {
-            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false).await;
+            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false, None).await;
         }
         let granted = self.0.turns.request_folder_approval(&self.0.shared, call, reason).await;
         if granted {

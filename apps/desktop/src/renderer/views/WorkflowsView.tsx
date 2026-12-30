@@ -29,6 +29,9 @@ import {
 import { useStore } from '../store.js';
 import { Badge, EmptyHint, StatusDot, Toggle } from '../components/primitives/index.js';
 import { WorkflowCanvas } from '../components/WorkflowCanvas.js';
+import { PausedItself, RunProblem, SetupNeeded, runTone } from '../components/AutomationRunNotes.js';
+import { RunApproval } from '../components/RunApproval.js';
+import { startWords } from '../automationProposal.js';
 import { AutomationsPausedLine } from '../components/AutomationsPane.js';
 import { WorkflowEditor, type WorkflowSeed } from '../components/WorkflowEditor.js';
 import { TemplateGallery, TemplateSetup, templateSeed } from '../components/TemplateGallery.js';
@@ -36,6 +39,7 @@ import { FirstWorkflowWizard } from '../components/FirstWorkflowWizard.js';
 import { setAutomationsPaused } from '../automationsPause.js';
 import { ComputerIcon, PlusIcon } from '../icons.js';
 import { SystemAutomations } from '../components/SystemAutomations.js';
+import { dismissIntro, introSeen } from '../components/PageIntro.js';
 import { STATUS } from '../tokens.js';
 import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
@@ -58,10 +62,17 @@ import { tx, useTexts, msg } from '../texts.js';
 const STATUS_TONE: Record<WorkflowRunStatus, { color: string; label: string }> = {
   queued: { color: STATUS.neutral, label: msg('queued') },
   running: { color: STATUS.running, label: msg('running') },
+  waiting: { color: 'var(--attention)', label: msg('waiting for your yes') },
   success: { color: STATUS.success, label: msg('passed') },
-  failure: { color: STATUS.danger, label: msg('failed') },
+  failure: { color: STATUS.danger, label: msg('stopped') },
   cancelled: { color: STATUS.neutral, label: msg('cancelled') },
 };
+
+/** A run's dot and word: a stop with a known reason is not said in red. */
+const toneOf = (run: WorkflowRun) => runTone(run) ?? STATUS_TONE[run.status];
+
+/** What started a run. A schedule's own label is its cron, which few people read. */
+const startedBy = (r: WorkflowRun) => (r.triggerKind === 'schedule' ? tx('On a schedule') : r.triggerLabel || r.triggerKind);
 
 /** Rows drawn per group before the "show all" toggle, so hundreds stay fast. */
 const ROWS_PER_GROUP = 12;
@@ -104,6 +115,8 @@ export function WorkflowsView() {
   const [picking, setPicking] = useState(false);
   const [setup, setSetup] = useState<WorkflowTemplate | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** Said once after the update that brought the ones made in chats in here. */
+  const [oneListSeen, setOneListSeen] = useState(() => introSeen('one-list'));
   const paused = useStore((s) => s.settings?.automationsPaused === true);
   const ciRunnersFocus = useStore((s) => s.ciRunnersFocus);
   // The sub-navigation's page: the task list, or this Mac's CI runners.
@@ -192,9 +205,18 @@ export function WorkflowsView() {
     setBusyId(wf.id);
     try {
       const run = await window.nekko.runWorkflow(wf.id);
-      if (!run) pushToast('error', tx("\"{name}\" didn't start. It may already be running, or have no steps.", { name: wf.name }));
+      const needs = run ? [] : await window.nekko.checkWorkflowSetup(wf.id).catch(() => []);
+      // Nothing ran and nothing failed: open it on what is left to connect.
+      if (needs?.length || run?.reason?.kind === 'setup') setExpanded(wf.id);
+      else if (!run) pushToast('error', tx("\"{name}\" didn't start. It may already be running, or have no steps.", { name: wf.name }));
       else if (run.status === 'success') pushToast('success', tx('"{name}" passed.', { name: wf.name }));
-      else pushToast('error', `"${wf.name}" ${run.status}${run.message ? `: ${run.message}` : ''}`);
+      else if (run.status === 'waiting') setExpanded(wf.id);
+      else if (run.status === 'cancelled') pushToast('info', tx('"{name}" was cancelled.', { name: wf.name }));
+      else {
+        const at = runOutcome(run, wf.steps).failed?.name;
+        pushToast(run.reason ? 'info' : 'error', (run.reason && run.message) || (at ? tx('"{name}" stopped at "{step}".', { name: wf.name, step: at }) : tx('"{name}" stopped before it was done.', { name: wf.name })));
+        setExpanded(wf.id);
+      }
     } catch (e) {
       pushToast('error', tx('Could not run "{name}": {error}', { name: wf.name, error: (e as Error).message }));
     } finally {
@@ -359,6 +381,16 @@ export function WorkflowsView() {
           </p>
 
           {paused && <AutomationsPausedLine className="mt-2" onResume={() => void togglePaused(false)} />}
+
+          {!oneListSeen && workflows.some((w) => w.chat?.moved) && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2" role="status" data-one-list>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">{tx('All {n} of your automations, in one list', { n: workflows.length })}</p>
+                <p className="mt-1 text-xs text-ink-soft">{tx('The ones you made in chats are here too. They run exactly as before.')}</p>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => { dismissIntro('one-list'); setOneListSeen(true); }}>{tx('Got it')}</button>
+            </div>
+          )}
 
           <details className="mt-2 rounded-xl border px-3 py-2 text-xs text-ink-soft" style={{ borderColor: 'var(--line)' }} open={workflows.length === 0}>
             <summary className="cursor-pointer font-medium text-ink-faint">{tx('How scheduled tasks work')}</summary>
@@ -573,10 +605,16 @@ function WorkflowRow({
   onToggle: () => void;
   focusRunId?: string;
 }) {
+  const openChatPane = useStore((s) => s.openChatPane);
+  const setView = useStore((s) => s.setView);
+  const openChat = (id: string) => { openChatPane(id); setView('command'); };
   const live = runs.find((r) => r.status === 'running');
   const last = runs[0];
   const waiting = runs.filter((r) => r.status === 'queued').length;
-  const tone = live ? STATUS_TONE.running : wf.lastStatus ? STATUS_TONE[wf.lastStatus] : undefined;
+  const asks = runs.find((r) => r.status === 'waiting');
+  const needsSetup = !live && !asks && !!wf.needs?.length;
+  const pausedItself = !wf.enabled ? wf.autoPaused : undefined;
+  const tone = pausedItself && !live && !asks ? { color: 'var(--attention)', label: msg('paused itself') } : asks && !live ? STATUS_TONE.waiting : needsSetup ? { color: STATUS.neutral, label: msg('needs setup') } : live ? toneOf(live) : last?.status === wf.lastStatus && last ? toneOf(last) : wf.lastStatus ? STATUS_TONE[wf.lastStatus] : undefined;
 
   return (
     <div className="overflow-hidden rounded-xl" data-workflow-row={wf.id}>
@@ -585,7 +623,7 @@ function WorkflowRow({
           <span className="w-3 shrink-0 text-2xs text-ink-faint">{expanded ? '▾' : '▸'}</span>
           <StatusDot color={tone?.color ?? STATUS.neutral} pulse={!!live} title={tone ? tx(tone.label) : tx('never run')} />
           <span className={`truncate text-sm font-medium ${wf.enabled ? '' : 'text-ink-faint'}`}>{wf.name}</span>
-          {!wf.enabled && <Badge tone="neutral">{tx('off')}</Badge>}
+          {!wf.enabled && !pausedItself && <Badge tone="neutral">{wf.ended === 'done' ? tx('done') : tx('off')}</Badge>}
           <span className="shrink-0 font-mono text-2xs text-ink-faint">
             {wf.steps.length === 1 ? tx('1 step') : tx('{n} steps', { n: wf.steps.length })}
           </span>
@@ -614,9 +652,15 @@ function WorkflowRow({
             </span>
           )}
           {live
-            ? tx('running now')
+            ? live.retryAt ? tx('no connection, trying again {when}', { when: relative(live.retryAt) }) : tx('running now')
+            : asks
+              ? tx('waiting for your yes')
+            : pausedItself
+              ? tx('paused {when}: {n} failed runs in a row', { when: relative(pausedItself.at), n: pausedItself.failures })
+            : needsSetup
+              ? tx('Needs {name}', { name: wf.needs!.map((n) => (n.kind === 'model' ? tx('A model') : n.label)).join(', ') })
             : last
-              ? `${tx(STATUS_TONE[last.status].label)} ${relative(last.startedAt)} · ${formatDuration(runDurationMs(last))}${last.triggerLabel ? ` · ${last.triggerLabel}` : ''}`
+              ? `${tx(toneOf(last).label)} ${relative(last.startedAt)} · ${formatDuration(runDurationMs(last))}${last.triggerLabel ? ` · ${startedBy(last)}` : ''}`
               : wf.nextRunAt
                 ? tx('next {when}', { when: relative(wf.nextRunAt) })
                 : tx('never run')}
@@ -628,6 +672,10 @@ function WorkflowRow({
             <button className="btn btn-outline py-1! text-xs" onClick={() => void window.nekko.cancelWorkflowRun(live.id)}>
               {tx('Stop')}
             </button>
+          ) : asks ? (
+            <button className="btn btn-primary py-1! text-xs" onClick={() => { if (!expanded) onExpand(); }} data-answer>{tx('Answer')}</button>
+          ) : needsSetup ? (
+            <button className="btn btn-outline py-1! text-xs" onClick={() => { if (!expanded) onExpand(); }} data-finish-setup>{tx('Finish setup')}</button>
           ) : (
             <button
               className="btn btn-outline py-1! text-xs"
@@ -638,6 +686,12 @@ function WorkflowRow({
               {busy ? tx('Running…') : tx('Run')}
             </button>
           )}
+          {pausedItself && !live && !asks && !expanded && (
+            <button className="btn btn-outline py-1! text-xs" onClick={onToggle} data-row-turn-on>{tx('Turn it back on')}</button>
+          )}
+          {wf.chat?.sessionId && (
+            <button className="btn btn-ghost py-1! text-xs" title={tx('Open the chat it was made in, where its runs answer')} onClick={() => openChat(wf.chat!.sessionId!)}>{tx('Chat')}</button>
+          )}
           <button className="btn btn-ghost py-1! text-xs" onClick={onEdit}>{tx('Edit')}</button>
           <button className="btn btn-ghost px-2! py-1! text-xs text-ink-faint" title={wf.enabled ? tx('Disable') : tx('Enable')} onClick={onToggle}>
             {wf.enabled ? '◉' : '○'}
@@ -647,16 +701,26 @@ function WorkflowRow({
         </span>
       </div>
 
-      {expanded && <WorkflowDetail wf={wf} runs={runs} live={live} focusRunId={focusRunId} />}
+      {expanded && <WorkflowDetail wf={wf} runs={runs} live={live} focusRunId={focusRunId} onRun={onRun} />}
     </div>
   );
 }
 
-function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: WorkflowRun[]; live?: WorkflowRun; focusRunId?: string }) {
+function WorkflowDetail({ wf, runs, live, focusRunId, onRun }: { wf: Workflow; runs: WorkflowRun[]; live?: WorkflowRun; focusRunId?: string; onRun: () => void }) {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(focusRunId ?? null);
   useEffect(() => { if (focusRunId) setSelectedRunId(focusRunId); }, [focusRunId]);
+  // Something may have been connected, or signed out, since it was last looked at.
+  useEffect(() => { void window.nekko.checkWorkflowSetup(wf.id).catch(() => {}); }, [wf.id]);
+  // Every open question is asked, whichever run is picked below.
+  const asks = runs.filter((r) => r.status === 'waiting');
+  const needsSetup = !live && !asks.length && !!wf.needs?.length;
+  const waitingFor = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const n of wf.needs ?? []) for (const id of n.stepIds) names.set(id, [names.get(id), n.kind === 'model' ? tx('A model') : n.label].filter(Boolean).join(', '));
+    return names;
+  }, [wf.needs]);
   // A run picked from the history (or a notification) wins over the live one.
-  const shownRun = runs.find((r) => r.id === selectedRunId) ?? live ?? runs[0];
+  const shownRun = runs.find((r) => r.id === selectedRunId) ?? live ?? asks[0] ?? runs[0];
   const outcome = shownRun ? runOutcome(shownRun, wf.steps) : {};
   // Every waiting run is listed, so each can be cancelled; the rest of the history stays at ten.
   const waiting = runs.filter((r) => r.status === 'queued');
@@ -689,7 +753,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                 : (WORKFLOW_TRIGGER_KINDS.find((k) => k.kind === t.kind)?.hint ?? undefined)
             }
           >
-            {triggerLabel(t, wf)}
+            {t.kind === 'schedule' ? startWords(t) : triggerLabel(t, wf)}
           </Badge>
         ))}
         {wf.triggers.some((t) => t.kind === 'cli') && (
@@ -697,36 +761,30 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
         )}
       </div>
 
+      {asks.map((r) => <RunApproval key={r.id} run={r} steps={wf.steps} />)}
+      {!live && !asks.length && wf.autoPaused && <PausedItself wf={wf} since={sinceWords(wf.autoPaused.since)} />}
+      {needsSetup && <SetupNeeded wf={wf} />}
+
       <div className="mt-3">
-        <p className="mb-1 text-xs font-medium text-ink-soft">
-          {shownRun ? tx('Steps · {status} run', { status: tx(STATUS_TONE[shownRun.status].label) }) : tx('Steps')}
-        </p>
-        <WorkflowCanvas steps={wf.steps} run={shownRun} />
+        <p className="mb-1 text-xs font-medium text-ink-soft">{tx('Steps')}</p>
+        <WorkflowCanvas
+          steps={wf.steps}
+          run={needsSetup && !selectedRunId ? undefined : shownRun}
+          start={wf.triggers.filter((t) => t.enabled !== false).map(startWords).join(' · ') || tx('When you press Run')}
+          waitingFor={needsSetup ? waitingFor : undefined}
+        />
       </div>
 
       {shownRun && (
-        <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_220px]">
-          <div>
+        <div className={`mt-3 grid gap-3 ${needsSetup && !selectedRunId ? '' : 'lg:grid-cols-[1fr_220px]'}`}>
+          {/* What is left to connect is said above; an older run stays in History until it is picked. */}
+          {!(needsSetup && !selectedRunId) && <div>
             <p className="mb-1 text-xs font-medium text-ink-soft">
-              {tx('This run · {status}', { status: tx(STATUS_TONE[shownRun.status].label) })}
-              {shownRun.status !== 'running' && shownRun.status !== 'queued' && ` ${tx('in {duration}|took', { duration: formatDuration(runDurationMs(shownRun)) })}`} · {relative(shownRun.startedAt)}
+              {tx('This run · {status}', { status: tx(toneOf(shownRun).label) })}
+              {shownRun.endedAt && ` ${tx('in {duration}|took', { duration: formatDuration(runDurationMs(shownRun)) })}`} · {relative(shownRun.startedAt)}
               {runPolicyNote(shownRun.lowPriority, shownRun.waitedMs) && ` · ${runPolicyNote(shownRun.lowPriority, shownRun.waitedMs)}`}
             </p>
-            {outcome.failed && (
-              <div className="mb-2 rounded-lg border px-3 py-2" style={{ borderColor: STATUS.danger }} data-run-failure>
-                <div className="flex items-start gap-2">
-                  <span className="min-w-0 flex-1 text-xs">
-                    <span className="font-semibold" style={{ color: STATUS.danger }}>{tx('Failed at "{step}"', { step: outcome.failed.name })}</span>
-                    {outcome.failed.text && (
-                      <span className="mt-0.5 block max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-2xs text-ink-soft">
-                        {outcome.failed.text.slice(-600)}
-                      </span>
-                    )}
-                  </span>
-                  {transcript(outcome.failed.sessionId)}
-                </div>
-              </div>
-            )}
+            <RunProblem wf={wf} run={shownRun} onRetry={onRun} />
             {outcome.result && (
               <div className="mb-2 rounded-lg border border-line bg-(--surface) px-3 py-2" data-run-result>
                 <div className="flex items-start gap-2">
@@ -738,23 +796,22 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                 </div>
               </div>
             )}
-            {shownRun.message && shownRun.message !== outcome.failed?.text && (
-              <p className="mb-1 text-xs" style={{ color: shownRun.status === 'failure' ? STATUS.danger : 'var(--ink-soft)' }}>
+            {shownRun.message && shownRun.status !== 'failure' && (
+              <p className="mb-1 text-xs text-ink-soft">
                 {shownRun.message}
               </p>
             )}
             <div className="space-y-1">
               {shownRun.steps.map((entry, i) => {
                 const step = wf.steps.find((s) => s.id === entry.stepId);
-                const t = STATUS_TONE[entry.status === 'skipped' ? 'cancelled' : entry.status === 'pending' ? 'queued' : entry.status];
+                const t = entry.status === 'failure' ? toneOf(shownRun) : STATUS_TONE[entry.status === 'skipped' ? 'cancelled' : entry.status === 'pending' ? 'waiting' : entry.status];
                 return (
                   <div key={`${entry.stepId}-${i}`} className="flex items-start gap-2 text-xs">
                     <StatusDot color={t.color} pulse={entry.status === 'running'} className="mt-1" />
                     <span className="min-w-0 flex-1">
                       <span className="font-medium">{step?.name ?? entry.stepId}</span>
                       {entry.attempt > 1 && <span className="ml-1 font-mono text-2xs text-ink-faint">{tx('attempt {n}', { n: entry.attempt })}</span>}
-                      {step && <span className="ml-2 text-ink-faint">{stepSummary(step)}</span>}
-                      {entry.error && <span className="block text-2xs" style={{ color: STATUS.danger }}>{entry.error}</span>}
+                      {step && <span className="ml-2 text-ink-faint" title={step.kind === 'shell' ? step.run : undefined}>{step.kind === 'shell' ? tx('Runs a command') : stepSummary(step)}</span>}
                       {entry.output && !entry.error && (
                         <span className="mt-0.5 block max-h-16 overflow-y-auto whitespace-pre-wrap font-mono text-2xs text-ink-faint">
                           {entry.output.slice(-400)}
@@ -767,7 +824,7 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
               })}
               {shownRun.steps.length === 0 && <p className="text-xs text-ink-faint">{tx('No steps recorded yet.')}</p>}
             </div>
-          </div>
+          </div>}
 
           <div>
             <p className="mb-1 text-xs font-medium text-ink-soft">{tx('History')}</p>
@@ -777,17 +834,17 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
                 return (
                   <div key={r.id} className="flex items-center gap-1">
                     <button
-                      className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-(--surface) ${r.id === shownRun.id ? 'bg-(--surface)' : ''}`}
+                      className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-(--surface) ${r.id === shownRun.id && !(needsSetup && !selectedRunId) ? 'bg-(--surface)' : ''}`}
                       onClick={() => setSelectedRunId(r.id)}
                       data-run-id={r.id}
                     >
-                      <StatusDot color={STATUS_TONE[r.status].color} pulse={r.status === 'running'} className="mt-1" />
+                      <StatusDot color={toneOf(r).color} pulse={r.status === 'running'} className="mt-1" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate" title={r.triggerLabel || r.triggerKind}>{r.triggerLabel || r.triggerKind}</span>
+                        <span className="block truncate" title={r.triggerLabel || r.triggerKind}>{startedBy(r)}</span>
                         <span className="block truncate text-2xs text-ink-faint">
                           {isRunnerRun(r) && <span title={tx('Fired by an external event')}>{tx('runner ·')} </span>}
-                          {tx(STATUS_TONE[r.status].label)}
-                          {r.status !== 'running' && r.status !== 'queued' && ` · ${formatDuration(runDurationMs(r))}`}
+                          {tx(toneOf(r).label)}
+                          {r.endedAt && ` · ${formatDuration(runDurationMs(r))}`}
                           {failedAt && ` · ${tx('at {step}', { step: failedAt })}`}
                           {runPolicyNote(r.lowPriority, r.waitedMs) && <span data-run-policy-note>{` · ${runPolicyNote(r.lowPriority, r.waitedMs)}`}</span>}
                         </span>
@@ -819,6 +876,8 @@ function WorkflowDetail({ wf, runs, live, focusRunId }: { wf: Workflow; runs: Wo
     </div>
   );
 }
+
+const sinceWords = (at: number) => new Date(at).toLocaleString([], { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** "3m ago" / "in 2h", short enough for a dense row. */
 function relative(at: number): string {

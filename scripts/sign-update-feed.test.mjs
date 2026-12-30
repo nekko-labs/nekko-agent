@@ -89,6 +89,16 @@ test('real key and the matching secret: signs every feed file and nothing else',
   rmSync(dir, { recursive: true });
 });
 
+test('the highlights beside the feed are signed with it', () => {
+  const dir = releaseDir();
+  writeFileSync(join(dir, 'whats-new.json'), '{}');
+  const q = quiet();
+  const r = signFeeds(dir, { secret: vector.seed, embedded: Buffer.from(vector.publicKey, 'base64'), ...q });
+  assert.equal(r.code, 0);
+  assert.ok(r.written.includes(join(dir, 'whats-new.json.sig')));
+  rmSync(dir, { recursive: true });
+});
+
 test('a secret that does not match the built-in key fails', () => {
   const dir = releaseDir();
   const q = quiet();

@@ -67,6 +67,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "quota-history.jsonl",
     // Automations.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",

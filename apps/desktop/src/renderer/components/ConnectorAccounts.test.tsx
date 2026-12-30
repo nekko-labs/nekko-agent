@@ -18,7 +18,7 @@ import {
 const acct = (o: Partial<ConnectorAccount> & { id: string }): ConnectorAccount => ({
   provider: 'google', account: 'mika@nekkolabs.com', products: { gmail: { on: true } }, status: 'ok', connectedAt: 1_700_000_000_000, ...o,
 });
-const ALL_ON: AccountProviderAvailability[] = ['google', 'microsoft', 'atlassian', 'linear', 'trello', 'discord'].map((provider) => ({ provider: provider as AccountProviderAvailability['provider'], signIn: true }));
+const ALL_ON: AccountProviderAvailability[] = ['google', 'microsoft', 'atlassian', 'linear', 'trello', 'discord', 'slack'].map((provider) => ({ provider: provider as AccountProviderAvailability['provider'], signIn: true }));
 const choice = (id: string, name: string, extra: Partial<AccountChoice> = {}): AccountChoice => ({ id, name, ...extra });
 
 /** A stub of the parts of `window.nekko` the page and the wizard use, with every call recorded. */
@@ -156,7 +156,7 @@ describe('the accounts on the Connectors page', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-account="g2"] [data-row-title]')!.closest('button')!.click(); });
     await flush();
     const panel = document.querySelector('[data-account="g2"] [data-account-panel]')!;
-    expect(panel.querySelectorAll('[role="switch"]').length).toBe(4); // Gmail, Drive, Docs, Calendar
+    expect(panel.querySelectorAll('[role="switch"]').length).toBe(5); // Gmail, its Save drafts and send email, Drive, Docs, Calendar
     expect(panel.textContent).toContain('Choose');
     const gmail = panel.querySelector<HTMLElement>('[data-product="gmail"] [role="switch"]')!;
     expect(gmail.getAttribute('aria-checked')).toBe('true');
@@ -226,7 +226,7 @@ describe('the wizard steps', () => {
     await mountWizard(makeApi());
     expect(text()).toContain('What do you want to connect?');
     expect(document.querySelector('[data-step-bar]')!.getAttribute('data-step-bar')).toBe('5');
-    for (const name of ['Google', 'Microsoft', 'Jira', 'Linear', 'Trello', 'Discord']) expect(text()).toContain(name);
+    for (const name of ['Google', 'Microsoft', 'Jira', 'Linear', 'Trello', 'Discord', 'Slack']) expect(text()).toContain(name);
   });
 
   it('skips products for a single-product service and signs in at once, with a bar of four', async () => {
@@ -511,6 +511,54 @@ describe('the done step', () => {
   });
 });
 
+describe('Slack', () => {
+  const labs = acct({ id: 'sl1', provider: 'slack', account: 'Nekko Labs', workspace: '@mika', products: { slack: { on: true } } });
+
+  it('says what it reads and that it posts as the person before the browser opens, and has nothing to choose', async () => {
+    const nekko = makeApi();
+    await mountWizard(nekko, undefined);
+    await click(/^Slack/);
+    expect(document.querySelector('[data-step-bar]')!.getAttribute('data-step-bar')).toBe('3');
+    expect(text()).toContain("The message has your name on it, not Nekko's.");
+    expect(text()).toContain('direct messages included');
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    await click('Sign in with Slack');
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('slack', ['slack'], undefined);
+    nekko.setAccounts([labs]);
+    await nekko.emit({ sessionId: 's-slack', state: 'success', accountId: 'sl1' } as AccountSignInStatus);
+    await flush();
+    expect(text()).toContain('Nekko Labs is connected');
+    expect(text()).toContain('Reads what you can see. Posts as you');
+  });
+
+  it('keeps the bot token behind the sign-in, and says those messages come from an app', async () => {
+    const nekko = makeApi();
+    await mountWizard(nekko, { provider: 'slack' });
+    await click('Post as an app with a bot token instead');
+    expect(text()).toContain('Use a bot token');
+    expect(text()).toContain('Messages come from your Slack app, not from you');
+    expect(text()).toContain('Get a token from your Slack app');
+  });
+
+  it('offers the bot token beside a signed-in workspace, and shows no key row for the account itself', async () => {
+    const configs = [{ kind: 'slack', connected: true, via: 'accounts' }] as unknown as ConnectorConfig[];
+    const nekko = makeApi({ accounts: [labs], configs });
+    await mountGrid(nekko);
+    expect(document.querySelector('[data-account="sl1"]')).toBeTruthy();
+    expect(document.querySelector('[data-key-connection]')).toBeNull();
+    await click('Add workspace');
+    await click('Post as an app with a bot token instead');
+    expect(text()).toContain('Get a token from your Slack app');
+    expect(text()).not.toContain('is connected with a key');
+  });
+
+  it('signs in again at once, for the same workspace', async () => {
+    const nekko = makeApi({ accounts: [labs] });
+    await mountWizard(nekko, { provider: 'slack', accountId: 'sl1', products: ['slack'], at: 'browser' }, { accounts: [labs] });
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('slack', ['slack'], { accountId: 'sl1', loginHint: 'Nekko Labs' });
+  });
+});
+
 describe('when there is no sign-in, or a key is wanted', () => {
   it('shows the key steps in place, with the reason, when the build has no sign-in', async () => {
     const providers = ALL_ON.map((p) => (p.provider === 'discord' ? { ...p, signIn: false, reason: "Sign-in with Discord isn't set up in this build." } : p));
@@ -557,7 +605,7 @@ describe('connector account logic', () => {
     const { groups, notConnected } = groupAccounts(accounts, new Set<ConnectorKind>(['gmail']), ALL_ON);
     expect(groups.map((g) => g.provider)).toEqual(['google', 'linear']);
     expect(groups[0]!.keyKinds).toEqual(['gmail']);
-    expect(notConnected).toEqual(['microsoft', 'atlassian', 'trello', 'discord']);
+    expect(notConnected).toEqual(['microsoft', 'atlassian', 'trello', 'discord', 'slack']);
   });
 
   it('asks a sign-in only for the products an account does not have on', () => {
@@ -623,5 +671,68 @@ describe('connector progress and details', () => {
     expect(row.textContent).toContain('Read 0 items');
     await act(async () => { toggle.click(); });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Gmail: Save drafts and send email, a switch apart from reading (#6107)', () => {
+  const open = async (nekko: ReturnType<typeof makeApi>) => {
+    await mountGrid(nekko);
+    await act(async () => { document.querySelector<HTMLElement>('[data-account="g1"] [data-row-title]')!.closest('button')!.click(); });
+    await flush();
+  };
+  const sw = () => document.querySelector('[data-compose-row] [role="switch"]') as HTMLButtonElement;
+
+  it('starts off, says what it can and cannot do, and turning it on signs in for just that', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1' })] });
+    await open(nekko);
+    expect(sw().getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain('Off. Nekko can only read this mailbox.');
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.beginConnectorAccount).toHaveBeenCalledWith('google', [], { accountId: 'g1', loginHint: 'mika@nekkolabs.com', access: 'compose' });
+    expect(nekko.api.openPath).toHaveBeenCalledWith('https://auth.example/google');
+    expect(nekko.api.updateConnectorAccount).not.toHaveBeenCalled();
+    expect(text()).toContain('Finish in your browser');
+    // Google said yes: the account now carries the permission.
+    nekko.setAccounts([acct({ id: 'g1', products: { gmail: { on: true, compose: true, composeGranted: true } } })]);
+    await nekko.emit({ sessionId: 's-google', state: 'success', accountId: 'g1', merged: true });
+    await flush();
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    const words = document.querySelector('[data-compose-row]')!.textContent!;
+    expect(words).toContain("can't read, move or delete your mail");
+    expect(words).toContain('only after a step asks you first');
+  });
+
+  it('turning it off needs no sign-in, stops at once, and says the grant remains', async () => {
+    const on = acct({ id: 'g1', products: { gmail: { on: true, compose: true, composeGranted: true } } });
+    const nekko = makeApi({ accounts: [on] });
+    nekko.api.updateConnectorAccount.mockImplementation(async () => [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeGranted: true } } })]);
+    await open(nekko);
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.updateConnectorAccount).toHaveBeenCalledWith('g1', { products: { gmail: { compose: false } } });
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain('Google still lists the permission');
+  });
+
+  it('turning it back on while Google still has the grant needs no sign-in', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeGranted: true } } })] });
+    await open(nekko);
+    await act(async () => { sw().click(); });
+    await flush();
+    expect(nekko.api.beginConnectorAccount).not.toHaveBeenCalled();
+    expect(nekko.api.updateConnectorAccount).toHaveBeenCalledWith('g1', { products: { gmail: { compose: true } } });
+  });
+
+  it('an account with Gmail off has no such switch, and one whose Google page said no stays read-only', async () => {
+    const nekko = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: false }, gcal: { on: true } } })] });
+    await open(nekko);
+    expect(sw()).toBeNull();
+    act(() => root!.unmount());
+    root = undefined;
+    const declined = makeApi({ accounts: [acct({ id: 'g1', products: { gmail: { on: true, compose: false, composeMissing: 'declined' } } })] });
+    await open(declined);
+    expect(document.querySelector('[data-compose-row]')!.textContent).toContain("Google didn't allow it. Gmail stays read-only.");
   });
 });

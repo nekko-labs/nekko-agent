@@ -32,10 +32,9 @@ export function archivedByGroup(
   sessions: SessionSummary[],
   groupOf: (s: SessionSummary) => string,
 ): Map<string, SessionSummary[]> {
-  const ids = new Set(sessions.map((s) => s.id));
   const groups = new Map<string, SessionSummary[]>();
   for (const s of sessions) {
-    if (!s.archivedAt || (s.parentSessionId && ids.has(s.parentSessionId))) continue;
+    if (!s.archivedAt || s.parentSessionId) continue;
     const key = groupOf(s);
     const list = groups.get(key);
     if (list) list.push(s);

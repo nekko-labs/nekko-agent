@@ -19,6 +19,7 @@
 //! produced, key order included where the result is saved to a chat file.
 
 pub mod ask;
+pub mod automation_tool;
 pub mod catalog;
 pub mod decide;
 pub mod delegate;

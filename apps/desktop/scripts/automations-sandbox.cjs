@@ -54,6 +54,29 @@ app.whenReady().then(async () => {
         await check(`${theme}: the event workflow does not`, "!document.querySelector('[data-workflow-row=\"wf-review\"] [data-workflow-waiting]')");
         await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"] [data-run-policy-note]')?.textContent.includes('low priority · waited 2 hr')");
       }
+      for (const scene of ['needs-setup', 'stopped', 'paused-itself']) {
+        await show(scene, theme);
+        await run("document.querySelector('[data-workflow-row=\"wf-invoice\"] button[aria-expanded]').click()"); await sleep(500);
+        await capture(`${scene}-${theme}`);
+      }
+      if (!base) {
+        await check(`${theme}: a stop is said once, with the raw text folded`, "document.querySelectorAll('[data-run-problem]').length===1 && !document.querySelector('[data-run-problem] details').open");
+        await check(`${theme}: a pause says why, with one way back`, "document.querySelectorAll('[data-auto-paused]').length===1 && document.querySelectorAll('[data-row-turn-on]').length===0 && document.querySelector('[data-workflow-row]').innerText.includes('3 failed runs in a row')");
+        await show('asks', theme);
+        await run("document.querySelector('[data-answer]').click()"); await sleep(500);
+        await capture(`asks-${theme}`);
+        await check(`${theme}: a waiting run shows its text and file`, "!!document.querySelector('[data-run-approval] textarea') && document.querySelector('[data-run-approval]').textContent.includes('invoice-12.pdf')");
+        await show('needs-setup', theme);
+        await check(`${theme}: setup is offered from the row`, "!!document.querySelector('[data-finish-setup]')");
+      }
+      if (!base) {
+        await show('one-list', theme); await capture(`one-list-${theme}`);
+        await check(`${theme}: chat automations are in the list, and it says so once`, "document.querySelectorAll('[data-workflow-row]').length===4 && document.querySelector('[data-one-list]').textContent.includes('All 4 of your automations')");
+        await show('once-editor', theme);
+        await run("document.querySelector('input[type=datetime-local]').scrollIntoView({block:'center'})"); await sleep(200);
+        await capture(`once-editor-${theme}`);
+        await check(`${theme}: a once automation shows its time`, "!!document.querySelector('input[type=datetime-local]').value");
+      }
       await show('editor', theme); await run(toRuns); await sleep(300);
       await capture(`editor-runs-${theme}`);
       await check(`${theme}: editor renders its Runs section`, toRuns);

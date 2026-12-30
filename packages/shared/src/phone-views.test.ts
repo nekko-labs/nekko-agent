@@ -65,12 +65,17 @@ describe('the phone views beyond the chat', () => {
     expect(seen).toEqual([['providers:list', []]]);
   });
 
-  it('keep files, terminal commands, the browser, stack calls and automation editing off the phone', () => {
+  it('leaves changing automations to the daemon, which holds the owner’s yes', async () => {
+    for (const channel of ['task:create', 'task:update', 'task:delete', 'workflow:create', 'workflow:update', 'workflow:delete', 'workflow:cancel']) {
+      await expect(callFromPhone(() => null, channel, ['x', { enabled: false }]), channel).rejects.toThrow('automations-ask');
+    }
+  });
+
+  it('keep files, terminal commands, the browser, stack calls and faked automation events off the phone', () => {
     // Git opened with IO-33 FA-2 (phone-git.test.ts); the stack calls did not.
     for (const channel of [
       'pr:continueStack', 'pr:linkStack', 'file:read', 'file:write', 'dir:list',
-      'terminal:run', 'shell:openPath', 'task:create', 'task:update', 'task:delete', 'workflow:create',
-      'workflow:update', 'workflow:delete', 'workflow:cancel', 'workflow:event', 'changes:accept',
+      'terminal:run', 'shell:openPath', 'workflow:duplicate', 'workflow:event', 'changes:accept',
     ]) {
       expect(phoneChannelAllowed(channel), channel).toBe(false);
     }
@@ -106,7 +111,7 @@ describe('the Monitors pane (monitor:summary)', () => {
       { id: 't2', title: 'Paused', status: 'paused', nextRunAt: 10 },
       ...Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, title: `R${i}`, status: 'active', nextRunAt: 60_000 + i })),
     ],
-    'workflows:list': { workflows: [{ id: 'w1', name: 'Deploy', enabled: true, nextRunAt: 20_000, steps: [{ command: 'secret.sh' }] }, { id: 'w2', name: 'Off', enabled: false, nextRunAt: 1 }] },
+    'workflows:list': { workflows: [{ id: 'w1', name: 'Deploy', enabled: true, nextRunAt: 20_000, steps: [{ command: 'secret.sh' }] }, { id: 'w2', name: 'Off', enabled: false, nextRunAt: 1 }, { id: 't1', name: 'Nightly', enabled: true, nextRunAt: 50_000, chat: { sessionId: 's' } }] },
   };
   const ask = (s: Record<string, unknown>) => (channel: string) => s[channel];
 

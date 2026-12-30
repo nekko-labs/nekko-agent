@@ -8,6 +8,7 @@ struct AutomationsView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var model: AutomationsModel?
+    @State private var waiting: WaitingAutomationsModel?
     @State private var running: String?
     @State private var failed: String?
 
@@ -35,8 +36,11 @@ struct AutomationsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if model == nil { model = AutomationsModel(store: store) }
-            await model?.load()
+            if waiting == nil { waiting = WaitingAutomationsModel(store: store) }
+            waiting?.follow()
+            await load()
         }
+        .onDisappear { waiting?.unfollow() }
         .alert("Couldn’t run it", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failed ?? "") }
@@ -47,12 +51,18 @@ struct AutomationsView: View {
             if let model { content(model) }
         }
         .listStyle(.insetGrouped)
-        .pawRefreshable { await model?.load() }
+        .pawRefreshable { await load() }
         .overlay {
             if model?.loaded != true || model?.loading == true {
                 ProgressView().accessibilityIdentifier("automations.loading").allowsHitTesting(false)
             }
         }
+    }
+
+    private func load() async {
+        async let questions: Void? = waiting?.load()
+        async let list: Void? = model?.load()
+        _ = await (questions, list)
     }
 
     private var pausedNote: String {
@@ -62,6 +72,7 @@ struct AutomationsView: View {
 
     @ViewBuilder private func content(_ model: AutomationsModel) -> some View {
         let computer = store.active?.name ?? "your computer"
+        if let waiting, !waiting.runs.isEmpty { WaitingAutomationsSection(runs: waiting.runs) }
         if model.paused {
             Label(pausedNote, systemImage: "pause.circle")
                 .font(.footnote).foregroundStyle(palette.warning).listRowBackground(Color.clear)
@@ -126,6 +137,9 @@ struct AutomationsView: View {
         case "success"?: return ("Last run passed", palette.success)
         case "failure"?: return ("Last run failed", palette.danger)
         case "running"?, "queued"?: return ("Running", palette.info)
+        case "waiting"?:
+            guard waiting?.supported == false else { return (String(localized: "Waiting for your yes"), palette.warning) }
+            return (String(localized: "Waiting for your yes. Answer it on \(store.active?.name ?? String(localized: "your computer"))."), palette.warning)
         case "cancelled"?: return ("Last run cancelled", palette.inkSoft)
         default: return nil
         }

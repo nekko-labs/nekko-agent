@@ -499,7 +499,9 @@ kind:
 - **Git providers**: GitHub and GitLab.
 - **Project management**: Linear, Jira, Asana, Trello, ClickUp, Todoist, Floop
   and a local tasks file.
-- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail.
+- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail. Where Slack sign-in is
+  available you sign in in the browser and Nekko acts as you there: an automation's posts
+  appear under your name. A bot token still works, and posts as the app instead.
 - **Docs and files**: Google Drive.
 - **Gateways**: [Hypergate](https://hypergate.app), which runs your MCP servers
   behind one endpoint and keeps your API keys in a local vault. **Connect** first

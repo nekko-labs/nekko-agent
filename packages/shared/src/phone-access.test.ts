@@ -44,6 +44,7 @@ const SETTINGS = {
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',
+  installForFiles: true,
   favoriteModels: ['p1::m1'], machineIcon: 'tower',
   defaultChatMode: 'ask',
   defaultWorkspaceIds: ['w'],
@@ -91,7 +92,7 @@ describe('phone channel allowlist', () => {
       'data:wipe', 'settings:reset', 'remote:revoke', 'remote:rotate', 'remote:enable', 'remote:pair',
       'terminal:run', 'terminal:update', 'terminals:list:native', 'terminal:attach', 'file:write',
       'voice:install', 'voice:uninstall', 'connector:connect', 'connector:disconnect',
-      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'task:create',
+      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'workflow:duplicate', 'workflow:event',
       'turn:pending', 'runner:list', 'runner:connect', 'runner:githubStart', 'runner:githubCancel', 'runner:setForkApproval', 'no:such',
     ]) {
       expect(phoneChannelAllowed(c), c).toBe(false);
@@ -667,6 +668,17 @@ describe('session:page (#3439)', () => {
   it('refuses arguments that are not a page', async () => {
     for (const args of [[], [''], ['s1', ''], ['s1', 4], ['s1', null, 0], ['s1', null, 1.5], ['s1', null, 40, true]]) {
       await expect(callFromPhone(() => page([]), 'session:page', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+  });
+});
+
+describe('a phone cannot turn on Gmail drafts and sending (#6107)', () => {
+  it('has no way to start the sign-in or flip the switch', () => {
+    // "Save drafts and send email" is added by `connectorAccount:begin` (access: compose) and switched by
+    // `connectorAccount:update` (compose): both stay on the computer, whatever else a phone is let do.
+    for (const channel of ['connectorAccount:begin', 'connectorAccount:update', 'connectorAccount:cancel', 'connectorAccount:remove']) {
+      expect(phoneAlwaysDenied(channel), channel).toBe(true);
+      expect(phoneChannelAllowed(channel), channel).toBe(false);
     }
   });
 });

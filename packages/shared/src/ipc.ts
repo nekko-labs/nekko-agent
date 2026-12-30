@@ -161,6 +161,7 @@ export const IpcChannels = {
   engineDownloadRunOption: 'engine:downloadRunOption',
   engineDownloadModel: 'engine:downloadModel',
   engineDownloadCompanions: 'engine:downloadCompanions',
+  engineVisionFile: 'engine:visionFile',
   engineImageCompanions: 'engine:imageCompanions',
   engineDownloadImageCompanions: 'engine:downloadImageCompanions',
   decisionsCatalog: 'decisions:catalog',
@@ -235,6 +236,11 @@ export const IpcChannels = {
   simulatorsScreenshot: 'simulators:screenshot',
   /** The phone's Monitors pane (FD-1): answered by the phone gate from the other monitor, chat and automation reads. */
   monitorSummary: 'monitor:summary',
+  // #5832: a phone's own reads, answered by its gate (phone-automations.ts). The desktop reads `workflows:list`.
+  automationsAccess: 'automations:access',
+  automationsFile: 'automations:file',
+  automationsFlow: 'automations:flow',
+  automationsWaiting: 'automations:waiting',
 
   sessionsList: 'sessions:list',
   sessionNextWatch: 'session:nextWatch',
@@ -572,6 +578,9 @@ export const IpcChannels = {
   workflowRun: 'workflow:run',
   workflowCancel: 'workflow:cancel',
   workflowRuns: 'workflow:runs',
+  workflowCheckSetup: 'workflow:checkSetup',
+  workflowAnswer: 'workflow:answer',
+  workflowLook: 'workflow:look',
   workflowSkillDefs: 'workflow:skillDefs',
   /**
    * Feed an external event to the listeners. One door for every transport: the
@@ -688,6 +697,9 @@ export const IpcChannels = {
   // IO-33: a paired phone's Read and Change switches, and its Change activity. Never phone-callable.
   remoteSetAccess: 'remote:setAccess',
   remoteActivity: 'remote:activity',
+  // #5832: the owner's yes for one phone to change automations, and taking it back (or *Not now*). Never phone-callable.
+  remoteAllowAutomations: 'remote:allowAutomations',
+  remoteStopAutomations: 'remote:stopAutomations',
   /** Decision 0116: limit a paired device to Nekko Cloud Relay or to direct routes, or allow both. */
   remoteSetRoute: 'remote:setRoute',
   /** Decision 0116: the relays this computer is also reachable through (Nekko Cloud Relay beside Tailscale). */
@@ -894,6 +906,8 @@ export const IpcEvents = {
   engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
+  /** #5832: a phone asked to change automations, or the owner answered or took it back (`RemoteAutomationsChange`). */
+  remoteAutomationsChanged: 'remote:automationsChanged',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
   /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
@@ -1273,6 +1287,11 @@ export interface NekkoApi {
    * folders stay read-only; the engine finds the sidecars at load time.
    */
   engineDownloadCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  /**
+   * The file a vision model on disk still needs to see photos: its download
+   * size, and whether the user cancelled it (`held`). Null when there is none to fetch.
+   */
+  engineVisionFile(modelId: string): Promise<{ bytes: number; held: boolean } | null>;
   /** An image model's text encoders and VAE: which it has, which it lacks, and their size. */
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
@@ -1494,7 +1513,7 @@ export interface NekkoApi {
   /** Brings in the panel's old browser-storage lists, once per profile. */
   importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
-  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always' | { via: 'this computer'; /** Why not, for a web task's prompt (`DECLINE_REASONS`). */ reason: import('./web-task.js').DeclineReason }): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1585,7 +1604,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'automationAnswers'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -2010,6 +2029,12 @@ export interface NekkoApi {
   cancelWorkflowRun(runId: string): Promise<void>;
   /** Run history, newest first, for one workflow or all of them. */
   listWorkflowRuns(workflowId?: string): Promise<WorkflowRun[]>;
+  /** Look at what an automation still needs, now; kept on it as `needs`. */
+  checkWorkflowSetup(id: string): Promise<import('./workflows.js').WorkflowNeed[]>;
+  /** The chat that looks into why a run stopped. `output`: it is new, and this is what the run said, to send with the question. */
+  lookIntoRun(runId: string): Promise<{ sessionId: string; output?: string }>;
+  /** Answer what a waiting run asks. The first answer wins. */
+  answerWorkflowRun(answer: { runId: string; hash: string; yes: boolean; text?: string }): Promise<import('./workflows.js').WorkflowAnswer>;
   /** Every skill a workflow's skill step can run, built-in first, then installs, other tools' and Claude Code plugins'. */
   listWorkflowSkillDefs(): Promise<import('./skills.js').SkillDef[]>;
   /** Offer an event to every listening workflow; returns the runs it started. */
@@ -2141,7 +2166,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'workflows:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
@@ -2174,6 +2199,12 @@ export interface NekkoApi {
   rotateRemoteSecret(): Promise<import('./remote.js').RemoteStatus>;
   /** Turn a paired phone's Read or Change access on or off (IO-33). Returns every device. */
   setRemoteAccess(deviceId: string, access: { read?: boolean; change?: boolean }): Promise<import('./remote.js').RemoteDevice[]>;
+  /** #5832: let this phone make, change, stop and delete automations. */
+  allowRemoteAutomations?(deviceId: string): Promise<import('./remote.js').RemoteStatus>;
+  /** #5832: take that back, or turn the question down. */
+  stopRemoteAutomations?(deviceId: string): Promise<import('./remote.js').RemoteStatus>;
+  /** #5832: a phone asked, or an answer changed (`RemoteStatus.automationPhones`). */
+  onRemoteAutomations?(cb: (change: import('./remote.js').RemoteAutomationsChange) => void): () => void;
   /** Decision 0116: how a paired device may reach this computer. */
   setRemoteRoute?(deviceId: string, route: import('./remote.js').DeviceRoute): Promise<import('./remote.js').RemoteDevice[]>;
   /** Decision 0116: the relays this computer is also reachable through, besides the main one. */
@@ -2277,8 +2308,11 @@ export interface NekkoApi {
   requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
-  /** Check for a newer version (desktop: GitHub feed; web: server version). */
-  checkForUpdates(): Promise<UpdateInfo>;
+  /**
+   * Check for a newer version (desktop: GitHub feed; web: server version).
+   * `quiet`: a check nobody asked for, which never reports looking or failing.
+   */
+  checkForUpdates(options?: { quiet?: boolean }): Promise<UpdateInfo>;
   /** Download the available update (desktop only; web resolves immediately). */
   downloadUpdate(): Promise<UpdateInfo>;
   /** Install + relaunch (desktop) or reload the page (web). */

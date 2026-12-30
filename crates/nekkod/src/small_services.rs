@@ -343,6 +343,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "messaging-state.json",
     // Automation.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",

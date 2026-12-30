@@ -7,7 +7,7 @@ import { migrate } from "../migrate.js";
 import { buildServer } from "../server.js";
 import { newsletterEmailBody } from "../team-dashboard.js";
 import { pgliteDb } from "../test-db.js";
-import { BETA_WELCOME_SUBJECT } from "./beta-welcome.js";
+import { BETA_WELCOME_SUBJECT, betaWelcome } from "./beta-welcome.js";
 import { COMPANY_ADDRESS } from "./layout.js";
 import { sendLifecycleEmail, DEFAULT_EMAIL_SETTINGS } from "./index.js";
 import { ART } from "./night.js";
@@ -55,12 +55,19 @@ describe("beta welcome", () => {
     const welcome = sent[1];
     expect(welcome.subject).toBe(BETA_WELCOME_SUBJECT);
     expect(welcome.html).not.toContain("Ada");
+    expect(welcome.text).toContain("No. 0001");
     expect(welcome.text).toContain("Join the Nekko Dojo: https://nekkoagent.com/discord");
     // Confirming is not an invitation, so the account page would turn them away.
     expect(welcome.html).not.toContain("/account");
     expect(welcome.text).toContain(COMPANY_ADDRESS);
     expect(welcome.headers["List-Unsubscribe"]).toContain("/v1/signups/unsubscribe?token=");
     expect((await post(app, pathIn(welcome, "/v1/signups/unsubscribe"))).statusCode).toBe(200);
+  });
+
+  it("leaves the number out when there isn't one", () => {
+    const { html, text } = betaWelcome(null, "https://u.test");
+    expect(html + text).not.toContain("No. ");
+    expect(text).not.toMatch(/undefined|null|\n{3}/);
   });
 
   it("is only for the beta list", async () => {

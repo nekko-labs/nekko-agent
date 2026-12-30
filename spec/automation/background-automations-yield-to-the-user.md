@@ -59,6 +59,7 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 - **Manual runs** ("Run now", the Run button, the CLI) always start at once.
 - **Goal runs.** A person starts them, and their time budget would run out while they waited.
 - "Pause all automations" still overrides everything.
+- **A run that fails says why** `[fixed 2026-12-29; unit-tested, not yet observed in a live app]`. A chat task whose turn the host refuses or that ends in an error (a Claude subscription, which may not run unattended; a provider that is down) shows *Run failed:* and the reason as its last result, instead of an empty one or the answer of the run before. A repeating task tries again at its next time; a one-time task ends as an error.
 
 **An event during a run waits its turn** `[implemented 2026-12-25, unit-tested; a daemon test covers a sender that hangs up]`. A workflow runs once at a time. Before this change an event that arrived meanwhile was skipped without a trace.
 - It joins the history as a `queued` run and starts when the runs before it end, in the order the events came. Each keeps its own event: two pull requests are two runs, never merged into one.

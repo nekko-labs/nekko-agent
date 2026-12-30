@@ -26,6 +26,12 @@ Each row has its own switch. Turning a row off blocks that connection everywhere
 
 ## Internet reachability and automatic recovery
 
+After an unexpected interruption, choose **Continue** to resume just once. **Auto-recover this agent** continues now and remembers this chat. **Auto-recover all agents** continues now and covers current and future chats in this profile. Change these preferences in **Settings > Agents > While you’re away**.
+
+Automatic recovery includes reconnecting. After a restart during a reply or a temporary provider failure, it also allows one unattended continuation after a minute. Dismiss the notice to cancel. A manual Stop, an expired sign-in or a provider that forbids unattended runs still needs your attention. New requests may incur charges.
+
+For reconnect-only recovery, leave the broader options off:
+
 For native online model replies, the daemon checks reachability on the **computer running the agent**, not on a paired phone or browser. Timestamped loss/restoration notices appear in the chat's **Internet connectivity** history and, outside Incognito, its command log. Saved tool results are retained; notices are never sent to the model.
 
 **Settings > Agents > While you’re away > Automatically resume after internet restoration** is **off by default**. With it off, confirmed loss interrupts the reply; select **Continue** after reconnecting. With it on, the same model request may continue after stable restoration for up to 30 minutes. **Additional provider usage may incur charges.** Completed tools are not replayed, and Stop ends the wait immediately. Turning it on after a reply already ended does not restart that reply. Existing retries for provider-specific failures are unchanged.

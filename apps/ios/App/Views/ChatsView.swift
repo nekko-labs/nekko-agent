@@ -67,6 +67,9 @@ struct ChatsView: View {
                 List { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
+        // What scrolls toward the slim bar dissolves before it, and the last row can still rest clear of the fade.
+        .contentMargins(.bottom, phoneBar && !searching ? FloatingBarFade.reach : nil, for: .scrollContent)
+        .modifier(FloatingBarFade(bar: phoneBar && !searching, open: morph.mounted))
         .modifier(GivesWay(morph: morph))
         // Quiet surfaces (docs/design-system.md): flat rows straight on the
         // ground, kept apart by space and type, never a rule, on iPhone and iPad.
@@ -864,9 +867,23 @@ private struct GivesWay: ViewModifier {
         let p = clamp01(morph.p)
         content
             .opacity(clamp01(1 - morph.p * 1.25))
-            .offset(y: -10 * p)
-            .scaleEffect(1 - 0.02 * p)
+            .modifier(StepsBack(p: p).ignoredByLayout())
             .allowsHitTesting(!morph.mounted)
+    }
+}
+
+/// 10 pt up and 2% smaller, only where it is drawn: moving the list itself changes its safe area, which lays every row
+/// out again on every frame of a swipe.
+private struct StepsBack: GeometryEffect {
+    var p: CGFloat
+    var animatableData: CGFloat {
+        get { p }
+        set { p = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let scale = 1 - 0.02 * p
+        return ProjectionTransform(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 10 * p))
     }
 }
 

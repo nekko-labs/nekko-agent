@@ -1,5 +1,5 @@
 //! Model downloads, served from the daemon (`nekko-engine::download` and
-//! `acquire`): `engine:downloadModel`, `engine:downloadCompanions`,
+//! `acquire`): `engine:downloadModel`, `engine:downloadCompanions`, `engine:visionFile`,
 //! `engine:imageCompanions`, `engine:downloadImageCompanions`,
 //! `engine:downloads`, `engine:cancelDownload` and `engine:dismissDownload`.
 //!
@@ -19,12 +19,13 @@ use nekko_engine::catalog::Catalog;
 use nekko_engine::download::{Downloads, Fetch, HttpFetch, Reply, Request};
 use nekko_engine::folders::companions_dir;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 pub const CHANNELS: &[&str] = &[
     "engine:downloadModel",
     "engine:downloadCompanions",
+    "engine:visionFile",
     "engine:imageCompanions",
     "engine:downloadImageCompanions",
     "engine:downloads",
@@ -56,6 +57,17 @@ pub struct ModelDownloads {
     seen_groups: Mutex<HashMap<String, bool>>,
     /// Engine job states, to detect when an install just completed.
     seen_engine: Mutex<HashMap<String, String>>,
+    /// Models being loaded again with the projector that just landed. Written
+    /// under `seen`, so a landed projector is always in one or the other.
+    reloading: Mutex<HashSet<String>>,
+    /// Models whose projector download the user cancelled: `installForFiles`
+    /// does not start it again until it is asked for or the app restarts.
+    held: Mutex<HashSet<String>>,
+}
+
+/// A vision model whose projector is not on disk.
+fn lacks_projector(model: &Value) -> bool {
+    model["modality"] == "vision" && model["hasProjector"] != true
 }
 
 fn landed(p: &str) -> bool {
@@ -80,6 +92,8 @@ impl ModelDownloads {
                 seen: Mutex::default(),
                 seen_groups: Mutex::default(),
                 seen_engine: Mutex::default(),
+                reloading: Mutex::default(),
+                held: Mutex::default(),
             }
         })
     }
@@ -102,15 +116,20 @@ impl ModelDownloads {
     fn changed(self: &Arc<Self>, jobs: Vec<Value>) {
         let (projectors, finished) = {
             let mut seen = self.seen.lock().unwrap();
-            (acquire::finished_projectors(&jobs, &seen), acquire::finished_model_jobs(&jobs, &mut seen))
+            let projectors = acquire::finished_projectors(&jobs, &seen);
+            self.reloading.lock().unwrap().extend(projectors.iter().cloned());
+            (projectors, acquire::finished_model_jobs(&jobs, &mut seen))
         };
         let finished_groups = acquire::finished_model_groups(&jobs, &mut self.seen_groups.lock().unwrap());
         let engine_installed = self.engine_jobs_just_done(&jobs);
         self.publish(jobs);
 
         for id in projectors {
-            let library = self.library.clone();
-            tokio::spawn(async move { library.reload_when_idle(&id).await });
+            let me = self.clone();
+            tokio::spawn(async move {
+                me.library.reload_when_idle(&id).await;
+                me.reloading.lock().unwrap().remove(&id);
+            });
         }
         let me = self.clone();
         if !finished.is_empty() || !finished_groups.is_empty() || engine_installed {
@@ -512,12 +531,60 @@ impl ModelDownloads {
                 "Cannot tell which Hugging Face repo {name} came from, so there is nowhere to fetch its companion files from."
             )));
         };
+        self.held.lock().unwrap().remove(model_id);
         let found = self.catalog.companions(&repo).await;
         let plan = acquire::companions_plan(&model, &repo, &found, &self.library.models_dir(), &landed);
         for request in plan["requests"].as_array().into_iter().flatten() {
             self.start(request, false);
         }
         Ok(json!({ "ok": plan["ok"], "message": plan["message"] }))
+    }
+
+    /// The download that lets a vision model without its projector see
+    /// (`visionFile`): `{ bytes, held }`, or null when there is none to fetch.
+    async fn vision_file(&self, model_id: &str) -> Result<Value, String> {
+        let model = self.library.find(model_id).await?;
+        let Some(repo) = model.filter(lacks_projector).and_then(|m| acquire::source_repo_for(&m)) else {
+            return Ok(Value::Null);
+        };
+        let held = self.held.lock().unwrap().contains(model_id);
+        Ok(self.catalog.projector_bytes(&repo).await.map_or(Value::Null, |b| json!({ "bytes": b, "held": held })))
+    }
+
+    /// Whether `model_id`'s projector is on its way: downloading, or landed and
+    /// the running model not yet loaded again with it.
+    fn projector_arriving(&self, model_id: &str) -> bool {
+        // The queue first: one that lands after this read still counts as downloading.
+        let jobs = self.queue.list();
+        let seen = self.seen.lock().unwrap();
+        self.reloading.lock().unwrap().contains(model_id)
+            || jobs.iter().any(|j| {
+                acquire::is_projector_job(j)
+                    && j["target"] == model_id
+                    && match j["state"].as_str().unwrap_or_default() {
+                        "done" => seen.get(j["id"].as_str().unwrap_or_default()).map(String::as_str) != Some("done"),
+                        state => matches!(state, "queued" | "downloading" | "verifying"),
+                    }
+            })
+    }
+
+    /// For a turn with a photo on a model that could not see at admission:
+    /// waits for a projector on its way, starts one when the user chose
+    /// `installForFiles`, and says whether the model can see now.
+    pub async fn can_see_by_now(&self, model_id: &str) -> bool {
+        let model = self.library.find(model_id).await.ok().flatten();
+        if model.as_ref().is_some_and(lacks_projector)
+            && self.library.settings()["installForFiles"] == true
+            && !self.held.lock().unwrap().contains(model_id)
+            && !self.projector_arriving(model_id)
+            && let Err(e) = self.download_companions(model_id).await
+        {
+            eprintln!("nekkod: fetching what {model_id} needs to see: {e}");
+        }
+        while self.projector_arriving(model_id) {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        self.library.find(model_id).await.ok().flatten().is_some_and(|m| m["hasProjector"] == true)
     }
 
     /// An image model's text encoders and VAE (`imageCompanions`).
@@ -562,6 +629,17 @@ impl ModelDownloads {
         self.queue.clone()
     }
 
+    /// Cancelling `id` (a job, or any of its group) also cancels these projectors.
+    fn hold_projectors(&self, id: &str) {
+        let jobs = self.queue.list();
+        let group = jobs.iter().find(|j| j["id"] == id).map(|j| j["group"].clone()).unwrap_or_default();
+        let targets = jobs
+            .iter()
+            .filter(|j| acquire::is_projector_job(j) && (j["id"] == id || (!group.is_null() && j["group"] == group)))
+            .filter_map(|j| j["target"].as_str().map(str::to_string));
+        self.held.lock().unwrap().extend(targets);
+    }
+
     fn ours(&self, id: &str) -> bool {
         self.queue.list().iter().any(|j| j.get("id").and_then(Value::as_str) == Some(id))
     }
@@ -573,6 +651,7 @@ impl ModelDownloads {
                 Ok(self.download_model(&text(0), &text(1), args.get(2).unwrap_or(&Value::Null)).await)
             }
             "engine:downloadCompanions" => self.download_companions(&text(0)).await,
+            "engine:visionFile" => self.vision_file(&text(0)).await,
             "engine:imageCompanions" => {
                 let status = self.image_companions(&text(0)).await?;
                 // The existing UI treats a null package as custom setup. Keep
@@ -596,6 +675,7 @@ impl ModelDownloads {
                 // deletes the files once the transfer has stopped.
                 if self.ours(&id) {
                     if cancel {
+                        self.hold_projectors(&id);
                         self.queue.cancel(&id);
                     } else {
                         self.queue.dismiss(&id);

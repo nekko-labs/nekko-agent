@@ -18,7 +18,7 @@ import { offlineProviderAllowed, type ProviderConfig } from './models.js';
 import type { WorkflowToolAccess } from './workflow-access.js';
 
 /** What a step actually does when it runs. */
-export type WorkflowStepKind = 'prompt' | 'skill' | 'workflow' | 'shell' | 'action';
+export type WorkflowStepKind = 'prompt' | 'skill' | 'workflow' | 'shell' | 'action' | 'approve';
 
 export const WORKFLOW_STEP_KINDS: Array<{ kind: WorkflowStepKind; label: string; hint: string }> = [
   { kind: 'prompt', label: 'Prompt', hint: 'Give the agent an instruction and let it work.' },
@@ -26,6 +26,7 @@ export const WORKFLOW_STEP_KINDS: Array<{ kind: WorkflowStepKind; label: string;
   { kind: 'workflow', label: 'Scheduled task', hint: 'Run another scheduled task and wait for it.' },
   { kind: 'shell', label: 'Shell', hint: 'Run a command in the workspace.' },
   { kind: 'action', label: 'Action', hint: 'Call an integration: post a message, comment on a PR, set a commit status.' },
+  { kind: 'approve', label: 'Ask me', hint: 'Stop and show you something. The steps after it run only once you say yes.' },
 ];
 
 /** Where control goes when a step finishes. */
@@ -55,7 +56,8 @@ export interface WorkflowStep {
   /**
    * What to run, read according to `kind`: the instruction (prompt), the skill
    * id (skill), the target workflow id (workflow), the command line (shell),
-   * or the `<connector>.<op>` an action performs (see WORKFLOW_ACTIONS).
+   * the `<connector>.<op>` an action performs (see WORKFLOW_ACTIONS), or the
+   * text to show (approve; may use templates).
    */
   run: string;
   /** Extra context appended to a prompt or skill step. */
@@ -73,6 +75,12 @@ export interface WorkflowStep {
   params?: Record<string, string>;
   /** shell only: working directory, absolute or relative to the workspace root. */
   cwd?: string;
+  /** approve only: files to show with it, in the automation's folder. May use templates. */
+  files?: string[];
+  /** approve only: the person may change the text, which becomes this step's output. */
+  editable?: boolean;
+  /** approve only: how long to wait for an answer (default 72 hours). No answer ends the run. */
+  waitHours?: number;
   /** Attempts after the first before the step counts as failed. */
   retries?: number;
   /** Abandon the step after this long (seconds). */
@@ -147,6 +155,11 @@ export interface WorkflowActionSpec {
   group: string;
   label: string;
   hint?: string;
+  /**
+   * The action sends something to other people that cannot be taken back (an email). The engine runs it
+   * only after a step that asks the person first has approved it in the same run; until it does, it refuses.
+   */
+  sends?: boolean;
   params: WorkflowActionParam[];
 }
 
@@ -166,10 +179,11 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
     connector: 'slack',
     group: 'Slack',
     label: 'Post a message',
-    hint: 'Post to a Slack channel as the connected app.',
+    hint: 'Posts as you when you signed in to Slack, or as your Slack app when it is connected with a bot token. With both, the app posts.',
     params: [
       { key: 'channel', label: 'Channel', required: true, placeholder: '#builds or a channel id' },
       { key: 'text', label: 'Message', required: true, multiline: true, placeholder: 'Build {{run.status}} on {{trigger.branch}}' },
+      { key: 'account', label: 'Workspace', placeholder: 'Optional when you are signed in to one workspace' },
     ],
   },
   {
@@ -323,6 +337,32 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
     params: [{ key: 'text', label: 'Message', required: true, multiline: true }],
   },
   {
+    // Needs a Google account with "Save drafts and send email" turned on under Connectors, not a key
+    // connector, so no `connector`: the daemon checks the account (#6107, decision 0202).
+    op: 'gmail.createDraft',
+    group: 'Gmail',
+    label: 'Save an email as a draft',
+    hint: 'Leaves a draft in Gmail for you to look over. Needs "Save drafts and send email" turned on for the account under Connectors. The step\'s result is the draft id.',
+    params: [
+      { key: 'account', label: 'Account', placeholder: 'me@example.com (optional when one account can save drafts)' },
+      { key: 'to', label: 'To', required: true, placeholder: 'a@example.com, b@example.com' },
+      { key: 'subject', label: 'Subject', required: true },
+      { key: 'body', label: 'Message', multiline: true, placeholder: 'Plain text' },
+      { key: 'attachments', label: 'Attachments', multiline: true, hint: "One file path per line, inside the automation's folder. Up to 10 files and 5 MB together." },
+    ],
+  },
+  {
+    op: 'gmail.sendDraft',
+    group: 'Gmail',
+    label: 'Send a saved draft',
+    hint: 'Sends exactly that draft. Only runs after a step that asks you first has approved it.',
+    sends: true,
+    params: [
+      { key: 'draftId', label: 'Draft id', required: true, placeholder: '{{steps.draft.output}}' },
+      { key: 'account', label: 'Account', placeholder: 'me@example.com (optional when one account can send)' },
+    ],
+  },
+  {
     op: 'webhook.post',
     group: 'Webhooks',
     label: 'POST to a URL',
@@ -409,6 +449,13 @@ export interface WorkflowTrigger {
   cron?: string;
   /** schedule: fire every N ms, for people who don't want to write cron. */
   intervalMs?: number;
+  /**
+   * schedule: run once at this time (epoch ms). It wins over `cron`, which the
+   * engine then fills in only for versions that do not know `runAt`.
+   */
+  runAt?: number;
+  /** schedule with `intervalMs`: when the first run is (epoch ms). */
+  startAt?: number;
 
   /** cli: the name it answers to. Defaults to the workflow's slug. */
   command?: string;
@@ -443,8 +490,8 @@ export interface WorkflowTrigger {
   webhookSecret?: string;
 }
 
-/** `queued`: an event that waits for the workflow's run in progress to end. */
-export type WorkflowRunStatus = 'queued' | 'running' | 'success' | 'failure' | 'cancelled';
+/** `queued`: an event that waits for the workflow's run in progress to end. `waiting`: it asks the person something. */
+export type WorkflowRunStatus = 'queued' | 'running' | 'waiting' | 'success' | 'failure' | 'cancelled';
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'success' | 'failure' | 'skipped';
 
@@ -463,6 +510,47 @@ export interface WorkflowStepRun {
   error?: string;
 }
 
+/** One thing an automation's steps use that is not set up yet (`needs.rs`). */
+export interface WorkflowNeed {
+  /** `hypergate`: a sign-in or key Hypergate holds for a command. */
+  kind: 'connector' | 'hypergate' | 'model';
+  id: string;
+  label: string;
+  /** The steps that wait for it. */
+  stepIds: string[];
+  /** It exists, but this agent may not use it yet. */
+  access?: boolean;
+}
+
+/** Why a run stopped, when it is something a person can act on in a known way. */
+export interface WorkflowRunReason {
+  /** `busy`: too many events already waited. `interrupted`: the app quit in the middle. */
+  kind: 'setup' | 'signIn' | 'network' | 'circles' | 'busy' | 'interrupted';
+  need?: WorkflowNeed;
+}
+
+/** What a run shows and asks before it goes on (`approval.rs`). A yes is for exactly this `hash`. */
+export interface WorkflowApproval {
+  stepId: string;
+  text: string;
+  files: Array<{ name: string; path: string; size: number; sha256: string }>;
+  hash: string;
+  askedAt: number;
+  expiresAt: number;
+  editable?: boolean;
+  /** A file changed since it asked, or since the yes. */
+  changed?: boolean;
+  answer?: 'yes' | 'no';
+  answeredAt?: number;
+}
+
+/** `ok: false`: someone was first or it ended, its time passed, or it asks about something else now. */
+export interface WorkflowAnswer {
+  ok: boolean;
+  why?: 'answered' | 'expired' | 'changed';
+  run?: WorkflowRun;
+}
+
 export interface WorkflowRun {
   id: string;
   workflowId: string;
@@ -476,6 +564,18 @@ export interface WorkflowRun {
   steps: WorkflowStepRun[];
   /** Why the run ended, when it wasn't a clean pass. */
   message?: string;
+  /** Absent on a failure nobody can name: its raw text is on the step. */
+  reason?: WorkflowRunReason;
+  /** Which failure in a row this was, when it counts: nobody pressed Run, and it is not a matter of setup, sign-in or network. */
+  failStreak?: number;
+  /** The failure that made the automation pause itself. */
+  pausedIt?: boolean;
+  /** The chat where Nekko looks into why it stopped (`workflow:look`). */
+  lookedIn?: string;
+  /** What it waits for, or was told, at its last question. */
+  approval?: WorkflowApproval;
+  /** The network was not there; the step tries again then (epoch ms). */
+  retryAt?: number;
   /** Started beside the user (an event, a low-priority policy) or after the wait cap. */
   lowPriority?: boolean;
   /** How long the run waited for the run policy, when it did. */
@@ -540,6 +640,19 @@ export interface Workflow {
   nextRunAt?: number;
   /** A due scheduled run held back by the run policy since then (epoch ms). */
   waitingSince?: number;
+  /** What its steps use that is not set up yet. While there is any, no run starts and none fails. */
+  needs?: WorkflowNeed[];
+  /** Failures in a row so far. The engine's own; a change to it is dropped. */
+  failStreak?: { count: number; since: number };
+  /** It kept failing and turned itself off. Gone when it is turned on again. The engine's own. */
+  autoPaused?: { at: number; failures: number; since: number; runId: string };
+  /** A once automation that had its run, and how that went. Gone when it is turned on again. */
+  ended?: 'done' | 'error';
+  /**
+   * Made in a chat, which every run answers in (`sessionId`), so it keeps its
+   * context. `moved`: it was a chat task before the one list (#5803).
+   */
+  chat?: { sessionId?: string; lastResult?: string; moved?: boolean };
 }
 
 /**
@@ -571,6 +684,61 @@ export interface NewWorkflow {
   toolAccess?: import('./workflow-access.js').WorkflowToolAccess | null;
   prCheckout?: boolean | null;
   runPolicy?: import('./tasks.js').AutomationRunPolicy | null;
+  /** Made in a chat. Without a `sessionId` its first run makes the chat its runs answer in. */
+  chat?: { sessionId?: string };
+}
+
+/**
+ * What `propose_automation` drafted (`nekko_automation::draft`), for the card
+ * in the chat. It is only a proposal: the card saves it when the person says so.
+ */
+export type AutomationProposal =
+  | {
+    kind: 'new';
+    /** When it was drafted (epoch ms). */
+    at: number;
+    draft: NewWorkflow;
+    /** Why the chat's own model may not run it with nobody there; the person picks another. */
+    refused?: string;
+  }
+  | {
+    kind: 'change';
+    at: number;
+    workflowId: string;
+    /** Its name when the change was drafted. */
+    name: string;
+    /** The automation's `updatedAt` then: a later one means it changed since. */
+    updatedAt: number | null;
+    /** Only what the call said. What the automation holds now is read where it is saved, never copied into the chat. */
+    patch: AutomationChange;
+  };
+
+/** The changed fields. `triggers` take the place of the starts `replacedByStart` names; `steps` is the whole new order. */
+export type AutomationChange = Omit<Partial<NewWorkflow>, 'steps'> & { steps?: AutomationStepEdit[] };
+
+/** A new step in full, or a kept one by its id with only the fields that change. */
+export type AutomationStepEdit =
+  | { add: WorkflowStep }
+  | { keep: string; set?: Partial<WorkflowStep>; unset?: string[] };
+
+/** One edit over the saved steps; undefined when the step it keeps is gone. */
+export function editedStep(saved: readonly WorkflowStep[], edit: AutomationStepEdit): WorkflowStep | undefined {
+  if ('add' in edit) return edit.add;
+  const was = saved.find((s) => s.id === edit.keep);
+  if (!was) return undefined;
+  const kept = Object.entries(was).filter(([k]) => !edit.unset?.includes(k));
+  return { ...Object.fromEntries(kept), ...edit.set } as WorkflowStep;
+}
+
+/** What the person did with a proposal. */
+export interface AutomationAnswer {
+  did: 'on' | 'kept' | 'dismissed';
+  workflowId?: string;
+}
+
+/** The starts a proposed start takes the place of: times and GitHub events (draft.rs `replaced_by_start`). */
+export function replacedByStart(t: WorkflowTrigger): boolean {
+  return t.kind === 'schedule' || (t.kind === 'connector' && t.connector === 'github');
 }
 
 /** Categories offered in the editor. Any string is valid; these are the nudge. */
@@ -616,6 +784,7 @@ export function triggerLabel(t: WorkflowTrigger, wf?: Workflow): string {
     case 'manual':
       return 'Manual';
     case 'schedule':
+      if (t.runAt) return `Once at ${new Date(t.runAt).toLocaleString()}`;
       if (t.cron) return `Cron ${t.cron}`;
       return t.intervalMs ? `Every ${formatEvery(t.intervalMs)}` : 'Schedule (unset)';
     case 'cli':
@@ -801,7 +970,7 @@ export interface WorkflowNode {
   id: string;
   label: string;
   /** The step's kind, or 'terminal' for the Done / Failed boxes. */
-  kind: WorkflowStepKind | 'terminal';
+  kind: WorkflowStepKind | 'terminal' | 'trigger';
   detail?: string;
   step?: WorkflowStep;
 }
@@ -811,7 +980,7 @@ export interface WorkflowNode {
  * terminal where the routing actually reaches one. Terminals are nodes rather
  * than dangling arrows so the canvas reads like a pipeline with an end.
  */
-export function workflowGraph(steps: WorkflowStep[]): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
+export function workflowGraph(steps: WorkflowStep[], start?: string): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   const edges = workflowEdges(steps);
   const nodes: WorkflowNode[] = steps.map((s) => ({
     id: s.id,
@@ -822,6 +991,11 @@ export function workflowGraph(steps: WorkflowStep[]): { nodes: WorkflowNode[]; e
   }));
   if (edges.some((e) => e.to === 'end')) nodes.push({ id: 'end', label: 'Done', kind: 'terminal' });
   if (edges.some((e) => e.to === 'fail')) nodes.push({ id: 'fail', label: 'Failed', kind: 'terminal' });
+  // What starts it comes first, so the picture reads from the beginning.
+  if (start && steps[0]) {
+    nodes.unshift({ id: 'start', label: start, kind: 'trigger' });
+    edges.unshift({ from: 'start', to: steps[0].id, kind: 'success', back: false });
+  }
   return { nodes, edges };
 }
 
@@ -834,6 +1008,8 @@ export function stepSummary(step: WorkflowStep): string {
       return short || 'no command';
     case 'workflow':
       return 'runs another scheduled task';
+    case 'approve':
+      return 'waits for your yes';
     case 'action':
       return findWorkflowAction(step.run)?.label ?? (short || 'no action chosen');
     case 'skill':

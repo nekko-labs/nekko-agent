@@ -24,7 +24,7 @@ export interface StorageUsage {
 }
 
 /** Why "Remove idle worktrees" keeps a worktree (decision 0122). */
-export type KeptReason = 'recent' | 'dirty' | 'unpushed' | 'running' | 'locked' | 'open' | 'ignored';
+export type KeptReason = 'recent' | 'dirty' | 'unpushed' | 'running' | 'locked' | 'open' | 'ignored' | 'linked' | 'unmerged';
 
 export interface IdleWorktree {
   root: string;
@@ -41,7 +41,8 @@ export interface IdleWorktree {
 
 export interface IdlePreview { idle: IdleWorktree[]; kept: Partial<Record<KeptReason, number>> }
 
-export type IdleScanRequest = { action: 'start' } | { action: 'status' | 'cancel'; id: number };
+/** `merged` answers at once with what the merged-PR cleanup would remove of the worktrees made outside Nekko; it removes nothing. */
+export type IdleScanRequest = { action: 'start' } | { action: 'merged' } | { action: 'status' | 'cancel'; id: number };
 export interface IdleScanProgress {
   id: number;
   /** Null while discovering worktrees, not an estimate from the last measurement. */

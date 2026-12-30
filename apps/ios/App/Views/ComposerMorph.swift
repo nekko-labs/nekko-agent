@@ -30,10 +30,18 @@ final class ComposerMorph {
     func open(_ entry: AppModel.ComposerEntry = .text) {
         guard !isOpen else { return }
         self.entry = entry
-        landing?.cancel(); stage?.cancel()
-        mounted = true
+        landing?.cancel()
         isOpen = true
         Haptics.tap()
+        // Still closing: it is on screen already. Otherwise its `onAppear` starts the motion.
+        if mounted { rise() } else { mounted = true }
+    }
+
+    /// Grow open. Only once the composer is on screen: views built in the same update that changes `p` miss the
+    /// change, and stayed faded out from the second opening on.
+    func rise() {
+        guard isOpen, !held else { return }
+        stage?.cancel()
         if reduceMotion {
             // A 160 ms crossfade, with Nekko already in place.
             withAnimation(.easeOut(duration: 0.16)) { p = 1; paws = 1; head = 1; greeting = 1 }
@@ -119,22 +127,7 @@ final class ComposerMorph {
     func reopen() {
         held = false
         isOpen = true
-        if reduceMotion {
-            withAnimation(.easeOut(duration: 0.16)) { p = 1; paws = 1; head = 1; greeting = 1 }
-            return
-        }
-        withAnimation(Self.spring(0.26)) { p = 1 }
-        stage = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(70))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.08)) { self?.paws = 1 }
-            try? await Task.sleep(for: .milliseconds(30))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.13)) { self?.head = 1 }
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.15)) { self?.greeting = 1 }
-        }
+        rise()
     }
 }
 
@@ -197,6 +190,47 @@ struct ComposerMorphLayout: Layout {
                               proposal: .init(width: r.width, height: r.height))
         }
         put(0, f.shelf); put(1, f.panel); put(2, f.plus); put(3, f.prompt); put(4, f.row2); put(5, f.row3)
+    }
+}
+
+// These read `p` on their own, so a swipe redraws them and not all of New chat.
+
+/// The panel's children, laid out for where the swipe is.
+struct MorphPanel<Content: View>: View {
+    let morph: ComposerMorph
+    @ViewBuilder var content: Content
+
+    var body: some View { ComposerMorphLayout(p: morph.p) { content } }
+}
+
+/// The box's panel: its corners tighten as it opens.
+struct MorphGround: View {
+    let morph: ComposerMorph
+
+    var body: some View { Color.clear.composerPanel(.glass, radius: 26 - clamp01(morph.p) * 6) }
+}
+
+/// The room under the composer: 4 pt as the slim bar on Agents, 12 pt open.
+struct MorphFoot: ViewModifier {
+    let morph: ComposerMorph
+
+    func body(content: Content) -> some View { content.padding(.bottom, 4 + 8 * clamp01(morph.p)) }
+}
+
+private struct MorphFade: ViewModifier {
+    let morph: ComposerMorph
+    let tappable: Bool
+    let opacity: (CGFloat) -> CGFloat
+
+    func body(content: Content) -> some View {
+        content.opacity(clamp01(opacity(morph.p))).allowsHitTesting(!tappable || morph.p > 0.9)
+    }
+}
+
+extension View {
+    /// Fades with the swipe. `tappable`: takes taps only once open.
+    func follows(_ morph: ComposerMorph, tappable: Bool = false, opacity: @escaping (CGFloat) -> CGFloat) -> some View {
+        modifier(MorphFade(morph: morph, tappable: tappable, opacity: opacity))
     }
 }
 
