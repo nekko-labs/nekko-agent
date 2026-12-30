@@ -215,7 +215,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
       {answered ? (
         <div className="fade-in mt-4 flex min-w-0 items-center gap-2 text-sm text-ink-soft" role="status">
           <span style={{ color: 'var(--success)' }} aria-hidden="true"><CheckIcon className="h-4 w-4" /></span>
-          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : tx('You kept this change.')}</span>
+          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : (live?.autoPaused && !live.enabled ? tx('You kept this change. The automation is still paused.') : tx('You kept this change.'))}</span>
           <button type="button" className="btn btn-ghost ml-auto shrink-0" onClick={() => useStore.getState().setView('workflows')}>{tx('Open Automations')}</button>
         </div>
       ) : replaced ? (

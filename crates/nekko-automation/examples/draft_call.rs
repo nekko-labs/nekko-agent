@@ -31,6 +31,7 @@ fn main() {
         model: Some(("p", "m")),
         refused: None,
         github: true,
+        fix: None,
         ids: &ids,
     };
     let out = match propose(&zone, &input["input"], &ctx) {

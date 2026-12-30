@@ -214,6 +214,12 @@ describe('the card of a drafted automation (#5804)', () => {
     expect(host.textContent).toContain('You kept this change.');
   });
 
+  it('says that a kept fix leaves an automation paused', async () => {
+    workflows = [{ ...live, updatedAt: 9, enabled: false, autoPaused: { at: 1, failures: 3, since: 1, runId: 'r' } }];
+    await show(change, { answers: { c1: { did: 'kept', workflowId: 'w1' } } });
+    expect(host.textContent).toContain('The automation is still paused.');
+  });
+
   it('has no buttons once answered, replaced by a later draft, or where the person cannot act', async () => {
     const mine = resultOf({ kind: 'new', at: 1, draft });
     await show({ kind: 'new', at: 1, draft }, { messages: [{ toolResult: mine }, { toolResult: resultOf({ kind: 'new', at: 2, draft }, 'c2') }] });

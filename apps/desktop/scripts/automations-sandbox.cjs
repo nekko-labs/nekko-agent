@@ -54,13 +54,14 @@ app.whenReady().then(async () => {
         await check(`${theme}: the event workflow does not`, "!document.querySelector('[data-workflow-row=\"wf-review\"] [data-workflow-waiting]')");
         await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"] [data-run-policy-note]')?.textContent.includes('low priority · waited 2 hr')");
       }
-      for (const scene of ['needs-setup', 'stopped']) {
+      for (const scene of ['needs-setup', 'stopped', 'paused-itself']) {
         await show(scene, theme);
         await run("document.querySelector('[data-workflow-row=\"wf-invoice\"] button[aria-expanded]').click()"); await sleep(500);
         await capture(`${scene}-${theme}`);
       }
       if (!base) {
         await check(`${theme}: a stop is said once, with the raw text folded`, "document.querySelectorAll('[data-run-problem]').length===1 && !document.querySelector('[data-run-problem] details').open");
+        await check(`${theme}: a pause says why, with one way back`, "document.querySelectorAll('[data-auto-paused]').length===1 && document.querySelectorAll('[data-row-turn-on]').length===0 && document.querySelector('[data-workflow-row]').innerText.includes('3 failed runs in a row')");
         await show('asks', theme);
         await run("document.querySelector('[data-answer]').click()"); await sleep(500);
         await capture(`asks-${theme}`);

@@ -22,3 +22,4 @@ tokio.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 chrono-tz = "0.10"
+regress.workspace = true
