@@ -16,6 +16,8 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     backgroundAnimation: settings.backgroundAnimation,
     localCostBenchmark: settings.localCostBenchmark,
     favoriteModels: settings.favoriteModels,
+    automaticRecovery: settings.automaticRecovery,
+    recoveryChatIds: settings.recoveryChatIds,
     fusion: settings.fusion,
     orchestration: settings.orchestration,
     prompts: settings.prompts,

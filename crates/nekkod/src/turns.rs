@@ -947,8 +947,10 @@ impl Turns {
     /// Settings › Automatically resume after internet restoration (strict opt-in).
     pub(crate) async fn auto_resume_on(&self, session_id: &str) -> bool {
         let settings = self.profiles.stores_of(session_id).settings.store.clone();
+        let id = session_id.to_string();
         tokio::task::spawn_blocking(move || {
-            settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
+            let s = settings.shared();
+            s.get("autoResumeOnInternetRestore") == Some(&Value::Bool(true)) || crate::recovery::enabled(&s, &id)
         })
         .await
         .unwrap_or(false)
@@ -2385,6 +2387,14 @@ impl Turns {
                 run["spawnParentId"] = parent.clone();
                 run["spawnCallId"] = call.clone();
             }
+            if !worker
+                && !incognito
+                && !crate::claude_policy::is_unattended(opts)
+                && !shared.unattended.is_on()
+                && crate::recovery::enabled(&shared.stores.settings.store.shared(), &shared.session_id)
+            {
+                run["recoveryId"] = json!(shared.turn_id);
+            }
             obj.insert("activeRun".into(), run);
             obj.remove("turnFailure");
         }
@@ -2551,7 +2561,9 @@ impl Turns {
                 Box::pin(async move {
                     tokio::task::spawn_blocking(move || {
                         let settings = settings.shared();
-                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true)) {
+                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true))
+                            && !crate::recovery::enabled(&settings, &sid)
+                        {
                             return false;
                         }
                         let provider =
@@ -3353,6 +3365,12 @@ impl Turns {
                 let mut saved = json!({ "message": message, "afterMessageId": after });
                 if stopped && let Some(provider) = run.as_ref().and_then(|r| r.get("providerId")) {
                     saved["providerId"] = provider.clone();
+                }
+                if !stopped
+                    && crate::recovery::transient(&message)
+                    && let Some(token) = run.as_ref().and_then(|r| r.get("recoveryId"))
+                {
+                    saved["recoveryId"] = token.clone();
                 }
                 obj.insert("turnFailure".into(), saved);
             }
