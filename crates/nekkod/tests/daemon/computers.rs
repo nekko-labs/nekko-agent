@@ -322,6 +322,18 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     let refused = window.call("computers:call", json!([id, "providers:save", [{}]])).await.unwrap_err();
     assert!(refused.contains("channel-denied"), "{refused}");
 
+    // Neither is signed in to an account, so neither owns the other: its models are used, not managed.
+    let listed = window.call("computers:list", json!([])).await.unwrap();
+    assert_eq!(listed[0]["owner"], json!(false), "{listed}");
+    for (channel, args, why) in [
+        ("engine:deleteModel", json!(["m", "/m.gguf"]), "owner-only"),
+        ("engine:downloadModel", json!(["acme/tiny-GGUF", "Q4_K_M"]), "owner-only"),
+        ("settings:update", json!([{ "favoriteModels": ["nekko-engine::m"] }]), "setting-denied"),
+    ] {
+        let refused = window.call("computers:call", json!([id, channel, args])).await.unwrap_err();
+        assert!(refused.contains(why), "{channel}: {refused}");
+    }
+
     // The list on disk holds no secret.
     let saved = std::fs::read_to_string(laptop_dir.join("computers.json")).unwrap();
     assert!(!saved.contains(pairing["key"].as_str().unwrap()), "{saved}");

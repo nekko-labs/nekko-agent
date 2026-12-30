@@ -4904,5 +4904,19 @@
   "Tries again after a failure: {n}": "Novas tentativas após uma falha: {n}",
   "May use: {tools}": "Pode usar: {tools}",
   "May use no tools of its own": "Não pode usar ferramentas próprias",
-  "Order before: {steps}": "Ordem anterior: {steps}"
+  "Order before: {steps}": "Ordem anterior: {steps}",
+  "{computer} no longer has this model.": "{computer} não tem mais este modelo.",
+  "{name} is offline. Its models show here when it is back.": "{name} está offline. Os modelos aparecem aqui quando ele voltar.",
+  "Add a model to {name}": "Adicionar um modelo a {name}",
+  "Can't run there": "Não roda lá",
+  "Computer whose models to manage": "Computador cujos modelos gerenciar",
+  "Delete from {computer}": "Excluir de {computer}",
+  "Delete from {computer}…": "Excluir de {computer}…",
+  "Downloading to {name}.": "Baixando em {name}.",
+  "Manage models on {computer}": "Gerenciar modelos em {computer}",
+  "Models on {name}": "Modelos em {name}",
+  "No models there yet. Search below to add one.": "Ainda não há modelos lá. Pesquise abaixo para adicionar um.",
+  "Search Hugging Face": "Pesquisar no Hugging Face",
+  "Searching…": "Pesquisando…",
+  "You can use the models on {name}, but not manage them from here. Sign in to the same Nekko Cloud account on both computers, and update Nekko Agent on {name}.": "Você pode usar os modelos em {name}, mas não gerenciá-los daqui. Entre na mesma conta do Nekko Cloud nos dois computadores e atualize o Nekko Agent em {name}."
 }

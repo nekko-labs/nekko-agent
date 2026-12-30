@@ -1379,6 +1379,23 @@
    "session:setWorkspace",
    "session:truncate"
   ],
+  "ownerRead": [
+   "engine:catalog",
+   "engine:catalogDetail",
+   "engine:downloads",
+   "engine:models"
+  ],
+  "ownerChange": [
+   "engine:cancelDownload",
+   "engine:deleteModel",
+   "engine:dismissDownload",
+   "engine:downloadModel"
+  ],
+  "ownerSettings": [
+   "defaultModelId",
+   "defaultProviderId",
+   "favoriteModels"
+  ],
   "sendKeys": [
    "clientMessageId",
    "images",
