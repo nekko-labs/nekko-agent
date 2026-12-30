@@ -179,10 +179,11 @@ export const WORKFLOW_ACTIONS: WorkflowActionSpec[] = [
     connector: 'slack',
     group: 'Slack',
     label: 'Post a message',
-    hint: 'Post to a Slack channel as the connected app.',
+    hint: 'Posts as you when you signed in to Slack, or as your Slack app when it is connected with a bot token. With both, the app posts.',
     params: [
       { key: 'channel', label: 'Channel', required: true, placeholder: '#builds or a channel id' },
       { key: 'text', label: 'Message', required: true, multiline: true, placeholder: 'Build {{run.status}} on {{trigger.branch}}' },
+      { key: 'account', label: 'Workspace', placeholder: 'Optional when you are signed in to one workspace' },
     ],
   },
   {
