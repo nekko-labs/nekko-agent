@@ -1,4 +1,5 @@
 import React from 'react';
+import { tx, useTexts } from '../texts.js';
 
 type Choice = 'always' | 'ignore' | null;
 const changed = 'nekko-image-source-change';
@@ -43,9 +44,10 @@ export function useImageSource(url?: string) {
 }
 
 export function ImageChoices({ source, load }: { source: ReturnType<typeof useImageSource>; load?: () => void }) {
+  useTexts();
   const { host, choice, save, failed } = source;
   return <span className="flex flex-wrap items-center justify-center gap-1 text-xs">
-    {load && choice !== 'ignore' && <button type="button" className="btn btn-outline h-7 px-3 text-xs" onClick={load}>Load image</button>}
+    {load && choice !== 'ignore' && <button type="button" className="btn btn-outline h-7 px-3 text-xs" onClick={load}>{tx('Load image')}</button>}
     {host && !choice && <>
       <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Automatically load images from ' + host + ' in all chats on this device'} onClick={() => save('always')}>Always load from this source</button>
       <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Block images from ' + host + ' in all chats on this device'} onClick={() => save('ignore')}>Ignore</button>
