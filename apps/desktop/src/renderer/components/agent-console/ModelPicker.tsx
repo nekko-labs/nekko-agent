@@ -554,7 +554,7 @@ export function ModelPicker({
     </section>
   );
   const fusionColumn = (scrolls: boolean) => fusionNode && (
-    <div className={scrolls ? 'min-h-0 min-w-0 overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion>{fusionNode}</div>
+    <div className={scrolls ? 'flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion={scrolls ? 'column' : 'stack'}>{fusionNode}</div>
   );
   const searching = !!query.trim();
 
