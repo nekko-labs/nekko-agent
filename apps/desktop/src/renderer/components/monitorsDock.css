@@ -410,8 +410,11 @@
 }
 .running-monitor button.running-monitor__summary:focus-visible, .running-monitor button.running-monitor__agent:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 .running-monitor__label { flex: 0 0 auto; white-space: nowrap; font-weight: 500; }
-/* The name and count stay whole; what it uses gives way first in a narrow dock. */
-.running-monitor__summary > .running-monitor__usage { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* The name and count stay whole. */
+.running-monitor__summary > .running-monitor__usage { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* In a narrow dock the numbers take a line of their own: cut short, GPU went first. */
+.running-monitor__total, .running-monitor button.running-monitor__summary, .running-monitor__agent-line:has(> .running-monitor__app) { flex-wrap: wrap; row-gap: 0; }
+.running-monitor__total > .running-monitor__usage, .running-monitor__row > .running-monitor__usage, .running-monitor__agent-line > .running-monitor__usage { margin-left: auto; }
 .running-monitor__count { color: var(--ink-faint); font-weight: 400; }
 .running-monitor__chevron { width: 12px; height: 12px; flex-shrink: 0; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
 [aria-expanded='true'] > .running-monitor__chevron, [aria-expanded='true'] .running-monitor__agent-line > .running-monitor__chevron { transform: rotate(90deg); }
@@ -425,7 +428,7 @@
   .running-fold, .running-monitor__chevron { transition: none; }
 }
 
-.running-monitor__row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.running-monitor__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; }
 .running-monitor__item { padding: 0 4px 0 24px; }
 .running-monitor__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
 .running-monitor__link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 500; color: var(--ink); }
@@ -433,16 +436,16 @@
 .monitors-dock button.running-monitor__link, .running-monitor button.running-monitor__browser-chat { border: 0; background: transparent; padding: 0; border-radius: 0; }
 .running-monitor__usage { flex-shrink: 0; color: var(--ink-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .running-monitor__app { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); font-size: var(--text-2xs); text-align: left; }
-/* Under an agent the app, model and sub-agents keep most of the line; its numbers give way first. */
+/* Under an agent the app, model and sub-agents keep most of the line; its numbers go under them when they do not fit. */
 .running-monitor__agent .running-monitor__app { flex: 0 1 auto; max-width: 78%; }
-.running-monitor__agent .running-monitor__usage { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.running-monitor__agent .running-monitor__usage { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .running-monitor__mark { display: grid; place-items: center; width: 12px; flex-shrink: 0; align-self: flex-start; margin-top: 2px; }
 
 /* An agent: the chat's title takes the first line, the app and what it all uses the second. */
 .running-monitor__chat { display: grid; min-width: 0; }
 .running-monitor button.running-monitor__agent { align-items: flex-start; padding-left: 20px; }
 .running-monitor__agent-text { display: grid; flex: 1; min-width: 0; gap: 0; }
-.running-monitor__agent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.running-monitor__agent-line { display: flex; align-items: center; gap: 0 8px; min-width: 0; }
 .running-monitor__chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 /* An agent's tokens per minute beside its title: a faint green by default, the warning colour (never red)
    when it uses far more than usual. */
@@ -452,16 +455,17 @@
 .running-monitor__core .running-monitor__label { font-weight: 400; }
 .running-monitor__process { padding: 0 4px 0 40px; }
 .running-monitor__process .running-monitor__name { flex: 1 1 auto; min-width: 5em; font-size: var(--text-2xs); }
-/* In a narrow dock a process keeps a readable name; its numbers give way first. */
-.running-monitor__process > .running-monitor__usage { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* In a narrow dock a process keeps a readable name; numbers that do not fit beside it go under it. */
+.running-monitor__process > .running-monitor__usage { flex: 0 1 auto; min-width: 0; white-space: normal; text-wrap: balance; text-align: right; }
+.running-monitor__reading { white-space: nowrap; }
 .running-monitor button.running-monitor__stop { flex-shrink: 0; font-size: var(--text-2xs); }
 /* With a pointer, Stop waits for hover or focus so the numbers sit flush right at rest. It stays in
    the tab order (transparent, not display: none), and tabbing to it reveals it. */
 @media (hover: hover) {
   .running-monitor__process { position: relative; }
-  .running-monitor__process .running-monitor__stop { position: absolute; right: 4px; opacity: 0; pointer-events: none; }
-  .running-monitor__process:hover .running-monitor__stop, .running-monitor__process:focus-within .running-monitor__stop { position: static; opacity: 1; pointer-events: auto; }
-  .running-monitor__process:has(.running-monitor__stop):hover .running-monitor__usage, .running-monitor__process:has(.running-monitor__stop):focus-within .running-monitor__usage { display: none; }
+  .running-monitor__process .running-monitor__stop { position: absolute; right: 4px; bottom: 0; opacity: 0; pointer-events: none; }
+  .running-monitor__process:hover .running-monitor__stop, .running-monitor__process:focus-within .running-monitor__stop { opacity: 1; pointer-events: auto; }
+  .running-monitor__process:has(.running-monitor__stop):hover .running-monitor__usage, .running-monitor__process:has(.running-monitor__stop):focus-within .running-monitor__usage { visibility: hidden; }
 }
 .running-monitor button.running-monitor__more { justify-self: start; padding-left: 40px; font-size: var(--text-2xs); color: var(--ink-faint); }
 .running-monitor button.running-monitor__open-chat { justify-self: start; margin: 0 0 4px 40px; font-size: var(--text-2xs); color: var(--accent); }
@@ -470,7 +474,7 @@
 .running-monitor__browser { padding-left: 24px; min-height: 32px; }
 .running-monitor__browser-name { font-size: var(--text-xs) !important; color: var(--ink); font-weight: 500; }
 .running-monitor button.running-monitor__browser-chat:hover, .running-monitor button.running-monitor__browser-chat:focus-visible { color: var(--ink-soft); }
-.running-monitor__browser .running-monitor__agent-line > .running-monitor__usage { flex-shrink: 0; }
+.running-monitor__browser .running-monitor__agent-line > .running-monitor__app { flex-basis: auto; }
 
 /* Builds: each family's name (Android, .NET) over its daemons, which read as browsers do; then Auto stop. */
 .running-monitor__family { margin: 4px 0 0; padding-left: 24px; font-size: var(--text-2xs); color: var(--ink-faint); }
@@ -479,6 +483,7 @@
 /* Simulators and Local models keep their rows, set in under the line. */
 .running-monitor [data-running-section='simulators'] .running-fold__inner { padding: 0 4px 0 24px; }
 .running-monitor .monitors-dock__local-model { padding-top: 2px; padding-bottom: 2px; }
+.running-monitor .monitors-dock__local-model .running-monitor__item { padding-left: 0; padding-right: 0; }
 .running-monitor button.running-monitor__more[data-local-models-unload-all] { padding-left: 24px; }
 .running-monitor__quiet { margin: 4px 0 0 4px !important; }
 /* Utilization: one line per quota window. Subgrid lines every account's bars and numbers up. */
