@@ -35,7 +35,7 @@ describe('Settings > Look and layout > Your look (#4335)', () => {
       expect(out).toContain(`data-look-field="${field}"`);
       expect(out).toContain(title);
     }
-    expect(out.match(/aria-checked="true"/g)).toHaveLength(4);
+    expect(out.match(/aria-checked="true"/g)).toHaveLength(5);
     expect(out).toContain('Follows your other computers.');
     expect(out).not.toContain('data-your-look-pinned');
   });
@@ -45,7 +45,7 @@ describe('Settings > Look and layout > Your look (#4335)', () => {
     expect(out).toContain('data-your-look-pinned');
     expect(out).toContain('One part was set differently here when this computer joined Sync, so it stays on this computer.');
     expect(out).toContain('This computer only.');
-    expect(out.match(/aria-checked="true"/g)).toHaveLength(3);
+    expect(out.match(/aria-checked="true"/g)).toHaveLength(4);
     expect(html(doc(['theme', 'nav']))).toContain('Some parts were set differently here');
   });
 

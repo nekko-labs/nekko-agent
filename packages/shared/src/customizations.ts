@@ -31,7 +31,8 @@ export interface Customizations {
   /** Surface id to a slot, or `{ slot, layout }`. */
   placements: Record<string, string | { slot: string; layout?: string }>;
   /** Fields this device keeps to itself instead of following sync. */
-  deviceOnly: Array<'pieces' | 'theme' | 'nav' | 'placements'>;
+  deviceOnly: Array<'pieces' | 'theme' | 'nav' | 'placements' | 'fleetCanvas'>;
+  fleetCanvas?: { background: 'dots' | 'grid' | 'plain'; spacing: 16 | 24 | 32 } | null;
   /**
    * The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on
    * this computer (#4336), or null for Nekko's own. It never syncs or exports.
@@ -64,6 +65,7 @@ export type CustomizationsPatch = Partial<{
   layout: string | null;
   composerStyle: ComposerStyle;
   agentsView: AgentsView;
+  fleetCanvas: Customizations['fleetCanvas'];
 }>;
 
 /** A theme as a Style plugin carries it: colours only. */
