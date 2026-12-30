@@ -127,6 +127,7 @@ export const IpcChannels = {
   modelsListStatus: 'models:listStatus',
   modelPull: 'model:pull',
   modelLoad: 'model:load',
+  modelRecover: 'model:recover',
   modelUnload: 'model:unload',
   lmsProbe: 'lms:probe',
   serverStop: 'server:stop',
