@@ -94,7 +94,7 @@ html[data-app-inactive] .moment, html[data-app-inactive] .moment * { animation-p
   .autumn-leaf { animation: none; top: 18%; opacity: 0.06; }
 }
 
-/* Winter: faint drifting snow, a drift along the bottom that piles up over the
+/* Winter: faint drifting snow, a low bank along the bottom that piles up over the
    first hour, and (late at night) an aurora. Same rules as autumn: never
    intercepts input; everything pauses while the window is hidden. */
 .winter-background {
@@ -138,13 +138,15 @@ html[data-app-inactive] .moment, html[data-app-inactive] .moment * { animation-p
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 100%;
-  height: 56px;
-  opacity: 0.06;
   transform-origin: bottom;
-  transform: scaleY(0.3);
-  animation: winter-pile-up 3600s linear forwards;
+  transform: scaleY(0.6);
+  animation: winter-pile-up 3600s steps(60) forwards; /* a step a minute */
 }
+/* Settled snow (Snow.tsx): the bank above and the ledge on the message box. */
+.winter-drift, .snow-ledge { --snow: #dce9f6; --snow-mid: #d3e2f1; --snow-foot: #a7c2dc; --snow-lip: #a9c3dc; --snow-far: #d6e4f1; --snow-far-foot: #bcd0e3; --snow-far-opacity: 0.7; }
+[data-theme='dark'] :is(.winter-drift, .snow-ledge) { --snow: #f1f7ff; --snow-mid: #dbe8f7; --snow-foot: #8ba9cb; --snow-lip: #9db8d8; --snow-far: #8ea9cb; --snow-far-foot: #47638a; --snow-far-opacity: 0.5; }
+/* Its own edge sits 20px down the drawing, on the box's 1px border; the peeking Nekko (z-index 2) rests on it. */
+.snow-ledge { left: -1px; right: -1px; top: -20px; height: 30px; z-index: 1; overflow: hidden; pointer-events: none; }
 @keyframes winter-pile-up { to { transform: scaleY(1); } }
 /* Twice the window's width, slid by transform: a background-position animation repaints the band every frame.
    It drifts sideways and rises a little; it only moves up from top: 0, so its
@@ -172,7 +174,7 @@ html[data-app-inactive] .moment, html[data-app-inactive] .moment * { animation-p
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }
   .winter-flake:nth-child(odd) { top: 58%; }
-  .winter-drift { animation: none; transform: scaleY(0.6); }
+  .winter-drift { animation: none; transform: scaleY(0.8); }
   .winter-aurora { animation: none; }
 }
 
@@ -3796,11 +3798,11 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .chat-mascot .peek-paws-slot { transition: none; } }
 /* While an approval waits he looks alarmed, hops, then ducks down behind the
    composer's edge, where the face window cuts him off, so nothing of him sits
-   over the approval bar's buttons. 34 units takes the "!" above his ear below
+   over the approval bar's buttons. 37 units takes the beanie's pom-pom below
    the edge too. Once it is answered he pops back up, quickly, smiling. With
    reduced motion he simply goes and comes back. */
 .chat-mascot[data-chat-mascot-pose="ducking"] [data-part="peek-head"],
-.chat-mascot[data-chat-mascot-pose="away"] [data-part="peek-head"] { transform: translateY(34px); }
+.chat-mascot[data-chat-mascot-pose="away"] [data-part="peek-head"] { transform: translateY(37px); }
 @media (prefers-reduced-motion: no-preference) {
   .chat-mascot[data-chat-mascot-pose="ducking"] [data-part="peek-head"] { animation: chat-mascot-duck 760ms both; }
   .chat-mascot[data-chat-mascot-pose="popping"] [data-part="peek-head"] { animation: chat-mascot-pop 260ms both; }
@@ -3809,10 +3811,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   0% { transform: none; animation-timing-function: ease-out; }
   10% { transform: translateY(-3px); animation-timing-function: ease-in; }
   22%, 52% { transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
-  100% { transform: translateY(34px); }
+  100% { transform: translateY(37px); }
 }
 @keyframes chat-mascot-pop {
-  0% { transform: translateY(34px); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  0% { transform: translateY(37px); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
   70% { transform: translateY(-3px); animation-timing-function: ease-in-out; }
   100% { transform: none; }
 }

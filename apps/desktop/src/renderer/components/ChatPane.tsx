@@ -171,6 +171,7 @@ import { ScheduleTaskModal } from './ScheduleTaskModal.js';
 import { PrCard } from './PrCard.js';
 import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot, type ChatMascotHandle } from './ChatMascot.js';
+import { SnowLedge } from './Snow.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
 import { ManagedDependencies, managedDependencyCheckouts } from './ManagedDependencies.js';
@@ -4481,6 +4482,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             >
               <span className="absolute left-1/2 top-[5px] h-1.5 w-10 -translate-x-1/2 rounded-full opacity-0 transition-opacity group-hover:opacity-100" style={{ background: 'var(--accent)' }} />
             </div>}
+            {/* Winter's snow on the box, under his paws; never over the approval bar docked to the same edge. */}
+            {surface === 'full' && !approval && settings?.themePreset === 'winter' && <SnowLedge />}
             {/* The per-chat Nekko peeks over the composer's left end and watches
                 its caret; wall windows and the lone composer surface already
                 carry their own picker, and a new chat has the greeting cat.

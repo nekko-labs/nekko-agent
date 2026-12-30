@@ -21,7 +21,7 @@ describe('Greeting Nekko', () => {
     expect(markup).toContain('data-part="peek-paws" transform="translate(0 50) scale(1 -1)"');
     // The window reaches above the ears (for the hat and the "!") with the same
     // mapping, and still cuts him off at the composer edge, 25 units down.
-    expect(markup).toContain('data-part="peek-face" y="-12" width="32" height="37" viewBox="0 -12 32 37" overflow="hidden"');
+    expect(markup).toContain('data-part="peek-face" y="-16" width="33" height="41" viewBox="0 -16 33 41" overflow="hidden"');
     expect(markup.indexOf('</svg>')).toBeLessThan(markup.indexOf('data-part="peek-paws"'));
     expect(markup).toContain('data-nekko-look="true" transform="translate(0 1)"');
     expect(markup).not.toContain('d="M0 25H32');
@@ -162,7 +162,7 @@ describe('Per-chat Nekko', () => {
   it('sinks the whole head below the edge, quickly back, and without motion when reduced', () => {
     const css = stylesheet('styles.css');
     for (const pose of ['ducking', 'away']) {
-      expect(cssRule(css, `.chat-mascot[data-chat-mascot-pose="${pose}"] [data-part="peek-head"]`)).toMatchObject({ transform: 'translateY(34px)' });
+      expect(cssRule(css, `.chat-mascot[data-chat-mascot-pose="${pose}"] [data-part="peek-head"]`)).toMatchObject({ transform: 'translateY(37px)' });
     }
     const motion = { media: 'prefers-reduced-motion: no-preference' };
     expect(cssRule(css, '.chat-mascot[data-chat-mascot-pose="ducking"] [data-part="peek-head"]', motion)).toMatchObject({ animation: 'chat-mascot-duck 760ms both' });
