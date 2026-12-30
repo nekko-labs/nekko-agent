@@ -1447,21 +1447,31 @@ async fn a_resumed_run_still_stops_for_pause_off_and_a_missing_workflow() {
     }
 }
 
+/// A mention as Nekko Cloud hands it over, already claimed on GitHub.
+fn offer(n: u32) -> Value {
+    json!({ "kind": "connector", "connector": "github", "event": "github_mention", "repo": "o/r",
+        "payload": { "number": n, "claimed": "true" } })
+}
+
 #[tokio::test]
-async fn a_waiting_event_its_sender_offers_again_is_written_off() {
-    let (engine, _, dir, _, _gate) = held_builds("quit-leased").await;
+async fn a_waiting_nekko_cloud_request_resumes_still_claimed() {
+    let (engine, fake, dir, id, _gate) = held_builds("quit-offer").await;
+    engine.update(&id, &json!({
+        "triggers": [{ "id": "t1", "kind": "connector", "connector": "github", "repo": "o/r", "event": "github_mention" }],
+        "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "answer {{trigger.number}} {{trigger.claimed}}" }],
+    }));
     for n in 1..=2 {
-        let engine = engine.clone();
-        tokio::spawn(async move { engine.dispatch_leased_event(&push(n)).await });
+        send(&engine, offer(n));
         settle().await;
     }
+    assert_eq!(commands(&fake), ["answer 1 true"]);
     assert_eq!(statuses(&engine), ["running", "queued"]);
 
     let (engine, fake) = restart(&dir, local_settings());
     engine.start();
     settle().await;
-    assert!(commands(&fake).is_empty());
-    assert_eq!(messages(&engine), [INTERRUPTED, "Interrupted: Nekko Agent stopped before this run could start."]);
+    assert_eq!(commands(&fake), ["answer 2 true"], "the waiting one once, the started one not again");
+    assert_eq!(statuses(&engine), ["failure", "success"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

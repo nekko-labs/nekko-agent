@@ -183,17 +183,8 @@ enum Place {
 
 /// How a run starts: afresh, or as one already waiting in the history.
 enum Start {
-    New(Keep),
+    New,
     Queued(Queued),
-}
-
-/// What brings an event back if Nekko Agent stops while it waits.
-#[derive(Clone, Copy, PartialEq)]
-enum Keep {
-    /// Nothing else: it is stored, and resumes.
-    Stored,
-    /// Its sender offers it again, so resuming it too would run it twice.
-    Resent,
 }
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
@@ -1323,14 +1314,7 @@ impl Workflows {
     /// An event's turn at its workflow: at once when no run is in progress,
     /// else after the runs before it, in the order they came. It waits in the
     /// history as a `queued` run, so an event is never dropped without a trace.
-    async fn place(
-        &self,
-        wf: &Value,
-        workflow_id: &str,
-        trigger_kind: &Value,
-        event: Option<&Value>,
-        keep: Keep,
-    ) -> Place {
+    async fn place(&self, wf: &Value, workflow_id: &str, trigger_kind: &Value, event: Option<&Value>) -> Place {
         if let Ok(turn) = self.lane(workflow_id).try_acquire_owned() {
             return Place::Turn(turn);
         }
@@ -1360,7 +1344,7 @@ impl Workflows {
         }
 
         let run_id = id_of(&run).unwrap_or("").to_string();
-        let stored = event.filter(|_| keep == Keep::Stored).map(|e| stored_event(&run_id, e));
+        let stored = event.map(|e| stored_event(&run_id, e));
         let _ = self.append_runs(&[run], stored.as_slice());
         Place::Queued(Queued { run_id, line })
     }
@@ -1414,29 +1398,13 @@ impl Workflows {
 
     /// [`Workflows::execute`] on a task of its own, so a caller that goes away
     /// (a webhook sender's timeout, a closed window) does not stop the run.
-    async fn execute_detached(
-        self: Arc<Self>,
-        id: String,
-        kind: Value,
-        event: Option<Value>,
-        keep: Keep,
-    ) -> Option<Value> {
-        tokio::spawn(async move { self.execute(&id, kind, event, 0, Start::New(keep)).await }).await.ok().flatten()
+    async fn execute_detached(self: Arc<Self>, id: String, kind: Value, event: Option<Value>) -> Option<Value> {
+        tokio::spawn(async move { self.execute(&id, kind, event, 0, Start::New).await }).await.ok().flatten()
     }
 
     /// `dispatchWorkflowEvent(event)`: start every matching workflow, and wait
     /// for the runs to end.
     pub async fn dispatch_event(self: &Arc<Self>, event: &Value) -> Vec<Value> {
-        self.dispatch(event, Keep::Stored).await
-    }
-
-    /// [`Workflows::dispatch_event`] for an event whose sender offers it again
-    /// if this computer stops (a Nekko Cloud offer's lease lapses).
-    pub async fn dispatch_leased_event(self: &Arc<Self>, event: &Value) -> Vec<Value> {
-        self.dispatch(event, Keep::Resent).await
-    }
-
-    async fn dispatch(self: &Arc<Self>, event: &Value, keep: Keep) -> Vec<Value> {
         let list = {
             let _io = lock(&self.io);
             self.load_workflows()
@@ -1445,7 +1413,7 @@ impl Workflows {
             match_workflows(&list, event).iter().filter_map(|w| id_of(w).map(str::to_string)).collect();
         let kind = event.get("kind").cloned().unwrap_or(json!("manual"));
         let runs = futures_join(
-            ids.iter().map(|id| self.clone().execute_detached(id.clone(), kind.clone(), Some(event.clone()), keep)),
+            ids.iter().map(|id| self.clone().execute_detached(id.clone(), kind.clone(), Some(event.clone()))),
         )
         .await;
         runs.into_iter().flatten().collect()
@@ -1453,7 +1421,7 @@ impl Workflows {
 
     /// `runWorkflow(id)`: a manual start, resolving when the run ends.
     pub async fn run(self: &Arc<Self>, id: &str) -> Option<Value> {
-        self.clone().execute_detached(id.to_string(), json!("manual"), None, Keep::Stored).await
+        self.clone().execute_detached(id.to_string(), json!("manual"), None).await
     }
 
     /// `execute(workflowId, triggerKind, event, depth)`; `start` says whether
@@ -1478,7 +1446,7 @@ impl Workflows {
             if depth == 0 && rules::is_event_kind(kind) {
                 let place = match start {
                     Start::Queued(q) => Place::Queued(q),
-                    Start::New(keep) => self.place(&wf, workflow_id, &trigger_kind, event.as_ref(), keep).await,
+                    Start::New => self.place(&wf, workflow_id, &trigger_kind, event.as_ref()).await,
                 };
                 match place {
                     Place::Over(run) => return run,
@@ -2331,7 +2299,7 @@ impl Workflows {
         let Some(target) = target else { return StepResult::fail("The workflow this step triggers no longer exists.") };
         let name = nekko_js::display(target.get("name").unwrap_or(&Value::Null));
         let tid = id_of(&target).unwrap_or("").to_string();
-        let Some(run) = self.execute(&tid, json!("manual"), None, depth + 1, Start::New(Keep::Stored)).await else {
+        let Some(run) = self.execute(&tid, json!("manual"), None, depth + 1, Start::New).await else {
             return StepResult::fail(format!("\"{name}\" could not start (already running, or it has no steps)."));
         };
         let status = nekko_js::display(run.get("status").unwrap_or(&Value::Null));
@@ -2594,7 +2562,7 @@ impl Workflows {
 
     /// Start a workflow because its schedule came due.
     pub async fn dispatch_scheduled(self: &Arc<Self>, id: &str) -> Option<Value> {
-        self.execute(id, json!("schedule"), Some(json!({ "kind": "schedule" })), 0, Start::New(Keep::Stored)).await
+        self.execute(id, json!("schedule"), Some(json!({ "kind": "schedule" })), 0, Start::New).await
     }
 
     /// One scheduler tick: start every due workflow.

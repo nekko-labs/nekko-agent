@@ -74,7 +74,7 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 - **A run that had started is not retried.** It ends as "Interrupted", because its steps may already have posted. Running it again is a person's choice.
 - **A quit stops the line first.** Nothing starts, goes on or ends from then on, so ending a running step's process neither marks its run failed nor starts the next event (tested on the real daemon with SIGTERM).
 - **Order of writes.** A poll stores its events as queued runs, oldest first, together with the trigger's new position. Then it saves that position, and only then starts the runs, one event after another. If a quit falls between the first two, the restart restores the stored position before anything starts. If the events cannot be stored, the position stays and the next poll tries again. A run waits to start until it is saved as started.
-- **Nekko Cloud offers do not resume.** Cloud offers the request again when the lease lapses, so resuming it here too would answer twice. A waiting one is written off ("Interrupted: Nekko Agent stopped before this run could start").
+- **Nekko Cloud requests resume too.** Cloud does not offer an accepted request again: once the lease lapses, the eyes reaction Cloud added marks it as picked up. If that reaction could not be posted or read, Cloud may offer it again and it runs twice, but the second answer edits the first reply.
 - **Privacy.** A waiting event is kept in `workflow-events.json`, owner-only, without the webhook secret, until its run ends. It is never part of the run record, which goes to windows and phones.
 - **Files.** An existing `workflow-cursors.json` loads unchanged. A run an older build left waiting has no stored event, so it is written off as before.
 
