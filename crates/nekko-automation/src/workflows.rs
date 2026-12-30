@@ -174,7 +174,8 @@ struct Queued {
     line: Line,
 }
 
-/// An event's place: its turn, a wait for it, or none (the run that says why).
+/// An event's place: stored and in line, its turn when it could not be stored,
+/// or none (the run that says why).
 enum Place {
     Turn(Turn),
     Queued(Queued),
@@ -1262,8 +1263,8 @@ impl Workflows {
 
     /// Nekko Agent is quitting: no run starts, goes on or ends from here. The
     /// quit ends what a step is running, which must not read as the step
-    /// failing and hand its turn to the next event. The restart sorts out what
-    /// is left ([`Workflows::start`]).
+    /// failing and hand its turn to the next event. An event that still arrives
+    /// is stored. The restart sorts out what is left ([`Workflows::start`]).
     pub fn stop(&self) {
         let _io = lock(&self.io);
         self.stopping.store(true, Ordering::SeqCst);
@@ -1311,30 +1312,23 @@ impl Workflows {
         run
     }
 
-    /// An event's turn at its workflow: at once when no run is in progress,
-    /// else after the runs before it, in the order they came. It waits in the
-    /// history as a `queued` run, so an event is never dropped without a trace.
+    /// An event's place at its workflow: first when no run is in progress, else
+    /// after the runs before it, in the order they came. It is stored as a
+    /// `queued` run once the settings are read, before its setup is checked, so
+    /// a quit from then on leaves it for the next start.
     async fn place(&self, wf: &Value, workflow_id: &str, trigger_kind: &Value, event: Option<&Value>) -> Place {
-        if let Ok(turn) = self.lane(workflow_id).try_acquire_owned() {
-            return Place::Turn(turn);
-        }
-
         // What would not start on a free workflow does not wait for one either.
         let settings = self.host.settings().await;
         if !may_start(wf, trigger_kind.as_str().unwrap_or(""), &settings) {
             return Place::Over(None);
         }
 
-        // The run in progress may have ended meanwhile.
-        if let Ok(turn) = self.lane(workflow_id).try_acquire_owned() {
-            return Place::Turn(turn);
-        }
-
         // Joining the line and showing it happen together, with no await between.
+        let free = self.lane(workflow_id).available_permits() > 0;
         let line = self.join_line(workflow_id);
         let mut run = self.queued_run(workflow_id, trigger_kind, event);
         let ahead = self.runs(Some(workflow_id)).iter().filter(|r| str_field(r, "status") == Some("queued")).count();
-        if ahead >= MAX_QUEUED {
+        if !free && ahead >= MAX_QUEUED {
             run["status"] = json!("failure");
             run["endedAt"] = num(self.now());
             run["message"] = json!(format!("Not started: {MAX_QUEUED} events were already waiting for this one."));
@@ -1345,14 +1339,17 @@ impl Workflows {
 
         let run_id = id_of(&run).unwrap_or("").to_string();
         let stored = event.map(|e| stored_event(&run_id, e));
-        let _ = self.append_runs(&[run], stored.as_slice());
+        if self.append_runs(&[run], stored.as_slice()).is_err() {
+            // It cannot be kept, so it runs from memory. Lanes are never closed.
+            return line.await.map_or(Place::Over(None), Place::Turn);
+        }
         Place::Queued(Queued { run_id, line })
     }
 
     /// Store a queued run for each workflow these polled events start, in
     /// order, with the trigger's new `position`; each event with its runs.
-    /// Nothing runs yet: the caller saves that position first. If they cannot be stored, none is accepted
-    /// and the next poll brings them back.
+    /// Nothing runs yet: the caller saves that position first. If they cannot
+    /// be stored, none is accepted and the next poll brings them back.
     fn accept_polled(
         &self,
         trigger_id: &str,
@@ -1450,10 +1447,18 @@ impl Workflows {
                 };
                 match place {
                     Place::Over(run) => return run,
-                    Place::Turn(t) => turn = Some(t),
+                    Place::Turn(t) => {
+                        turn = Some(t);
+                        // It may have waited, and the workflow been edited or turned off.
+                        wf = load()?;
+                        if !nekko_js::truthy(wf.get("enabled")) {
+                            return None;
+                        }
+                    }
                     Place::Queued(Queued { run_id, line }) => {
                         // Lanes are never closed.
                         turn = Some(line.await?);
+                        self.halt_if_stopping().await;
                         let run = self.run_of(&run_id);
                         // Cancelled, or deleted with its workflow, while it waited.
                         if run.as_ref().and_then(|r| str_field(r, "status")) != Some("queued") {
@@ -1587,8 +1592,14 @@ impl Workflows {
                     tokio::time::sleep(SAVE_RETRY).await;
                 }
             } else {
+                {
+                    // Under the lock `stop` takes: a run starts before the quit or not at all.
+                    let _io = lock(&self.io);
+                    if !self.is_stopping() {
+                        let _ = self.append_runs_locked(&[Value::Object(run)], &[]);
+                    }
+                }
                 self.halt_if_stopping().await;
-                self.append_run(&Value::Object(run));
             }
 
             // One chat for the whole run, so a verify step sees what build did.

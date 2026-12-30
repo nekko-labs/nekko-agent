@@ -232,7 +232,7 @@ their code executed on this machine. Guardrails that actually help:
 - Quitting Nekko Agent keeps what is still waiting: it runs after the next start, in order. The run
   in progress is marked *Interrupted* and does not start again, because its steps may already have
   posted. Run it again yourself if you need it.
-- A waiting event is kept in `workflow-events.json`, readable only by you and without the webhook
+- Every event is kept in `workflow-events.json`, readable only by you and without the webhook
   secret, until its run ends.
 
 ## Limits

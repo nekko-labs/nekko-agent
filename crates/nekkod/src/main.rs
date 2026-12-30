@@ -918,11 +918,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     tokio::select! {
         r = &mut serve => r?,
         why = shutdown_signal(cfg.exit_on_stdin_close, &mut signals) => {
-            logs::note(&format!("nekkod: shutting down ({why})"));
-            // First: ending a running step's process must not start the next event.
-            for stores in profiles.each() {
-                stores.automation.workflows.stop();
-            }
             // A second signal, or a shutdown that hangs, ends it hard.
             tokio::spawn(async move {
                 let why = signals.next().await;
@@ -932,6 +927,12 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 std::thread::sleep(SHUTDOWN_DEADLINE);
                 procgroup::hard_exit("shutdown took too long");
             });
+            logs::note(&format!("nekkod: shutting down ({why})"));
+            // Before anything ends a running step's process, which must not start the next
+            // event. After the deadline above: it waits for any write in progress.
+            for stores in profiles.each() {
+                stores.automation.workflows.stop();
+            }
             let _ = drain_tx.send(());
             after.turns.dependency_setup.pilots.shutdown().await;
             if tokio::time::timeout(DRAIN, &mut serve).await.is_err() {

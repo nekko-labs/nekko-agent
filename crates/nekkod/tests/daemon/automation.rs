@@ -543,6 +543,42 @@ async fn a_quit_leaves_waiting_events_for_the_next_start() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// Stopping the automations waits for a write in progress. One that never ends
+/// must not keep the daemon alive past its shutdown deadline.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stuck_automation_write_does_not_hold_up_a_quit() {
+    let data = std::env::temp_dir().join(format!("nekkod-workflow-stuck-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let work = data.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(data.join("settings.json"), json!({ "workspaces": [{ "id": "w1", "path": work }] }).to_string())
+        .unwrap();
+    let mut d = start_with(&data);
+    let flow = json!([{ "name": "Stuck", "workspaceId": "w1",
+        "steps": [{ "id": "a", "name": "Note", "kind": "shell", "run": "echo ran >> log" }],
+        "triggers": [{ "id": "t", "kind": "webhook", "webhookSecret": "sekret" }] }]);
+    post(d.port, "workflow:create", flow, Some(TOKEN)).await;
+
+    // Nobody writes to this pipe, so storing the event hangs, holding the lock the quit takes.
+    let events = data.join("workflow-events.json");
+    let _ = std::fs::remove_file(&events);
+    assert!(std::process::Command::new("mkfifo").arg(&events).status().unwrap().success());
+    let sent = post(d.port, "workflow:webhook", json!(["stuck", "sekret", {}]), Some(TOKEN));
+    assert!(tokio::time::timeout(Duration::from_secs(1), sent).await.is_err(), "the write hangs");
+
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(d.child.id() as i32, libc::SIGTERM) };
+    let child = std::sync::Mutex::new(&mut d.child);
+    let exit = until("nekkod to exit on SIGTERM", Duration::from_secs(20), || async {
+        child.lock().unwrap().try_wait().unwrap()
+    })
+    .await;
+    assert_eq!(exit.code(), Some(1), "the deadline ended it, so the write was stuck");
+    assert!(!work.join("log").exists(), "the run never started");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 fn git_at(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])

@@ -1217,6 +1217,72 @@ async fn a_run_whose_turn_comes_during_a_quit_stays_queued() {
 }
 
 #[tokio::test]
+async fn an_event_that_arrives_during_a_quit_runs_after_the_restart() {
+    let (engine, fake, dir, _, _gate) = held_builds("quit-arrival").await;
+    // The workflow is free: nothing else would keep the event.
+    engine.stop();
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    assert!(commands(&fake).is_empty());
+    assert_eq!(statuses(&engine), ["queued", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    assert_eq!(statuses(&engine), ["success", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_a_quit_catches_in_its_setup_check_runs_first_after_the_restart() {
+    let (engine, fake, dir, id, _gate) = held_builds("quit-caught").await;
+    let build = |n: u32| format!("hypergate run --with key -- build {n}");
+    engine.update(&id, &json!({ "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": build(0).replace('0', "{{trigger.number}}") }] }));
+
+    // The first has its turn; the check never answers, as when the quit cuts it short.
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    let check = "hypergate run --check --with key";
+    assert_eq!(commands(&fake), [check]);
+    assert_eq!(statuses(&engine), ["queued", "queued"]);
+    engine.stop();
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), [check, &build(1), check, &build(2)]);
+    assert_eq!(statuses(&engine), ["success", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_that_cannot_be_stored_still_runs() {
+    let (engine, fake, dir, id, gate) = held_builds("event-no-store").await;
+    std::fs::create_dir_all(dir.join("workflow-events.json").join("x")).unwrap();
+    gate.add_permits(1);
+    send(&engine, push(1));
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    assert_eq!(statuses(&engine), ["success"]);
+
+    // One that waited in memory still stops for a workflow turned off meanwhile.
+    for n in 2..=3 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    engine.update(&id, &json!({ "enabled": false }));
+    gate.add_permits(9);
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn events_waiting_at_a_quit_run_once_after_it_in_order() {
     let (engine, fake, dir, _gate) = held_polls("quit-waiting").await;
     // Newest first, as some connectors list them.
