@@ -2389,7 +2389,7 @@ impl Turns {
                 && !incognito
                 && !crate::claude_policy::is_unattended(opts)
                 && !shared.unattended.is_on()
-                && crate::recovery::enabled(settings, &shared.session_id)
+                && crate::recovery::enabled(&shared.stores.settings.store.shared(), &shared.session_id)
             {
                 run["recoveryId"] = json!(shared.turn_id);
             }

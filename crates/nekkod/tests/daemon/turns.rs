@@ -2,6 +2,72 @@
 
 use crate::common::*;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "uses the full one-minute automatic recovery timer"]
+async fn automatic_recovery_after_restart() {
+    let mut rig = turn_rig(
+        "recover-restart",
+        json!({"id":"s_restart","title":"Named","workspaceId":"w1","providerId":"p1","modelId":"m1","messages":[],"createdAt":1,"updatedAt":1}),
+    );
+    let model = scripted_model(vec![HANG.into(), say_text("recovered")]).await;
+    let mut settings = scripted_settings(&rig, &model);
+    settings["automaticRecovery"] = json!(true);
+    write_settings(&rig, settings).await;
+    let port = rig.d.port;
+    let send = tokio::spawn(async move {
+        post(
+            port,
+            "chat:send",
+            json!([{"sessionId":"s_restart","providerId":"p1","modelId":"m1","text":"hello"}]),
+            Some(TOKEN),
+        )
+        .await
+    });
+    until_model_asked(&model, 1, "model request", Duration::from_secs(12)).await;
+    assert!(saved_session(&rig, "s_restart").pointer("/activeRun/recoveryId").is_some());
+    send.abort();
+    rig.d.child.kill().unwrap();
+    rig.d.child.wait().unwrap();
+    rig.d = start_with(&rig.data);
+    until("restart recovery", Duration::from_secs(75), || async {
+        saved_session(&rig, "s_restart")["messages"].to_string().contains("recovered").then_some(())
+    })
+    .await;
+    assert_eq!(model.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "uses the full one-minute automatic recovery timer"]
+async fn automatic_recovery_after_provider_error() {
+    let rig = turn_rig(
+        "recover-provider",
+        json!({"id":"s_retry","title":"Named","workspaceId":"w1","providerId":"p1","modelId":"m1","messages":[],"createdAt":1,"updatedAt":1}),
+    );
+    // Keep failing through any provider-internal retries, then restore service.
+    let model = scripted_model(vec![http_error(400, "temporarily unavailable"); 12]).await;
+    let mut settings = scripted_settings(&rig, &model);
+    settings["recoveryChatIds"] = json!(["s_retry"]);
+    write_settings(&rig, settings).await;
+    let _ = post(
+        rig.d.port,
+        "chat:send",
+        json!([{"sessionId":"s_retry","providerId":"p1","modelId":"m1","text":"hello"}]),
+        Some(TOKEN),
+    )
+    .await;
+    let s = saved_session(&rig, "s_retry");
+    assert!(s.pointer("/turnFailure/recoveryId").is_some(), "{}", s["turnFailure"]);
+    let restored = scripted_model(vec![say_text("recovered")]).await;
+    let providers = scripted_settings(&rig, &restored)["providers"].clone();
+    let (status, _) = post(rig.d.port, "settings:update", json!([{"providers":providers}]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    until("provider recovery", Duration::from_secs(75), || async {
+        saved_session(&rig, "s_retry")["messages"].to_string().contains("recovered").then_some(())
+    })
+    .await;
+    assert_eq!(restored.requests.lock().unwrap().len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn thinking_ignores_stale_chat_flags_and_only_accepts_local_expert_off() {
     for (name, kind, managed, admitted, expected) in [
