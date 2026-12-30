@@ -256,7 +256,7 @@ A running shell command opens a compact terminal card in the chat's working step
 
 ### Run a command the agent suggests
 
-Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet.
+Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet. Plain text blocks, such as a prompt an agent wrote for you, wrap to fit; code scrolls sideways.
 
 When a reply suggests commands for you to run, its shell code blocks (`bash`, `sh`, `zsh`, `powershell`, `console` and the like) show **Run** beside **Copy**. Run opens the chat's own terminal, in the chat's folder, and types the commands there; the terminal appears under the block, live, so you can answer a password prompt or a `y/N`. Run on another block reuses the same terminal and moves it under that block. **Share output** puts the terminal's recent output in your message so the agent can read it once you send; **Open in a panel** shows the terminal in its own window, and **Hide** (×) closes the view while the shell keeps running.
 

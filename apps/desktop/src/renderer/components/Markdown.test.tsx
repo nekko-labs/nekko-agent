@@ -593,4 +593,16 @@ describe('code blocks', () => {
     expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
     expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
   });
+
+  const preClass = (lang: string) => html(`\`\`\`${lang}\nA long line.\n\`\`\``).match(/<pre[^>]*class="([^"]*)"/)?.[1];
+
+  it.each(['', 'text', 'TXT', 'plain', 'plaintext'])('wraps a plain text block (%j)', (lang) => {
+    expect(preClass(lang)).toContain('whitespace-pre-wrap wrap-anywhere');
+    expect(preClass(lang)).not.toContain('overflow-x-auto');
+  });
+
+  it.each(['ts', 'bash', 'json', 'diff'])('keeps the lines of real code and scrolls them sideways (%s)', (lang) => {
+    expect(preClass(lang)).toContain('overflow-x-auto');
+    expect(preClass(lang)).not.toContain('whitespace-pre-wrap');
+  });
 });

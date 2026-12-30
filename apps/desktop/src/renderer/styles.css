@@ -3121,8 +3121,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    rounded block on the right; the assistant's reply is plain full-width prose on
    the left, the way Claude Code / a document reads. */
 /* A long path, hash or URL with no break opportunity wraps rather than being
-   cut off by the transcript's overflow-x: hidden. Code blocks keep their own
-   horizontal scroll. */
+   cut off by the transcript's overflow-x: hidden. Plain text blocks
+   wrap too; code keeps its own horizontal scroll (CodeBlock in Markdown.tsx). */
 .msg-user {
   overflow-wrap: anywhere;
   max-width: min(85%, calc(68ch + 32px));
@@ -3228,7 +3228,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .md-doc :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
   max-width: 68ch;
 }
-:is(.msg-ai, .msg-user) pre { overflow-wrap: normal; }
 
 /* Who a block of agent text is for (spec/chat/thinking-and-replies.md). Thinking
    keeps full ink so it reads clearly; its icon out in the transcript's 30px
