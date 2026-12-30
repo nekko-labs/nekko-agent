@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { editedStep, replacedByStart, type AutomationAnswer, type AutomationProposal, type ChatMessage, type NewWorkflow, type ToolResult, type Workflow, type WorkflowStep } from '@nekko-agent/shared';
-import { accessWords, draftSteps, failWords, keepProposal, kindWords, notifyWords, orderBefore, replacedLater, sameAsProposed, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
+import { accessWords, draftSteps, failWords, keepProposal, kindWords, notifyWords, orderBefore, replacedLater, runWords, sameAsProposed, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
 import { AutomationsIcon } from '../automationsIcon.js';
 import { CheckIcon } from '../icons.js';
 import { useStore } from '../store.js';
@@ -57,8 +57,8 @@ function Steps({ rows, order }: { rows: StepChange[]; order?: string[] | null })
               </span>
             )}
             {kind && <span className="block text-xs text-ink-faint" data-proposal-kind={step.kind}>{kind}</span>}
-            {was !== undefined && <span className="block whitespace-pre-wrap text-xs text-ink-faint wrap-anywhere" dir="auto">{tx('Before: {value}', { value: was })}</span>}
-            <span className={`block whitespace-pre-wrap text-ink-soft wrap-anywhere${step.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{step.run}</span>
+            {was !== undefined && <span className="block whitespace-pre-wrap text-xs text-ink-faint wrap-anywhere" dir="auto">{tx('Before: {value}', { value: runWords(step, was, all) })}</span>}
+            <span className={`block whitespace-pre-wrap text-ink-soft wrap-anywhere${step.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{runWords(step, step.run, all)}</span>
             {notes.map((n) => (
               <span key={n.now} className="mt-1 block text-ink-soft wrap-anywhere" data-proposal-note>
                 {n.was !== undefined && <span className="block text-xs text-ink-faint">{tx('Before: {value}', { value: n.was })}</span>}

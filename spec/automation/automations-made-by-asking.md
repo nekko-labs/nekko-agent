@@ -47,6 +47,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 - **Phones and paired computers** get the words of the draft, not the card's data.
 - A later draft of the same automation in the chat takes the buttons off the earlier card.
 - **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
+- **Asking first** `[implemented 2026-12-30; drafter and card tests, not tried with a live model]`. "Show me before you send it" drafts an **Ask me** step ([the step that waits for a yes](#the-step-that-waits-for-a-yes-5806)). The agent marks a step `ask_me` and writes the question; the drafter adds the result of the step before it, so the person sees the thing itself and not the agent's words about it. A no stops the run or goes back to a named step, never on. Refused with what to do instead: an ask with nothing after it, a step that both works and asks, one that shows a step no longer before it, and one in an automation that works in a pull request's checkout, which cannot wait. The card names the step whose result is shown and says where a no goes. A change that takes the step out says **It will no longer wait for your yes here.**
 - **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
 - **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
 - **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
@@ -57,7 +58,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 
 ### Measured
 
-`scripts/automation-drafts/requests.json` holds 38 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
+`scripts/automation-drafts/requests.json` holds 42 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
 
 | Model | Where | Right | Date |
 | --- | --- | --- | --- |
@@ -65,6 +66,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 | A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | |
 
 - The local number is after two rounds of work on the tool's text and the drafter, done with this same set in view: 11, then 13 (both at temperature 0 with a short stand-in system prompt), then 19. So it flatters the model a little, and half is not good enough to rely on an 8B model.
+- The numbers above are from the 38 requests before the four on asking first were added (2026-12-30). Those four are `[not measured]`.
 - What it still gets wrong: weekdays or one day drafted as every day, a time that was said left out, a time made up when none was said, too much access for work that only reads, and changes to an automation it does not know by name. The card shows all of these before anything is saved.
 - To measure a cloud model: `node scripts/automation-drafts/run.mjs --url <endpoint>/v1 --model <name> --key-env <variable>`.
 
