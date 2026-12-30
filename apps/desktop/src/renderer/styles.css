@@ -4870,11 +4870,12 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none;
   background: linear-gradient(to bottom, rgb(7 59 64 / .12) 0%, rgb(21 78 80 / .10) 45%, rgb(179 139 59 / .10) 100%);
 }
-.clean-start-tint { position: absolute; inset: 0; z-index: -2; pointer-events: none; opacity: 0; animation: new-chat-tint 120s linear infinite; }
+.clean-start-tint { position: absolute; inset: 0; z-index: -2; pointer-events: none; opacity: 0; animation: new-chat-tint 120s steps(30) infinite; }
 .clean-start-tint[data-n='1'] { background: linear-gradient(to bottom, rgb(54 43 125 / .12) 0%, rgb(98 57 130 / .10) 45%, rgb(173 79 119 / .10) 100%); }
 .clean-start-tint[data-n='2'] { background: linear-gradient(to bottom, rgb(30 69 126 / .12) 0%, rgb(35 105 123 / .10) 45%, rgb(75 145 118 / .10) 100%); animation-delay: -90s; }
 .clean-start-tint[data-n='3'] { background: linear-gradient(to bottom, rgb(116 57 88 / .12) 0%, rgb(151 88 68 / .10) 45%, rgb(164 137 76 / .10) 100%); animation-delay: -60s; }
-/* Each layer fades in over a quarter of the cycle and out over the next. */
+/* Each layer fades in over a quarter of the cycle and out over the next, one faint step a second:
+   a smooth fade redrew the window, and the glass over it, on every display frame. */
 @keyframes new-chat-tint { 0%, 50%, 100% { opacity: 0; } 25% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .clean-start-tint { animation: none; }
