@@ -191,7 +191,7 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo).union(mediaConfigurationsWrite)
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn, MonitorChannels.recover]).union(voiceRedo).union(mediaConfigurationsWrite)
 
     public static let all = [
         chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,

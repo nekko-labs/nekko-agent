@@ -398,6 +398,8 @@ struct State {
     children: Vec<(String, Child)>,
     /// The translated reason each model's last load failed, until it loads.
     errors: Vec<(String, String)>,
+    // Only the most recent failed load is actionable. A new attempt invalidates it.
+    pressure: Option<(String, std::time::Instant, Value)>,
     loading: Vec<(String, Loading)>,
     log: Vec<String>,
     serving: bool,
@@ -935,6 +937,7 @@ impl ModelServer {
             Loading { phase: "queued", started_at: now, progress: None, vram: None },
         );
         let turn = self.load_chain.lock().await;
+        self.state.lock().unwrap().pressure = None;
         let res = self.do_load(id, params).await;
         drop(turn);
         remove(&mut self.state.lock().unwrap().loading, id);
@@ -1568,6 +1571,7 @@ impl ModelServer {
                 let message = if what != Overload::Graphics && reserve <= SYSTEM_FLOOR {
                     format!("Stopped loading {name}: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.")
                 } else { overload_message(name, what, reserve) };
+                self.note_pressure(id, &params);
                 self.say(format!("Overload protection stopped loading {id}."));
                 self.set_error(id, &message);
                 return reply(false, message);
@@ -1597,6 +1601,9 @@ impl ModelServer {
                 return reply(false, message);
             }
             let explained = explain_load_error(&log);
+            if explained.starts_with("Not enough memory") {
+                self.note_pressure(id, &params);
+            }
             // A quantized cache that will not start (a llama.cpp build that
             // breaks it, a backend without the kernel) must not leave the
             // model unloadable: one more try with the f16 cache (#3325). Not
@@ -1713,7 +1720,16 @@ impl ModelServer {
     }
 
     /// Free VRAM in bytes, when a GPU probe answers (`freeVramBytes`).
-    async fn free_vram(&self) -> Option<f64> {
+    fn note_pressure(&self, id: &str, params: &Value) {
+        self.state.lock().unwrap().pressure = Some((id.to_owned(), std::time::Instant::now(), params.clone()));
+    }
+
+    /// Host only. The original parameters can include paths; only the id goes on the wire.
+    pub fn recent_pressure(&self) -> Option<(String, std::time::Instant, Value)> {
+        self.state.lock().unwrap().pressure.clone().filter(|(_, at, _)| at.elapsed().as_secs() < 600)
+    }
+
+    pub async fn free_vram(&self) -> Option<f64> {
         self.vram().await.map(|(free, _)| free)
     }
 

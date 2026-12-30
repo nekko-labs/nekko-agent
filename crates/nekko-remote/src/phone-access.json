@@ -523,6 +523,7 @@
   "engine:settings",
   "engine:unloadAll",
   "model:load",
+  "model:recover",
   "model:unload",
   "models:list",
   "monitor:summary",
@@ -723,6 +724,7 @@
   "security:challenge"
  ],
  "changeChannels": [
+  "model:recover",
   "chat:generateImage",
   "chat:voiceTurn",
   "chat:narrateRedo",

@@ -418,6 +418,9 @@ impl Server {
                 m.insert(k.into(), v.clone());
             }
         }
+        if let Some((id, _, _)) = self.model.recent_pressure() {
+            m.insert("pressureModel".into(), json!(id));
+        }
         m.insert("settings".into(), Value::Object(settings));
         m.insert("memory".into(), launch::engine_memory(gpu.as_ref(), total));
         Value::Object(m)

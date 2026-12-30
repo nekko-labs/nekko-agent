@@ -58,6 +58,23 @@ class HardwareMonitorControllerTest {
         assertTrue(caller.calls.all { it.args.isEmpty() })
     }
 
+    @Test fun `pressure remains reachable with no resident and app review never confirms`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.ENGINE_STATUS) json("""{"installed":true,"running":true,"pressureModel":"qwen","resident":[]}""") else JsonNull }
+        val actions = mutableListOf<List<JsonElement>>()
+        val monitor = HardwareMonitorController(caller, { ch, args ->
+            assertEquals(Channels.MODEL_RECOVER, ch)
+            actions += args
+            json("""{"apps":[]}""")
+        }) { "Computer" }
+        monitor.refresh()
+        assertEquals(true, monitor.state.value.localModelLoaded)
+        assertEquals("qwen", monitor.state.value.engine?.pressureModel)
+        monitor.actions.recover("qwen", "apps", null)
+        assertEquals(listOf(listOf(JsonPrimitive("qwen"), JsonPrimitive("apps"))), actions)
+        monitor.actions.recover("qwen", "retry", JsonPrimitive(4096))
+        assertEquals(JsonPrimitive(4096), actions.last().last())
+    }
+
     @Test fun `model server settings, loading and unloading all go through the signed call`() = runTest {
         val status = json("""{"installed":true,"running":true,"resident":[{"id":"gemma"}],"settings":{"maxLoaded":2,"idleTtlSeconds":900,"jitLoad":true}}""")
         val caller = FakeCaller {

@@ -28,7 +28,7 @@ public final class HardwareMonitorModel {
     public static let engineInterval: TimeInterval = 10
 
     /// The Model Server holds at least one model: Simple then shows the monitors too.
-    public var localModelLoaded: Bool { !(engine?.resident.isEmpty ?? true) }
+    public var localModelLoaded: Bool { !(engine?.resident.isEmpty ?? true) || engine?.pressureModel != nil }
 
     private let store: ComputersStore
 
@@ -115,8 +115,18 @@ public final class HardwareMonitorModel {
     /// Load a model now. Like every model setting, it needs the change proof, and the computer
     /// refuses it while its Model Server keeps its own settings.
     public func load(_ id: String) async throws {
-        _ = try await store.call(raising: MonitorChannels.modelLoad, [.string(engineProviderId), .string(id)], timeout: 300)
+        let reply = try await store.call(raising: MonitorChannels.modelLoad, [.string(engineProviderId), .string(id)], timeout: 300)
         await refresh()
+        if reply["ok"]?.bool == false { throw RelayError(reply.str("message") ?? "Couldn’t load this model.") }
+    }
+
+    public func recover(_ id: String, _ action: String, _ value: JSONValue? = nil) async throws -> JSONValue {
+        var args: [JSONValue] = [.string(id), .string(action)]
+        if let value { args.append(value) }
+        let reply = try await store.call(guarded: MonitorChannels.recover, args, timeout: 300)
+        if action == "retry" { await refresh() }
+        if reply["ok"]?.bool == false { throw RelayError(reply.str("message") ?? "Couldn’t load this model.") }
+        return reply
     }
 
     public func unloadAll() async throws {

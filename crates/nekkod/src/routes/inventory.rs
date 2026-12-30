@@ -673,6 +673,7 @@ pub const MACHINE: &[&str] = &[
     "model:next",
     "model:open",
     "model:pull",
+    "model:recover",
     "model:unload",
     "plugins:catalog",
     "plugins:catalogImage",

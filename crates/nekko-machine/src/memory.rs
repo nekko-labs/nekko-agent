@@ -431,6 +431,30 @@ pub fn close_app(name: &str) -> Result<usize, String> {
     Ok(pids.len())
 }
 
+/// A normal window close only. Never fall back to a process signal from a phone.
+pub fn request_window_close(name: &str, pids: &[u32]) -> Result<(), String> {
+    if pids.is_empty() || system(name) || name.to_ascii_lowercase().contains("nekko") {
+        return Err("Not an eligible app.".into());
+    }
+    #[cfg(windows)]
+    return ask_to_close(name, pids);
+    #[cfg(target_os = "macos")]
+    {
+        let script = "ObjC.import('AppKit'); function run(ids) { return ids.some(id => { const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(id)); return app && app.activationPolicy === 0 && app.terminate; }); }";
+        let out = std::process::Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", script])
+            .args(pids.iter().map(u32::to_string))
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "true" {
+            return Ok(());
+        }
+        Err(format!("{name} did not accept the request to close."))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("Close this app on the computer.".into())
+}
+
 #[cfg(windows)]
 fn ask_to_close(name: &str, pids: &[u32]) -> Result<(), String> {
     use std::os::windows::process::CommandExt;

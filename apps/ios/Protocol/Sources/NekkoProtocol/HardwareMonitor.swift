@@ -16,6 +16,7 @@ public enum MonitorChannels {
     public static let modelUnload = "model:unload"
     /// How the Model Server loads and keeps models, while it lets devices choose (change proof each).
     public static let modelLoad = "model:load"
+    public static let recover = "model:recover"
     public static let unloadAll = "engine:unloadAll"
     public static let engineSettings = "engine:settings"
 }
@@ -163,6 +164,7 @@ public struct EngineStatus: Equatable, Sendable {
     public let memoryKind: String?
     /// Nil from a computer too old to send them.
     public var server: ModelServerSettings? = nil
+    public var pressureModel: String? = nil
 
     /// Memory the resident models take, of the budget, 0...1.
     public var memFraction: Double? {
@@ -185,7 +187,7 @@ public struct EngineStatus: Equatable, Sendable {
         }
         return EngineStatus(installed: v.flag("installed"), running: v.flag("running"), resident: resident, loading: loading,
                             budgetBytes: v["memory"]?.long("budgetBytes"), memoryKind: v["memory"]?.str("kind"),
-                            server: ModelServerSettings.from(v["settings"]))
+                            server: ModelServerSettings.from(v["settings"]), pressureModel: v.str("pressureModel"))
     }
 }
 

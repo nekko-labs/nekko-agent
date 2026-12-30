@@ -4,6 +4,7 @@
 //! and model server. The daemon is the only writer of
 //! `runtime-calibration.json` and owns the servers it starts.
 
+mod recovery;
 use nekko_engine::BoxFuture;
 use nekko_engine::runtimes::{HostEngine, Probes, Runtimes, SystemIo};
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ pub const CHANNELS: &[&str] = &[
     "runtime:recommend",
     "model:pull",
     "model:load",
+    "model:recover",
     "model:unload",
     "server:stop",
 ];
@@ -127,6 +129,7 @@ pub async fn route(ctx: &crate::routes::Ctx, rt: &Runtimes, channel: &str, args:
         "runtime:place" => rt.place(&s(0), &s(1), arg(2)).await,
         "runtime:recommend" => rt.recommend(&s(0), &s(1), arg(2)).await,
         "model:pull" => rt.pull_model(&s(0), &s(1)).await,
+        "model:recover" => return recovery::recover(ctx, &s(0), &s(1), arg(2)).await,
         "model:load" => rt.load_model(&s(0), &s(1)).await,
         "model:unload" => rt.unload_model(&s(0), &s(1)).await,
         "server:stop" => rt.stop_server(&s(0)).await,
