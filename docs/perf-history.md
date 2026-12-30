@@ -31,6 +31,22 @@ Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, pr
 
 Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
 
+### #6143 Working status, its icons and the new-chat tint stop redrawing every frame (2026-12-30)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 2056x1290 at 2x, a page of the real components and styles with three plain panels, theme Winter. GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 6 s. Run order after, before, after, two rounds each, on a Mac in normal use. The page is not committed.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat, nothing else moving | 9.5%, 9.9% | 0.2%, 0.2%, 0.2%, 0.2% |
+| New chat, Winter's snow | 10.9%, 11.2% | 1.9%, 1.2%, 1.4%, 1.5% |
+| Shimmering status in two chats | 5.6%, 5.0% | 1.1%, 1.4%, 1.5%, 1.5% |
+| Thinking icon in two chats | 5.2%, 4.7% | 1.3%, 1.4%, 1.4%, 1.3% |
+| Status rocket in two chats | 3.1%, 2.7% | 1.7%, 1.8%, 1.7%, 1.7% |
+| All of a working chat's decorations, two chats | 8.7%, 9.1% | 2.9%, 2.7%, 2.9%, 2.5% |
+
+Why: the shimmer, the thinking and terminal icons and the new-chat tint had no steps and were not on the decoration clock, so each redrew the window on every display frame, and the new chat's glass blurred it again each time. The first three are now on the clock, which ticks 15 times a second instead of 30 (nothing left on it needs more), and the tint moves once a second. In the running app before the change the GPU process used 3.5 to 19% on a ProMotion display; the app itself has not been measured after.
+
 ### #6089 iPhone: dragging New chat up and down (2026-12-29)
 Area: iPhone app, main thread
 Result: improvement
@@ -203,22 +219,6 @@ Conditions: Apple M1 Max, macOS 27.2.1, optimized Swift tests (-enable-testing -
 | Worst | 0.440226083 | 0.0004155 |
 
 Why: the old filter called `activity(on: nil)` once per chat. The new list snapshot reads it once, then filters by ID. This excludes SwiftUI, the rest of navigation and the composer. Check Back then New chat on a busy physical phone separately.
-
-### #6143 Working status, its icons and the new-chat tint stop redrawing every frame (2026-12-30)
-Area: renderer, GPU/energy
-Result: improvement
-Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 2056x1290 at 2x, a page of the real components and styles with three plain panels, theme Winter. GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 6 s. Run order after, before, after, two rounds each, on a Mac in normal use. The page is not committed.
-
-| GPU process, share of the GPU | Before | After |
-|---|---|---|
-| New chat, nothing else moving | 9.5%, 9.9% | 0.2%, 0.2%, 0.2%, 0.2% |
-| New chat, Winter's snow | 10.9%, 11.2% | 1.9%, 1.2%, 1.4%, 1.5% |
-| Shimmering status in two chats | 5.6%, 5.0% | 1.1%, 1.4%, 1.5%, 1.5% |
-| Thinking icon in two chats | 5.2%, 4.7% | 1.3%, 1.4%, 1.4%, 1.3% |
-| Status rocket in two chats | 3.1%, 2.7% | 1.7%, 1.8%, 1.7%, 1.7% |
-| All of a working chat's decorations, two chats | 8.7%, 9.1% | 2.9%, 2.7%, 2.9%, 2.5% |
-
-Why: the shimmer, the thinking and terminal icons and the new-chat tint had no steps and were not on the decoration clock, so each redrew the window on every display frame, and the new chat's glass blurred it again each time. The first three are now on the clock, which ticks 15 times a second instead of 30 (nothing left on it needs more), and the tint moves once a second. In the running app before the change the GPU process used 3.5 to 19% on a ProMotion display; the app itself has not been measured after.
 
 ### #5857 One organization of 5,000 people and computers (2026-12-25)
 Area: Nekko Cloud API, renderer
