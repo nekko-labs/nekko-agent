@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import type { AppSettings, Profile, SessionSummary } from '@nekko-agent/shared';
 import { activeProfile, centreSquare, DEFAULT_PROFILE, deleteProfileWords, moveChatsToProfile, profileOfChat, profileStatusLine, profilesOf, undoMove } from './profiles.js';
 import { useStore } from './store.js';
-import { PROFILE_CATS } from './profileCats.js';
+import { PROFILE_CATS, PROFILE_CAT_TRAITS, profileCat } from './profileCats.js';
 import { profileShortcutIndex } from './components/profiles/profileDraft.js';
 import { ProfileMark } from './components/profiles/ProfileMark.js';
 
@@ -80,10 +82,26 @@ describe('profiles', () => {
     expect(profileShortcutIndex(k({ key: '0' }))).toBeNull();
   });
 
-  it('bundles 18 distinct single-colour cats', () => {
-    expect(PROFILE_CATS).toHaveLength(18);
-    expect(new Set(PROFILE_CATS.map((c) => c.id)).size).toBe(18);
-    for (const c of PROFILE_CATS) expect(c.body).not.toMatch(/<script|on\w+=|#[0-9a-f]{3,6}\b/i);
+  it('has 12 cats of its own, each with a name, a trait and something in the profile colour', () => {
+    expect(PROFILE_CATS).toHaveLength(12);
+    for (const key of ['id', 'name', 'trait'] as const) expect(new Set(PROFILE_CATS.map((c) => c[key])).size, key).toBe(12);
+    for (const c of PROFILE_CATS) {
+      expect(c.layers.some((l) => l.color === 'tint'), c.id).toBe(true);
+      expect(PROFILE_CAT_TRAITS, c.id).toContain(c.trait);
+    }
+  });
+
+  it('draws the cat an older icon became, and the first cat for an unknown one', () => {
+    const old = PROFILE_CATS.flatMap((c) => c.was);
+    expect(new Set(old).size).toBe(old.length);
+    expect(old).toHaveLength(18);
+    for (const c of PROFILE_CATS) for (const id of c.was) expect(profileCat(id)).toBe(c);
+    expect(profileCat('from-a-newer-version')).toBe(PROFILE_CATS[0]);
+  });
+
+  it('keeps the drawing the same on desktop, iPhone and Android', () => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    execFileSync(process.execPath, [`${root}scripts/build-profile-cats.mjs`, '--check']);
   });
 
   it('draws only an image the app could have made', () => {

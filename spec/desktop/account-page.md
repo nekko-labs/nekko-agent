@@ -39,7 +39,7 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 | Sync | The sync settings, or the invite | `settings-cloud` |
 | Fleet | The fleet's computers and people, or the invite | `settings-fleet` |
 | Server | Nekko Cloud or your own server, and what runs where | `settings-hosting` |
-| Profiles | A card for each profile, then About you | `settings-profile` |
+| Profiles (About you while Profiles is off) | A card for each profile, or the one profile's icon and colour, then About you | `settings-profile` |
 | Storage | [Storage](storage-settings.md), here and in Nekko Cloud | `settings-storage` |
 | Privacy and data (signed in) | Name, email preferences, download, devices, leaving | `settings-data` |
 | Help out the Nekko team | Usage reports, the GitHub star | `settings-support` |
@@ -57,3 +57,5 @@ Settings uses the composer's chip style. One primary for each panel. Deleting, r
 ## Privacy and safety
 
 `GET /v1/account/profile` now also returns when the account was made (`createdAt`), to its owner only; an older service leaves it out and the card does without. No setting, default, permission or confirmation changes, and nothing new is sent.
+
+Since 2026-12-31 it also carries the profile's `look` (name, colour and icon), so they are the same on every signed-in device: [Profiles](../platform/profiles.md).

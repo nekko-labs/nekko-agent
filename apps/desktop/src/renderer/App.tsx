@@ -251,7 +251,14 @@ export function App() {
     refreshTerminals();
     useStore.getState().refreshSkills();
     let reusableVersion = 0;
+    let prefsVersion = 0;
     const stopReusable = window.nekko.onCloudStatus?.(({ sync }) => {
+      // The profile's name, icon, look or a setting changed on another device.
+      const prefs = sync.prefsVersion ?? 0;
+      if (prefs !== prefsVersion) {
+        prefsVersion = prefs;
+        if (prefs) void useStore.getState().refreshSettings(false).then(() => useStore.getState().applyTheme());
+      }
       const version = sync.reusableVersion ?? 0;
       if (version === reusableVersion) return;
       reusableVersion = version;

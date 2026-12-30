@@ -144,6 +144,8 @@ class CloudSync(
     /** What the screens show. */
     data class View(
         val account: Account? = null,
+        /** The profile's name, colour and icon while signed in, the same as on the person's computers. */
+        val look: ProfileLook? = null,
         val signedIn: Boolean = false,
         val phase: Phase = Phase.SIGNED_OUT,
         val devices: List<Device> = emptyList(),
@@ -198,6 +200,8 @@ class CloudSync(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var state = State()
     private var hasToken = false
+    /** The profile's look as last read, with the account and revision it was read at. */
+    private var look: SavedLook? = null
     private var hasKeys = false
     private var chats: List<Chat> = emptyList()
     private var devices: List<Device> = emptyList()
@@ -229,6 +233,7 @@ class CloudSync(
     suspend fun load() {
         state = secrets.get(STATE)?.let { runCatching { json.decodeFromString(State.serializer(), it) }.getOrNull() } ?: State()
         hasToken = secrets.get(TOKEN) != null
+        look = secrets.get(LOOK)?.let { runCatching { json.decodeFromString(SavedLook.serializer(), it) }.getOrNull() }
         hasKeys = state.keyId?.let { keyring(it) } != null
         joinCode = if (state.waiting) secrets.get(JOIN_CODE) else null
         chats = decodeChats(files?.load())
@@ -252,7 +257,7 @@ class CloudSync(
 
     private fun publish() {
         mutable.value = View(
-            account = state.account, signedIn = signedIn, phase = phase(), devices = devices, chats = chats, syncing = syncing,
+            account = state.account, look = if (signedIn) look?.look?.let(ProfileLook::from) ?: ProfileLook.FIRST else null, signedIn = signedIn, phase = phase(), devices = devices, chats = chats, syncing = syncing,
             chatGroupNames = if (signedIn) state.chatGroupNames else emptyMap(),
             error = error, lastSyncAt = lastSyncAt, accountSyncs = remoteKeyId != null, waitingForApproval = state.waiting, joinCode = joinCode,
             // Signing out takes the account's computers away; they come back from the kept records on the next sign-in.
@@ -366,6 +371,7 @@ class CloudSync(
             devices = emptyList()
             remoteKeyId = null
         }
+        if (look != null && look?.account != a.id) keepLook(null)
         secrets.set(TOKEN, token)
         hasToken = true
         state = state.copy(account = a, keysAccount = a.id)
@@ -425,6 +431,7 @@ class CloudSync(
         synced = false
         // Library files leave with the sign-in; the next sign-in reads them again.
         clearLibrary()
+        keepLook(null)
         save()
         if (t != null) runCatching { request("DELETE", path("/v1/auth/session"), token = t) }
     }
@@ -555,6 +562,7 @@ class CloudSync(
         boundDevice = null
         proven = null
         forgetKeys()
+        keepLook(null)
         save()
         if (t != null) {
             try {
@@ -569,6 +577,7 @@ class CloudSync(
         val t = token()
         val me = request("GET", path("/v1/auth/me"), token = t)
         state = state.copy(account = account(me["account"]))
+        readLook((me["account"] as? JsonObject)?.get("lookRev")?.let { it as? JsonPrimitive }?.longOrNull, t)
         val remote = request("GET", path("/v1/sync/state"), token = t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.epoch("currentKeyId")
@@ -584,6 +593,32 @@ class CloudSync(
             )
         }
         save()
+    }
+
+    @Serializable
+    private data class SavedLook(val account: String, val rev: Long, val look: JsonObject)
+
+    private suspend fun keepLook(next: SavedLook?) {
+        look = next
+        secrets.set(LOOK, next?.let { json.encodeToString(SavedLook.serializer(), it) })
+    }
+
+    /**
+     * Reads the profile's look when the account says it moved. A failure keeps the one shown; the next refresh
+     * tries again. An older Nekko Cloud sends no [rev].
+     */
+    private suspend fun readLook(rev: Long?, token: String) {
+        val id = state.account?.id ?: return
+        if (rev == null || rev <= 0 || look?.let { it.account == id && it.rev == rev } == true) return
+        val v = try {
+            request("GET", path("/v1/account/profile"), token = token)
+        } catch (_: CloudError) {
+            return
+        }
+        val read = v["look"] as? JsonObject ?: return
+        val got = (v["lookRev"] as? JsonPrimitive)?.longOrNull ?: return
+        if (ProfileLook.from(read) == null || state.account?.id != id || secrets.get(TOKEN) != token) return
+        keepLook(SavedLook(id, got, read))
     }
 
     // ---- Joining ----
@@ -1120,6 +1155,7 @@ class CloudSync(
     suspend fun forgetAll() {
         forgetKeys()
         secrets.set(VISITOR, null)
+        keepLook(null)
         secrets.set(TOKEN, null)
         hasToken = false
         state = State()
@@ -1329,6 +1365,8 @@ class CloudSync(
         internal const val SHARES = "cloud.shares"
         /** A proven address with no account: it opens files shared with that address for 30 days, and nothing else. */
         internal const val VISITOR = "cloud.visitor"
+        /** The profile's look, with the account and revision it was read at. */
+        internal const val LOOK = "cloud.look"
         internal fun keyringSlot(epoch: Long) = "cloud.keyring.$epoch"
 
         internal fun accountLocalId(epoch: Long) = "epoch-$epoch"

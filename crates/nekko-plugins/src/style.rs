@@ -20,8 +20,6 @@ use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "customizations.json";
-/// The top-level fields a device can keep to itself instead of following sync.
-pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements", "fleetCanvas"];
 const MAX_PIECES: usize = 200;
 const MAX_PLACEMENTS: usize = 500;
 
@@ -39,22 +37,20 @@ pub struct Local {
     /// Surface id to a slot, or `{ slot, layout }`.
     #[serde(default)]
     pub placements: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub device_only: Vec<String>,
     /// The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on
     /// this computer (#4336); None for Nekko's own. It never syncs or exports:
     /// a layout stays on the computer where it was chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
-    /// How the message box is drawn on this computer (#4958): `card` (today's)
+    /// How the message box is drawn (#4958): `card` (today's)
     /// or `panel`, docked at the bottom like a terminal panel. None is "never
     /// chosen": an arrangement a plugin theme names (#4960) may then decide,
-    /// else the card. Like `layout`, it never syncs or exports.
+    /// else the card. It syncs, and never exports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composer_style: Option<String>,
-    /// How Nekko's own Agents page shows open chats on this computer: `tabs` or
+    /// How Nekko's own Agents page shows open chats: `tabs` or
     /// `board`. None is "never chosen": an arrangement a plugin theme names
-    /// (#4960) may then decide, else the board. Like `layout` it never syncs or exports.
+    /// (#4960) may then decide, else the board. It syncs, and never exports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents_view: Option<String>,
 }
@@ -115,17 +111,6 @@ pub fn clean_layout(v: &Value) -> Option<String> {
         .map(String::from)
 }
 
-/// The fields in `v` a device may keep to itself.
-pub fn clean_device_only(v: &Value) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for s in v.as_array().into_iter().flatten().filter_map(Value::as_str) {
-        if FIELDS.contains(&s) && !out.iter().any(|x| x == s) {
-            out.push(s.to_string());
-        }
-    }
-    out
-}
-
 /// `panel` or `card` if `v` says so; anything else is None (not chosen).
 pub fn clean_composer_style(v: &Value) -> Option<String> {
     v.as_str().filter(|s| matches!(*s, "card" | "panel")).map(String::from)
@@ -157,14 +142,13 @@ pub fn load(data_dir: &Path) -> Local {
         fleet_canvas: v.get("fleetCanvas").and_then(clean_fleet_canvas),
         pieces: v.get("pieces").filter(|p| p.is_object()).map(clean_pieces),
         placements: v.get("placements").map(clean_placements).unwrap_or_default(),
-        device_only: v.get("deviceOnly").map(clean_device_only).unwrap_or_default(),
         layout: v.get("layout").and_then(clean_layout),
         composer_style: v.get("composerStyle").and_then(clean_composer_style),
         agents_view: v.get("agentsView").and_then(clean_agents_view),
     }
 }
 
-/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`,
+/// Applies `patch` (any of `pieces`, `placements`, `layout`,
 /// `composerStyle`, `agentsView`) and
 /// saves. `layout: null`, or anything that isn't a plugin layout's id, goes
 /// back to Nekko's own.
@@ -178,9 +162,6 @@ pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     }
     if let Some(p) = patch.get("placements") {
         doc.placements = clean_placements(p);
-    }
-    if let Some(p) = patch.get("deviceOnly") {
-        doc.device_only = clean_device_only(p);
     }
     if let Some(p) = patch.get("layout") {
         doc.layout = clean_layout(p);
@@ -224,9 +205,8 @@ pub fn document(local: &Local, settings: &Value) -> Value {
                  "views": settings.get("sidebarViews").cloned().unwrap_or(Value::Null) },
         "placements": local.placements,
         "fleetCanvas": local.fleet_canvas,
-        "deviceOnly": local.device_only,
         "layout": local.layout,
-        // null: never chosen on this computer, so a plugin theme's arrangement may decide.
+        // null: never chosen, so a plugin theme's arrangement may decide.
         "composerStyle": local.composer_style,
         "agentsView": local.agents_view,
     })
@@ -449,7 +429,6 @@ mod tests {
             &json!({ "control.chat.effort": "titlebar.end", "x": { "slot": "rail", "layout": "nekko.expert" }, "y": 3, "z": { "slot": "a", "other": 1 } }),
         );
         assert_eq!(pl.len(), 2);
-        assert_eq!(clean_device_only(&json!(["theme", "theme", "secrets", "nav"])), vec!["theme", "nav"]);
     }
 
     #[test]
