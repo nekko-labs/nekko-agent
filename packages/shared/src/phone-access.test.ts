@@ -169,9 +169,12 @@ describe('repositories from a phone (decision 0136)', () => {
     for (const [args, expected] of bad) expect(code(() => screenPhoneCall('repos:clone', args)), JSON.stringify(args)).toBe(expected);
   });
 
-  it('keeps cloning from paired computers refused, like adding a folder', () => {
-    expect(COMPUTER_ACCESS.refused).toContain('repos:clone');
-    expect(COMPUTER_ACCESS.refused).toContain('workspace:addByPath');
+  it('lets a paired computer add a folder, clone a repository and set a chat\'s main folder (decision 0204)', () => {
+    expect(COMPUTER_ACCESS.refused).not.toContain('repos:clone');
+    expect(COMPUTER_ACCESS.refused).not.toContain('workspace:addByPath');
+    expect(COMPUTER_ACCESS.agent).toContain('session:setWorkspace');
+    // A phone still can't change a started chat's main folder.
+    expect(phoneChannelAllowed('session:setWorkspace')).toBe(false);
   });
 });
 

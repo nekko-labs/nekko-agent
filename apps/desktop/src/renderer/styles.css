@@ -4997,7 +4997,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 */
 .mode-panel { display: flex; overflow: hidden; padding: 0; font-size: var(--text-xs); color: var(--ink); }
 .mode-panel svg { width: 15px; height: 15px; flex: none; }
-.mode-rail { width: 176px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface-2); border-right: 1px solid var(--line); }
+.mode-rail { width: 216px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface-2); border-right: 1px solid var(--line); }
 .mode-rail-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
 .mode-sec { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 0 10px 6px; font-size: var(--text-xs); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
 .mode-sec svg { width: 13px; height: 13px; color: var(--accent); }
@@ -5011,7 +5011,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .mode-glyph { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); }
 .mode-rail-item[aria-checked="true"] .mode-glyph { background: var(--accent); border-color: transparent; color: #fff; }
 .mode-glyph svg { width: 14px; height: 14px; }
-.mode-rail-n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+/* A saved configuration's whole name: a long one takes another line. */
+.mode-rail-n { display: block; overflow-wrap: anywhere; font-weight: 500; }
 .mode-rail-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
 .mode-remove, .mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
 .mode-rail-item[aria-checked="true"] .mode-star, .mode-star.is-on, .mode-star:focus-visible { opacity: 1; }
@@ -5065,7 +5066,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 /* Simple / Advanced: a slider at the panel's top left. The knob is the accent, so which view is on reads at a glance. */
 .mode-view { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; height: 32px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
 /* Advanced: over the head of the configurations rail, which leaves room for it. */
-.mode-panel:not(.is-simple) > .mode-view { position: absolute; left: 8px; top: 12px; width: 159px; }
+.mode-panel:not(.is-simple) > .mode-view { position: absolute; left: 8px; top: 12px; width: 199px; }
 .mode-panel:not(.is-simple) > .mode-rail { padding-top: 60px; }
 .mode-view::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--accent); box-shadow: var(--shadow-sm); transition: transform var(--dur-med) var(--ease-out); }
 .mode-view[data-mode-view="detailed"]::before { transform: translateX(100%); }

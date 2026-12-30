@@ -141,7 +141,9 @@ Where the agent runs and where the model runs are separate choices. Whichever co
 - A change that answers with the chat (a setting, a queued message, a truncate) answers a computer with what `session:get` would send, not the whole transcript.
 - Planned: iPhone and Android opening chats this way.
 
-Refused from a computer, always: provider keys and sign-ins, sync, remote-access settings, wiping data, terminals, SSH, adding a folder by path, and attaching any file it did not import into that chat. So a file added to another computer's chat is sent there in pieces (`attachment:upload`, up to 50 MB) and attached by that computer `[implemented 2026-12-24, tested between two real daemons on one machine]`. Photos, and videos the model can watch, still go in the message itself up to 12 MB together; larger ones are sent as files.
+Refused from a computer, always: provider keys and sign-ins, sync, remote-access settings, wiping data, terminals, SSH, and attaching any file it did not import into that chat. So a file added to another computer's chat is sent there in pieces (`attachment:upload`, up to 50 MB) and attached by that computer `[implemented 2026-12-24, tested between two real daemons on one machine]`. Photos, and videos the model can watch, still go in the message itself up to 12 MB together; larger ones are sent as files.
+
+**Folders and repositories.** `[implemented 2026-12-30, [decision 0204](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0204-connected-computers-add-folders-and-repositories.md); tested between two real daemons on one machine]` A computer may add a folder by path (`workspace:addByPath`), clone a repository (`repos:clone`) and set a chat's main folder (`session:setWorkspace`). Each needs Change on and is written to the activity list; the first two are signed per call.
 
 **Connecting is equivalent to being at the machine.** Those refusals cover what a computer can call directly. It can still run a chat in YOLO mode, and that agent can do anything the logged-in account can. The UI and `docs/REMOTE.md` say so.
 
