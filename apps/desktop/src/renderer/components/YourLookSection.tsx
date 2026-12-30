@@ -21,6 +21,7 @@ export const LOOK_FIELDS: Array<{ field: Field; title: string; detail: string }>
   { field: 'pieces', title: msg('What shows'), detail: msg('Which pieces of the chat and app are on.') },
   { field: 'theme', title: msg('Theme and text'), detail: msg('The theme, its colours, the fonts and the text size.') },
   { field: 'nav', title: msg('Side bar'), detail: msg('The order of the side bar and its optional shortcuts.') },
+  { field: 'fleetCanvas', title: msg('Fleet canvas'), detail: msg('The background and spacing on the Fleet map.') },
   { field: 'placements', title: msg('Moved pieces'), detail: msg('Where you moved pieces of the app.') },
 ];
 

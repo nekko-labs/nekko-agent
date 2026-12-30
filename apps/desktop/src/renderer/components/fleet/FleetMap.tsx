@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Customizations } from '@nekko-agent/shared';
 import { tx, useTexts } from '../../texts.js';
 import { BOX, faded, partsOf, type ArtState, type Ink, type Kind } from './fleetArt.js';
 import { CELL, centred, fitAll, layoutFleet, neighbour, opening, panTo, spotAt, zoomBy, type Layout, type Size, type Spot, type View } from './mapLayout.js';
@@ -192,8 +193,41 @@ class Board {
   }
 }
 
+type CanvasLook = NonNullable<Customizations['fleetCanvas']>;
+const defaultLook: CanvasLook = { background: 'dots', spacing: 24 };
+
+function useCanvasLook() {
+  const [look, setLook] = useState(defaultLook);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let current = true;
+    const off = window.nekko?.onCustomizationsChanged?.((doc) => {
+      current = false;
+      setLook(doc.fleetCanvas ?? defaultLook);
+    });
+    window.nekko?.getCustomizations?.().then((doc) => {
+      if (current) setLook(doc.fleetCanvas ?? defaultLook);
+    }, () => { if (current) setError(true); });
+    return () => { current = false; off?.(); };
+  }, []);
+  const save = async (next: CanvasLook) => {
+    setBusy(true);
+    try {
+      const doc = await window.nekko.updateCustomizations({ fleetCanvas: next });
+      if (!doc.fleetCanvas) throw new Error('Missing canvas preference');
+      setLook(doc.fleetCanvas);
+      setError(false);
+    } catch { setError(true); } finally { setBusy(false); }
+  };
+  return { look, busy, error, save };
+}
+
 export function FleetMap({ computers, chosen, onChoose }: { computers: readonly MapComputer[]; chosen: string | null; onChoose: (id: string | null) => void }) {
   useTexts();
+  const { look, busy, error, save } = useCanvasLook();
+  const [open, setOpen] = useState(false);
+  const customize = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const board = useRef<Board | null>(null);
   const latest = useRef(computers);
@@ -246,7 +280,7 @@ export function FleetMap({ computers, chosen, onChoose }: { computers: readonly 
   };
   const now = computers.find((c) => c.id === chosen);
   return (
-    <div className="fleet-map" data-fleet-map>
+    <div className="fleet-map" data-fleet-map data-background={look.background} style={{ backgroundSize: `${look.spacing}px ${look.spacing}px` }}>
       <canvas ref={canvas} tabIndex={0} role="application" aria-label={tx('Map of your computers. Arrow keys move from one to the next.')} onKeyDown={key}
         onPointerDown={(e) => { if (e.button) return; drag.current = { x: e.clientX, y: e.clientY, view: board.current!.view, moved: false }; canvas.current!.setPointerCapture?.(e.pointerId); }}
         onPointerMove={(e) => {
@@ -259,6 +293,29 @@ export function FleetMap({ computers, chosen, onChoose }: { computers: readonly 
         }}
         onPointerUp={(e) => { const d = drag.current, b = board.current!; drag.current = null; canvas.current!.style.cursor = ''; if (d && !d.moved) { const p = point(e); onChoose(spotAt(b.layout, b.view, p.x, p.y)?.id ?? null); } }}
         onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => hover(null)} />
+      <div className="fleet-map-options" onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }} onKeyDown={(e) => {
+        if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); customize.current?.focus(); }
+      }}>
+        <button type="button" ref={customize} aria-expanded={open} onClick={() => setOpen(!open)}>{tx('Customize')}</button>
+        {open && <div className="fleet-map-settings">
+          <label>{tx('Background')}
+            <select value={look.background} onChange={(e) => !busy && save({ ...look, background: e.target.value as CanvasLook['background'] })}>
+              <option value="dots">{tx('Dots')}</option>
+              <option value="grid">{tx('Grid')}</option>
+              <option value="plain">{tx('Plain')}</option>
+            </select>
+          </label>
+          {look.background !== 'plain' && <label>{tx('Spacing')}
+            <select value={look.spacing} onChange={(e) => !busy && save({ ...look, spacing: Number(e.target.value) as CanvasLook['spacing'] })}>
+              {[16, 24, 32].map((n) => <option key={n} value={n}>{n} px</option>)}
+            </select>
+          </label>}
+          <button type="button" onClick={() => !busy && save(defaultLook)}>{tx('Reset to defaults')}</button>
+          {error && <span role="alert">{tx('Canvas settings unavailable.')}</span>}
+        </div>}
+      </div>
       <div className="fleet-map-zoom">
         <button type="button" aria-label={tx('Zoom out')} onClick={() => zoom(0.74)}>−</button>
         <button type="button" data-fleet-map-fit onClick={fit}>{tx('Fit')}</button>
