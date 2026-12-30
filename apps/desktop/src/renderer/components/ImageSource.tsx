@@ -45,13 +45,17 @@ export function useImageSource(url?: string) {
 
 export function ImageChoices({ source, load }: { source: ReturnType<typeof useImageSource>; load?: () => void }) {
   useTexts();
+  const questionId = React.useId();
   const { host, choice, save, failed } = source;
   return <span className="flex flex-wrap items-center justify-center gap-1 text-xs">
     {load && choice !== 'ignore' && <button type="button" className="btn btn-outline h-7 px-3 text-xs" onClick={load}>{tx('Load image')}</button>}
-    {host && !choice && <>
-      <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Automatically load images from ' + host + ' in all chats on this device'} onClick={() => save('always')}>Always load from this source</button>
-      <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Block images from ' + host + ' in all chats on this device'} onClick={() => save('ignore')}>Ignore</button>
-    </>}
+    {host && !choice && <span role="group" aria-labelledby={questionId} className="flex w-full flex-wrap items-center justify-center gap-1 text-center">
+      <span id={questionId} className="text-ink-soft">Automatically load images from this source?</span>
+      <span className="inline-flex items-center gap-1">
+        <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Automatically load images from ' + host + ' in all chats on this device'} onClick={() => save('always')}>Always load</button>
+        <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Block images from ' + host + ' in all chats on this device'} onClick={() => save('ignore')}>Ignore</button>
+      </span>
+    </span>}
     {choice && <>
       <span>{choice === 'ignore' ? 'Ignored' : 'Always load'}</span>
       <button type="button" className="btn btn-ghost h-7 px-2 text-xs" title={'Reset image preference for ' + host} onClick={() => save(null)}>Reset</button>

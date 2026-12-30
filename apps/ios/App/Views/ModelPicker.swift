@@ -382,7 +382,12 @@ struct ModelPicker: View {
         }
     }
 
-    private var favorites: [String] { scope.favorites(store.defaults.favoriteModels, providers: store.providers) }
+    private var favorites: [String] {
+        scope.favorites(store.defaults.favoriteModels, providers: store.providers).filter { key in
+            let (provider, model) = split(key)
+            return store.models[provider]?.contains { $0.id == model } == true
+        }
+    }
     /// The five models used last in this computer's chats that it still offers.
     private var recent: [String] {
         Array(ModelCuration.recent(store.summaries).lazy.filter { key in
