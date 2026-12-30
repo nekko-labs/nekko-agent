@@ -346,7 +346,7 @@ network), only real image files (PNG, JPEG, GIF, WebP, AVIF) up to 10 MB, and
 without your cookies or logins. As you scroll or reopen a chat, nearby photos load automatically
 if their address came from a search, a page or your own message. GitHub attachment
 images and PR screenshots published through pr-media also load this way. Other
-unverified addresses show the site they would contact. **Load image** loads just one image. **Always load from this source** and **Ignore** remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior.
+unverified addresses show the site they would contact. **Load image** loads just one image. Below it, “Automatically load images from this source?” groups **Always load** and **Ignore**. Both choices remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior.
 
 ### Plan and capacity at a glance
 
