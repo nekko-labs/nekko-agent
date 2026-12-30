@@ -11,6 +11,12 @@ Issue: [#1492](https://github.com/nekko-labs/nekko-agent/issues/1492). Decision:
 
 One desktop runs and watches every agent its owner has, wherever each one runs. Where the agent runs and where the model runs are separate choices.
 
+## Desktop chat setup and remote photos (#6146)
+
+Implemented on desktop, not verified with two packaged computers: for a movable empty chat the computer picker follows the model when another computer is configured and computers are shown. Ordinary New chat reuses the last sent regular chat's computer, ordered folders, model, effort, routing, orchestration, skills, prompts and disabled integrations. Explicit starts take precedence. A missing or unavailable destination falls back to local defaults without its folders or choices. Private chats do not update this preference. Permissions and execution policy remain host defaults.
+
+Paired computers receive bounded thumbnails on transcript reads, pages and changes. An omitted picture is not a drawable URL. The sending computer needs the updated host for thumbnails.
+
 ## Run on Fleet (#5098, #5130)
 
 `[implemented 2026-12-17 in the renderer; unit-tested and checked in the layout fixture with a synthetic bridge, not yet between two real machines]` User intent (Philip): "integrate this into the new chat composer as a Run on option. we shouldn't need a separate page for sending prompts to the fleet ... It should be disabled / require either a paid plan or for them to have a hosted server. for the fleet page, this should be about fleet management." Design: [fleet-run-on-and-management-design-v5](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-run-on-and-management-design-v5.html).
