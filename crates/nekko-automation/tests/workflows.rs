@@ -1091,18 +1091,453 @@ async fn a_full_line_refuses_the_next_event_in_the_history_and_keeps_the_rest() 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/* ------------------- a quit, then a restart ------------------- */
+
+const INTERRUPTED: &str = "Interrupted: Nekko Agent stopped while this run was in progress.";
+
+/// The engine after a quit: the same folder, and nothing of the old process.
+fn restart(dir: &Path, settings: Value) -> (Arc<Workflows>, Arc<Fake>) {
+    let fake = Arc::new(Fake::default());
+    *fake.settings.lock().unwrap() = settings;
+    let n = Arc::new(Mutex::new(100u32));
+    let engine = Workflows::new(
+        dir,
+        fake.clone(),
+        Arc::new(|| 1_000.0),
+        Arc::new(move || {
+            let mut n = n.lock().unwrap();
+            *n += 1;
+            format!("id-{n}")
+        }),
+    );
+    (engine, fake)
+}
+
+/// [`held_builds`] on a polled connector trigger, `t1`.
+async fn held_polls(name: &str) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, Arc<tokio::sync::Semaphore>) {
+    let (engine, fake, dir, id, gate) = held_builds(name).await;
+    engine.update(&id, &json!({ "triggers": [{ "id": "t1", "kind": "connector", "connector": "github", "repo": "o/r", "event": "pr_opened", "pollIntervalMs": 0 }] }));
+    *fake.settings.lock().unwrap() = mention_settings();
+    (engine, fake, dir, gate)
+}
+
+/// A poll's page: pull requests by number, each at the cursor `1000 + number`.
+fn page(numbers: &[u32]) -> Value {
+    let events: Vec<Value> = numbers
+        .iter()
+        .map(|n| json!({ "id": format!("{n}:sha"), "cursor": 1_000 + n, "event": "pr_opened", "payload": { "number": n } }))
+        .collect();
+    json!({ "events": events, "nextCursor": 1_000 + numbers.iter().max().unwrap_or(&0) })
+}
+
+/// Poll one page. The tick lasts as long as the runs it starts, so it goes on beside the test.
+async fn poll(engine: &Arc<Workflows>, fake: &Fake, page: Value) {
+    fake.poll_results.lock().unwrap().push_back(page);
+    let engine = engine.clone();
+    tokio::spawn(async move { engine.tick_listeners().await });
+    settle().await;
+}
+
+fn messages(engine: &Workflows) -> Vec<Value> {
+    let mut runs = engine.runs(None);
+    runs.sort_by_key(|r| r["id"].as_str().unwrap()[3..].parse::<u32>().unwrap());
+    runs.iter().map(|r| r["message"].clone()).collect()
+}
+
 #[tokio::test]
-async fn a_run_still_waiting_at_a_restart_is_written_off_by_name() {
-    let (engine, _, dir, _, _gate) = held_builds("restart").await;
-    let _first = send(&engine, push(1));
+async fn a_quit_during_a_polled_run_does_not_run_its_event_again() {
+    let (engine, fake, dir, _gate) = held_polls("quit-running").await;
+    poll(&engine, &fake, page(&[1])).await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    assert_eq!(statuses(&engine), ["running"]);
+
+    let (engine, fake) = restart(&dir, mention_settings());
+    engine.start();
     settle().await;
-    let _second = send(&engine, push(2));
+
+    // The provider still lists the old event, and one from while the app was closed.
+    poll(&engine, &fake, page(&[1, 2])).await;
+    assert_eq!(fake.polls.lock().unwrap().last().unwrap()["cursor"], 1_001.0, "the position was saved");
+    assert_eq!(commands(&fake), ["build 2"]);
+    assert_eq!(statuses(&engine), ["failure", "success"]);
+    assert_eq!(messages(&engine)[0], INTERRUPTED);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_step_the_quit_ends_neither_fails_its_run_nor_starts_the_next() {
+    let (engine, fake, dir, id, gate) = held_builds("quit-stop").await;
+    // A failed step would be tried again, then go on to the next.
+    engine.update(&id, &json!({ "steps": [
+        { "id": "b", "name": "b", "kind": "shell", "run": "build {{trigger.number}}", "retries": 1, "onFailure": { "goto": "next" } },
+        { "id": "c", "name": "c", "kind": "shell", "run": "report {{trigger.number}}" },
+    ] }));
+    fake.shell_results.lock().unwrap().push_back(json!({ "error": "ended by the quit" }));
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+
+    engine.stop();
+    gate.add_permits(9);
     settle().await;
-    engine.reconcile();
-    assert_eq!(statuses(&engine), ["failure", "failure"]);
-    let said: Vec<Value> = engine.runs(None).iter().map(|r| r["message"].clone()).collect();
-    assert!(said.contains(&json!("Interrupted: Nekko Agent stopped before this run could start.")), "{said:?}");
-    assert!(said.contains(&json!("Interrupted: Nekko Agent stopped while this run was in progress.")), "{said:?}");
+    assert_eq!(commands(&fake), ["build 1"]);
+    assert_eq!(statuses(&engine), ["running", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2", "report 2"]);
+    assert_eq!(statuses(&engine), ["failure", "success"]);
+    assert_eq!(messages(&engine)[0], INTERRUPTED);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_whose_turn_comes_during_a_quit_stays_queued() {
+    let (engine, _, dir, _, _gate) = held_builds("quit-turn").await;
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+
+    // Its turn comes at once here, and the quit is already under way.
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.stop();
+    engine.start();
+    settle().await;
+    assert!(commands(&fake).is_empty());
+    assert_eq!(statuses(&engine), ["failure", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_that_arrives_during_a_quit_runs_after_the_restart() {
+    let (engine, fake, dir, _, _gate) = held_builds("quit-arrival").await;
+    // The workflow is free: nothing else would keep the event.
+    engine.stop();
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    assert!(commands(&fake).is_empty());
+    assert_eq!(statuses(&engine), ["queued", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    assert_eq!(statuses(&engine), ["success", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_a_quit_catches_in_its_setup_check_runs_first_after_the_restart() {
+    let (engine, fake, dir, id, _gate) = held_builds("quit-caught").await;
+    let build = |n: u32| format!("hypergate run --with key -- build {n}");
+    engine.update(&id, &json!({ "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": build(0).replace('0', "{{trigger.number}}") }] }));
+
+    // The first has its turn; the check never answers, as when the quit cuts it short.
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    let check = "hypergate run --check --with key";
+    assert_eq!(commands(&fake), [check]);
+    assert_eq!(statuses(&engine), ["queued", "queued"]);
+    engine.stop();
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), [check, &build(1), check, &build(2)]);
+    assert_eq!(statuses(&engine), ["success", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_that_cannot_be_stored_still_runs() {
+    let (engine, fake, dir, id, gate) = held_builds("event-no-store").await;
+    std::fs::create_dir_all(dir.join("workflow-events.json").join("x")).unwrap();
+    gate.add_permits(1);
+    send(&engine, push(1));
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    assert_eq!(statuses(&engine), ["success"]);
+
+    // One that waited in memory still stops for a workflow turned off meanwhile.
+    for n in 2..=3 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    engine.update(&id, &json!({ "enabled": false }));
+    gate.add_permits(9);
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn events_waiting_at_a_quit_run_once_after_it_in_order() {
+    let (engine, fake, dir, _gate) = held_polls("quit-waiting").await;
+    // Newest first, as some connectors list them.
+    poll(&engine, &fake, page(&[3, 2, 1])).await;
+    assert_eq!(commands(&fake), ["build 1"], "oldest first");
+    assert_eq!(statuses(&engine), ["running", "queued", "queued"]);
+
+    let (engine, fake) = restart(&dir, mention_settings());
+    engine.start();
+    settle().await;
+    poll(&engine, &fake, page(&[3, 2, 1])).await;
+    assert_eq!(commands(&fake), ["build 2", "build 3"]);
+    assert_eq!(statuses(&engine), ["failure", "success", "success"]);
+    assert!(!dir.join("workflow-events.json").exists(), "every run ended");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_quit_before_the_position_is_saved_does_not_repeat_the_events() {
+    let (engine, fake, dir, _gate) = held_polls("quit-between").await;
+    poll(&engine, &fake, page(&[])).await;
+
+    // Saving the position fails until the quit, and the first event is cancelled meanwhile.
+    let cursors = dir.join("workflow-cursors.json");
+    let was = block(&cursors);
+    let mut polled = page(&[1, 2]);
+    polled["pollState"] = json!({ "prHeads": { "1": "sha", "2": "sha" } });
+    poll(&engine, &fake, polled).await;
+    assert!(commands(&fake).is_empty(), "nothing starts before the position is saved");
+    assert_eq!(statuses(&engine), ["queued", "queued"]);
+    engine.cancel("id-2");
+
+    // It still fails at the restart: nothing starts from the old position.
+    let (stuck, fake) = restart(&dir, mention_settings());
+    stuck.start();
+    settle().await;
+    assert!(commands(&fake).is_empty() && fake.polls.lock().unwrap().is_empty());
+    assert_eq!(statuses(&stuck), ["cancelled", "queued"]);
+    unblock(&cursors, was);
+
+    let (engine, fake) = restart(&dir, mention_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2"]);
+    poll(&engine, &fake, page(&[1, 2, 3])).await;
+
+    // The next poll goes on from the position the events were stored with: a
+    // pull request pushed to meanwhile is not "opened" a second time.
+    let asked = fake.polls.lock().unwrap().last().unwrap().clone();
+    assert_eq!(asked["cursor"], 1_002.0);
+    assert_eq!(asked["settings"]["pollState"], json!({ "prHeads": { "1": "sha", "2": "sha" } }));
+    assert_eq!(commands(&fake), ["build 2", "build 3"]);
+    assert_eq!(statuses(&engine), ["cancelled", "success", "success"]);
+    assert!(!dir.join("workflow-events.json").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_event_stored_without_its_run_comes_back_with_the_next_poll() {
+    let (engine, fake, dir, gate) = held_polls("quit-half-stored").await;
+    poll(&engine, &fake, page(&[])).await;
+    std::fs::write(
+        dir.join("workflow-events.json"),
+        r#"[{"runId":"id-9","event":{"kind":"connector"}},
+            {"triggerId":"t1","position":{"lastCursor":1001,"seenIds":["1:sha"],"lastPollAt":1000},"runIds":["id-9"]}]"#,
+    )
+    .unwrap();
+    drop((engine, gate));
+
+    let (engine, fake) = restart(&dir, mention_settings());
+    engine.start();
+    settle().await;
+    assert!(!dir.join("workflow-events.json").exists());
+    poll(&engine, &fake, page(&[1])).await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_event_that_cannot_be_stored_is_tried_again() {
+    let (engine, fake, dir, gate) = held_polls("no-store").await;
+    gate.add_permits(1);
+    // A folder in the file's place: every write to it fails.
+    let blocked = dir.join("workflow-events.json");
+    std::fs::create_dir_all(blocked.join("x")).unwrap();
+    poll(&engine, &fake, page(&[1])).await;
+    assert!(commands(&fake).is_empty() && engine.runs(None).is_empty());
+
+    std::fs::remove_dir_all(&blocked).unwrap();
+    poll(&engine, &fake, page(&[1])).await;
+    assert_eq!(commands(&fake), ["build 1"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Make every write to a data file fail: a folder in its place.
+fn block(file: &Path) -> Vec<u8> {
+    let was = std::fs::read(file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    std::fs::create_dir_all(file.join("x")).unwrap();
+    was
+}
+
+fn unblock(file: &Path, was: Vec<u8>) {
+    std::fs::remove_dir_all(file).unwrap();
+    std::fs::write(file, was).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_run_waits_to_start_until_it_is_saved_as_started() {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, fake, dir, gate) = held_polls("no-start").await;
+    poll(&engine, &fake, page(&[1, 2])).await;
+    assert_eq!(statuses(&engine), ["running", "queued"]);
+
+    // The first run ends and the second's turn comes while nothing can be written.
+    let mode = |m: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    if std::fs::write(dir.join("probe"), "").is_ok() {
+        // Root writes anywhere.
+        mode(0o700);
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    gate.add_permits(2);
+    settle().await;
+    mode(0o700);
+    assert_eq!(commands(&fake), ["build 1"]);
+
+    // It keeps its turn and tries again, with no restart.
+    tokio::time::sleep(std::time::Duration::from_millis(5_500)).await;
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    assert_eq!(engine.runs(None).iter().filter(|r| r["status"] == "success").count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn one_polls_events_run_one_after_another_across_automations() {
+    let (engine, fake, dir, gate) = held_polls("one-at-a-time").await;
+    engine
+        .create(&json!({ "name": "Only two", "triggers": [{ "id": "t2", "kind": "connector", "connector": "github", "event": "pr_opened", "filter": "second", "pollIntervalMs": 1e12 }],
+            "steps": [{ "id": "o", "name": "o", "kind": "shell", "run": "other {{trigger.number}}" }] }))
+        .await
+        .unwrap();
+    let mut polled = page(&[1, 2]);
+    polled["events"][1]["text"] = json!("the second");
+    poll(&engine, &fake, polled).await;
+    assert_eq!(commands(&fake), ["build 1"], "the other automation is free, and still waits");
+
+    gate.add_permits(3);
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 2", "other 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_poll_with_more_events_than_the_line_holds_refuses_none() {
+    let (engine, fake, dir, gate) = held_polls("poll-many").await;
+    let all: Vec<u32> = (1..=60).collect();
+    poll(&engine, &fake, page(&all)).await;
+    assert_eq!(statuses(&engine).iter().filter(|s| *s == "queued").count(), 59);
+
+    gate.add_permits(60);
+    for _ in 0..60 {
+        settle().await;
+    }
+    let want: Vec<String> = all.iter().map(|n| format!("build {n}")).collect();
+    assert_eq!(commands(&fake), want);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_waiting_webhook_resumes_and_its_event_is_stored_privately_without_the_secret() {
+    let (engine, fake, dir, id, _gate) = held_builds("quit-webhook").await;
+    engine.update(&id, &json!({ "triggers": [{ "id": "w", "kind": "webhook", "webhookSecret": "sekret" }] }));
+    for n in 1..=2 {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.dispatch_webhook("build", "sekret", &json!({ "number": n })).await });
+        settle().await;
+    }
+    assert_eq!(statuses(&engine), ["running", "queued"]);
+    assert_eq!(commands(&fake), ["build 1"]);
+
+    let file = dir.join("workflow-events.json");
+    let stored = std::fs::read_to_string(&file).unwrap();
+    assert!(stored.contains("\"number\": 2") && !stored.contains("sekret"), "{stored}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    // Windows and phones get the runs, never the event.
+    assert!(engine.runs(None).iter().all(|r| r.get("event").is_none()));
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2"]);
+    assert_eq!(statuses(&engine), ["failure", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_resumed_run_still_stops_for_pause_off_and_a_missing_workflow() {
+    for (name, message) in [
+        ("off", "Cancelled: turned off while this run was waiting."),
+        ("pause", "Cancelled: automations were paused while this run was waiting."),
+        ("gone", "Interrupted: Nekko Agent stopped before this run could start."),
+    ] {
+        let (engine, _, dir, id, _gate) = held_builds(&format!("resume-{name}")).await;
+        for n in 1..=2 {
+            send(&engine, push(n));
+            settle().await;
+        }
+        let mut settings = local_settings();
+        match name {
+            "off" => drop(engine.update(&id, &json!({ "enabled": false }))),
+            "pause" => settings["automationsPaused"] = json!(true),
+            _ => std::fs::write(dir.join("workflows.json"), "[]").unwrap(),
+        }
+
+        let (engine, fake) = restart(&dir, settings);
+        engine.start();
+        settle().await;
+        assert!(commands(&fake).is_empty(), "{name}");
+        assert_eq!(messages(&engine), [INTERRUPTED, message], "{name}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A mention as Nekko Cloud hands it over, already claimed on GitHub.
+fn offer(n: u32) -> Value {
+    json!({ "kind": "connector", "connector": "github", "event": "github_mention", "repo": "o/r",
+        "payload": { "number": n, "claimed": "true" } })
+}
+
+#[tokio::test]
+async fn a_waiting_nekko_cloud_request_resumes_still_claimed() {
+    let (engine, fake, dir, id, _gate) = held_builds("quit-offer").await;
+    engine.update(&id, &json!({
+        "triggers": [{ "id": "t1", "kind": "connector", "connector": "github", "repo": "o/r", "event": "github_mention" }],
+        "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "answer {{trigger.number}} {{trigger.claimed}}" }],
+    }));
+    for n in 1..=2 {
+        send(&engine, offer(n));
+        settle().await;
+    }
+    assert_eq!(commands(&fake), ["answer 1 true"]);
+    assert_eq!(statuses(&engine), ["running", "queued"]);
+
+    let (engine, fake) = restart(&dir, local_settings());
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["answer 2 true"], "the waiting one once, the started one not again");
+    assert_eq!(statuses(&engine), ["failure", "success"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2097,6 +2532,8 @@ async fn every_failure_the_engine_makes_is_one_the_page_can_say() {
     for w in waiting {
         w.abort();
     }
+    // An older build left its waiting runs without their events, so they cannot resume.
+    std::fs::remove_file(dir.join("workflow-events.json")).unwrap();
     engine.reconcile();
     for (name, started) in [("quit in the middle", true), ("quit before", false)] {
         let mut runs = engine.runs(None);

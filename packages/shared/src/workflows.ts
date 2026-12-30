@@ -490,7 +490,7 @@ export interface WorkflowTrigger {
   webhookSecret?: string;
 }
 
-/** `queued`: an event that waits for the workflow's run in progress to end. `waiting`: it asks the person something. */
+/** `queued`: an event whose run has not started yet: it is being checked, or waits for the run in progress to end. `waiting`: it asks the person something. */
 export type WorkflowRunStatus = 'queued' | 'running' | 'waiting' | 'success' | 'failure' | 'cancelled';
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'success' | 'failure' | 'skipped';
