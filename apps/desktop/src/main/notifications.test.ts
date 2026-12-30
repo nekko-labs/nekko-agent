@@ -215,6 +215,6 @@ describe('main desktop notifications', () => {
     expect(s.post).not.toHaveBeenCalled();
     s.enable(true);
     s.sockets[0].workflows({ workflows: [wf], runs: [run('r3')] }); await flush();
-    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest stopped', body: 'boom' }));
+    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest stopped', body: 'It stopped before it was done.' }));
   });
 });
