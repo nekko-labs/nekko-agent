@@ -5,6 +5,7 @@ import { chatEffort, effectiveEffort, modelEffortLevels } from '@nekko-agent/sha
 import { useStore } from '../store.js';
 import { sourceMeta } from '../contextSources.js';
 import { fillTone } from './contextTone.js';
+import { useFloatingMenu } from './floatingMenu.js';
 import { EffortDial, usePopover } from './ModeViews.js';
 
 const FREE_COLOR = 'var(--surface-2)';
@@ -24,7 +25,9 @@ const num = (n: number) => (numberFormat ??= new Intl.NumberFormat()).format(n);
  * Compact context-window gauge for the composer footer: usage bar + count with
  * a hover/focus breakdown of where the tokens go (mirrors the Context
  * Inspector's color vocabulary). The chat's cost is the usage chip beside it. Keyboard
- * users reach the breakdown by focusing the gauge.
+ * users reach the breakdown by focusing the gauge. It floats in a portal: a new
+ * chat's frosted drawer sits under the card and masks what rises above it, so
+ * a breakdown drawn in there is cut off.
  */
 export function ContextGauge({
   bundle,
@@ -34,7 +37,6 @@ export function ContextGauge({
   contextWindow,
   windowReported = false,
   reported,
-  alignRight = false,
 }: {
   bundle: ContextBundle | null;
   /** The skill armed in the composer, folded into the token count when present. */
@@ -60,9 +62,13 @@ export function ContextGauge({
    * prompt and tools, and its compactions), and its window beats any guess.
    */
   reported?: { used: number; window?: number };
-  /** Keep the breakdown inside the pane when the gauge sits at the right edge. */
-  alignRight?: boolean;
 }) {
+  const anchor = React.useRef<HTMLDivElement>(null);
+  const tooltipId = React.useId();
+  const [hovered, setHovered] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const open = hovered || focused;
+  const style = useFloatingMenu(open, anchor, 288, 520);
   const included = reported ? [] : (bundle?.items ?? []).filter((i: ContextItem) => i.included);
   const base = reported ? reported.used : included.reduce((s, i) => s + i.tokens, 0);
   const used = base + (skill?.tokens ?? 0) + draftTokens + liveTokens;
@@ -93,7 +99,14 @@ export function ContextGauge({
   const freePct = windowTokens ? (free / windowTokens) * 100 : 0;
 
   return (
-    <div className="group relative flex min-w-0 shrink-0 items-center text-2xs text-ink-faint">
+    <div
+      ref={anchor}
+      className="flex min-w-0 shrink-0 items-center text-2xs text-ink-faint"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
       {/* The count, with a thin bar under it that fills as the window does.
           `~` marks a window guessed from the model family rather than
           reported. */}
@@ -101,6 +114,7 @@ export function ContextGauge({
         className="context-bar flex h-6 cursor-default flex-col items-stretch justify-center gap-1 rounded-md px-2 tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-(--ring)"
         tabIndex={0}
         aria-label={`Context window: ${num(used)}${windowTokens ? ` of ${num(windowTokens)}` : ''} tokens in use`}
+        aria-describedby={open ? tooltipId : undefined}
         data-context-meter
       >
         <span className="leading-none text-ink-soft" style={pct >= 60 ? { color: fillTone(pct) } : undefined}>
@@ -112,51 +126,56 @@ export function ContextGauge({
         </span>
       </span>
       {/* Expanded breakdown: segmented bar + per-source rows with %, plus free space. */}
-      <div
-        className={`pointer-events-none absolute bottom-7 ${alignRight ? 'right-0' : 'left-0'} z-40 hidden w-72 rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float) group-hover:block group-focus-within:block`}
-        style={{ background: 'var(--surface)' }}
-        role="tooltip"
-      >
-        <div className="mb-2 flex items-baseline justify-between">
-          <span className="font-semibold text-ink">Context window</span>
-          <span className="text-ink-faint">
-            {windowTokens ? `${num(used)} / ${num(windowTokens)}` : num(used)}
-            {windowTokens ? <span className="ml-1 text-ink-soft">({Math.round(pct)}%)</span> : null}
-          </span>
-        </div>
-        <p className="mb-2 text-ink-faint">{reported
-          ? `Reported by Claude Code after its last model call.${reported.window ? '' : ' Window estimated from model family.'}`
-          : windowReported ? 'Window reported by the model catalog. Usage is estimated.' : 'Window estimated from model family; the provider has not reported its exact limit.'}</p>
-        {/* Segmented usage bar */}
-        {windowTokens > 0 && (
-          <div className="mb-2 flex h-2 w-full overflow-hidden rounded-full" style={{ background: FREE_COLOR }}>
-            {rows.map((r) => (
-              <span key={r.src} title={`${r.meta.label}: ${num(r.n)} tok`} style={{ width: `${r.pctWin}%`, background: r.meta.color }} />
-            ))}
+      {open && createPortal(
+        <div
+          id={tooltipId}
+          className="pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float)"
+          style={{ ...style, background: 'var(--surface)' }}
+          role="tooltip"
+          data-context-breakdown
+        >
+          <div className="mb-2 flex items-baseline justify-between">
+            <span className="font-semibold text-ink">Context window</span>
+            <span className="text-ink-faint">
+              {windowTokens ? `${num(used)} / ${num(windowTokens)}` : num(used)}
+              {windowTokens ? <span className="ml-1 text-ink-soft">({Math.round(pct)}%)</span> : null}
+            </span>
           </div>
-        )}
-        {included.length === 0 && !reported?.used && !skill?.tokens && <div className="text-ink-faint">Nothing in context yet.</div>}
-        {rows.map((r) => (
-          <div key={r.src} className="flex items-center gap-2 py-0.5">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.meta.color }} />
-            <span className="min-w-0 flex-1 truncate text-ink-soft">{r.meta.label}</span>
-            <span className="shrink-0 tabular-nums text-ink-faint">{num(r.n)} tok</span>
-            {windowTokens > 0 && <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{r.pctWin < 0.1 ? '<0.1' : r.pctWin.toFixed(1)}%</span>}
+          <p className="mb-2 text-ink-faint">{reported
+            ? `Reported by Claude Code after its last model call.${reported.window ? '' : ' Window estimated from model family.'}`
+            : windowReported ? 'Window reported by the model catalog. Usage is estimated.' : 'Window estimated from model family; the provider has not reported its exact limit.'}</p>
+          {/* Segmented usage bar */}
+          {windowTokens > 0 && (
+            <div className="mb-2 flex h-2 w-full overflow-hidden rounded-full" style={{ background: FREE_COLOR }}>
+              {rows.map((r) => (
+                <span key={r.src} title={`${r.meta.label}: ${num(r.n)} tok`} style={{ width: `${r.pctWin}%`, background: r.meta.color }} />
+              ))}
+            </div>
+          )}
+          {included.length === 0 && !reported?.used && !skill?.tokens && <div className="text-ink-faint">Nothing in context yet.</div>}
+          {rows.map((r) => (
+            <div key={r.src} className="flex items-center gap-2 py-0.5">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.meta.color }} />
+              <span className="min-w-0 flex-1 truncate text-ink-soft">{r.meta.label}</span>
+              <span className="shrink-0 tabular-nums text-ink-faint">{num(r.n)} tok</span>
+              {windowTokens > 0 && <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{r.pctWin < 0.1 ? '<0.1' : r.pctWin.toFixed(1)}%</span>}
+            </div>
+          ))}
+          {windowTokens > 0 && (
+            <div className="flex items-center gap-2 py-0.5">
+              <span className="h-2 w-2 shrink-0 rounded-full border border-line" style={{ background: FREE_COLOR }} />
+              <span className="min-w-0 flex-1 truncate text-ink-soft">Free space</span>
+              <span className="shrink-0 tabular-nums text-ink-faint">{num(free)} tok</span>
+              <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{freePct.toFixed(1)}%</span>
+            </div>
+          )}
+          <div className="mt-1 flex justify-between border-t border-line pt-1 font-medium text-ink">
+            <span>Total in use</span>
+            <span className="tabular-nums">{num(used)} tok</span>
           </div>
-        ))}
-        {windowTokens > 0 && (
-          <div className="flex items-center gap-2 py-0.5">
-            <span className="h-2 w-2 shrink-0 rounded-full border border-line" style={{ background: FREE_COLOR }} />
-            <span className="min-w-0 flex-1 truncate text-ink-soft">Free space</span>
-            <span className="shrink-0 tabular-nums text-ink-faint">{num(free)} tok</span>
-            <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{freePct.toFixed(1)}%</span>
-          </div>
-        )}
-        <div className="mt-1 flex justify-between border-t border-line pt-1 font-medium text-ink">
-          <span>Total in use</span>
-          <span className="tabular-nums">{num(used)} tok</span>
-        </div>
-      </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

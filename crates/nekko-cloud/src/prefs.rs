@@ -21,7 +21,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub const COLLECTION: &str = "prefs";
 /// The fields that sync, each its own record.
-pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements", "spendingLimits"];
+pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements", "fleetCanvas", "spendingLimits"];
 const MAX_BYTES: usize = 256 * 1024;
 
 /// This device's side of the document.

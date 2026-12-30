@@ -369,7 +369,8 @@ function usageParts({ bytes, cpu, gpu }: { bytes: number; cpu: number; gpu?: num
 /** Memory, CPU and GPU, then tokens per minute when given, right-aligned and faint. */
 function Usage({ bytes, cpu = 0, gpu, rate }: { bytes?: number; cpu?: number; gpu?: number; rate?: number }) {
   const parts = [...(bytes != null ? usageParts({ bytes, cpu, gpu }) : []), rate ? tokRate(rate) : ''].filter(Boolean);
-  return <span className="running-monitor__usage">{parts.join(' · ')}</span>;
+  // A line may break between readings, never inside one.
+  return <span className="running-monitor__usage">{parts.map((p, i) => <React.Fragment key={i}>{i > 0 && ' '}<span className="running-monitor__reading">{p}{i < parts.length - 1 && ' ·'}</span></React.Fragment>)}</span>;
 }
 
 /** The process macOS runs a VM in (its name may be cut short). */

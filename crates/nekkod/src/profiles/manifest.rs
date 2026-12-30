@@ -71,6 +71,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
+    "workflow-events.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",

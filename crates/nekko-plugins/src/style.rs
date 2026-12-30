@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 const FILE: &str = "customizations.json";
 /// The top-level fields a device can keep to itself instead of following sync.
-pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements"];
+pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements", "fleetCanvas"];
 const MAX_PIECES: usize = 200;
 const MAX_PLACEMENTS: usize = 500;
 
@@ -33,6 +33,9 @@ pub struct Local {
     /// were first saved here (a desktop then carries its old ones over).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pieces: Option<BTreeMap<String, String>>,
+    /// Unset until chosen, so a fresh computer follows the cloud.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_canvas: Option<Value>,
     /// Surface id to a slot, or `{ slot, layout }`.
     #[serde(default)]
     pub placements: BTreeMap<String, Value>,
@@ -137,11 +140,21 @@ fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
 
+pub fn clean_fleet_canvas(v: &Value) -> Option<Value> {
+    let background = v["background"].as_str()?;
+    let spacing = v["spacing"].as_u64()?;
+    if !matches!(background, "dots" | "grid" | "plain") || !matches!(spacing, 16 | 24 | 32) {
+        return None;
+    }
+    Some(json!({"background": background, "spacing": spacing}))
+}
+
 /// The saved document; the defaults when there is none or it is damaged.
 pub fn load(data_dir: &Path) -> Local {
     let Ok(text) = std::fs::read_to_string(path(data_dir)) else { return Local::default() };
     let Ok(v) = serde_json::from_str::<Value>(&text) else { return Local::default() };
     Local {
+        fleet_canvas: v.get("fleetCanvas").and_then(clean_fleet_canvas),
         pieces: v.get("pieces").filter(|p| p.is_object()).map(clean_pieces),
         placements: v.get("placements").map(clean_placements).unwrap_or_default(),
         device_only: v.get("deviceOnly").map(clean_device_only).unwrap_or_default(),
@@ -157,6 +170,9 @@ pub fn load(data_dir: &Path) -> Local {
 /// back to Nekko's own.
 pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     let mut doc = load(data_dir);
+    if let Some(p) = patch.get("fleetCanvas") {
+        doc.fleet_canvas = clean_fleet_canvas(p);
+    }
     if let Some(p) = patch.get("pieces") {
         doc.pieces = Some(clean_pieces(p));
     }
@@ -207,6 +223,7 @@ pub fn document(local: &Local, settings: &Value) -> Value {
         "nav": { "order": settings.get("navOrder").cloned().unwrap_or(Value::Null),
                  "views": settings.get("sidebarViews").cloned().unwrap_or(Value::Null) },
         "placements": local.placements,
+        "fleetCanvas": local.fleet_canvas,
         "deviceOnly": local.device_only,
         "layout": local.layout,
         // null: never chosen on this computer, so a plugin theme's arrangement may decide.

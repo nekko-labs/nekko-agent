@@ -30,7 +30,7 @@ We care about three things:
 
 - **Use AI on your computer or online.** Run models with the built-in engine, connect Ollama, LM Studio or vLLM, or sign in with a ChatGPT subscription. Mix them in one workspace.
 - **Pick the right AI for each job.** Use a capable model for hard work and a small local one for simple tasks. Local models have no per-token bill.
-- **Forgot a folder?** Between replies on desktop, choose **+ → Folder** beside your message. You can also click the folder in the status bar and choose **Add folder…**. Your conversation and existing main folder stay in place.
+- **Forgot a folder?** Between replies on desktop, choose **+ → Folder** beside your message. You can also click the folder in the status bar and choose **Add folder…**. Your conversation and existing main folder stay in place. In a chat on another computer, **Add folder…** takes a full path on that computer, and **Add repository…** clones there with the GitHub or GitLab account connected on it. Both computers need this version.
 - **Work in your real projects.** The agent reads, edits and runs code in the folders you add, with diffs to review, guardrails and an optional sandbox.
 - **Automate repeat work.** Schedule tasks and save workflows, with retry limits and a visible history.
 - **Take it with you.** Pair your phone to drive the agent on your computer from anywhere, end-to-end encrypted.
@@ -125,7 +125,7 @@ For UI work, Nekko is instructed to show the actual before/after screenshots in 
 
 Web searches default to a short answer with sources. Ask for a detailed comparison when you need one. On desktop, expand search activity to see intermediate steps. Photos from results load automatically as you scroll. Open a photo to browse its group at full size.
 
-Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. Other unverified images wait for **Load image**. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
+Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. **Load image** loads just one image. **Always load from this source** and **Ignore** remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
 
 ## Make it yours
 
@@ -256,7 +256,7 @@ A running shell command opens a compact terminal card in the chat's working step
 
 ### Run a command the agent suggests
 
-Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet.
+Long code blocks in desktop and the Local Web UI show ten lines by default. Scroll inside the block to read more, or select **Expand** at the bottom to see it all inline. **Copy** always copies the full snippet. Plain text blocks, such as a prompt an agent wrote for you, wrap to fit; code scrolls sideways.
 
 When a reply suggests commands for you to run, its shell code blocks (`bash`, `sh`, `zsh`, `powershell`, `console` and the like) show **Run** beside **Copy**. Run opens the chat's own terminal, in the chat's folder, and types the commands there; the terminal appears under the block, live, so you can answer a password prompt or a `y/N`. Run on another block reuses the same terminal and moves it under that block. **Share output** puts the terminal's recent output in your message so the agent can read it once you send; **Open in a panel** shows the terminal in its own window, and **Hide** (×) closes the view while the shell keeps running.
 
@@ -272,7 +272,7 @@ For an identified subagent, **Open ↗** beside its activity row opens the child
 
 **A suggested next message.** After a reply, the empty box on iPhone and Android may show the message you are likely to send next, under a faint **Suggested** line. Tap **Use** to put it in the box (it is not sent until you tap Send), or tap the box to write your own.
 
-**Follow a plan on your phone.** On iPhone and Android, the plan is the last line of the chat, after what the agent is doing and its reply. Folded, it shows the word **Plan** and one short line per step, green for each step that is done. Tap it to unfold every step beneath it, with a check for done steps and a ring for the rest; tap again to fold it. In Settings, **Plan display** lets you start with it unfolded, start folded (the default) or hide it.
+**Follow a plan on your phone.** On iPhone and Android, the plan is the last line of the chat, after what the agent is doing and its reply. Folded, it shows the word **Plan** and one short line per step, green for each step that is done. While the agent works, the line of the step it is on pulses and the step's title is written underneath. When the reply finishes, **Done** shows beside the lines. Tap the plan to unfold every step beneath it, with a check for done steps, a dot for the one being worked and a ring for the rest; tap again to fold it. In Settings, **Plan display** lets you start with it unfolded, start folded (the default) or hide it.
 
 Pick what subagents run on in Settings › Agents › **Subagent model**. **Lighter model**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Prefer cloud** never leaves the chat's provider; **Prefer local** uses a local model when one is strong enough. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included. In a Fusion chat, the model selector's Fusion column has the same Cloud or Local choice under **Subagents**.
 

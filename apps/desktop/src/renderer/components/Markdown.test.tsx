@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { imageSource } from './ImageSource.js';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatCodeRun } from './ChatCodeRun.js';
@@ -63,10 +64,19 @@ describe('remote images', () => {
     expect(out).not.toMatch(/<img[^>]+src="https?:/);
     expect(out).toContain('Wall mount');
   });
+  it('limits remembered choices to an exact HTTPS host and port', () => {
+    expect(imageSource('https://WWW.Example.org:443/a')).toBe('www.example.org');
+    expect(imageSource('https://example.org:8443/b')).toBe('example.org:8443');
+    expect(imageSource('http://example.org')).toBeNull();
+    expect(imageSource('https://person@example.org')).toBeNull();
+  });
+
   it('shows a single source line below a manual Load image button', () => {
     const out = html('![Wall mount](https://hamilex.example/a.jpeg)');
     expect(out).toContain('data-state="blocked"');
     expect(out).toMatch(/>Load image<.*>From hamilex\.example</);
+    expect(out).toContain('Always load from this source');
+    expect(out).toContain('>Ignore<');
     expect(out).not.toContain('Not from a search');
     expect(out).not.toContain('Loading it contacts');
   });
@@ -582,5 +592,17 @@ describe('code blocks', () => {
   it('caps the width of terminal commands and leaves other code full width', () => {
     expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
     expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
+  });
+
+  const preClass = (lang: string) => html(`\`\`\`${lang}\nA long line.\n\`\`\``).match(/<pre[^>]*class="([^"]*)"/)?.[1];
+
+  it.each(['', 'text', 'TXT', 'plain', 'plaintext'])('wraps a plain text block (%j)', (lang) => {
+    expect(preClass(lang)).toContain('whitespace-pre-wrap wrap-anywhere');
+    expect(preClass(lang)).not.toContain('overflow-x-auto');
+  });
+
+  it.each(['ts', 'bash', 'json', 'diff'])('keeps the lines of real code and scrolls them sideways (%s)', (lang) => {
+    expect(preClass(lang)).toContain('overflow-x-auto');
+    expect(preClass(lang)).not.toContain('whitespace-pre-wrap');
   });
 });

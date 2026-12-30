@@ -415,12 +415,22 @@ export const COMPUTER_ACCESS = {
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
    * The yes for automations (#5832) is given to a phone, never to a computer.
+   * Adding a folder and cloning a repository are allowed (decision 0204): a chat there needs code to work on.
    */
-  refused: [...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS, 'providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
+  refused: [...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS, 'providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
   read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:toolOutput'],
-  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:truncate'],
+  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:setWorkspace', 'session:truncate'],
+  /**
+   * For a computer proven to be on this computer's own Nekko Cloud account
+   * (`PhoneDevice.owner`), never one that is only paired: its models, managed
+   * as from the window here. Changes take ids only and are in the activity list.
+   */
+  ownerRead: ['engine:catalog', 'engine:catalogDetail', 'engine:downloads', 'engine:models'],
+  ownerChange: ['engine:cancelDownload', 'engine:deleteModel', 'engine:dismissDownload', 'engine:downloadModel'],
+  /** What `settings:update` may set from such a computer, beyond `PHONE_SETTINGS_KEYS`. */
+  ownerSettings: ['defaultModelId', 'defaultProviderId', 'favoriteModels'],
   sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'route', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
 

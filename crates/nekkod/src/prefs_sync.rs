@@ -11,7 +11,7 @@ use nekko_plugins::style;
 use nekko_settings::SettingsStore;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 struct Local {
     settings: Arc<SettingsStore>,
@@ -24,7 +24,7 @@ pub fn store(settings: Arc<SettingsStore>, dir: PathBuf, hub: crate::hub::Hub) -
 }
 
 /// One change at a time, with `customizations:update`'s own writes.
-static LOCK: Mutex<()> = Mutex::new(());
+use crate::customizations::LOCK;
 
 fn theme_of(settings: &Value) -> Value {
     let mut out = Map::new();
@@ -89,6 +89,9 @@ impl Local {
         }
         if !local.placements.is_empty() {
             values.insert("placements".into(), json!(local.placements));
+        }
+        if let Some(canvas) = local.fleet_canvas {
+            values.insert("fleetCanvas".into(), canvas);
         }
         let theme = theme_of(&settings);
         if theme != theme_of(&fresh) {
@@ -171,6 +174,12 @@ impl Store for Local {
                     "providerBudgetsUsd":v.get("providerBudgetsUsd").cloned().unwrap_or(json!({})),
                     "budgetAction":v["budgetAction"]}))?;
             }
+            "fleetCanvas" => {
+                if next.and_then(style::clean_fleet_canvas).as_ref() != next {
+                    return Ok(false);
+                }
+                style::update(&self.dir, &json!({ "fleetCanvas": next }))?;
+            }
             "pieces" | "placements" => {
                 let v = next.cloned().unwrap_or_else(|| json!({}));
                 if !v.is_object() {
@@ -219,6 +228,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
         (Local { settings, dir: dir.path().to_path_buf(), hub: crate::hub::Hub::new() }, dir)
+    }
+
+    #[test]
+    fn fleet_canvas_follows_without_changing_other_fields() {
+        let (a, _a) = local();
+        let (b, _b) = local();
+        let canvas = json!({"background":"grid", "spacing":32});
+        style::update(&a.dir, &json!({"fleetCanvas":canvas})).unwrap();
+        let sent = a.snapshot().unwrap();
+        assert!(b.compare_set("fleetCanvas", None, sent.values.get("fleetCanvas")).unwrap());
+        assert_eq!(style::document(&style::load(&b.dir), &json!({}))["fleetCanvas"], canvas);
+        let bad = json!({"background":"grid", "spacing":32, "other":true});
+        assert!(!b.compare_set("fleetCanvas", Some(&canvas), Some(&bad)).unwrap());
+        assert!(b.compare_set("fleetCanvas", Some(&canvas), None).unwrap());
+        assert!(b.values().values.is_empty());
+        b.pin("fleetCanvas").unwrap();
+        assert!(b.values().device_only.iter().any(|k| k == "fleetCanvas"));
     }
 
     #[test]

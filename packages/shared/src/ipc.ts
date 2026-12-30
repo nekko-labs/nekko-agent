@@ -1005,6 +1005,12 @@ export type NotebookOp =
 /** The longest to-do and note the engine keeps, in UTF-8 bytes (`nekko_cloud::reusable`). */
 export const NOTEBOOK_LIMITS = { todo: 2_000, note: 20_000 } as const;
 
+/** What `computerModels` may call on a computer of this account (`COMPUTER_ACCESS.ownerRead`, `ownerChange`, `ownerSettings`). */
+export type ComputerModelsChannel =
+  | 'engine:models' | 'engine:catalog' | 'engine:catalogDetail' | 'engine:downloads'
+  | 'engine:downloadModel' | 'engine:cancelDownload' | 'engine:dismissDownload' | 'engine:deleteModel'
+  | 'settings:get' | 'settings:update';
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -2166,9 +2172,14 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'workflows:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'workflows:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath' | 'repos:list' | 'repos:clone', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
+  /**
+   * The models of a computer on this same account: what is there, downloads, deleting, and the
+   * favorites and default its settings hold. Its gate refuses every other computer (`COMPUTER_ACCESS.ownerRead`).
+   */
+  computerModels(id: string, channel: ComputerModelsChannel, args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
   createSessionOn(computerId: string, workspaceId?: string): Promise<Session>;
   /**

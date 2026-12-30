@@ -71,6 +71,7 @@ The template ships a disarmed **Connector** trigger as the starter:
    - GitLab polls the project events feed; filter with the **Filter** substring field.
 3. **Poll every N minutes** defaults to 1. Each new matching event starts a run; a late or
    duplicated page can't refire (events are deduped by id, and the cursor survives restarts).
+   Each event is stored before its run starts, so quitting mid-run doesn't run it again.
 
 Polling is eventually-consistent by design: expect up to a poll interval of latency, and note
 that repo events APIs are shallow (recent events only).
@@ -225,9 +226,14 @@ their code executed on this machine. Guardrails that actually help:
   or add a `prompt` step that reviews the diff before the shell steps run.
 - One run per workflow at a time: events that arrive while a run is in flight wait and run after
   it, in order, each with its own event. The history shows them as *queued*. Up to 50 wait; a
-  flood past that is refused, and the history says so. **Cancel** beside a waiting run takes it out
-  of the line; the others still run. Quitting Nekko Agent drops what is still
-  waiting, and marks it interrupted.
+  flood past that is refused, and the history says so. Events found by polling are never refused:
+  all of a poll's events wait, and the next poll comes after their runs. **Cancel** beside a
+  waiting run takes it out of the line; the others still run.
+- Quitting Nekko Agent keeps what is still waiting: it runs after the next start, in order. The run
+  in progress is marked *Interrupted* and does not start again, because its steps may already have
+  posted. Run it again yourself if you need it.
+- Every event is kept in `workflow-events.json`, readable only by you and without the webhook
+  secret, until its run ends.
 
 ## Limits
 

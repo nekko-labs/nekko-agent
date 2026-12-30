@@ -19,7 +19,7 @@ pub const CHANNELS: &[&str] =
 pub const CHANGED: &str = "customizations:changed";
 
 /// One write to `customizations.json` at a time.
-static LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
@@ -58,7 +58,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if let Some(s) = style::settings_patch(&patch) {
                 crate::settings::route(&stores.settings, "settings:update", &[s]).await?;
             }
-            if ["pieces", "placements", "deviceOnly", "layout", "composerStyle", "agentsView"]
+            if ["pieces", "placements", "deviceOnly", "layout", "composerStyle", "agentsView", "fleetCanvas"]
                 .iter()
                 .any(|k| patch.get(*k).is_some())
             {
