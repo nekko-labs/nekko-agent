@@ -31,6 +31,18 @@ Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, pr
 
 Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
 
+### #6170 Winter's snow bank grows once a minute, not on every frame (2026-12-31)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 1728x1080 at 2x, the built app in the Local Web UI with seeded chats, theme Winter, dark. "Before" is the old drift and its smooth hour-long animation put back into the same page, with the new snow hidden. GPU process share of the GPU from the driver's `accumulatedGPUTime` over 8 s, alternating after and before, three rounds, on a Mac busy with other builds.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat | 17.7%, 20.4%, 17.3% | 5.3%, 5.1%, 4.8% |
+| Open chat | 0.15%, 0.15%, 0.14% | 0.13%, 0.33%, 0.30% |
+
+Why: the drift's pile-up was a linear transform over an hour, so it moved on every display frame and the new chat's glass blurred it again each time; #6143 stepped the flakes but missed it. It now takes 60 steps. The new, larger bank and the ledge on the message box are still, and cost about 0.1 points in an open chat. The desktop app itself has not been measured.
+
 ### #6143 Working status, its icons and the new-chat tint stop redrawing every frame (2026-12-30)
 Area: renderer, GPU/energy
 Result: improvement
