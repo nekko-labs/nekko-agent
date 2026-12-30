@@ -425,6 +425,26 @@ async fn an_armed_cursor_holds_until_the_first_event() {
 }
 
 #[tokio::test]
+async fn a_slack_trigger_is_polled_through_a_signed_in_workspace() {
+    let settings =
+        json!({ "connectorAccounts": [{ "id": "s1", "provider": "slack", "products": { "slack": { "on": true } } }] });
+    let (engine, fake, dir) = engine_with("slack-account-poll", settings);
+    *fake.now.lock().unwrap() = 1_000_000.0;
+    engine
+        .create(&json!({
+            "name": "Builds",
+            "steps": [{ "id": "s", "name": "S", "kind": "prompt", "run": "x" }],
+            "triggers": [{ "id": "t1", "kind": "connector", "connector": "slack", "channel": "#ci" }],
+        }))
+        .await
+        .unwrap();
+    fake.poll_results.lock().unwrap().push_back(json!({ "events": [], "nextCursor": 0 }));
+    engine.tick_listeners().await;
+    assert_eq!(fake.polls.lock().unwrap()[0]["settings"]["channel"], "#ci");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn a_poll_state_is_kept_in_the_cursor_record_across_restarts() {
     let dir = std::env::temp_dir().join(format!("nekko-automation-poll-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1516,6 +1536,15 @@ async fn what_nobody_set_up_is_asked_for_and_makes_no_run() {
     assert_eq!(commands(&fake), ["hypergate run --check --agent a --with gmail"]);
 
     // Connected: the screen's check clears it and a run goes ahead.
+    // A workspace signed in to in the browser is as good as a token.
+    let mut signed_in = settings.clone();
+    signed_in["connectorAccounts"] =
+        json!([{ "id": "s1", "provider": "slack", "account": "Labs", "products": { "slack": { "on": true } } }]);
+    *fake.settings.lock().unwrap() = signed_in;
+    assert_eq!(engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap(), json!([]));
+    assert_eq!(engine.run(id).await.unwrap()["status"], "success");
+    let config = fake.actions.lock().unwrap()[0]["config"].clone();
+    assert_eq!(config, json!({ "kind": "slack", "connected": true, "via": "accounts" }), "the host adds the token");
     settings["connectors"] = json!([{ "kind": "slack", "connected": true, "token": "x" }]);
     *fake.settings.lock().unwrap() = settings;
     assert_eq!(engine.route("workflow:checkSetup", &[json!(id)]).await.unwrap(), json!([]));

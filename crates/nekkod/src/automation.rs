@@ -271,6 +271,14 @@ impl Engine {
         .value()
     }
 
+    /// `slack.postMessage` with a signed-in workspace: the message is the person's own.
+    async fn post_as_person(&self, params: Value, ctx: Value) -> Value {
+        let Some(accounts) = self.accounts.get().cloned() else {
+            return json!({ "output": "Slack is not available here.", "isError": true });
+        };
+        accounts.slack_post(&params, &ctx).await
+    }
+
     /// The folder of the workflow a run belongs to: its workspace, else the first one (as a shell step's).
     async fn workflow_folder(&self, ctx: &Value) -> Option<std::path::PathBuf> {
         let id = ctx.pointer("/run/workflowId").and_then(Value::as_str)?;
@@ -474,6 +482,10 @@ impl WorkflowHost for Engine {
         if nekko_connectors::gmail_compose::is_op(&op) {
             return Box::pin(async move { self.run_gmail(&op, params, ctx).await });
         }
+        let signed_in = config.as_ref().is_some_and(|c| c["via"] == "accounts");
+        if op == "slack.postMessage" && signed_in {
+            return Box::pin(async move { self.post_as_person(params, ctx).await });
+        }
         Box::pin(async move {
             let config = bot_token_config(&op, config, &params, cloud.as_deref()).await;
             nekko_connectors::run_action(crate::connectors::NET.as_ref(), &op, config.as_ref(), &params, &ctx)
@@ -558,6 +570,11 @@ impl WorkflowHost for Engine {
         Box::pin(async move {
             if !nekko_connectors::can_poll(&kind) {
                 return None;
+            }
+            // Signed in instead of a key: the accounts hold the token.
+            if kind == "slack" && token.is_empty() {
+                let accounts = self.accounts.get().cloned()?;
+                return Some(accounts.slack_poll(&settings, cursor).await);
             }
             Some(nekko_connectors::poll(crate::connectors::NET.as_ref(), &kind, &token, &settings, cursor).await)
         })

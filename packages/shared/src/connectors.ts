@@ -162,7 +162,7 @@ export const CONNECTOR_GROUPS: { id: ConnectorGroup; label: string }[] = [
 // ---------------------------------------------------------------------------
 
 /** A service a connector account signs in to. One sign-in can serve several products. */
-export type AccountProvider = 'google' | 'microsoft' | 'atlassian' | 'linear' | 'trello' | 'discord';
+export type AccountProvider = 'google' | 'microsoft' | 'atlassian' | 'linear' | 'trello' | 'discord' | 'slack';
 
 /** What a provider's sign-in can turn on, in wizard order. */
 export const ACCOUNT_PROVIDERS: {
@@ -178,6 +178,7 @@ export const ACCOUNT_PROVIDERS: {
   { id: 'linear', label: 'Linear', products: ['linear'], keyFallback: ['linear'] },
   { id: 'trello', label: 'Trello', products: ['trello'], keyFallback: ['trello'] },
   { id: 'discord', label: 'Discord', products: ['discord'], keyFallback: ['discord'] },
+  { id: 'slack', label: 'Slack', products: ['slack'], keyFallback: ['slack'] },
 ];
 
 /** The provider a product belongs to, when it signs in through one. */

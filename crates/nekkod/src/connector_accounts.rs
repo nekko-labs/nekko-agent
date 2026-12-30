@@ -67,6 +67,7 @@ impl Clients {
         put("atlassian", env_or("NEKKO_ATLASSIAN_CLIENT_ID", option_env!("NEKKO_ATLASSIAN_CLIENT_ID")));
         put("linear", env_or("NEKKO_LINEAR_CLIENT_ID", option_env!("NEKKO_LINEAR_CLIENT_ID")));
         put("trello", env_or("NEKKO_TRELLO_APP_KEY", option_env!("NEKKO_TRELLO_APP_KEY")));
+        put("slack", env_or("NEKKO_SLACK_CLIENT_ID", option_env!("NEKKO_SLACK_CLIENT_ID")));
         put("discord", env_or("NEKKO_DISCORD_CLIENT_ID", option_env!("NEKKO_DISCORD_CLIENT_ID")));
         Clients {
             ids,
@@ -172,6 +173,10 @@ pub fn served_entries(settings: &Value) -> Vec<Value> {
         .filter(|k| !keyed.contains(&k.as_str()))
         .map(|k| json!({ "kind": k, "connected": true, "via": "accounts" }))
         .collect()
+}
+
+fn signed_out_of(workspace: &str) -> String {
+    format!("Nekko is signed out of Slack ({workspace}). Sign in again under Connectors.")
 }
 
 /// Selections must be `{ key: [ids] }`.
@@ -447,13 +452,26 @@ impl ConnectorAccounts {
                 listener: None,
             },
         );
-        let Some(port) = self.listen(&session_id).await else {
+        let ports: &[u16] = match spec.redirect {
+            a::Redirect::LoopbackPorts(_, ports) => ports,
+            _ => &[0],
+        };
+        let Some(port) = self.listen(&session_id, ports).await else {
             self.close(&session_id);
+            if ports != [0] {
+                return Err(format!(
+                    "Another program is using the addresses {} sends you back to (ports {}). Close it, then try again.",
+                    spec.label,
+                    ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
+                ));
+            }
             return Err("Could not open a local listener for the sign-in callback. Check nothing else is saturating the port range, then try again.".into());
         };
         let random = o::generate_state();
         let (state, redirect_uri) = match spec.redirect {
-            a::Redirect::Loopback(host) => (random, format!("http://{host}:{port}/callback")),
+            a::Redirect::Loopback(host) | a::Redirect::LoopbackPorts(host, _) => {
+                (random, format!("http://{host}:{port}/callback"))
+            }
             a::Redirect::Relay => (format!("{port}.{random}"), a::RELAY_URI.to_string()),
         };
         if let Some(s) = lock(&self.sessions).get_mut(&session_id) {
@@ -501,10 +519,17 @@ impl ConnectorAccounts {
         true
     }
 
-    /// Bind loopback on a free port (IPv6 too when it can, since `localhost`
+    /// Bind loopback on the first of `ports` that is free, 0 being any (IPv6 too when it can, since `localhost`
     /// may resolve to either) and serve the callback until the session closes.
-    async fn listen(self: &Arc<Self>, id: &str) -> Option<u16> {
-        let v4 = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.ok()?;
+    async fn listen(self: &Arc<Self>, id: &str, ports: &[u16]) -> Option<u16> {
+        let mut bound = None;
+        for port in ports {
+            bound = tokio::net::TcpListener::bind(("127.0.0.1", *port)).await.ok();
+            if bound.is_some() {
+                break;
+            }
+        }
+        let v4 = bound?;
         let port = v4.local_addr().ok()?.port();
         let v6 = tokio::net::TcpListener::bind(("::1", port)).await.ok();
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -976,7 +1001,13 @@ impl ConnectorAccounts {
             if let Some(token) = self.token_get(&key).await {
                 // Revoke where the service offers it; forgetting the token does not wait on that.
                 let provider = account["provider"].as_str().unwrap_or("");
-                let revoked = token["refreshToken"].as_str().or(token["accessToken"].as_str()).unwrap_or("");
+                let kept = |k: &str| token[k].as_str();
+                // Slack ends an access token; Google takes either, and the refresh token ends more.
+                let revoked = match provider {
+                    "slack" => kept("accessToken"),
+                    _ => kept("refreshToken").or(kept("accessToken")),
+                };
+                let revoked = revoked.unwrap_or("");
                 if !revoked.is_empty() {
                     a::revoke(self.http.as_ref(), provider, revoked).await;
                 }
@@ -1090,6 +1121,107 @@ impl ConnectorAccounts {
         let id = chosen["id"].as_str().unwrap_or("").to_string();
         let token = self.fresh_token(&id).await?;
         Ok((name(&chosen), token))
+    }
+
+    /// A Slack account's token. An error says whether the sign-in is lost, and is then in the words the
+    /// automation engine knows that by.
+    async fn slack_token(self: &Arc<Self>, id: &str, name: &str) -> Result<String, (bool, String)> {
+        match self.fresh_token(id).await {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                let key = self.account(id).map(|x| Self::token_key(&x)).unwrap_or_default();
+                let lost = self.token_get(&key).await.is_none_or(|t| t.get("failure").is_some());
+                Err((lost, if lost { signed_out_of(name) } else { format!("Slack: {e}") }))
+            }
+        }
+    }
+
+    /// The signed-in Slack workspaces that are on, as `(id, name)`.
+    fn slack_accounts(&self) -> Vec<(String, String)> {
+        let text = |x: &Value, k: &str| x[k].as_str().unwrap_or("").to_string();
+        accounts_of(&self.settings.get())
+            .iter()
+            .filter(|x| x["provider"] == "slack" && serves(x, "slack"))
+            .map(|x| (text(x, "id"), text(x, "account")))
+            .collect()
+    }
+
+    /// An automation's `slack.postMessage` through a signed-in workspace, so it is the person who posts.
+    /// `account` names the workspace; without it there must be only one. No chat tool or phone reaches this.
+    pub async fn slack_post(self: &Arc<Self>, params: &Value, ctx: &Value) -> Value {
+        let fail = |m: String| json!({ "output": m, "isError": true });
+        let all = self.slack_accounts();
+        let wanted = params["account"].as_str().map(str::trim).filter(|w| !w.is_empty());
+        let hits: Vec<&(String, String)> = match wanted {
+            Some(w) => all.iter().filter(|(id, name)| id == w || name.eq_ignore_ascii_case(w)).collect(),
+            None => all.iter().collect(),
+        };
+        let (id, name) = match (hits.as_slice(), wanted) {
+            ([one], _) => *one,
+            ([], Some(w)) => {
+                return fail(format!(
+                    "No signed-in Slack workspace matches \"{}\".",
+                    w.chars().take(80).collect::<String>()
+                ));
+            }
+            ([], None) => return fail("The Slack connector isn't connected. Connect it under Connectors.".into()),
+            _ => {
+                let names: Vec<&str> = hits.iter().map(|(_, n)| n.as_str()).collect();
+                return fail(format!(
+                    "You are signed in to more than one Slack workspace ({}). Name one in the step's Workspace field.",
+                    names.join(", ")
+                ));
+            }
+        };
+        let token = match self.slack_token(id, name).await {
+            Ok(t) => t,
+            Err((_, e)) => return fail(e),
+        };
+        let config = json!({ "token": token });
+        let out =
+            nekko_connectors::run_action(self.http.as_ref(), "slack.postMessage", Some(&config), params, ctx).await;
+        let out = out.value();
+        if out["isError"] == true && nekko_connectors::slack_signed_out(out["output"].as_str().unwrap_or("")) {
+            self.note_refused(id).await;
+            return fail(signed_out_of(name));
+        }
+        out
+    }
+
+    /// New messages in a trigger's channel, from every signed-in workspace that has it. A workspace that did
+    /// not answer holds the shared cursor, so its messages are not passed over; one signed out does not.
+    pub async fn slack_poll(self: &Arc<Self>, settings: &Value, cursor: f64) -> Result<Value, String> {
+        let (mut events, mut next, mut read) = (Vec::new(), cursor, false);
+        // Why a workspace had nothing to read; told only when none had.
+        let mut passed: Option<String> = None;
+        for (id, name) in self.slack_accounts() {
+            let token = match self.slack_token(&id, &name).await {
+                Ok(t) => t,
+                Err((true, e)) => {
+                    passed = Some(e);
+                    continue;
+                }
+                Err((false, e)) => return Err(e),
+            };
+            match nekko_connectors::poll(self.http.as_ref(), "slack", &token, settings, cursor).await {
+                Ok(got) => {
+                    read = true;
+                    events.extend(got["events"].as_array().cloned().unwrap_or_default());
+                    next = next.max(got["nextCursor"].as_f64().unwrap_or(cursor));
+                }
+                Err(e) if nekko_connectors::slack_signed_out(&e) => {
+                    self.note_refused(&id).await;
+                    passed = Some(signed_out_of(&name));
+                }
+                // The channel is another workspace's.
+                Err(e) if e.contains("not found") || e.contains("channel_not_found") => passed = passed.or(Some(e)),
+                Err(e) => return Err(e),
+            }
+        }
+        match passed {
+            Some(e) if !read => Err(e),
+            _ => Ok(json!({ "events": events, "nextCursor": o::num(next) })),
+        }
     }
 
     /// A read that the service refused as unauthorised: the sign-in is no longer good.

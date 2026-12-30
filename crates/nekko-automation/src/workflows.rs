@@ -256,10 +256,15 @@ impl Outcome {
     }
 }
 
-/// The saved, connected entry for a connector kind.
+/// The saved, connected entry for a connector kind: the one with a key, else
+/// for Slack a signed-in account, whose token the host adds (#6123).
 fn connected(settings: &Value, kind: &str) -> Option<Value> {
-    let all = settings.get("connectors").and_then(Value::as_array)?;
-    all.iter().find(|c| str_field(c, "kind") == Some(kind) && nekko_js::truthy(c.get("connected"))).cloned()
+    let list = |key: &str| settings.get(key).and_then(Value::as_array).into_iter().flatten();
+    let keyed = list("connectors").find(|c| str_field(c, "kind") == Some(kind) && nekko_js::truthy(c.get("connected")));
+    keyed.cloned().or_else(|| {
+        let on = kind == "slack" && list("connectorAccounts").any(|a| a["products"]["slack"]["on"] == true);
+        on.then(|| json!({ "kind": kind, "connected": true, "via": "accounts" }))
+    })
 }
 
 /// How far a run has come. Saved while it waits for a yes, so it carries on
@@ -2365,16 +2370,7 @@ impl Workflows {
     async fn poll_trigger(self: &Arc<Self>, t: &Value, tid: &str) -> Result<(), String> {
         let kind = nekko_js::display(&t["connector"]);
         let settings = self.host.settings().await;
-        let Some(config) = settings
-            .get("connectors")
-            .and_then(Value::as_array)
-            .and_then(|cs| {
-                cs.iter().find(|c| str_field(c, "kind") == Some(&kind) && nekko_js::truthy(c.get("connected")))
-            })
-            .cloned()
-        else {
-            return Ok(());
-        };
+        let Some(config) = connected(&settings, &kind) else { return Ok(()) };
         let mut conn_settings = config.get("settings").and_then(Value::as_object).cloned().unwrap_or_default();
         for k in ["channel", "repo", "event", "filter", "includeDrafts"] {
             if let Some(v) = t.get(k).filter(|v| nekko_js::truthy(Some(v))) {
