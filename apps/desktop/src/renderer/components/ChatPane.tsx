@@ -3824,7 +3824,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       contextWindow={selectedModelInfo?.contextLength}
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
-      alignRight
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; hidden, the strip goes. The Mode button sits under the box.
