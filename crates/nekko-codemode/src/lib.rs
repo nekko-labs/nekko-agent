@@ -34,6 +34,8 @@ pub const RUN_CODE: &str = "run_code";
 pub const DIRECT: &[&str] = &[
     "ask_user",
     "request_secret",
+    // It waits for a person.
+    "request_system_permission",
     "update_plan",
     "set_chat_title",
     "complete_session",

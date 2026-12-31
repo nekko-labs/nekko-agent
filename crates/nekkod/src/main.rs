@@ -177,6 +177,7 @@ mod storage_runners;
 mod subagent_model;
 mod subagents;
 mod svg_safe;
+mod system_permission;
 mod taint;
 mod telemetry;
 mod todos;
@@ -523,6 +524,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     profiles.deny_always(keys::stand_in_files(&machine_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect());
     let (sessions, settings) = (first.sessions.clone(), first.settings.clone());
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
+    system_permission::init(&machine_dir);
     processes::start_auto_stop(settings.store.clone());
     for stores in profiles.each() {
         // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
