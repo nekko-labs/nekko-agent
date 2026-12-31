@@ -27,7 +27,7 @@ Philip asked to move themes to the top, then tone with inline illustrations of h
 
 **Status `[implemented 2026-12-31, protocol, unit and UI tests on an iPhone 18 Pro simulator over a made-up computer; not run on a real iPhone or against a real computer]`.** Philip approved the design in nekko-brain (`nekko-designs/phone-customize-design.html`), with one tone for the phone and its computer.
 
-- **Same order as the desktop**, on one scrolling page: Theme, Tone, How agents work, What shows, Working steps. Connectors and Skills keep their tabs.
+- **Same order as the desktop**, on one scrolling page: Theme, Tone, How agents work, What shows, Working steps. Connectors and Skills keep their tabs. At the largest text sizes the tab names stay whole and their row scrolls.
 - **Theme** (`ThemeStrip.swift`): one row to swipe, starting with Computer (follow the computer's look). The sun and moon switch shows only for a theme drawn for both. **All themes** opens the full list, and names the theme in use when the row doesn't hold it.
 - **Tone** (`TonePager.swift`, `ToneArt.swift`): one drawing at a time, swiped or tapped, with one sample reply that changes with it. It saves once the swipe settles. A pick goes to the connected computer and to chats that run on the iPhone; a line under the sample says which (`ToneScope.swift`). A computer that is too old or not connected is named as not taking it, and nothing is sent to it. A refused pick returns to the saved tone, and the reason shows under the drawing.
 - **Working steps** (`WorkingStepsExample.swift`): the two sample chats, which open and fold as the choice changes. The help line differs from the desktop's, because on the iPhone finished steps stay open when steps are shown.
