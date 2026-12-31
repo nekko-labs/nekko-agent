@@ -53,10 +53,7 @@ app.whenReady().then(async () => {
       await sleep(800);
       await shot('models-acme-open-dark');
       await run('document.querySelector("[data-account-row=\\"acme\\"] button[aria-expanded]").click()');
-      await run('document.querySelector("[data-add-login-account]").click()');
-      await sleep(1500);
-      check('another account on the login signs in and is checked', await run('document.querySelector("[data-add-login-verdict=\\"ok\\"]")?.innerText.includes("Globex · Enterprise")'));
-      await shot('models-add-account-dark');
+      check('one way to add a Claude account', await run('[...document.querySelectorAll("[data-provider-family=\\"claude\\"] button")].filter((b) => b.textContent.trim().startsWith("+")).length === 1'));
     }
   } catch (e) {
     report.errors.push(String((e && e.stack) || e));

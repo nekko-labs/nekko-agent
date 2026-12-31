@@ -58,6 +58,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if p.is_null() {
                 return Err("Cannot read properties of undefined (reading 'id')".into());
             }
+            let saved = providers(ctx).await;
+            crate::claude_policy::refuse_second_copy(ctx, &saved, &p).await?;
+            // Read again: the check asks Claude Code, and the list can change meanwhile.
             let mut list: Vec<Value> =
                 providers(ctx).await.into_iter().filter(|x| x.get("id") != p.get("id")).collect();
             list.push(p);

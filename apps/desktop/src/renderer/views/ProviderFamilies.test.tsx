@@ -9,7 +9,6 @@ vi.mock('../store.js', async (original) => {
 vi.mock('../useLimits.js', () => ({ useProviderLimitsPortfolio: () => ({ byToken: {}, answered: new Set() }) }));
 import type { ProviderConfig, SubscriptionLimits } from '@nekko-agent/shared';
 import { ProviderFamilies, addKindFor, busiestWindow } from './ProviderFamilies.js';
-import { nextAccountFolder } from '../components/claude/AddLoginAccount.js';
 
 const p = (id: string, kind: ProviderConfig['kind'], label: string, extra: Partial<ProviderConfig> = {}): ProviderConfig => ({ id, kind, label, baseUrl: '', enabled: true, ...extra });
 const providers = [
@@ -83,12 +82,16 @@ describe('one Claude login with a personal plan and an organization seat', () =>
     expect(group).toContain('>Claude subscription<');
     expect(group).toContain('Personal plan · Max');
     expect(group).toContain('Organization · Team');
-    expect(group).toContain('+ Add another account on this login');
+    // One way to add an account: the family's own button.
+    expect(html.match(/\+ Add/g)).toHaveLength(1);
+    expect(html).not.toContain('data-account-twice');
     // The heading's summary does not repeat the email the login row says.
     expect(html.slice(html.indexOf('data-family-summary'), html.indexOf('data-family-summary') + 80)).not.toContain('philip@');
   });
-  it('picks a folder name nobody uses for the other account', () => {
-    expect(nextAccountFolder(login)).toBe('account-3');
-    expect(nextAccountFolder([])).toBe('account-2');
+  it('points out a login connected twice, on the second one', () => {
+    const twice = [login[0], { ...login[1], account: login[0].account }];
+    const html = renderToStaticMarkup(<ProviderFamilies providers={twice} onAdd={() => {}} renderDetails={() => null} />);
+    expect(html.match(/data-account-twice/g)).toHaveLength(1);
+    expect(html.indexOf('data-account-twice')).toBeGreaterThan(html.indexOf('data-account-row="org"'));
   });
 });

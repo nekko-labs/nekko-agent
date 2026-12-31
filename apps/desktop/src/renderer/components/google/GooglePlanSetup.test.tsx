@@ -33,6 +33,8 @@ describe('subscription app notice', () => {
     expect(html).toContain('goes to Google');
     expect(html).toContain('not with Nekko');
     expect(html).toContain('What Nekko does to protect you');
+    expect(html).toContain('What Nekko can’t do for you');
+    expect(html.match(/data-subscription-list=/g)).toHaveLength(2);
     expect(html).not.toContain('data-subscription-protections');
   });
 
