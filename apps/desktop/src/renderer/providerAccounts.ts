@@ -126,7 +126,7 @@ export function accountIdentity(
   const hint = KIND_HINT[provider.kind];
   const own = ownName(label, family);
   const name = !own || (hint && own.toLowerCase() === hint.toLowerCase()) ? (KIND_NAME[provider.kind] ?? (label || provider.id)) : own;
-  return { name, hint: name === hint ? undefined : hint, email: known.email };
+  return { name, hint: name === hint ? undefined : hint, email: known.email ?? provider.account?.email };
 }
 
 /**
@@ -234,7 +234,9 @@ export function useClaudePlan(provider: ProviderConfig | undefined | null): stri
     setPlan(undefined);
     if (!key || !provider) return;
     let live = true;
-    void claudeStatusOf(provider).then((s) => {
+    void claudeStatusOf(provider).then((read) => {
+      // Another computer's login is read there and comes with the provider.
+      const s = read ?? statusFromAccount(provider.account);
       if (live && s?.installed && s.loggedIn && s.auth === 'subscription') setPlan(s.subscriptionType?.trim().toLowerCase() || undefined);
     });
     return () => { live = false; };
