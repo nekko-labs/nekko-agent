@@ -1,6 +1,11 @@
 package com.nekko.android
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.nekko.android.ui.theme.Nekko
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -97,6 +102,51 @@ class ComputerSettingsDeviceTest {
             id
         }
         return repo to id
+    }
+
+    @Test fun membershipFree() = showMembership("free")
+    @Test fun membershipPro() = showMembership("pro")
+
+    private fun showMembership(plan: String) {
+        val app = ApplicationProvider.getApplicationContext<NekkoApp>()
+        val secrets = object : com.nekko.protocol.CloudSecrets {
+            override suspend fun get(key: String) = when (key) {
+                "cloud.token" -> "fixture-token"
+                "cloud.state" -> """{"account":{"id":"fixture","email":"alex@example.com","plan":"$plan","canSync":false}}"""
+                else -> null
+            }
+            override suspend fun set(key: String, value: String?) = Unit
+        }
+        val http = object : com.nekko.protocol.CloudHTTP {
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?) = 200 to "{}"
+        }
+        val cloud = com.nekko.protocol.CloudSync("https://fixture.invalid", http, secrets, null, "Test phone", retryWaits = emptyList(), key = { error("No key needed") })
+        runBlocking { cloud.load() }
+        check(cloud.view.value.account?.plan == plan)
+        val (repo, _) = pairedRepo()
+        val deps = com.nekko.android.ui.settings.SettingsDeps(repo, app.themePrefs, app.phonePrefs, open = {}, cloud = cloud)
+        var profile by androidx.compose.runtime.mutableStateOf(false)
+        // Keep the account screen on the same isolated transport as the settings screen.
+        val field = NekkoApp::class.java.getDeclaredField("cloud").apply { isAccessible = true }
+        val original = app.cloud
+        try {
+            field.set(app, cloud)
+            compose.setContent {
+                NekkoTheme(dark = true) {
+                    if (profile) com.nekko.android.ui.screens.AccountScreen(app, {}, {}, {}, {}, {})
+                    else androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(Nekko.palette.paper).fillMaxSize()) {
+                        com.nekko.android.ui.settings.CloudSection(deps)
+                        com.nekko.android.ui.settings.ComputersSection(deps)
+                    }
+                }
+            }
+            compose.onNodeWithTag("settings.cloud").assertExists()
+            shot("settings-$plan")
+            compose.runOnIdle { profile = true }
+            compose.waitForIdle()
+            compose.onNode(hasText("alex@example.com", substring = true), useUnmergedTree = true).assertExists()
+            shot("profile-$plan")
+        } finally { field.set(app, original) }
     }
 
     private fun checkRenameHint() {
