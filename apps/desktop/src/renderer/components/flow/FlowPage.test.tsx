@@ -64,6 +64,25 @@ describe('the flow map page', () => {
   });
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
+  it('shares outstanding reads across revisits, then refreshes after a reply', async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const read = vi.fn(async () => { await wait; return []; });
+    Object.assign(window, { nekko: { ...api, computerRead: read } });
+    vi.clearAllMocks();
+    const visit = async () => {
+      await act(async () => root.render(null));
+      await act(async () => root.render(<FlowPage page="automations" snapshot={{ workflows, runs: [] }} onEdit={() => {}} onRunners={() => {}} />));
+    };
+    for (let lap = 0; lap < 5; lap++) await visit();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(api.listWorkflows).not.toHaveBeenCalled();
+    expect(api.onWorkflowsUpdated).not.toHaveBeenCalled();
+    expect(q('[data-flow-item="here/one"]')).not.toBeNull();
+    await act(async () => finish());
+    await visit();
+    expect(read).toHaveBeenCalledTimes(4);
+  });
   it('draws both computers\' automations, and an app they share once', () => {
     expect(all('[data-flow-item]').map((e) => e.dataset.flowItem)).toEqual(['here/one', 'here/two', 'far/x']);
     expect(all('[data-flow-app="gmail"]')).toHaveLength(1);
