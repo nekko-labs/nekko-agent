@@ -21,6 +21,8 @@ public enum FlowWords: Equatable, Sendable {
     case daily(hour: Int, minute: Int)
     case weekdays(hour: Int, minute: Int)
     case onDays([Int], hour: Int, minute: Int)
+    /// Days that follow each other, Monday first (1 is Monday, 7 is Sunday).
+    case dayRange(first: Int, last: Int, hour: Int, minute: Int)
     case monthDay(Int, hour: Int, minute: Int)
     case once(Date)
     case everyMinutes(Int)
@@ -150,8 +152,12 @@ public enum Flow {
         let (h, day, week) = (hours[0], p[2], p[4])
         if day == "*" && week == "*" { return .daily(hour: h, minute: minute) }
         if day == "*" && week == "1-5" { return .weekdays(hour: h, minute: minute) }
-        let days = week.split(separator: ",").compactMap { Int($0) }
-        if day == "*", !days.isEmpty, days.count == week.split(separator: ",").count, days.allSatisfy({ (0...6).contains($0) }) {
+        let listed = week.split(separator: ",").compactMap { Int($0) }
+        if day == "*", !listed.isEmpty, listed.count == week.split(separator: ",").count, listed.allSatisfy({ (0...7).contains($0) }) {
+            // Monday first, so a week reads Monday to Sunday and Saturday with Sunday sit together.
+            let days = Array(Set(listed.map { $0 == 0 ? 7 : $0 })).sorted()
+            if days.count == 7 { return .daily(hour: h, minute: minute) }
+            if days.count > 2, days[days.count - 1] - days[0] == days.count - 1 { return .dayRange(first: days[0], last: days[days.count - 1], hour: h, minute: minute) }
             return .onDays(days, hour: h, minute: minute)
         }
         if week == "*", let d = Int(day) { return .monthDay(d, hour: h, minute: minute) }

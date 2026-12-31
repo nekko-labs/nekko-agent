@@ -165,8 +165,10 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
         let sid = "chat1"
         func send(_ o: [String: JSONValue]) { handler?(Events.agentEvent, .object(o.merging(["sessionId": .string(sid)]) { a, _ in a })) }
         let isNew = text.lowercased().contains("new automation")
+        let silent = text.lowercased().contains("say nothing")
         Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
+            if silent { return send(["type": "done"]) }
             send(["type": "text", "delta": "Here is "])
             send(["type": "text", "delta": isNew ? "a new automation." : "a change for you."])
             let automation: JSONValue = isNew

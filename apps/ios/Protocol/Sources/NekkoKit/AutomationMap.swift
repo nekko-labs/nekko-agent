@@ -43,6 +43,8 @@ public struct MapBubble: Equatable, Sendable {
     /// The stop it is about, when one was tagged.
     public var at: String?
     public var asks = false
+    /// What the person did with the draft: the old words go and only this stays, with Open chat.
+    public var settled: MapNotice?
 }
 
 /// The Automations map (flow-map.md): every paired computer's automations as rows, what is tagged, one opened
@@ -74,6 +76,13 @@ public final class AutomationMapModel {
     @ObservationIgnored private var chats: [String: String] = [:]
     @ObservationIgnored private var seenCalls = Set<String>()
     @ObservationIgnored private var words = ""
+    /// Chats whose last draft was turned down: the next message there says so once, or the agent would draft it again.
+    @ObservationIgnored private var takenBack = Set<String>()
+    @ObservationIgnored private var asking: String?
+    /// Chats whose answer the person already dealt with (Stop, Undo, Keep) while it was still arriving: the rest of its
+    /// words stay in the chat and are not shown here.
+    @ObservationIgnored private var hushed = Set<String>()
+    @ObservationIgnored private var spoken = ScopeWords.english
     @ObservationIgnored private var following: [UUID] = []
     @ObservationIgnored private var automationFollow: UUID?
     @ObservationIgnored private var reads = 0
@@ -225,25 +234,64 @@ public final class AutomationMapModel {
         let at = step
         let stepName: String? = at.flatMap { s in stops.first { $0.key == s } }.flatMap { st -> String? in if case .text(let t) = st.name { return t } else { return nil } }
         let topic = openKey ?? page.rawValue
-        let message = withScope(text, tags: tags, item: item, step: stepName, computerName: { [store] id in store.computers.first { $0.id == id }?.name }, words: scope)
+        var message = withScope(text, tags: tags, item: item, step: stepName, computerName: { [store] id in store.computers.first { $0.id == id }?.name }, words: scope)
         notice = nil
+        spoken = scope
         bubble = MapBubble(text: "", busy: true, chatId: chats[topic], at: at)
         words = ""
+        var tookBack: String?
         do {
             let id: String
+            let brain = try await model(scope)
+            guard case .use(let providerId, let modelId) = brain else {
+                if case .say(let why) = brain { bubble = MapBubble(text: why, busy: false, chatId: nil, at: at) } else { notice = .needsModel; bubble = nil }
+                return
+            }
             if let known = chats[topic] { id = known } else {
-                guard let p = store.defaults.defaultProviderId, let m = store.defaults.defaultModelId else { notice = .needsModel; bubble = nil; return }
-                id = try await store.createChat(providerId: p, modelId: m, workspaceId: nil, mode: .ask)
+                id = try await store.createChat(providerId: providerId, modelId: modelId, workspaceId: nil, mode: .ask)
                 chats[topic] = id
                 _ = try? await store.call(raising: Channels.sessionSetOptions, [.string(id), ["title": .string(item?.title ?? "Automations")]])
             }
+            // Said once. The send answers only when the turn ends, so an Undo during it must not be forgotten here.
+            tookBack = takenBack.remove(id)
+            if tookBack != nil { message = "\(scope.tookBack)\n\(message)" }
+            hushed.remove(id)
             lastChat = id
+            asking = id
             bubble?.chatId = id
-            _ = try await store.remote().call(Channels.chatSend, [sendOptions(sessionId: id, providerId: store.defaults.defaultProviderId ?? "", modelId: store.defaults.defaultModelId ?? "", text: message)], timeout: turnTimeout)
+            _ = try await store.remote().call(Channels.chatSend, [sendOptions(sessionId: id, providerId: providerId, modelId: modelId, text: message)], timeout: turnTimeout)
         } catch {
+            if let tookBack { takenBack.insert(tookBack) }
             bubble = nil
             notice = .failed(store.readable(error).localizedDescription)
         }
+    }
+
+    private enum Brain { case use(String, String), say(String), none }
+
+    /// Agent apps bring their own tools, so their chats cannot draft an automation (`OWN_TOOLS` on the computer).
+    private static let ownTools: Set<String> = ["claude-code", "acp-agent"]
+
+    /// The model a new chat opens on: the computer's usual one, or when that is an agent app the first other one the phone
+    /// can see. A provider the phone cannot tell the kind of is not guessed at: it is taken as it comes.
+    private func model(_ scope: ScopeWords) async throws -> Brain {
+        guard let p = store.defaults.defaultProviderId, let m = store.defaults.defaultModelId else { return .none }
+        let providers = PublicProvider.list(try? await store.remote().call(Channels.providersList))
+        let usual = providers.first { $0.id == p }
+        guard let usual, Self.ownTools.contains(usual.kind) else { return .use(p, m) }
+        for other in providers where other.enabled && !Self.ownTools.contains(other.kind) && !other.kind.isEmpty {
+            if let first = ModelInfo.list(try? await store.remote().call(Channels.modelsList, [.string(other.id)])).first { return .use(other.id, first.id) }
+        }
+        return .say(scope.agentApp(usual.label))
+    }
+
+    /// Stop the answer being waited for.
+    public func stop(words scope: ScopeWords = .english) {
+        guard let id = asking, bubble?.busy == true else { return }
+        asking = nil
+        hushed.insert(id)
+        bubble = MapBubble(text: scope.stopped, busy: false, chatId: id, at: bubble?.at)
+        Task { _ = try? await store.remote().call(Channels.chatAbort, [.string(id)]) }
     }
 
     private func hear(_ e: AgentEvent) {
@@ -251,6 +299,7 @@ public final class AutomationMapModel {
         let id = e.sessionId
         switch e {
         case .text(_, let delta):
+            guard !hushed.contains(id) else { return }
             words += delta
             bubble?.text = Self.plain(words); bubble?.busy = true; bubble?.chatId = id
         case .toolCall: words = ""
@@ -261,9 +310,17 @@ public final class AutomationMapModel {
         case .error(_, let m):
             bubble = MapBubble(text: m, busy: false, chatId: id, at: bubble?.at)
         case .done:
+            guard bubble?.busy == true || bubble?.chatId == id else { return }
+            asking = nil
+            if hushed.contains(id) { return }
             bubble?.busy = false
-            bubble?.text = Self.plain(words).isEmpty ? (bubble?.text ?? "") : Self.plain(words)
-            Task { await self.scan(id) }
+            let said = Self.plain(words)
+            if !said.isEmpty { bubble?.text = said }
+            Task {
+                await self.scan(id)
+                // No words and no draft: say so, never "Done".
+                if self.bubble?.chatId == id, self.bubble?.text.isEmpty == true, self.bubble?.settled == nil, self.proposal?.sessionId != id { self.bubble?.text = self.spoken.noAnswer }
+            }
         default: break
         }
     }
@@ -326,6 +383,9 @@ public final class AutomationMapModel {
         guard let p = proposal, !working else { return }
         proposal = nil
         notice = nil
+        takenBack.insert(p.sessionId)
+        hushed.insert(p.sessionId)
+        bubble = MapBubble(text: "", busy: false, chatId: p.sessionId, at: nil)
         await answer(p, did: "dismissed", workflowId: nil)
     }
 
@@ -343,7 +403,8 @@ public final class AutomationMapModel {
             let saved = try await store.call(guarded: Channels.workflowUpdate, [.string(workflowId), patch])
             guard !saved.isNull else { notice = .notSaved; return }
             proposal = nil
-            notice = .kept
+            hushed.insert(p.sessionId)
+            bubble = MapBubble(text: "", busy: false, chatId: p.sessionId, at: nil, settled: .kept)
             await answer(p, did: "kept", workflowId: workflowId)
             await load()
             if let k = openKey, let item = items.first(where: { $0.key == k }) { await readFlow(item) }
@@ -374,7 +435,8 @@ public final class AutomationMapModel {
             let made = try await store.call(guarded: Channels.workflowCreate, [Flow.turnOn(draft)])
             guard let id = made.str("id") else { notice = .notSaved; return }
             proposal = nil
-            notice = .turnedOn
+            hushed.insert(p.sessionId)
+            bubble = MapBubble(text: "", busy: false, chatId: p.sessionId, at: nil, settled: .turnedOn)
             await answer(p, did: "on", workflowId: id)
             await load()
         } catch let e as ChangeRefused {

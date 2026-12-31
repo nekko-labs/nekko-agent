@@ -25,6 +25,7 @@ struct AutomationMapView: View {
     @State private var dictation = Dictation()
     @FocusState private var typing: Bool
 
+    @Environment(\.verticalSizeClass) private var height
     private let space = "map"
 
     /// Read again when the active computer changes, or any computer comes or goes.
@@ -37,20 +38,29 @@ struct AutomationMapView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 700
-            VStack(spacing: 0) {
-                header
-                if wide {
-                    HStack(spacing: 0) {
-                        zone(showOpenInline: false).frame(width: geo.size.width * 0.56)
-                        Divider()
-                        openPane
-                    }
-                } else {
-                    zone(showOpenInline: true)
+            if wide, height == .compact {
+                // A phone on its side is too short for a box across the bottom: it goes under what is open, and the list keeps its height.
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) { header; zone(showOpenInline: false) }.frame(width: geo.size.width * 0.52)
+                    Divider()
+                    openPane.safeAreaInset(edge: .bottom, spacing: 0) { box }
                 }
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    if wide {
+                        HStack(spacing: 0) {
+                            zone(showOpenInline: false).frame(width: geo.size.width * 0.56)
+                            Divider()
+                            openPane
+                        }
+                    } else {
+                        zone(showOpenInline: true)
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { box }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { box }
         .confirmationDialog(connecting.map { String(localized: "Connect to \($0.name)?") } ?? "", isPresented: Binding(get: { connecting != nil }, set: { if !$0 { connecting = nil } }), titleVisibility: .visible) {
             Button("Connect") { if let c = connecting { store.connect(c.id) }; connecting = nil }
             Button("Cancel", role: .cancel) { connecting = nil }
@@ -129,6 +139,8 @@ struct AutomationMapView: View {
     private func zone(showOpenInline: Bool) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
+                // Behind the words, so a line never crosses what a step says.
+                if !railApps.isEmpty { LinesCanvas(anchors: anchors, rail: rail, lit: lit, animate: animates) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if showOpenInline, let item = open { openInline(item) } else { list }
@@ -138,10 +150,7 @@ struct AutomationMapView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .pawRefreshable { await model.load() }
-                if !railApps.isEmpty {
-                    LinesCanvas(anchors: anchors, rail: rail, lit: lit, animate: animates)
-                    railView(height: geo.size.height)
-                }
+                if !railApps.isEmpty { railView(height: geo.size.height) }
             }
             .coordinateSpace(name: space)
             .onPreferenceChange(LineAnchors.self) { anchors = $0 }
@@ -231,10 +240,12 @@ struct AutomationMapView: View {
             Button {
                 if folds { unfolded = unfolded == group.head ? nil : group.head } else { model.tap(.computer, id) }
             } label: {
-                HStack(spacing: 8) {
-                    if let place = ChatPlace.of(id, store: store) { PlaceMark(place: place, size: 18) }
-                    Text(c?.name ?? "").font(.headline).foregroundStyle(palette.ink)
-                    Text(c?.online == true ? String(localized: "Online") : String(localized: "Asleep")).font(.footnote).foregroundStyle(palette.inkSoft)
+                HStack(alignment: .top, spacing: 8) {
+                    if let place = ChatPlace.of(id, store: store) { PlaceMark(place: place, size: 18).padding(.top, 4) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c?.name ?? "").font(.headline).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                        Text(c?.online == true ? String(localized: "Online") : String(localized: "Asleep")).font(.footnote).foregroundStyle(palette.inkSoft)
+                    }
                     Spacer(minLength: 0)
                     if folds { foldCount(group.items.count, needs, open: unfolded == group.head) }
                 }
@@ -323,12 +334,21 @@ struct AutomationMapView: View {
         .accessibilityIdentifier("map.pane")
     }
 
+    private func openState(_ item: FlowItem) -> some View {
+        Label(MapText.state(item.state), systemImage: item.state.symbol).font(.footnote.weight(.semibold)).foregroundStyle(color(item.state))
+    }
+
+    private func openNote(_ item: FlowItem) -> some View {
+        Text(MapText.note(item.note)).font(.footnote).foregroundStyle(palette.inkSoft)
+    }
+
     @ViewBuilder private func openBody(_ item: FlowItem) -> some View {
         let stops = model.stops
         Text(item.title).font(.title2.weight(.bold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
-        HStack(spacing: 6) {
-            Label(MapText.state(item.state), systemImage: item.state.symbol).font(.footnote.weight(.semibold)).foregroundStyle(color(item.state))
-            Text(MapText.note(item.note)).font(.footnote).foregroundStyle(palette.inkSoft)
+        // On two lines when one is too narrow, so no word is broken.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { openState(item); openNote(item) }
+            VStack(alignment: .leading, spacing: 2) { openState(item); openNote(item).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.bottom, 8)
         switch model.flow {
@@ -360,7 +380,7 @@ struct AutomationMapView: View {
     // MARK: The message box
 
     private var box: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if let n = model.notice {
                 HStack(alignment: .top, spacing: 8) {
                     Text(MapText.notice(n, computer: model.activeName)).font(.footnote).foregroundStyle(noticeIsGood(n) ? palette.success : palette.ink)
@@ -372,8 +392,8 @@ struct AutomationMapView: View {
             }
             if let b = model.bubble, b.at == nil || b.at.map({ at in !model.stops.contains { $0.key == at } }) == true { bubbleView(b) }
             if let p = model.proposal { dock(p) }
-            tagChips
-            inputRow
+            // The box keeps to a size that leaves room for the map above it, at any text size.
+            Group { tagChips; inputRow }.dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(12)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 24))
@@ -387,7 +407,9 @@ struct AutomationMapView: View {
         VStack(alignment: .leading, spacing: 8) {
             if b.busy && b.text.isEmpty {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Thinking").font(.subheadline).foregroundStyle(palette.inkSoft) }
-            } else {
+            } else if let done = b.settled {
+                Text(MapText.notice(done, computer: model.activeName)).font(.subheadline).foregroundStyle(palette.success).frame(maxWidth: .infinity, alignment: .leading)
+            } else if !b.text.isEmpty {
                 Text(verbatim: b.text).font(.subheadline).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }
             if b.asks { Text("I need an answer from you in the chat.").font(.footnote).foregroundStyle(palette.inkSoft) }
@@ -397,6 +419,10 @@ struct AutomationMapView: View {
                         .accessibilityIdentifier("map.openChat")
                 }
                 Spacer()
+                if b.busy, b.chatId != nil {
+                    Button { model.stop(words: MapText.scope) } label: { Text("Stop").font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent).frame(minHeight: 44).contentShape(Rectangle()) }
+                        .accessibilityIdentifier("map.stopAsking")
+                }
                 Button { model.clearBubble() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.foregroundStyle(palette.inkSoft).accessibilityLabel("Close")
             }
         }
@@ -442,6 +468,9 @@ struct AutomationMapView: View {
     private var tagChips: some View {
         let stepName = model.step.flatMap { k in model.stops.first { $0.key == k } }.map { MapText.name($0.name) }
         return WrapLayout(spacing: 6, lineSpacing: 6) {
+            if let k = model.openKey, let item = model.items.first(where: { $0.key == k }) {
+                tagChip(item.title, id: "map.tag.open") { model.close() }
+            }
             ForEach(Array(tags.list.enumerated()), id: \.offset) { _, t in
                 tagChip(tagWord(t.kind, t.value), id: "map.tag.\(t.value)") { model.untag(t.kind) }
             }
@@ -471,10 +500,19 @@ struct AutomationMapView: View {
 
     private var inputRow: some View {
         HStack(spacing: 4) {
-            TextField("Ask or change anything", text: $text, axis: .vertical)
-                .lineLimit(1...4).focused($typing).font(.body).frame(minHeight: 44)
-                .submitLabel(.send).onSubmit(send)
-                .accessibilityIdentifier("map.input")
+            ZStack(alignment: .topLeading) {
+                // The hint wraps instead of being cut short at the largest text size.
+                if text.isEmpty {
+                    Text("Ask or change anything").font(.body).foregroundStyle(palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 11).allowsHitTesting(false).accessibilityHidden(true)
+                }
+                TextField(text: $text, axis: .vertical) { Text("") }
+                    .accessibilityLabel("Ask or change anything")
+                    .lineLimit(1...4).focused($typing).font(.body).frame(minHeight: 44)
+                    .submitLabel(.send).onSubmit(send)
+                    .accessibilityIdentifier("map.input")
+            }
+            .contentShape(Rectangle()).onTapGesture { typing = true }
             if mic {
                 ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: true, owner: VoiceSessions.chat("automations-map"), showTalk: {})
             }
@@ -520,18 +558,22 @@ private struct MapRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: item.kind.symbol).font(.system(size: 13)).foregroundStyle(palette.inkFaint).frame(width: 22).accessibilityHidden(true)
-                    Text(item.title).font(.body.weight(.medium)).foregroundStyle(palette.ink).multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineStart(item.key, apps: item.apps, running: item.state == .running && !item.remote, space: space)
+            HStack(alignment: .top, spacing: 0) {
+                // The words of the row, as wide as the widest of them: a line starts to the right of all of it.
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: item.kind.symbol).font(.system(size: 13)).foregroundStyle(palette.inkFaint).frame(width: 22).accessibilityHidden(true)
+                        Text(item.title).font(.body.weight(.medium)).foregroundStyle(palette.ink).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        stateLabel
+                        whenText
+                    }
+                    .padding(.leading, 32)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { stateLabel; whenText }
-                    VStack(alignment: .leading, spacing: 2) { stateLabel; whenText }
-                }
-                .padding(.leading, 32)
+                .lineStart(item.key, apps: item.apps, running: item.state == .running && !item.remote, space: space)
+                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .padding(.vertical, 6)
@@ -549,19 +591,38 @@ private struct MapRow: View {
         if item.state != .ready { Label(MapText.state(item.state), systemImage: item.state.symbol).font(.footnote.weight(.semibold)).foregroundStyle(color) }
     }
 
-    private var whenText: some View {
-        Text(whenWords).font(.footnote).foregroundStyle(palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var whenText: some View {
+        if !whenWords.isEmpty { Text(whenWords).font(.footnote).foregroundStyle(palette.inkFaint).fixedSize(horizontal: false, vertical: true) }
     }
 
+    /// When it runs or what it is doing, without saying again what the state and the kind already say.
     private var whenWords: String {
         if item.remote, let asOf = item.asOf { return MapText.asOf(asOf) }
-        let note = MapText.note(item.note)
-        guard let n = item.next else { return note }
-        return "\(note) · \(MapText.next(n))"
+        var parts: [String] = []
+        let sameAsState: Bool = {
+            switch (item.note, item.state) {
+            case (.running(nil), .running), (.off, .off): true
+            default: false
+            }
+        }()
+        if !sameAsState { parts.append(MapText.note(item.note)) }
+        if let n = item.next {
+            let sameAsKind: Bool = {
+                if case .starts(.words(let w)) = n {
+                    switch (w, item.kind) {
+                    case (.onSchedule, .scheduled), (.whenYouStartIt, .hand): return true
+                    default: return false
+                    }
+                }
+                return false
+            }()
+            if !sameAsKind { parts.append(MapText.next(n)) }
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var spoken: String {
         let apps = item.apps.map(FlowApps.label)
-        return ([item.title, MapText.kind(item.kind), MapText.state(item.state), whenWords] + (apps.isEmpty ? [] : [apps.formatted(.list(type: .and))])).joined(separator: ", ")
+        return ([item.title, MapText.kind(item.kind), MapText.state(item.state), whenWords].filter { !$0.isEmpty } + (apps.isEmpty ? [] : [apps.formatted(.list(type: .and))])).joined(separator: ", ")
     }
 }

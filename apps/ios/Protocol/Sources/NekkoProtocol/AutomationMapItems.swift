@@ -239,10 +239,24 @@ public struct ScopeWords: Sendable {
     public var looking: @Sendable (_ what: String) -> String
     public var kind: @Sendable (FlowKind) -> String
     public var state: @Sendable (FlowState) -> String
+    /// Starts a message with nothing tagged or open.
+    public var plain: String
+    /// Starts the next message in a chat whose last draft was turned down, once.
+    public var tookBack: String
+    /// Said when a reply ends with no words and no draft.
+    public var noAnswer: String
+    /// Said when the model is an agent app, which brings its own tools and cannot draft here.
+    public var agentApp: @Sendable (String) -> String
+    public var stopped: String
 
     public init(about: @escaping @Sendable (String, String) -> String, aboutStep: @escaping @Sendable (String, String, String) -> String,
-                looking: @escaping @Sendable (String) -> String, kind: @escaping @Sendable (FlowKind) -> String, state: @escaping @Sendable (FlowState) -> String) {
+                looking: @escaping @Sendable (String) -> String, kind: @escaping @Sendable (FlowKind) -> String, state: @escaping @Sendable (FlowState) -> String,
+                plain: String = "On my automations map:", tookBack: String = "I took back your last change, so leave it out.",
+                noAnswer: String = "No answer came back. The chat shows what happened.",
+                agentApp: @escaping @Sendable (String) -> String = { "\($0) cannot change automations from here yet. Add another model on the computer." },
+                stopped: String = "Stopped.") {
         self.about = about; self.aboutStep = aboutStep; self.looking = looking; self.kind = kind; self.state = state
+        self.plain = plain; self.tookBack = tookBack; self.noAnswer = noAnswer; self.agentApp = agentApp; self.stopped = stopped
     }
 
     public static let english = ScopeWords(
@@ -259,5 +273,5 @@ public func withScope(_ text: String, tags: FlowTags, item: FlowItem?, step: Str
         return "\(about)\n\n\(text)"
     }
     let picked = [tags.computer.flatMap(computerName), tags.app.map(FlowApps.label), tags.kind.map(words.kind), tags.state.map(words.state)].compactMap { $0 }
-    return picked.isEmpty ? text : "\(words.looking(picked.joined(separator: ", ")))\n\n\(text)"
+    return "\(picked.isEmpty ? words.plain : words.looking(picked.joined(separator: ", ")))\n\n\(text)"
 }

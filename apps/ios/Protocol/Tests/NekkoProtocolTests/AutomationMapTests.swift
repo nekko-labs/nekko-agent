@@ -227,7 +227,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testAMessageSaysWhatIsInView() {
         let names: (String) -> String? = { $0 == "mini" ? "Build mini" : nil }
-        XCTAssertEqual(withScope("hi", tags: FlowTags(), item: nil, step: nil, computerName: names), "hi")
+        XCTAssertEqual(withScope("hi", tags: FlowTags(), item: nil, step: nil, computerName: names), "On my automations map:\n\nhi")
         XCTAssertEqual(withScope("hi", tags: FlowTags(computer: "mini", app: "gmail", state: .running), item: nil, step: nil, computerName: names),
                        "Looking at Build mini, Gmail, Running on my automations map:\n\nhi")
         let open = items[0]
@@ -238,6 +238,10 @@ final class AutomationMapTests: XCTestCase {
     func testStartWordsForTimes() {
         XCTAssertEqual(Flow.cronWords("0 8 * * 1-5"), .weekdays(hour: 8, minute: 0))
         XCTAssertEqual(Flow.cronWords("30 7 * * 1,3"), .onDays([1, 3], hour: 7, minute: 30))
+        // Days that follow each other read as a range, Monday first.
+        XCTAssertEqual(Flow.cronWords("0 9 * * 1,2,3,4,5,6"), .dayRange(first: 1, last: 6, hour: 9, minute: 0))
+        XCTAssertEqual(Flow.cronWords("0 9 * * 0,1,2,3,4,5,6"), .daily(hour: 9, minute: 0))
+        XCTAssertEqual(Flow.cronWords("0 9 * * 6,0"), .onDays([6, 7], hour: 9, minute: 0))
         XCTAssertEqual(Flow.cronWords("0 9 15 * *"), .monthDay(15, hour: 9, minute: 0))
         XCTAssertNil(Flow.cronWords("*/5 * * * *"))
     }

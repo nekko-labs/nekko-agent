@@ -54,6 +54,7 @@ enum MapText {
         case .weekdays(let h, let m): return String(localized: "Monday to Friday at \(clock(h, m))")
         case .onDays(let days, let h, let m):
             return String(localized: "\(days.map(day).formatted(.list(type: .and))) at \(clock(h, m))")
+        case .dayRange(let first, let last, let h, let m): return String(localized: "\(day(first)) to \(day(last)) at \(clock(h, m))")
         case .monthDay(let d, let h, let m): return String(localized: "On day \(d) of every month at \(clock(h, m))")
         case .once(let at): return String(localized: "Once, \(at.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute()))")
         case .everyMinutes(let n): return n == 1 ? String(localized: "Every minute") : String(localized: "Every \(n) minutes")
@@ -134,8 +135,8 @@ enum MapText {
         case .refused(let why): return why
         case .needsModel: return String(localized: "Choose a model on \(computer) first, then I can change automations for you.")
         case .failed(let why): return why
-        case .kept: return String(localized: "Kept.")
-        case .turnedOn: return String(localized: "Turned on.")
+        case .kept: return String(localized: "Saved. The next run uses it.")
+        case .turnedOn: return String(localized: "It is on.")
         }
     }
 
@@ -144,7 +145,12 @@ enum MapText {
         aboutStep: { String(localized: "About my automation \"\($0)\" (\($1)), at \"\($2)\":") },
         looking: { String(localized: "Looking at \($0) on my automations map:") },
         kind: { kind($0) },
-        state: { state($0) })
+        state: { state($0) },
+        plain: String(localized: "On my automations map:"),
+        tookBack: String(localized: "I took back your last change, so leave it out."),
+        noAnswer: String(localized: "No answer came back. The chat shows what happened."),
+        agentApp: { String(localized: "\($0) cannot change automations from here yet. Add another model on the computer.") },
+        stopped: String(localized: "Stopped."))
 }
 
 extension FlowState {
@@ -193,7 +199,7 @@ struct AppMark: View {
     var size: CGFloat = 26
     @Environment(\.palette) private var palette
     @ScaledMetric private var scale: CGFloat = 1
-    private static let monochrome: Set<String> = ["github", "linear"]
+    private static let monochrome: Set<String> = ["github", "linear", "tasksfile", "outlook", "outlookcal", "onedrive", "azure", "applenotes", "applereminders"]
 
     var body: some View {
         let side = size * min(scale, 1.6)

@@ -59,6 +59,7 @@ final class AutomationMapTests: XCTestCase {
         shot(app, "04-opened")
         has(app, "Check against the brief").tap()
         XCTAssertTrue(app.descendants(matching: .any)["map.tag.step"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["map.tag.open"].exists, "the open automation is a tag in the box")
         XCTAssertTrue(has(app, "Compare the numbers with the brief and list anything missing.").exists)
         shot(app, "05-stop-tagged")
         app.buttons["map.back"].tap()
@@ -86,8 +87,10 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(app.buttons["map.openChat"].exists || app.links["map.openChat"].exists || app.descendants(matching: .any)["map.openChat"].exists)
         shot(app, "07-draft")
         app.buttons["map.keep"].tap()
-        XCTAssertTrue(has(app, "Kept.").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "Saved. The next run uses it.").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["map.keep"].exists)
+        XCTAssertFalse(has(app, "a change for you").exists, "the agent's old words go once it is kept")
+        XCTAssertTrue(app.descendants(matching: .any)["map.openChat"].exists, "Open chat stays")
         shot(app, "08-kept")
     }
 
@@ -114,7 +117,14 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(app.buttons["map.keep"].exists)
         shot(app, "10-first-time")
         app.buttons["map.keep"].tap()
-        XCTAssertTrue(has(app, "Kept.").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "Saved. The next run uses it.").waitForExistence(timeout: 10))
+    }
+
+    func testAReplyWithNoWordsSaysSo() {
+        let app = launch()
+        ask(app, "Say nothing")
+        XCTAssertTrue(has(app, "No answer came back. The chat shows what happened.").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["map.openChat"].exists)
     }
 
     func testALostReplySaysItMayHaveBeenSaved() {
@@ -137,7 +147,7 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(has(app, "Weekday digest").exists)
         shot(app, "11-new-automation")
         app.buttons["map.turnOn"].tap()
-        XCTAssertTrue(has(app, "Turned on.").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "It is on.").waitForExistence(timeout: 10))
     }
 
     func testAModelThatMayNotRunAloneCannotBeTurnedOn() {
@@ -199,14 +209,14 @@ final class AutomationMapTests: XCTestCase {
     }
 
     func testDarkAndLight() {
-        let dark = launch(["-AppleInterfaceStyle", "Dark"])
+        let dark = launch(["-theme", "dark"])
         XCTAssertTrue(row(dark, "Monthly report").waitForExistence(timeout: 15))
         shot(dark, "19-dark")
         openRow(dark, "Monthly report")
         XCTAssertTrue(has(dark, "Check against the brief").waitForExistence(timeout: 10))
         shot(dark, "20-dark-open")
         dark.terminate()
-        let light = launch(["-AppleInterfaceStyle", "Light"])
+        let light = launch(["-theme", "light"])
         XCTAssertTrue(row(light, "Monthly report").waitForExistence(timeout: 15))
         shot(light, "21-light")
     }
@@ -219,6 +229,7 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["map.pane"].waitForExistence(timeout: 10))
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "Morning mail").exists, "the map stays")
+        XCTAssertTrue(row(app, "Morning mail").isHittable, "the message box does not cover the list")
         shot(app, "22-wide-open")
         XCUIDevice.shared.orientation = .portrait
     }
@@ -239,6 +250,23 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(has(app, "Workflows").waitForExistence(timeout: 15) || has(app, "Tasks").waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["map.screen"].exists)
         shot(app, "25-switch-off")
+    }
+
+    /// The whole way through once, as recorded for the pull request: the list, the rail, one opened, a stop, a draft, Keep.
+    func testFromTheListToAKeptChange() {
+        let app = launch()
+        XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
+        let rail = { (id: String) in app.descendants(matching: .any)["map.rail.\(id)"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+        rail("github").press(forDuration: 0.2, thenDragTo: rail("gmail"), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(app.descendants(matching: .any)["map.tag.gmail"].waitForExistence(timeout: 5))
+        openRow(app, "Monthly report")
+        XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
+        has(app, "Check against the brief").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["map.tag.step"].waitForExistence(timeout: 5))
+        ask(app, "Run it at 10")
+        XCTAssertTrue(app.buttons["map.keep"].waitForExistence(timeout: 10))
+        app.buttons["map.keep"].tap()
+        XCTAssertTrue(has(app, "Saved. The next run uses it.").waitForExistence(timeout: 10))
     }
 
     // MARK: Helpers
@@ -268,18 +296,19 @@ final class AutomationMapTests: XCTestCase {
 
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestAutomationMap"] + extra
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)", "-uiTestAutomationMap"] + (extra.contains("-theme") ? [] : ["-theme", "computer"]) + extra
         app.launch()
         return app
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
-        let s = app.screenshot()
+        let s = XCUIScreen.main.screenshot()
         let a = XCTAttachment(screenshot: s)
         a.name = name
         a.lifetime = .keepAlways
         add(a)
-        let dir = ProcessInfo.processInfo.environment["NEKKO_MAP_SHOTS"] ?? "/tmp/fa/native-ios"
+        // `TEST_RUNNER_NEKKO_MAP_SHOTS=<folder>` also writes the pictures there.
+        guard let dir = ProcessInfo.processInfo.environment["NEKKO_MAP_SHOTS"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         try? s.pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
     }
