@@ -119,9 +119,12 @@ export function ModelPicker({
   // A connected computer's Model Server is another machine's: when this machine
   // runs its own Model Server, the picker lists the local one and hides the
   // other machine's models (the daemon records which id is this machine's).
-  const listedProviders = allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p)));
-  const hasLocal = listedProviders.some((p) => p.computerId === undefined && servesLocalModels(p));
-  const providers = listedProviders.filter((p) => pickerListsProvider(p, hasLocal));
+  // Keep the catalog effect stable when its own responses update the picker.
+  const providers = useMemo(() => {
+    const listed = allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p)));
+    const hasLocal = listed.some((p) => p.computerId === undefined && servesLocalModels(p));
+    return listed.filter((p) => pickerListsProvider(p, hasLocal));
+  }, [allProviders, filterProviders]);
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
   const localSettings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
@@ -244,6 +247,10 @@ export function ModelPicker({
     }
     return () => { live = false; };
   }, [open, expanded, providers]);
+  const refreshEngine = async () => {
+    const list = await window.nekko.listModels(ENGINE_PROVIDER_ID).catch(() => null);
+    if (list) setByProvider((prev) => ({ ...prev, [ENGINE_PROVIDER_ID]: list }));
+  };
   const awayActions = useModelRowActions(ENGINE_PROVIDER_ID, async () => {
     const pid = `@${own?.id}:${ENGINE_PROVIDER_ID}`;
     const list = await window.nekko.listModels(pid).catch(() => null);
@@ -421,7 +428,7 @@ export function ModelPicker({
         className="group/row flex w-full min-w-0 items-center rounded-lg"
         data-model-row
       >
-        {local ? <LocalModelDetails model={m} name={label.name}>{option}</LocalModelDetails> : option}
+        {local ? <LocalModelDetails model={m} name={label.name} onChanged={!readOnly && p.id === ENGINE_PROVIDER_ID && !p.computerId ? refreshEngine : undefined}>{option}</LocalModelDetails> : option}
         {!readOnly && <button
           type="button"
           className={`shrink-0 rounded-md p-2 ${fav ? 'text-accent' : 'text-ink-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover/row:opacity-100 touch:opacity-100'}`}
