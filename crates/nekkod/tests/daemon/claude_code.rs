@@ -2533,6 +2533,8 @@ async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
     let stopped = saved(&rig);
     assert!(stopped.get("turnFailure").is_none(), "{}", stopped["turnFailure"]);
     assert!(stopped["activeRun"].is_object(), "the next launch still has to see the cut: {stopped}");
+    // Kept by the stop itself, not by whether Claude Code was seen to end first.
+    assert!(stopped["messages"].to_string().contains("half a reply"), "{stopped}");
 
     rig.t.d = start_with(&rig.data);
     until("the interrupted reply", Duration::from_secs(20), || async {
@@ -2542,6 +2544,6 @@ async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
     let after = saved(&rig);
     let last = after["messages"].as_array().unwrap().last().unwrap().clone();
     assert_eq!((&last["role"], &last["interrupted"]), (&json!("assistant"), &json!(true)), "{last}");
-    assert!(after["messages"].to_string().contains("half a reply"), "{after}");
+    assert_eq!(after["messages"].to_string().matches("half a reply").count(), 1, "{after}");
     assert!(after.get("turnFailure").is_none() && !after.to_string().contains("unrecognized_model"), "{after}");
 }
