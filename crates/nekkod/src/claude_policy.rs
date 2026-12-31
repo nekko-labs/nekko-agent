@@ -474,6 +474,51 @@ async fn read_status(
     }
 }
 
+/// Whether two `claude:codeStatus` answers are one plan login: the same email
+/// in the same organization. When either did not name the organization, the
+/// plan decides. The setup applies the same rule (`sameClaudeLogin`).
+fn same_claude_login(a: &Value, b: &Value) -> bool {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let signed_in = |v: &Value| v.get("loggedIn") == Some(&Value::Bool(true));
+    if !signed_in(a) || !signed_in(b) || text(a, "email").is_empty() || text(a, "email") != text(b, "email") {
+        return false;
+    }
+    let (org_a, org_b) = (text(a, "orgId"), text(b, "orgId"));
+    if org_a.is_empty() || org_b.is_empty() {
+        return text(a, "subscriptionType") == text(b, "subscriptionType");
+    }
+    org_a == org_b
+}
+
+/// Refuse to save `new` when it is a Claude login `saved` already has: the
+/// same Claude Code folder, or another folder signed in to the same account.
+/// Every client saves through here, so none can connect one account twice. A
+/// login that cannot be read is let through: it names nobody.
+pub async fn refuse_second_copy(ctx: &crate::routes::Ctx, saved: &[Value], new: &Value) -> Result<(), String> {
+    let is_login = |p: &Value| {
+        p.get("kind").and_then(Value::as_str) == Some(policy::CLAUDE_CODE_KIND)
+            && matches!(p.pointer("/claudeCode/authSource").and_then(Value::as_str), None | Some("" | "cli"))
+    };
+    if !is_login(new) || saved.iter().any(|p| p.get("id") == new.get("id")) {
+        return Ok(());
+    }
+    let others: Vec<&Value> = saved.iter().filter(|p| is_login(p)).collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    let account = crate::harness::provider_account(new);
+    let refused = "This Claude account is already connected.";
+    if others.iter().any(|p| crate::harness::provider_account(p) == account) {
+        return Err(refused.into());
+    }
+    let read = |p: &Value| {
+        let account = crate::harness::provider_account(p).map(str::to_string);
+        async move { read_status(ctx, None, None, account.as_deref()).await.unwrap_or_default() }
+    };
+    let (mine, theirs) = tokio::join!(read(new), futures_util::future::join_all(others.iter().map(|p| read(p))));
+    if theirs.iter().any(|t| same_claude_login(&mine, t)) { Err(refused.into()) } else { Ok(()) }
+}
+
 /// Read Claude Code's auth status for a Claude Agent provider that has none
 /// recorded yet, so its first turn gets the right rows rather than `unknown`.
 /// `provider` is the chat's, as its profile saved it. Any failure leaves it
@@ -623,6 +668,21 @@ mod tests {
             seat.view(),
             json!({ "signedIn": true, "email": "me@example.com", "scope": "organization", "name": "Nekko Labs", "plan": "team", "orgId": "o2" })
         );
+    }
+
+    #[test]
+    fn one_login_is_one_email_in_one_organization() {
+        let login = |email: &str, org: Value, plan: &str| json!({ "loggedIn": true, "email": email, "orgId": org, "subscriptionType": plan });
+        let me = login("me@example.com", json!("o1"), "max");
+        assert!(same_claude_login(&me, &login("ME@example.com", json!("o1"), "max")));
+        assert!(!same_claude_login(&me, &login("me@example.com", json!("o2"), "team")));
+        assert!(!same_claude_login(&me, &login("you@example.com", json!("o1"), "max")));
+        // An organization neither read named: the plan decides.
+        assert!(same_claude_login(&me, &login("me@example.com", Value::Null, "max")));
+        assert!(!same_claude_login(&me, &login("me@example.com", Value::Null, "team")));
+        // Signed out, or an API key: nobody to compare.
+        assert!(!same_claude_login(&json!({ "loggedIn": false }), &json!({ "loggedIn": false })));
+        assert!(!same_claude_login(&json!({ "loggedIn": true }), &json!({ "loggedIn": true })));
     }
 
     #[test]

@@ -82,6 +82,10 @@ describe('claudeAccountCheck', () => {
     expect(r.verdict).toBe('blocked');
     expect(r.sameAs).toBe('Personal');
   });
+  it('still knows the login when one read did not name its organization', () => {
+    expect(claudeAccountCheck({ email: 'me@example.com', subscriptionType: 'max' }, [personal]).verdict).toBe('blocked');
+    expect(claudeAccountCheck({ email: 'me@example.com', subscriptionType: 'team' }, [personal]).verdict).toBe('ok');
+  });
   it('asks before a second personal plan', () => {
     expect(claudeAccountCheck({ email: 'other@example.com', orgId: 'o2', subscriptionType: 'pro' }, [personal]).verdict).toBe('confirm');
   });

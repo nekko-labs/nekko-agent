@@ -451,6 +451,17 @@ export function claudePlanLabel(subscriptionType?: string | null): string {
 }
 
 /**
+ * Whether two Claude logins are one account: the same email in the same
+ * organization. When either read did not name the organization, the plan
+ * decides. nekkod applies the same rule on save (`same_claude_login`).
+ */
+export function sameClaudeLogin(a: ClaudeCodeIdentity, b: ClaudeCodeIdentity): boolean {
+  if (!a.email || a.email.toLowerCase() !== b.email?.toLowerCase()) return false;
+  if (a.orgId && b.orgId) return a.orgId === b.orgId;
+  return (a.subscriptionType ?? '').toLowerCase() === (b.subscriptionType ?? '').toLowerCase();
+}
+
+/**
  * Whether a new Claude subscription account may be added beside the ones
  * already connected, from each login's identity:
  * - `blocked`: the same login (email and organization) is already connected.
@@ -464,8 +475,7 @@ export function claudeAccountCheck(
   candidate: ClaudeCodeIdentity,
   existing: readonly (ClaudeCodeIdentity & { label: string })[],
 ): { verdict: 'ok' | 'confirm' | 'blocked'; message: string; sameAs?: string } {
-  const email = candidate.email?.toLowerCase();
-  const same = email ? existing.find((e) => e.email?.toLowerCase() === email && (e.orgId ?? null) === (candidate.orgId ?? null)) : undefined;
+  const same = existing.find((e) => sameClaudeLogin(candidate, e));
   if (same) {
     return {
       verdict: 'blocked',

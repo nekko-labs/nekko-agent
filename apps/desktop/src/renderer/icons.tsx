@@ -94,6 +94,8 @@ export const RepeatIcon = (p: P) => (<S {...p}><path d="M4 11V9.5A3.5 3.5 0 0 1 
 export const BranchIcon = (p: P) => (<S {...p}><circle cx="6" cy="6" r="2.4" /><circle cx="6" cy="18" r="2.4" /><circle cx="18" cy="8" r="2.4" /><path d="M6 8.4v7.2M18 10.4c0 3.2-2.4 4.6-5.4 5.2-1.8.4-3.2.9-4.2 1.8" /></S>);
 /** A git worktree: a second checkout folder hanging off the same repository. */
 export const WorktreeIcon = (p: P) => (<S {...p}><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h4.5A1.5 1.5 0 0 1 17 8.5V10" /><rect x="7" y="12" width="14" height="8" rx="1.5" /><path d="M5 5v9.5a1.5 1.5 0 0 0 1.5 1.5H7" /></S>);
+/** A circle with a slash: off, or something that can't be done. */
+export const BanIcon = (p: P) => (<S {...p}><circle cx="12" cy="12" r="9.3" /><path d="M5.55 18.45 18.45 5.55" /></S>);
 export const CloseIcon = (p: P) => (<S {...p}><path d="M18 6 6 18M6 6l12 12" /></S>);
 export const BinocularsIcon = (p: P) => (<S {...p}><circle cx="6.5" cy="15.5" r="3.5" /><circle cx="17.5" cy="15.5" r="3.5" /><path d="M10 15.5h4M3 15.5 5 6.5a1.5 1.5 0 0 1 3 0v5.5M21 15.5l-2-9a1.5 1.5 0 0 0-3 0v5.5M8 9h8" /></S>);
 /** A price tag: a task in a project-management tool. */
