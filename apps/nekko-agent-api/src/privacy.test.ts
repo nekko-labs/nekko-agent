@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { retryAuthDeletions } from "./account.js";
+import { failureJournal } from "./reliability.js";
+import { dbOnPool, type PoolLike } from "./db.js";
 import { emailAlerter } from "./alerts.js";
 import { issueToken } from "./auth.js";
 import type { Email } from "./confirmations.js";
@@ -71,7 +73,7 @@ describe("error alerting (GD8)", () => {
     const a = buildServer({ db: broken, allowedOrigins: [], alert });
     const res = await a.inject({ method: "POST", url: "/v1/signups", payload: { email: "ada@example.com" } });
     expect(res.statusCode).toBe(500);
-    expect(alert).toHaveBeenCalledWith("POST /v1/signups answered 500");
+    expect(alert).toHaveBeenCalledWith("POST /v1/signups answered 500", expect.stringContaining("internal"));
     await a.inject({ method: "GET", url: "/healthz" });
     expect(alert).toHaveBeenCalledTimes(1);
   });
@@ -193,4 +195,34 @@ describe("DELETE /v1/account (GD6)", () => {
     expect(ok).toHaveBeenCalledWith("auth-ada");
     expect((await db.query("select * from pending_auth_deletions", [])).rows).toEqual([]);
   });
+});
+
+it("retains failed batches until recovery and expires old diagnostics", async () => {
+  await db.query("insert into api_failures values(now() - interval '15 days', '{}'::jsonb)");
+  const journal = failureJournal(db);
+  journal.record("GET /v1/shares answered 503", "database-capacity");
+  vi.spyOn(db, "query").mockRejectedValueOnce(new Error("offline"));
+  await journal.flush();
+  await journal.flush();
+  const rows = await db.query("select diagnostic->>'detail' as reason from api_failures");
+  expect(rows.rows).toEqual([{ reason: "database-capacity" }]);
+});
+
+it("keeps liveness up during database failure without logging customer values", async () => {
+  const alert = vi.fn();
+  const a = app({ alert, db: { ...db, query: async () => { throw Error("secret"); } } });
+  expect((await a.inject("/readyz?person=private")).statusCode).toBe(503);
+  expect((await a.inject("/healthz")).statusCode).toBe(200);
+  expect(JSON.stringify(alert.mock.calls)).not.toMatch(/secret|private/);
+  expect(JSON.stringify(alert.mock.calls)).toContain("database-probe-failed");
+  await a.close();
+});
+
+it("rejects queued work before submitting any SQL", async () => {
+  const pool = { waitingCount: 20, on: vi.fn(), query: vi.fn(), connect: vi.fn() };
+  const saturated = dbOnPool(pool as unknown as PoolLike);
+  await expect(saturated.query("select 1")).rejects.toMatchObject({ code: "53300" });
+  await expect(saturated.transaction(async () => 1)).rejects.toMatchObject({ code: "53300" });
+  expect(pool.query).not.toHaveBeenCalled();
+  expect(pool.connect).not.toHaveBeenCalled();
 });

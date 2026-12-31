@@ -134,7 +134,19 @@ The wire format, sealing, limits and what the service can and can't see are in [
 - While people edit together, the service also sees who is connected, their role, and the time, size and kind of each sealed frame. It can't read the text or where anyone's caret is. Rooms are kept in memory only.
 - Public reads carry no cookies or account, are not cached, and are rate-limited with the sync routes.
 
-## Thumbnails in synced Library records (#3044)
+## Independent preview delivery (#6203)
+
+API contract, ahead of the client rollout. A `library-preview` is a separately sealed, replaceable still under the Library file's opaque object id. The service learns the association, not a name, path, picture or key. The file and preview have independent revision counters. A preview-only push uses `fileRevision` for the current parent and the ordinary sync checks, key epoch, quota and change cursor. A successful file rewrite (including deletion) drops its old preview. No preview history or new file revision is created on a preview change. An older inline thumbnail or an oversized file's thumbnail-only record still works.
+
+A device requesting `/v1/sync/pull` with `previews=defer` gets only the id, revision, key id, collection and sequence for each preview. A `POST /v1/sync/previews` with `objectIds` reads up to 32 matching stills in that account, never originals. A sealed preview is at most 16 KiB. Clients that do not opt in still receive ordinary sync records. The service does not generate thumbnails. Live deployment and device interoperability are not verified by the API tests.
+
+## Late and missing previews (#6191)
+
+Desktop sends previews as they become available while Library sync is on. A finished capture must not miss the first report and a cache miss must not erase a previously reported picture for the same revision. Use a small WebP still (at most 240 pixels on the long edge and 12,000 data URL characters), batched inside the existing sealed records. The server sees no image or name. No extra file fetch, account or storage service is required. A new thumbnail can cause a new sealed file revision, not a separate plaintext upload.
+
+On another computer a visible tile without a picture can use the **already synced copy** for supported file types. Never read a remote original, treat a thumbnail-only record as a copy, or report the copy back as local. Keep previews offline. Unsupported files keep their type icon. Verified with isolated Electron and synthetic records: five synced copies gained pictures, and a delayed local image reached the bridge as a compact WebP. Live multi-device delivery remains unverified.
+
+## Original thumbnail delivery in synced Library records (#3044, superseded on desktop by #6191)
 
 Requested 2026-11-19 (depends on #3043).
 

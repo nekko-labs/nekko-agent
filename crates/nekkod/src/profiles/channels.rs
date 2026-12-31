@@ -132,9 +132,53 @@ fn default_profile() -> Value {
     json!({ "id": super::registry::DEFAULT_PROFILE_ID, "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "lucide" }, "createdAt": 0 })
 }
 
+/// What the profile's account keeps of it (`nekko_cloud::look`): name, colour and icon.
+fn look_of(p: &Value) -> Value {
+    json!({ "name": p["name"], "color": p["color"], "icon": p["icon"] })
+}
+
+/// `id`'s look (None: the first profile's), or None while nobody has chosen one.
+pub fn chosen_look(settings: &Value, id: Option<&str>) -> Option<Value> {
+    let list = list_of(settings);
+    let p = id.map_or(list.first(), |id| list.iter().find(|p| p["id"] == *id))?;
+    let look = look_of(p);
+    (look != look_of(&default_profile())).then_some(look)
+}
+
+/// Give `id` (None: the first profile) the look its account has, if it is still `expected`.
+/// False when a profile change is under way or the look is not one this version can keep.
+pub fn take_look(
+    settings: &nekko_settings::SettingsStore,
+    id: Option<&str>,
+    expected: Option<&Value>,
+    next: &Value,
+) -> Result<bool, String> {
+    let Ok(_held) = OPS.try_lock() else { return Ok(false) };
+    let now = settings.shared();
+    if chosen_look(&now, id).as_ref() != expected {
+        return Ok(false);
+    }
+    let (Ok(name), Ok(color), Ok(icon)) =
+        (valid_name(&next["name"]), valid_color(&next["color"]), valid_icon(&next["icon"]))
+    else {
+        return Ok(false);
+    };
+    let mut list = list_of(&now);
+    let at = id.map_or(Some(0), |id| list.iter().position(|p| p["id"] == *id));
+    let Some(Value::Object(p)) = at.and_then(|i| list.get_mut(i)) else { return Ok(false) };
+    p.insert("name".into(), json!(name));
+    p.insert("color".into(), color);
+    p.insert("icon".into(), icon);
+    settings.update(&json!({ "profiles": list }))?;
+    Ok(true)
+}
+
 /// The profiles as written, or the implicit Personal when none are.
 fn listed_profiles(ctx: &Ctx) -> Vec<Value> {
-    let settings = ctx.profiles.registry_store().shared();
+    list_of(&ctx.profiles.registry_store().shared())
+}
+
+fn list_of(settings: &Value) -> Vec<Value> {
     let list: Vec<Value> = settings
         .get("profiles")
         .and_then(Value::as_array)
@@ -551,6 +595,26 @@ fn own_folders(restore: &Map<String, Value>, folders: &BTreeSet<String>) -> Map<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_look_goes_out_once_chosen_and_comes_in_only_over_what_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = nekko_settings::SettingsStore::new(dir.path());
+        assert_eq!(chosen_look(&settings.shared(), None), None, "nobody chose one yet");
+
+        let sumi = json!({ "name": "Work", "color": 3, "icon": { "kind": "cat", "id": "sumi" } });
+        assert_eq!(take_look(&settings, None, None, &sumi), Ok(true));
+        assert_eq!(chosen_look(&settings.shared(), None), Some(sumi.clone()));
+
+        let luna = json!({ "name": "Work", "color": "#a0b1c2", "icon": { "kind": "cat", "id": "luna" } });
+        assert_eq!(take_look(&settings, None, None, &luna), Ok(false), "changed here since it was read");
+        assert_eq!(take_look(&settings, Some("p_gone"), None, &luna), Ok(false), "no such profile");
+        let bad =
+            json!({ "name": "Work", "color": 3, "icon": { "kind": "image", "dataUrl": "https://example.com/a.png" } });
+        assert_eq!(take_look(&settings, None, Some(&sumi), &bad), Ok(false));
+        assert_eq!(take_look(&settings, None, Some(&sumi), &luna), Ok(true));
+        assert_eq!(chosen_look(&settings.shared(), None), Some(luna));
+    }
 
     #[test]
     fn names_colours_and_icons_are_checked() {

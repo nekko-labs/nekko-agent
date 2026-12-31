@@ -37,7 +37,7 @@ const MAX_THUMB: usize = 300_000;
 
 /// A thumbnail as a PNG or WebP base64 data URL within `MAX_THUMB`, or empty. An oversized one is
 /// dropped, never cut short: a truncated image would sync as a broken picture.
-fn bounded_thumb(t: &str) -> String {
+pub(crate) fn bounded_thumb(t: &str) -> String {
     let ok = t.len() <= MAX_THUMB
         && ["data:image/png;base64,", "data:image/webp;base64,"].iter().any(|p| {
             t.strip_prefix(p).is_some_and(|b| {
@@ -81,12 +81,27 @@ pub fn files_from_app(v: &Value) -> Vec<LibraryFile> {
                         chat: text(f, "chat"),
                         path,
                         kind,
+                        thumbnail_revision: f.get("thumbnailRevision").and_then(Value::as_u64),
                         thumbnail_data: thumb(f),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A list report is not a request to remove a picture. Keep the previous one on
+/// cache eviction or while a tile is still drawing, but not for a different revision.
+pub fn keep_preview(file: &mut LibraryFile, old: &LibraryFile) {
+    if file.thumbnail_data.is_empty()
+        && file.kind == old.kind
+        && (file.thumbnail_revision.is_none()
+            || old.thumbnail_revision.is_none()
+            || file.thumbnail_revision == old.thumbnail_revision)
+    {
+        file.thumbnail_data.clone_from(&old.thumbnail_data);
+        file.thumbnail_revision = file.thumbnail_revision.or(old.thumbnail_revision);
+    }
 }
 
 pub fn file_plaintext(device_id: &str, device: &str, f: &LibraryFile, modified_at: f64, bytes: &[u8]) -> Vec<u8> {
@@ -233,8 +248,28 @@ mod tests {
             title: "Checkout".into(),
             kind: "design".into(),
             chat: "Shop".into(),
+            thumbnail_revision: None,
             thumbnail_data: String::new(),
         }
+    }
+
+    #[test]
+    fn a_cache_miss_keeps_the_same_preview_but_a_new_revision_does_not() {
+        let mut old = file("/p.html");
+        old.thumbnail_revision = Some(7);
+        old.thumbnail_data = "data:image/webp;base64,ZGF0YQ==".into();
+        for revision in [None, Some(7), Some(8)] {
+            let mut next =
+                files_from_app(&json!([{ "path": "/p.html", "kind": "design", "thumbnailRevision": revision }]))
+                    .remove(0);
+            keep_preview(&mut next, &old);
+            assert_eq!(next.thumbnail_data.is_empty(), revision == Some(8));
+            assert_eq!(next.thumbnail_revision, revision.or(Some(7)));
+        }
+        let mut replacement = old.clone();
+        replacement.thumbnail_data = "data:image/png;base64,YQ==".into();
+        keep_preview(&mut replacement, &old);
+        assert_ne!(replacement.thumbnail_data, old.thumbnail_data);
     }
 
     #[test]

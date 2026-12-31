@@ -61,13 +61,16 @@ export function DownloadsPanel({ jobs, onChanged }: { jobs: DownloadJob[]; onCha
   return <DownloadRows groups={listedDownloads(jobs)} onChanged={onChanged} />;
 }
 
-export function DownloadRows({ groups, onChanged }: { groups: DownloadGroup[]; onChanged: () => void }) {
+type DownloadApi = { engineCancelDownload: (id: string) => Promise<unknown>; engineDismissDownload: (id: string) => Promise<unknown> };
+
+/** `api`: where the downloads are, when not on this computer. */
+export function DownloadRows({ groups, onChanged, api }: { groups: DownloadGroup[]; onChanged: () => void; api?: DownloadApi }) {
   useTexts();
   if (!groups.length) return null;
   return (
     <div data-download-rows>
       {groups.map((group) => (
-        <DownloadGroupRow key={group.id} group={group} onChanged={onChanged} />
+        <DownloadGroupRow key={group.id} group={group} onChanged={onChanged} api={api} />
       ))}
     </div>
   );
@@ -80,14 +83,14 @@ export function DownloadRows({ groups, onChanged }: { groups: DownloadGroup[]; o
  */
 export async function removeGroup(
   jobs: Pick<DownloadJob, 'id' | 'state'>[],
-  api: { engineCancelDownload: (id: string) => Promise<unknown>; engineDismissDownload: (id: string) => Promise<unknown> },
+  api: DownloadApi,
 ): Promise<void> {
   const wasActive = jobs.filter((job) => isActive(job.state));
   for (const job of wasActive) await api.engineCancelDownload(job.id);
   for (const job of jobs) if (!wasActive.includes(job)) await api.engineDismissDownload(job.id);
 }
 
-function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChanged: () => void }) {
+function DownloadGroupRow({ group, onChanged, api }: { group: DownloadGroup; onChanged: () => void; api?: DownloadApi }) {
   const active = isActive(group.state);
   const pct = percentOf(group.receivedBytes, group.totalBytes);
   const multi = group.jobs.length > 1;
@@ -105,7 +108,7 @@ function DownloadGroupRow({ group, onChanged }: { group: DownloadGroup; onChange
           title={active ? (multi ? tx('Cancel this download (every file)') : tx('Cancel this download')) : tx('Remove from the list')}
           aria-label={active ? tx('Cancel download') : tx('Remove from the list')}
           onClick={async () => {
-            await removeGroup(group.jobs, window.nekko);
+            await removeGroup(group.jobs, api ?? window.nekko);
             onChanged();
           }}
         >

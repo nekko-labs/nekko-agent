@@ -7,6 +7,34 @@ area: desktop
 
 Status: ready checkpoint for PR #2055; not yet released. Remaining visual/full-suite verification is explicitly deferred by Philip, not claimed complete.
 
+## Experience, redesigned (2026-12-31)
+
+Issue #6210.
+
+Philip asked to move themes to the top, then tone with inline illustrations of how each one feels, and to move working steps to the end with a real, visual example that animates between its states. He approved the design in nekko-brain (`nekko-designs/customize-experience-design.html`).
+
+**Status `[implemented on the desktop and Local Web UI, unit-tested and captured in a hidden window]`.** The rest of this file is the page's history.
+
+### Android (2026-12-31, #6212)
+
+Philip approved the phone design (nekko-brain `nekko-designs/phone-customize-design.html`) with option A: a tone picked on the phone also sets the connected computer's.
+
+**Status `[implemented on Android, unit-tested and run on an emulator; not tried on a phone]`.** The page has no introduction and, in order: Theme, Tone, How agents work, What shows, Working steps.
+
+- **Theme:** a strip of *This phone*, Nekko, Nebula, Terminal, Nord, Ember, Forest, Blueberry, Spooky and Winter. A family with a light and a dark version is one tile, opens the version for the mode on screen, and shows the light and dark switch; other themes hide it. **All themes** opens the full list and names a theme that is not on the strip. The first tile is *This phone*, not *Computer*: Android stopped following the computer's theme because the desktop's look did not fit the phone. **Text size and accessibility** opens Android's accessibility settings, since the app draws at the system's text size.
+- **Tone:** the five drawings, one to a page, and the sample reply. A tone saves when the page settles: on the connected computer (`agentTone`) first, then for chats that run on this phone. The page shows the computer's tone while it can be read. The line under the reply says who uses it, in one of eight cases (`ToneScope`): the computer, this phone's chats, both, a computer that needs an update, one that is not connected, or none. Where a pick would change nothing, the pages do not move. A refused save goes back to the saved tone, and the reason shows under the drawing.
+- **What shows** is Simple or Advanced and the way to the visible controls.
+- **Working steps** really decides the fold in Android's chats ([smart working steps](../chat/smart-working-steps.md)). The samples play once when scrolled to, and with **Play again**. Its help line is *See each step of a reply, or one line you can open.*: the desktop's "finished steps fold to one line" is not so on a phone, where steps that show stay open.
+- With animations off in Android, the drawings are whole and still and the samples show every step.
+
+- **Order:** Theme, Tone, How agents work, What shows, Working steps. The page has no introduction of its own and no rules between sections.
+- **Theme:** every palette together, seasonal and plugin ones too, with the light and dark switch on the heading's row. Custom colors is a disclosure under them, beside the link to text size and accessibility.
+- **Tone** (`ToneChoice.tsx`, `ToneArt.tsx`): five choices, each a pixel drawing of Nekko: Default with a plain speech bubble, Friendly waving with hearts, Professional with glasses, a tie and a signed page, Concise with one check mark, Explanatory pointing at a diagram. A drawing plays once when it is pointed at or picked. One sample question under them is answered in the picked tone; the replies are fixed texts, not model output. What is saved has not changed: the `<nekko-tone>` block described below. A save that fails returns to the saved tone, with the usual notice.
+- **The tone from a paired phone** `[implemented and tested on the computer's side, 2026-12-31; the phone pages follow in #6211 and #6212]`: Philip chose that a phone's tone also sets its computer's. A phone reads `agentTone`, one of the five names, in `settings:get`, and may send one of those names in `settings:update`. The computer rewrites only its own `<nekko-tone>` block (`crates/nekko-remote/src/phone_tone.rs`); every other word of the instructions stays, never reaches the phone, and can't be sent by one. Any other value refuses the whole update. It needs the phone's Change switch, like the other settings, and no fresh signature: a tone grants nothing. A computer from before this sends no `agentTone`, so a phone can tell it has to leave that computer's tone alone. The desktop re-reads the instructions when Customize or Settings opens and when its window is come back to, so an open window follows a phone's pick.
+- **Working steps** (`WorkingStepsExample.tsx`): the three choices over two sample chats, a coding request and any other chat. Their steps arrive one by one when the section is first scrolled to, or with **Play again**. Picking a choice opens or folds the steps in each chat, by the same rule real chats use (`stepsFolded`). The samples stay mid-reply, because that is the only time the choice shows: finished steps fold to one line in every mode, and the help line says so.
+- Both groups are radio groups: one tab stop, arrow keys, Home and End. Reduced motion shows the finished drawings and all the steps at once.
+- Settings > Look and layout keeps its plain Working steps list.
+
 ## Requested experience
 
 A destination shared by desktop and iPhone, inspired by the supplied tabbed reference: **Experience** first, then **Connectors**, then **Skills**. The reference images are design references, not implementation evidence. Experience covers presentation and agent behavior, including tone, Simple/Detailed output and monitors. A labeled Simple/Detailed sliding selector sits at the top of View options. It is not a third Custom mode.

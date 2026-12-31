@@ -19,7 +19,7 @@ describe('Plugins › Themes (#5470)', () => {
     const html = gallery(settings({ themePreset: 'x-forest-white' }), ['nekko.ambra']);
     const order = ['From Nekko', 'Seasonal', 'From your plugins', 'Get more'].map((t) => html.indexOf(`>${t}<`));
     expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
-    expect(html.match(/role="radio"/g)).toHaveLength(10);
+    expect(html.match(/role="radio"/g)).toHaveLength(11);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
     expect(html).toMatch(/aria-checked="true"[^>]*data-theme-tile="x-forest-white"/);
     expect(html).toContain('data-more="nekko.ambra"');
@@ -29,7 +29,18 @@ describe('Plugins › Themes (#5470)', () => {
     setPluginThemePresets([theme('dark', 'dark', 'IDE Dark')]);
     const html = gallery(settings());
     expect(html).toMatch(/data-theme="dark" style="--paper:#1e1f22;--accent:#4d9df8"/);
-    expect(html).toMatch(/data-theme="light" data-preset="x-plum-white"/);
+    expect(html.match(/data-theme-icon="[^"]+"/g)).toEqual(
+      ['cat', 'galaxy', 'terminal', 'mountain', 'flame', 'tree-evergreen', 'blueberry', 'wizard-hat', 'beanie'].map((name) => 'data-theme-icon="' + name + '"'),
+    );
+    expect(html).not.toContain('theme-custom-trigger');
+    expect(html).not.toContain('theme-custom-reset');
+  });
+
+  it('selects Custom colors for a saved override and shows its controls before Seasonal', () => {
+    const html = gallery(settings({ accent2: '#123456' }));
+    expect(html).toMatch(/aria-checked="true"[^>]*data-theme-tile="custom"/);
+    expect(html.indexOf('theme-custom-reset')).toBeGreaterThan(html.indexOf('data-theme-tile="custom"'));
+    expect(html.indexOf('theme-custom-reset')).toBeLessThan(html.indexOf('>Seasonal<'));
   });
 
   it('leaves out the groups that are empty', () => {

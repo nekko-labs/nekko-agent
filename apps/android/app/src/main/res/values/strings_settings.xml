@@ -423,15 +423,15 @@
     <string name="settings_card_counts">Counts only</string>
     <string name="settings_card_counts_detail">How many chats are running, nothing else</string>
     <string name="settings_card_minimal">Minimal</string>
-    <string name="settings_card_minimal_detail">Totals of working, waiting and finished chats. No chat text</string>
+    <string name="settings_card_minimal_detail">How many chats need you, work or finished. No chat text</string>
     <string name="settings_card_standard">Standard</string>
-    <string name="settings_card_standard_detail">The same totals as Minimal; the card draws no chat names or steps</string>
+    <string name="settings_card_standard_detail">Also the chat’s name and what it is doing</string>
     <string name="settings_card_detailed">Detailed</string>
-    <string name="settings_card_detailed_detail">The same totals as Minimal; the card draws no replies either</string>
+    <string name="settings_card_detailed_detail">Also the chat’s latest reply</string>
     <string name="settings_card_footer_none">No card. The connection notification only says how many chats are running, and on which computer.</string>
-    <string name="settings_card_footer_minimal">Totals only. No chat text is shown on the lock screen. Talking to Nekko asks you to unlock first.</string>
-    <string name="settings_card_footer_standard">On Android this card is the same as Minimal: it draws no chat names or steps.</string>
-    <string name="settings_card_footer_detailed">On Android this card is the same as Minimal: it draws no chat names, steps or replies.</string>
+    <string name="settings_card_footer_minimal">No chat text is shown on the lock screen. You answer in the app.</string>
+    <string name="settings_card_footer_standard">Names and steps show on the lock screen unless Android hides sensitive content there. A command that needs approval is never shown: Review opens the app.</string>
+    <string name="settings_card_footer_detailed">Names, steps and replies show on the lock screen unless Android hides sensitive content there. A command that needs approval is never shown: Review opens the app.</string>
     <string name="settings_card_preview">Preview of the lock screen card</string>
     <string name="settings_warn_no_restrictions" translatable="false">Warn before No restrictions</string>
     <string name="settings_warn_no_restrictions_detail" translatable="false">Explain what No restrictions lets through before a chat or a computer\'s default switches to it</string>
@@ -444,17 +444,11 @@
     <!-- Customize (#2426), the iPhone's page. -->
     <string name="customize_title">Customize</string>
     <string name="customize_menu">Customize…</string>
-    <string name="customize_settings_detail">View, tone of this phone’s models, skills</string>
+    <string name="customize_settings_detail">Theme, tone, working steps, skills</string>
     <string name="customize_tab_experience">Experience</string>
     <string name="customize_tab_skills">Skills</string>
-    <string name="customize_intro_title">Make Nekko work your way</string>
-    <string name="customize_intro">Choose what you see and how your agents work.</string>
-    <string name="customize_output">Agent output</string>
     <string name="customize_visible_controls">Visible controls and monitors</string>
-    <string name="customize_output_footer">Simple folds working steps away. Advanced shows them. Both have the same capabilities and permissions. This choice stays on this phone.</string>
-    <string name="customize_phone_chats">Phone-hosted chats</string>
     <string name="customize_tone">Tone</string>
-    <string name="customize_tone_footer">Applies to the next reply from models running on this phone. Computer-hosted agents keep that computer’s tone and standing instructions.</string>
     <string name="tone_default">Default</string>
     <string name="tone_friendly">Friendly</string>
     <string name="tone_professional">Professional</string>
@@ -462,7 +456,6 @@
     <string name="tone_explanatory">Explanatory</string>
     <string name="customize_how_agents_work">How agents work</string>
     <string name="customize_behavior">Agent behavior and permissions</string>
-    <string name="customize_how_footer">Tone and standing instructions for computer-hosted agents are managed in Customize on that computer. Changing this view never grants tool access.</string>
     <string name="customize_skills_intro">Reusable ways to work, from your connected computer. Use /name in a chat to run a skill.</string>
     <string name="customize_skills_offline">Connect your computer to see its skills.</string>
     <string name="customize_skills_none">No skills available. Install skills in Customize on your computer.</string>

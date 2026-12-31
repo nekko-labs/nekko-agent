@@ -122,9 +122,9 @@ describe('processes', () => {
 
   it('writes CPU and GPU the way the monitors do', () => {
     expect(formatProcessCpu(0)).toBe('');
-    expect(formatProcessCpu(0.04)).toBe('<0.1%');
-    expect(formatProcessCpu(2.345)).toBe('2.3%');
-    expect(formatProcessCpu(42.6)).toBe('43%');
+    expect(formatProcessCpu(0.04)).toBe('CPU <0.1%');
+    expect(formatProcessCpu(2.345)).toBe('CPU 2.3%');
+    expect(formatProcessCpu(42.6)).toBe('CPU 43%');
     expect(formatProcessGpu(undefined)).toBe('');
     expect(formatProcessGpu(0.4)).toBe('GPU <1%');
     expect(formatProcessGpu(41.2)).toBe('GPU 41%');

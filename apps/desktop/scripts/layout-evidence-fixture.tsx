@@ -29,6 +29,9 @@ const bridge: any = {
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
   getSettings: async () => settings, updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }), listProviders: async () => [provider],
   listSessionSummaries: async () => [],
+  // Next Up imports even an empty book at startup. A null reply raises a toast over the chat.
+  todos: async (): Promise<import('@nekko-agent/shared').TodoBook> => ({ rev: 0, todos: [], notes: [] }),
+  importTodos: async () => ({ book: await bridge.todos() }),
   // CiRunnersView mounts with the App: its list contract is an array, not null.
   listRunners: async (): Promise<import('@nekko-agent/shared').RunnerView[]> => [],
   getSession: async (id: string) => records.find(s => s.id === id), listModels: async () => [{ id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 }],

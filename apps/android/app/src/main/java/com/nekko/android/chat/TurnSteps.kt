@@ -4,7 +4,7 @@ import com.nekko.protocol.AgentRows
 import com.nekko.protocol.Block
 
 /**
- * Simple's folded steps: each turn's reasoning and tool calls become one line ("Took 4 steps · 12s")
+ * Folded steps (Customize > Working steps): each turn's reasoning and tool calls become one line ("Took 4 steps · 12s")
  * that opens in place. A step is a tool call or a reply's reasoning. Pure, so it runs on the JVM.
  */
 object TurnSteps {
@@ -19,24 +19,27 @@ object TurnSteps {
     /** A watch's wake-up arrives as a user block, but it is a step of the run, not a new prompt. */
     private fun isWake(b: Block) = b is Block.User && b.thumbs.isEmpty() && AgentRows.parseWake(b.text) != null
 
-    private fun isStep(b: Block) = b is Block.Tool || isWake(b) || (b is Block.Assistant && !b.reasoning.isNullOrEmpty())
+    private fun isStep(b: Block, reasoning: Boolean) = b is Block.Tool || isWake(b) || (reasoning && b is Block.Assistant && !b.reasoning.isNullOrEmpty())
 
     /** A thought with no reply text: nothing left to show once its reasoning is folded. */
-    private fun onlyStep(b: Block) = b is Block.Tool || isWake(b) || (b is Block.Assistant && b.text.isBlank() && b.thumbs.isEmpty() && !b.streaming && !b.interrupted)
+    fun onlyThought(b: Block) = b is Block.Assistant && b.text.isBlank() && b.thumbs.isEmpty() && !b.streaming && !b.interrupted && b.voice == null
+
+    private fun onlyStep(b: Block) = b is Block.Tool || isWake(b) || onlyThought(b)
 
     /**
      * [items] in order, each turn's steps folded into a [Row.Summary] unless its key is in [open].
-     * [running] is whether the last turn is still going.
+     * [running] is whether the last turn is still going. Without [reasoning] what the model thought
+     * is neither counted nor shown, open or not.
      */
-    fun <T> fold(items: List<T>, block: (T) -> Block, key: (T) -> String, running: Boolean, open: Set<String>): List<Row<T>> {
+    fun <T> fold(items: List<T>, block: (T) -> Block, key: (T) -> String, running: Boolean, open: Set<String>, reasoning: Boolean = true): List<Row<T>> {
         // Turns start at each prompt; whatever comes before the first prompt is a turn too.
         val turns = mutableListOf<MutableList<T>>()
         items.forEach { if ((block(it) is Block.User && !isWake(block(it))) || turns.isEmpty()) turns += mutableListOf(it) else turns.last() += it }
         val out = mutableListOf<Row<T>>()
         turns.forEachIndexed { i, turn ->
-            val steps = turn.filter { isStep(block(it)) }
+            val steps = turn.filter { isStep(block(it), reasoning) }
             if (steps.isEmpty()) {
-                turn.forEach { out += Row.Item(it, stepsOpen = false) }
+                turn.forEach { if (reasoning || !onlyThought(block(it))) out += Row.Item(it, stepsOpen = false) }
                 return@forEachIndexed
             }
             val id = key(steps.first())
@@ -47,7 +50,7 @@ object TurnSteps {
             val duration = if (!live && prompt != null && last != null && last > prompt) last - prompt else null
             turn.forEach { item ->
                 if (item === steps.first()) out += Row.Summary(id, steps.size, live, duration, isOpen)
-                if (isOpen || !onlyStep(block(item))) out += Row.Item(item, isOpen)
+                if ((isOpen && (reasoning || !onlyThought(block(item)))) || !onlyStep(block(item))) out += Row.Item(item, isOpen)
             }
         }
         return out

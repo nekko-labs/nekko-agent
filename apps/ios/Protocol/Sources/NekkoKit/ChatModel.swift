@@ -156,9 +156,16 @@ public final class ChatModel {
         return result
     }
 
+    /// One read of older messages. The computer sends fewer when they are large.
+    static let earlierPage = 100
+    /// One load reads on until it has this many prompts: a turn's tool steps are messages too,
+    /// and fold to a line, so a page alone can add nothing to read.
+    static let earlierPrompts = 5
+    static let earlierReads = 4
+
     private func older(_ chat: Session, via r: RemoteConnection) async throws -> Session {
         guard let first = chat.messages.first,
-              let page = Session.from(try await r.call(Channels.sessionPage, [.string(sessionId), .string(first.id), 40])),
+              let page = Session.from(try await r.call(Channels.sessionPage, [.string(sessionId), .string(first.id), .int(Int64(Self.earlierPage))])),
               page.id == chat.id, !page.messages.isEmpty, page.omittedMessages == chat.omittedMessages - page.messages.count
         else { throw RelayError("The earlier messages changed.") }
         var result = chat
@@ -173,13 +180,23 @@ public final class ChatModel {
         loadingEarlier = true
         earlierFailed = false
         defer { loadingEarlier = false }
-        do {
-            let result = try await older(held, via: r)
-            guard !Task.isCancelled, (try? store.remote()) === r, session == held else { return }
-            session = result
-        } catch {
+        var read = held
+        var failure: Error?
+        for _ in 0..<Self.earlierReads {
+            do { read = try await older(read, via: r) } catch { failure = error; break }
+            let added = read.messages.dropLast(held.messages.count)
+            if read.omittedMessages == 0 || added.filter({ $0.role == "user" }).count >= Self.earlierPrompts { break }
+        }
+        guard !Task.isCancelled, (try? store.remote()) === r else { return }
+        // A running turn may have re-read the chat meanwhile: the older messages still go before the same first one.
+        if var now = session, savedAt == nil, now.omittedMessages == held.omittedMessages, now.messages.first?.id == held.messages.first?.id {
+            now.messages.insert(contentsOf: read.messages.dropLast(held.messages.count), at: 0)
+            now.omittedMessages = read.omittedMessages
+            if now.omittedMessages < held.omittedMessages { session = now }
+        }
+        if let failure {
             earlierFailed = true
-            if error.localizedDescription.contains("message-gone") { await reload() }
+            if failure.localizedDescription.contains("message-gone") { await reload() }
         }
     }
     /// The saved copy on screen was read while a turn ran.

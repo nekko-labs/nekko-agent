@@ -469,6 +469,10 @@ impl Session {
             tokio::spawn(async move {
                 let mut r = BufReader::new(err).lines();
                 while let Ok(Some(line)) = r.next_line().await {
+                    // Logged for any model newer than this Claude Code, which runs it all the same: never why it ended.
+                    if line.starts_with("[claude-code:unrecognized_model]") {
+                        continue;
+                    }
                     let mut t = tail.lock().unwrap_or_else(|e| e.into_inner());
                     if t.len() == STDERR_TAIL {
                         t.pop_front();

@@ -323,13 +323,13 @@ internal fun LibraryPicture(e: LibraryEntry, picture: suspend (LibraryEntry) -> 
     BoxWithConstraints(modifier.background(p.surface2), contentAlignment = Alignment.Center) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val key = "${e.key}|${e.modifiedAt}|$w|$h"
+        val key = "${e.key}|${e.modifiedAt}|${e.size}|${e.previewRevision}|${e.hasThumb}|$w|$h"
         val ready = remember(key) { LibraryThumbnails.cached(key) }
         var image by remember(key) { mutableStateOf<ImageBitmap?>(ready) }
-        LaunchedEffect(key) { if (image == null && e.hasThumb) image = LibraryThumbnails.load(context, key, w, h) { picture(e) } }
+        LaunchedEffect(key) { if (image == null && (e.hasThumb || !e.thumbOnly)) image = LibraryThumbnails.load(context, key, w, h) { picture(e) } }
         val shown by animateFloatAsState(if (image == null) 0f else 1f, if (ready != null) snap() else tween(160), label = "picture")
         if (shown < 1f) Icon(kindGlyph(e.kind), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(24.dp).alpha(1 - shown))
-        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(shown)) }
+        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(shown).testTag("library.picture.${e.kind}")) }
     }
 }
 

@@ -23,7 +23,7 @@ const sessions = [
 const processes = (quiet: boolean) => ({
   at: now,
   view: {
-    window: { bytes: 1.7 * GB, cpu: 0.6, count: 5 },
+    window: { bytes: 1.7 * GB, cpu: 0.6, gpu: 13.2, count: 5 },
     service: { bytes: 745 * MB, cpu: 3.2, count: 6, processes: [
       { pid: 20, name: 'nekkod', bytes: 380 * MB, cpu: 0.2, root: false },
       { pid: 21, name: 'git', bytes: 157 * MB, cpu: 3, root: false },

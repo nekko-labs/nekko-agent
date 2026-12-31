@@ -373,6 +373,14 @@ export function openWallPane(state: CommandWallState, kind: PaneKind, refId: str
   return root === state.root && hero === state.hero && filter === state.filter && activeZone === state.activeZone ? state : { ...state, root, hero, filter, activeZone };
 }
 
+/** The window showing chat `from` shows chat `to` instead, in the same place. */
+export function replaceWallChat(state: CommandWallState, from: string, to: string): CommandWallState {
+  const id = zoneOf(state.root, 'chat', from);
+  if (!id) return state;
+  const { [from]: fold, ...folded } = state.folded;
+  return { ...state, root: fillZone(state.root, id, 'chat', to), activeZone: id, folded: fold === undefined ? state.folded : { ...folded, [to]: fold }, hero: state.hero === from ? to : state.hero };
+}
+
 export function addPanes(root: WbNode | null, panes: WbPane[], aspect = DEFAULT_ASPECT): WbNode | null {
   return panes.reduce<WbNode | null>((tree, p) => addPane(tree, p, aspect), root);
 }
@@ -677,7 +685,7 @@ function record(raw: unknown): Record<string, unknown> {
 /** Settings edits these on the saved wall. A parked board already read its
  * preferences at mount, so only reuse it if they and the profile still match. */
 export function parkedWallKey(profile: string | undefined, wall?: CommandWallSetting): string {
-  return JSON.stringify([profile, wall?.layout, wall?.autoAdd]);
+  return JSON.stringify([profile, wall?.layout, wall?.autoAdd, wall?.zonesIntro]);
 }
 
 export function sanitizeWallLayout(raw: unknown): WallLayout {

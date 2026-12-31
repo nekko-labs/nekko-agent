@@ -124,6 +124,17 @@ public enum Channels {
     public static let taskRunNow = "task:runNow"
     public static let workflowsList = "workflows:list"
     public static let workflowRun = "workflow:run"
+    /// Runs that wait for the owner's yes, whole or with why not (#5806).
+    public static let automationsWaiting = "automations:waiting"
+    /// `[runId, hash, index]`: one file of a waiting run's question, as `artifact:read` sends it.
+    public static let automationsFile = "automations:file"
+    /// `[{ runId, hash, yes, text? }]`: the owner's answer. A change: signed, and only for the question it names.
+    public static let workflowAnswer = "workflow:answer"
+    /// One automation to draw, with its newest runs: steps and starts as they are saved, values that hold keys marked hidden (#5832).
+    public static let automationsFlow = "automations:flow"
+    /// Keep a proposed change and Turn on a drafted automation: change class, signed, after the owner's yes for this phone.
+    public static let workflowUpdate = "workflow:update"
+    public static let workflowCreate = "workflow:create"
     /// Next up's own to-dos and notes (#5366, `Notebook.swift`): the whole notebook (read class), and
     /// per-item changes (agent class: the Change switch applies, logged, no proof per call).
     public static let notebookGet = "notebook:get"
@@ -193,7 +204,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners, fleetOpenSetup,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -232,6 +243,8 @@ public enum Events {
     public static let notebookChanged = "notebook:changed"
     /// A sign-in's plan limits were read again; payload `{ tokenKey, limits }`.
     public static let limitsUpdated = "limits:updated"
+    /// An automation or one of its runs changed; payload is the list, without steps or runs.
+    public static let workflowsUpdated = "workflows:updated"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -410,6 +423,8 @@ public struct ToolResult: Equatable, Sendable {
     public let isError: Bool
     public let outputChars: Int?
     public let omittedImages: Int
+    /// A drafted automation or a proposed change (`toolResult.automation`, #5804), as the computer sent it to this phone.
+    public var automation: JSONValue? = nil
 
     public static func from(_ v: JSONValue?) -> ToolResult? {
         guard let v, let id = v.str("toolCallId") else { return nil }
@@ -422,7 +437,8 @@ public struct ToolResult: Equatable, Sendable {
         var chars: Int?
         if v.flag("truncated"), let n = v.long("outputChars"), Int(n) > output.count { chars = Int(n) }
         return ToolResult(toolCallId: id, output: output, isError: v.flag("isError"), outputChars: chars,
-                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)))
+                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)),
+                          automation: v["automation"].flatMap { $0.object == nil ? nil : $0 })
     }
 }
 
@@ -871,6 +887,8 @@ public struct PcSettings: Equatable, Sendable {
     public var connectors: [String]? = nil
     /// The computer shows Fleet (`experimental.fleet`); read only here.
     public var fleet = false
+    /// The computer shows the new Automations map (`experimental.newAutomations`); read only here.
+    public var newAutomations = false
     /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
     public var installsForFiles = false
 
@@ -912,6 +930,7 @@ public struct PcSettings: Equatable, Sendable {
         if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.fleet = v["experimental"]?.flag("fleet") == true
+        out.newAutomations = v["experimental"]?.flag("newAutomations") == true
         out.installsForFiles = v.flag("installForFiles")
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }

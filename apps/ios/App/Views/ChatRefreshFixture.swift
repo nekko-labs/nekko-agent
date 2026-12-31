@@ -59,7 +59,7 @@ private final class RefreshFixtureSecrets: SecureStore, @unchecked Sendable {
 
 private final class RefreshFixtureConnection: RemoteConnection, @unchecked Sendable {
     private let lock = NSLock()
-    var sessionPages: Bool { ProcessInfo.processInfo.arguments.contains("-refreshPages") }
+    var sessionPages: Bool { ProcessInfo.processInfo.arguments.contains(where: { $0 == "-refreshPages" || $0 == "-refreshLongTurns" }) }
     private var reads = 0
     /// The words streamed before the person pressed Stop (`-refreshStream`).
     private var streamed = ""
@@ -85,6 +85,26 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
         if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
         // Also compiled against the pre-paging app by the matched evidence harness.
         if sessionPages && (channel == Channels.sessionGet || channel == "session:page") {
+            // Five turns of 80 messages, nearly all tool steps: a page of them folds to one line.
+            if launch.contains("-refreshLongTurns") {
+                var end = 400
+                if args.count > 1, case .string(let id) = args[1] { end = Int(id.dropFirst(2)) ?? 0 }
+                if args.count > 1 { try await Task.sleep(for: .milliseconds(400)) }
+                var limit = 40
+                if args.count > 2, case .int(let n) = args[2] { limit = Int(n) }
+                let from = max(0, end - limit)
+                let rows: [JSONValue] = (from..<end).map { i in
+                    let id = JSONValue.string("m-\(i)")
+                    switch i % 80 {
+                    case 0: return ["id": id, "role": "user", "content": .string("Request \(i / 80 + 1): check the next part of the project.")]
+                    case 79: return ["id": id, "role": "assistant", "content": .string((1...12).map { "Result \(i / 80 + 1).\($0): this part of the project was checked and works as it should." }.joined(separator: "\n\n"))]
+                    case let n where n % 2 == 1:
+                        return ["id": id, "role": "assistant", "toolCalls": [["id": .string("c-\(i)"), "name": "read_file", "input": ["path": "notes.txt"]]]]
+                    default: return ["id": id, "role": "tool", "toolResult": ["toolCallId": .string("c-\(i - 1)"), "output": "ok"]]
+                    }
+                }
+                return ["id": "refresh-fixture", "title": "Project notes", "omittedMessages": .int(Int64(from)), "messages": .array(rows)]
+            }
             if args.count > 1 {
                 guard args[1] == .string("m-1") else { return .null }
                 try await Task.sleep(for: .seconds(2))

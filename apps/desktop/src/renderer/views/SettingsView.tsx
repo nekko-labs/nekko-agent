@@ -28,7 +28,7 @@ import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } fro
 import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { BrowserSettings } from '../components/BrowserSettings.js';
-import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget, useFreshInstructions } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
@@ -1185,6 +1185,7 @@ function WorktreeList() {
 
 /** Your standing instructions, sent on every turn. */
 function SystemPromptSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  useFreshInstructions();
   return (
     <SettingsSection id="customization" title={tx('System prompt')} help={tx('Additional standing instructions for how Nekko should work with you.')}>
       <PromptField label={tx('System prompt')} value={settings.systemInstructions ?? ''} save={(systemInstructions) => update({ systemInstructions })} />
@@ -1563,7 +1564,14 @@ export function ClaudePlanFeaturesSection({ settings, update }: { settings: AppS
 
 /** Explicit opt-in: unlike ordinary provider retries this can restart a call after an outage. */
 export function InternetRecoverySetting({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
-  return <SettingRow
+  return <>
+    <SettingRow title={tx('Automatically recover all agents')}
+      detail={tx('Continue interrupted chats after a restart, reconnect or temporary provider error. Extra requests may incur charges.')}
+      control={<Toggle on={settings.automaticRecovery === true} onChange={(automaticRecovery) => update({ automaticRecovery })}
+        aria-label={tx('Automatically recover all agents')} />} />
+    {!!settings.recoveryChatIds?.length && !settings.automaticRecovery && <SettingRow title={tx('Automatic recovery for individual agents')}
+      control={<button type="button" className="btn btn-outline" onClick={() => update({ recoveryChatIds: [] })}>{tx('Turn off for all selected agents')}</button>} />}
+    {!settings.automaticRecovery && <SettingRow
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
@@ -1577,5 +1585,6 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
-  />;
+  />}
+  </>;
 }

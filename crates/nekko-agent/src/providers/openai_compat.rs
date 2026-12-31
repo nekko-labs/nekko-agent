@@ -384,6 +384,11 @@ impl OpenAiCompatProvider {
                 if tools {
                     details.insert("tools".into(), json!("yes"));
                 }
+                // Preserve the engine's classification for paired pickers. A helper
+                // can have an opaque id and no base configured yet.
+                if m.get("modality").and_then(Value::as_str) == Some("draft") {
+                    details.insert("modality".into(), json!("draft"));
+                }
                 // What the model takes as input (OpenRouter's catalog, the
                 // Nekko engine's projector check), for the composer and turn.
                 let inputs: Vec<String> = m

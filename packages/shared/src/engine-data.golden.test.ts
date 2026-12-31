@@ -74,7 +74,7 @@ describe('engine data from this package', () => {
 
   it('the workflow catalog', () => {
     embedded('nekko-automation/src/catalog.json', {
-      actions: WORKFLOW_ACTIONS.map((a) => ({ op: a.op, connector: a.connector ?? null })),
+      actions: WORKFLOW_ACTIONS.map((a) => ({ op: a.op, connector: a.connector ?? null, ...(a.sends ? { sends: true } : {}) })),
       connectors: CONNECTOR_CATALOG.map((c) => ({ kind: c.kind, label: c.label })),
     });
   });

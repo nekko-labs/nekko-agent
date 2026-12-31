@@ -29,8 +29,6 @@ sha2 = "0.10"
 hmac = "0.12"
 sha1 = "0.10"
 # Verifies the ECDSA P-256 proof a phone signs for a Change action (IO-33).
-# Keys and passwords written into an automation's steps, kept off a phone (#5832).
-regress.workspace = true
 p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa", "std"] }
 tokio.workspace = true
 tokio-tungstenite.workspace = true

@@ -11,6 +11,10 @@
 //! `payload.claimed = "true"` (the template then skips `github.claimComment`:
 //! Cloud already added the reaction). While the run goes, a heartbeat renews
 //! the lease every 30 s; when it ends, `done` says whether it answered.
+//!
+//! A request still waiting for its turn at a quit resumes from the engine's
+//! stored events, as any event does. Cloud does not bring it back: its own eyes
+//! reaction marks the request as picked up.
 
 use nekko_automation::workflows::Workflows;
 use nekko_cloud::Cloud;

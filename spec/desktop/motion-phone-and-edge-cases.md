@@ -17,7 +17,7 @@ User intent: motion should never fight the user or cost frames, the Local Web UI
 
 ## Frame budget
 
-- **New-chat background.** The colour drift is three static gradient layers crossfaded by opacity (composited) over the static base, instead of animating registered custom properties; the frosted composer and Focus panel blur at 12 px.
+- **New-chat background.** The colour drift is three static gradient layers crossfaded by opacity (composited) over the static base, instead of animating registered custom properties; the frosted composer and Focus panel blur at 12 px. `[2026-12-30, #6143; unit test; GPU measured in headless Chromium]` It moves in one faint step a second: the smooth crossfade redrew the window, and the glass over it, on every display frame. The shimmer on a working chat's status and its thinking and terminal icons join the app's other looping decorations on one shared clock, 15 times a second. **Rule:** a decoration that loops for as long as something is on screen never moves on every display frame. **User intent (Philip, 2026-12-30):** find what in Nekko's window is using the GPU, and fix it.
 - **Resize drags.** Wall dividers, the chat composer's height, the context inspector's Folders/Context split and the monitors dock's width (or height, docked above or below the wall) and monitor heights write to the page while dragging and commit to state once, on release. The wall's preview is drawn at most once a frame.
 - **Timestamp swipe.** The swipe transforms the transcript column (finished rows and the turn still running) directly and shows the times with one class, not inherited custom properties.
 - **No continuous layout or paint animation.** Usage and progress bars scale rather than animate width; the add tile's liquid border runs once; the companion share is set on the companions column rather than the whole window; the Settings and Models section spies read layout at most once a frame.
@@ -32,7 +32,7 @@ User intent: motion should never fight the user or cost frames, the Local Web UI
 
 ## Worst-case data
 
-- **Long unbroken text wraps.** Chat bubbles, inline code and error rows wrap a long path, hash or URL (`overflow-wrap: anywhere`); code blocks keep their own horizontal scroll.
+- **Long unbroken text wraps.** Chat bubbles, inline code and error rows wrap a long path, hash or URL (`overflow-wrap: anywhere`); so do code blocks marked as plain text or with no language. Blocks in a programming or shell language keep their lines and their own horizontal scroll.
 - **Right-to-left text.** Markdown paragraphs, list items and headings, and chat, file and folder names carry `dir="auto"`.
 - **Truncation keeps what matters.** Model ids, file names and paths lose their middle, not their end (`MiddleTruncate`), with the full text as the tooltip: the folder picker, file pane header, file tree, downloads, model library and provider model lists. Truncated chat, group and window names have a `title`.
 - **Controls stay reachable.** A long folder path no longer pushes the folder picker's revoke button out; a long file name no longer hides the file pane's Save and Reveal; a long automation cadence truncates and the row wraps instead of squeezing the title to nothing.

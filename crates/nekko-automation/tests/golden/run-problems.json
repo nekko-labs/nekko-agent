@@ -1,0 +1,1127 @@
+[
+  {
+    "case": "command",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "no rule to make target",
+          "error": "Command failed (exit code 2)"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Command failed (exit code 2)",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "time out",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "",
+          "error": "Timed out after 600s"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Timed out after 600s",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "network",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "curl: (6) Could not resolve host: x",
+          "error": "x"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" could not reach the internet or the service it uses.",
+      "reason": {
+        "kind": "network"
+      }
+    }
+  },
+  {
+    "case": "setup",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "hypergate: needs-setup id=gmail name=\"Gmail\"",
+          "error": "x"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" needs Gmail. Connect it in Hypergate to finish setup.",
+      "reason": {
+        "kind": "setup",
+        "need": {
+          "kind": "hypergate",
+          "id": "gmail",
+          "label": "Gmail",
+          "stepIds": []
+        }
+      }
+    }
+  },
+  {
+    "case": "access",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "hypergate: needs-access id=gmail name=\"Gmail\"",
+          "error": "x"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" may not use Gmail yet. Allow it in Hypergate.",
+      "reason": {
+        "kind": "setup",
+        "need": {
+          "kind": "hypergate",
+          "id": "gmail",
+          "label": "Gmail",
+          "stepIds": [],
+          "access": true
+        }
+      }
+    }
+  },
+  {
+    "case": "circles",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make",
+        "onSuccess": {
+          "goto": "step",
+          "stepId": "x"
+        }
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" was reached 10 times without the run converging, so it was stopped.",
+      "reason": {
+        "kind": "circles"
+      },
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "lost step",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make",
+        "onSuccess": {
+          "goto": "step",
+          "stepId": "gone"
+        }
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" routes to a step that no longer exists.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "action",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "action",
+        "run": "slack.postMessage"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "Slack postMessage failed: channel_not_found",
+          "error": "Slack postMessage failed: channel_not_found"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Slack postMessage failed: channel_not_found",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "signed out",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "action",
+        "run": "slack.postMessage"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "Slack postMessage failed: invalid_auth",
+          "error": "Slack postMessage failed: invalid_auth"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" is signed out of Slack. Sign in again to carry on.",
+      "reason": {
+        "kind": "signIn",
+        "need": {
+          "kind": "connector",
+          "id": "slack",
+          "label": "Slack",
+          "stepIds": []
+        }
+      }
+    }
+  },
+  {
+    "case": "late setup",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      },
+      {
+        "id": "y",
+        "name": "Do it",
+        "kind": "action",
+        "run": "slack.postMessage"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "y",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "The Slack connector isn't connected. Connect it under Connectors."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" needs Slack. Connect it to finish setup.",
+      "reason": {
+        "kind": "setup",
+        "need": {
+          "kind": "connector",
+          "id": "slack",
+          "label": "Slack",
+          "stepIds": []
+        }
+      }
+    }
+  },
+  {
+    "case": "unknown action",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "action",
+        "run": "nope.nope"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "Unknown action \"nope.nope\". Pick one from the action list in the editor."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Unknown action \"nope.nope\". Pick one from the action list in the editor.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "sends unasked",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "action",
+        "run": "gmail.sendDraft"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "It sends something and needs a step that asks you first. Add one before it."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: It sends something and needs a step that asks you first. Add one before it.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "cannot ask",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "approve",
+        "run": "Go?",
+        "files": [
+          "not-there.pdf"
+        ]
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [],
+      "endedAt": 1000,
+      "message": "\"Do it\" could not ask. This automation's folder is not there.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "cannot ask in a checkout",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "approve",
+        "run": "Go?"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "connector",
+      "triggerLabel": "GitHub · o/r · pr_opened",
+      "startedAt": 1000,
+      "steps": [],
+      "endedAt": 1000,
+      "message": "\"Do it\" could not ask. A run in a pull request's checkout cannot wait.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "untrusted",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "connector",
+      "triggerLabel": "GitHub · o/r · pr_opened",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "Shell and nested workflow steps cannot run for an untrusted PR. Review by reading the code instead."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Shell and nested workflow steps cannot run for an untrusted PR. Review by reading the code instead.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "no checkout",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "connector",
+      "triggerLabel": "GitHub · o/r · pr_opened",
+      "startedAt": 1000,
+      "steps": [],
+      "endedAt": 1000,
+      "message": "Run failed: could not check out PR #42: fatal: couldn't find remote ref",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "no model",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      },
+      {
+        "id": "y",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "success",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": ""
+        },
+        {
+          "stepId": "y",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "No model configured. Pick a default provider and model in Models."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" needs a model. Connect it to finish setup.",
+      "reason": {
+        "kind": "setup",
+        "need": {
+          "kind": "model",
+          "id": "model",
+          "label": "a model",
+          "stepIds": []
+        }
+      }
+    }
+  },
+  {
+    "case": "cloud model",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "This workflow uses local models only; Cloud is not local."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: This workflow uses local models only; Cloud is not local.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "no skill",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "skill",
+        "run": "gone"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "No skill matches \"gone\"."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: No skill matches \"gone\".",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "empty",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "  "
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "This step has nothing to run."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: This step has nothing to run.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "no answer",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "The model produced no answer for this step."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: The model produced no answer for this step.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "model error",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "error": "HTTP 500: upstream"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: HTTP 500: upstream",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "turn error",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "output": "",
+          "error": "context window exceeded"
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: context window exceeded",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "said fail",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "prompt",
+        "run": "Look"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "sessionId": "s_1",
+          "output": "It is broken.\n⟦FAIL⟧",
+          "error": "The step reported failure."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: The step reported failure.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "nested gone",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "workflow",
+        "run": "gone"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "The workflow this step triggers no longer exists."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: The workflow this step triggers no longer exists.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "nested itself",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "workflow",
+        "run": "id-1"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "\"Build\" could not start (already running, or it has no steps)."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: \"Build\" could not start (already running, or it has no steps).",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "unknown kind",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "mystery",
+        "run": "x"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "error": "Step did not run."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: Step did not run.",
+      "failStreak": 1
+    }
+  },
+  {
+    "case": "too deep",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "workflow",
+        "run": "id-11"
+      }
+    ],
+    "run": {
+      "id": "id-13",
+      "workflowId": "id-11",
+      "status": "failure",
+      "triggerKind": "manual",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "failure",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000,
+          "output": "\"Build\" finished: failure",
+          "error": "\"Do it\" failed: \"Do it\" failed: \"Do it\" failed: Nested workflows go no deeper than 3 levels."
+        }
+      ],
+      "endedAt": 1000,
+      "message": "\"Do it\" failed: \"Do it\" failed: \"Do it\" failed: \"Do it\" failed: Nested workflows go no deeper than 3 levels."
+    }
+  },
+  {
+    "case": "full line",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-53",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "startedAt": 1000,
+      "steps": [],
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "endedAt": 1000,
+      "message": "Not started: 50 events were already waiting for this one.",
+      "reason": {
+        "kind": "busy"
+      }
+    }
+  },
+  {
+    "case": "quit in the middle",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-2",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "startedAt": 1000,
+      "steps": [
+        {
+          "stepId": "x",
+          "status": "skipped",
+          "attempt": 1,
+          "startedAt": 1000,
+          "endedAt": 1000
+        }
+      ],
+      "endedAt": 1000,
+      "message": "Interrupted: Nekko Agent stopped while this run was in progress.",
+      "reason": {
+        "kind": "interrupted"
+      }
+    }
+  },
+  {
+    "case": "quit before",
+    "steps": [
+      {
+        "id": "x",
+        "name": "Do it",
+        "kind": "shell",
+        "run": "make"
+      }
+    ],
+    "run": {
+      "id": "id-52",
+      "workflowId": "id-1",
+      "status": "failure",
+      "triggerKind": "git",
+      "startedAt": 1000,
+      "steps": [],
+      "triggerLabel": "GitHub · push · o/r · b1",
+      "endedAt": 1000,
+      "message": "Interrupted: Nekko Agent stopped before this run could start.",
+      "reason": {
+        "kind": "interrupted"
+      }
+    }
+  }
+]

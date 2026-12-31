@@ -4,12 +4,14 @@ import NekkoKit
 import NekkoProtocol
 
 /// "Ask my computer" for Shortcuts, Siri and Spotlight: starts a chat on the
-/// active computer with its default model and opens it, so a run can be
-/// kicked off hands-free. With the app lock on, nothing is sent until it is passed.
+/// active computer with its default model, without opening the app; the Lock
+/// Screen card shows how it goes. iOS asks for an unlocked iPhone first, which
+/// stands in for the app lock here: nothing from a chat is shown or read aloud.
 struct AskComputerIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask my computer"
     static let description = IntentDescription("Start a chat with Nekko Agent on your computer.")
-    static let openAppWhenRun = true
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Message", requestValueDialog: "What should your computer do?")
     var message: String
@@ -19,14 +21,18 @@ struct AskComputerIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let app = AppModel.shared
-        guard await app.passAppLock() else {
-            return .result(dialog: "Unlock Nekko Agent, then ask again. Nothing was sent.")
-        }
+        let time = BackgroundTime("nekko.ask")
+        defer { time.end() }
         app.start(force: true)
-        guard let id = try await app.startChat(message) else {
-            return .result(dialog: "Pair a computer in Nekko Agent first.")
+        app.store.resume()
+        do {
+            guard try await app.startChat(message) != nil else {
+                return .result(dialog: "Pair a computer in Nekko Agent first.")
+            }
+        } catch {
+            // Said, not thrown: Siri replaces a thrown error with words of its own.
+            return .result(dialog: "\(error.localizedDescription)")
         }
-        app.openChat = id
         return .result(dialog: "Started on \(app.store.active?.name ?? "your computer").")
     }
 }
@@ -49,7 +55,7 @@ struct NeedsYouIntent: AppIntent {
 struct NekkoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskComputerIntent(),
-                    phrases: ["Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
+                    phrases: ["Ask \(.applicationName)", "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
                     shortTitle: "Ask my computer",
                     systemImageName: "desktopcomputer")
         AppShortcut(intent: NeedsYouIntent(),

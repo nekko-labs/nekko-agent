@@ -72,8 +72,8 @@
     <string name="simple_hint_context">Quão cheia esta conversa está, em tokens</string>
     <string name="simple_item_run">Configurações de execução</string>
     <string name="simple_hint_run">Offline, anônimo, branch do Git e estilo de ferramentas, no menu do modelo</string>
-    <string name="simple_item_thinking">Raciocínio e passos de ferramentas</string>
-    <string name="simple_hint_thinking">O que o modelo pensou e cada passo</string>
+    <string name="simple_item_thinking">Raciocínio</string>
+    <string name="simple_hint_thinking">O que o modelo pensou, dentro de cada grupo de etapas de trabalho</string>
     <string name="simple_item_pr">Status da pull request</string>
     <string name="simple_hint_pr">O chip de PR. Só enquanto esta conversa tiver uma pull request</string>
     <string name="simple_item_git">Git</string>

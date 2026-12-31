@@ -162,7 +162,7 @@ export const CONNECTOR_GROUPS: { id: ConnectorGroup; label: string }[] = [
 // ---------------------------------------------------------------------------
 
 /** A service a connector account signs in to. One sign-in can serve several products. */
-export type AccountProvider = 'google' | 'microsoft' | 'atlassian' | 'linear' | 'trello' | 'discord';
+export type AccountProvider = 'google' | 'microsoft' | 'atlassian' | 'linear' | 'trello' | 'discord' | 'slack';
 
 /** What a provider's sign-in can turn on, in wizard order. */
 export const ACCOUNT_PROVIDERS: {
@@ -178,6 +178,7 @@ export const ACCOUNT_PROVIDERS: {
   { id: 'linear', label: 'Linear', products: ['linear'], keyFallback: ['linear'] },
   { id: 'trello', label: 'Trello', products: ['trello'], keyFallback: ['trello'] },
   { id: 'discord', label: 'Discord', products: ['discord'], keyFallback: ['discord'] },
+  { id: 'slack', label: 'Slack', products: ['slack'], keyFallback: ['slack'] },
 ];
 
 /** The provider a product belongs to, when it signs in through one. */
@@ -202,6 +203,12 @@ export interface AccountProduct {
   selection?: Record<string, string[]>;
   /** Set when the sign-in did not grant this product's scopes (unticked on the consent screen, or an admin must approve). */
   missing?: 'declined' | 'needs-admin';
+  /** Gmail only: the person turned on "Save drafts and send email" (needs `composeGranted`). Absent means off. */
+  compose?: boolean;
+  /** Gmail only: Google has allowed drafts and sending for this sign-in. It stays when the switch is turned off. */
+  composeGranted?: boolean;
+  /** Gmail only: the last sign-in for it came back without the permission (unticked on Google's page). */
+  composeMissing?: 'declined';
 }
 
 /** Where an account's sign-in stands. */
@@ -240,6 +247,11 @@ export interface AccountBeginOptions {
   accountId?: string;
   /** An email to preselect on the provider's account chooser. */
   loginHint?: string;
+  /**
+   * `compose` adds "Save drafts and send email" to the Google account in `accountId`: the sign-in asks for
+   * that one scope. Never part of a default sign-in; `read` (the default) asks only for reads.
+   */
+  access?: 'read' | 'compose';
 }
 
 /** `connectorAccount:begin`'s answer: open `authUrl` in the browser. */

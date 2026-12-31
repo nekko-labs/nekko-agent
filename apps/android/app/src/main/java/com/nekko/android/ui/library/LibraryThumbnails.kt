@@ -24,14 +24,29 @@ object LibraryThumbnails {
 
     fun cached(key: String): ImageBitmap? = cache[key]
 
-    fun clear() = cache.clear()
+    private var generation = 0L
+
+    @Synchronized fun invalidate(fileKey: String) {
+        generation++
+        cache.removeWhere { it.startsWith("$fileKey|") }
+    }
+
+    @Synchronized fun clear() {
+        generation++
+        cache.clear()
+    }
 
     /** The picture for [key], from the cache or decoded from what [read] answers. Null when there is none, or it is not a picture. */
     suspend fun load(context: Context, key: String, width: Int, height: Int, read: suspend () -> ByteArray?): ImageBitmap? {
         cached(key)?.let { return it }
         watch(context.applicationContext)
         return withContext(Dispatchers.Default) {
-            read()?.let { decode(it, width, height) }?.also { cache.put(key, it, it.width.toLong() * it.height * 4) }
+            val started = synchronized(this@LibraryThumbnails) { generation }
+            val image = read()?.let { decode(it, width, height) } ?: return@withContext null
+            synchronized(this@LibraryThumbnails) {
+                if (started != generation) null
+                else image.also { cache.put(key, it, it.width.toLong() * it.height * 4) }
+            }
         }
     }
 

@@ -101,7 +101,13 @@ object MermaidRenderer {
         }
     }
 
-    private suspend fun render(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart): Drawing {
+    /** Library owns the still and clears it on sign-out. Don't also keep a copy in the chat cache. */
+    internal suspend fun still(context: Context, source: String, width: Int): Bitmap = mutex.withLock {
+        if (MermaidRules.decide(source, closed = true) == MermaidRules.Decision.TOO_LARGE) throw Failure.TOO_LARGE
+        render(context.applicationContext, source, false, width, 1f, keep = false).image
+    }
+
+    private suspend fun render(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart, keep: Boolean = true): Drawing {
         val started = System.currentTimeMillis()
         val out = withContext(Dispatchers.Main) {
             val web = webView(context)
@@ -133,6 +139,7 @@ object MermaidRenderer {
         val bytes = Base64.decode(png.substringAfter(','), Base64.DEFAULT)
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Failure("The diagram couldn’t be drawn: no image")
         val drawing = Drawing(image, svg)
+        if (!keep) return drawing
         val k = key(context, source, dark, width, scale, theme)
         memory.put(k, drawing)
         withContext(Dispatchers.IO) {

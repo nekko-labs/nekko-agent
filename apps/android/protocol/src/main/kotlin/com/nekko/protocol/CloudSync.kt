@@ -144,6 +144,8 @@ class CloudSync(
     /** What the screens show. */
     data class View(
         val account: Account? = null,
+        /** The profile's name, colour and icon while signed in, the same as on the person's computers. */
+        val look: ProfileLook? = null,
         val signedIn: Boolean = false,
         val phase: Phase = Phase.SIGNED_OUT,
         val devices: List<Device> = emptyList(),
@@ -198,6 +200,8 @@ class CloudSync(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var state = State()
     private var hasToken = false
+    /** The profile's look as last read, with the account and revision it was read at. */
+    private var look: SavedLook? = null
     private var hasKeys = false
     private var chats: List<Chat> = emptyList()
     private var devices: List<Device> = emptyList()
@@ -210,6 +214,7 @@ class CloudSync(
     private var reachDirty = false
     /** The Library files' index (metadata only; bytes and thumbnails are files kept by [library]). */
     private var libraryEntries: Map<String, LibraryEntry> = emptyMap()
+    private val previewKeys = mutableMapOf<String, String>()
     private var libraryDirty = false
     /** Each share's id and key, so Copy link gives the same link every time. Sealed in their own slot, and gone with the account's keys. */
     private var shareRecords: Map<String, ShareRecord> = emptyMap()
@@ -229,10 +234,13 @@ class CloudSync(
     suspend fun load() {
         state = secrets.get(STATE)?.let { runCatching { json.decodeFromString(State.serializer(), it) }.getOrNull() } ?: State()
         hasToken = secrets.get(TOKEN) != null
+        look = secrets.get(LOOK)?.let { runCatching { json.decodeFromString(SavedLook.serializer(), it) }.getOrNull() }
         hasKeys = state.keyId?.let { keyring(it) } != null
         joinCode = if (state.waiting) secrets.get(JOIN_CODE) else null
         chats = decodeChats(files?.load())
         libraryEntries = LibraryRecords.decodeIndex(library?.loadIndex()).associateBy { it.key }
+        previewKeys.clear()
+        libraryEntries.values.forEach { file -> file.objectId?.let { previewKeys[it] = file.key } }
         shareRecords = ShareRecord.decode(secrets.get(SHARES))
         reachRecords = secrets.get(REACH)?.let { runCatching { (json.parseToJsonElement(it) as JsonObject).mapValues { e -> (e.value as JsonPrimitive).content } }.getOrNull() } ?: emptyMap()
         publish()
@@ -252,7 +260,7 @@ class CloudSync(
 
     private fun publish() {
         mutable.value = View(
-            account = state.account, signedIn = signedIn, phase = phase(), devices = devices, chats = chats, syncing = syncing,
+            account = state.account, look = if (signedIn) look?.look?.let(ProfileLook::from) ?: ProfileLook.FIRST else null, signedIn = signedIn, phase = phase(), devices = devices, chats = chats, syncing = syncing,
             chatGroupNames = if (signedIn) state.chatGroupNames else emptyMap(),
             error = error, lastSyncAt = lastSyncAt, accountSyncs = remoteKeyId != null, waitingForApproval = state.waiting, joinCode = joinCode,
             // Signing out takes the account's computers away; they come back from the kept records on the next sign-in.
@@ -269,6 +277,7 @@ class CloudSync(
     /** Delete every Library file, thumbnail and the index from this phone. */
     private suspend fun clearLibrary() {
         libraryEntries = emptyMap()
+        previewKeys.clear()
         libraryDirty = false
         library?.clear()
     }
@@ -366,6 +375,7 @@ class CloudSync(
             devices = emptyList()
             remoteKeyId = null
         }
+        if (look != null && look?.account != a.id) keepLook(null)
         secrets.set(TOKEN, token)
         hasToken = true
         state = state.copy(account = a, keysAccount = a.id)
@@ -425,6 +435,7 @@ class CloudSync(
         synced = false
         // Library files leave with the sign-in; the next sign-in reads them again.
         clearLibrary()
+        keepLook(null)
         save()
         if (t != null) runCatching { request("DELETE", path("/v1/auth/session"), token = t) }
     }
@@ -555,6 +566,7 @@ class CloudSync(
         boundDevice = null
         proven = null
         forgetKeys()
+        keepLook(null)
         save()
         if (t != null) {
             try {
@@ -569,6 +581,7 @@ class CloudSync(
         val t = token()
         val me = request("GET", path("/v1/auth/me"), token = t)
         state = state.copy(account = account(me["account"]))
+        readLook((me["account"] as? JsonObject)?.get("lookRev")?.let { it as? JsonPrimitive }?.longOrNull, t)
         val remote = request("GET", path("/v1/sync/state"), token = t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.epoch("currentKeyId")
@@ -584,6 +597,32 @@ class CloudSync(
             )
         }
         save()
+    }
+
+    @Serializable
+    private data class SavedLook(val account: String, val rev: Long, val look: JsonObject)
+
+    private suspend fun keepLook(next: SavedLook?) {
+        look = next
+        secrets.set(LOOK, next?.let { json.encodeToString(SavedLook.serializer(), it) })
+    }
+
+    /**
+     * Reads the profile's look when the account says it moved. A failure keeps the one shown; the next refresh
+     * tries again. An older Nekko Cloud sends no [rev].
+     */
+    private suspend fun readLook(rev: Long?, token: String) {
+        val id = state.account?.id ?: return
+        if (rev == null || rev <= 0 || look?.let { it.account == id && it.rev == rev } == true) return
+        val v = try {
+            request("GET", path("/v1/account/profile"), token = token)
+        } catch (_: CloudError) {
+            return
+        }
+        val read = v["look"] as? JsonObject ?: return
+        val got = (v["lookRev"] as? JsonPrimitive)?.longOrNull ?: return
+        if (ProfileLook.from(read) == null || state.account?.id != id || secrets.get(TOKEN) != token) return
+        keepLook(SavedLook(id, got, read))
     }
 
     // ---- Joining ----
@@ -796,13 +835,48 @@ class CloudSync(
         return true
     }
 
+    // Keep ordinary deltas and empty-cache restores to one HTTP request. On a replay with
+    // offline pictures, resolve the entire page before committing even the first sequence.
+    private suspend fun pullPage(t: String, replay: Boolean): JsonObject {
+        val url = "/v1/sync/pull?since=${state.cursor}&limit=200"
+        val skip = !libraryOn() || library == null
+        val defer = skip || replay
+        val page = request("GET", path(if (defer) "$url&previews=defer" else url), token = t)
+        if (!defer || skip || page.bool("previewBatches") != true) return page
+        val rows = page.arr("objects").filterIsInstance<JsonObject>()
+        val markers = rows.filter { it.str("collection") == "library-preview" && it.str("blob") == null }
+        val missing = markers.filter { row ->
+            val id = row.str("objectId")
+            val entry = previewKeys[id]?.let { libraryEntries[it] }
+            entry == null || !entry.hasThumb || entry.previewRevision != row.long("revision") ||
+                rows.any { it.str("collection") == "library" && it.str("objectId") == id && it.long("revision") != state.revisions[id] }
+        }
+        if (missing.isEmpty()) return page
+        val filled = mutableMapOf<JsonObject, JsonObject>()
+        for (chunk in missing.chunked(32)) {
+            val body = buildJsonObject { put("objectIds", buildJsonArray { chunk.forEach { add(JsonPrimitive(it.str("objectId"))) } }) }
+            val batch = request("POST", path("/v1/sync/previews"), body, token = t).arr("objects").filterIsInstance<JsonObject>()
+            for (marker in chunk) {
+                // A concurrent replacement or deletion can win between requests. Refetch
+                // the normal page at the same cursor, never skip a missing offline still.
+                val match = batch.firstOrNull { candidate ->
+                    candidate.str("blob") != null && marker.all { (k, v) -> candidate[k] == v }
+                } ?: return request("GET", path(url), token = t)
+                filled[marker] = match
+            }
+        }
+        return JsonObject(page + ("objects" to JsonArray(rows.map { filled[it] ?: it })))
+    }
+
     /** Pull and apply everything new. False when it stopped at a record under a newer key epoch than this phone holds (it stays unread until then). */
     private suspend fun pull(t: String): Boolean {
         val accountId = state.account?.id ?: return true
         val byId = chats.associateBy { it.id }.toMutableMap()
+        val replay = state.cursor == 0L && libraryEntries.values.any { it.hasThumb && it.previewRevision > 0 }
         try {
             while (true) {
-                val page = request("GET", path("/v1/sync/pull?since=${state.cursor}&limit=200"), token = t)
+                val page = pullPage(t, replay)
+                if (state.account?.id != accountId) return false
                 val objects = page.arr("objects")
                 for (e in objects) {
                     val o = e as? JsonObject ?: continue
@@ -837,6 +911,32 @@ class CloudSync(
         val rev = o.long("revision")?.takeIf { it >= 1 } ?: return
         val kid = o.epoch("keyId")?.takeIf { it == state.keyId } ?: return
         val blob = o.str("blob") ?: return
+        // The preview and file share an opaque id, not a revision sequence.
+        if (collection == "library-preview") {
+            val files = library ?: return
+            if (!libraryOn() || blob.length > 22_000) return
+            val kr = keyring(kid) ?: return
+            val parent = state.revisions[oid] ?: return
+            // Upgrade previously indexed files once without downloading their originals.
+            if (oid !in previewKeys) {
+                for (entry in libraryEntries.values) {
+                    if (entry.objectId != null) continue
+                    val local = LibraryRecords.localId(entry.deviceId, entry.path)
+                    previewKeys[SyncCrypto.objectId(kr, "library", local)] = entry.key
+                }
+            }
+            val entry = libraryEntries[previewKeys[oid] ?: return] ?: return
+            if (rev <= entry.previewRevision || entry.thumbOnly) return
+            val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+            val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
+            if (v.long("v") != 1L || v.long("fileRevision") != parent) return
+            val url = v.str("thumb")?.takeIf { it.length <= 12_000 } ?: return
+            val thumb = LibraryRecords.thumbBytes(url) ?: return
+            files.putThumbnail(entry.key, thumb)
+            libraryEntries = libraryEntries + (entry.key to entry.copy(hasThumb = true, previewRevision = rev, objectId = oid))
+            libraryDirty = true
+            return
+        }
         val backfillChat = !state.chatGroupsBackfilled && collection == "chat"
         state.revisions[oid]?.let { if (it > rev || (it == rev && !backfillChat)) return }
         val kr = keyring(kid) ?: return
@@ -914,11 +1014,13 @@ class CloudSync(
                         is LibraryRecord.File -> {
                             // The bytes go to disk now and are not kept in memory.
                             files.put(rec.entry.key, rec.data, rec.thumb)
-                            libraryEntries = libraryEntries + (rec.entry.key to rec.entry)
+                            previewKeys[oid] = rec.entry.key
+                            libraryEntries = libraryEntries + (rec.entry.key to rec.entry.copy(objectId = oid))
                         }
                         is LibraryRecord.Deleted -> {
                             val key = LibraryRecords.key(rec.deviceId, rec.path)
                             files.remove(key)
+                            previewKeys.remove(oid)
                             libraryEntries = libraryEntries - key
                         }
                     }
@@ -1120,6 +1222,7 @@ class CloudSync(
     suspend fun forgetAll() {
         forgetKeys()
         secrets.set(VISITOR, null)
+        keepLook(null)
         secrets.set(TOKEN, null)
         hasToken = false
         state = State()
@@ -1329,6 +1432,8 @@ class CloudSync(
         internal const val SHARES = "cloud.shares"
         /** A proven address with no account: it opens files shared with that address for 30 days, and nothing else. */
         internal const val VISITOR = "cloud.visitor"
+        /** The profile's look, with the account and revision it was read at. */
+        internal const val LOOK = "cloud.look"
         internal fun keyringSlot(epoch: Long) = "cloud.keyring.$epoch"
 
         internal fun accountLocalId(epoch: Long) = "epoch-$epoch"

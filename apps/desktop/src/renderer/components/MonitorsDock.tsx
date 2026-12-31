@@ -868,7 +868,7 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
 }
 
 /** What a connected computer's `engine:status` carries of its Model Server settings (`PHONE_MODEL_SERVER_VIEW`). */
-interface ComputerModelServerSettings { maxLoaded?: number; idleTtlSeconds?: number; jitLoad?: boolean; clientModelSettings?: boolean }
+export interface ComputerModelServerSettings { maxLoaded?: number; idleTtlSeconds?: number; jitLoad?: boolean; clientModelSettings?: boolean }
 
 const IDLE_CHOICES: Array<[number, string]> = [[300, '5 minutes'], [900, '15 minutes'], [3600, '1 hour'], [0, 'Never']];
 
@@ -886,7 +886,7 @@ export function ComputerModelServer({ id, server, resident, change }: { id: stri
   }, [id]);
   const locked = server.clientModelSettings === false;
   const loadable = library.filter((m) => !resident.includes(m.id));
-  return <div className="monitors-dock__model-server" data-computer-model-server>
+  return <div className="monitors-dock__model-server space-y-2" data-computer-model-server>
     <div className="monitors-dock__metric-row">
       <select className="input py-0.5 text-2xs" aria-label="Load a model" disabled={locked || loadable.length === 0} value="" onChange={(e) => { if (e.target.value) change('model:load', [ENGINE_PROVIDER_ID, e.target.value]); }}>
         <option value="">Load a model…</option>

@@ -30,10 +30,18 @@ final class ComposerMorph {
     func open(_ entry: AppModel.ComposerEntry = .text) {
         guard !isOpen else { return }
         self.entry = entry
-        landing?.cancel(); stage?.cancel()
-        mounted = true
+        landing?.cancel()
         isOpen = true
         Haptics.tap()
+        // Still closing: it is on screen already. Otherwise its `onAppear` starts the motion.
+        if mounted { rise() } else { mounted = true }
+    }
+
+    /// Grow open. Only once the composer is on screen: views built in the same update that changes `p` miss the
+    /// change, and stayed faded out from the second opening on.
+    func rise() {
+        guard isOpen, !held else { return }
+        stage?.cancel()
         if reduceMotion {
             // A 160 ms crossfade, with Nekko already in place.
             withAnimation(.easeOut(duration: 0.16)) { p = 1; paws = 1; head = 1; greeting = 1 }
@@ -119,22 +127,7 @@ final class ComposerMorph {
     func reopen() {
         held = false
         isOpen = true
-        if reduceMotion {
-            withAnimation(.easeOut(duration: 0.16)) { p = 1; paws = 1; head = 1; greeting = 1 }
-            return
-        }
-        withAnimation(Self.spring(0.26)) { p = 1 }
-        stage = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(70))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.08)) { self?.paws = 1 }
-            try? await Task.sleep(for: .milliseconds(30))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.13)) { self?.head = 1 }
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
-            withAnimation(Self.spring(0.15)) { self?.greeting = 1 }
-        }
+        rise()
     }
 }
 

@@ -483,6 +483,102 @@ async fn the_daemon_runs_workflows_with_shell_prompt_and_webhook() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// Quitting ends the running step's process. That must not fail its run and
+/// give its turn to a waiting event, which the quit would then cut short.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_leaves_waiting_events_for_the_next_start() {
+    let data = std::env::temp_dir().join(format!("nekkod-workflow-quit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let work = data.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(data.join("settings.json"), json!({ "workspaces": [{ "id": "w1", "path": work }] }).to_string())
+        .unwrap();
+    let log = || std::fs::read_to_string(work.join("log")).unwrap_or_default();
+    let mut d = start_with(&data);
+
+    // One process ignores SIGTERM, which keeps the daemon alive for its grace period.
+    let flow = |name: &str, run: &str| {
+        json!([{ "name": name, "workspaceId": "w1", "steps": [{ "id": "a", "name": "Wait", "kind": "shell", "run": run }],
+            "triggers": [{ "id": name, "kind": "webhook", "webhookSecret": "sekret" }] }])
+    };
+    let slow = flow("Slow", "echo start-{{trigger.n}} >> log; [ -e go ] || sleep 60");
+    let stubborn = flow("Stubborn", "trap '' TERM; echo stubborn >> log; for i in 1 2 3 4 5 6; do sleep 1; done");
+    post(d.port, "workflow:create", slow, Some(TOKEN)).await;
+    post(d.port, "workflow:create", stubborn, Some(TOKEN)).await;
+    let port = d.port;
+    let hook = |slug: &'static str, n: u32| async move {
+        let sent = post(port, "workflow:webhook", json!([slug, "sekret", { "n": n }]), Some(TOKEN));
+        let _ = tokio::time::timeout(Duration::from_millis(500), sent).await;
+    };
+    hook("stubborn", 0).await;
+    for n in 1..=3 {
+        hook("slow", n).await;
+    }
+    let started = log();
+    assert!(started.contains("stubborn") && started.contains("start-1"), "{started}");
+
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(d.child.id() as i32, libc::SIGTERM) };
+    let child = std::sync::Mutex::new(&mut d.child);
+    until("nekkod to exit on SIGTERM", Duration::from_secs(15), || async { child.lock().unwrap().try_wait().unwrap() })
+        .await;
+    assert_eq!(log(), started, "nothing started during the quit");
+
+    std::fs::write(work.join("go"), "").unwrap();
+    let next = start_with(&data);
+    until("the waiting events to run", Duration::from_secs(15), || async {
+        (log() == format!("{started}start-2\nstart-3\n")).then_some(())
+    })
+    .await;
+    let runs = until("the last run to end", Duration::from_secs(10), || async {
+        let runs: Value = serde_json::from_str(&std::fs::read_to_string(data.join("workflow-runs.json")).ok()?).ok()?;
+        runs.as_array()?.iter().all(|r| r["status"] != "running" && r["status"] != "queued").then_some(runs)
+    })
+    .await;
+    let said = |n: usize| runs[n]["message"].as_str().unwrap_or("").to_string();
+    assert!(said(0).starts_with("Interrupted") && said(1).starts_with("Interrupted"), "{runs}");
+    assert_eq!((&runs[2]["status"], &runs[3]["status"]), (&json!("success"), &json!("success")), "{runs}");
+    drop(next);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Stopping the automations waits for a write in progress. One that never ends
+/// must not keep the daemon alive past its shutdown deadline.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stuck_automation_write_does_not_hold_up_a_quit() {
+    let data = std::env::temp_dir().join(format!("nekkod-workflow-stuck-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let work = data.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(data.join("settings.json"), json!({ "workspaces": [{ "id": "w1", "path": work }] }).to_string())
+        .unwrap();
+    let mut d = start_with(&data);
+    let flow = json!([{ "name": "Stuck", "workspaceId": "w1",
+        "steps": [{ "id": "a", "name": "Note", "kind": "shell", "run": "echo ran >> log" }],
+        "triggers": [{ "id": "t", "kind": "webhook", "webhookSecret": "sekret" }] }]);
+    post(d.port, "workflow:create", flow, Some(TOKEN)).await;
+
+    // Nobody writes to this pipe, so storing the event hangs, holding the lock the quit takes.
+    let events = data.join("workflow-events.json");
+    let _ = std::fs::remove_file(&events);
+    assert!(std::process::Command::new("mkfifo").arg(&events).status().unwrap().success());
+    let sent = post(d.port, "workflow:webhook", json!(["stuck", "sekret", {}]), Some(TOKEN));
+    assert!(tokio::time::timeout(Duration::from_secs(1), sent).await.is_err(), "the write hangs");
+
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(d.child.id() as i32, libc::SIGTERM) };
+    let child = std::sync::Mutex::new(&mut d.child);
+    let exit = until("nekkod to exit on SIGTERM", Duration::from_secs(20), || async {
+        child.lock().unwrap().try_wait().unwrap()
+    })
+    .await;
+    assert_eq!(exit.code(), Some(1), "the deadline ended it, so the write was stuck");
+    assert!(!work.join("log").exists(), "the run never started");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 fn git_at(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])

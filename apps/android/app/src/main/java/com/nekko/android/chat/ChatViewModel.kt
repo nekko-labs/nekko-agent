@@ -26,6 +26,7 @@ import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.ComputersState
 import com.nekko.android.data.PhonePrefs
 import com.nekko.android.monitors.EXPERT_MODE
+import com.nekko.android.monitors.WORKING_STEPS
 import com.nekko.android.data.PillPlace
 import com.nekko.android.data.StarAsk
 import com.nekko.android.data.SimpleMode
@@ -151,6 +152,9 @@ class ChatViewModel(
     /** Simple or Expert (the phone's choice, every chat); always Simple without prefs (tests, previews). */
     val expert: StateFlow<Boolean> = phonePrefs?.flow(EXPERT_MODE) ?: MutableStateFlow(false)
     fun setExpert(on: Boolean) { phonePrefs?.set(EXPERT_MODE, on) }
+
+    /** How much of a reply's working steps shows (the phone's choice, every chat); Smart without prefs. */
+    val workingSteps: StateFlow<com.nekko.protocol.WorkingSteps> = phonePrefs?.flow(WORKING_STEPS) ?: MutableStateFlow(com.nekko.protocol.WorkingSteps.SMART)
 
     /** Where the mode pill rests (the phone's choice, shared with the chats list). */
     val pillPlace: StateFlow<PillPlace> = phonePrefs?.flow(PillPlace.KEY) ?: MutableStateFlow(PillPlace.DEFAULT)

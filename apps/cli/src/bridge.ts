@@ -154,11 +154,32 @@ export const SIMULATOR_TOOL = {
   },
 };
 
+/**
+ * The person's word before macOS asks (spec/desktop/system-permission-card.md),
+ * offered on a Mac where the Claude policy allows Nekko tools. The same tool as
+ * a Nekko engine chat's (crates/nekko-turn/src/system_permission.rs).
+ */
+export const SYSTEM_PERMISSION_TOOL = {
+  name: 'request_system_permission',
+  description:
+    'Ask the user to let Nekko Agent control another Mac app (Pages, Finder, Mail, System Events), before you run a command that does, such as osascript with `tell application`. ' +
+    'The chat shows your reason first, and macOS asks only if the user agrees. Answers at once when it is already allowed. ' +
+    'Prefer a way that needs no other app when there is one. If the user says no, do not ask again: use another way.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      app: { type: 'string', description: 'The app\'s name as macOS shows it, e.g. "Pages", or its bundle id.' },
+      reason: { type: 'string', description: 'One short line the user reads: what you will do with the app, e.g. "To export the contract as a PDF."' },
+    },
+    required: ['app', 'reason'],
+  },
+};
+
 type NekkoTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
 /** The Nekko tools a bridge may be told to offer, by name. */
 const NEKKO_TOOLS: Record<string, NekkoTool> = Object.fromEntries(
-  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, SIMULATOR_TOOL].map((t) => [t.name, t]),
+  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, SIMULATOR_TOOL, SYSTEM_PERMISSION_TOOL].map((t) => [t.name, t]),
 );
 
 /** `--tools a,b`: the known Nekko tools nekkod asked this bridge to offer. */

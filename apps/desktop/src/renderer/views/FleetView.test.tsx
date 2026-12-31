@@ -133,3 +133,21 @@ it('offers a waiting prompt only to a computer large enough for it', () => {
   expect(couldTake({ ...big, tier: 'Quick' }, q)).toHaveLength(0);
   expect(couldTake({ ...big, paused: true }, q)).toHaveLength(0);
 });
+
+it('draws Allocation as a map with New automations on, and changes a computer from it', async () => {
+  const tab = () => click([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Allocation'));
+  await tab();
+  expect($('[data-fleet-allocation]')).toBeNull();
+  await act(async () => useStore.setState({ settings: { ...useStore.getState().settings, experimental: { newAutomations: true } } } as never));
+  await tab();
+  const map = $('[data-fleet-allocation]');
+  expect(map.textContent).toContain('Heavy tasks');
+  expect(map.textContent).toContain('big-32b');
+  await click([...map.querySelectorAll('[role=radio], input[type=radio], button')].find((e) => (e.closest('label') ?? e).textContent?.startsWith('Favor dedicated')));
+  expect(readSaved('default').preference).toBe('Dedicated');
+  await click(map.querySelector('[data-flow-computer=vm]'));
+  expect($('[data-fleet-allocation] select').getAttribute('aria-label')).toBe('Build box model');
+  await click(radio('Quick'));
+  expect(readSaved('default').hosts.vm.tier).toBe('Quick');
+  await act(async () => useStore.setState({ settings: { ...useStore.getState().settings, experimental: {} } } as never));
+});

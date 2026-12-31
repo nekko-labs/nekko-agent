@@ -2,7 +2,7 @@
 //! the local Nekko Cloud dev stack. A team account switches `library-cloud` on.
 //! Skipped unless `NEKKO_CLOUD_ITEST_URL` is set:
 //!
-//!   cd apps/nekko-agent-api && DEV_CODE=123456 NEKKO_STAFF_EMAILS=library-itest@example.com npm run dev:local
+//!   cd apps/nekko-agent-api && DEV_PREVIEW_METRICS=1 DEV_CODE=123456 NEKKO_ACCOUNTS_ALLOWED_EMAILS=library-itest@example.com NEKKO_STAFF_EMAILS=library-itest@example.com npm run dev:local
 //!   NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4330 cargo test -p nekko-cloud --test library_live -- --nocapture
 
 use nekko_cloud::vault::FileVault;
@@ -136,6 +136,48 @@ async fn a_library_file_made_on_one_computer_appears_on_the_other() {
     call(&a, "sync:now", json!([])).await.unwrap();
     assert!(remote(&a).is_empty());
 
+    // A late still crosses the network independently of the design. A cached
+    // copy is encrypted, and a stale preview request cannot read a new file.
+    // Deterministic synthetic payload near the WebP URL cap. No pixel decoding here.
+    let thumb = format!("data:image/webp;base64,UklGRgAA{}", "A".repeat(11_800));
+    let mut late = files[0].clone();
+    late["thumbnailData"] = json!(thumb);
+    call(&a, "library:sync", json!([[late]])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    let marked = remote(&b).into_iter().find(|f| f["id"] == copy["id"]).unwrap();
+    assert!(marked.get("thumbnailData").is_none());
+    assert_eq!(marked["fileRevision"], 1);
+    assert_eq!(marked["previewRevision"], 1);
+    let requested = json!([[marked]]);
+    let id = copy["id"].as_str().unwrap();
+    let history = reqwest::Client::new()
+        .get(format!("{url}/v1/sync/history/library/{id}"))
+        .bearer_auth(token(&a))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(history["revisions"], json!([]), "a late preview must not archive the original");
+    for phase in ["cold", "warm"] {
+        let response = call(&b, "library:previews", requested.clone()).await.unwrap();
+        assert_eq!(response[id], thumb);
+        eprintln!("preview {phase}: 1 result, {} data URL bytes", thumb.len());
+    }
+    let cache = b.dir.path().join("cloud/library/.previews");
+    let cached = std::fs::read_dir(cache).unwrap().next().unwrap().unwrap().path();
+    assert!(!std::fs::read_to_string(&cached).unwrap().contains(&thumb));
+    // A damaged entry must miss, refetch and heal without rewriting the file.
+    std::fs::write(&cached, b"damaged").unwrap();
+    for phase in ["repair", "rewarmed"] {
+        assert_eq!(call(&b, "library:previews", requested.clone()).await.unwrap()[id], thumb);
+        eprintln!("preview {phase}: 1 result");
+    }
+    assert_eq!(std::fs::read_to_string(&copy_path).unwrap(), "<h1>Checkout for Kestrel Books</h1>");
     // A changes the design: B's copy follows. Saving the report again unchanged uploads nothing.
     std::fs::write(&design, "<h1>Checkout, second pass</h1>").unwrap();
     let before = std::fs::read(&report).unwrap();
@@ -146,6 +188,7 @@ async fn a_library_file_made_on_one_computer_appears_on_the_other() {
     let copy = remote(&b).into_iter().find(|f| f["originalPath"] == design.to_string_lossy().as_ref()).unwrap();
     assert_eq!(std::fs::read_to_string(copy["path"].as_str().unwrap()).unwrap(), "<h1>Checkout, second pass</h1>");
     assert_eq!(remote(&b).len(), 3);
+    assert_eq!(call(&b, "library:previews", requested).await.unwrap(), json!({}));
 
     // A deletes the report: it leaves B too, copy and all.
     std::fs::remove_file(&report).unwrap();

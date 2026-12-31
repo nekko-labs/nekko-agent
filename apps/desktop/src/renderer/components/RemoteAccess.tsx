@@ -1046,6 +1046,8 @@ function activityAction(channel: string): string {
     case 'workflow:delete':
     case 'task:delete':
       return tx('Deleted an automation');
+    case 'workflow:answer':
+      return tx('Answered an automation that was waiting');
     case 'workflow:cancel':
       return tx('Stopped an automation’s run');
     default:
