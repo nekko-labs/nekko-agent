@@ -110,6 +110,19 @@ describe('local models and provider headings', () => {
     expect(out).not.toContain('data-model-name="true">lmstudio/');
     expect(out).toMatch(/text-sm font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
   });
+  it('offers configuration only for the writable Model Server on this computer', () => {
+    const picker = (id: string, readOnly = false) => renderToStaticMarkup(<ModelPicker expanded open readOnly={readOnly}
+      providers={[{ id, kind: 'llamacpp', label: 'Model Server', enabled: true, baseUrl: '' }]}
+      providerId={id} modelId={null} models={[{ id: 'same-id', providerId: id, name: 'Local model' }]}
+      onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const out = picker('nekko-engine');
+    expect(out).toContain('aria-label="Configure: Local model"');
+    expect(out).toMatch(/<\/button><button[^>]+data-configure-model/);
+    expect(out).not.toContain('data-engine-load-drawer');
+    expect(picker('nekko-engine', true)).not.toContain('data-configure-model');
+    expect(picker('@away:nekko-engine')).not.toContain('data-configure-model');
+    expect(picker('other')).not.toContain('data-configure-model');
+  });
   it('lists a connected computer’s Model Server under Local, name first', () => {
     // An openai-compat provider on loopback: only computerId says it is someone's machine, not a cloud.
     const providers = [
