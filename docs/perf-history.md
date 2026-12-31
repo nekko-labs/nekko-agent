@@ -247,6 +247,17 @@ Conditions: Windows, one `cargo test -p nekko-cloud --test library_live -- --noc
 | Batch request / response body bytes | 61 / 16,594 | 61 / 16,594 |
 
 Four successful reads and two single-item batches imply two hits and two misses. The late preview push had 16,603 request bytes and 99 response bytes, no original upload and no original history. Each client's marker pull was 178 response bytes. The dev-only meter records whole JSON bodies, including any other records on mixed pages, not HTTP headers, TLS, transit compression or production savings. Source: [#6230](https://github.com/nekko-labs/nekko-agent/issues/6230).
+### #6231 Share pending chat photos even during eviction (2026-12-31)
+Area: desktop renderer, chat
+Result: fewer duplicate host calls, with a lower retention ceiling for large photos
+Conditions: Windows, one Vitest run per version of `remoteImages.test.ts` against the original and updated fetch cache. Synthetic fetcher, no real network.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Host calls for 65 distinct URLs plus two concurrent repeats | 67 | 65 |
+| Host calls for nine sequential 4 MiB entries, then newest and oldest again | 9 | 10 |
+
+Why: active reads no longer compete with completed pictures for cache space. The oldest large picture now needs reloading after the 32 MiB source-byte limit. No claim about latency or billed bytes. Source: [#6231](https://github.com/nekko-labs/nekko-agent/issues/6231).
 
 ### #6204 Library reads two visible previews together (2026-12-31)
 Area: desktop renderer, Library

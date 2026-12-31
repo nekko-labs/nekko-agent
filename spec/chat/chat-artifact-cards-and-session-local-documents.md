@@ -46,6 +46,10 @@ Implemented candidate, visual review pending: assistant replies expose explicit 
 
 Desktop and shared renderer: prioritize local raster image cards in view and prefetch nearby cards at idle. Batch and reuse local stills by profile and file revision; do not start a Cloud upload or bypass sandbox, external URL approval, or incognito boundaries. Preserve the original read on open, copy or save. Already attached pictures still use the chat store's existing picture sync, not a second Library upload.
 
+### Attachment and approved remote image reads (#6231)
+
+Desktop and shared renderer: already-attached message pictures and generated pictures with known dimensions request lazy, asynchronous decode. Editing keeps the picture immediately available. This does not change session transfer, original actions, local SVG reading or which URLs may load. Eligible remote images share one pending host read per URL even across more than 60 requests. Completed successes stay in memory up to 60 entries and 32 MiB of source bytes, not a bound on decoded pixels or base64 memory. Retry remains available. No new disk storage or sync. Physical-device speed is unmeasured.
+
 ## Embedded raster images in Android replies (#4535)
 
 Small, supported raster images embedded in Markdown paragraphs or list items appear on their own rows, in message order. The image reserves enough height that it cannot cover nearby prose, inline preview chips, or the next paragraph. Unsupported images fall back to alt text; rendering does not fetch remote content or read files from the paired computer. Verified on an offline Android API 36 emulator with a mixed reply containing a remote image chip and an embedded bitmap.
