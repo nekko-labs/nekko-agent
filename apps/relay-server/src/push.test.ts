@@ -160,6 +160,8 @@ describe('the Live Activity card', () => {
     const card = cardForLevel(odd, 'detailed')!;
     expect(card.chats).toEqual([{ ...chat('a'), finishedAt: 800000000.5 }]);
     expect(card).toEqual({ chats: card.chats, more: 0, listening: false, heard: '' });
+    // An error the user has seen: a flag, not text, so every level keeps it. Only `true` counts.
+    expect(cardForLevel({ chats: [chat('a', { seen: true }), chat('b', { seen: 'yes' })] }, 'minimal')!.chats.map((c) => c.seen)).toEqual([true, undefined]);
     expect(cardForLevel(null, 'detailed')).toBeNull();
     expect(cardForLevel({ chats: 'x' }, 'detailed')).toBeNull();
   });

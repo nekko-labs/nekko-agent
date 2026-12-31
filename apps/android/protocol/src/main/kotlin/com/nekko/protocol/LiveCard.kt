@@ -24,8 +24,8 @@ enum class LiveLevel(val wire: String) {
     }
 }
 
-enum class LiveChatState(val wire: String, val rank: Int) {
-    NEEDS_YOU("needsYou", 0), WORKING("working", 1), WATCHING("watching", 2), DONE("done", 3), FAILED("failed", 4);
+enum class LiveChatState(val wire: String) {
+    NEEDS_YOU("needsYou"), WORKING("working"), WATCHING("watching"), DONE("done"), FAILED("failed");
 
     val finished: Boolean get() = this == DONE || this == FAILED
 
@@ -54,7 +54,22 @@ data class LiveChat(
     val severity: String? = null,
     /** The chat's title for its row on the iPhone card, at most 40 characters; empty at Minimal. */
     val title: String = "",
+    /** The app was opened after this error, so it no longer leads the card. */
+    val seen: Boolean = false,
 ) {
+    /** An error nobody has seen yet, in its first 15 minutes: it leads the card. */
+    fun newError(now: Double): Boolean =
+        state == LiveChatState.FAILED && !seen && finishedAt != null && now - finishedAt <= LiveCard.DONE_TAIL
+
+    /** Sort order on the card, which is the order its headline is picked in. */
+    fun rank(now: Double): Int = when (state) {
+        LiveChatState.NEEDS_YOU -> 0
+        LiveChatState.FAILED -> if (newError(now)) 1 else 5
+        LiveChatState.WORKING -> 2
+        LiveChatState.WATCHING -> 3
+        LiveChatState.DONE -> 4
+    }
+
     companion object {
         /** Anything but the id may be left out; it reads as empty. */
         fun from(e: JsonElement?): LiveChat? {
@@ -71,8 +86,16 @@ data class LiveChat(
                 startedAt = o.dbl("startedAt"),
                 callId = o.str("callId"),
                 severity = o.str("severity"),
+                seen = (o["seen"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
         }
+    }
+}
+
+/** The one thing the card says, most important first; [chat] is null when the card only has a count. */
+data class LiveHeadline(val kind: Kind, val chat: LiveChat? = null) {
+    enum class Kind(val wire: String) {
+        NEEDS_YOU("needsYou"), FAILED("failed"), WORKING("working"), WATCHING("watching"), ALL_DONE("allDone"), NONE("none")
     }
 }
 
@@ -88,6 +111,19 @@ data class LiveCardState(
     val counts: Map<String, Int>? = null,
 ) {
     val focused: LiveChat? get() = chats.firstOrNull { it.id == focusId } ?: chats.firstOrNull()
+
+    /** How many chats are in [state], the ones past the card's eight included. */
+    fun count(state: LiveChatState): Int = (counts?.let { it[state.wire] ?: 0 } ?: chats.count { it.state == state }).coerceAtLeast(0)
+
+    /** The card's headline (the iPhone's `headline(at:)`). */
+    fun headline(now: Double): LiveHeadline {
+        fun of(kind: LiveHeadline.Kind, state: LiveChatState) = LiveHeadline(kind, chats.firstOrNull { it.state == state })
+        if (count(LiveChatState.NEEDS_YOU) > 0) return of(LiveHeadline.Kind.NEEDS_YOU, LiveChatState.NEEDS_YOU)
+        chats.firstOrNull { it.newError(now) }?.let { return LiveHeadline(LiveHeadline.Kind.FAILED, it) }
+        if (count(LiveChatState.WORKING) > 0) return of(LiveHeadline.Kind.WORKING, LiveChatState.WORKING)
+        if (count(LiveChatState.WATCHING) > 0) return of(LiveHeadline.Kind.WATCHING, LiveChatState.WATCHING)
+        return LiveHeadline(if (count(LiveChatState.DONE) + count(LiveChatState.FAILED) > 0) LiveHeadline.Kind.ALL_DONE else LiveHeadline.Kind.NONE)
+    }
 
     companion object {
         fun from(e: JsonElement?): LiveCardState {
@@ -107,8 +143,11 @@ data class LiveCardState(
 object LiveCard {
     const val MAX_CHATS = 8
 
-    /** A finished chat stays on the card this long (seconds). */
+    /** A finished chat is counted on the card this long (seconds). */
     const val FINISHED_TAIL = 2.0 * 3600
+
+    /** With nothing left going, the card leaves this long after the last finish; a new error leads as long. */
+    const val DONE_TAIL = 15.0 * 60
 
     /**
      * Builds the card from every chat, or null when there is nothing to show
@@ -124,11 +163,12 @@ object LiveCard {
         }
         // Most recent first within a state; ties keep the caller's order.
         val sorted = live.sortedWith(
-            compareBy<IndexedValue<LiveChat>> { it.value.state.rank }
+            compareBy<IndexedValue<LiveChat>> { it.value.rank(now) }
                 .thenByDescending { it.value.finishedAt ?: Double.NEGATIVE_INFINITY }
                 .thenBy { it.index },
         ).map { it.value }
-        if (sorted.isEmpty()) return null
+        // All done: the card says so for a while, then leaves.
+        if (sorted.none { c -> !c.state.finished || c.finishedAt?.let { now - it <= DONE_TAIL } == true }) return null
         val counts = sorted.groupingBy { it.state.wire }.eachCount()
         val kept = sorted.take(MAX_CHATS)
         val more = sorted.size - kept.size

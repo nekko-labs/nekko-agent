@@ -331,11 +331,14 @@ class Notices(private val context: Context) {
      * lock screen, like the iPhone's Live Activity. The user can turn that off
      * per app; it then stays an ordinary ongoing notification.
      *
-     * With a [card], all enabled privacy levels show content-free scoped totals.
-     * Voice leads the action row and opens a foreground sheet behind the app lock;
-     * Android, not this app, chooses notification action styling. No background mic.
+     * With a [card] it says one headline ([CardWords]): what needs you, a new
+     * error, work, then all done. Silent like the iPhone's card; the sound comes
+     * from the chat's own notification. A command that waits is never shown:
+     * Review opens the chat. Where Android hides sensitive content on the lock
+     * screen, the words of Minimal stand in for names and steps.
      */
-    fun keepAlive(status: KeepAlive.Status, card: LiveCardState? = null, level: LiveLevel = LiveLevel.NONE): Notification {
+    fun keepAlive(status: KeepAlive.Status, card: LiveCardState? = null, level: LiveLevel = LiveLevel.NONE,
+                  now: Double = System.currentTimeMillis() / 1000.0): Notification {
         if (card == null || level == LiveLevel.NONE) {
             return base(chip(status))
                 .setContentTitle(context.getString(R.string.chat_notice_staying_connected))
@@ -343,25 +346,25 @@ class Notices(private val context: Context) {
                 .setContentIntent(openDashboard())
                 .build()
         }
-        // Never include chat text, transcripts or focused-chat controls on the resting card.
-        val freshness = if (status.fresh) "" else "Offline or stale. Last known: "
-        return base(if (status.fresh) chip(status) else "Stale")
-            .setContentTitle(context.getString(R.string.app_name))
-            .setSubText(status.line)
-            .setContentText(freshness + StatusDashboard.summary(card))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                StatusDashboard.lines(card, context.getString(R.string.dashboard_voice_fallback), freshness).joinToString("\n")))
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openDashboard())
-            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_launcher_foreground,
-                context.getString(R.string.dashboard_talk), openVoice()).setAuthenticationRequired(true).build())
-            .addAction(0, context.getString(R.string.dashboard_open), openDashboard())
+        val hidden = drawCard(status, CardWords.of(context, card, LiveLevel.MINIMAL, now)).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
+        if (level == LiveLevel.MINIMAL) return hidden
+        return drawCard(status, CardWords.of(context, card, level, now))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden)
             .build()
     }
 
-    private fun openVoice(): PendingIntent = PendingIntent.getActivity(
-        context, 901, Intent(context, MainActivity::class.java).setAction(MainActivity.TALK_TO_NEKKO)
-            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun drawCard(status: KeepAlive.Status, words: CardWords): NotificationCompat.Builder {
+        val freshness = if (status.fresh) "" else "Offline or stale. Last known: "
+        val open = words.chatId?.let(::openChat) ?: openDashboard()
+        return base(if (status.fresh) chip(status) else "Stale")
+            .setContentTitle(words.title)
+            .setSubText(status.line)
+            .setContentText(freshness + words.line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(freshness + words.line, words.footer).filter { it.isNotEmpty() }.joinToString("\n")))
+            .setContentIntent(open)
+            .apply { words.action?.let { addAction(0, it, open) } }
+    }
 
     private fun openDashboard(): PendingIntent = PendingIntent.getActivity(
         context, 902, Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_DASHBOARD)
@@ -376,25 +379,6 @@ class Notices(private val context: Context) {
         .setOnlyAlertOnce(true)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-
-    /** [LiveCards.generic] in the phone's language. */
-    private fun generic(state: LiveChatState): String = context.getString(
-        when (state) {
-            LiveChatState.NEEDS_YOU -> R.string.chat_card_needs_you
-            LiveChatState.WORKING -> R.string.chat_card_working
-            LiveChatState.WATCHING -> R.string.chat_card_watching
-            LiveChatState.DONE -> R.string.chat_card_done
-            LiveChatState.FAILED -> R.string.chat_card_failed
-        },
-    )
-
-    /** A card step in the phone's language when it is one of [LiveCards]' own words; a tool label or question stays as it is. */
-    private fun step(step: String): String = when (step) {
-        "Writing…" -> context.getString(R.string.chat_card_writing)
-        "Thinking…" -> context.getString(R.string.chat_card_thinking)
-        "Compacting context" -> context.getString(R.string.chat_compacting)
-        else -> LiveChatState.entries.firstOrNull { LiveCards.generic(it) == step }?.let(::generic) ?: step
-    }
 
     /** [EventNotice]'s title in the phone's language: it is English, by the event's kind. */
     private fun title(n: EventNotice): String = context.getString(

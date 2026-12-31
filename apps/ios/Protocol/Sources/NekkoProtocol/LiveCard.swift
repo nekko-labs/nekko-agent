@@ -194,8 +194,8 @@ public struct CardReview: Codable, Hashable, Sendable {
         self.text = text
     }
 
-    /// Two lines of the card.
-    public static let maxText = 90
+    /// At most three lines on the narrowest card, so it is never cut.
+    public static let maxText = 80
 
     /// The review of `call`. Ready only when everything the call would do is
     /// one short line the card draws whole: a write's content, an argument the
@@ -227,7 +227,7 @@ public enum LiveCardVoice {
     public static let processing = "Processing…"
     public static let sending = "Sending…"
     /// iOS can't ask for the microphone from the Lock Screen: the card's main
-    /// button opens the app to ask instead (`LiveCardView.voiceSetupURL`).
+    /// button opened the app to ask instead (`nekko-agent://voice`).
     public static let micNeeded = "Microphone access needed. Tap Allow microphone."
 
     /// Still capturing speech: Cancel and Finish speaking apply.
