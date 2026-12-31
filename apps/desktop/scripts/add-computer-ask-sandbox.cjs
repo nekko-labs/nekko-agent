@@ -21,7 +21,8 @@ app.whenReady().then(async () => {
   const run = (code) => win.webContents.executeJavaScript(code, true);
   const check = (name, value) => report.checks.push({ name, value });
   const open = () => run(`document.querySelector('[data-add-computer] h2')?.textContent ?? null`);
-  const press = (text) => run(`[...document.querySelectorAll('[data-add-computer] button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
+  // By place, not by text: Not now is first, Add is last. No value is built into the code that runs.
+  const press = { no: () => run(`document.querySelector('[data-add-computer] button').click()`), add: () => run(`[...document.querySelectorAll('[data-add-computer] button')].at(-1).click()`) };
   let last = null;
   win.webContents.on('paint', (_e, _dirty, image) => { last = image; });
   const shot = async (name) => { win.webContents.invalidate(); await sleep(700); fs.writeFileSync(path.join(shots, `${before ? 'before' : 'after'}-${name}.png`), last.toPNG()); };
@@ -49,13 +50,13 @@ app.whenReady().then(async () => {
     await shot('one');
     if (!before) {
       check('focus starts on Not now', await run(`document.activeElement?.textContent === 'Not now'`));
-      await press('Add this computer'); await sleep(500);
+      await press.add(); await sleep(500);
       check('added, and closed', (await open()) === null && JSON.stringify(await run('__calls')) === '[["a",true]]');
       await run(`window.__orgs = [__org('a', 'Acme', { sharing: true }), __org('b', 'Birch Studio'), __org('c', 'Cedar Labs')]`);
       await status(2); await sleep(900);
       await run(`document.querySelectorAll('[data-add-computer] input')[0].click()`);
       await shot('several');
-      await press('Not now'); await sleep(300);
+      await press.no(); await sleep(300);
       await status(3); await sleep(900);
       check('Not now is kept', (await open()) === null);
     }
