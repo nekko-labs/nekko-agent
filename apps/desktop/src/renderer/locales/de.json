@@ -5045,5 +5045,11 @@
   "Isolated · network blocked": "Isoliert · Netzwerk gesperrt",
   "Static preview · scripts off": "Statische Vorschau · Skripte aus",
   "The interactive canvas could not start. Showing a static preview.": "Die interaktive Leinwand konnte nicht gestartet werden. Die Vorschau ist statisch.",
-  "The design is stopped.": "Das Design wurde angehalten."
+  "The design is stopped.": "Das Design wurde angehalten.",
+  "Add this computer to {name}?": "Diesen Computer zu {name} hinzufügen?",
+  "Add this computer to your organizations?": "Diesen Computer zu deinen Organisationen hinzufügen?",
+  "Members will see its name, whether it’s online and the local models it can run.": "Mitglieder sehen seinen Namen, ob er online ist und welche lokalen Modelle er ausführen kann.",
+  "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "Deine Chats und Dateien bleiben privat, und niemand sonst kann ihn öffnen oder nutzen. Bei aktivem Fernzugriff können deine eigenen anderen Computer hier Chats öffnen.",
+  "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "Du wirst auf jedem Computer einmal gefragt. Ändern kannst du es jederzeit unter Einstellungen › Konto › Flotte.",
+  "Organizations": "Organisationen"
 }
