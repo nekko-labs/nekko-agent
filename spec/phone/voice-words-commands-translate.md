@@ -19,7 +19,7 @@ What lands where:
 
 ## iPhone Talk turn boundaries
 
-[Implemented on branch, pending native verification] Talk waits for 2.4 seconds of quiet audio and outstanding recognition before sending one ordered message. The 1.2-second transcription pause and 30-second recording limit still split audio, not conversation turns. Discarding capture clears buffered text. Ordinary dictation is unchanged. This does not recover speech omitted by the recognizer.
+[Implemented on branch, pending native verification] Talk waits for 2.4 seconds of quiet audio and outstanding recognition before sending one ordered message. The 1.2-second transcription pause and 30-second recording limit still split audio, not conversation turns. Discarding capture clears buffered text. Ordinary dictation is unchanged. On a transcription error, Talk stops rather than submitting the remaining fragments and shows recognized text in the error. This cannot detect silent omissions by the recognizer.
 
 Phone-only Talk applies saved aliases after assembly, so a phrase can span chunks. “Echo” → “Nekko” requires a personal alias; it is not global. Automatic inference of aliases from edits is not implemented.
 

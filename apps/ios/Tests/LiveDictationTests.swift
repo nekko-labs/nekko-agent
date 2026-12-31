@@ -4,6 +4,24 @@ import XCTest
 
 @MainActor
 final class LiveDictationTests: XCTestCase {
+    func testTalkDoesNotSubmitLastPhraseAfterRecognitionError() async {
+        let capture = Dictation()
+        capture.conversing = true
+        var first = true
+        capture.transcribe = { _ in
+            if first { first = false; throw NSError(domain: "test", code: 1) }
+            return "and privacy"
+        }
+        var incomplete: [String] = []
+        capture.onIncompleteTurn = { incomplete.append($0) }
+        capture.sink = { _ in XCTFail("Submitted a fragment") }
+        capture.enqueue([0.1])
+        capture.enqueue([0.2])
+        await capture.drain()
+        XCTAssertEqual(incomplete, ["and privacy"])
+        XCTAssertTrue(capture.heard.isEmpty)
+    }
+
     func testTalkWaitsThroughThinkingPauseAndKeepsEarlierWords() async {
         let capture = Dictation()
         capture.conversing = true

@@ -130,6 +130,8 @@ final class Dictation {
     /// Talk: the microphone stays open while the phone speaks, so the session is set up for both at once.
     var conversing = false
     private var turnParts: [String] = []
+    private var turnFailed = false
+    var onIncompleteTurn: ((String) -> Void)?
     /// How loud the microphone hears someone, 0 to 1. Tap mode only.
     private(set) var level = 0.0
     /// Someone began to speak, or their words are all written down. With live words it takes one to begin, so a
@@ -589,6 +591,7 @@ final class Dictation {
 
     /// Stop without transcribing.
     func discard() {
+        turnFailed = false
         turnParts.removeAll()
         clearPreview()
         captureGeneration += 1
@@ -775,10 +778,16 @@ final class Dictation {
         let speaking = conversing ? segmenter.turnInProgress : (previewRecognizer == nil ? segmenter.hearingSpeech : !preview.isEmpty)
         let now = transcribing || (recording && speaking)
         // Deliver before reporting quiet so echo suppression still knows who was speaking.
-        if !now, !turnParts.isEmpty {
+        if !now, turnFailed || !turnParts.isEmpty {
             let text = turnParts.joined(separator: " ")
             turnParts.removeAll()
-            deliver(allowComputer ? text : spelled(text))
+            let corrected = allowComputer ? text : spelled(text)
+            if turnFailed {
+                turnFailed = false
+                onIncompleteTurn?(corrected)
+            } else {
+                deliver(corrected)
+            }
         }
         guard now != talking else { return }
         talking = now
@@ -877,6 +886,7 @@ final class Dictation {
             if conversing { turnParts.append(words) } else { deliver(words) }
         } catch let e as DictationError {
             guard generation == captureGeneration else { return }
+            if conversing { turnFailed = true }
             // Dictation is off: nothing more is recorded.
             error = e.localizedDescription
             refusal = e
@@ -884,6 +894,7 @@ final class Dictation {
             if recording { _ = close() }
         } catch {
             guard generation == captureGeneration else { return }
+            if conversing { turnFailed = true }
             if !failing { self.error = "Couldn’t turn speech into text: \(error.localizedDescription)" }
             failing = true
         }
