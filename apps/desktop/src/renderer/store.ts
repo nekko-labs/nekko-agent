@@ -560,12 +560,13 @@ export interface UiState {
    * A chat the Agents wall should show in its Focused layout the next time it
    * mounts (the Artifacts tab's "Open chat"). Consumed once by the wall.
    */
-  focusRequest: { sessionId: string; keepLayout?: boolean } | null;
+  focusRequest: { sessionId: string; keepLayout?: boolean; replaces?: string } | null;
   /**
    * Go to the Agents wall with this chat as the selected window: Focused, or
    * with `keepLayout` added to the current layout (a chat just created).
    */
-  focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean }) => void;
+  /** `replaces`: the chat whose window this one takes over in place. */
+  focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean; replaces?: string }) => void;
   /** Next up the Agents wall should open on, once (a reminder's notification opens To-dos). */
   nextUpRequest: { tab: 'todos' } | null;
   openNextUp: (tab: 'todos') => void;
@@ -916,7 +917,7 @@ export const useStore = create<UiState>((set, get) => ({
   composerSeed: null,
   findSeed: null,
 
-  focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
+  focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout, replaces: opts?.replaces }, view: 'command' }),
   nextUpRequest: null,
   openNextUp: (tab) => set({ nextUpRequest: { tab }, view: 'command' }),
   libraryRequest: null,

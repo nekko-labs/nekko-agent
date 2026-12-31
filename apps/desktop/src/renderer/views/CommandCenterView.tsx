@@ -43,6 +43,7 @@ import {
   applySnap,
   DEFAULT_ASPECT,
   openWallPane,
+  replaceWallChat,
   agentZoneTints,
   loadWallState,
   nextAgent,
@@ -515,12 +516,13 @@ export function CommandCenterView() {
   useEffect(() => {
     if (!focusRequest || !listsReady) return;
     useStore.setState({ focusRequest: null });
-    const { sessionId, keepLayout } = focusRequest;
+    const { sessionId, keepLayout, replaces } = focusRequest;
     const chat = sessions.find((s) => s.id === sessionId);
     if (!chat) { useStore.getState().pushToast('error', 'That chat no longer exists.'); return; }
     if (chat.archivedAt) { setArchivedId(chat.id); return; }
     setArchivedId(null);
-    setWall((w) => {
+    setWall((was) => {
+      const w = replaces ? replaceWallChat(was, replaces, chat.id) : was;
       const opened = tabsView ? openChatTab(w, chat.id) : openWallPane(w, 'chat', chat.id);
       return keepLayout || opened.layout.mode === 'focus' ? opened : { ...opened, layout: { ...opened.layout, mode: 'focus' } };
     });
