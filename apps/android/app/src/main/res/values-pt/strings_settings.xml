@@ -608,4 +608,7 @@
     <string name="prs_in_projects">Em Projetos</string>
     <string name="prs_pair_first">Pareie um computador primeiro: conversas sobre um pull request rodam num computador, onde está o código.</string>
     <string name="prs_menu">Pull requests</string>
+    <string name="settings_crash_title">O Nekko Agent parou inesperadamente</string>
+    <string name="settings_crash_detail">Ajude-nos a corrigir isso. Você pode ler e alterar o relatório antes de enviar. Nenhum dos seus chats está nele.</string>
+    <string name="settings_crash_send">Enviar relatório</string>
 </resources>

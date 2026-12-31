@@ -197,7 +197,11 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
         }
         val summary = m.summary
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).testTag("computer.scroll")) {
-            Hero(c, summary, active, s.conn)
+            Hero(c, summary, true, s.connOf(c.id))
+            val live = s.liveRoute(c.id)
+            com.nekko.android.ui.settings.RouteChoiceGroup(c.name, c.allRoutes, c.routeChoice, live) { next ->
+                scope.launch { repo.setRouteChoice(c.id, next) }
+            }
             Tiles(c, m, active, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (!active) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -293,17 +297,12 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
                     Switch(checked = connectOn, onCheckedChange = null)
                 }
                 HorizontalDivider(color = p.line)
-                val route = if (active) s.route ?: c.relayUrl else c.relayUrl
-                Fact(stringResource(R.string.settings_fact_route), "${routeLabel(RelayRoute.of(route))} · ${Pairing.relayHost(route)}")
+                live?.let { Fact(stringResource(R.string.settings_fact_route), com.nekko.android.ui.settings.connectionName(it)) }
                 Fact(stringResource(R.string.settings_fact_status), stringResource(if (active) stateName(s.conn) else R.string.settings_state_idle))
                 Fact(stringResource(R.string.settings_paired), ago(c.pairedAt).let { if (it == "now") stringResource(R.string.settings_just_now) else stringResource(R.string.settings_ago, localAgo(c.pairedAt)) })
                 summary?.version?.let { v -> Fact("Nekko Agent", listOfNotNull(v, summary.edition).joinToString(" · ")) }
             }
             Text(stringResource(R.string.computer_connect_footer), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            // Which kinds of route this phone dials to reach it (#3346); changing it reconnects at once.
-            com.nekko.android.ui.settings.RouteChoiceGroup(c.name, listOf(c.relayUrl) + c.alts, c.routeChoice) { next ->
-                scope.launch { repo.setRouteChoice(c.id, next) }
-            }
             // The organizations' CI runners (decision 0064), only while this computer reports some.
             FleetRunnersSection(repo, c.id, c.name)
             // Nekko Agent's service: status, updates, restart (#2059). Live only while this computer is the active one.
@@ -374,9 +373,7 @@ private fun Hero(c: Computer, s: MachineSummary?, active: Boolean, conn: RelaySt
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            ComputerTileIcon(c.icon, 24.dp, p.accent)
-        }
+        com.nekko.android.ui.settings.HardwareArt(c.icon, c.platform, Modifier.size(86.dp))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(c.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -439,7 +436,7 @@ private fun Tiles(c: Computer, m: MachineController.State, active: Boolean, modi
                 if (rt != null) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${rt.ms}", style = big, color = p.ink)
-                        Text("ms · ${routeLabel(RelayRoute.of(c.relayUrl))}", style = small, color = p.inkFaint, modifier = Modifier.padding(bottom = 3.dp))
+                        Text("ms", style = small, color = p.inkFaint, modifier = Modifier.padding(bottom = 3.dp))
                     }
                     Sparkline(m.samples.map { it.ms.toFloat() }, Modifier.fillMaxWidth().height(22.dp))
                 } else {

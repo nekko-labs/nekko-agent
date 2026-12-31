@@ -34,6 +34,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | Device-held signing key | Secure Enclave | Android Keystore |
 | Dictation fallback on the phone | Apple's speech recognizer | Android's speech recognizer |
 | Stay connected in the background | Background time and grace | Keep-alive foreground service |
+| Offer [a crash report](../platform/send-feedback.md#after-an-iphone-or-android-app-crash-6254) on the next open | MetricKit's crash, native ones included | The uncaught-exception handler (Kotlin and Java only) |
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
@@ -321,4 +322,4 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Configurations lists a chat's folders and repositories by name, and the folder list opens on **In this chat** ([spec](../context/chat-environment-folders-and-repositories.md)), desktop first (#5849) | Not built | Not built | [#5860](https://github.com/nekko-labs/nekko-agent/issues/5860) |
 | Syncing pill, last known chat states, and milestones of larger turns ([spec](phone-sync-and-last-known-state.md)) | Built 2026-12-23 (#5606): unit-tested and captured in the simulator, not on a device | Not built | [#5610](https://github.com/nekko-labs/nekko-agent/issues/5610) |
 | Star, set the default, delete and download models on a connected computer ([spec](../desktop/connected-computers.md#managing-another-computers-models)), desktop first (#6152) | Not built | Not built | [#6154](https://github.com/nekko-labs/nekko-agent/issues/6154) |
-| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Not built | Built 2026-12-31: unit-tested and run on an emulator, not on a phone | [#6211](https://github.com/nekko-labs/nekko-agent/issues/6211), [#6212](https://github.com/nekko-labs/nekko-agent/issues/6212) |
+| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Implemented 2026-12-31 (#6211), simulator only | Built 2026-12-31 (#6212), emulator only | none |

@@ -68,3 +68,7 @@ export function withDownloadRule(current: { safeFiles?: boolean; sites?: string[
   const site = host.toLowerCase().replace(/^www\./, '');
   return { ...current, sites: [...new Set([...(current?.sites ?? []), site])].slice(0, 200) };
 }
+
+/** What a chat's web task is doing, as the desktop window shell reports it. */
+export interface WebTaskState { active: boolean; host: string; paused: boolean; takenOver: boolean; signingIn: boolean }
+export type WebTaskControl = 'pause' | 'resume' | 'takeOver' | 'handBack';

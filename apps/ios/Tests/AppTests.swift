@@ -57,6 +57,41 @@ final class CompactChatPathTests: XCTestCase {
     }
 }
 
+@MainActor
+final class AskComputerIntentTests: XCTestCase {
+    func testSiriStartsWorkBehindAnUnlockedPhoneWithoutOpeningTheApp() async throws {
+        XCTAssertFalse(AskComputerIntent.openAppWhenRun)
+        XCTAssertEqual(AskComputerIntent.authenticationPolicy, .requiresAuthentication)
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        app.openChat = nil
+        var ask = AskComputerIntent()
+        ask.message = "Check why the build failed"
+        // Answers with nothing paired, instead of throwing or waiting for the app lock.
+        _ = try await ask.perform()
+        XCTAssertNil(app.openChat)
+    }
+
+    func testSiriKnowsTheAppAsNekko() throws {
+        let names = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "INAlternativeAppNames") as? [[String: String]])
+        XCTAssertTrue(names.contains { $0["INAlternativeAppName"] == "Nekko" })
+        XCTAssertLessThanOrEqual(names.count, 3, "Apple reads at most three")
+    }
+
+    func testTheSideButtonOpensNewChatWhenThereIsNoComputerToTalkTo() async throws {
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        let appLock = app.prefs.appLock
+        defer { app.prefs.appLock = appLock; app.newChatRequested = false }
+        app.prefs.appLock = false
+        app.newChatRequested = false
+        app.talkIn = nil
+        await app.talkInNewChat()
+        XCTAssertNil(app.talkIn)
+        XCTAssertNil(app.openChat)
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     /// Report the Security framework's actual status, not only a nil read from
     /// SecureStore. In particular, unsigned simulator builds can lack access.

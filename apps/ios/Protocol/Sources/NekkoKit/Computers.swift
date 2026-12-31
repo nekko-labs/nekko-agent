@@ -995,8 +995,9 @@ public final class ComputersStore {
         // Its state as the fleet last heard it: online reads the computer and delivers what waits.
         if taken.peer.conn != .idle {
             conn = taken.peer.conn
+            route = taken.peer.route
             connDetail = taken.peer.detail
-            sink.yield(.status(RelayStatus(taken.peer.conn, detail: taken.peer.detail, denied: taken.peer.denied)))
+            sink.yield(.status(RelayStatus(taken.peer.conn, detail: taken.peer.detail, denied: taken.peer.denied, route: taken.peer.route)))
         }
         if taken.suspended { c.connect() }
     }
@@ -1027,7 +1028,7 @@ public final class ComputersStore {
 
     /// What the active computer's link knows, handed to the fleet when another computer becomes active.
     private func leftBehind() -> Peer {
-        Peer(conn: conn, detail: connDetail, denied: denied, summaries: summaries, subagents: subagents, activity: activity,
+        Peer(conn: conn, route: route, detail: connDetail, denied: denied, summaries: summaries, subagents: subagents, activity: activity,
              workspaces: workspaces, loaded: summariesLoaded && savedListAt == nil, hostProtocol: hostProtocol)
     }
 

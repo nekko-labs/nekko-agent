@@ -889,6 +889,9 @@ public struct PcSettings: Equatable, Sendable {
     public var fleet = false
     /// The computer shows the new Automations map (`experimental.newAutomations`); read only here.
     public var newAutomations = false
+    /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
+    /// can't take one from a phone yet. The instructions it lives in are never sent.
+    public var agentTone: String? = nil
     /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
     public var installsForFiles = false
 
@@ -931,6 +934,7 @@ public struct PcSettings: Equatable, Sendable {
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.fleet = v["experimental"]?.flag("fleet") == true
         out.newAutomations = v["experimental"]?.flag("newAutomations") == true
+        out.agentTone = v.str("agentTone")
         out.installsForFiles = v.flag("installForFiles")
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
@@ -943,11 +947,12 @@ public struct PcSettings: Equatable, Sendable {
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
-    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil) -> JSONValue {
+    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil, tone: String? = nil) -> JSONValue {
         var o: [String: JSONValue] = [:]
         if let mode { o["defaultChatMode"] = .string(mode.rawValue) }
         if let action { o["chatPaneAction"] = .string(action.rawValue) }
         if let skipConfirm { o["skipDeleteConfirmation"] = .bool(skipConfirm) }
+        if let tone { o["agentTone"] = .string(tone) }
         if let icon { o["machineIcon"] = .string(icon) }
         return .object(o)
     }
@@ -1084,6 +1089,9 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
     /// Native effort reported for this model; nil when the provider did not report it.
     public var effort: ModelEffort? = nil
 
+    /// Only model load settings intended for display, never provider configuration.
+    public var loadSettings: [String: String] = [:]
+
     /// "8B", from the details a model server or the Nekko engine gives.
     public var parameters: String? { details["parameterSize"] ?? details["params"] }
 
@@ -1092,10 +1100,16 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
             guard let id = m.str("id") else { return nil }
             let name = m.str("name").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? id
             let details = (m["details"]?.object ?? [:]).compactMapValues { $0.string }
+            let keys = ["contextTokens", "gpuLayers", "kvCacheDtype", "parallelSlots", "draftModelId", "speculative"]
+            let settings = (m["config"]?.object ?? [:]).filter { keys.contains($0.key) }.compactMapValues { value -> String? in
+                if let n = value.int64 { return String(n) }
+                if let b = value.bool { return String(b) }
+                return value.string
+            }
             return ModelInfo(id: id, providerId: m.str("providerId") ?? "", name: name, loaded: m.flag("loaded"),
                              sizeBytes: m.long("sizeBytes").flatMap { $0 > 0 ? $0 : nil },
                              contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details,
-                             effort: ModelEffort.from(m["effort"]))
+                             effort: ModelEffort.from(m["effort"]), loadSettings: settings)
         }
     }
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_auto">自動</string>
+    <string name="picker_info">モデルの詳細：%1$s</string>
+    <string name="picker_params">パラメーター数</string>
+    <string name="picker_active">有効パラメーター数</string>
+    <string name="picker_context">コンテキスト長</string>
+    <string name="picker_configured">設定したコンテキスト長</string>
+    <string name="picker_quant">量子化</string>
+    <string name="picker_gpu">GPU レイヤー数</string>
+    <string name="picker_cache">KV キャッシュ</string>
+    <string name="picker_slots">並列スロット数</string>
+    <string name="picker_draft">ドラフトモデル</string>
+    <string name="picker_spec">投機的デコード</string>
+    <string name="picker_size">ファイルサイズ</string>
+    <string name="picker_path">ファイルパス</string>
+    <string name="picker_id">モデル ID</string>
+    <string name="picker_on">オン</string>
+    <string name="picker_off">オフ</string>
+</resources>

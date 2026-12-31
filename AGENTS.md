@@ -20,6 +20,7 @@ the runbooks it links. Read a runbook before the work it names.
 | Getting Nekko Cloud's data back, or a backup before a risky migration | [docs/runbooks/database-backup-and-restore.md](docs/runbooks/database-backup-and-restore.md) |
 | Turning on Google, GitHub or Apple sign-in, or the sign-in emails (Nekko Cloud, Supabase) | [docs/runbooks/cloud-sign-in-providers.md](docs/runbooks/cloud-sign-in-providers.md) |
 | A red check, on your PR or on `main` | [docs/runbooks/failing-checks.md](docs/runbooks/failing-checks.md) |
+| The reviews and fixes `nekko-agent[bot]` posts on PRs | [docs/runbooks/review-every-pr.md](docs/runbooks/review-every-pr.md) |
 | Any UI work: layout, spacing, colour, type, icons, status, motion, copy | [docs/design-system.md](docs/design-system.md) |
 | A change to how the app looks or moves | [docs/runbooks/visual-evidence.md](docs/runbooks/visual-evidence.md) |
 | A change that alters a recorded engine behavior | [docs/runbooks/golden-fixtures.md](docs/runbooks/golden-fixtures.md) |

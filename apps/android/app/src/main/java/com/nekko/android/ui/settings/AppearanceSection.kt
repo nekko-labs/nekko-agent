@@ -151,6 +151,10 @@ private fun LinkRow(title: String, value: String, theme: ThemePreset? = null, ic
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (tag == "settings.theme" || tag == "settings.planDisplay") {
+            val glyph = if (tag == "settings.theme") R.drawable.setting_moon else R.drawable.setting_sliders
+            Icon(androidx.compose.ui.res.painterResource(glyph), null, modifier = Modifier.size(20.dp), tint = p.inkSoft)
+        }
         Text(title, style = MaterialTheme.typography.bodyLarge, color = p.ink, modifier = Modifier.weight(1f))
         if (icon != null) ThemeGlyph(icon, theme, accent)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)

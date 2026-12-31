@@ -88,6 +88,7 @@ class MainActivity : FragmentActivity() {
                             incomingLink = incomingLink,
                             onLinkHandled = { incomingLink.compareAndSet(it, null) },
                         )
+                        com.nekko.android.ui.settings.CrashOffer(app.appLock)
                     }
                 }
             }

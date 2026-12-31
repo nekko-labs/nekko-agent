@@ -79,7 +79,8 @@ final class ThemeLanguageTests: XCTestCase {
             attach(app, "customize-view-options-detailed")
             customize.tap()
             XCTAssertTrue(app.buttons["customize.Experience"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 5), "Customize reuses the existing theme picker")
+            // The theme strip since #6211; the single theme row on a baseline from before it.
+            XCTAssertTrue(app.buttons["customize.allThemes"].waitForExistence(timeout: 5) || app.buttons["settings.theme"].exists, "Customize opens on the theme")
             attach(app, "customize-experience")
             app.buttons["customize.Connectors"].tap()
             attach(app, "customize-connectors")

@@ -132,6 +132,7 @@ status [--json]
 sessions [--json]
 chat "<prompt>" [--session ID] [--new] [--workspace ID] [--provider ID] [--model ID]
   [--approve guardrails|yolo|ask] [--json|--stream ndjson] [--timeout SECONDS] [--quiet]
+  [--in-place]
 workspace list|add PATH|remove ID|index ID|search ID QUERY [--json]
 prompts [--json]
 tasks list|add|run ID|delete ID [--json]
@@ -163,6 +164,10 @@ watches (`<data dir>/monitor`, or `--feed DIR`).
 Prompts may be positional, piped through stdin (`nekko-agent chat -`), or loaded
 from a file (`nekko-agent chat --file prompt.md`). `--quiet` suppresses human
 progress on stderr.
+
+For a new chat, `--in-place` uses the workspace checkout instead of a separate
+worktree or Sandbox. If the server cannot confirm that mode, the CLI stops
+without sending the prompt. Resumed chats keep their existing execution mode.
 
 ## Machine output
 

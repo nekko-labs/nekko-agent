@@ -696,3 +696,37 @@ test('the plan catalog does not promise unshipped zero data retention or end-to-
     assert.ok(!/end-to-end|encrypted/i.test(text), 'no encrypted-sync headline: ' + text);
   }
 });
+
+test('the eight assistant comparisons have unique decisions and static discovery metadata', () => {
+  const slugs = ['claude-code-alternative', 'claude-alternative', 'private-chatgpt-alternative',
+    'private-ai-for-business', 'grok-alternative', 'grok-imagine-alternative',
+    'cursor-alternative', 'github-copilot-alternative'];
+  const files = build();
+  const { pages } = loadNav();
+  const search = JSON.parse(files.get('docs/search.json'));
+  const headings = new Set();
+  const leads = new Set();
+  for (const slug of slugs) {
+    const page = pages.find((p) => p.slug === slug);
+    assert.equal(page?.section, 'Compare');
+    const html = files.get(`docs/${slug}.html`);
+    const url = `https://nekkoagent.com/docs/${slug}`;
+    assert.ok(html.includes(`<link rel="canonical" href="${url}" />`));
+    assert.ok(html.includes(`<title>${page.title} · Nekko Agent docs</title>`));
+    assert.ok(files.get('sitemap.xml').includes(`<loc>${url}</loc>`));
+    assert.ok(files.get('llms.txt').includes(`(${url}.md)`));
+    assert.ok(files.get(`docs/${slug}.md`).includes('## Switch or stay'));
+    assert.ok(search.some((entry) => entry.url === `/docs/${slug}` && entry.text));
+    const intro = html.match(/<h1>([^<]+)<\/h1>\s*<p class="compare-lead">(.*?)<\/p>/);
+    assert.ok(intro, `direct answer after the headline: ${slug}`);
+    headings.add(intro[1]);
+    leads.add(intro[2]);
+    const options = html.match(/<dl class="compare-choices">([\s\S]+?)<\/dl>/)?.[1];
+    assert.equal(options?.match(/<dt>[^<]+<\/dt>\s*<dd>[^<]+<\/dd>/g)?.length,
+      slug === 'claude-code-alternative' ? 3 : 2, slug);
+    assert.match(html, /id="sources"/);
+  }
+  assert.equal(headings.size, slugs.length);
+  assert.equal(leads.size, slugs.length);
+  assert.doesNotMatch(files.get('docs/index.html'), /compare-lead|compare-page/);
+});

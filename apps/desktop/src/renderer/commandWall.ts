@@ -443,7 +443,7 @@ export function profileViewTree(root: WbNode | null, view: WallProfileView, prof
   return { id: PROFILE_GROUPS_SPLIT, dir: 'row', children: sections, sizes: weights.map((w) => w / total) };
 }
 
-/** A chat the wall can show: a real conversation, not archived, not a task's or training run's. */
+/** A chat a wall may start with: a real conversation, not archived, not a task's or training run's. */
 function wallChat(s: SessionSummary): boolean {
   return !isArchived(s) && !s.taskId && !s.trainingRunId;
 }
@@ -463,7 +463,8 @@ export function seedWall(state: CommandWallState, pool: SessionSummary[], now: n
 /**
  * Keep the wall honest against what exists: a zone whose chat is gone or
  * archived (archiving a chat takes it off the board) or whose terminal is
- * gone is emptied, never removed. New chats are not opened on the board by
+ * gone is emptied, never removed. An automation or training chat stays: only
+ * the person puts one here. New chats are not opened on the board by
  * themselves; they wait in the agents panel. Called once both lists have
  * loaded; returns the same object when nothing changed.
  */
@@ -478,7 +479,7 @@ export function reconcileWall(state: CommandWallState, sessions: SessionSummary[
   let root = state.root;
   for (const p of allPanes(state.root)) {
     const chat = p.kind === 'chat' ? chatById.get(p.refId) : undefined;
-    const keep = p.kind === 'chat' ? !!chat && wallChat(chat) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
+    const keep = p.kind === 'chat' ? !!chat && !isArchived(chat) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
     if (keep) continue;
     // An archived chat leaves a zone that offers a new chat in its folders (#2187).
     if (chat && isArchived(chat)) {

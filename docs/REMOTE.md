@@ -88,7 +88,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. Nekko Agent then asks whether to add this computer, and asks again once on each other computer you sign in on. After **Not now**, turn on **Share this computer** there whenever you like. Creating a fleet does not share your chats or computers by itself. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -520,6 +520,13 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > with the shared text or link. You can edit it on the New chat screen; after you start the chat it
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
+> **Customize** (iPhone): **Settings → Customize**, or **Customize…** in the chat list's view menu.
+> **Theme** is a row to swipe, with **All themes** under it. **Tone** shows how each of the five
+> sounds: swipe to one and it is set on the connected computer and for chats that run on this
+> iPhone. The line under the sample reply says which of them it reaches; a computer on an older
+> version keeps its own tone until it is updated. **Working steps** shows two sample chats that open
+> and fold as you choose.
+>
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
 > list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
 > themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or

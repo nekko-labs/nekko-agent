@@ -143,6 +143,7 @@ data class ChatUi(
     val modelId: String? = null,
     /** The model's name from the computer's list, else its id. */
     val modelName: String? = null,
+    val automaticModel: Boolean = false,
     /** The chat's own effort; null follows the computer's setting. */
     val effort: Effort? = null,
     /** The chat's run settings ([RunOption]). */
@@ -1251,6 +1252,7 @@ class ChatController(
                 attachedPaths = state.session?.attachedPaths ?: emptyList(),
                 voiceUpload = state.voiceUpload,
                 configurationsOpen = state.session?.configurationsOpen,
+                automaticModel = !voice && !image && state.session?.modelId == AUTO_MODEL_ID,
                 modelName = if (voice) "Voice" else if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
                 effort = Effort.parse(state.session?.effort),
                 runOptions = state.session?.runOptions ?: emptyMap(),

@@ -6,6 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -200,8 +201,10 @@ class CustomizeDeviceTest {
         await("Studio Mac didn’t take the tone. This phone may not change settings.")
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("customize.tone.Default").assertIsSelected() }.isSuccess }
         assertEquals(PhoneTone.STANDARD, phone.state.value.tone)
-        scrollTo("customize.tone.failed")
         shot("7-tone-refused")
+        // Right under the drawing, above the sample reply, so it is on screen where the person is looking.
+        val refused = compose.onNodeWithTag("customize.tone.failed").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(refused.bottom <= compose.onNodeWithTag("customize.tone.reply").fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test fun offlineATonePickedIsForThisPhoneOnlyAndSaysSo() {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ClaudeCodeStatus, ProviderAccount, ProviderConfig } from '@nekko-agent/shared';
-import { agentAppPlan, isLocalProvider } from '@nekko-agent/shared';
+import { agentAppPlan, isLocalProvider, sameClaudeLogin } from '@nekko-agent/shared';
 import { providerMarkKind } from './components/providers/ProviderMark.js';
 import { useAccountEmails } from './accountEmails.js';
 
@@ -169,8 +169,7 @@ export type LoginEntry =
  * One login, one connection: Claude subscription accounts that sign in as
  * the same email (a personal plan and an organization seat) group under that
  * email, in the order each login first appears. Every other account stands
- * alone. A login with a single account is still a login, so it can offer to
- * add the other account on it.
+ * alone. A login with a single account is still a login.
  */
 export function loginEntries(providers: ProviderConfig[], identities: Record<string, AccountIdentity>): LoginEntry[] {
   const out: LoginEntry[] = [];
@@ -182,6 +181,17 @@ export function loginEntries(providers: ProviderConfig[], identities: Record<str
     else out.push({ kind: 'login', email, providers: [p] });
   }
   return out;
+}
+
+/**
+ * Whether an earlier Claude subscription account is the same login as `p`: a
+ * sign-in changed inside Claude Code after both were added. Saving a second
+ * copy is refused, so this is the only way to end up with two.
+ */
+export function connectedTwice(providers: ProviderConfig[], p: ProviderConfig): boolean {
+  const who = (x: ProviderConfig) => ({ email: x.account?.signedIn ? x.account.email : undefined, orgId: x.account?.orgId, subscriptionType: x.account?.plan });
+  const claude = providers.filter((x) => x.kind === 'claude-code');
+  return claude.slice(0, Math.max(0, claude.findIndex((x) => x.id === p.id))).some((x) => sameClaudeLogin(who(x), who(p)));
 }
 
 /** Two accounts that would read the same are told apart by their email. */

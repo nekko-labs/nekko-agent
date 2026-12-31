@@ -54,7 +54,7 @@ import { DeleteEverythingDialog, startFresh, wipeEverything } from '../component
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
 import { WhatShowsSettings } from '../components/WhatShowsSettings.js';
-import { WorkingStepsChoice } from '../components/WorkingStepsSetting.js';
+import { WorkingStepsExample } from '../components/WorkingStepsExample.js';
 import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
 import { useAgentsView } from '../agentsView.js';
 import { forwardWheelToContent } from '../railWheel.js';
@@ -393,7 +393,7 @@ export function SettingsView() {
                       </select>} />
                   </ComposerStyleSection></ErrorBoundary>
                   <SettingsSection id="working-steps" title={tx('Working steps')} help={tx('The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.')}>
-                    <WorkingStepsChoice />
+                    <WorkingStepsExample />
                   </SettingsSection>
                   <ErrorBoundary label="What shows"><WhatShowsSettings /></ErrorBoundary>
                 </SettingsPanel>
