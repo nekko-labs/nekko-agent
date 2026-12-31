@@ -896,6 +896,7 @@
   "favoriteModels",
   "installForFiles",
   "experimental.fleet",
+  "experimental.newAutomations",
   "orchestration.strategy",
   "effort",
   "phoneChanges",
@@ -1035,6 +1036,7 @@
   "autoModel",
   "autoProviderSwitch",
   "autoQuality",
+  "automationAnswers",
   "chatGroup",
   "chatType",
   "cloudOnly",
@@ -1951,6 +1953,7 @@
    "waitingRuns": 100,
    "approvalFileBytes": 4194304,
    "approvalTextBytes": 200000,
+   "answers": 20,
    "askAgainMs": 600000
   }
  }

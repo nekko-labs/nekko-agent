@@ -1571,6 +1571,9 @@ impl SessionStore {
         if patch.get("orchestrate").is_some_and(|v| !v.is_boolean()) {
             return Err("Orchestrate must be on or off".into());
         }
+        if patch.get("automationAnswers").is_some_and(|v| !v.is_object()) {
+            return Err("The answers to drafted automations must be listed by call".into());
+        }
         for key in ["approachSkills", "savedPromptIds"] {
             if let Some(v) = patch.get(key) {
                 check_name_list(key, v)?;
@@ -1625,6 +1628,13 @@ impl SessionStore {
             }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
+                // Added to the ones there: a phone and the computer may answer different cards at once (#5804).
+                if k == "automationAnswers"
+                    && let (Some(new), Some(Value::Object(kept))) = (v.as_object(), s.get_mut(k))
+                {
+                    kept.extend(new.iter().map(|(call, a)| (call.clone(), a.clone())));
+                    continue;
+                }
                 if OPTION_KEYS.contains(&k.as_str()) {
                     s.insert(k.clone(), v.clone());
                 }
@@ -2294,6 +2304,22 @@ mod tests {
         assert_eq!(read["savedPromptIds"], json!(["p1", "p2"]));
         assert!(store.set_options(&id, &json!({ "savedPromptIds": ["p1", "p1"] })).is_err());
         assert_eq!(store.get(&id).unwrap()["savedPromptIds"], json!(["p1", "p2"]), "a refused write changes nothing");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn answers_to_drafted_automations_add_up() {
+        let dir = std::env::temp_dir().join(format!("nekko-answers-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let on = json!({ "did": "on", "workflowId": "wf" });
+        store.set_options(&id, &json!({ "automationAnswers": { "a": on } })).unwrap();
+        let saved = store.set_options(&id, &json!({ "automationAnswers": { "b": { "did": "dismissed" } } })).unwrap();
+        assert_eq!(saved.unwrap()["automationAnswers"], json!({ "a": on, "b": { "did": "dismissed" } }));
+        let saved = store.set_options(&id, &json!({ "automationAnswers": { "b": on } })).unwrap();
+        assert_eq!(saved.unwrap()["automationAnswers"], json!({ "a": on, "b": on }));
+        assert!(store.set_options(&id, &json!({ "automationAnswers": null })).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
