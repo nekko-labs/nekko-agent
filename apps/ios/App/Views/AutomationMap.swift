@@ -27,6 +27,8 @@ struct AutomationMapView: View {
 
     private let space = "map"
 
+    /// Read again when the active computer changes, or any computer comes or goes.
+    private var loadKey: String { "\(store.activeId ?? "")/" + store.computers.map { store.state(of: $0.id).rawValue }.joined(separator: ",") }
     private var tags: FlowTags { model.tags }
     private var open: FlowItem? { model.openKey.flatMap { k in model.items.first { $0.key == k } } }
     private var railApps: [(app: String, uses: Int)] { FlowItems.rail(model.items) }
@@ -53,7 +55,7 @@ struct AutomationMapView: View {
             Button("Connect") { if let c = connecting { store.connect(c.id) }; connecting = nil }
             Button("Cancel", role: .cancel) { connecting = nil }
         } message: { Text("It shows what it last told this phone. Connect to open it or change it.") }
-        .task(id: store.activeId) { await model.load() }
+        .task(id: loadKey) { await model.load() }
         .onAppear { model.follow() }
         .onDisappear { model.unfollow() }
         .accessibilityIdentifier("map.screen")
@@ -519,14 +521,14 @@ private struct MapRow: View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: item.kind.symbol).font(.system(size: 14)).foregroundStyle(palette.inkFaint).frame(width: 18).accessibilityHidden(true)
+                    Image(systemName: item.kind.symbol).font(.system(size: 13)).foregroundStyle(palette.inkFaint).frame(width: 22).accessibilityHidden(true)
                     Text(item.title).font(.body.weight(.medium)).foregroundStyle(palette.ink).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .lineStart(item.key, apps: item.apps, running: item.state == .running && !item.remote, space: space)
                 }
-                HStack(spacing: 8) {
-                    if item.state != .ready { Label(MapText.state(item.state), systemImage: item.state.symbol).font(.footnote.weight(.semibold)).foregroundStyle(color) }
-                    Text(whenWords).font(.footnote).foregroundStyle(palette.inkFaint)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { stateLabel; whenText }
+                    VStack(alignment: .leading, spacing: 2) { stateLabel; whenText }
                 }
                 .padding(.leading, 28)
             }
@@ -540,6 +542,14 @@ private struct MapRow: View {
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("map.row")
+    }
+
+    @ViewBuilder private var stateLabel: some View {
+        if item.state != .ready { Label(MapText.state(item.state), systemImage: item.state.symbol).font(.footnote.weight(.semibold)).foregroundStyle(color) }
+    }
+
+    private var whenText: some View {
+        Text(whenWords).font(.footnote).foregroundStyle(palette.inkFaint).fixedSize(horizontal: false, vertical: true)
     }
 
     private var whenWords: String {
