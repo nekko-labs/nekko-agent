@@ -31,6 +31,11 @@ export function dismissIntro(page: string): void {
   try { localStorage.setItem(introKey(page), '1'); } catch { /* The guide remains dismissible without browser storage. */ }
 }
 
+/** The next visit is a first visit again. */
+export function forgetIntro(page: string): void {
+  try { localStorage.removeItem(introKey(page)); } catch { /* Nothing was remembered. */ }
+}
+
 /** Shown once on the first visit; `open` brings it back from the page's guide button. */
 export function usePageIntro(page: string) {
   const [show, setShow] = useState(() => !introSeen(page));
