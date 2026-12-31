@@ -132,7 +132,7 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   const onStep = (s: Stop) => pickStep(s.key);
   const detail = picked && opened?.workflow && !draft ? <StepDetail item={opened} stop={picked} onAsk={ask} /> : null;
   const note = !opened || noteAfter < 0 ? null
-    : <Bubble saying={saying} draft={draft} itemKey={itemKey}>{!draft && !saying && (detail ?? <Problem item={opened} />)}</Bubble>;
+    : <Bubble saying={saying} draft={draft} itemKey={itemKey}>{!draft && !saying && <>{(!detail || opened.stops.indexOf(picked!) === problem) && <Problem item={opened} />}{detail}</>}</Bubble>;
   const view: FlowViewProps = {
     page, layout, people, computers, tags, scoped, step, note, noteAfter, onNoteHeight: setNoteH, onItem, onStep, onOut: out,
     onTag: (kind, value) => tap(kind, value, items),

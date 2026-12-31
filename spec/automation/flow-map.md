@@ -34,7 +34,7 @@ area: automation
 - An automation opens in place, as a line of stops. Each stop says what it is: **Starts it**, **Agent**, **App**, **Command**, **Skill**, **Automation** or **Asks you**. A stop that uses an app has its own line to it.
 - **Run now**, **Pause** and **Edit** are under it. Edit opens the full editor.
 - Where it stopped, Kitt says so at that stop, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
-- Tapping a stop adds it as a tag, and shows in full what it does.
+- Tapping a stop adds it as a tag, and shows in full what it does. Where it stopped, the reason stays beside that.
 
 ## Changing one by saying so
 
@@ -76,6 +76,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - [x] Nothing is saved, turned on or run without the person's own press.
 - [x] A press on something that moves before it is let go still counts for that thing.
 - [x] Checked with a real engine and a real model.
+- [x] Drawn from one person's real automations, runs and CI runner, read only.
 - [ ] Checked with several real computers and a real organization.
 - [ ] Kitt reads and drives the map through the join.
 - [ ] The phone apps have it ([gaps](../phone/ios-and-android-stay-in-step.md)).

@@ -168,6 +168,20 @@ describe('the flow map page', () => {
     await esc();
     expect(useFlowScope.getState().open).toBeNull();
   });
+  it('tapping the stop it waits at keeps saying what it needs, beside what the step does', async () => {
+    workflows = [wf('one', 'One', { needs: [{ kind: 'connector', id: 'gmail', label: 'Gmail', stepIds: ['b'] }] }), wf('two', 'Two')];
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    await click('[data-flow-item="here/one"]');
+    expect(q('[data-need="gmail"]')).not.toBeNull();
+    await click('[data-flow-stop="s:b"]');
+    expect(q('[data-need="gmail"]')).not.toBeNull();
+    expect(host.textContent).toContain('Tell me what to change here');
+    await click('[data-flow-stop="s:a"]');
+    expect(q('[data-need="gmail"]')).toBeNull();
+  });
   it('a press belongs to what it started on, even when the map moved before it was let go', async () => {
     await click('[data-flow-item="here/one"]');
     const stage = q('[data-flow-canvas]')!;

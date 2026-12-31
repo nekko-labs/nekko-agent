@@ -107,16 +107,25 @@
 @keyframes flow-rise { from { opacity: 0; translate: 0 6px; } }
 .flow-bubble { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 4px 14px 14px 14px; background: var(--surface); box-shadow: var(--shadow-float); font-size: var(--text-sm); }
 .flow-bubble > :is(section, div):first-child { margin-top: 0; margin-bottom: 0; }
+.flow-bubble > :is(section, div) + p { margin-top: 12px; }
 .flow-words { max-height: 240px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-step-text { max-height: 180px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-xs); color: var(--ink-soft); }
 .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* The draft sits on the bubble itself, not on a surface of its own inside it. */
+.flow-bubble [data-need] { flex-wrap: wrap; row-gap: 8px; }
+.flow-bubble [data-need] > span { flex-basis: 200px; }
+.flow-bubble [data-need] .truncate { white-space: normal; }
 .flow-bubble .automation-proposal { margin: 0; padding: 0; background: none; }
 .flow-bubble .flow-words + .automation-proposal { margin-top: 12px; }
 
 .flow-foot { position: absolute; inset: auto 0 16px; z-index: 4; display: flex; flex-direction: column; gap: 10px; width: min(640px, 100% - 32px); margin-inline: auto; pointer-events: none; }
 .flow-foot > * { pointer-events: auto; }
 /* The browser's strip of computer stats floats in the corner: keep Send and the zoom clear of it. */
+/* With two tags the words get a line of their own before they are cut off. */
+.flow:not([data-narrow]) .flow-ask:has(.flow-tag + .flow-tag) { flex-wrap: wrap; }
+.flow:not([data-narrow]) .flow-ask:has(.flow-tag + .flow-tag) .flow-tags { order: -1; flex-basis: 100%; max-width: none; }
+/* Room for the zoom beside the message box in a pane that is not wide. */
+.flow:not([data-narrow]) .flow-foot { width: min(640px, 100% - 300px); }
 @media (min-width: 768px) { :root:has(.monitor-chip) .flow:not([data-narrow]) :is(.flow-foot, .flow-zoom) { bottom: 56px; } }
 .flow-ask { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-float); }
 .flow-ask:focus-within { box-shadow: 0 0 0 2px var(--ring), var(--shadow-float); }
@@ -157,6 +166,7 @@
 .flow-narrow .flow-stop { position: relative; width: 100%; min-height: 60px; margin-left: -5px; }
 .flow-narrow .flow-say { scroll-margin: 8px 0 150px; position: relative; z-index: 2; margin: 0 -20px 20px -5px; }
 .flow[data-narrow] .flow-foot { bottom: 0; width: 100%; padding: 28px 0 max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 40px); }
+:root:has(.monitor-chip) .flow[data-narrow] .flow-foot { padding-bottom: 60px; }
 .flow[data-narrow] .flow-filters { flex-wrap: nowrap; }
 .flow[data-narrow] .flow-filters > div:first-child { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 24px; mask-image: linear-gradient(to left, transparent, #000 28px); }
 .flow[data-narrow] .flow-filters .quiet-tab { flex: none; min-height: 36px; }
