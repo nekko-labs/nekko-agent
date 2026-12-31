@@ -528,9 +528,14 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > and fold as you choose.
 >
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
-> list's view menu. **Experience** picks Simple or Advanced, the **Tone** of models running on this
-> phone (Default, Friendly, Professional, Concise or Explanatory; agents on your computer keep its
-> own tone) and the look. **Skills** lists your computer's skills: type `/name` in a chat to run one.
+> list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
+> themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or
+> Explanatory, each with a sample answer), Simple or Advanced, and **Working steps**: Smart shows the
+> steps of coding requests and folds other chats, or always show or fold them. A tone you pick is saved
+> on the connected computer and for chats that run on this phone; the line under the sample says which.
+> While the computer is not connected it changes only this phone's chats, and a computer on an older
+> version says it needs an update. **Skills** lists your computer's skills: type `/name` in a chat to
+> run one.
 >
 > **Vibration** (Android): while the app is open, the phone vibrates when the agent needs your
 > approval (two pulses) or asks you a question (one long pulse). In **Settings → Vibration** you can

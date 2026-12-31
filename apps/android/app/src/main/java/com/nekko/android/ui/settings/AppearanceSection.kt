@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.data.PlanDisplay
@@ -129,7 +130,7 @@ fun AppearanceSection(deps: SettingsDeps) {
 
 /** A choice's name: Match this phone, Light, Dark, or the preset ("Blueberry · Dark"). */
 @Composable
-private fun themeName(choice: ThemeChoice): String = when (choice) {
+internal fun themeName(choice: ThemeChoice): String = when (choice) {
     ThemeChoice.SYSTEM -> stringResource(R.string.appearance_match_phone)
     ThemeChoice.LIGHT -> stringResource(R.string.appearance_light)
     ThemeChoice.DARK -> stringResource(R.string.appearance_dark)
@@ -159,19 +160,19 @@ private fun LinkRow(title: String, value: String, theme: ThemePreset? = null, ic
 
 /** The theme's icon (ThemeIcons), in its accent, as the desktop's picker shows it. */
 @Composable
-private fun ThemeGlyph(icon: Int, preset: ThemePreset?, accent: Long?) {
+internal fun ThemeGlyph(icon: Int, preset: ThemePreset?, accent: Long?, size: Dp = 24.dp) {
     val p = Nekko.palette
     Icon(
         painterResource(icon),
         contentDescription = null,
         tint = ThemeIcons.tint(preset, accent, p.surface, p.inkSoft),
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(size),
     )
 }
 
 /** The desktop's themes: following this phone, Light, Dark, the named presets and the experimental families. */
 @Composable
-private fun ThemeDialog(choice: ThemeChoice, onDismiss: () -> Unit, onPick: (ThemeChoice) -> Unit) {
+internal fun ThemeDialog(choice: ThemeChoice, onDismiss: () -> Unit, onPick: (ThemeChoice) -> Unit) {
     val p = Nekko.palette
     AlertDialog(
         onDismissRequest = onDismiss,
