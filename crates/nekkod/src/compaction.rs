@@ -311,6 +311,30 @@ struct SummaryCalls {
     job: Arc<Job>,
 }
 
+/// Keep only the last usage snapshot for this request. Drop also records
+/// reported usage if another summary fails and the pass drops this call.
+struct CallUsage<'a> {
+    call: &'a SummaryCalls,
+    last: Option<ProviderChunk>,
+}
+
+impl Drop for CallUsage<'_> {
+    fn drop(&mut self) {
+        if let Some(usage) = &self.last {
+            let item = serde_json::to_value(usage).unwrap_or(Value::Null);
+            let call = self.call;
+            let record = v::compaction_usage_record(
+                &call.resolved,
+                &call.model,
+                &call.session_id,
+                &item,
+                nekko_js::now_ms() as f64,
+            );
+            call.ctx.profiles.stores_of(&call.session_id).accounts.usage_line(&record);
+        }
+    }
+}
+
 impl SummaryCalls {
     async fn call(&self, chunk: String) -> Result<String, String> {
         let cancelled = || self.job.cancelled.load(std::sync::atomic::Ordering::SeqCst);
@@ -347,23 +371,14 @@ impl SummaryCalls {
             signal: Some(self.job.abort.signal()),
             ..Default::default()
         };
+        let mut usage = CallUsage { call: self, last: None };
         let mut stream = nekko_agent::Provider::chat(&provider, request);
         let mut answer = String::new();
         let read = async {
             while let Some(chunk) = stream.next().await {
                 match chunk {
                     Ok(ProviderChunk::Text { delta }) => answer.push_str(&delta),
-                    Ok(usage @ ProviderChunk::Usage { .. }) => {
-                        let item = serde_json::to_value(&usage).unwrap_or(Value::Null);
-                        let record = v::compaction_usage_record(
-                            &self.resolved,
-                            &self.model,
-                            &self.session_id,
-                            &item,
-                            nekko_js::now_ms() as f64,
-                        );
-                        self.ctx.profiles.stores_of(&self.session_id).accounts.usage_line(&record);
-                    }
+                    Ok(snapshot @ ProviderChunk::Usage { .. }) => usage.last = Some(snapshot),
                     Ok(ProviderChunk::Done) => {
                         if subscription && let Some(key) = token_key.clone() {
                             let accounts = self.ctx.profiles.stores_of(&self.session_id).accounts.clone();

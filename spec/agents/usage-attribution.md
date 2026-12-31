@@ -25,9 +25,15 @@ Hovering a label says what it counts; hovering a value gives the exact token cou
 
 - Each daemon turn's usage line (`usage.jsonl`) carries `origin`: `background` when the turn was unattended (`opts.unattended`, an automation's chat marked `unattended`) or an automatic continue (`opts.autoContinue`, set by auto_continue.rs), else `user`; and `parentSessionId` for a subagent's turn. Older lines have neither.
 - `usage:summary` adds `attribution` to each day that has such lines: `user`, `background`, `parent` and `subagent`, each `{ input, cacheRead, cacheWrite, output, cost, listCost }`, where `input` is new input only. Days with only older lines have no `attribution`, so older engines and the frozen golden fixtures are unchanged. The renderer sums the range's days (`attributionRange` in monitorMetrics.ts).
-- A Claude Code chat's subagents run inside its own turns and Claude Code reports their tokens in the parent's result, so they count as **Main chats** (see [Subagents in Claude chats](claude-code-subagents.md)). Side calls (titles) and compaction summaries carry no origin and are in the totals only.
+- A Claude Code chat's subagents run inside its own turns and Claude Code reports their tokens in the parent's result, so they count as **Main chats** (see [Subagents in Claude chats](claude-code-subagents.md)). Title calls and compaction calls carry no origin and are in the totals only.
 
-Nothing leaves the computer; these are fields in the local usage log. No content is recorded.
+### Resume and compaction calls
+
+[Implemented locally; live provider verification pending.] A resumed turn marks its existing usage lines with `callKind: "resume"`. When `lightweightRecovery` is enabled for that turn, those lines also carry `lightweightRecovery: true`. These labels are independent of who started the turn and do not change the Budget monitor breakdown. For agent apps that report only a turn total, the existing total is labeled rather than inventing individual call usage.
+
+Nekko's compaction writes a `callKind: "compaction"` line for each summary or merge call that reports usage, against the source chat, even if the result is not applied. If a call streams several usage snapshots, only its last reported snapshot counts. A call with no reported usage does not get an estimated line. Existing lines are not rewritten.
+
+Accounting uses counts the provider already returns, adds no requests, and writes no prompts, summaries or other conversation content. The new labels are local to `usage.jsonl`, not sent as telemetry.
 
 ## Not verified
 

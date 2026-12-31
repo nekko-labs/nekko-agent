@@ -5068,5 +5068,12 @@
   "Quantization": "量子化",
   "Parallel slots": "並列スロット数",
   "File path": "ファイルパス",
-  "Model ID": "モデル ID"
+  "Model ID": "モデル ID",
+  "The chat changed. Review it before continuing.": "チャットが変更されました。続ける前に内容を確認してください。",
+  "Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.": "メッセージの各フィールドを含め、これまでの履歴を最大32,000バイト使って続けます。履歴の一部が省かれる場合があります。保存済みのチャットは変更されません。",
+  "Lightweight continue": "履歴を減らして続ける",
+  "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "古いメッセージを要約してから、このチャットを続けます。要約のためにモデルに別途リクエストを送信します。料金が発生したり、その後の返信に影響したりする場合があります。",
+  "Compact & Continue": "圧縮して続ける",
+  "Compacting before continuing…": "続ける前に圧縮しています…",
+  "Checking the chat before continuing…": "続ける前にチャットを確認しています…"
 }

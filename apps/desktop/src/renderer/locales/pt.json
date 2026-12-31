@@ -5068,5 +5068,12 @@
   "Quantization": "Quantização",
   "Parallel slots": "Slots paralelos",
   "File path": "Caminho do arquivo",
-  "Model ID": "ID do modelo"
+  "Model ID": "ID do modelo",
+  "The chat changed. Review it before continuing.": "A conversa mudou. Revise-a antes de continuar.",
+  "Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.": "Continue com até 32.000 bytes do histórico anterior, incluindo os campos das mensagens. Parte do histórico pode ser omitida. A conversa salva permanece intacta.",
+  "Lightweight continue": "Continuar com menos histórico",
+  "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "Resuma as mensagens mais antigas e depois continue nesta conversa. Gerar o resumo envia solicitações separadas ao modelo, pode gerar cobranças e pode afetar as respostas seguintes.",
+  "Compact & Continue": "Compactar e continuar",
+  "Compacting before continuing…": "Compactando antes de continuar…",
+  "Checking the chat before continuing…": "Verificando a conversa antes de continuar…"
 }

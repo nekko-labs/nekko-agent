@@ -5068,5 +5068,12 @@
   "Quantization": "量化",
   "Parallel slots": "并行槽位",
   "File path": "文件路径",
-  "Model ID": "模型 ID"
+  "Model ID": "模型 ID",
+  "The chat changed. Review it before continuing.": "聊天内容已更改。请先查看，再继续。",
+  "Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.": "继续时最多使用 32,000 字节的先前聊天记录，包括消息字段。部分记录可能会被省略，已保存的聊天不变。",
+  "Lightweight continue": "减少历史记录后继续",
+  "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "先总结较早的消息，再在此聊天中继续。总结会另行向模型发送请求，可能产生费用，也可能影响后续回复。",
+  "Compact & Continue": "压缩并继续",
+  "Compacting before continuing…": "正在压缩，完成后继续…",
+  "Checking the chat before continuing…": "正在检查聊天，完成后继续…"
 }
