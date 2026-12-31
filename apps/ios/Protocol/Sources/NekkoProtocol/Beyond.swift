@@ -199,10 +199,13 @@ public struct AutomationWorkflow: Equatable, Sendable, Identifiable {
     public let enabled: Bool
     public let stepCount: Int
     public let lastRunAt: Int64?
-    /// `queued`, `running`, `success`, `failure` or `cancelled`.
+    /// `queued`, `running`, `waiting`, `success`, `failure` or `cancelled`.
     public let lastStatus: String?
     public let runCount: Int
     public let nextRunAt: Int64?
+
+    /// Its newest run waits for the owner's yes (#5806).
+    public var waits: Bool { lastStatus == "waiting" }
 
     public static func list(_ v: JSONValue?) -> [AutomationWorkflow] {
         (v?.array ?? []).compactMap { w in

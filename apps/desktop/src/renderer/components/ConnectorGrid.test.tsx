@@ -63,10 +63,10 @@ describe('one-click connector setup (#2492)', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('<input');
-    // The six services that sign in show as accounts (one Connect each under Not connected); their key cards moved into the wizard.
+    // The seven services that sign in show as accounts (one Connect each under Not connected); their key cards moved into the wizard.
     // Off a Mac (no desktop shell here), Apple Notes and Reminders are left out.
     const here = CONNECTOR_CATALOG.filter((m) => m.platform !== 'mac');
-    expect(html.match(/>Connect</g)?.length).toBe(here.length - SIGN_IN_KINDS.size + 6);
+    expect(html.match(/>Connect</g)?.length).toBe(here.length - SIGN_IN_KINDS.size + 7);
     expect(html).not.toContain('data-connector="applenotes"');
   });
 
@@ -182,17 +182,16 @@ describe('connector groups', () => {
   it('lists every key connector once, under its group, in the groups order', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     const at = (s: string) => html.indexOf(s);
-    // Docs and files holds only services that sign in now, so the group is gone until a key connector joins it.
-    const labels = ['Git providers', 'Project management', 'Chat and email'];
+    // Docs and files, and Chat and email, hold only services that sign in now, so the groups are gone until a key connector joins them.
+    const labels = ['Git providers', 'Project management'];
     for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
-    expect(html).not.toContain('>Docs and files</h3>');
+    for (const l of ['Docs and files', 'Chat and email']) expect(html).not.toContain(`>${l}</h3>`);
     expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
     for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind) && m.platform !== 'mac')) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
     for (const kind of SIGN_IN_KINDS) expect(html, kind).not.toContain(`data-connector="${kind}"`);
-    // GitHub sits under Git providers, Asana under Project management, Slack under Chat and email.
+    // GitHub sits under Git providers, Asana under Project management.
     expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));
     expect(at('data-connector="asana"')).toBeGreaterThan(at('>Project management<'));
-    expect(at('data-connector="slack"')).toBeGreaterThan(at('>Chat and email<'));
   });
 
   it('puts extra groups after the catalog', () => {

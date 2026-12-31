@@ -29,18 +29,15 @@ export function currentPin(source, repo) {
 }
 
 /**
- * The engine tests check a new pin (the recorded installs, the ggml type table),
- * and a PR runs them only with this label (scripts/ci-scope.mjs). Without it a
- * pin that fails them merges and breaks the next PR that runs the Rust jobs.
+ * The `gh pr` arguments that open the update PR, or retitle the open one. The
+ * engine tests check a new pin (the recorded installs, the ggml type table);
+ * the PR runs them because the pin is in crates/ (scripts/ci-scope.mjs).
  */
-export const CI_LABEL = 'deploy:linux';
-
-/** The `gh pr` arguments that open the update PR, or retitle the open one. */
 export function pullRequestArgs({ runtime, repo, tag, repoName, branch, existing }) {
   const title = `Update ${repo} to ${tag}`;
-  if (existing) return ['pr', 'edit', String(existing), '--repo', repoName, '--title', title, '--add-label', CI_LABEL];
+  if (existing) return ['pr', 'edit', String(existing), '--repo', repoName, '--title', title];
   const check = runtime === 'llama' ? '\n\nThe engine test the_ggml_type_table_was_checked_against_the_pinned_release fails until GGML_TYPE_COUNT and the block sizes in crates/nekko-engine/src/gguf.rs are rechecked against ggml.h at this release and GGML_TYPES_CHECKED_AT is updated. This PR waits for that.' : '';
-  return ['pr', 'create', '--repo', repoName, '--head', branch, '--base', 'main', '--label', CI_LABEL, '--title', title, '--body', `## Summary\nUpdate the recommended runtime to upstream ${tag}. Release assets exist for the supported baseline platforms and the release is at least seven days old.\n\n## Test plan\nRuntime matching tests, the Linux Rust job, typecheck and build run through CI.\n\nNo visual change.${check}`];
+  return ['pr', 'create', '--repo', repoName, '--head', branch, '--base', 'main', '--title', title, '--body', `## Summary\nUpdate the recommended runtime to upstream ${tag}. Release assets exist for the supported baseline platforms and the release is at least seven days old.\n\n## Test plan\nRuntime matching tests, the Linux Rust job, typecheck and build run through CI.\n\nNo visual change.${check}`];
 }
 
 function run() {

@@ -409,6 +409,20 @@ async fn cancelling_an_engine_download_keeps_its_part_to_resume() {
 }
 
 #[test]
+fn a_projector_that_just_landed_names_its_model_once() {
+    let job = |file: &str, state: &str| json!({ "id": format!("companions:a/b:{file}"), "kind": "model", "target": "a/b", "state": state, "dest": format!("/m/{file}") });
+    let mut seen = std::collections::HashMap::new();
+    let mut step = |jobs: &[Value]| {
+        let out = acquire::finished_projectors(jobs, &seen);
+        acquire::finished_model_jobs(jobs, &mut seen);
+        out
+    };
+    assert!(step(&[job("mmproj-m.gguf", "downloading"), job("config.json", "done")]).is_empty());
+    assert_eq!(step(&[job("mmproj-m.gguf", "done")]), ["a/b"]);
+    assert!(step(&[job("mmproj-m.gguf", "done")]).is_empty());
+}
+
+#[test]
 fn plans_downloads_as_the_host_does() {
     let g = golden();
     let dir = scratch("plans");

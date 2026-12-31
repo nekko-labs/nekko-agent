@@ -1,3 +1,4 @@
+import { ImageChoices, useImageSource } from './ImageSource.js';
 import React from 'react';
 import { ChatImages, imageHost, PreviewImageAutoload, useNearViewport, useRemoteImage, type ChatImageItem } from '../remoteImages.js';
 import { HairlineSkeleton } from './HairlineSkeleton.js';
@@ -18,11 +19,13 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
   const chat = React.useContext(ChatImages);
   const previewAutoload = React.useContext(PreviewImageAutoload);
   const [clicked, setClicked] = React.useState(false);
-  const autoLoad = previewAutoload ?? !!chat?.trusted(url);
+  const source = useImageSource(previewAutoload === null ? url : undefined);
+  const ignored = source.choice === 'ignore';
+  const autoLoad = previewAutoload ?? (source.choice === 'always' || !!chat?.trusted(url));
   const [ref, near] = useNearViewport<HTMLSpanElement>();
-  const [state, retry, decodeFailed] = useRemoteImage(url, clicked || (near && autoLoad));
-  const fallback = state.status === 'error' || (!autoLoad && !clicked);
-  const host = imageHost(url);
+  const [state, retry, decodeFailed] = useRemoteImage(url, !ignored && (clicked || (near && autoLoad)));
+  const fallback = ignored || state.status === 'error' || (!autoLoad && !clicked);
+  const host = source.host || imageHost(url);
   const label = alt || `Image from ${host}`;
   const item: ChatImageItem = { url, alt, src: state.status === 'ready' ? state.image.dataUrl : undefined };
   const list = items ?? [item];
@@ -61,10 +64,10 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
   } else if (fallback) {
     body = (
       <span className={`flex w-full items-center justify-center px-3 py-2 ${tile ? frame : ''}`}>
-        <button type="button" className="btn btn-outline h-7 px-3 text-xs" onClick={() => {
+        <ImageChoices source={source} load={() => {
           setClicked(true);
           if (state.status === 'error') retry();
-        }}>Load image</button>
+        }} />
       </span>
     );
   } else {
@@ -84,6 +87,7 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
       <span className="flex min-w-0 items-center gap-2 px-3 py-1">
         {!fallback && alt && <span className="min-w-0 flex-1 truncate text-xs text-ink" title={alt}>{alt}</span>}
         <span className="min-w-0 truncate text-2xs text-ink-faint" title={url}>From {host}</span>
+        {!fallback && source.choice && <ImageChoices source={source} />}
       </span>
     </span>
   );

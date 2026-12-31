@@ -296,9 +296,9 @@ impl ChatHost {
         let (tool, input) = decide_input(kind, &call);
         // The protocol's answer has no room for the reason: the app is told only that it may not.
         if let Some(command) = str_at(&input, "command")
-            && crate::simulators::refuse_boot(&self.0.shared.session_id, command).await.is_some()
+            && crate::simulators::refuse(&self.0.shared.session_id, command).await.is_some()
         {
-            self.audit(&tool, &input, "denied", json!({ "via": "simulator limit" }));
+            self.audit(&tool, &input, "denied", json!({ "via": "simulators" }));
             return Ok(outcome(false, &options));
         }
         let mode = self.0.turns.live_mode(&self.0.shared).await;
@@ -317,10 +317,22 @@ impl ChatHost {
                 self.ask(&call, &reason, severity, &folders).await
             }
         };
+        // The protocol's answer has no room for the reason here either.
+        let allow = allow && !self.controls_a_refused_app(&tool, &input).await;
         if allow && kind == "execute" {
             self.0.execute_grants.fetch_add(1, Ordering::SeqCst);
         }
         Ok(outcome(allow, &options))
+    }
+
+    /// Whether the command controls a Mac app the person did not allow (app_control.rs).
+    async fn controls_a_refused_app(&self, tool: &str, input: &Value) -> bool {
+        let Some(command) = str_at(input, "command").filter(|c| !c.is_empty()) else { return false };
+        let no = self.0.turns.app_control_refusal(&self.0.shared, "bash", command, Some(self.0.app.id)).await;
+        if no.is_some() {
+            self.audit(tool, input, "denied", json!({ "via": "system permission" }));
+        }
+        no.is_some()
     }
 
     /// The folders the chat may reach now: the settings' folders as they stand,
@@ -406,7 +418,7 @@ impl ChatHost {
         let _resolved =
             Resolved { shared: self.0.shared.clone(), call_id: str_at(call, "id").unwrap_or_default().to_string() };
         if folders.is_empty() {
-            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false).await;
+            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false, None).await;
         }
         let granted = self.0.turns.request_folder_approval(&self.0.shared, call, reason).await;
         if granted {
@@ -460,7 +472,7 @@ impl ChatHost {
             .unwrap_or_default();
         let line = std::iter::once(command.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" ");
 
-        if let Some(no) = crate::simulators::refuse_boot(&self.0.shared.session_id, &line).await {
+        if let Some(no) = crate::simulators::refuse(&self.0.shared.session_id, &line).await {
             return Err(rpc_denied(&no));
         }
         // The user already allowed a command through the app's permission request, or the mode decides.
@@ -487,6 +499,9 @@ impl ChatHost {
             if !allowed {
                 return Err(rpc_denied("The user did not allow this command."));
             }
+        }
+        if let Some(no) = self.0.turns.app_control_refusal(&self.0.shared, "bash", &line, Some(self.0.app.id)).await {
+            return Err(rpc_denied(&no));
         }
 
         let path = acp::which(command).map_or_else(|| command.to_string(), |p| p.to_string_lossy().into_owned());

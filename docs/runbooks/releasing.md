@@ -10,7 +10,7 @@ Only on Philip's say-so. First the line's What's new entry, since the app bundle
 gh workflow run whats-new-draft.yml -f line=0.10
 ```
 
-`node scripts/draft-whats-new.mjs --line 0.10 --write` does the same locally (with `GH_TOKEN` set) and adds the entry to `docs/hub/whats-new.json`. The site build fails until the intro and highlights are written.
+`node scripts/draft-whats-new.mjs --line 0.10 --write` does the same locally (with `GH_TOKEN` set) and adds the entry to `docs/hub/whats-new.json`. The site build fails until the intro and highlights are written. Give up to three headliners a `scene`: people on older versions see it acted out when Nekko asks them to update ([fields](../../spec/desktop/update-prompts.md#where-the-content-comes-from)).
 
 Then tag an up-to-date `main`:
 

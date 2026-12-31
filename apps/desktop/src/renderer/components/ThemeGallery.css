@@ -1,3 +1,6 @@
+.theme-gallery-icons { display: flex; flex-wrap: wrap; gap: 12px; }
+.theme-gallery-icons .theme-swatch-button { width: 104px; overflow-wrap: anywhere; }
+.theme-gallery-icons .theme-swatch-button[aria-checked='true'] .theme-swatch { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 50%; }
 .theme-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 16px; }
 .theme-tile { display: block; min-width: 0; border-radius: 12px; text-align: left; color: var(--ink); }
 .theme-tile[aria-checked='true'] { color: var(--ink); }

@@ -11,5 +11,19 @@ publish.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 
+# The TLS every client in the engine uses, chosen here once: each crate that
+# connects somewhere depends on this one, and Cargo unifies the features.
+# Windows and macOS use the system's TLS, so a company's own certificates keep working.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+reqwest = { workspace = true, features = ["native-tls"] }
+tokio-tungstenite = { workspace = true, features = ["native-tls"] }
+
+# Linux uses rustls: linking the system's OpenSSL kept the engine from starting
+# where libssl.so.3 is not installed (#6019). It trusts the system's certificates
+# and the bundled Mozilla roots, since a slim image has no certificates at all.
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { workspace = true, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+
 [dev-dependencies]
 tokio.workspace = true

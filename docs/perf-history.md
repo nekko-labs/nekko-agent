@@ -15,6 +15,80 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #6036 Agents stays ready behind every page (2026-12-29)
+Area: renderer, Agents
+Result: mixed: faster return, a little more memory and CPU while away
+Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, production renderer on the Local Web UI, the same debug nekkod for both. Six chats on the board, 60 chats of 400 messages. Measured on Library 14 s after leaving Agents, so past the ten seconds the earlier build kept it. Two runs per build, order before, after, after, before. `node scripts/perf/library-switch.mjs --away`.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Return to Agents, click to chats on screen | 232 / 200 ms | 140 / 143 ms |
+| Page heap, away | 18.0 / 18.0 MB | 21.6 / 21.6 MB |
+| Browser private memory, away and idle | 589 / 618 MB | 633 / 644 MB |
+| Browser private memory, away with six chats working | 548 / 552 MB | 560 / 561 MB |
+| Page main thread, away and idle | 0.5 / 0.6 % | 2.7 / 2.7 % |
+| Page main thread, away with six chats working | 0.5 / 0.8 % | 2.5 / 2.5 % |
+
+Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
+
+### #6192 Repeated trips from Agents to Automations (2026-12-31)
+Area: renderer, Automations
+Result: fewer reads in flight, no consistent latency improvement in isolation
+Conditions: Windows, hidden Electron, `NEKKO_LAYOUT_SANDBOX=revisit-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs`, 20 synthetic workflows, one connected computer answering after 5 seconds. Ten round trips each on List then Map, 85 ms pauses. GC at trips 1, 5 and 10. Same fixture on d11ff06a4 without the final assertions. No real network or engine load.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Pending remote reads on Map trips 1 / 5 / 10 | 2 / 10 / 20 | 2 / 2 / 2 |
+| Local workflow / runner reads in ten Map trips | 20 / 20 | 10 / 10 |
+| Local workflow / runner reads in ten List trips | 10 / 10 | 10 / 10 |
+| Map / back to Agents, trip 10, ms | 26 / 19 | 25 / 30 |
+| List / back to Agents, trip 10, ms | 26 / 19 | 27 / 30 |
+
+Why: the editor and map no longer each read a snapshot. A return shares outstanding reads until they settle. No accumulating DOM nodes or progressive frame slowdown reproduced. An additional after run during tests also peaked at two remote reads (last Map round trip 31 / 29 ms). The real multi-device latency remains unverified.
+
+### #6170 Winter's snow bank grows once a minute, not on every frame (2026-12-31)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 1728x1080 at 2x, the built app in the Local Web UI with seeded chats, theme Winter, dark. "Before" is the old drift and its smooth hour-long animation put back into the same page, with the new snow hidden. GPU process share of the GPU from the driver's `accumulatedGPUTime` over 8 s, alternating after and before, three rounds, on a Mac busy with other builds.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat | 17.7%, 20.4%, 17.3% | 5.3%, 5.1%, 4.8% |
+| Open chat | 0.15%, 0.15%, 0.14% | 0.13%, 0.33%, 0.30% |
+
+Why: the drift's pile-up was a linear transform over an hour, so it moved on every display frame and the new chat's glass blurred it again each time; #6143 stepped the flakes but missed it. It now takes 60 steps. The new, larger bank and the ledge on the message box are still, and cost about 0.1 points in an open chat. The desktop app itself has not been measured.
+
+### #6143 Working status, its icons and the new-chat tint stop redrawing every frame (2026-12-30)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 2056x1290 at 2x, a page of the real components and styles with three plain panels, theme Winter. GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 6 s. Run order after, before, after, two rounds each, on a Mac in normal use. The page is not committed.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat, nothing else moving | 9.5%, 9.9% | 0.2%, 0.2%, 0.2%, 0.2% |
+| New chat, Winter's snow | 10.9%, 11.2% | 1.9%, 1.2%, 1.4%, 1.5% |
+| Shimmering status in two chats | 5.6%, 5.0% | 1.1%, 1.4%, 1.5%, 1.5% |
+| Thinking icon in two chats | 5.2%, 4.7% | 1.3%, 1.4%, 1.4%, 1.3% |
+| Status rocket in two chats | 3.1%, 2.7% | 1.7%, 1.8%, 1.7%, 1.7% |
+| All of a working chat's decorations, two chats | 8.7%, 9.1% | 2.9%, 2.7%, 2.9%, 2.5% |
+
+Why: the shimmer, the thinking and terminal icons and the new-chat tint had no steps and were not on the decoration clock, so each redrew the window on every display frame, and the new chat's glass blurred it again each time. The first three are now on the clock, which ticks 15 times a second instead of 30 (nothing left on it needs more), and the tint moves once a second. In the running app before the change the GPU process used 3.5 to 19% on a ProMotion display; the app itself has not been measured after.
+
+### #6089 iPhone: dragging New chat up and down (2026-12-29)
+Area: iPhone app, main thread
+Result: improvement
+Conditions: Apple Silicon Mac, iPhone 18 Pro simulator, iOS 27.2, 60 Hz, Release build with the debug fixtures, three synthetic computers with 1,500 chats each. A temporary probe in the app moved the open composer up to 240 pt down and back for 6 s, three times; the range is over the three. Main thread time is from each wake of the run loop to its next sleep. Not measured on an iPhone, nor at 120 Hz, where a frame has 8.3 ms.
+
+| While dragging | Before | After |
+|---|---:|---:|
+| Main thread per frame | 20.3 to 23.6 ms | 7.2 ms |
+| Gap between frames, median | 25.4 to 28.5 ms | 16.7 ms |
+| Gap between frames, 95th percentile | 43.4 to 46.7 ms | 16.7 ms |
+| Smoke pictures drawn in 6 s | 441 to 511 | 184 to 188 |
+| Waiting for a smoke picture in 6 s | 973 to 1,172 ms | 24 to 29 ms |
+
+Why: the smoke behind New chat is as tall as what sits on it, so each step of a drag gave it a new size, new pictures and two or three drawings a frame, and past the third picture the main thread waits for the screen. It now keeps its picture and stretches it, and draws only on its own 30 a second. With the smoke off the old build still took 11.0 to 11.6 ms a frame, because each step built the whole New chat screen again; only the parts that move read the drag now (8.3 to 8.5 ms with both). Moving Agents behind it only where it is drawn, not in layout, gave the rest: its rows were laid out again on every frame. Scrolling an open chat with the smoke moving was already smooth (16.7 ms at the 95th percentile, 1.6 to 2.0 ms a frame).
+
 ### #6021 Going back and forth between Agents and Library (2026-12-29)
 Area: renderer, Library, Agents
 Result: improvement
@@ -160,6 +234,19 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #6204 Library reads two visible previews together (2026-12-31)
+Area: desktop renderer, Library
+Result: fewer original reads in a fixture, not a network or timing measurement
+Conditions: hidden Windows Electron, one run each of `apps/desktop/scripts/library-copies-sandbox.cjs` at `779537b7f` and `dfc9e4e7b`. Only the second fixture offers separate previews for Forest and Lake.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Original reads for Forest and Lake | 2 | 0 |
+| Preview batches for those images | 0 | 1 |
+| Pictures displayed across the Library | 6 | 6 |
+
+Why: on a host with separate previews, the two visible cards can ask for their stills together instead of reading both local copies. The fixture uses a mock bridge. Production egress, time to display and chat cache hit rates remain unmeasured. Source: [#6208](https://github.com/nekko-labs/nekko-agent/pull/6208).
 
 ### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
 Area: iOS, Agents list

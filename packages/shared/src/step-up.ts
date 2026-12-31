@@ -44,8 +44,8 @@ export const STEP_UP_DESKTOP_GUARDED = {
   remoteAccess: ['remote:enable', 'remote:attach', 'remote:setRelays', 'remote:setAccountDevices'],
   /** Pair a device, rotate the secret (*Sign out all phones*). */
   pairing: ['remote:pair', 'remote:pairComputer', 'remote:rotate'],
-  /** Change what a phone may do (Read / Change switches, *Lock phones*), or how it may connect. */
-  phoneAccess: ['remote:setAccess', 'remote:setRoute'],
+  /** Change what a phone may do (Read / Change switches, *Lock phones*, changing automations), or how it may connect. */
+  phoneAccess: ['remote:setAccess', 'remote:setRoute', 'remote:allowAutomations'],
   /** Add, show or change a provider key or account. */
   providerKeys: ['providers:save', 'providers:remove', 'providers:importCliAuth', 'providers:revealKey'],
   /** Turn step-up off or remove a method: a *different* method, or a recovery code. */

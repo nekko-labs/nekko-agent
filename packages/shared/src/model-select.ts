@@ -18,6 +18,7 @@ import { CAPABILITY_RANK, LEAD_MIN_CAPABILITY, modelCapability } from './fusion.
 import type { FusionSide, FusionStrategy, ModelTierOverrides } from './fusion.js';
 import type { LimitWindow, SubscriptionLimits } from './limits.js';
 import { getModelPrice, modelPricing } from './limits.js';
+import { modelMediaSupport } from './media-support.js';
 import { resolveModelAvailability, windowCoversModel } from './model-availability.js';
 
 /** Sentinel model id meaning "let Nekko pick per turn". */
@@ -267,17 +268,7 @@ function turnPrice(pool: ProviderPool, m: ModelInfo): number | undefined {
 export function pickAcrossProviders(
   pools: ProviderPool[],
   prompt: string,
-  {
-    quality = 'normal',
-    preferred = new Set<string>(),
-    homeProviderId,
-    switchOnCapacity = false,
-    strategy,
-    tierOverrides,
-    lead,
-    excluded,
-    primary,
-  }: {
+  options: {
     quality?: AutoQuality;
     /** Favorites as `${providerId}::${modelId}` so a star survives the move. */
     preferred?: Set<string>;
@@ -291,8 +282,26 @@ export function pickAcrossProviders(
     excluded?: Set<string>;
     /** An explicit chat choice, tried before automatic Fusion ranking. */
     primary?: { providerId: string; modelId: string } | null;
+    /** The message or the chat holds photos: a model known not to see is picked only when nothing else can answer. */
+    photos?: boolean;
   } = {},
 ): AutoProviderPick | null {
+  if (options.photos) {
+    const seeing = pools.map((p) => ({ ...p, models: p.models.filter((m) => modelMediaSupport({ modelId: m.id, model: m }).image !== 'no') }));
+    const pick = pickAcrossProviders(seeing, prompt, { ...options, photos: false });
+    if (pick) return pick;
+  }
+  const {
+    quality = 'normal',
+    preferred = new Set<string>(),
+    homeProviderId,
+    switchOnCapacity = false,
+    strategy,
+    tierOverrides,
+    lead,
+    excluded,
+    primary,
+  } = options;
   const home = pools.find((p) => p.providerId === homeProviderId) ?? pools[0];
   if (!home) return null;
 

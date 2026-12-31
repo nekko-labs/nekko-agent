@@ -188,3 +188,10 @@ describe('card surface', () => {
     expect(html).toContain('shadow-(--shadow-md)');
   });
 });
+
+it('marks a denial as blocked instead of an exit error', () => {
+  const denied = result('Blocked by a guardrail rule (Unsafe delete).', true);
+  const html = renderToStaticMarkup(<ToolShellCard call={call()} result={denied} live={false} failed />);
+  expect(html).toContain('>Blocked<');
+  expect(html).not.toContain('Stopped on an error');
+});

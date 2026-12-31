@@ -46,7 +46,8 @@ the check does not depend on `publisherName` in `app-update.yml`:
 ## The release signing key
 
 One Ed25519 key signs what a release says about itself: the update feed
-(`latest*.yml`, signed into `latest*.yml.sig`) and the
+(`latest*.yml`, signed into `latest*.yml.sig`), the highlights update prompts
+show (`whats-new.json`, signed the same way) and the
 [Claude policy override](../spec/product/claude-policy.md)
 (`claude-policy.json`) and for a newer model list (`model-feed.json`, signed by `scripts/sign-model-feed.mjs` in the release workflow and verified by `crates/nekkod/src/model_feed.rs`). Its public half is the `RELEASE_SIGNING_KEY` constant
 in `crates/nekko-native/src/release_key.rs`, which every verifier reads. Its
@@ -86,7 +87,7 @@ first signed release still reaches every install.
 
 - The private key never goes into the repo, an issue, a PR, a log or a chat.
   CI reads it in one place: the release job's "Sign the update feed" step
-  (`scripts/sign-update-feed.mjs`), which only signs `latest*.yml`.
+  (`scripts/sign-update-feed.mjs`), which only signs `latest*.yml` and `whats-new.json`.
 - GitHub never shows a secret's value again; only repository admins can
   replace it.
 - The signature says the feed came from our release job. The SHA-512 in the

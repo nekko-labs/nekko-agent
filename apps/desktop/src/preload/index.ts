@@ -224,6 +224,7 @@ const api: NekkoApi = {
   computerEngineStatus: (id) => inv(IpcChannels.computersCall, id, 'engine:status', []),
   computerRead: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModelServer: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
+  computerModels: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   createSessionOn: (computerId, workspaceId) => inv(IpcChannels.computersCreateSession, computerId, workspaceId),
   connectFleetComputer: (orgId, deviceId) => inv(IpcChannels.computersConnectFleet, orgId, deviceId),
   nearbyComputers: () => inv(IpcChannels.computersNearby),
@@ -246,6 +247,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.networkAskChanged, listener);
     return () => bus.removeListener(IpcEvents.networkAskChanged, listener);
   },
+  onRemoteAutomations: (cb) => {
+    const listener = (_: unknown, change: import('@nekko-agent/shared').RemoteAutomationsChange) => cb(change);
+    bus.on(IpcEvents.remoteAutomationsChanged, listener);
+    return () => bus.removeListener(IpcEvents.remoteAutomationsChanged, listener);
+  },
   // Settings → Security (SK-4): the engine verifies; WebAuthn runs in main's loopback ceremony window.
   webAuthnCeremony: (request) => ipcRenderer.invoke(WEBAUTHN_CEREMONY_CHANNEL, request),
   setStepUpHandler: (handler) => { stepUpHandler = handler; },
@@ -266,7 +272,7 @@ const api: NekkoApi = {
   startHypergate: (port?: number) => inv(IpcChannels.mcpHypergateStart, port),
   requestHypergateLogin: (service: string, reason?: string) => inv(IpcChannels.mcpHypergateLogin, service, reason),
   registerPushToken: () => Promise.resolve(), // desktop isn't a relay client
-  checkForUpdates: () => inv(IpcChannels.updateCheck),
+  checkForUpdates: (options) => (options ? inv(IpcChannels.updateCheck, options) : inv(IpcChannels.updateCheck)),
   downloadUpdate: () => inv(IpcChannels.updateDownload),
   quitAndInstall: () => inv(IpcChannels.updateInstall),
 

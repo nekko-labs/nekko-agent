@@ -96,12 +96,12 @@ struct PhoneChatView: View {
     @State private var chatFrame: CGRect = .zero
     let chatId: String
     /// The spoken conversation in the message box's place.
-    @State private var talk: Talk
+    private var talk: Talk { app.voices.talk(for: VoiceSessions.chat(chatId)) }
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    @State private var dictation = Dictation()
+    private var dictation: Dictation { app.voices.dictation(for: VoiceSessions.chat(chatId)) }
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @State private var picking = false
@@ -116,9 +116,8 @@ struct PhoneChatView: View {
     @State private var photoError: String?
     @State private var viewing: PhotoSet?
 
-    init(chatId: String, talk: Talk = Talk()) {
+    init(chatId: String) {
         self.chatId = chatId
-        _talk = State(initialValue: talk)
     }
 
     var body: some View {
@@ -128,7 +127,7 @@ struct PhoneChatView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         Group {
                             if talk.open {
-                                TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
+                                TalkBar(talk: talk, owner: VoiceSessions.chat(chatId)).padding(.horizontal, 10).padding(.vertical, 6)
                             } else {
                                 composer(chat)
                             }
@@ -361,7 +360,7 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, showTalk: startTalk)
+            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, owner: VoiceSessions.chat(chatId), showTalk: startTalk)
             if running {
                 Button { phone.stop(chatId) } label: {
                     Image(systemName: "stop.fill").font(.body.weight(.bold))

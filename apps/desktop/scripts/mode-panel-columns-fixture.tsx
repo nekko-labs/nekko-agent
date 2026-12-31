@@ -28,6 +28,8 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
       { id: 'night-shift', name: 'Night shift', icon: 'sparkle', options: { ...STARTER_MODES[0].options, mode: 'yolo' } },
       { id: 'reviews', name: 'Reviews', icon: 'sparkle', options: { ...STARTER_MODES[0].options, mode: 'ask' } },
       ...STARTER_MODES,
+      // The longest name the form takes (32).
+      { id: 'long', name: 'Careful reviews on the big model', icon: 'sparkle', options: STARTER_MODES[0].options },
     ],
     defaultSavedModeId: 'night-shift',
     prompts: [{ id: 'p-style', name: 'House style', body: 'Short sentences.' }], showTips: false, agentActivityAnimation: false,

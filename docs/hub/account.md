@@ -66,6 +66,8 @@ A passkey is exactly as strong as the email code and no stronger: it signs you i
 
 ## What syncs
 
-With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Model choices and connections are not synced; they stay local to each device.
+With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Your settings and your look (theme, text, side bar, layout) sync the same way, so a profile is the same on every computer. A computer that joins takes the profile's settings. What belongs to one computer stays there: sign-ins, keys and the model choices that use them, connections, folders, and what agents are allowed to do.
+
+On any plan, your profile's icon, colour and name follow your account to every computer and phone where you sign in. Choose them in **Settings > Account > About you**. They are not end-to-end encrypted.
 
 On any plan, your account also keeps your setup answers: your name, what you use Nekko for, your theme, and the internet and usage report switches. Sign in while setting up a new computer and those questions are skipped. These answers are not end-to-end encrypted. Usage and crash reports stay off on the new computer until you turn them on in Settings.

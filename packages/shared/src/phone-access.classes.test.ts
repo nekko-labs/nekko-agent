@@ -24,6 +24,7 @@ import {
   phoneDeviceAccess,
   phoneRaisesMode,
 } from './phone-access.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS } from './phone-automations.js';
 import { PUSH_TEST_CHANNEL } from './remote.js';
 
 /** IO-33 foundation: access classes, per-device switches and the denied groups. */
@@ -38,7 +39,7 @@ const code = (fn: () => unknown) => {
   return 'ok';
 };
 
-const CLASSES = [PHONE_READ_CHANNELS, PHONE_CHANGE_CHANNELS, PHONE_AGENT_CHANNELS, PHONE_TOKEN_CHANNELS, PHONE_OPEN_CHANNELS];
+const CLASSES = [PHONE_READ_CHANNELS, PHONE_CHANGE_CHANNELS, PHONE_AUTOMATION_CHANNELS, PHONE_AGENT_CHANNELS, PHONE_TOKEN_CHANNELS, PHONE_OPEN_CHANNELS];
 
 describe('phone access classes', () => {
   it('puts every channel a phone may call in exactly one class', () => {
@@ -46,6 +47,17 @@ describe('phone access classes', () => {
       expect(CLASSES.filter((list) => list.includes(c)).length, c).toBe(1);
       expect(phoneChannelClass(c), c).not.toBeNull();
     }
+  });
+
+  it('keeps changing automations in a class of its own, behind Change and never past the daemon (#5832)', () => {
+    for (const c of PHONE_AUTOMATION_CHANNELS) {
+      expect(phoneChannelClass(c), c).toBe('automation');
+      expect(code(() => checkPhoneAccess(c, { read: true, change: false })), c).toBe('change-off');
+    }
+    for (const c of PHONE_AUTOMATION_READ_CHANNELS) expect(phoneChannelClass(c), c).toBe('read');
+    // The yes is the owner's to give: its calls are refused from a phone.
+    for (const c of [IpcChannels.remoteAllowAutomations, IpcChannels.remoteStopAutomations]) expect(phoneAlwaysDenied(c), c).toBe(true);
+    expect(phoneAccessPolicy().computerAccess.refused).toEqual(expect.arrayContaining([...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS]));
   });
 
   it('fails closed: a channel in no class is refused whatever the switches', () => {

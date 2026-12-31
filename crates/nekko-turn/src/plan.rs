@@ -34,7 +34,9 @@ pub fn turn_can_ask(session: &Value) -> bool {
 /// `turnTools(input)`: the tools a (non-sandbox) turn offers, in order. `input`
 /// is the TS `TurnToolInput`: `session`, `offline`, `orchestration`,
 /// `allowBrowserControl`, `mcpTools`, `decide`, `noTools`, and the daemon's
-/// own `media` and `video` (this computer has a picture / video model ready).
+/// own `media` and `video` (this computer has a picture / video model ready)
+/// `simulators` (it can run iOS simulators or Android emulators) and
+/// `systemPermissions` (it is a Mac, which asks before one app controls another).
 pub fn turn_tools(input: &Value) -> Vec<Value> {
     let offline = truthy(input, "offline");
     let c = catalog();
@@ -125,9 +127,20 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if offers_todos(session) && !disabled.contains(TODOS) {
         tools.push(todos_tool());
     }
+    // Drafts only: the person turns one on, on the card the chat shows (#5804).
+    if truthy(input, "automations") && crate::automation_tool::offers_automations(session) {
+        let tool = crate::automation_tool::propose_automation_tool();
+        if !disabled.contains(name(&tool)) {
+            tools.push(tool);
+        }
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
+    }
+    // Only on a computer that has simulators, so no other chat pays for it.
+    if truthy(input, "simulators") && !training && !disabled.contains(SIMULATOR) {
+        tools.push(simulator_tool());
     }
     if training {
         tools.push(c.report_experiment.clone());
@@ -140,6 +153,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if can_ask && !disabled.contains(crate::secret::REQUEST_SECRET) {
         tools.push(crate::secret::request_secret_tool());
     }
+    // Only on a Mac, where controlling another app needs the person's word.
+    if truthy(input, "systemPermissions")
+        && can_ask
+        && !disabled.contains(crate::system_permission::REQUEST_SYSTEM_PERMISSION)
+    {
+        tools.push(crate::system_permission::tool());
+    }
     if truthy(input, "decide") && !offline && !disabled.contains(name(&c.decide)) {
         tools.push(c.decide.clone());
     }
@@ -151,6 +171,9 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     // offline chat cannot be woken by.
     if truthy(input, "video") && !training && !incognito && !offline && !disabled.contains(name(&c.video)) {
         tools.push(c.video.clone());
+    }
+    if crate::automation_tool::fixes(session).is_some() {
+        tools.retain(|t| crate::automation_tool::allowed_in_a_fix(name(t)));
     }
     tools
 }
@@ -166,6 +189,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
     "search_chats",
     "read_chat",
     "todos",
+    crate::automation_tool::PROPOSE_AUTOMATION,
     "browser",
     "capture",
     "delegation_targets",
@@ -180,7 +204,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
 
 /// Tools that come and go with this computer's state (a decision model or a
 /// picture model loaded), the same for every chat at that moment.
-const MACHINE_TOOLS: &[&str] = &["decide", "generate_image", "edit_image", "media_models"];
+const MACHINE_TOOLS: &[&str] = &[SIMULATOR, "decide", "generate_image", "edit_image", "media_models"];
 
 /// How likely a tool is to differ between two chats' requests: 0 never (the
 /// built-in tools and the chat tools every chat gets), 1 with the MCP servers
@@ -224,6 +248,32 @@ pub fn cache_order(tools: &mut [Value]) {
             }
         })
     });
+}
+
+/// The simulator reservation tool's name.
+pub const SIMULATOR: &str = "simulator";
+
+/// `simulator`: one iOS simulator or Android emulator for this chat alone.
+/// `SIMULATOR_TOOL` (apps/cli/src/bridge.ts) is the same tool for Claude Code.
+fn simulator_tool() -> Value {
+    serde_json::json!({
+        "name": SIMULATOR,
+        "description": "Reserve an iOS simulator or Android emulator on this computer for this chat alone, already started. Use it before testing a phone app instead of starting or picking a device yourself. reserve waits its turn when the computer runs as many as it allows, and answers with the id to name in every command. screenshot shows you its screen, in dark mode or with the largest text if you ask: use it to look at each screen you test. release gives the device back, removes your app and shuts it down: call it as soon as you finish testing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["reserve", "screenshot", "release"] },
+                "platform": { "type": "string", "enum": ["ios", "android"], "description": "For reserve." },
+                "model": { "type": "string", "description": "For reserve, optional: a model such as \"iPhone 17 Pro\" or \"iPad Air\". Default: a current iPhone, or any Android device." },
+                "clean": { "type": "boolean", "description": "For reserve, optional: erase the iOS device first. Slower; only when leftovers could change the result." },
+                "appearance": { "type": "string", "enum": ["light", "dark"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "text_size": { "type": "string", "enum": ["normal", "largest"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "id": { "type": "string", "description": "For screenshot and release, optional: which device, by the id reserve gave. Default: all this chat reserved." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        }
+    })
 }
 
 /// The plugin check's name (#4342).
@@ -538,6 +588,13 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
+    // A chat that looks into a stopped automation is told so even where it has no
+    // tool to draft with (another agent's app): it then says the fix in words.
+    let automations = if input.get("automationFix").is_some_and(Value::is_object) {
+        Some(crate::automation_tool::FIX_INSTRUCTIONS)
+    } else {
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS)
+    };
     // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
     // an id that no longer names a saved prompt adds nothing.
     // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
@@ -557,6 +614,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let instructions = [
         own,
         watch,
+        automations,
         Some(approach_skills.as_str()),
         Some(saved_prompts.as_str()),
         Some(tracking.as_str()),

@@ -6,6 +6,16 @@ ready-made ones, how you hear about their runs, and how to stop them all at once
 your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
 
+## Automations made in a chat
+
+What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is in the same list,
+under **From chats**. Each run answers in the chat it was made in; **Chat** on its row opens it. Edit
+one like any other: the **Schedule** trigger takes a time to run once, an interval or a cron
+expression. A background agent (keep working until something is done) stays on the Agents wall.
+
+After the update that brought them together, the ones you already had move over by themselves with
+their times, results, chats and on or off state. Going back to an older version keeps them.
+
 ## Explore examples on iPhone and Android
 
 If your paired computer has no automations, **Automations** shows Nekko's office. Tap a room or an example dot, or swipe the office to see how each job works. The examples do not run anything.
@@ -26,6 +36,8 @@ Choose **Start with this one** to edit the example's setup request, or **Make my
 | Nightly dependency check | Every night at a time you pick | A project folder, a default model |
 
 Each card marks what you already have. Click one to open its setup sheet:
+
+**Email drafts and sending.** Two Gmail steps exist for automations you build. **Save an email as a draft** (`gmail.createDraft`: To, Subject, Message, optional Attachments and Account) leaves a draft in Gmail and gives the draft id as its result. **Send a saved draft** (`gmail.sendDraft`: the draft id) sends exactly that draft, and refuses to run until a step that asks you first has approved it. Both need **Save drafts and send email** turned on for the Google account under Settings > Connectors (it is off by default, and an account that only reads is refused with a message that says so). Attachments are file paths, one per line, inside the automation's folder: up to 10 files and 5 MB together, and nothing outside the folder or reached by a link out of it is attached. Chats never get these steps.
 
 1. **What it needs.** Anything missing has a button: **Connect** opens Connectors, **Choose a
    model** opens Models. A template that runs in a project asks which folder. One that runs on
@@ -111,24 +123,93 @@ chat and see the same text.
 Expand a scheduled task to see its runs. The selected run shows how long it took and when it started,
 then either:
 
-- **Failed at "step"**: the step that failed, its error, and a **Transcript** button for that
-  step's chat, or
+- **What stopped it**, in one message: what happened, whether the later steps ran, and one thing
+  to do. The exact error is under **Technical details**, or
 - **Result**: the last agent step's answer, which for a digest is the digest itself.
 
 The history on the right lists the last ten runs with their status, duration, what started
 them, and the step a failed run stopped at.
 
+## Finish setup
+
+A step can use something that is not connected yet: an app such as Slack, a sign-in Hypergate
+holds, or a model. The automation then says **Needs Gmail** (or whatever it is) and offers
+**Finish setup**, with a button for each thing to connect. Nothing has failed, so no run is
+recorded and no notification is sent. Its schedule starts by itself after you connect them.
+
+## Ask me before it goes on
+
+Add an **Ask me** step where you want the last word, for example before an email is sent. The run
+stops there, tells you, and shows everything it asks about: the text, and any files, which you can
+open. Then:
+
+- **Yes, go on** runs the steps after it. If you let yourself change the text, your version is used.
+- **Not now** ends the run. The steps after it never run, unless you gave the step an **On failure** route.
+- **No answer** in time (3 days, or what you set) also ends the run. It never counts as a yes.
+
+A yes covers exactly what you saw. If a file changes before you answer, or right after, it asks
+again. A waiting run survives a restart and uses no model. Until you answer, the schedule starts no
+second one. You can answer on the computer or on a paired phone, and the first answer counts.
+
+On a phone, open **Automations**: what waits for you is at the top, and a notification leads there
+once the phone is unlocked. The notification never says what is being asked. The first time, your
+computer asks you to allow automation changes from that phone. If something can't be shown in full
+on the phone, such as a very large file or a hidden key, the phone says so and you say yes on the
+computer. You can always say no.
+
+A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
+sending that failed is not tried again by itself.
+
+## When a run stops
+
+| What it says | What it means | What to do |
+| --- | --- | --- |
+| **Needs setup** | Something it uses was never connected | **Connect** it |
+| **Needs you** | An account it uses is signed out | **Sign in** again, then **Run it again** |
+| **No connection** | The internet or the service didn't answer | Nothing yet if the step may retry: it tries again after 1, 5 and 15 minutes, up to the number of retries you set. Otherwise **Run it again** |
+| **Interrupted** | Nekko Agent closed before it was done | **Run it again** if the work still needs doing |
+| **Not started** | 50 events were already waiting for it | **Run it again** later |
+| **Stopped** | Something else went wrong | **Ask Nekko to look**, which opens a chat about it |
+
+A step you didn't give any retries is never repeated by itself, because repeating it might send
+or change something twice.
+
+### Let Nekko suggest a fix
+
+**Ask Nekko to look** opens a chat that reads what the run said and looks for the cause. This uses a
+model, so it starts only when you press it. An automation set to **Local models only** is read by a
+model on this computer.
+
+If Nekko finds a fix, the chat shows it as a card with what it was before and what it would be.
+**Keep** saves it. Nothing changes until then, and Nekko tells you when it finds no fix. That chat
+can't run the automation, give it more access, change when it starts, or take away a step that asks
+for your yes. Pressing the button again opens the same chat.
+
+If your chats are answered by Claude Code or another agent app, the suggestion comes in words, without the card.
+
+### When it pauses itself
+
+After 3 failed runs in a row, an automation turns itself off, so it does not keep failing while you
+are away. It tells you once. Its row says **paused** and when, and has **Turn it back on**.
+
+- Only runs that started by themselves count, on a schedule or from an event.
+- Missing setup, a signed-out account, no connection, a run you cancelled and a question you didn't
+  answer or said no to do not count. A run that works starts the count again.
+- You can still press **Run** while it is paused, for example to test a fix. Keeping a fix does not
+  turn it back on.
+
 ## Notifications
 
 Each scheduled task's **Notify me** setting decides when a finished run tells you:
 
-- **When a run fails** (the default, also for scheduled tasks made before this setting existed),
+- **When a run fails** (the default, also for scheduled tasks made before this setting existed). Of
+  several failures in a row you are told the first, and then that it paused itself,
 - **After every run**, for digests, or
-- **Never**.
+- **Never**, except to ask for your yes or to say that it paused itself.
 
 Clicking a notification opens the Automations tab on that run. Notifications follow
 **Settings → Notifications → Desktop notifications**, and stay quiet while the Automations tab is on
-screen. A run cut short because the app quit is reported as a failure the next time it starts.
+screen. A run cut short because the app quit is reported the next time it starts.
 
 Phone notifications for failed runs are not available yet.
 
@@ -137,7 +218,7 @@ Phone notifications for failed runs are not available yet.
 The **Pause all automations** switch in the Automations header is the kill switch:
 
 - schedules, pull request and push events, Slack messages, connector polls and webhooks start no
-  runs, and scheduled tasks (from a chat's **⚡ Automate** menu) wait;
+  runs, and the ones made from a chat's **⚡ Automate** menu wait;
 - whatever is running when you switch it on is stopped;
 - the **Run** button, a task's **Run now** and `nekko-agent scheduled-task run` still work.
 

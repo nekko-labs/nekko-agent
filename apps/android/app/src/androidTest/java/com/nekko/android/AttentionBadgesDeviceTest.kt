@@ -67,7 +67,7 @@ class AttentionBadgesDeviceTest {
             Thread.sleep(500)
             assertFalse(manager.activeNotifications.any { it.tag == EventNotice.tag("approval") })
             assertTrue(manager.activeNotifications.any { it.tag == EventNotice.tag("question") })
-            assertTrue(manager.activeNotifications.any { it.tag == EventNotice.tag("finished") })
+            assertTrue(manager.activeNotifications.any { it.tag == Notices.TAG_ENDED })
             val snapshot = manager.activeNotifications.joinToString("\n") { "${it.tag}: number=${it.notification.number}, flags=${it.notification.flags}, channel=${it.notification.channelId}" }
             File(dir, "attention-$name.txt").writeText(snapshot)
         } finally {
@@ -101,7 +101,7 @@ class AttentionBadgesDeviceTest {
             notices.syncAttention("computer-a", listOf(question), silent = true)
             Thread.sleep(500)
             assertFalse(manager.activeNotifications.any { it.tag == EventNotice.tag("approval") && it.id == Notices.ID_EVENT })
-            assertTrue(manager.activeNotifications.any { it.tag == EventNotice.tag("approval") && it.id == Notices.ID_REPLY })
+            assertTrue(manager.activeNotifications.any { it.tag == Notices.TAG_ENDED && it.id == Notices.ID_REPLY })
             assertEquals(1, manager.activeNotifications.filter { it.id == Notices.ID_EVENT }.sumOf { it.notification.number })
             notices.syncAttention("computer-b", emptyList(), silent = true)
             Thread.sleep(500)

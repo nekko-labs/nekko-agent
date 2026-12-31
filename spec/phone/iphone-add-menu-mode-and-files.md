@@ -9,6 +9,8 @@ area: phone
 
 > **2026-12-22:** on iPhone the Mode row left this menu for the mode chip beside + ([#5417](https://github.com/nekko-labs/nekko-agent/issues/5417), [spec](phone-composer-matches-the-desktop.md)).
 
+> **2026-12-29:** Photos became **Photos and videos** ([#6089](https://github.com/nekko-labs/nekko-agent/issues/6089)). See [Videos](#videos).
+
 Philip asked (2026-12-09), looking at New chat's + menu on his iPhone: use larger, richer items; move Agent / Photo / Video into a Mode row with a submenu, with a nice Apple animation, at the bottom; and support file attachments. Design: [composer-add-menu-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/composer-add-menu-design.html). This reorders the + menu in [phone composer panel and create menu](phone-composer-panel-and-create-menu.md).
 
 ## The menu
@@ -17,7 +19,7 @@ Philip asked (2026-12-09), looking at New chat's + menu on his iPhone: use large
 
 | Row | New chat | In a chat |
 | --- | --- | --- |
-| Photos | From your library | From your library (Photos to edit in an image chat) |
+| Photos and videos | From your library | From your library. **Photos** where files can't go: a Voice or Photo chat (**Photos to edit** there), a saved chat, a chat on this iPhone |
 | Files | Any file up to 50 MB | Same; not in an image chat or a saved chat |
 | Paste image | Only when the clipboard holds one | Same |
 | Add repository, Terminal | | When they apply, as before |
@@ -35,10 +37,21 @@ A picked file goes to the computer over `attachment:upload`, the channel Android
 - Files never wait in the outbox: offline, the phone says to reconnect.
 - Not offered in an image chat or a chat running on this iPhone.
 
+## Videos
+
+`[implemented 2026-12-29, [#6089](https://github.com/nekko-labs/nekko-agent/issues/6089); picked and shown in New chat in the simulator; a real video from an iPhone to a paired computer is not yet verified]`
+
+Philip (2026-12-29) wanted to show a recording of the app and "noticed I can't add videos to the chat". The library picker takes photos and videos together, four at most. A video goes as a file does: up to 50 MB, a chip with its name and size, sent to the computer in pieces. A photo still goes in the message. A Live Photo counts as a photo. Picking only videos leaves the photos already in the box alone.
+
+New chat's open composer on the phone shows the files and videos waiting with the message, and why one was left out. Until this change it kept them but showed nothing, so a picked file looked lost.
+
+Not built: making a video over 50 MB smaller on the phone. It is refused with why.
+
 ## Acceptance
 
 - New chat's +: Photos, Files, (Paste image), then Mode; Mode opens into the three kinds with the current one checked (`ComposerEvidenceTests`).
 - A chat's +: Photos, Files, the chat's tools, then New chat opening into the three kinds.
+- A video picked in New chat shows as a chip above the message, beside a photo already there (`NewChatVideoTests`, run by hand: it needs a video in the simulator's library).
 - `FileTrayTests`: pieces go in order with one upload id and the right offsets and total; the computer's refusal keeps the file to try again; empty files are left out with why.
 
 ## Android

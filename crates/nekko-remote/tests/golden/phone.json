@@ -4218,7 +4218,7 @@
     }
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:create"
+   "error": "Not allowed from a paired phone (automations-ask): task:create"
   },
   {
    "channel": "task:update",
@@ -4229,7 +4229,7 @@
     }
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:update"
+   "error": "Not allowed from a paired phone (automations-ask): task:update"
   },
   {
    "channel": "task:delete",
@@ -4237,7 +4237,7 @@
     "t1"
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:delete"
+   "error": "Not allowed from a paired phone (automations-ask): task:delete"
   },
   {
    "channel": "workflows:list",
@@ -4259,14 +4259,18 @@
      "name": "Review PRs",
      "nextRunAt": 4,
      "runCount": 2,
-     "stepCount": 2
+     "stepCount": 2,
+     "shape": [
+      "shell"
+     ]
     },
     {
      "category": "Other",
      "enabled": false,
      "id": "w2",
      "name": "Blank",
-     "stepCount": 0
+     "stepCount": 0,
+     "shape": []
     }
    ]
   },
@@ -4310,7 +4314,7 @@
     {}
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): workflow:update"
+   "error": "Not allowed from a paired phone (automations-ask): workflow:update"
   },
   {
    "channel": "workflow:delete",
@@ -4318,7 +4322,7 @@
     "w1"
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): workflow:delete"
+   "error": "Not allowed from a paired phone (automations-ask): workflow:delete"
   },
   {
    "channel": "workflow:event",

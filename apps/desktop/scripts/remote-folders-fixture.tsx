@@ -12,7 +12,10 @@ const theirs = [
 ];
 const calls: unknown[] = [];
 Object.assign(window, { integration: { calls }, nekko: {
-  computerRead: async (_id: string, channel: string, args: unknown[]) => { calls.push({ channel, args }); return [{ id: 'w3', name: 'docs', path: String(args[0]), addedAt: 0 }]; },
+  computerRead: async (_id: string, channel: string, args: unknown[]) => { calls.push({ channel, args });
+    if (channel === 'repos:list') return { providers: [{ kind: 'github' }], repos: [{ provider: 'github', id: '1', fullName: 'acme/storefront', cloneUrl: 'https://github.com/acme/storefront.git', webUrl: '', defaultBranch: 'main', private: true, description: 'The shop', updatedAt: '' }] };
+    if (channel === 'repos:clone') return { workspaces: [], folderId: 'w3', path: '/srv/code/storefront' };
+    return [{ id: 'w3', name: 'docs', path: String(args[0]), addedAt: 0 }]; },
   computerCatalog: async () => ({ providers: [], workspaces: [...theirs, { id: '@gomi:w3', name: 'docs', path: '/srv/code/docs', addedAt: 0 }] }),
   setSessionWorkspace: async (id: string, ws: string) => { calls.push({ setWorkspace: [id, ws] }); return null; },
   setSessionSupportingWorkspaces: async () => ({ id: '@gomi:s1', workspaceId: '@gomi:w3' }),

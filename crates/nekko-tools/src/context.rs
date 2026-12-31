@@ -95,6 +95,50 @@ pub struct Workspace {
 pub trait Approver: Send + Sync {
     fn approve<'a>(&'a self, call: &'a ToolCall, reason: &'a str, severity: Severity) -> BoxFuture<'a, bool>;
 
+    /// Asks in every mode, YOLO included: a step that would spend the
+    /// person's money or type a password for them. Defaults to
+    /// [`Approver::approve`]; the daemon never skips it and denies it in an
+    /// unattended run.
+    fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> BoxFuture<'a, bool> {
+        self.approve(call, reason, Severity::High)
+    }
+
+    /// Asks before a file a web task downloaded is kept. `rule` is true when
+    /// the file is one the person's standing download choices may cover (a
+    /// safe file from a site of the task); an approver that knows those
+    /// choices may then answer without asking. Defaults to asking in every mode.
+    fn approve_download<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        detail: &'a serde_json::Value,
+        _host: &'a str,
+        _rule: bool,
+    ) -> BoxFuture<'a, bool> {
+        self.approve_detailed(call, reason, detail, true)
+    }
+
+    /// A web task's prompt, with what it is about as data (`detail`) so the
+    /// app can draw it as a card instead of a sentence. `every_mode` asks as
+    /// [`Approver::approve_always`] does; otherwise the chat's mode decides.
+    /// Defaults to the plain prompts, which drop the detail.
+    fn approve_detailed<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _detail: &'a serde_json::Value,
+        every_mode: bool,
+    ) -> BoxFuture<'a, bool> {
+        if every_mode { self.approve_always(call, reason) } else { self.approve(call, reason, Severity::High) }
+    }
+
+    /// Why the person said no to this call's last prompt, when they gave one
+    /// of the fixed reasons (`not_asked`, `wrong_item`, `do_it_myself`,
+    /// `not_now`, `no_trust`). Read once.
+    fn decline_reason(&self, _call: &ToolCall) -> Option<String> {
+        None
+    }
+
     /// Asks before a call reaches a path outside the chat's folders. Defaults
     /// to [`Approver::approve`], so whatever policy the approver applies to
     /// its prompts (the daemon's YOLO skip, audited) applies here too.

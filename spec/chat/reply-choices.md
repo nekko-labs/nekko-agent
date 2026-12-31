@@ -28,7 +28,7 @@ Which cleanups should I do?
 
 - One item per `- ` line (`*`, `+` and `1.` lines work too). Lines before the first item are the question. An indented line continues the item above it. `- [x]` starts an item ticked, for one the reply recommends; `- [ ]` is the same as `- `.
 - A block with no items, a repeated item, more than 30 items, or other text after the list is not a choice list and shows as a code block.
-- Only this fence is choosable. An ordinary Markdown task list (`- [ ] item`) in a reply stays a plain list with its ☐/☑ glyphs.
+- Desktop and Local Web UI also recognize a finished assistant reply with a Recommended fix or Recommended fixes heading and two or more plain bullets when no code fences are present (#6193). The picker does not change stored text. Phones still require the explicit fence. An ordinary Markdown task list (`- [ ] item`) in a reply stays a plain list with its ☐/☑ glyphs.
 - Where the block is not drawn (Android until #5413 lands, exports, Copy, a Markdown document in the file viewer) it reads as a plain list in a code block.
 
 ## What the person sees

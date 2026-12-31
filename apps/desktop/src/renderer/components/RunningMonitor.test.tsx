@@ -115,11 +115,11 @@ describe('Running monitor', () => {
   it('starts folded: one line per kind, each with what it uses', () => {
     render();
     expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'harnesses', 'browsers']);
-    expect(host.querySelector('[data-running-total]')!.textContent).toBe('Total9.8 GB · 14% · GPU 44%');
+    expect(host.querySelector('[data-running-total]')!.textContent).toBe('Total9.8 GB · CPU 14% · GPU 44%');
     // Nekko is the app itself: the window, the service, terminals and connectors, not what agents run.
-    expect(summary('nekko').textContent).toBe('Nekko2.2 GB · 0.5%');
-    expect(summary('agents').textContent).toBe('Agents · 21.6 GB · 13% · GPU 3%');
-    expect(summary('browsers').textContent).toBe('Browsers · 1320 MB · 0.7% · GPU 3%');
+    expect(summary('nekko').textContent).toBe('Nekko2.2 GB · CPU 0.5%');
+    expect(summary('agents').textContent).toBe('Agents · 21.6 GB · CPU 13% · GPU 3%');
+    expect(summary('browsers').textContent).toBe('Browsers · 1320 MB · CPU 0.7% · GPU 3%');
     for (const name of sections()) {
       expect(summary(name!).getAttribute('aria-expanded')).toBe('false');
       expect(isOpen(section(name!))).toBe(false);
@@ -178,7 +178,7 @@ describe('Running monitor', () => {
     render({ onOpenChat });
     const row = section('browsers').querySelector('[data-running-browser="35"]')!;
     expect(row.querySelector('.running-monitor__browser-name')!.textContent).toBe('Chromium (Playwright), headless');
-    expect(row.querySelector('.running-monitor__usage')!.textContent).toBe('320 MB · 0.7% · GPU 3%');
+    expect(row.querySelector('.running-monitor__usage')!.textContent).toBe('320 MB · CPU 0.7% · GPU 3%');
     act(() => (row.querySelector('.running-monitor__browser-chat') as HTMLButtonElement).click());
     expect(onOpenChat).toHaveBeenCalledWith('chat-a');
     await act(async () => (row.querySelector('.running-monitor__stop') as HTMLButtonElement).click());
@@ -246,7 +246,7 @@ describe('Running monitor', () => {
     const onOpenChat = vi.fn();
     render({ tasks: [TASK], running: new Set(['chat-auto']), onOpenChat, initial: { processes: PROCESSES, engine: engine([]), runners: [RUNNER] } });
     expect(sections()).toEqual(['nekko', 'agents', 'ciRunners', 'localModels', 'automations', 'harnesses', 'browsers']);
-    expect(summary('automations').textContent).toBe('Automations · 1200 MB · 1.0%');
+    expect(summary('automations').textContent).toBe('Automations · 1200 MB · CPU 1.0%');
     const auto = section('automations');
     expect(auto.textContent).toContain('Nightly tests');
     expect(auto.textContent).not.toContain('test (macos)');
@@ -269,7 +269,7 @@ describe('Running monitor', () => {
     expect(host.querySelector('[data-running-quiet]')).toBeNull();
     const rows = [...section('ciRunners').querySelectorAll('[data-running-ci-job]')].map((r) => r.textContent);
     expect(rows).toEqual(['VM ready for a CI job5 min', 'Starting a VM1 min', 'Deleting the VM1 min', 'Preparing a saved VM1 min', 'Saved VM paused: your apps are busy1 min']);
-    expect(summary('ciRunners').textContent).toBe('CI runners · 55.0 GB · 1.0%');
+    expect(summary('ciRunners').textContent).toBe('CI runners · 55.0 GB · CPU 1.0%');
     expect(section('ciRunners').textContent).toContain('Virtual machine · 57482');
     expect(section('nekko').textContent).not.toContain('Virtual machine');
   });
@@ -281,7 +281,7 @@ describe('Running monitor', () => {
     service.bytes += GB;
     service.count++;
     render({ initial: { processes, engine: engine([]), runners: [] } });
-    expect(summary('nekko').textContent).toBe('Nekko2.2 GB · 0.5%');
+    expect(summary('nekko').textContent).toBe('Nekko2.2 GB · CPU 0.5%');
     expect(host.querySelector('[data-running-total]')!.textContent).toContain('10.8 GB');
     expect(summary('ciRunners').textContent).toContain('1.0 GB');
     act(() => summary('ciRunners').click());
@@ -351,7 +351,7 @@ describe('Agents with their token use', () => {
     render({ onOpenChat });
     expect(sections()).not.toContain('usage');
     // chat-a and chat-auto have programs; chat-b only uses tokens. Memory and rate on one line.
-    expect(summary('agents').textContent).toBe('Agents · 31.6 GB · 13% · GPU 3% · 3.1m tok/min');
+    expect(summary('agents').textContent).toBe('Agents · 31.6 GB · CPU 13% · GPU 3% · 3.1m tok/min');
     act(() => summary('agents').click());
     const rows = [...section('agents').querySelectorAll('[data-running-chat]')];
     expect(rows.map((r) => r.getAttribute('data-running-chat'))).toEqual(['chat-a', 'chat-b', 'chat-auto']);
@@ -370,7 +370,7 @@ describe('Agents with their token use', () => {
     call('chat-auto', 41_000);
     render({ tasks: [TASK], running: new Set(['chat-auto']) });
     expect(host.querySelector('[data-running-chat="chat-auto"]')).toBeNull();
-    expect(section('automations').querySelector('[data-running-task="task-1"] .running-monitor__usage')!.textContent).toBe('200 MB · 1.0% · 41k tok/min');
+    expect(section('automations').querySelector('[data-running-task="task-1"] .running-monitor__usage')!.textContent).toBe('200 MB · CPU 1.0% · 41k tok/min');
   });
   it('counts a chat that only uses tokens as an agent in the chip', async () => {
     vi.stubGlobal('nekko', { ...nekko, processesList: vi.fn(async () => PROCESSES), engineStatus: vi.fn(async () => null), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}) });

@@ -4,6 +4,7 @@ import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
 import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
+import { withRecommendedFixes } from '../../replyChoices.js';
 import { ReplyChoicesMessage } from '../ReplyChoices.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -15,6 +16,7 @@ import { isRecoveryNotice, RecoveryNotice } from './RecoveryNotice.js';
 import { isWatchWake } from '../../agentWatches.js';
 import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
+import { UntestedRow } from './UntestedRow.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
 import { useMotionAllowed, useWordFade } from './streamText.js';
@@ -106,6 +108,8 @@ export const MessageBubble = memo(function MessageBubble({
   const entering = message.id === 'tmp' || message.id === 'live' || message.id.startsWith('live_');
   // Only a saved reply's choices can be sent (#5403): a live turn's or your own message's stay a plain list.
   const choicesId = !isUser && !entering ? message.id : null;
+  const replyText = choicesId && message.role === 'assistant' && !message.interrupted
+    ? withRecommendedFixes(message.content) : message.content;
   const copy = () => {
     navigator.clipboard?.writeText(message.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); });
   };
@@ -148,9 +152,10 @@ export const MessageBubble = memo(function MessageBubble({
           <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
+            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={replyText} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
+            {!entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}
             {displayText && message.content && (
               // A note between steps floats its actions over its corner rather than holding an empty line open below it.
               <div className={`${voice === 'working' ? 'absolute right-0 top-0 rounded bg-surface px-1.5 py-0.5 touch:static touch:mt-1 touch:bg-transparent touch:p-0' : 'mt-1'} flex gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70`} data-message-actions>
@@ -229,9 +234,10 @@ export const MessageBubble = memo(function MessageBubble({
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
         {message.transcript && <TranscriptReply transcript={message.transcript} text={message.content} entering={entering} />}
-        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
+        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : replyText} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
+        {!isUser && !entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}
         {(displayText && message.content || (isUser && (message.images?.length || message.videos?.length))) && (
           <div className={`mt-1 flex items-center gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70 ${isUser ? 'justify-end' : ''}`}>
             {isUser && message.createdAt > 0 && (

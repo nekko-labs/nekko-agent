@@ -48,7 +48,7 @@ const bridge: any = {
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'win32' }), getUpdateInfo: async () => null,
   listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], getLimitsProblem: async () => null, getLimits: async () => null,
   nextAgentWatchAt: async () => null,
-  updateSettings: async (patch: any) => ({ ...useStore.getState().settings, ...patch }),
+  updateSettings: async (patch: any) => { calls.push({ settings: patch }); return { ...useStore.getState().settings, ...patch }; },
   setSessionOptions: async (id: string, patch: any) => { calls.push({ id, patch }); record = { ...record, ...patch }; return record; },
   getClaudeCodeStatus: async (providerId: string, account?: string) => {
     calls.push({ status: [providerId, account] });

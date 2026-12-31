@@ -183,7 +183,13 @@ pub fn fake_claude() {
             out(lifecycle("started"));
         }
         out(init());
-        if text.starts_with("title probe") {
+        if text == "cut off" {
+            // Partway through a reply, with the notice Claude Code logs for a model newer than it.
+            eprintln!("[claude-code:unrecognized_model] {{\"model\":\"claude-opus-9\",\"query_source\":\"sdk\"}}");
+            out(assistant("m_cut", json!([{ "type": "text", "text": "half a reply" }])));
+            std::fs::write("cut-ready", "").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        } else if text.starts_with("title probe") {
             let probe = json!({
                 "offered": offered.iter().any(|t| t == "set_chat_title"),
                 "note": raw.contains("Nekko chat naming note:"),
@@ -446,6 +452,11 @@ pub fn fake_claude() {
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
+        } else if text == "control pages" {
+            let command = r#"osascript -e 'tell application "Pages" to quit'"#;
+            let decision = ask_for("Bash", json!({ "command": command }), "toolu_pages");
+            out(assistant("m_app", json!([{ "type": "text", "text": decision.to_string() }])));
+            out(result(&decision.to_string(), "completed"));
         } else if text == "read outside" {
             // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
             let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
@@ -1413,6 +1424,28 @@ async fn allow_all_this_session_opens_the_chats_outside_paths() {
     let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
     assert_eq!(decided.len(), 2, "{trail}");
     assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
+}
+
+/// Claude Code's own shell: a command that controls a Mac app is held in No
+/// restrictions too, and a no in macOS reaches Claude Code as the reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_command_that_controls_an_app_asks_in_the_chat_first() {
+    for (macos, word) in [("allow", "allow"), ("deny", "deny")] {
+        let rig = rig_env(&format!("app-control-{macos}"), "yolo", true, &[("NEKKO_FAKE_APP_CONTROL", Some(macos))]);
+        let (status, body) =
+            post(rig.d.port, "chat:turn", json!([spec(&rig, "ccM", "control pages")]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let card = wait_permission(rig.d.port, "s_cc", "ask").await;
+        assert_eq!(card["call"]["executedBy"], "claude-code");
+        post(rig.d.port, "tool:approve", json!(["s_cc", card["call"]["id"], true]), Some(TOKEN)).await;
+        let (_, end) = turn_record(&rig, "ccM", "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+        let said: Value = serde_json::from_str(assistant_texts(&saved(&rig)).last().unwrap()).unwrap();
+        assert_eq!(said["behavior"], word, "{said}");
+        if macos == "deny" {
+            assert!(said["message"].as_str().unwrap().contains("in the macOS window"), "{said}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2496,4 +2529,48 @@ async fn daemon_polls_task_output_and_emits_chunks() {
     // Every line once, in order: nothing repeated when the window rolled.
     let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
     assert_eq!(full, "line 1\nline 2\nline 3\n");
+}
+
+/// Stopping the daemon ends Claude Code too. That is a restart, not a reply that
+/// failed: the next launch says so, and never repeats what Claude Code logged.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
+    let mut rig = rig("stop-cuts", "guardrails", true);
+    let port = rig.d.port;
+    let provider = json!({ "id": "cc", "kind": "claude-code", "label": "cc", "baseUrl": "", "enabled": true });
+    let (status, body) =
+        post(port, "chat:turn", json!([spec_on(&rig, "t_cut", "cut off", provider)]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let ready = rig.workspace.join("cut-ready");
+    until("half a reply", Duration::from_secs(20), || async { ready.exists().then_some(()) }).await;
+    // Written by Claude Code, and read by the daemon: a stop in between has no reply to cut.
+    until("the reply to start streaming", Duration::from_secs(30), || async {
+        let streamed = rig.events.lock().unwrap().iter().any(|e| e["sessionId"] == "s_cc" && e["type"] == "text");
+        streamed.then_some(())
+    })
+    .await;
+
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(rig.d.child.id() as i32, libc::SIGTERM) };
+    rig.t.d.child.wait().unwrap();
+    let saved = |rig: &Rig| -> Value {
+        serde_json::from_slice(&std::fs::read(rig.data.join("sessions/s_cc.json")).unwrap()).unwrap()
+    };
+    let stopped = saved(&rig);
+    assert!(stopped.get("turnFailure").is_none(), "{}", stopped["turnFailure"]);
+    assert!(stopped["activeRun"].is_object(), "the next launch still has to see the cut: {stopped}");
+    // Kept by the stop itself, not by whether Claude Code was seen to end first.
+    assert!(stopped["messages"].to_string().contains("half a reply"), "{stopped}");
+
+    rig.t.d = start_with(&rig.data);
+    until("the interrupted reply", Duration::from_secs(20), || async {
+        saved(&rig).get("activeRun").is_none().then_some(())
+    })
+    .await;
+    let after = saved(&rig);
+    let last = after["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((&last["role"], &last["interrupted"]), (&json!("assistant"), &json!(true)), "{last}");
+    assert_eq!(after["messages"].to_string().matches("half a reply").count(), 1, "{after}");
+    assert!(after.get("turnFailure").is_none() && !after.to_string().contains("unrecognized_model"), "{after}");
 }

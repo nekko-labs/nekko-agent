@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ChatCodeModeSavings, LimitWindow, ProviderConfig, SubscriptionLimits } from '@nekko-agent/shared';
-import { formatUSD, isLocalProvider, limitsKeyFor } from '@nekko-agent/shared';
+import { computerIdOf, formatUSD, isLocalProvider, limitsKeyFor } from '@nekko-agent/shared';
 import { afterPaint } from '../afterPaint.js';
 
 /** Relative time from now to a future timestamp, in compact words. */
@@ -87,7 +87,8 @@ export function UsageLimitsChip({
 
   // Load + subscribe to limits for this provider's token key, or a Claude
   // Agent's plan usage as its own Claude Code reported it.
-  const limitsKey = provider?.kind === 'claude-code' ? limitsKeyFor(provider) : provider?.tokenKey;
+  const away = !!computerIdOf(provider?.id);
+  const limitsKey = provider && (away || provider.kind === 'claude-code') ? limitsKeyFor(provider) : provider?.tokenKey;
   useEffect(() => {
     const tokenKey = limitsKey;
     if (!tokenKey) {
@@ -96,14 +97,15 @@ export function UsageLimitsChip({
     }
     let live = true;
     // Started after the first frame: a pane that just opened paints before it asks.
-    const cancel = afterPaint(() => {
-      window.nekko.getLimits(tokenKey).then((l) => { if (live) setLimits(l ?? null); }).catch(() => {});
-    });
+    const read = () => { window.nekko.getLimits(tokenKey).then((l) => { if (live) setLimits(l ?? null); }).catch(() => {}); };
+    const cancel = afterPaint(read);
+    // Another computer's updates are not pushed here, so its reading is asked for again.
+    const again = away ? setInterval(read, 60_000) : undefined;
     const off = window.nekko.onLimitsUpdated((e) => {
       if (e.tokenKey === tokenKey) setLimits(e.limits);
     });
-    return () => { live = false; cancel(); off(); };
-  }, [limitsKey]);
+    return () => { live = false; cancel(); clearInterval(again); off(); };
+  }, [limitsKey, away]);
 
   if (!provider) return null;
 

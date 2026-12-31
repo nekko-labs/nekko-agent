@@ -315,3 +315,35 @@ async fn real_hardware_probe() {
         }
     }
 }
+
+/* ---------------- an engine that could not start says nothing about a model */
+
+const NO_LIBGOMP: &str = "/e/llama-tokenize: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory";
+
+#[tokio::test]
+async fn a_missing_system_library_is_not_a_verdict() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = dir.path().join("llama-server");
+    std::fs::write(&server, b"fake").unwrap();
+    std::fs::write(dir.path().join(nekko_engine::probe::tokenizer_binary_name()), b"fake").unwrap();
+    let shard = dir.path().join("model.gguf");
+    std::fs::write(&shard, b"fake").unwrap();
+    let io = FakeIo::fail(NO_LIBGOMP);
+    let result = probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b13097", io.as_ref()).await;
+    assert!(result.is_none(), "{result:?}");
+}
+
+#[test]
+fn a_verdict_saved_from_a_missing_library_blocks_nothing() {
+    use nekko_engine::load_check::{EngineInUse, Source, load_check};
+    let engine = EngineInUse { source: Source::Managed, version: Some("b13097".into()), backend: None };
+    let model = json!({ "name": "M", "engineReads": { "version": "b13097", "ok": false, "reason": NO_LIBGOMP } });
+    assert!(load_check(&model, &engine).is_none());
+}
+
+#[test]
+fn the_load_error_names_the_missing_library() {
+    let explained = nekko_engine::launch::explain_load_error(&[NO_LIBGOMP.to_string()]);
+    assert!(explained.contains("no libgomp.so.1") && explained.contains("libgomp1"), "{explained}");
+    assert_eq!(nekko_engine::launch::missing_library("error loading model"), None);
+}

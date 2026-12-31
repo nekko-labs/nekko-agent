@@ -181,10 +181,14 @@ struct MascotHat: View {
     let decoration: SeasonalDecoration
     var christmas = SeasonalDecoration.isChristmas()
     @Environment(\.palette) private var palette
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        Canvas { context, size in
-            context.scaleBy(x: size.width / 32, y: size.height / 32)
+        // The beanie stands over the top of the cat's frame and a little past its right edge.
+        GeometryReader { cat in
+        Canvas { context, _ in
+            context.translateBy(x: 0, y: cat.size.height * 12 / 32)
+            context.scaleBy(x: cat.size.width / 32, y: cat.size.height / 32)
             func polygon(_ points: [(CGFloat, CGFloat)]) -> Path {
                 var path = Path()
                 path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
@@ -193,31 +197,8 @@ struct MascotHat: View {
             }
             switch decoration {
             case .winter:
-                // Berry knit with cat-ear tips, a cream folded brim and stitched snowflake.
-                let crown = polygon([(4, 10), (4, 2), (10, 5), (16, 4), (22, 5), (28, 2), (28, 10)])
-                context.fill(crown, with: .color(palette.danger))
-                context.fill(crown, with: .color(palette.accent.opacity(0.22)))
-                context.fill(crown, with: .color(palette.paper.opacity(0.25)))
-                context.stroke(crown, with: .color(palette.ink.opacity(0.7)), lineWidth: 0.6)
-                context.fill(Path(roundedRect: CGRect(x: 3, y: 9, width: 26, height: 4), cornerRadius: 1), with: .color(palette.ink))
-                for x in stride(from: 5, through: 27, by: 2) {
-                    context.fill(Path(CGRect(x: CGFloat(x), y: 10, width: 0.5, height: 2)), with: .color(palette.paper.opacity(0.25)))
-                }
-                if christmas {
-                    // Holly on Christmas: two leaves and a berry where the snowflake sits.
-                    for x: CGFloat in [11.5, 16.5] {
-                        let leaf = Path(ellipseIn: CGRect(x: x, y: 5.6, width: 4, height: 2.2))
-                        context.fill(leaf, with: .color(palette.success))
-                        context.stroke(leaf, with: .color(palette.ink.opacity(0.7)), lineWidth: 0.35)
-                    }
-                    let berry = Path(ellipseIn: CGRect(x: 14.9, y: 6.2, width: 2.2, height: 2.2))
-                    context.fill(berry, with: .color(palette.danger))
-                    context.stroke(berry, with: .color(palette.ink), lineWidth: 0.35)
-                } else {
-                    context.translateBy(x: 16, y: 7)
-                    context.scaleBy(x: 2, y: 2)
-                    context.stroke(WinterFlakes.snowflake(), with: .color(palette.ink), lineWidth: 0.35)
-                }
+                Beanie.draw(Beanie.rows, left: 0, top: Beanie.top, in: context, scale: displayScale)
+                if christmas { Beanie.draw(Beanie.holly, left: 13, top: -1, in: context, scale: displayScale) }
             case .spooky:
                 let crown = polygon([(6, 10), (13, 0.5), (22, 2), (17, 3), (25, 10)])
                 context.fill(crown, with: .color(palette.surface2))
@@ -228,7 +209,86 @@ struct MascotHat: View {
                 break
             }
         }
+        .frame(width: cat.size.width * 34 / 32, height: cat.size.height * 44 / 32)
+        .offset(y: -cat.size.height * 12 / 32)
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Winter's beanie, one letter per art pixel: the desktop's drawing (SeasonalHat.tsx), whose
+/// test compares the rows and colours. N and F are the cat's outline and face, for the ears it lets through.
+enum Beanie {
+    static let top = -11
+    static let rows = [
+        "....................oooo.........",
+        "...................owwtco........",
+        "..................otwwctco.......",
+        "..................owtwccto.......",
+        "..................occtctto.......",
+        "................oooocctto........",
+        ".............ooolldroooo.........",
+        "...........oolldrrdrrdddo........",
+        "..........orirrirrirrirrio.......",
+        ".........olldrrdrrdrrdrrddo......",
+        "...NNN..ollcdrrdrcdrrdrcddo......",
+        "...NNNN.olcrcrrdcrcrrdcrcdo......",
+        "...NNFNNlcrcdcrcrcdcrcrcdcNNN....",
+        "...NNFFNllcrcrrdcrcrrdcdcNNNN....",
+        "...NNFFFolrcdrrdrcdrrdrcNNFNN....",
+        "...NNFFFolrrdrrdrrdrrdrdNFFNN....",
+        "...NNFFForcrcrcrcrcrcrcrFFFNN....",
+        "...NNFFFolrrdrrdrrdrrdooooooo....",
+        "...NNFFFolooooooooooootwtwtwto...",
+        "....ooooootwtwtwtwtwtwtctctctco..",
+        "...otwtwtwtctctctctctctctctctco..",
+        "..octctctctctctctctctctctctcto...",
+        "..octctctctctctctctctcooooooo....",
+        "...otctctcoooooooooooo...........",
+        "....oooooo.......................",
+    ]
+    static let holly = [
+        "rggrrrggr",
+        "gggGrGggg",
+        "rgGgbgGgr",
+        "rrobwborr",
+        "rrroborrr",
+    ]
+    private static let colours: [Character: Color] = [
+        "o": rgb(0x5E1424),
+        "r": rgb(0xC8475D),
+        "d": rgb(0xA93549),
+        "l": rgb(0xDD6A7E),
+        "c": rgb(0xF6EEE6),
+        "t": rgb(0xD9C6B6),
+        "w": rgb(0xFFFAF4),
+        "i": rgb(0xBFE3FF),
+        "g": rgb(0x2F9E5B),
+        "G": rgb(0x14532D),
+        "b": rgb(0xFF3B4E),
+        "F": BrandColor.nekkoFace, "N": BrandColor.nekkoLine,
+    ]
+
+    private static func rgb(_ hex: Int) -> Color {
+        Color(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
+    /// `context` is on the cat's grid. Edges land on whole screen pixels, so no seams show between art pixels.
+    static func draw(_ rows: [String], left: Int, top: Int, in context: GraphicsContext, scale: CGFloat) {
+        let grid = context.transform
+        var context = context
+        context.transform = .identity
+        func snap(_ x: Int, _ y: Int) -> CGPoint {
+            let point = CGPoint(x: left + x, y: top + y).applying(grid)
+            return CGPoint(x: (point.x * scale).rounded() / scale, y: (point.y * scale).rounded() / scale)
+        }
+        for (y, row) in rows.enumerated() {
+            for (x, key) in row.enumerated() {
+                guard let colour = colours[key] else { continue }
+                let from = snap(x, y), to = snap(x + 1, y + 1)
+                context.fill(Path(CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)), with: .color(colour))
+            }
+        }
     }
 }

@@ -341,6 +341,8 @@ export interface AppSettings {
   claudePlanFeaturesApproved?: boolean;
   /** Default off: continuing a model request after internet restoration can incur charges. */
   autoResumeOnInternetRestore?: boolean;
+  automaticRecovery?: boolean;
+  recoveryChatIds?: string[];
   voice?: import('./voice.js').VoiceSettings;
   /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
   installForFiles?: boolean;
@@ -365,8 +367,10 @@ export interface AppSettings {
   /**
    * `removeMerged` (on unless false): a chat worktree whose branch's PR has
    * merged is removed in the background when it is clean and its chat is idle.
+   * `removeMergedOutside` (off unless true, and only with `removeMerged`): so is
+   * one made outside Nekko, a day after it was last used; its branch is kept.
    */
-  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean };
+  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean; removeMergedOutside?: boolean };
   /**
    * Work tracking (Settings > Project management). `createIssue` is on unless
    * false. The include choices are unset until the user answers; unset means the
@@ -518,6 +522,13 @@ export interface AppSettings {
   /** Display name shared with paired devices; blank uses the system hostname. */
   machineName?: string;
   phoneChanges?: boolean;
+  /**
+   * Web tasks' standing download choices (spec/agents/web-tasks.md): save safe
+   * files (documents, images, spreadsheets) without asking, from any site of a
+   * task (`safeFiles`) or from the sites listed. Programs, installers, scripts
+   * and archives ask whatever is set here.
+   */
+  webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
   /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.

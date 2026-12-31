@@ -17,7 +17,9 @@ import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerPluginInstalls, type PluginInstallsOptions } from "./plugin-installs.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
 import { sendBetaWelcome } from "./emails/beta-welcome.js";
-import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { alreadyConfirmed, confirmSignup, confirmTokenList, confirmTokenValid, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
+import { PAGE_POLICY } from "./page-policy.js";
+import { confirmedPage, confirmingPage, expiredPage, signupPagePolicy, unknownLinkPage, unsubscribedPage, unsubscribePage } from "./signup-pages.js";
 import { isSuppressed } from "./retention.js";
 import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
@@ -195,9 +197,6 @@ export function databaseUnavailable(e: { message?: string; code?: unknown }): bo
 export const DEFAULT_PUBLIC_URL ="https://nekko-agent-api.fly.dev";
 export const DEFAULT_ORIGINS = ["https://nekkoagent.com", "https://www.nekkoagent.com", "https://app.nekkoagent.com"];
 
-/** Pages here are text, inline styles and forms that post back. */
-export const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-
 export function buildServer(opts: ServerOptions): FastifyInstance {
   // Fly's proxy is the one hop in front of the service. Rate limits read the client from its own header (client-ip.ts).
   const logger = opts.logger ? { serializers: LOG_SERIALIZERS, ...(typeof opts.logger === "object" ? opts.logger : {}) } : false;
@@ -359,47 +358,51 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     return reply.code(202).send({ ok: true });
   });
 
-  // Opening a confirm or unsubscribe link only shows a button; pressing it
-  // posts back and acts. Mail security scanners open every link in a message.
+  // A confirm or unsubscribe link never acts on a plain request, because mail
+  // security scanners open every link in a message. The confirm page posts back
+  // by itself in a real browser; unsubscribing waits for its button.
   const html = (reply: import("fastify").FastifyReply) =>
-    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer");
+    reply.type("text/html; charset=utf-8").header("cache-control", "no-store").header("referrer-policy", "no-referrer")
+      .header("content-security-policy", signupPagePolicy(opts.pagePolicy ?? PAGE_POLICY));
   const tokenOf = (req: { query: unknown }) => String((req.query as Record<string, unknown>).token ?? "");
-  const expired = () => page("This link has expired",
-    "<p>Confirm links work once and last 7 days. If you already confirmed, you're all set. Otherwise sign up again for a fresh link.</p>");
-  const unknownLink = () => page("Link not recognised", "<p>Email hello@nekkoagent.com and we'll remove you by hand.</p>");
 
   app.get("/v1/signups/confirm", async (req, reply) => {
     const token = tokenOf(req);
     html(reply);
-    if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expired());
-    return buttonPage("Confirm your email", "Press the button to confirm it was you who signed up.", `/v1/signups/confirm?token=${encodeURIComponent(token)}`, "Confirm my email");
+    const done = await alreadyConfirmed(opts.db, token);
+    if (done) return confirmedPage(done, true);
+    if (!(await confirmTokenValid(opts.db, token))) return reply.code(400).send(expiredPage(await confirmTokenList(opts.db, token)));
+    return confirmingPage(`/v1/signups/confirm?token=${encodeURIComponent(token)}`);
   });
   app.post("/v1/signups/confirm", async (req, reply) => {
     html(reply);
-    const signup = await confirmSignup(opts.db, tokenOf(req));
+    const token = tokenOf(req);
+    const signup = await confirmSignup(opts.db, token);
     if (signup) {
       // Sent after the answer: a slow or failed email must not fail the confirmation.
       void sendBetaWelcome(opts.db, opts.mailer, signup, opts.publicUrl ?? DEFAULT_PUBLIC_URL)
         .catch((e) => req.log.error({ err: String(e) }, "beta welcome email failed"));
-      return page("You're on the list", "<p>Thanks for confirming. We'll be in touch.</p>");
+      return confirmedPage(signup);
     }
-    return reply.code(400).send(expired());
+    const done = await alreadyConfirmed(opts.db, token);
+    if (done) return confirmedPage(done, true);
+    return reply.code(400).send(expiredPage(await confirmTokenList(opts.db, token)));
   });
 
   app.get("/v1/signups/unsubscribe", async (req, reply) => {
     const token = tokenOf(req);
     html(reply);
-    if (!(await unsubscribeTokenKnown(opts.db, token))) return reply.code(404).send(unknownLink());
-    return buttonPage("Unsubscribe", "Press the button and we'll never email this address again.", `/v1/signups/unsubscribe?token=${encodeURIComponent(token)}`, "Unsubscribe");
+    if (!(await unsubscribeTokenKnown(opts.db, token))) return reply.code(404).send(unknownLinkPage());
+    return unsubscribePage(`/v1/signups/unsubscribe?token=${encodeURIComponent(token)}`);
   });
   // The page's button, and RFC 8058 one-click from mail apps' own Unsubscribe
   // button (a form body "List-Unsubscribe=One-Click"; the token is in the URL).
   app.post("/v1/signups/unsubscribe", async (req, reply) => {
     html(reply);
     if (await unsubscribe(opts.db, tokenOf(req))) {
-      return page("You're unsubscribed", "<p>We won't email you again. Changed your mind? Email hello@nekkoagent.com.</p>");
+      return unsubscribedPage();
     }
-    return reply.code(404).send(unknownLink());
+    return reply.code(404).send(unknownLinkPage());
   });
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
 

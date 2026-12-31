@@ -420,6 +420,53 @@ pub fn verify_feed(key: &[u8; 32], channel_file: &str, feed: &[u8], signature: O
     })
 }
 
+// ---- Highlights ----
+
+/// The most releases an update prompt lists, and highlights for each.
+const MISSED_LINES: usize = 6;
+const MISSED_PER_LINE: usize = 40;
+
+/// The MAJOR.MINOR a version belongs to.
+fn line_of(version: &str) -> Option<(u64, u64)> {
+    let mut parts = version.trim_start_matches('v').split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// The part of `whats-new.json` an app on `current` has yet to see when
+/// `offered` is available: the lines from its own to the offered one (the
+/// newest, when there are too many), with the fields the prompt draws. The
+/// app's own line stays in because highlights are added to it between builds;
+/// the UI drops the ones its build already carries. `None` when nothing is left.
+pub fn missed_highlights(doc: &Value, current: &str, offered: &str) -> Option<Value> {
+    const FIELDS: [&str; 6] = ["title", "detail", "pr", "icon", "major", "scene"];
+    let (from, to) = (line_of(current)?, line_of(offered)?);
+    let mut lines: Vec<((u64, u64), &String, &Value)> = doc
+        .as_object()?
+        .iter()
+        .filter_map(|(name, entry)| Some((line_of(name)?, name, entry)))
+        .filter(|(line, _, _)| *line >= from && *line <= to)
+        .collect();
+    lines.sort_by_key(|(line, _, _)| std::cmp::Reverse(*line));
+    let kept: Map<String, Value> = lines
+        .into_iter()
+        .take(MISSED_LINES)
+        .filter_map(|(_, name, entry)| {
+            let list: Vec<Value> = entry
+                .get("highlights")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_object)
+                .take(MISSED_PER_LINE)
+                .map(|h| {
+                    Value::Object(FIELDS.iter().filter_map(|f| Some((f.to_string(), h.get(*f)?.clone()))).collect())
+                })
+                .collect();
+            (!list.is_empty()).then(|| (name.clone(), json!({ "highlights": list })))
+        })
+        .collect();
+    (!kept.is_empty()).then_some(Value::Object(kept))
+}
+
 // ---- Checksums ----
 
 /// electron-builder's checksum: base64 of the SHA-512 digest.
@@ -927,6 +974,27 @@ fn libc_setsid() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missed_highlights_are_the_lines_from_ours_to_the_offered_one() {
+        let h = |t: &str| json!([{ "title": t, "detail": "d", "pr": 1, "authors": ["a"], "about": "long" }]);
+        let doc = json!({
+            "$comment": "ignored",
+            "0.13": { "highlights": h("future") },
+            "0.12": { "highlights": h("new"), "intro": "x" },
+            "0.10": { "highlights": h("older") },
+            "0.9": { "highlights": h("ours") },
+            "0.8": { "highlights": h("seen") },
+        });
+        let missed = missed_highlights(&doc, "0.9.5", "0.12.1000").unwrap();
+        let mut lines: Vec<_> = missed.as_object().unwrap().keys().cloned().collect();
+        lines.sort();
+        assert_eq!(lines, ["0.10", "0.12", "0.9"], "0.10 is newer than 0.9");
+        assert_eq!(missed["0.12"], json!({ "highlights": [{ "title": "new", "detail": "d", "pr": 1 }] }));
+        assert_eq!(missed_highlights(&doc, "0.14.0", "0.14.1"), None);
+        assert_eq!(missed_highlights(&json!([1]), "0.9.5", "0.12.0"), None);
+        assert_eq!(missed_highlights(&json!({ "0.12": { "highlights": "no" } }), "0.9.5", "0.12.0"), None);
+    }
 
     #[test]
     fn nightly_takes_the_highest_published_version_tag() {

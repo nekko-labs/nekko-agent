@@ -16,7 +16,7 @@ const LEFT_OUT = '[picture not synced]';
 /** Whether this picture source is one that isn't here, and why; null for a picture that can be drawn. */
 export function missingPicture(src: string): MissingPicture | null {
   if (src.startsWith('nekko-blob:')) return 'coming';
-  if (src === LEFT_OUT) return 'left';
+  if (!src || src === LEFT_OUT) return 'left';
   return null;
 }
 

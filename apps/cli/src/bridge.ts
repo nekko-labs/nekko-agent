@@ -127,11 +127,59 @@ export const GENERATE_VIDEO_TOOL = {
   },
 };
 
+/**
+ * One simulator for this chat alone (simulators/leases.rs), offered where the
+ * Claude policy allows Nekko tools on a computer that has simulators. The same
+ * tool as a Nekko engine chat's (`simulator_tool`, crates/nekko-turn/src/plan.rs).
+ */
+export const SIMULATOR_TOOL = {
+  name: 'simulator',
+  description:
+    'Reserve an iOS simulator or Android emulator on this computer for this chat alone, already started. Use it before testing a phone app instead of starting or picking a device yourself. ' +
+    'reserve waits its turn when the computer runs as many as it allows, and answers with the id to name in every command. ' +
+    'screenshot shows you its screen, in dark mode or with the largest text if you ask: use it to look at each screen you test. ' +
+    'release gives the device back, removes your app and shuts it down: call it as soon as you finish testing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['reserve', 'screenshot', 'release'] },
+      platform: { type: 'string', enum: ['ios', 'android'], description: 'For reserve.' },
+      model: { type: 'string', description: 'For reserve, optional: a model such as "iPhone 17 Pro" or "iPad Air". Default: a current iPhone, or any Android device.' },
+      clean: { type: 'boolean', description: 'For reserve, optional: erase the iOS device first. Slower; only when leftovers could change the result.' },
+      appearance: { type: 'string', enum: ['light', 'dark'], description: 'For screenshot, optional: switch the device to this first. It stays.' },
+      text_size: { type: 'string', enum: ['normal', 'largest'], description: 'For screenshot, optional: switch the device to this first. It stays.' },
+      id: { type: 'string', description: 'For screenshot and release, optional: which device, by the id reserve gave. Default: all this chat reserved.' },
+    },
+    required: ['action'],
+  },
+};
+
+/**
+ * The person's word before macOS asks (spec/desktop/system-permission-card.md),
+ * offered on a Mac where the Claude policy allows Nekko tools. The same tool as
+ * a Nekko engine chat's (crates/nekko-turn/src/system_permission.rs).
+ */
+export const SYSTEM_PERMISSION_TOOL = {
+  name: 'request_system_permission',
+  description:
+    'Ask the user to let Nekko Agent control another Mac app (Pages, Finder, Mail, System Events), before you run a command that does, such as osascript with `tell application`. ' +
+    'The chat shows your reason first, and macOS asks only if the user agrees. Answers at once when it is already allowed. ' +
+    'Prefer a way that needs no other app when there is one. If the user says no, do not ask again: use another way.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      app: { type: 'string', description: 'The app\'s name as macOS shows it, e.g. "Pages", or its bundle id.' },
+      reason: { type: 'string', description: 'One short line the user reads: what you will do with the app, e.g. "To export the contract as a PDF."' },
+    },
+    required: ['app', 'reason'],
+  },
+};
+
 type NekkoTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
 /** The Nekko tools a bridge may be told to offer, by name. */
 const NEKKO_TOOLS: Record<string, NekkoTool> = Object.fromEntries(
-  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL].map((t) => [t.name, t]),
+  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, SIMULATOR_TOOL, SYSTEM_PERMISSION_TOOL].map((t) => [t.name, t]),
 );
 
 /** `--tools a,b`: the known Nekko tools nekkod asked this bridge to offer. */
@@ -140,7 +188,7 @@ export function offeredTools(flag: string | undefined): NekkoTool[] {
   return [...new Set(names)].flatMap((n) => (n in NEKKO_TOOLS ? [NEKKO_TOOLS[n]!] : []));
 }
 
-/** A tool's answer; `images` are base64 PNGs (the picture tools). */
+/** A tool's answer; `images` are base64 PNGs or JPEGs (the picture tools, a simulator's screen). */
 export type ToolAnswer = { ok: true; text: string; images?: string[] } | { ok: false; error: string };
 
 /** Run one Nekko tool through nekkod. Never throws: a failure is an error result. */
@@ -188,7 +236,7 @@ export async function handleBridgeMessage(
     const input = params?.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {};
     const answer = await run({ name: String(params.name), input });
     if (!answer.ok) return ok({ content: [{ type: 'text', text: answer.error }], isError: true });
-    const pictures = (answer.images ?? []).map((data) => ({ type: 'image', data, mimeType: 'image/png' }));
+    const pictures = (answer.images ?? []).map((data) => ({ type: 'image', data, mimeType: data.startsWith('/9j/') ? 'image/jpeg' : 'image/png' }));
     return ok({ content: [{ type: 'text', text: answer.text }, ...pictures] });
   }
   if (method === 'tools/call') {

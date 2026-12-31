@@ -14,7 +14,7 @@ File tools work within the chat's project by default. Searches can target a sing
 
 ## Compact code blocks
 
-Implemented in the shared desktop and Local Web UI chat renderer (#3818). Fenced snippets show only as many rows as they need, ignoring blank lines at their edges. Longer snippets start at ten visible lines, with a scrollbar inside the block and a bottom-center **Expand** button. **Collapse** returns to the preview. The scroll region and button are keyboard accessible. Internal blank lines and indentation stay visible; Copy and Run still use the original snippet. Document previews and finished Mermaid diagrams are unchanged. No new host calls, permissions, or persisted state.
+Implemented in the shared desktop and Local Web UI chat renderer (#3818). Fenced snippets show only as many rows as they need, ignoring blank lines at their edges. Longer snippets start at ten visible lines, with a scrollbar inside the block and a bottom-center **Expand** button. **Collapse** returns to the preview. The scroll region and button are keyboard accessible. Blocks marked `text`, `txt`, `plain` or `plaintext`, and blocks with no language, wrap long lines, and the ten visible lines count wrapped rows; every other language keeps its lines and scrolls sideways. Internal blank lines and indentation stay visible; Copy and Run still use the original snippet. Document previews wrap the same way but are never shortened; finished Mermaid diagrams are unchanged. No new host calls, permissions, or persisted state.
 
 ## User-started PR continuation (implemented)
 

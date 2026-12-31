@@ -74,6 +74,28 @@ final class NotifierTests: XCTestCase {
         XCTAssertTrue(delivery.badges.isEmpty)
     }
 
+    func testAWaitingAutomationIsToldOnceWithoutSayingWhatItAsks() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        func run(_ id: String, _ asked: Int64) throws -> WaitingAutomation {
+            try XCTUnwrap(WaitingAutomation.from(["runId": .string(id), "name": "Pay Dana", "step": "Send ¥1?", "hash": .string("h-" + id), "text": "Private",
+                                                  "askedAt": .int(asked), "files": []]))
+        }
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let runs = [try run("new", 999_990_000), try run("old", 999_000_000)]
+        notifier.postWaiting(runs, computerId: "mac", now: now)
+        notifier.postWaiting(runs, computerId: "mac", now: now)
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.count, 1)
+        let note = try XCTUnwrap(delivery.requests.first?.content)
+        for private_ in ["Dana", "¥1", "Private"] { XCTAssertFalse((note.title + note.body + "\(note.userInfo)").contains(private_)) }
+        XCTAssertEqual(note.categoryIdentifier, "", "no answer from the lock screen")
+        XCTAssertEqual(note.userInfo["kind"] as? String, PushKind.needsYou.rawValue)
+        XCTAssertEqual(note.userInfo["tag"] as? String, E2E.activityTag("run:new"))
+        XCTAssertEqual(note.userInfo["computerId"] as? String, "mac")
+        XCTAssertNil(note.userInfo["sessionId"])
+    }
+
     func testPermissionsPrefsAndPrivacyApplyToLocalDeliveryWithoutCapturedBadges() async throws {
         let delivery = Delivery()
         let notifier = Notifier(delivery: delivery)
@@ -102,6 +124,28 @@ final class NotifierTests: XCTestCase {
         notifier.post(.done(sessionId: "quiet", messageId: nil), chatTitle: "Quiet", computer: "Mac", hideContent: false)
         await notifier.finishPosts()
         XCTAssertNil(delivery.requests.last?.content.sound)
+    }
+
+    /// 19 finished chats are one entry, under the id the relay's pushes use.
+    func testFinishedChatsShareOneQuietNotificationPerComputer() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        func end(_ chat: String, failed: Bool = false, on computer: String = "mac") {
+            let e: AgentEvent = failed ? .error(sessionId: chat, message: "rate limited") : .done(sessionId: chat, messageId: nil)
+            notifier.post(e, chatTitle: "Chat \(chat)", computer: "Studio Mac", hideContent: false, computerId: computer, finishedId: "entry-\(computer)")
+        }
+        end("a"); end("b"); end("b"); end("c", failed: true); end("a", on: "pc")
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.map(\.identifier), ["entry-mac", "entry-mac", "entry-mac", "entry-pc"])
+        XCTAssertEqual(delivery.requests.map(\.content.body), ["Finished on Studio Mac.", "2 chats finished", "2 chats finished, 1 stopped with an error", "Finished on Studio Mac."])
+        XCTAssertTrue(delivery.requests.allSatisfy { $0.content.sound == nil })
+        XCTAssertEqual(delivery.requests.map(\.content.interruptionLevel), [.passive, .passive, .active, .passive])
+        XCTAssertEqual(delivery.requests[0].content.userInfo["sessionId"] as? String, "a", "one chat: a tap opens it")
+        XCTAssertNil(delivery.requests[1].content.userInfo["sessionId"], "several: a tap opens the list")
+        notifier.clearFinished()
+        end("d")
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.last?.content.body, "Finished on Studio Mac.", "opening the app starts the count again")
     }
 
     /// iOS refused a timed request just after install, and the app still said it was shown (#4581).

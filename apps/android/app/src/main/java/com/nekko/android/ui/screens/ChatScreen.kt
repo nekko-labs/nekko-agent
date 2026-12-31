@@ -412,7 +412,31 @@ private fun ChatScreenContent(
             appLock?.locked != true && appLock?.covered?.value != true && com.nekko.android.voice.PendingTalk.take(vm.sessionId)
         ) showVoiceConversation = true
     }
-    val attach = rememberAttach(vm, recordings = isVoice)
+    // The chat's model can't see the photos in the box (#6060).
+    val photoModels = chat.providerId?.let { computers.models[it] }
+    val photoNote = com.nekko.protocol.PhotoNote.of(photoModels, chat.modelId, computers.pcSettings.installsForFiles)
+        ?.takeIf { chat.chatType != "image" && !isVoice }
+    val switchFailed = stringResource(R.string.chat_change_failed)
+    val attach = rememberAttach(vm, recordings = isVoice, note = photoNote?.let { note ->
+        {
+            com.nekko.android.ui.chat.PhotoNoteLine(
+                note, photoModels?.firstOrNull { it.id == chat.modelId }?.name ?: chat.modelId.orEmpty(),
+                onUse = { other ->
+                    scope.launch {
+                        try {
+                            vm.setOptions(chat.providerId, other.id, null)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            vm.photos.begin(1)
+                            vm.photos.failed(e.message?.takeIf { it.isNotBlank() } ?: switchFailed)
+                        }
+                    }
+                },
+                onChoose = { showModelEffort = true },
+            )
+        }
+    })
     val prompts by vm.prompts.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val res = LocalResources.current
@@ -465,6 +489,19 @@ private fun ChatScreenContent(
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
     val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
         transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
+    }
+    // What the plan's line says. Waiting on the person or out of touch, nothing claims to be moving.
+    val planSteps by vm.plan.collectAsStateWithLifecycle()
+    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+    val planEnding = com.nekko.protocol.AgentPlan.ending(chat.blocks, chat.footers)
+    val planMoment = com.nekko.protocol.AgentPlan.moment(
+        running = chat.running,
+        held = chat.approval != null || chat.question != null || chat.compacting || chat.savedAt != null || chat.sendsLater != null || chat.blocked != null,
+        ended = planEnding.takeIf { chat.error == null },
+    )
+    // The plan says Done for the last reply, so that reply's own line leaves it out.
+    val doneOnPlan = planEnding?.id.takeIf {
+        planMoment == com.nekko.protocol.AgentPlan.Moment.DONE && planSteps.isNotEmpty() && planMode != com.nekko.android.data.PlanDisplay.HIDDEN
     }
     // LazyColumn normally follows the first visible key. At the very top that
     // key belongs to the loading button, which disappears when the page arrives.
@@ -800,7 +837,7 @@ private fun ChatScreenContent(
                                     when {
                                         // A finished reply's metrics and, when it completed, its check (#2112).
                                         row is TranscriptRow.Strategy -> com.nekko.android.ui.chat.TurnStrategyRow(row.strategy)
-                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details)
+                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details, showsStatus = row.details.id != doneOnPlan)
                                         row is TranscriptRow.Steps -> StepsLine(row.steps.steps, row.steps.running, row.steps.durationMs, row.steps.open) {
                                             openTurns = if (row.steps.open) openTurns - row.steps.turn else openTurns + row.steps.turn
                                         }
@@ -884,9 +921,7 @@ private fun ChatScreenContent(
                                         )
                                     }
                                     // The agent's plan is the last line of the chat, after the activity row and the reply.
-                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
-                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode, moment = planMoment) }
                                 }
                             }
                         }
@@ -1346,7 +1381,7 @@ internal fun observeMicLifecycle(
  * the app lock, so coming back doesn't ask to unlock.
  */
 @Composable
-private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false): AttachUi {
+private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false, note: (@Composable () -> Unit)? = null): AttachUi {
     val context = LocalContext.current
     val res = LocalResources.current
     val lock = LocalAppLock.current
@@ -1384,6 +1419,7 @@ private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false): Atta
             else pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
         recordings = recordings,
+        note = note,
         onTakePhoto = if (!hasCamera || recordings) null else {
             {
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }

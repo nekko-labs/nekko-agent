@@ -72,10 +72,12 @@ struct PhoneComposerFixture: View {
 /// `-uiTestTalkSlow YES` halves the pace, for a test that checks every turn.
 struct VoiceConversationFixture: View {
     @Environment(PhoneChats.self) private var phone
-    @State private var talk = Talk()
+    @Environment(AppModel.self) private var app
+    /// The chat's own Talk, held by the app like the real one.
+    private var talk: Talk { app.voices.talk(for: VoiceSessions.chat("phone-parity")) }
 
     var body: some View {
-        NavigationStack { PhoneChatView(chatId: "phone-parity", talk: talk) }
+        NavigationStack { PhoneChatView(chatId: "phone-parity") }
             .task {
                 phone.seedComposerFixture()
                 let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")

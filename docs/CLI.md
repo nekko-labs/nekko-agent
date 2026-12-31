@@ -10,8 +10,12 @@ Install [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) from npm. It 
 
 ```bash
 npm install --global nekko-agent
-nekko-agent status
+nekko-agent setup
 ```
+
+`setup` recommends models for this computer, downloads the one you choose and makes it the default. Scripts use `setup --yes` or `setup --model owner/repo [--quant Q4_K_M]`; without a terminal and without either, it only prints the recommendations and exits with code 3. `chat` in a terminal offers the same setup when there is no model yet.
+
+Usage and crash reports are off in the CLI unless you turn them on: `nekko-agent reports [on|off]`.
 
 From a checkout:
 
@@ -203,6 +207,19 @@ when it receives Ctrl-C. Watch events are `text`, `tool_call`, `tool_result`,
 | 5 | Provider/model failure |
 | 6 | Chat timeout |
 | 7 | Cannot reach or unauthorized against `--url` |
+
+## Find a connector
+
+```bash
+nekko-agent connectors search "create dashboard"
+nekko-agent connectors search PostHog --json
+nekko-agent connectors search --offset 20
+nekko-agent connectors list
+```
+
+`search` looks up services and example actions offline. `list` shows configured servers instead. A native account is set up in Settings > Connectors. For a gateway ID, add the service in Hypergate and grant this agent only the actions it needs. A registry name such as `com.posthog/mcp` is for Hypergate's `server_resolve`. Directory-only suggestions have no reviewed setup route in this snapshot.
+
+In MCP, use `nekko-agent_connectors_search` with `query` and optional `offset`. Pass `nextOffset` for more. Hypergate's `hypergate__connectors_search` uses the same directory. Example actions do not confer permission. Add `live: true` to include current MCP tool names from the connected target, not server arguments or account data. Private servers stay in MCP settings. The [public submission form](https://github.com/nekko-labs/hypergate/issues/new?template=connector.yml) is for public documentation only and requires maintainer review.
 
 ## MCP
 

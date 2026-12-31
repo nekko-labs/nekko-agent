@@ -17,6 +17,8 @@ export default async function globalSetup() {
     outfile: join(build, 'fixture.js'),
     alias: { '@nekko-agent/shared': join(repo, 'packages/shared/src/index.ts') },
     loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl', '.wasm': 'file' },
+    // Weeks before any test runs, so the title bar has an age to show (update-prompts.e2e.ts).
+    define: { __BUILD_DATE__: JSON.stringify(new Date(Date.now() - 50 * 86_400_000).toISOString().slice(0, 10)) },
     logLevel: 'warning',
   });
   const cssFile = join(build, 'fixture.css');

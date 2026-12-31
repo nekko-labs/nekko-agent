@@ -39,6 +39,8 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
 /* An entrance, not a loop: paused at its first frame, the open menu would be blank. */
 html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
+/* The update screens open as the app starts, often behind another window: paused at its first frame, one is invisible. */
+html[data-app-inactive] .moment, html[data-app-inactive] .moment * { animation-play-state: running !important; }
 /* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
@@ -92,7 +94,7 @@ html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
   .autumn-leaf { animation: none; top: 18%; opacity: 0.06; }
 }
 
-/* Winter: faint drifting snow, a drift along the bottom that piles up over the
+/* Winter: faint drifting snow, a low bank along the bottom that piles up over the
    first hour, and (late at night) an aurora. Same rules as autumn: never
    intercepts input; everything pauses while the window is hidden. */
 .winter-background {
@@ -136,13 +138,15 @@ html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 100%;
-  height: 56px;
-  opacity: 0.06;
   transform-origin: bottom;
-  transform: scaleY(0.3);
-  animation: winter-pile-up 3600s linear forwards;
+  transform: scaleY(0.6);
+  animation: winter-pile-up 3600s steps(60) forwards; /* a step a minute */
 }
+/* Settled snow (Snow.tsx): the bank above and the ledge on the message box. */
+.winter-drift, .snow-ledge { --snow: #dce9f6; --snow-mid: #d3e2f1; --snow-foot: #a7c2dc; --snow-lip: #a9c3dc; --snow-far: #d6e4f1; --snow-far-foot: #bcd0e3; --snow-far-opacity: 0.7; }
+[data-theme='dark'] :is(.winter-drift, .snow-ledge) { --snow: #f1f7ff; --snow-mid: #dbe8f7; --snow-foot: #8ba9cb; --snow-lip: #9db8d8; --snow-far: #8ea9cb; --snow-far-foot: #47638a; --snow-far-opacity: 0.5; }
+/* Its own edge sits 20px down the drawing, on the box's 1px border; the peeking Nekko (z-index 2) rests on it. */
+.snow-ledge { left: -1px; right: -1px; top: -20px; height: 30px; z-index: 1; overflow: hidden; pointer-events: none; }
 @keyframes winter-pile-up { to { transform: scaleY(1); } }
 /* Twice the window's width, slid by transform: a background-position animation repaints the band every frame.
    It drifts sideways and rises a little; it only moves up from top: 0, so its
@@ -170,7 +174,7 @@ html[data-app-inactive] .rail-menu { animation-play-state: running !important; }
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }
   .winter-flake:nth-child(odd) { top: 58%; }
-  .winter-drift { animation: none; transform: scaleY(0.6); }
+  .winter-drift { animation: none; transform: scaleY(0.8); }
   .winter-aurora { animation: none; }
 }
 
@@ -1492,13 +1496,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .statusbar { animation-name: statusbar-fade; } }
 @keyframes statusbar-fade { from { opacity: 0; } }
 
-.titlebar-update-offer {
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-}
-
 .update-pill {
   display: inline-flex;
   min-height: 18px;
@@ -1560,6 +1557,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 
 .update-busy {
   color: var(--ink-soft);
+}
+
+.update-downloading {
+  display: inline-flex;
+  min-width: 112px;
+  align-items: center;
+  gap: 8px;
 }
 
 .update-progress-pill {
@@ -1646,67 +1650,36 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   font-weight: 600;
 }
 
-.update-offer-label {
-  display: inline-flex;
-  height: 26px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 2px;
-  border-radius: 7px;
-  color: var(--ink-soft);
-  font-weight: 550;
-}
-
-.update-offer-label b {
-  color: var(--ink);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.update-arrow {
-  display: inline-grid;
-  width: 21px;
-  height: 21px;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
-  font-size: var(--text-sm);
-  font-weight: 750;
-}
-
 .title-update-action {
   display: inline-flex;
-  min-height: 26px;
+  min-height: 28px;
   align-items: center;
   justify-content: center;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--ink-soft);
+  padding: 0 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--ink);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease, filter 0.12s ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
+.title-update-action:active { transform: scale(0.97); }
+
 @media (hover: hover) {
-  .title-update-action:hover {
-    border-color: color-mix(in srgb, var(--ink-faint) 55%, var(--line));
-    color: var(--ink);
-  }
+  .title-update-action:hover { background: color-mix(in srgb, var(--surface-2) 92%, var(--ink)); }
 }
 
 .title-update-primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--cta);
+  color: var(--cta-ink);
 }
 
 @media (hover: hover) {
   .title-update-primary:hover {
-    color: #fff;
-    filter: brightness(1.06) saturate(1.05);
+    background: var(--cta-hover);
+    color: var(--cta-ink);
   }
 }
 
@@ -3150,8 +3123,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    rounded block on the right; the assistant's reply is plain full-width prose on
    the left, the way Claude Code / a document reads. */
 /* A long path, hash or URL with no break opportunity wraps rather than being
-   cut off by the transcript's overflow-x: hidden. Code blocks keep their own
-   horizontal scroll. */
+   cut off by the transcript's overflow-x: hidden. Plain text blocks
+   wrap too; code keeps its own horizontal scroll (CodeBlock in Markdown.tsx). */
 .msg-user {
   overflow-wrap: anywhere;
   max-width: min(85%, calc(68ch + 32px));
@@ -3257,7 +3230,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .md-doc :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
   max-width: 68ch;
 }
-:is(.msg-ai, .msg-user) pre { overflow-wrap: normal; }
 
 /* Who a block of agent text is for (spec/chat/thinking-and-replies.md). Thinking
    keeps full ink so it reads clearly; its icon out in the transcript's 30px
@@ -3826,11 +3798,11 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .chat-mascot .peek-paws-slot { transition: none; } }
 /* While an approval waits he looks alarmed, hops, then ducks down behind the
    composer's edge, where the face window cuts him off, so nothing of him sits
-   over the approval bar's buttons. 34 units takes the "!" above his ear below
+   over the approval bar's buttons. 37 units takes the beanie's pom-pom below
    the edge too. Once it is answered he pops back up, quickly, smiling. With
    reduced motion he simply goes and comes back. */
 .chat-mascot[data-chat-mascot-pose="ducking"] [data-part="peek-head"],
-.chat-mascot[data-chat-mascot-pose="away"] [data-part="peek-head"] { transform: translateY(34px); }
+.chat-mascot[data-chat-mascot-pose="away"] [data-part="peek-head"] { transform: translateY(37px); }
 @media (prefers-reduced-motion: no-preference) {
   .chat-mascot[data-chat-mascot-pose="ducking"] [data-part="peek-head"] { animation: chat-mascot-duck 760ms both; }
   .chat-mascot[data-chat-mascot-pose="popping"] [data-part="peek-head"] { animation: chat-mascot-pop 260ms both; }
@@ -3839,10 +3811,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   0% { transform: none; animation-timing-function: ease-out; }
   10% { transform: translateY(-3px); animation-timing-function: ease-in; }
   22%, 52% { transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
-  100% { transform: translateY(34px); }
+  100% { transform: translateY(37px); }
 }
 @keyframes chat-mascot-pop {
-  0% { transform: translateY(34px); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  0% { transform: translateY(37px); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
   70% { transform: translateY(-3px); animation-timing-function: ease-in-out; }
   100% { transform: none; }
 }
@@ -4899,11 +4871,12 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none;
   background: linear-gradient(to bottom, rgb(7 59 64 / .12) 0%, rgb(21 78 80 / .10) 45%, rgb(179 139 59 / .10) 100%);
 }
-.clean-start-tint { position: absolute; inset: 0; z-index: -2; pointer-events: none; opacity: 0; animation: new-chat-tint 120s linear infinite; }
+.clean-start-tint { position: absolute; inset: 0; z-index: -2; pointer-events: none; opacity: 0; animation: new-chat-tint 120s steps(30) infinite; }
 .clean-start-tint[data-n='1'] { background: linear-gradient(to bottom, rgb(54 43 125 / .12) 0%, rgb(98 57 130 / .10) 45%, rgb(173 79 119 / .10) 100%); }
 .clean-start-tint[data-n='2'] { background: linear-gradient(to bottom, rgb(30 69 126 / .12) 0%, rgb(35 105 123 / .10) 45%, rgb(75 145 118 / .10) 100%); animation-delay: -90s; }
 .clean-start-tint[data-n='3'] { background: linear-gradient(to bottom, rgb(116 57 88 / .12) 0%, rgb(151 88 68 / .10) 45%, rgb(164 137 76 / .10) 100%); animation-delay: -60s; }
-/* Each layer fades in over a quarter of the cycle and out over the next. */
+/* Each layer fades in over a quarter of the cycle and out over the next, one faint step a second:
+   a smooth fade redrew the window, and the glass over it, on every display frame. */
 @keyframes new-chat-tint { 0%, 50%, 100% { opacity: 0; } 25% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .clean-start-tint { animation: none; }
@@ -5025,7 +4998,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 */
 .mode-panel { display: flex; overflow: hidden; padding: 0; font-size: var(--text-xs); color: var(--ink); }
 .mode-panel svg { width: 15px; height: 15px; flex: none; }
-.mode-rail { width: 176px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface-2); border-right: 1px solid var(--line); }
+.mode-rail { width: 216px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface-2); border-right: 1px solid var(--line); }
 .mode-rail-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
 .mode-sec { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 0 10px 6px; font-size: var(--text-xs); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
 .mode-sec svg { width: 13px; height: 13px; color: var(--accent); }
@@ -5039,7 +5012,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .mode-glyph { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); }
 .mode-rail-item[aria-checked="true"] .mode-glyph { background: var(--accent); border-color: transparent; color: #fff; }
 .mode-glyph svg { width: 14px; height: 14px; }
-.mode-rail-n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+/* A saved configuration's whole name: a long one takes another line. */
+.mode-rail-n { display: block; overflow-wrap: anywhere; font-weight: 500; }
 .mode-rail-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
 .mode-remove, .mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
 .mode-rail-item[aria-checked="true"] .mode-star, .mode-star.is-on, .mode-star:focus-visible { opacity: 1; }
@@ -5093,7 +5067,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 /* Simple / Advanced: a slider at the panel's top left. The knob is the accent, so which view is on reads at a glance. */
 .mode-view { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; height: 32px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
 /* Advanced: over the head of the configurations rail, which leaves room for it. */
-.mode-panel:not(.is-simple) > .mode-view { position: absolute; left: 8px; top: 12px; width: 159px; }
+.mode-panel:not(.is-simple) > .mode-view { position: absolute; left: 8px; top: 12px; width: 199px; }
 .mode-panel:not(.is-simple) > .mode-rail { padding-top: 60px; }
 .mode-view::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--accent); box-shadow: var(--shadow-sm); transition: transform var(--dur-med) var(--ease-out); }
 .mode-view[data-mode-view="detailed"]::before { transform: translateX(100%); }
@@ -5284,6 +5258,12 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .secret-box { padding: 16px 20px; border-radius: 16px 16px 4px 4px; background: var(--attention-soft); }
 .secret-box .quiet-field { width: auto; background: var(--paper); }
 .secret-box .quiet-field:focus { background: var(--paper); }
+
+/* An automation the agent drafted (#5804): one plain surface, its facts as label and value, side by side where there is room. */
+.automation-proposal { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; font-family: var(--font-sans); }
+.automation-proposal-line { display: flex; align-items: center; gap: 8px; margin-block: 8px; font-family: var(--font-sans); font-size: 12px; color: var(--ink-faint); max-width: 48rem; }
+.automation-proposal-field { display: grid; gap: 4px; }
+@container (min-width: 480px) { .automation-proposal-field { grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: baseline; } }
 
 /* A reply's secure run card: tinted while it needs the person, plain once it runs or ends. */
 .secure-run { margin-block: 8px; padding: 16px 20px; border-radius: 16px; background: var(--surface-2); max-width: 48rem; container-type: inline-size; }
@@ -6179,11 +6159,13 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
   .model-context-range { height: 44px; }
 }
 
-/* Profiles (spec/platform/profiles.md): a choice in the icon grid. The cat
-   takes the profile's colour inline; the selected one is ringed in it. */
+/* Profiles (spec/platform/profiles.md): a choice in the icon grid, with nothing
+   behind the cat. What it wears takes the profile's colour inline; the selected
+   one is ringed in it. The outline is Nekko's on dark and Kitt's on light. */
+:root { --cat-line: #2a201b; }
+[data-theme='dark'] { --cat-line: #f3e8ee; }
 .profile-icon-choice {
-  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
-  background: var(--surface-2);
+  display: grid; place-items: center; width: 52px; height: 52px; border-radius: 12px;
   outline: 2px solid transparent; outline-offset: 1px;
   transition: outline-color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
 }
@@ -6191,7 +6173,7 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 .profile-icon-choice:active { transform: scale(0.97); }
 .profile-icon-choice[data-on] { outline-color: currentColor; }
 .profile-icon-choice:focus-visible { outline-color: var(--ring); }
-.profile-icon-upload { color: var(--ink-soft); border: 1.5px dashed var(--line); background: transparent; }
+.profile-icon-upload { color: var(--ink-soft); border: 1.5px dashed var(--line); }
 .profile-switcher { animation: profile-switcher-in var(--dur-med) ease-out; }
 @keyframes profile-switcher-in { from { transform: translateY(6px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {

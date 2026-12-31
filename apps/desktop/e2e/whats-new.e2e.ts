@@ -19,6 +19,9 @@ interface Expected { top: Highlight[]; rest: Highlight[]; release: string }
 test("what's new", async ({ scenario, shot }) => {
   const { page } = scenario;
   const sheet = page.locator('[data-whats-new]');
+  // What opens by itself on the first launch on a newer line (UpdateMoments.tsx).
+  const arrived = page.locator('[data-update-moment="arrived"]');
+  const arrivedList = page.locator('[data-update-moment="arrived-missed"]');
   const rows = sheet.locator('[data-whats-new-row]');
   const list = sheet.locator('[data-whats-new-list]');
   const dialog = page.getByRole('dialog', { name: "What's new" });
@@ -38,7 +41,7 @@ test("what's new", async ({ scenario, shot }) => {
     return Object.values((await dialog.boundingBox())!).map(Math.round);
   };
   // The two faces of one setting: the sheet's footer and Settings > Updates.
-  const footerSwitch = sheet.getByRole('switch', { name: 'Show after updates' });
+  const footerSwitch = page.getByRole('dialog').getByRole('switch', { name: 'Show after updates' });
   const settingsSwitch = page.getByRole('switch', { name: "Show what's new after updates" });
   /** A launch on `v` after `from`, on an install that has not shown the sheet for any line yet. */
   const fresh = (v: string, from: string) => page.evaluate(([next, last]) => {
@@ -204,37 +207,37 @@ test("what's new", async ({ scenario, shot }) => {
   const BUMPED = `${NEWEST}.1000`;
   const BEFORE = `${ordered.at(-2)!}.1004`;
 
-  await test.step('after an update to a newer line it opens by itself, in place of the pill', async () => {
+  await test.step('after an update to a newer line "all caught up" opens by itself, in place of the pill', async () => {
     // The last step's launch has read its version: a launch still starting would record its own as the last one.
     await expect(page.locator('.update-version')).toContainText(VERSION);
     await fresh(BUMPED, BEFORE);
-    await expect(sheet).toHaveAttribute('data-whats-new', BUMPED);
+    await expect(arrived).toContainText("You're all caught up.");
+    await expect(arrived).toContainText(NEWEST);
     await expect(pill).toHaveCount(0);
+    await shot('arrived-dark');
+    await theme('light'); await shot('arrived-light'); await theme('dark');
+    await page.getByTestId('moment-missed').click();
+    await expect(arrivedList).toContainText((await expected(BUMPED)).top[0]!.title);
     await expect(footerSwitch).toHaveAttribute('aria-checked', 'true');
-    const updated = await expected(BUMPED);
-    await expect(rows).toHaveCount(updated.top.length);
-    if (updated.rest.length > 0) await expect(more).toBeVisible();
-    else await expect(more).toHaveCount(0);
-    await shot('auto-open-dark');
-    await theme('light'); await shot('auto-open-light'); await theme('dark');
+    await shot('arrived-missed-dark');
     await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await expect(arrivedList).toHaveCount(0);
   });
 
   await test.step('not again once closed, on a restart or the same update seen again', async () => {
     await relaunch();
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
     await launch(BUMPED, BEFORE);
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
     await expect(pill).toBeVisible();
   });
 
   await test.step('not after a nightly in the same line', async () => {
     await fresh(`${NEWEST}.1005`, `${NEWEST}.1004`);
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
     await expect(pill).toBeVisible();
   });
 
@@ -243,20 +246,20 @@ test("what's new", async ({ scenario, shot }) => {
     await page.evaluate(() => (window as any).integration.forget());
     await relaunch();
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
   });
 
   await test.step('it waits while an agent is running, then opens', async () => {
     await running(['agent-1']);
     await fresh(BUMPED, BEFORE);
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
     await expect(pill).toBeVisible();
     await running([]);
-    await expect(sheet).toHaveAttribute('data-whats-new', BUMPED);
+    await expect(arrived).toBeVisible();
     await expect(pill).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
   });
 
   await test.step('still waiting when the app quits, it opens on the next launch', async () => {
@@ -265,13 +268,13 @@ test("what's new", async ({ scenario, shot }) => {
     await settle();
     await relaunch();
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
     await running([]);
-    await expect(sheet).toHaveAttribute('data-whats-new', BUMPED);
-    // The sheet takes focus once it is ready for keys.
-    await expect(close).toBeFocused();
+    await expect(arrived).toBeVisible();
+    // It takes focus once it is ready for keys.
+    await expect(arrived).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
   });
 
   await test.step('the switch in Settings stops it, and is the footer switch', async () => {
@@ -283,7 +286,7 @@ test("what's new", async ({ scenario, shot }) => {
     await expect(settingsSwitch).toHaveAttribute('aria-checked', 'false');
     await fresh(BUMPED, BEFORE);
     await settle();
-    await expect(sheet).toHaveCount(0);
+    await expect(arrived).toHaveCount(0);
 
     // The pill and the other ways in stay.
     await expect(pill).toBeVisible();

@@ -119,12 +119,23 @@ export interface DaemonOptions {
    * (`engine.autoStart`). A one-shot CLI command must not.
    */
   autoStartEngine?: boolean;
+  /**
+   * The published version, for an engine that is not running from a checkout
+   * (that one finds the release it was built from).
+   */
+  version?: string;
+  /** `cli` names the command line in usage reports. */
+  edition?: 'cli';
+  /** Keep the engine's log lines off the terminal unless it stops on its own. They are in its log file either way. */
+  quiet?: boolean;
 }
 
 const READY = 'NEKKOD_READY ';
 const MAX_BACKOFF_MS = 5000;
 const HEALTHY_RUN_MS = 30_000;
 const KILL_AFTER_TERM_MS = 3000;
+/** How much of a quiet engine's log to show when it stops on its own. */
+const HELD_LINES = 20;
 /** nekkod's exit code when another daemon holds the data directory's lock (crates/nekkod/src/datalock.rs). */
 export const LOCKED_EXIT = 3;
 /** nekkod's exit code when the data folder's layout is newer than it knows (crates/nekkod/src/layout.rs). */
@@ -204,10 +215,11 @@ export class DaemonProcess {
       // OAuth sign-in is desktop-only in the Local Web UI: the daemon refuses its channels.
       signIn: this.opts.signIn ?? false,
       autoStartEngine: this.opts.autoStartEngine ?? true,
+      edition: this.opts.edition,
     };
     const child = spawn(this.opts.exe, ['--config-stdin'], {
-      env: childEnv(),
-      stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...childEnv(), ...(this.opts.version ? { NEKKO_VERSION: this.opts.version } : {}) },
+      stdio: ['pipe', 'pipe', this.opts.quiet ? 'pipe' : 'inherit'],
       windowsHide: true,
     });
     this.child = child;
@@ -218,6 +230,15 @@ export class DaemonProcess {
     child.stdin?.on('error', () => {});
     child.stdin?.write(`${JSON.stringify(config)}\n`);
     const startedAt = Date.now();
+    const held: string[] = [];
+    let crashed = false;
+    let ready = false;
+    if (child.stderr) {
+      createInterface({ input: child.stderr }).on('line', (line) => {
+        if (crashed) this.log(line);
+        else if (held.push(line) > HELD_LINES) held.shift();
+      });
+    }
 
     createInterface({ input: child.stdout! }).on('line', (line) => {
       if (this.child !== child) return;
@@ -228,6 +249,7 @@ export class DaemonProcess {
       }
       try {
         const { port } = JSON.parse(line.slice(at + READY.length)) as { port: number };
+        ready = true;
         this.current = { port, token: this.token };
         const waiting = this.waiters;
         this.waiters = [];
@@ -248,6 +270,8 @@ export class DaemonProcess {
         this.current = null;
       }
       if (this.stopping) return;
+      crashed = true;
+      for (const line of held.splice(0)) this.log(line);
       if (code === NEWER_LAYOUT_EXIT) {
         // Restarting would only be refused again, whatever `restart` says.
         this.stopping = true;
@@ -259,6 +283,7 @@ export class DaemonProcess {
         }
         return;
       }
+      const tooOld = ready || code === LOCKED_EXIT ? null : oldLinuxReason();
       const why = spawnError
         ? `could not be started (${spawnError})`
         : code === LOCKED_EXIT
@@ -268,12 +293,12 @@ export class DaemonProcess {
         this.stopping = true;
         for (const w of this.waiters.splice(0)) {
           clearTimeout(w.timer);
-          w.reject(new Error(`nekkod ${why} before it was ready`));
+          w.reject(new Error(tooOld ?? `nekkod ${why} before it was ready`));
         }
         return;
       }
       if (Date.now() - startedAt > HEALTHY_RUN_MS) this.backoff = 500;
-      this.log(`[nekko-agent] nekkod ${why}; restarting in ${this.backoff}ms`);
+      this.log(`[nekko-agent] nekkod ${why}; restarting in ${this.backoff}ms${tooOld ? `. ${tooOld}` : ''}`);
       this.restarts += 1;
       this.restartTimer = setTimeout(() => this.start(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
@@ -324,10 +349,37 @@ export interface StartOptions {
   dataDir: string;
   signIn?: boolean;
   autoStartEngine?: boolean;
+  version?: string;
+  edition?: 'cli';
+  quiet?: boolean;
   restart?: boolean;
   log?: (line: string) => void;
   /** How long to wait for the daemon to say it is listening. */
   readyMs?: number;
+}
+
+/** The oldest glibc the published engines are built for (scripts/nekkod-linux.sh). */
+const MIN_GLIBC = [2, 35];
+
+/**
+ * Why the engine cannot start on this Linux, or `null`. Asked only once it has
+ * failed: an engine built on the computer itself may run on an older one.
+ */
+export function oldLinuxReason(platform: string = process.platform, glibc = glibcVersion): string | null {
+  if (platform !== 'linux') return null;
+  const needs = `Nekko Agent needs Linux with glibc ${MIN_GLIBC.join('.')} or newer, such as Ubuntu 22.04 or Debian 12.`;
+  const have = glibc();
+  if (!have) return `${needs} This system has none (Alpine uses musl instead).`;
+  const [major, minor] = have.split('.').map(Number);
+  if (major > MIN_GLIBC[0] || (major === MIN_GLIBC[0] && minor >= MIN_GLIBC[1])) return null;
+  return `${needs} This system has ${have}.`;
+}
+
+function glibcVersion(): string | undefined {
+  const report = process.report as NodeJS.ProcessReport & { excludeNetwork?: boolean };
+  // Else it looks up a name for every open connection.
+  report.excludeNetwork = true;
+  return (report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime;
 }
 
 /** Why there is no nekkod to start, said plainly. */
@@ -348,6 +400,9 @@ export async function startNekkod(opts: StartOptions): Promise<{ daemon: DaemonP
     dataDir: opts.dataDir,
     signIn: opts.signIn,
     autoStartEngine: opts.autoStartEngine,
+    version: opts.version,
+    edition: opts.edition,
+    quiet: opts.quiet,
     restart: opts.restart,
     log: opts.log,
   });

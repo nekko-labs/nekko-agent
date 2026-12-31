@@ -272,6 +272,22 @@ extension View {
     func clearsKeyboardBar() -> some View { modifier(ClearsKeyboardBar()) }
 }
 
+/// A swipe down on the message box puts the keyboard away. In a long message it scrolls the text to its top first.
+struct SwipeHidesKeyboard: ViewModifier {
+    let editor: MarkdownEditorState
+    @Binding var focused: Bool
+    @State private var textSwipe: CGPoint?
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                guard focused, textSwipe != v.startLocation else { return }
+                if editor.scrollsBack(from: v.startLocation) { textSwipe = v.startLocation; return }
+                if v.translation.height > 8 && v.translation.height > abs(v.translation.width) { focused = false }
+            })
+    }
+}
+
 private struct ClearsKeyboardBar: ViewModifier {
     func body(content: Content) -> some View {
         // The reader is as tall as the room SwiftUI leaves, whatever the content does in it.

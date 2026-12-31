@@ -44,6 +44,10 @@ describe('modelModality', () => {
     expect(modelModality({ architecture: 'deepseek2-ocr' })).toBe('vision');
     expect(modelModality({ architecture: 'qwen2vl' })).toBe('vision');
     expect(modelModality({ architecture: 'nemotron_h_omni' })).toBe('vision');
+    // Qwen 3.5 to 3.8, Qwen 4 and Inkling 2 see without a "vl" in their name.
+    for (const architecture of ['qwen35', 'qwen35moe', 'qwen4exp', 'inkling2_loop']) {
+      expect(modelModality({ architecture })).toBe('vision');
+    }
   });
 
   it('treats a sibling projector as vision evidence whatever the architecture says', () => {

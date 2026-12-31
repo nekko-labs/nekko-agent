@@ -152,10 +152,13 @@ pub fn app_info(facts: &AppFacts) -> Value {
     let version = facts
         .version
         .clone()
+        .or_else(|| option_env!("NEKKO_BUILD_VERSION").map(str::to_string))
         .or_else(source_release)
         .or_else(|| std::env::var("NEKKO_VERSION").ok())
         .unwrap_or_else(|| "0.0.0".into());
-    let edition = facts.edition.clone().unwrap_or_else(|| "web".into());
+    // The command line's engine answers as `web`: a phone paired with `nekko-agent computer serve`
+    // knows only the two. Usage reports read the fact itself (telemetry.rs).
+    let edition = if facts.edition.as_deref() == Some("desktop") { "desktop" } else { "web" };
     let hostname = crate::host_name::raw_host_name();
     // Support, not readiness: an installed model and a working local runtime are still required.
     json!({ "version": version, "platform": crate::admission::platform(), "edition": edition, "hostname": hostname,
@@ -340,9 +343,12 @@ pub const WIPE_OWNED: &[&str] = &[
     "messaging-state.json",
     // Automation.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
+    "workflow-events.json",
+    "workflow-paused.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",
@@ -385,6 +391,8 @@ pub const WIPE_OWNED: &[&str] = &[
     "migration.json",
     // Which chat used which simulator, and the headers of models looked at.
     "simulators.json",
+    // The apps macOS lets Nekko Agent control.
+    "system-permissions.json",
     "catalog",
     // Files older builds wrote.
     "audit.jsonl",
@@ -846,6 +854,16 @@ mod tests {
         assert!(!tmp.path().join("changes").exists());
     }
 
+    /// Runs that wait for a yes hold an event and what earlier steps returned (#6133).
+    #[test]
+    fn a_wipe_removes_the_runs_that_wait_for_a_yes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("workflow-paused.json");
+        std::fs::write(&file, "{\"r1\":{\"event\":\"private\"}}").unwrap();
+        wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
+        assert!(!file.exists());
+    }
+
     /// One thing that can't be deleted is named, and doesn't keep the rest.
     #[cfg(unix)]
     #[test]
@@ -1007,6 +1025,7 @@ mod tests {
             })
         );
         assert_eq!(app_info(&AppFacts::default())["edition"], "web");
+        assert_eq!(app_info(&AppFacts { version: None, edition: Some("cli".into()) })["edition"], "web");
     }
 
     #[test]

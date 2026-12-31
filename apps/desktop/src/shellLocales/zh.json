@@ -1,11 +1,14 @@
 {
+  "{name} needs setup": "{name}需要设置",
+  "{name} needs you": "{name}需要你",
+  "{name} needs your yes": "{name}需要你的同意",
+  "{name} paused itself": "{name} 已自行暂停",
+  "{name} stopped": "{name}已停止",
   "A chat": "一个聊天",
-  "A step failed.": "有一个步骤失败了。",
   "About {app}": "关于 {app}",
   "Add a payment method to keep Pro, or move to the Free plan. Your data is kept.": "添加付款方式以保留 Pro，或改用 Free 方案。你的数据会保留。",
   "Approval needed": "需要批准",
   "Asked from your phone": "来自你手机的请求",
-  "At \"{step}\": {why}": "在“{step}”：{why}",
   "Bye!": "拜拜！",
   "Catch you later!": "待会儿见！",
   "CI runners: 1 VM running": "CI 运行器：1 台虚拟机正在运行",
@@ -21,6 +24,9 @@
   "Help": "帮助",
   "Hide Others": "隐藏其他",
   "Hide {app}": "隐藏 {app}",
+  "It failed {n} times in a row.": "它连续失败了 {n} 次。",
+  "It stopped at \"{step}\".": "它在“{step}”处停止了。",
+  "It stopped before it was done.": "它在完成前停止了。",
   "Keeping this Mac awake for CI": "正在为 CI 让这台 Mac 保持唤醒",
   "Nekko Agent has a question": "Nekko Agent 有一个问题",
   "Nekko Agent needs a secret": "Nekko Agent 需要一个密钥",
@@ -71,6 +77,8 @@
   "Your trial ends tomorrow": "你的试用明天结束",
   "{chat}: continuing where it stopped.": "{chat}：正在从停下的地方继续。",
   "{chat}: open it and press Retry to carry on.": "{chat}：打开它并按“重试”即可继续。",
-  "{name} failed": "{name} 失败",
-  "{name} finished": "{name} 已完成"
+  "{name} finished": "{name} 已完成",
+  "Let {name} change automations?": "允许 {name} 更改自动化吗？",
+  "your phone": "你的手机",
+  "It can’t until you say yes on this computer": "在你于此电脑上同意之前，它无法更改"
 }

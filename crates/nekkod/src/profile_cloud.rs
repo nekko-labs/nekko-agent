@@ -80,6 +80,7 @@ pub fn open(
         busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
     });
     cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf(), todos));
+    cloud.attach_look(crate::prefs_sync::look(settings.store.clone(), scope.id().map(str::to_string)));
     cloud.attach_prefs(crate::prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
     {
         // A store-level notifier covers setOptions, cascades and complete_session alike.
@@ -156,10 +157,26 @@ pub fn start(ctx: &Ctx, stores: &ProfileStores, host: &HostOf) {
     let legacy = stores.scope.id().is_none() || stores.scope.adopts_legacy();
     cloud.set_host(host(legacy));
     cloud.start(std::time::Duration::from_secs(60));
+    follow_changes(cloud, &stores.settings.store);
     // Presence and sync nudges through Nekko Cloud Relay, for accounts whose plan includes it (decision 0116).
     cloud.start_relay_channel(nekko_remote::route::cloud_relay_url());
     crate::fleet_alerts::spawn(cloud.clone(), ctx.hub.clone());
     stores.automation.start_nekko_app_offers();
+}
+
+/// A change to the profile's look or settings goes to its other devices in a couple of seconds,
+/// not at the next timer pass.
+fn follow_changes(cloud: &Arc<Cloud>, settings: &nekko_settings::SettingsStore) {
+    let (weak, mut changes) = (Arc::downgrade(cloud), settings.subscribe());
+    tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            // A drag through colours or a text field saves many times: send where it ended.
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            changes.borrow_and_update();
+            let Some(cloud) = weak.upgrade() else { return };
+            cloud.profile_changed().await;
+        }
+    });
 }
 
 /// The window shows the active profile's account: when the active profile

@@ -94,7 +94,7 @@ fn conf() -> &'static Conf {
         raw: RAW_BASE.to_string(),
         counts: None,
         community: None,
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        app_version: crate::config::VERSION.to_string(),
     })
 }
 

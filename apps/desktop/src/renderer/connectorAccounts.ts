@@ -5,6 +5,7 @@ import {
   type AccountProvider,
   type AccountProviderAvailability,
   type ConnectorAccount,
+  type ConnectorConfig,
   type ConnectorKind,
 } from '@nekko-agent/shared';
 
@@ -29,6 +30,7 @@ export const PROVIDER_BLURB: Record<AccountProvider, string> = {
   linear: 'Issues, projects, cycles',
   trello: 'Boards and cards',
   discord: 'Servers and channels',
+  slack: 'Channels, search and messages',
 };
 
 /** What a product says about itself on the products step. */
@@ -43,7 +45,7 @@ export const PRODUCT_BLURB: Partial<Record<ConnectorKind, string>> = {
   teams: "Read channels you're in. Work or school only",
 };
 
-/** The word for "add another": a Linear sign-in is one workspace. */
+/** The word for "add another": a Linear or Slack sign-in is one workspace. */
 export const ADD_WORD: Record<AccountProvider, string> = {
   google: 'Add account',
   microsoft: 'Add account',
@@ -51,11 +53,15 @@ export const ADD_WORD: Record<AccountProvider, string> = {
   linear: 'Add workspace',
   trello: 'Add account',
   discord: 'Add account',
+  slack: 'Add workspace',
 };
+
+/** A sign-in that is one workspace: a person in two signs in twice. */
+const isWorkspace = (provider: AccountProvider): boolean => provider === 'linear' || provider === 'slack';
 
 /** How an account is counted on the service step: "2 accounts", "1 workspace". */
 export function countWord(provider: AccountProvider, n: number): string {
-  const noun = provider === 'linear' ? 'workspace' : 'account';
+  const noun = isWorkspace(provider) ? 'workspace' : 'account';
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
@@ -67,6 +73,9 @@ export function countWord(provider: AccountProvider, n: number): string {
 export function keyKindsOf(provider: AccountProvider): ConnectorKind[] {
   return provider === 'google' ? ['gmail', 'gdrive'] : providerMeta(provider).keyFallback;
 }
+
+/** Whether `connectors:list` reports this kind connected because an account serves it, not because a key was saved. */
+export const servedByAccount = (config: ConnectorConfig | undefined): boolean => (config as { via?: string } | undefined)?.via === 'accounts';
 
 /** Every kind that signs in through an account: the old key cards for these leave the page. */
 export const SIGN_IN_KINDS: ReadonlySet<ConnectorKind> = new Set(ACCOUNT_PROVIDERS.flatMap((p) => p.products));
@@ -248,7 +257,7 @@ export function ordinalLine(account: ConnectorAccount, accounts: ConnectorAccoun
   const own = accounts.filter((a) => a.provider === account.provider);
   if (own.length < 2) return undefined;
   const at = own.findIndex((a) => a.id === account.id);
-  const noun = account.provider === 'linear' ? 'workspace' : `${providerMeta(account.provider).label} account`;
+  const noun = isWorkspace(account.provider) ? 'workspace' : `${providerMeta(account.provider).label} account`;
   return `Your ${ORDINALS[at] ?? `${at + 1}th`} ${noun}`;
 }
 
@@ -267,6 +276,7 @@ export function suggestedPrompts(products: ConnectorKind[]): string[] {
     linear: 'Which Linear issues are assigned to me?',
     trello: 'What cards are due this week on my boards?',
     discord: 'Summarise the last day in my servers',
+    slack: 'Find the Slack messages about our next launch',
   };
   return products.map((p) => table[p]).filter((t): t is string => !!t).slice(0, 2);
 }

@@ -334,6 +334,310 @@ pub async fn boot(udid: &str) -> Result<(), String> {
         .ok_or_else(|| "Could not start the simulator again".into())
 }
 
+/// Devices Nekko makes to lend to chats are named with this.
+pub const POOL: &str = "Nekko-Pool-";
+
+/// The device a chat is about to be lent, before it is booted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loan {
+    /// The UDID on iOS, the AVD name on Android.
+    pub id: String,
+    pub kind: Kind,
+    /// "iPhone 18 Pro".
+    pub model: String,
+    /// "iOS 27.2".
+    pub os: String,
+    /// The adb serial (Android).
+    pub serial: Option<String>,
+}
+
+/// Which kinds of device this computer can lend: iOS with Xcode, Android with
+/// the SDK's emulator and at least one virtual device.
+pub async fn lendable() -> Vec<Kind> {
+    let mut out = Vec::new();
+    if cfg!(target_os = "macos") && developer_dir().await.is_some_and(|d| d.join("usr/bin/simctl").is_file()) {
+        out.push(Kind::Ios);
+    }
+    if !avds().await.is_empty() {
+        out.push(Kind::Android);
+    }
+    out
+}
+
+/// What to boot for a chat that asked for `model`: an unused device Nekko made
+/// (its UDID), or the name, type and runtime of one to make. The newest iOS;
+/// with no model, the first one Xcode lists for it.
+#[derive(Debug, PartialEq)]
+enum IosPick {
+    Have(Loan),
+    Make { name: String, device_type: String, runtime: String, model: String, os: String },
+}
+
+fn pick_ios(list: &serde_json::Value, model: Option<&str>, taken: &HashSet<String>) -> Result<IosPick, String> {
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+    let version =
+        |v: &serde_json::Value| text(v, "version").split('.').map(|n| n.parse().unwrap_or(0)).collect::<Vec<u32>>();
+    let runtime = list["runtimes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| text(r, "platform") == "iOS" && r["isAvailable"] == true)
+        .max_by_key(|r| version(r))
+        .ok_or("Xcode has no iOS simulator runtime installed (Xcode > Settings > Components).")?;
+    let types = runtime["supportedDeviceTypes"].as_array().cloned().unwrap_or_default();
+    let wanted = model.map(str::trim).filter(|m| !m.is_empty());
+    let kind = match wanted {
+        None => types.first(),
+        // The whole name, else the first that starts with it ("iPad Pro").
+        Some(m) => types.iter().find(|t| text(t, "name").eq_ignore_ascii_case(m)).or_else(|| {
+            types.iter().find(|t| text(t, "name").to_ascii_lowercase().starts_with(&m.to_ascii_lowercase()))
+        }),
+    }
+    .ok_or_else(|| {
+        let names: Vec<String> = types.iter().take(12).map(|t| text(t, "name")).collect();
+        format!("No simulator model called {}. Some that exist: {}.", wanted.unwrap_or("that"), names.join(", "))
+    })?;
+    let (runtime_id, device_type, model) = (text(runtime, "identifier"), text(kind, "identifier"), text(kind, "name"));
+    let os = format!("iOS {}", text(runtime, "version"));
+    let base = format!("{POOL}{}-", device_type.rsplit('.').next().unwrap_or("iPhone"));
+    let mine: Vec<&serde_json::Value> = list["devices"][&runtime_id]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| text(d, "deviceTypeIdentifier") == device_type && text(d, "name").starts_with(&base))
+        .collect();
+    let free = mine.iter().find(|d| {
+        d["isAvailable"] == true && text(d, "state") == "Shutdown" && !taken.contains(&text(d, "udid").to_uppercase())
+    });
+    if let Some(d) = free {
+        let id = text(d, "udid").to_uppercase();
+        return Ok(IosPick::Have(Loan { id, kind: Kind::Ios, model, os, serial: None }));
+    }
+    let n = (1..).find(|n| !mine.iter().any(|d| text(d, "name") == format!("{base}{n}"))).unwrap_or(1);
+    Ok(IosPick::Make { name: format!("{base}{n}"), device_type, runtime: runtime_id, model, os })
+}
+
+/// An iOS simulator Nekko made that is not in `taken`, made now when there is none.
+pub async fn loan_ios(model: Option<&str>, taken: &HashSet<String>) -> Result<Loan, String> {
+    let out = run(Path::new("xcrun"), &["simctl", "list", "-j"], Duration::from_secs(20)).await;
+    let list = out.and_then(|b| serde_json::from_slice(&b).ok()).ok_or("Could not read this Mac's simulators.")?;
+    match pick_ios(&list, model, taken)? {
+        IosPick::Have(loan) => Ok(loan),
+        IosPick::Make { name, device_type, runtime, model, os } => {
+            let args = ["simctl", "create", &name, &device_type, &runtime];
+            let out = run(Path::new("xcrun"), &args, Duration::from_secs(30)).await;
+            let id = out.map(|b| String::from_utf8_lossy(&b).trim().to_uppercase()).filter(|id| is_udid(id));
+            let id = id.ok_or_else(|| format!("Could not make a {model} simulator."))?;
+            Ok(Loan { id, kind: Kind::Ios, model, os, serial: None })
+        }
+    }
+}
+
+/// The SDK's emulator, beside its `platform-tools`.
+/// `path` with the Android SDK's `adb` and `emulator` folders last, or `None`
+/// when there is no SDK or it has them. The SDK installs neither on PATH, and
+/// an agent told "adb: command not found" believes Android is not here (#6018).
+pub fn path_with_android(path: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    path_with_sdk(path, adb().parent()?.parent()?)
+}
+
+fn path_with_sdk(path: &std::ffi::OsStr, sdk: &Path) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+    let had = dirs.len();
+    for name in ["platform-tools", "emulator"] {
+        let dir = sdk.join(name);
+        if dir.is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    (dirs.len() > had).then(|| std::env::join_paths(dirs).ok()).flatten()
+}
+
+fn emulator() -> Option<PathBuf> {
+    let path = adb().parent()?.parent()?.join("emulator/emulator");
+    path.is_file().then_some(path)
+}
+
+/// This computer's Android virtual devices (none on Windows, where a running one is not seen yet).
+async fn avds() -> Vec<String> {
+    let Some(emulator) = emulator().filter(|_| !cfg!(windows)) else { return Vec::new() };
+    let out = run(&emulator, &["-list-avds"], Duration::from_secs(10)).await.unwrap_or_default();
+    // The emulator can print a notice first ("INFO    | Storing crashdata in: ...").
+    let name = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    String::from_utf8_lossy(&out).lines().map(str::trim).filter(|l| name(l)).map(str::to_string).collect()
+}
+
+/// An Android virtual device that is not in `taken`, and a free port for it.
+pub async fn loan_android(model: Option<&str>, taken: &HashSet<String>) -> Result<Loan, String> {
+    let all = avds().await;
+    let want = model.map(|m| m.trim().to_ascii_lowercase().replace(' ', "_")).filter(|m| !m.is_empty());
+    let fits = |a: &&String| want.as_ref().is_none_or(|w| a.to_ascii_lowercase().contains(w));
+    if !all.iter().any(|a| fits(&a)) {
+        return Err(format!("No Android virtual device fits. This computer has: {}.", all.join(", ")));
+    }
+    let avd = all.iter().filter(fits).find(|a| !taken.contains(*a));
+    let avd = avd.ok_or("Every Android virtual device that fits is running already.")?;
+    let port = (5556..5680)
+        .step_by(2)
+        .find(|p| [*p, p + 1].iter().all(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()))
+        .ok_or("No free port for another emulator.")?;
+    Ok(Loan {
+        id: avd.clone(),
+        kind: Kind::Android,
+        model: avd.replace('_', " "),
+        os: "Android".into(),
+        serial: Some(format!("emulator-{port}")),
+    })
+}
+
+/// Boot a lent device and wait until it can be used. `clean` erases an iOS one
+/// first. An Android one runs on a throwaway copy of its virtual device
+/// (`-read-only`), so it always starts as the person left it and keeps nothing.
+pub async fn start(loan: &Loan, clean: bool, within: Duration) -> Result<(), String> {
+    let failed = || format!("{} did not start in time.", loan.model);
+    if loan.kind == Kind::Ios {
+        if clean {
+            run(Path::new("xcrun"), &["simctl", "erase", &loan.id], Duration::from_secs(30)).await;
+        }
+        return run(Path::new("xcrun"), &["simctl", "bootstatus", &loan.id, "-b"], within)
+            .await
+            .map(|_| ())
+            .ok_or_else(failed);
+    }
+    let serial = loan.serial.clone().unwrap_or_default();
+    let mut command = tokio::process::Command::new(emulator().ok_or("The Android emulator is not installed.")?);
+    command
+        .args(["-avd", &loan.id, "-port", serial.trim_start_matches("emulator-"), "-read-only"])
+        .args(["-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot-save"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn().map_err(|e| format!("Could not start the emulator: {e}"))?;
+    let until = std::time::Instant::now() + within;
+    while std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if child.try_wait().ok().flatten().is_some() {
+            return Err(format!("{} stopped while starting.", loan.model));
+        }
+        let booted = ["-s", &serial, "shell", "getprop", "sys.boot_completed"];
+        if run(&adb(), &booted, Duration::from_secs(5)).await.is_some_and(|b| b.trim_ascii() == b"1") {
+            return Ok(());
+        }
+    }
+    let _ = child.start_kill();
+    Err(failed())
+}
+
+/// Set a started device's dark mode and text size where asked, and say what
+/// they are now, read back from the device: "dark mode, largest text".
+pub async fn looks(loan: &Loan, dark: Option<bool>, largest: Option<bool>) -> String {
+    let ios = loan.kind == Kind::Ios;
+    let serial = loan.serial.as_deref().unwrap_or_default();
+    let (program, first) =
+        if ios { (PathBuf::from("xcrun"), ["simctl", "ui", &loan.id]) } else { (adb(), ["-s", serial, "shell"]) };
+    let ask = |rest: &'static [&'static str]| {
+        let args: Vec<&str> = first.iter().copied().chain(rest.iter().copied()).collect();
+        let program = program.clone();
+        async move {
+            run(&program, &args, Duration::from_secs(10)).await.map(|o| String::from_utf8_lossy(&o).trim().to_string())
+        }
+    };
+    match (ios, dark) {
+        (true, Some(true)) => drop(ask(&["appearance", "dark"]).await),
+        (true, Some(false)) => drop(ask(&["appearance", "light"]).await),
+        (false, Some(true)) => drop(ask(&["cmd", "uimode", "night", "yes"]).await),
+        (false, Some(false)) => drop(ask(&["cmd", "uimode", "night", "no"]).await),
+        _ => {}
+    }
+    match (ios, largest) {
+        (true, Some(true)) => drop(ask(&["content_size", "accessibility-extra-extra-extra-large"]).await),
+        (true, Some(false)) => drop(ask(&["content_size", "large"]).await),
+        (false, Some(true)) => drop(ask(&["settings", "put", "system", "font_scale", "2.0"]).await),
+        (false, Some(false)) => drop(ask(&["settings", "put", "system", "font_scale", "1.0"]).await),
+        _ => {}
+    }
+    if dark.is_some() || largest.is_some() {
+        // The app redraws itself; an emulator took 3 seconds to begin (2026-12-29).
+        tokio::time::sleep(Duration::from_millis(if ios { 1500 } else { 3500 })).await;
+    }
+    let (mode, size) = if ios {
+        (ask(&["appearance"]).await, ask(&["content_size"]).await)
+    } else {
+        (ask(&["cmd", "uimode", "night"]).await, ask(&["settings", "get", "system", "font_scale"]).await)
+    };
+    look_words(mode.as_deref(), size.as_deref())
+}
+
+/// [`screenshot`] once the screen has stopped changing: the same picture twice
+/// in a row, or the last of a few when it never does (a video, a spinner).
+pub async fn settled_screenshot(device: &Device) -> Result<(&'static str, Vec<u8>), String> {
+    let mut shot = screenshot(device).await?;
+    for _ in 0..6 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let next = screenshot(device).await?;
+        let still = next.1 == shot.1;
+        shot = next;
+        if still {
+            break;
+        }
+    }
+    Ok(shot)
+}
+
+/// What `simctl ui` or `adb shell` answered about dark mode and text size, in words.
+fn look_words(mode: Option<&str>, size: Option<&str>) -> String {
+    let mode = match mode.map(str::to_ascii_lowercase) {
+        Some(m) if m == "dark" || m.ends_with("yes") => "dark mode",
+        Some(m) if m == "light" || m.ends_with("no") => "light mode",
+        _ => "dark mode unknown",
+    };
+    let size = match size {
+        Some("accessibility-extra-extra-extra-large" | "2.0") => "largest text".to_string(),
+        // "null" on an Android device whose text size was never changed.
+        Some("large" | "1.0" | "null") => "normal text".to_string(),
+        Some(s) if !s.is_empty() => format!("text size {s}"),
+        _ => "text size unknown".to_string(),
+    };
+    format!("{mode}, {size}")
+}
+
+/// Take what a chat left off a lent iOS device before the next chat gets it:
+/// its apps, keychain, permissions, status bar, dark mode and text size.
+/// Best effort. An Android one keeps nothing anyway.
+pub async fn reset_ios(udid: &str) {
+    let simctl = |args: Vec<String>| async move {
+        let args: Vec<&str> = std::iter::once("simctl").chain(args.iter().map(String::as_str)).collect();
+        run(Path::new("xcrun"), &args, Duration::from_secs(15)).await
+    };
+    let arg = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let apps = simctl(arg(&["listapps", udid])).await.unwrap_or_default();
+    for app in user_apps(&String::from_utf8_lossy(&apps)) {
+        simctl(arg(&["uninstall", udid, &app])).await;
+    }
+    simctl(arg(&["privacy", udid, "reset", "all"])).await;
+    simctl(arg(&["keychain", udid, "reset"])).await;
+    simctl(arg(&["status_bar", udid, "clear"])).await;
+    simctl(arg(&["ui", udid, "appearance", "light"])).await;
+    simctl(arg(&["ui", udid, "content_size", "large"])).await;
+}
+
+/// The bundle ids of the apps someone installed, from `simctl listapps`
+/// (an old-style property list: `"dev.x.App" =     {` ... `ApplicationType = User;`).
+fn user_apps(listapps: &str) -> Vec<String> {
+    let (mut out, mut app) = (Vec::new(), None);
+    for line in listapps.lines() {
+        let indent = line.len() - line.trim_start().len();
+        if indent == 4 && line.ends_with('{') {
+            app = line.split_once('=').map(|(id, _)| id.trim().trim_matches('"').to_string());
+        } else if line.trim() == "ApplicationType = User;" {
+            out.extend(app.take());
+        }
+    }
+    out
+}
+
 /// The selected Xcode's Developer folder: `DEVELOPER_DIR`, else `xcode-select -p`.
 async fn developer_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("DEVELOPER_DIR").filter(|d| !d.is_empty()) {
@@ -420,6 +724,25 @@ pub async fn screenshot(device: &Device) -> Result<(&'static str, Vec<u8>), Stri
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_android_tools_go_last_on_path_and_once() {
+        let sdk = std::env::temp_dir().join(format!("nekko-sdk-{}", std::process::id()));
+        std::fs::create_dir_all(sdk.join("platform-tools")).unwrap();
+        let path = std::env::join_paths(["/usr/bin", "/bin"]).unwrap();
+        let more = path_with_sdk(&path, &sdk).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&more).collect();
+        assert_eq!(dirs, [PathBuf::from("/usr/bin"), "/bin".into(), sdk.join("platform-tools")]);
+        assert_eq!(path_with_sdk(&more, &sdk), None);
+        std::fs::remove_dir_all(&sdk).unwrap();
+    }
+
+    #[test]
+    fn a_devices_look_is_read_back_not_assumed() {
+        assert_eq!(look_words(Some("dark"), Some("large")), "dark mode, normal text");
+        assert_eq!(look_words(Some("Night mode: no"), Some("2.0")), "light mode, largest text");
+        assert_eq!(look_words(None, Some("small")), "dark mode unknown, text size small");
+    }
+
     const PS: &str = "\
     1     0   0.0 11-18:11:22 /sbin/launchd
   500     1   0.3 09-01:45:52 launchd_sim /Users/me/Library/Developer/CoreSimulator/Devices/937C0078-69EC-4BEF-8C34-710DA0A4F98F/data/var/run/launchd_bootstrap.plist
@@ -437,6 +760,49 @@ mod tests {
         assert_eq!(parse_etime("23:56:23"), Some(86_183));
         assert_eq!(parse_etime("09-01:45:52"), Some(9 * 86_400 + 6_352));
         assert_eq!(parse_etime("x"), None);
+    }
+
+    fn simulators() -> serde_json::Value {
+        let kind = |id: &str, name: &str| serde_json::json!({ "identifier": format!("t.{id}"), "name": name });
+        let device = |udid: &str, name: &str, state: &str| serde_json::json!({ "udid": udid, "name": name, "state": state, "isAvailable": true, "deviceTypeIdentifier": "t.iPhone-18-Pro" });
+        serde_json::json!({
+            "runtimes": [
+                { "identifier": "r.27-10", "version": "27.10", "platform": "iOS", "isAvailable": true,
+                  "supportedDeviceTypes": [kind("iPhone-18-Pro", "iPhone 18 Pro"), kind("iPad-Air", "iPad Air 11-inch (M4)")] },
+                { "identifier": "r.27-2", "version": "27.2", "platform": "iOS", "isAvailable": true, "supportedDeviceTypes": [] },
+                { "identifier": "r.w", "version": "99.0", "platform": "watchOS", "isAvailable": true, "supportedDeviceTypes": [] }
+            ],
+            "devices": { "r.27-10": [
+                device("AAAA", "iPhone 18 Pro", "Shutdown"),
+                device("BBBB", "Nekko-Pool-iPhone-18-Pro-1", "Booted"),
+                device("CCCC", "Nekko-Pool-iPhone-18-Pro-2", "Shutdown")
+            ] }
+        })
+    }
+
+    #[test]
+    fn a_chat_is_lent_an_unused_device_nekko_made_and_never_the_persons() {
+        let have = pick_ios(&simulators(), None, &HashSet::new()).unwrap();
+        let IosPick::Have(loan) = have else { panic!("{have:?}") };
+        assert_eq!((loan.id.as_str(), loan.model.as_str(), loan.os.as_str()), ("CCCC", "iPhone 18 Pro", "iOS 27.10"));
+        // Lent already: the next one is made, under the first free number.
+        let taken = HashSet::from(["CCCC".to_string()]);
+        let IosPick::Make { name, .. } = pick_ios(&simulators(), Some("iphone 18 pro"), &taken).unwrap() else {
+            panic!()
+        };
+        assert_eq!(name, "Nekko-Pool-iPhone-18-Pro-3");
+        let IosPick::Make { name, model, .. } = pick_ios(&simulators(), Some("iPad Air"), &taken).unwrap() else {
+            panic!()
+        };
+        assert_eq!((name.as_str(), model.as_str()), ("Nekko-Pool-iPad-Air-1", "iPad Air 11-inch (M4)"));
+        assert!(pick_ios(&simulators(), Some("Pixel 10"), &taken).unwrap_err().contains("iPhone 18 Pro"));
+        assert!(pick_ios(&serde_json::json!({}), None, &taken).unwrap_err().contains("runtime"));
+    }
+
+    #[test]
+    fn only_installed_apps_are_taken_off_a_device() {
+        let list = "{\n    \"com.apple.Maps\" =     {\n        ApplicationType = System;\n    };\n    \"dev.x.App\" =     {\n        ApplicationType = User;\n        GroupContainers =         {\n        };\n    };\n}\n";
+        assert_eq!(user_apps(list), ["dev.x.App"]);
     }
 
     #[test]

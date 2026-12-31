@@ -833,13 +833,19 @@ h3 { font-size: 21px; }
   padding: 12px 14px; border: 2px solid var(--sticker); border-radius: 12px; background: #fbf6f8;
 }
 .beta-field input:focus-visible { outline: 3px solid #854f6c; outline-offset: 2px; }
+.beta-go { width: 100%; justify-content: center; cursor: pointer; font: inherit; font-weight: 700; font-size: 16px; }
 .beta-field .btn { flex: 0 0 auto; cursor: pointer; font: inherit; font-weight: 700; font-size: 16px; }
 .beta-note { font-size: 13px; color: #5d5970; }
 .beta-card .beta-opt {
-  display: flex; gap: 10px; align-items: center; margin-top: 12px; cursor: pointer;
-  font-family: var(--sans); font-size: 15px; letter-spacing: 0; color: #16161c;
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1.5px solid rgba(90, 35, 82, 0.28); border-radius: 12px;
+  background: #fbf6f8; color: #16161c; font-family: var(--sans); font-size: 16px; letter-spacing: 0; line-height: 1.35; cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
 }
-.beta-opt input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #5a2352; cursor: pointer; }
+.beta-card .beta-opt:hover { border-color: #5a2352; }
+.beta-card .beta-opt:has(input:checked) { border-color: #5a2352; background: #f3e8ee; }
+.beta-opt b { display: block; font-weight: 700; }
+.beta-opt-more { display: block; margin-top: 2px; font-size: 14px; color: #5d5970; }
+.beta-opt input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #5a2352; cursor: pointer; }
 .beta-opt input:focus-visible { outline: 3px solid #854f6c; outline-offset: 2px; }
 .beta-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .beta-privacy { margin-top: 12px; max-width: 46ch; }
@@ -1136,7 +1142,11 @@ footer a.with-gh { gap: 7px; }
 :root[data-theme='dark'] .dl-copy.done { background: rgba(94, 224, 143, 0.14); }
 :root[data-theme='dark'] .beta-card { background: #16161c; }
 :root[data-theme='dark'] .beta-field input { background: #0c0c11; color: #ffffff; }
-:root[data-theme='dark'] .beta-card .beta-opt { color: #ffffff; }
+:root[data-theme='dark'] .beta-card .beta-opt { color: #ffffff; background: #0c0c11; border-color: rgba(230, 208, 220, 0.3); }
+:root[data-theme='dark'] .beta-card .beta-opt:hover, :root[data-theme='dark'] .beta-card .beta-opt:has(input:checked) { border-color: #c084b5; }
+:root[data-theme='dark'] .beta-card .beta-opt:has(input:checked) { background: #2a1828; }
+:root[data-theme='dark'] .beta-opt-more { color: #b9b3c4; }
+:root[data-theme='dark'] .beta-opt input { accent-color: #c084b5; }
 :root[data-theme='dark'] .beta-note,
 :root[data-theme='dark'] .beta-done p:last-child { color: var(--muted); }
 :root[data-theme='dark'] .beta-badge { color: #16161c; }

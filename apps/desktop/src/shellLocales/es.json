@@ -1,11 +1,14 @@
 {
+  "{name} needs setup": "Falta configurar {name}",
+  "{name} needs you": "{name} te necesita",
+  "{name} needs your yes": "{name} necesita tu sí",
+  "{name} paused itself": "{name} se pausó sola",
+  "{name} stopped": "{name} se detuvo",
   "A chat": "Un chat",
-  "A step failed.": "Un paso ha fallado.",
   "About {app}": "Acerca de {app}",
   "Add a payment method to keep Pro, or move to the Free plan. Your data is kept.": "Añade una forma de pago para conservar Pro o pásate al plan Free. Tus datos se conservan.",
   "Approval needed": "Se necesita tu aprobación",
   "Asked from your phone": "Solicitado desde tu teléfono",
-  "At \"{step}\": {why}": "En «{step}»: {why}",
   "Bye!": "¡Adiós!",
   "Catch you later!": "¡Hasta luego!",
   "CI runners: 1 VM running": "Ejecutores de CI: 1 máquina virtual en marcha",
@@ -21,6 +24,9 @@
   "Help": "Ayuda",
   "Hide Others": "Ocultar otros",
   "Hide {app}": "Ocultar {app}",
+  "It failed {n} times in a row.": "Falló {n} veces seguidas.",
+  "It stopped at \"{step}\".": "Se detuvo en «{step}».",
+  "It stopped before it was done.": "Se detuvo antes de terminar.",
   "Keeping this Mac awake for CI": "Este Mac se mantiene despierto para CI",
   "Nekko Agent has a question": "Nekko Agent tiene una pregunta",
   "Nekko Agent needs a secret": "Nekko Agent necesita un secreto",
@@ -71,6 +77,8 @@
   "Your trial ends tomorrow": "Tu prueba termina mañana",
   "{chat}: continuing where it stopped.": "{chat}: continúa donde se detuvo.",
   "{chat}: open it and press Retry to carry on.": "{chat}: ábrelo y pulsa Reintentar para continuar.",
-  "{name} failed": "{name} ha fallado",
-  "{name} finished": "{name} ha terminado"
+  "{name} finished": "{name} ha terminado",
+  "Let {name} change automations?": "¿Permitir que {name} cambie automatizaciones?",
+  "your phone": "tu teléfono",
+  "It can’t until you say yes on this computer": "No podrá hasta que lo aceptes en este ordenador"
 }

@@ -113,7 +113,12 @@ async fn a_scheduled_task_runs_in_its_creator_s_profile_whichever_is_active() {
     assert_eq!(chat(&first)["profileId"], "p_work");
     let task_id = list[0]["id"].clone();
     let tasks = || -> Value {
-        serde_json::from_str(&std::fs::read_to_string(data.join("tasks.json")).unwrap_or_default()).unwrap_or(json!([]))
+        let list: Value = std::fs::read_to_string(data.join("workflows.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(json!([]));
+        let as_task = |w: &Value| nekko_automation::one_list::as_task(w, None, 0.0, |_| w["lastRunAt"].as_f64());
+        list.as_array().unwrap().iter().map(as_task).collect()
     };
     // Finished: re-armed for the next hour.
     wait_for("the first run", || tasks()[0]["runCount"] == json!(1) && tasks()[0]["nextRunAt"].is_number()).await;
@@ -262,6 +267,60 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     let d = start_with(&data);
     let (status, again) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{again}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// An automation run that waits for a yes when profiles are turned on (#6133):
+/// where it carries on from moves with its history, so the yes still counts.
+/// Then Delete everything takes both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_waits_for_a_yes_can_be_answered_after_the_move_and_a_wipe_removes_it() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-waiting-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let work = data.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let settings = json!({ "workspaces": [{ "id": "w1", "name": "work", "path": work, "addedAt": 1 }] });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let d = start_with(&data);
+    let flow = |name: &str| {
+        json!([{ "name": name, "workspaceId": "w1", "steps": [
+            { "id": "draft", "name": "Draft", "kind": "shell", "run": "echo drafted" },
+            { "id": "ask", "name": "Ask", "kind": "approve", "run": "{{steps.draft.output}}" },
+            { "id": "send", "name": "Send", "kind": "shell", "run": "echo sent >> log" },
+        ] }])
+    };
+    let mut waiting = Vec::new();
+    for name in ["Answered", "Left"] {
+        let (_, wf) = post(d.port, "workflow:create", flow(name), Some(TOKEN)).await;
+        let (_, run) = post(d.port, "workflow:run", json!([wf["id"]]), Some(TOKEN)).await;
+        assert_eq!(run["status"], "waiting", "{run}");
+        waiting.push(run);
+    }
+    assert!(data.join("workflow-paused.json").exists());
+    drop(d);
+
+    let mut settings: Value =
+        serde_json::from_str(&std::fs::read_to_string(data.join("settings.json")).unwrap()).unwrap();
+    settings["experimental"]["profiles"] = json!(true);
+    std::fs::write(data.join("settings.json"), with(settings, two_profiles("p_home")).to_string()).unwrap();
+    let d = start_with(&data);
+    let paused = data.join("profiles/p_home/workflow-paused.json");
+    assert!(paused.exists() && !data.join("workflow-paused.json").exists(), "it moved with the run history");
+    let run = &waiting[0];
+    let yes = json!([{ "runId": run["id"], "hash": run["approval"]["hash"], "yes": true }]);
+    let (_, said) = post(d.port, "workflow:answer", yes, Some(TOKEN)).await;
+    assert_eq!(said["ok"], true, "{said}");
+    until("the run to go on", Duration::from_secs(15), || async {
+        std::fs::read_to_string(work.join("log")).ok().filter(|log| log.trim() == "sent")
+    })
+    .await;
+
+    // The other one still waits, and holds what its steps returned.
+    assert!(std::fs::read_to_string(&paused).unwrap().contains("drafted"));
+    let (status, said) = post(d.port, "data:wipe", json!([]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(!paused.exists(), "a wipe takes the runs that wait");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }

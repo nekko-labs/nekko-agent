@@ -452,9 +452,17 @@ async fn api_keys_and_sign_ins_move_to_the_keystore_and_a_wipe_deletes_them() {
     std::fs::create_dir_all(&data).unwrap();
     // An older build's files, keys in plain JSON.
     let provider = json!({ "id": "p1", "kind": "openai", "label": "OpenAI", "apiKey": "sk-old-key", "enabled": true });
-    std::fs::write(data.join("settings.json"), json!({ "providers": [provider], "hfToken": "hf_old" }).to_string())
-        .unwrap();
-    std::fs::write(data.join("tokens.json"), r#"{"chatgpt:a":{"provider":"chatgpt","accessToken":"at-old"}}"#).unwrap();
+    let plan = json!({ "id": "c1", "kind": "chatgpt", "label": "ChatGPT", "auth": "subscription", "tokenKey": "chatgpt:a", "enabled": true });
+    std::fs::write(
+        data.join("settings.json"),
+        json!({ "providers": [provider, plan], "hfToken": "hf_old" }).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        data.join("tokens.json"),
+        r#"{"chatgpt:a":{"provider":"chatgpt","accessToken":"at-old","accountEmail":"me@example.com"}}"#,
+    )
+    .unwrap();
     // NEKKO_CLOUD_URL: ending a Cloud session goes to a closed port.
     let d = start_with_env(&data, json!({}), &[("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))]);
 
@@ -467,6 +475,10 @@ async fn api_keys_and_sign_ins_move_to_the_keystore_and_a_wipe_deletes_them() {
     // Read at startup (the Claude sign-in cleanup), so moved already.
     assert!(!data.join("tokens.json").exists());
     assert!(std::fs::read_to_string(data.join("tokens-keystore.json")).unwrap().contains("at-old"));
+
+    let (_, listed) = post(d.port, "providers:list", json!([]), Some(TOKEN)).await;
+    let plan = listed.as_array().unwrap().iter().find(|p| p["id"] == "c1").unwrap();
+    assert_eq!(plan["account"], json!({ "signedIn": true, "email": "me@example.com" }));
 
     let (status, _) = post(d.port, "data:wipe", json!([]), Some(TOKEN)).await;
     assert_eq!(status, 200);
