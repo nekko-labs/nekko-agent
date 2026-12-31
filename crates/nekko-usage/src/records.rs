@@ -37,6 +37,13 @@ pub fn turn_usage_record(opts: &Value, provider: &Value, event: &Value, ts: u64)
     // parent chat of a sub-agent's turn. Set by the daemon; older records lack them.
     copy(&mut o, "origin", get(opts, "origin"));
     copy(&mut o, "parentSessionId", get(opts, "parentSessionId"));
+    let lightweight = get(opts, "lightweightRecovery") == Some(&Value::Bool(true));
+    if get(opts, "resume") == Some(&Value::Bool(true)) || lightweight {
+        o.insert("callKind".into(), json!("resume"));
+    }
+    if lightweight {
+        o.insert("lightweightRecovery".into(), Value::Bool(true));
+    }
     Value::Object(o)
 }
 
@@ -143,4 +150,27 @@ fn openrouter_charge_replaces_estimate_in_chat_and_total() {
         assert_eq!(summary["bySessionCost"]["chat"].as_f64(), Some(amount));
         assert_eq!(summary["totalCost"].as_f64(), Some(amount));
     }
+}
+
+#[test]
+fn resume_usage_labels_are_passive_and_content_free() {
+    let provider = json!({"kind":"openrouter","auth":"apiKey"});
+    let event = json!({"inputTokens":10,"cacheReadTokens":8,"cacheWriteTokens":2,"outputTokens":3,"costUsd":0.01,
+        "content":"private reply"});
+    let mut opts = json!({"providerId":"router","sessionId":"chat","modelId":"m","origin":"background",
+        "parentSessionId":"parent","text":"private prompt"});
+    let mut expected = json!({"ts":1,"providerId":"router","modelId":"m","inputTokens":10,"cacheReadTokens":8,
+        "cacheWriteTokens":2,"outputTokens":3,"sessionId":"chat","auth":"apiKey","providerKind":"openrouter",
+        "costUsd":0.01,"local":false,"origin":"background","parentSessionId":"parent"});
+    opts["resume"] = json!(false);
+    opts["lightweightRecovery"] = json!(false);
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts["resume"] = json!(true);
+    expected["callKind"] = json!("resume");
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts["lightweightRecovery"] = json!(true);
+    expected["lightweightRecovery"] = json!(true);
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts.as_object_mut().unwrap().remove("resume");
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
 }

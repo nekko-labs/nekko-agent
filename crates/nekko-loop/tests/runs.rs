@@ -466,3 +466,87 @@ async fn an_empty_reply_without_the_cap_is_still_nudged_once() {
     let (_, calls) = play(vec![json!([{}]), json!([{ "text": "ok" }])]).await;
     assert_eq!(calls, 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn lightweight_recovery_bounds_prior_history_on_every_call_without_rewriting_it() {
+    let prior = vec![
+        json!({"role":"user", "content":"stale history".repeat(8000)}),
+        json!({"role":"user", "content":"small but already compacted"}),
+        json!({"role":"assistant", "compaction":true, "content":"do not replay this summary"}),
+        json!({"role":"user", "content":"other stale history".repeat(8000)}),
+        json!({"role":"system", "content":"do not elevate this"}),
+        json!({"role":"user", "content":"finish the latest request", "turnContext":"saved context"}),
+        json!({"role":"assistant", "content":"recent work", "carry":{"items":[{"text":"opaque"}]}, "toolCalls":[
+            {"id":"prior-result", "name":"read", "input":{"path":"a.rs"}},
+            {"id":"interrupted", "name":"read", "input":{}},
+        ]}),
+        json!({"role":"tool", "toolResult":{"toolCallId":"prior-result", "output":format!("recent evidence {}", "\"\n🦀".repeat(20_000))}}),
+        json!({"role":"assistant", "content":"paused here"}),
+    ];
+    let mut history = prior.clone();
+    let fresh = "new output ".repeat(4000);
+    let call = json!({"id":"new-call", "name":"read", "input":{}});
+    let client = Fake {
+        responses: vec![json!([{"call":call}]), json!([{"throw":"temporarily overloaded"}]), json!([{"text":"done"}])],
+        abort_after: None,
+        calls: Mutex::new(0),
+        requests: Mutex::new(Vec::new()),
+    };
+    nekko_loop::run::run_lightweight_recovery(
+        RunOptions {
+            session_id: "s".into(),
+            model: "m".into(),
+            system: "SYSTEM".into(),
+            history: &mut history,
+            tools: vec![json!({"name":"read"})],
+            temperature: None,
+            effort: None,
+            think: None,
+            prompt_caching: Some(false),
+            max_history_turns: None,
+            context_window: None,
+            max_output_tokens: None,
+            image_input: None,
+            resume: true,
+            cancel: Cancel::default(),
+            steering: Default::default(),
+        },
+        &client,
+        &Tools(json!({"new-call":{"output": fresh}})),
+        &mut |_, transcript| assert_eq!(&transcript[..prior.len()], prior),
+    )
+    .await;
+    assert_eq!(&history[..prior.len()], prior);
+    let requests = client.requests.into_inner().unwrap();
+    assert_eq!(requests.len(), 3, "a tool step and its retry");
+    let first = requests[0]["messages"].as_array().unwrap();
+    let prefix = &first[..first.len() - 1];
+    for (i, request) in requests.iter().enumerate() {
+        assert_eq!(request["system"], "SYSTEM");
+        let messages = request["messages"].as_array().unwrap();
+        assert_eq!(&messages[..prefix.len()], prefix);
+        assert!(json!(prefix).to_string().len() <= 32_000);
+        let text = json!(messages).to_string();
+        for omitted in [
+            "stale history",
+            "small but already compacted",
+            "do not elevate this",
+            "do not replay this summary",
+            "opaque",
+        ] {
+            assert!(!text.contains(omitted), "{omitted} appeared in request {i}");
+        }
+        assert!(text.contains("finish the latest request"));
+        assert!(text.contains("recent evidence"));
+        assert!(text.contains("paused here"));
+        if i > 0 {
+            assert_eq!(messages[prefix.len()]["toolCalls"][0], call);
+            assert_eq!(messages[prefix.len() + 1]["toolResult"]["output"], fresh);
+        }
+    }
+    assert_eq!(prefix[1]["toolCalls"][0]["input"]["path"], "a.rs");
+    assert_eq!(prefix[2]["toolResult"]["toolCallId"], "interrupted");
+    assert_eq!(prefix[2]["toolResult"]["isError"], true);
+    assert_eq!(prefix[3]["toolResult"]["toolCallId"], "prior-result");
+    assert_eq!(first.last().unwrap()["content"], nekko_loop::RESUME_PROMPT);
+}

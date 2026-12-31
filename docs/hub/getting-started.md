@@ -428,6 +428,12 @@ Delegated subagents appear as compact rows beneath their parent, joined to its c
 
 A turn's working steps fold into one work group whose header says what the agent did, by purpose: for example *Read guidance, looked through the code, edited 3 files*. Hover or keyboard-focus the header to read the complete summary and each purpose group with its number of calls. Click the header to open the steps. Inside it, adjacent calls with one purpose are one row that states the goal, such as *Read the project's guidance · AGENTS.md, CLAUDE.md* or *Ran the tests · passed*. When a call gave its own description (Claude Code's commands do), that description is the goal. Click a group to see its individual calls. A call waiting for your approval, a question for you, and a lone call stay rows of their own. A group with a failed call says *1 failed* and stays open.
 
+### Continuing an interrupted reply
+
+**Continue** picks up from saved work. In an eligible desktop chat with a fixed model, **Lightweight continue** limits saved history sent with each request to 32,000 bytes, including message fields. Some history may be left out, but your transcript stays intact. This is not a limit on total input or provider charges. **Compact & Continue** summarizes older messages first, then continues in the same chat. Earlier messages remain readable, but future replies use the summary in place of those messages. Summarizing makes separate model requests and may incur charges.
+
+Claude Agent and other agent apps handle their own history and keep their normal Continue action. Incognito chats do not offer Compact & Continue. If a check or compaction fails, Nekko does not try another recovery method for you.
+
 ### Reading a compaction summary
 
 When older conversation is summarized, the chat is cut in two like a sheet of paper, and a **Conversation compacted** notice in the gap shows how many earlier messages were summarized. It starts collapsed, including the newest summary. Click **Show summary** to read it and **Hide summary** to fold it again. Earlier messages remain readable above the cut. Expanding or collapsing the summary does not change what the model receives.
