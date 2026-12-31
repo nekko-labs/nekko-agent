@@ -143,6 +143,8 @@ internal fun ToneSection(deps: SettingsDeps, phone: PhoneChats?) {
                 Box(Modifier.size(6.dp).background(dot, CircleShape))
             }
         }
+        // Under the drawing that just slid back, not below the reply where it can be off screen.
+        failed?.let { Notice(stringResource(R.string.tone_failed, name, it).trim(), Tone.DANGER, Modifier.padding(start = EDGE, end = EDGE, bottom = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("customize.tone.failed")) }
         Column(Modifier.padding(horizontal = EDGE)) {
             Ask(stringResource(R.string.tone_question), MaterialTheme.typography.bodyLarge)
             // All five share one place, so the page keeps its height as they change.
@@ -158,7 +160,6 @@ internal fun ToneSection(deps: SettingsDeps, phone: PhoneChats?) {
                 }
             }
             Quiet(scopeLine(reach, name), Modifier.padding(top = 12.dp).testTag("customize.tone.scope"))
-            failed?.let { Notice(stringResource(R.string.tone_failed, name, it).trim(), Tone.DANGER, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("customize.tone.failed")) }
         }
     }
 }
