@@ -520,6 +520,13 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > with the shared text or link. You can edit it on the New chat screen; after you start the chat it
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
+> **Customize** (iPhone): **Settings → Customize**, or **Customize…** in the chat list's view menu.
+> **Theme** is a row to swipe, with **All themes** under it. **Tone** shows how each of the five
+> sounds: swipe to one and it is set on the connected computer and for chats that run on this
+> iPhone. The line under the sample reply says which of them it reaches; a computer on an older
+> version keeps its own tone until it is updated. **Working steps** shows two sample chats that open
+> and fold as you choose.
+>
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
 > list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
 > themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or

@@ -889,6 +889,9 @@ public struct PcSettings: Equatable, Sendable {
     public var fleet = false
     /// The computer shows the new Automations map (`experimental.newAutomations`); read only here.
     public var newAutomations = false
+    /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
+    /// can't take one from a phone yet. The instructions it lives in are never sent.
+    public var agentTone: String? = nil
     /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
     public var installsForFiles = false
 
@@ -931,6 +934,7 @@ public struct PcSettings: Equatable, Sendable {
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.fleet = v["experimental"]?.flag("fleet") == true
         out.newAutomations = v["experimental"]?.flag("newAutomations") == true
+        out.agentTone = v.str("agentTone")
         out.installsForFiles = v.flag("installForFiles")
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
@@ -943,11 +947,12 @@ public struct PcSettings: Equatable, Sendable {
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
-    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil) -> JSONValue {
+    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil, tone: String? = nil) -> JSONValue {
         var o: [String: JSONValue] = [:]
         if let mode { o["defaultChatMode"] = .string(mode.rawValue) }
         if let action { o["chatPaneAction"] = .string(action.rawValue) }
         if let skipConfirm { o["skipDeleteConfirmation"] = .bool(skipConfirm) }
+        if let tone { o["agentTone"] = .string(tone) }
         if let icon { o["machineIcon"] = .string(icon) }
         return .object(o)
     }

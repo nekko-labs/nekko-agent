@@ -532,7 +532,7 @@ struct ThemePicker: View {
     }
 }
 
-private struct ThemeList: View {
+struct ThemeList: View {
     @Binding var selection: String
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss

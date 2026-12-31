@@ -112,7 +112,7 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestAutomationOffice", "-uiTestAutomationMap", "-uiTestComputerSettingsEvidence", "-uiTestUsageEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers", "-uiTestCustomize"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -137,6 +137,7 @@ private struct NativeAppContent: View {
     /// The app, or (Debug builds) a fixture the UI tests photograph.
     @ViewBuilder private var root: some View {
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCustomize") { CustomizeFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestAccessibilitySettings") { NavigationStack { AccessibilitySettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
