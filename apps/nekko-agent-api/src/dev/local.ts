@@ -88,6 +88,27 @@ if (process.env.DEV_WEB_CONSOLE === "1") {
   const types: Record<string,string> = {html:"text/html", js:"text/javascript", css:"text/css", svg:"image/svg+xml",woff2:"font/woff2"};
   for (const name of files) app.get("/"+name.replace(/\.html$/, ""), async (_req,reply) => reply.type(types[name.split(".").pop()!]).send(await readFile(new URL(name,site))));
 }
+// Opt-in, loopback-only benchmark. Never log a URL, id, header, account or body.
+// JSON body bytes exclude HTTP headers, TLS and transport compression.
+if (process.env.DEV_PREVIEW_METRICS === "1") {
+  app.addHook("onSend", async (req, reply, payload) => {
+    const route = req.routeOptions.url;
+    if (route !== "/v1/sync/previews" && route !== "/v1/sync/push" && route !== "/v1/sync/pull") return;
+    if (reply.statusCode !== 200 || typeof payload !== "string") return;
+    const upload = route === "/v1/sync/push";
+    const records = (upload ? req.body : JSON.parse(payload))?.objects;
+    if (!Array.isArray(records)) return;
+    const previews = records.filter(row => row.collection === "library-preview");
+    const originals = records.filter(row => row.collection === "library").length;
+    const batch = route === "/v1/sync/previews";
+    if (!batch && !originals && !previews.length) return;
+    console.log(JSON.stringify({
+      operation: upload ? "push" : batch ? "batch" : "pull", originals,
+      previews: previews.length, markers: previews.filter(row => !row.blob).length,
+      requestBytes: Number(req.headers["content-length"] ?? 0), responseBytes: Buffer.byteLength(payload),
+    }));
+  });
+}
 await app.listen({ host: "127.0.0.1", port });
 setInterval(() => processNewsletterBatch(db, mailer, base, "Nekko Labs LLC").catch((e) => console.error("newsletter send batch failed", e)), 2_000).unref();
 console.log(`Nekko Cloud (local dev) on ${base} · plan ${plan} · fake Supabase Auth on the same port · email: ${resendKey ? "sent through Resend" : "printed here"}`);
