@@ -7,6 +7,8 @@ area: automation
 
 **User intent (Philip, 2026-12-30).** "Leaning towards C, trace, but A could be better if the visuals were improved. It's a bit too many boxes. See if there's one more iteration with some of the trace aspects of C, and seeing how things flow. Also, there can be overlap too, like the same apps traced through by multiple people or agents." And on Kitt beside the work: "I like A. It's more interactive and integrated in. I also like that clicking or tapping gives it a tag/prefix to help with scope."
 
+**User intent (Philip, 2026-12-31).** On Allocation: "fit into the new map design. I'm aiming for the visual design can be used for everything." On direction: "I want to have it show horizontal flows instead of vertical. (we can make this a setting)". On Kitt: "see the details of each workflow step without it coming from kitt. Kitt should be talking in reference to the content, not be the main talker."
+
 **Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit and iPhone simulator tests with a made-up computer, not yet run on an iPad]`.
 
 - The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
@@ -18,9 +20,15 @@ area: automation
 - **Everything at once**: people, their computers, what runs there, and the apps it uses. An app stands on the map **once**. Everything that uses it has a line to it, so what two automations or two people share is seen without looking for it.
 - **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, and the zoom buttons.
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
-- **Automations** is the same map without chats, with more said about each: its steps as small icons, its last result, and what starts it next. **Map | List** switches to the list, which keeps history, categories and built-in ones.
+- **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
 - With many people, the ones where nothing needs a look are folded to a name, their computers and a count. Tapping one opens it.
+
+## Direction
+
+- Steps run **left to right**. **Left to right** beside the zoom turns them **Top to bottom**, on both pages, and the choice is kept on this computer (`nekko.flowDirection`).
+- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others.
+- In one column (under 720 px) steps always stand under each other, and there is nothing to turn.
 
 ## Tapping is the scope
 
@@ -31,15 +39,18 @@ area: automation
 
 ## Opening one
 
-- An automation opens in place, as a line of stops. Each stop says what it is: **Starts it**, **Agent**, **App**, **Command**, **Skill**, **Automation** or **Asks you**. A stop that uses an app has its own line to it.
-- **Run now**, **Pause** and **Edit** are under it. Edit opens the full editor.
-- Where it stopped, Kitt says so at that stop, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
-- Tapping a stop adds it as a tag, and shows in full what it does. Where it stopped, the reason stays beside that.
+- An automation opens as a line of stops. Each stop says what it is: **Starts it**, **Agent**, **App**, **Command**, **Skill**, **Automation** or **Asks you**. Top to bottom, a stop that uses an app has its own line to it; left to right, the app is the stop's own icon.
+- **The details are the page's own content**, under the line (beside it, top to bottom). They show every step in full: its whole instructions or command, action and its values, files, model, what it may do, when it runs, retries, time limit and what happens if it fails. Beside each is its **last run**: how it went, how long it took, everything it made, its error, and **Open chat**. Nothing is cut short; the panel scrolls.
+- Tapping a stop shows that one alone. In one column its details stand under it.
+- **Kitt speaks about the content and never carries it.** What it says stands by the message box, headed **About** and the name of the step or automation it means; pressing that shows it. Opening or tapping something does not make Kitt talk.
+- **Run now**, **Pause** and **Edit** are above the details. Edit opens the full editor.
+- Where it stopped, the details begin with that, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
+- Tapping a stop also adds it as a tag.
 
 ## Changing one by saying so
 
 - What is typed with an automation open is about that automation, and about the tagged stop if there is one.
-- The agent's draft is drawn **on the line itself**: changed stops with what they were, new ones dashed, removed ones struck through.
+- The agent's draft is drawn **on the line itself**: changed stops with what they were, new ones dashed, removed ones struck through. What changes, and **Keep**, take the place of the details until it is answered.
 - **Nothing is saved until the person presses Keep** (or Turn on, for a new one). It is the same draft and the same check as [in a chat](automations-made-by-asking.md#drafting-in-a-chat-5804).
 - After Keep, **Undo** puts back only what that change touched, and not when something else changed the same parts since.
 - The talk is an ordinary chat in Ask mode, and **Open chat** goes to it. While the answer is on its way there is **Stop** as well.
@@ -54,8 +65,17 @@ The map does not need Kitt to be finished, and Kitt does not need to know how th
 | --- | --- |
 | `page`, `tags`, `open`, `step`, `draft` | `show(tags)`, `openItem(key)`, `pickStep(key)`, `say(saying)`, `propose(draft, open)` |
 
-- `say` places words beside a stop when `at` names one. `propose` draws a draft. Neither saves anything: there is no call here that turns on, keeps or runs an automation.
+- `say` places words by the message box; `at` names the stop they are about. `propose` draws a draft. Neither saves anything: there is no call here that turns on, keeps or runs an automation.
 - Until [Kitt](../agents/kitt.md) is there, the message box starts a chat with the person's own model (`kittChat.ts`).
+
+## Allocation on the same map
+
+With the switch on, Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Everyday, Heavy), the **computers** large enough for each, and the **model** each uses, once however many computers use it.
+
+- A thicker line goes to who is next in line now, by the same rules that send the work (`leaders` in `fleetRouting.ts`). Each size says it in words too: next to a computer, waits for one to be free, or no computer takes it. Next in line needs the computer to be free with its chosen model loaded.
+- Beside the map: **Who goes first** (Balanced, Favor dedicated, Favor personal). Tapping a computer puts its **Model**, **Largest task** and **Takes work** there instead. Tapping a size or a model lights what belongs to it.
+- In one column it is a list: the sizes in words, each computer opening in place, then who goes first.
+- It is the same stage (`MapStage`) and panel (`MapDetails`) as the flow map, for any later map as well.
 
 ## Narrow
 
@@ -80,6 +100,10 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - **Other people's computers** show what their organization already shares with you: the computer, whether it is on, and its CI runners. Not their automations, apps or chats.
 - Reading words like "what uses Gmail?" never leaves the computer.
 
+## Returning from Agents (#6192)
+
+Revisiting Automations while a computer is still answering should not queue another copy of the same reads. The map and the editor use one live workflow snapshot. Leaving the page stops its listeners. Once an answer settles, the next visit asks again. Implemented on desktop, pending verification on a real multi-computer account.
+
 ## Done when
 
 - [x] An app used by several automations, computers or people is on the map once, with a line from each.
@@ -89,6 +113,8 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - [x] A press on something that moves before it is let go still counts for that thing.
 - [x] Checked with a real engine and a real model.
 - [x] Drawn from one person's real automations, runs and CI runner, read only.
+- [x] Every step's details and last output can be read in full without Kitt.
+- [x] Steps run left to right by default, and can be turned.
 - [ ] Checked with several real computers and a real organization.
 - [ ] Kitt reads and drives the map through the join.
 - [ ] The phone apps have it ([gaps](../phone/ios-and-android-stay-in-step.md)).

@@ -56,6 +56,7 @@ describe('the flow map page', () => {
     (window as unknown as { nekko: unknown }).nekko = api;
     useStore.setState({ providers: [{ id: 'p', kind: 'openai-compat', label: 'P', baseUrl: '', enabled: true, auth: 'none' }] as never, activeProviderId: 'p', activeModelId: 'm', sessions: [], hasFleet: false, computers: [{ id: 'far', name: 'Tower', state: 'online', change: true, read: true }] as never });
     useFlowScope.getState().fit();
+    useFlowScope.setState({ across: false });
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -64,6 +65,25 @@ describe('the flow map page', () => {
   });
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
+  it('shares outstanding reads across revisits, then refreshes after a reply', async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => { finish = resolve; });
+    const read = vi.fn(async () => { await wait; return []; });
+    Object.assign(window, { nekko: { ...api, computerRead: read } });
+    vi.clearAllMocks();
+    const visit = async () => {
+      await act(async () => root.render(null));
+      await act(async () => root.render(<FlowPage page="automations" snapshot={{ workflows, runs: [] }} onEdit={() => {}} onRunners={() => {}} />));
+    };
+    for (let lap = 0; lap < 5; lap++) await visit();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(api.listWorkflows).not.toHaveBeenCalled();
+    expect(api.onWorkflowsUpdated).not.toHaveBeenCalled();
+    expect(q('[data-flow-item="here/one"]')).not.toBeNull();
+    await act(async () => finish());
+    await visit();
+    expect(read).toHaveBeenCalledTimes(4);
+  });
   it('draws both computers\' automations, and an app they share once', () => {
     expect(all('[data-flow-item]').map((e) => e.dataset.flowItem)).toEqual(['here/one', 'here/two', 'far/x']);
     expect(all('[data-flow-app="gmail"]')).toHaveLength(1);
@@ -158,6 +178,38 @@ describe('the flow map page', () => {
     await act(async () => agent({ type: 'text', sessionId: 'chat', delta: 'About One.' }));
     expect(host.textContent).not.toContain('About One.');
   });
+  it('what a step does and made is content on the page; Kitt only speaks about it', async () => {
+    workflows = [wf('one', 'One', { toolAccess: 'read' }), wf('two', 'Two')];
+    const run = { id: 'r', workflowId: 'one', status: 'success', triggerKind: 'schedule', startedAt: 1, endedAt: 9, steps: [{ stepId: 'a', status: 'success', attempt: 1, startedAt: 1, endedAt: 9001, output: 'Two people wait. ⟦PASS⟧', sessionId: 'c9' }] };
+    api.listWorkflows.mockResolvedValue({ workflows, runs: [run] } as never);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
+    await click('[data-flow-item="here/one"]');
+    // Nothing picked: every step, in full, and not a word from Kitt.
+    expect(all('[data-flow-full]').map((e) => e.dataset.flowFull)).toEqual(['t:one-t', 's:a', 's:b']);
+    expect(q('[data-flow-say]')).toBeNull();
+    await click('[data-flow-stop="s:a"]');
+    expect(all('[data-flow-full]')).toHaveLength(1);
+    const full = q('[data-flow-details]')!.textContent!;
+    for (const words of ['Read the mail.', 'It changes nothing.', 'Two people wait.', '9s']) expect(full).toContain(words);
+    expect(full).not.toContain('⟦');
+    await type('Make it shorter');
+    await act(async () => agent({ type: 'text', sessionId: 'chat', delta: 'I can cut it to one line.' }));
+    expect(q('[data-flow-say]')!.textContent).toContain('I can cut it to one line.');
+    expect(q('[data-flow-about]')!.textContent).toBe('About Read it');
+    expect(q('[data-flow-details]')!.textContent).toBe(full);
+    api.listWorkflows.mockImplementation(async () => ({ workflows, runs: [] }));
+  });
+  it('steps run left to right unless turned, and the choice is kept', async () => {
+    await act(async () => useFlowScope.getState().setAcross(true));
+    expect(all('.flow-cell').length).toBeGreaterThan(5);
+    await click('[data-flow-direction]');
+    expect(all('.flow-cell')).toHaveLength(0);
+    expect(localStorage.getItem('nekko.flowDirection')).toBe('down');
+    await act(async () => useFlowScope.getState().setAcross(true));
+    expect(localStorage.getItem('nekko.flowDirection')).toBe('across');
+  });
   it('Escape goes out one level at a time', async () => {
     await click('[data-flow-item="here/one"]');
     await click('[data-flow-stop="s:a"]');
@@ -178,7 +230,7 @@ describe('the flow map page', () => {
     expect(q('[data-need="gmail"]')).not.toBeNull();
     await click('[data-flow-stop="s:b"]');
     expect(q('[data-need="gmail"]')).not.toBeNull();
-    expect(host.textContent).toContain('Tell me what to change here');
+    expect(q('[data-flow-full="s:b"]')).not.toBeNull();
     await click('[data-flow-stop="s:a"]');
     expect(q('[data-need="gmail"]')).toBeNull();
   });
@@ -212,7 +264,7 @@ describe('the flow map page', () => {
     await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
     await click('[data-flow-item="here/one"]');
     await click('[data-flow-stop="s:b"]');
-    expect(q('.flow-step-text')?.textContent).toBe('[Shows what "Read it" made]');
+    expect(q('[data-flow-full]')?.textContent).toContain('[Shows what "Read it" made]');
   });
   it('a chat that was deleted is not used again', async () => {
     await click('[data-flow-item="here/one"]');

@@ -41,6 +41,9 @@ const REST: Look = { tags: {}, open: null, step: null, saying: null, draft: null
 interface FlowScope extends Look {
   page: FlowPage;
   undo: FlowUndo | null;
+  /** Steps run from left to right (as set, on this computer), not from top to bottom. */
+  across: boolean;
+  setAcross: (across: boolean) => void;
   enter: (page: FlowPage) => void;
   tap: <K extends TagKind>(kind: K, value: NonNullable<Tags[K]>, items: readonly FlowItem[]) => void;
   drop: (what: TagKind | 'open' | 'step') => void;
@@ -58,8 +61,15 @@ interface FlowScope extends Look {
   read: (text: string, names: Names, matches: (n: number) => string) => boolean;
 }
 
+const DIRECTION = 'nekko.flowDirection';
+function savedAcross(): boolean { try { return localStorage.getItem(DIRECTION) !== 'down'; } catch { return true; } }
+
 export const useFlowScope = create<FlowScope>((set, get) => ({
-  ...REST, page: 'fleet', undo: null,
+  ...REST, page: 'fleet', undo: null, across: savedAcross(),
+  setAcross: (across) => {
+    try { localStorage.setItem(DIRECTION, across ? 'across' : 'down'); } catch { /* kept for this visit */ }
+    set({ across, camera: null });
+  },
   enter: (page) => { if (get().page !== page) set({ ...REST, page }); },
   tap: (kind, value, items) => set((s) => ({ ...REST, tags: tapTag(s.tags, kind, value, items) })),
   drop: (what) => set((s) => {

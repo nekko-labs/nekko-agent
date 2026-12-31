@@ -31,6 +31,21 @@ Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, pr
 
 Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
 
+### #6192 Repeated trips from Agents to Automations (2026-12-31)
+Area: renderer, Automations
+Result: fewer reads in flight, no consistent latency improvement in isolation
+Conditions: Windows, hidden Electron, `NEKKO_LAYOUT_SANDBOX=revisit-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs`, 20 synthetic workflows, one connected computer answering after 5 seconds. Ten round trips each on List then Map, 85 ms pauses. GC at trips 1, 5 and 10. Same fixture on d11ff06a4 without the final assertions. No real network or engine load.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Pending remote reads on Map trips 1 / 5 / 10 | 2 / 10 / 20 | 2 / 2 / 2 |
+| Local workflow / runner reads in ten Map trips | 20 / 20 | 10 / 10 |
+| Local workflow / runner reads in ten List trips | 10 / 10 | 10 / 10 |
+| Map / back to Agents, trip 10, ms | 26 / 19 | 25 / 30 |
+| List / back to Agents, trip 10, ms | 26 / 19 | 27 / 30 |
+
+Why: the editor and map no longer each read a snapshot. A return shares outstanding reads until they settle. No accumulating DOM nodes or progressive frame slowdown reproduced. An additional after run during tests also peaked at two remote reads (last Map round trip 31 / 29 ms). The real multi-device latency remains unverified.
+
 ### #6170 Winter's snow bank grows once a minute, not on every frame (2026-12-31)
 Area: renderer, GPU/energy
 Result: improvement

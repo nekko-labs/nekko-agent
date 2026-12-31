@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraFor, FOLD_AT, GAP, layoutFlow, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
+import { cameraFor, FOLD_AT, GAP, LANE, layoutFlow, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
 import type { FlowComputer, FlowItem, FlowPerson } from './flowModel.js';
 
 const measure = (t: string) => t.length * 7;
@@ -48,13 +48,30 @@ describe('the flow map', () => {
     expect(linesOf('aaaa bbbb', 30, 'row', measure)).toBe(2);
     expect(linesOf('aaaaaaaaaa', 30, 'row', measure)).toBe(3);
   });
-  it('opens one in place, and makes room in it for what is said', () => {
-    const shut = layoutFlow(base({ open: 'two', lit: (i) => i.key === 'two', scoped: true })), said = layoutFlow(base({ open: 'two', lit: (i) => i.key === 'two', scoped: true, note: { after: 1, height: 100 } }));
-    const [a, b] = [shut, said].map((l) => l.rows.find((r) => r.open)!);
-    expect(b.stops[1].y).toBe(a.stops[1].y);
-    expect(b.stops[2].y).toBe(a.stops[2].y + 100);
-    expect(b.h).toBe(a.h + 100);
-    expect(said.wires.filter((w) => w.key.startsWith('stop:')).map((w) => w.look)).toEqual(['lit']);
+  it('top to bottom, opens one in place with its steps under each other', () => {
+    const l = layoutFlow(base({ open: 'two', lit: (i) => i.key === 'two', scoped: true })), row = l.rows.find((r) => r.open)!;
+    expect(new Set(row.stops.map((s) => s.x)).size).toBe(1);
+    expect(row.stops[1].y).toBeGreaterThanOrEqual(row.stops[0].y + row.stops[0].h);
+    expect(l.wires.filter((w) => w.key.startsWith('stop:')).map((w) => w.look)).toEqual(['lit']);
+    expect(l.rows).toHaveLength(2);
+  });
+  it('left to right, opens one by itself with its steps beside each other', () => {
+    const broke = stops.map((s, n) => (n === 1 ? { ...s, did: 'failed' as const } : s));
+    const l = layoutFlow(base({ across: true, open: 'two', scoped: true, items: [item('one', 'a1', 'a'), item('two', 'b1', 'b', ['gmail'], { stops: broke })] })), row = l.rows[0];
+    expect(l.rows.map((r) => r.item.key)).toEqual(['two']);
+    expect(l.computers.map((c) => c.id)).toEqual(['b1']);
+    expect(new Set(row.stops.map((s) => s.y)).size).toBe(1);
+    for (let n = 1; n < 3; n++) expect(row.stops[n].x).toBeGreaterThanOrEqual(row.stops[n - 1].x + row.stops[n - 1].w);
+    // The line is quiet after the step it stopped at.
+    expect(l.wires.map((w) => w.look)).toEqual(['lit', 'lit', 'rest']);
+  });
+  it('left to right, every automation is a line that ends at its apps, everyone on one side', () => {
+    const l = layoutFlow(base({ page: 'automations', across: true })), row = l.rows.find((r) => r.item.key === 'two')!;
+    expect(l.lanes).toBe(true);
+    expect(l.computers.map((c) => c.side)).toEqual([0, 0]);
+    expect(row.w).toBe(LANE.name + 3 * LANE.stop);
+    expect(row.x + row.w).toBeLessThan(l.spineX);
+    expect(layoutFlow(base({ across: true })).lanes).toBe(false);
   });
   it('lights what matches and only the tagged app\'s lines', () => {
     const l = layoutFlow(base({ scoped: true, app: 'gmail', lit: (i) => i.key === 'two' }));
@@ -87,9 +104,14 @@ describe('the camera', () => {
     const size = { width: 1000, height: 600 }, l = layoutFlow(base()), v = cameraFor(l, size);
     expect(v.x).toBeGreaterThanOrEqual(0);
     expect(v.x + l.width * v.z).toBeLessThanOrEqual(size.width + 1);
-    const open = layoutFlow(base({ open: 'two', scoped: true, note: { after: 1, height: 900 } })), near = cameraFor(open, size), row = open.rows.find((r) => r.open)!;
-    expect(near.z).toBeGreaterThan(0.6);
-    expect(near.y + (row.note!.y + row.note!.h) * near.z).toBeLessThanOrEqual(size.height - 90);
+    // One longer than the window keeps the picked step in it, either way round.
+    const many = Array.from({ length: 14 }, (_, n) => ({ key: `s${n}`, role: 'agent' as const, name: `Step ${n}` })), last = many[13].key;
+    for (const across of [true, false]) {
+      const open = layoutFlow(base({ across, open: 'two', scoped: true, items: [item('two', 'b1', 'b', [], { stops: many })] })), near = cameraFor(open, size, last), stop = open.rows.find((r) => r.open)!.stops[13];
+      expect(near.z).toBeGreaterThan(0.6);
+      expect(near.x + (stop.x + stop.w) * near.z).toBeLessThanOrEqual(size.width);
+      expect(near.y + (stop.y + stop.h) * near.z).toBeLessThanOrEqual(size.height);
+    }
   });
   it('zooms around the pointer, within limits', () => {
     const v = zoomBy({ z: 1, x: 10, y: 20 }, 1.5, { x: 100, y: 100 });

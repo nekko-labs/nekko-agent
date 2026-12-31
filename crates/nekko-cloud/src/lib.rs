@@ -624,8 +624,10 @@ impl Cloud {
                 let files = library::files_from_app(args.first().unwrap_or(&Value::Null));
                 let mut fresh = false;
                 self.edit(|s| {
-                    for f in files {
-                        if s.library_files.len() >= library::MAX_FILES && !s.library_files.contains_key(&f.path) {
+                    for mut f in files {
+                        if let Some(old) = s.library_files.get(&f.path) {
+                            library::keep_preview(&mut f, old);
+                        } else if s.library_files.len() >= library::MAX_FILES {
                             continue;
                         }
                         if s.library_files.get(&f.path) != Some(&f) {
