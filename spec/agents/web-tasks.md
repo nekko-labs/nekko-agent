@@ -55,6 +55,14 @@ A stop is a step the browser will not take until the person has been asked. **Th
 - Reading never stops: `inspect`, `snapshot`, `extract`, `scroll`, `wait`, `screenshot`, `tabs` and `logs`. Reading a page of another site is not acting on it.
 - The prompt says what would happen in plain words: `This would spend money: click "Pay $11.40 now" on fly.io.`
 
+### Other tools during a task
+
+- While a chat has a web task, `fetch_url` to a host that is not one of the task's sites asks first, the way a site outside the task does: by the chat's mode, so YOLO does not ask. The prompt names the address and the host and says a request can carry what the agent read out.
+- Approving it lets that one request go. It does not add the host to the task.
+- A fetch to one of the task's sites, and any fetch once the task has ended, follows the usual fetch rules.
+- Checking does not count as using the task, so fetching cannot keep a task alive.
+- Not covered: a redirect from a fetched page to another host, and connectors.
+
 ## Sign-ins
 
 **User intent (Philip, 2026-12-28):** sign-ins are kept, and stay on the one computer.
