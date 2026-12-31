@@ -169,7 +169,8 @@ impl Library {
                 lib::save_preset(&cfg, &id, &preset)?;
             }
             Ok(view)
-        }).await
+        })
+        .await
     }
 
     /// One row by id (`library.find`).
