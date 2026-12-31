@@ -57,6 +57,22 @@ final class CompactChatPathTests: XCTestCase {
     }
 }
 
+@MainActor
+final class AskComputerIntentTests: XCTestCase {
+    func testSiriStartsWorkBehindAnUnlockedPhoneWithoutOpeningTheApp() async throws {
+        XCTAssertFalse(AskComputerIntent.openAppWhenRun)
+        XCTAssertEqual(AskComputerIntent.authenticationPolicy, .requiresAuthentication)
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        app.openChat = nil
+        var ask = AskComputerIntent()
+        ask.message = "Check why the build failed"
+        // Answers with nothing paired, instead of throwing or waiting for the app lock.
+        _ = try await ask.perform()
+        XCTAssertNil(app.openChat)
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     /// Report the Security framework's actual status, not only a nil read from
     /// SecureStore. In particular, unsigned simulator builds can lack access.
