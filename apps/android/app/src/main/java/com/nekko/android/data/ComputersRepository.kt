@@ -858,7 +858,7 @@ class ComputersRepository(
                 c.status.collect { s ->
                     if (links[id] !== link) return@collect
                     updatePeer(id) { p ->
-                        p.copy(conn = s.state, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
+                        p.copy(conn = s.state, route = s.route, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
                     }
                     if (s.state == RelayState.ONLINE) accountRetried.remove(id)
                     if (s.state == RelayState.DENIED && computer != null) retryAccount(computer, s.denied, active = false)

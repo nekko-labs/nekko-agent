@@ -91,7 +91,7 @@ class ComputerSettingsDeviceTest {
             deriveKey = { _, _ -> ByteArray(32) },
         )
         val id = runBlocking {
-            val id = repo.pair(testPairing())
+            val id = repo.pair(testPairing("wss://studio.ts.net", listOf("wss://relay.nekkoagent.com")))
             repo.rename(id, "Studio Mac")
             repo.load()
             id
@@ -103,6 +103,19 @@ class ComputerSettingsDeviceTest {
         if (InstrumentationRegistry.getArguments().getString("baseline") != "1") {
             compose.onNode(hasText("Only this phone sees this name. Leave it empty to use the computer’s own name.")).assertExists()
         }
+    }
+
+    @Test fun routeSettingsEvidence() {
+        val (repo, id) = pairedRepo()
+        compose.setContent { NekkoTheme(dark = true) { ComputerScreen(repo, id, onBack = {}, onProviders = {}) } }
+        compose.waitUntil(10_000) { repo.state.value.conn == RelayState.ONLINE }
+        compose.waitForIdle()
+        shot("connection")
+        scrollTo("computer.route.tailscale")
+        compose.onNodeWithTag("computer.route.tailscale").performClick()
+        compose.waitUntil(5_000) { !repo.state.value.computers.first { it.id == id }.routeChoice.tailscale }
+        compose.onNodeWithTag("computer.route.cloud").assertIsOn()
+        compose.onNodeWithTag("computer.route.tailscale").assertIsOff()
     }
 
     @Test fun computerPageRenameDialog() {
@@ -155,7 +168,8 @@ class ComputerSettingsDeviceTest {
         shot("1-models-folded")
         compose.onNodeWithTag("computer.models").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("modelPicker.scope.local").performClick()
+        scrollTo("modelPicker.scope")
+        compose.onNode(hasText("Local")).performClick()
         compose.waitForIdle()
         compose.onNode(hasText("Qwen3 8B", substring = true), useUnmergedTree = true).assertExists()
         compose.onNode(hasText("Claude Sonnet 5.5", substring = true), useUnmergedTree = true).assertDoesNotExist()

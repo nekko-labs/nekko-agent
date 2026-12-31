@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.nekko.android.R
 import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.SectionHeader
@@ -35,6 +37,7 @@ fun RouteChoiceGroup(
     /** Every address the pairing carried, before the choice filters them. */
     routes: List<String>,
     choice: RouteChoice,
+    liveRoute: String? = null,
     onChoice: (RouteChoice) -> Unit,
 ) {
     val p = Nekko.palette
@@ -44,15 +47,19 @@ fun RouteChoiceGroup(
     val cloudOn = hasCloud && choice.cloud
     SectionHeader(stringResource(R.string.conn_route_title))
     NCard(Modifier.padding(horizontal = 16.dp)) {
-        RouteRow(stringResource(R.string.conn_route_tailscale), tailscaleOn, available = hasTailscale, canToggle = hasTailscale && (!tailscaleOn || cloudOn), tag = "computer.route.tailscale") {
-            onChoice(RouteChoice.of(it, cloudOn))
+        liveRoute?.let {
+            Text(stringResource(R.string.membership_now, connectionName(it)), color = p.inkSoft, style = MaterialTheme.typography.bodySmall)
         }
-        HorizontalDivider(color = p.line)
         RouteRow(stringResource(R.string.conn_route_cloud), cloudOn, available = hasCloud, canToggle = hasCloud && (!cloudOn || tailscaleOn), tag = "computer.route.cloud") {
             onChoice(RouteChoice.of(tailscaleOn, it))
         }
+        HorizontalDivider(color = p.line)
+        RouteRow(stringResource(R.string.conn_route_tailscale), tailscaleOn, available = hasTailscale, canToggle = hasTailscale && (!tailscaleOn || cloudOn), tag = "computer.route.tailscale") {
+            onChoice(RouteChoice.of(it, cloudOn))
+        }
     }
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (hasCloud && hasTailscale) Text(stringResource(R.string.membership_auto), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
         if (!hasCloud) Text(stringResource(R.string.conn_route_add_cloud, computerName), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.testTag("computer.route.add-cloud"))
         if (!hasTailscale) Text(stringResource(R.string.conn_route_add_tailscale, computerName), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.testTag("computer.route.add-tailscale"))
     }
@@ -67,7 +74,16 @@ private fun RouteRow(label: String, on: Boolean, available: Boolean, canToggle: 
             .heightIn(min = 56.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (available) p.ink else p.inkFaint, modifier = Modifier.weight(1f))
+        val recommended = available && tag == "computer.route.cloud"
+        val gold = if (p.paper.luminance() < .35f) Color(0xFFFFD278) else Color(0xFF805000)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = when {
+                recommended -> gold
+                available -> p.ink
+                else -> p.inkFaint
+            })
+            if (recommended) Text(stringResource(R.string.membership_recommended), style = MaterialTheme.typography.labelMedium, color = gold)
+        }
         // The row is the control; the last one on keeps its normal look and simply stays on.
         Checkbox(checked = on, onCheckedChange = null, enabled = available)
     }

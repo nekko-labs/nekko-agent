@@ -154,6 +154,13 @@ data class ComputersState(
     }
 
     /** A computer's connection state, active or not. */
+    /** A pairing address is not evidence of which socket connected. */
+    fun liveRoute(id: String): String? = when {
+        connOf(id) != RelayState.ONLINE -> null
+        id == activeId -> route
+        else -> peers[id]?.route
+    }
+
     fun connOf(id: String): RelayState = if (id == activeId) conn else peers[id]?.conn ?: RelayState.IDLE
 
     /** The relay keeps closing on a bad pairing key: not a denial (it isn't sealed), but worth asking to pair again. */
@@ -165,6 +172,7 @@ data class ComputersState(
 
 /** What the phone knows about one paired computer that isn't the active one. */
 data class Peer(
+    val route: String? = null,
     val conn: RelayState = RelayState.CONNECTING,
     val detail: String? = null,
     val denied: DenyReason? = null,

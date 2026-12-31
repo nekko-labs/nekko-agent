@@ -172,6 +172,13 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "fleet-setup-4-no-computers")
     }
 
+    func testPhoneRouteEvidence() {
+        let app = launch(["-uiTestRouteChoice"])
+        openComputer(app)
+        XCTAssertTrue(app.buttons["computer.edit"].waitForExistence(timeout: 10))
+        attach(app, "computer-connection")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
