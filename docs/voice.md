@@ -104,7 +104,7 @@ Speech turned into text on the iPhone stays on the iPhone, never on a server.
 
 ### From the status dashboard
 
-**Implemented in the current worktree; not yet native-verified or shipped.** The Lock Screen/expanded Dynamic Island card shows Building, Need input and Done counts. While the app runs they cover the same chats as the chat list (every paired computer's and the iPhone's), and the header names that scope ("All computers"); while it is suspended, the active computer's push covers that computer and shows its name. Done covers the last two hours, not all time. Watching/Failed and stale/partial detail appear when relevant. The card no longer sends plain speech to a focused chat. All enabled Live Activity levels use this dashboard; choose Minimal to avoid chat-text push payloads. Standard/Detailed still allow chat details through the relay and Apple’s push service even though the dashboard draws counts. In Settings > Live Activities the preview follows the level you pick: nothing at None, counts at Minimal, and at Standard and Detailed the chat names, steps and latest reply lines that level sends are listed under it.
+The Lock Screen card no longer has **Talk to Nekko**: it says [what matters now](REMOTE.md) instead. The app-wide voice described here is still in both apps but has no button until it is tested on a real iPhone.
 
 You can say “Nekko” before a status or send command; common transcriptions such as “Neco” work too. Say “comma,” “period,” “question mark,” “exclamation point,” or “new line” to insert punctuation in the message. A voice send still needs an explicit confirmation with the same chat and message.
 

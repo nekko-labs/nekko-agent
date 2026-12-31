@@ -24,7 +24,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Job | iPhone | Android |
 | --- | --- | --- |
-| A running chat on the Lock Screen | Live Activity | Live Update (Android 16) |
+| What matters now, on the Lock Screen ([one headline](live-card-status-dashboard.md)) | Live Activity, with Review then Allow on the card | Live Update (Android 16); Review opens the chat |
 | Counts at a glance | Home Screen and Lock Screen widgets | Home Screen widget |
 | One-tap status | Control Center control | Quick Settings tile |
 | Open a new chat from the icon | Home Screen quick action | Launcher shortcut |
@@ -40,7 +40,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 
-## Live dashboard voice gaps (current worktree, native-unverified)
+## Live card voice gaps (not reachable from either card since 2026-12-31)
 
 Both implementations use scoped counts and initial English `status`, `send to NAME saying MESSAGE`, `confirm send to NAME saying MESSAGE`, `cancel` grammar. No focused-chat fallback, free-form assistant or approvals dispatcher is implemented. Exact confirmation expires after 60 seconds. See [dashboard behavior and pending checks](live-card-status-dashboard.md).
 

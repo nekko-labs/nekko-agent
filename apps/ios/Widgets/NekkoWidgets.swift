@@ -77,38 +77,31 @@ struct NekkoCardLiveActivity: Widget {
                 .background(LiveCardView.wash)
                 .activityBackgroundTint(LiveCardView.background.opacity(0.92))
                 .activitySystemActionForegroundColor(.white)
-                .widgetURL(LiveCardView.chatsURL)
+                .widgetURL(LiveCardView.tapURL(context.state))
         } dynamicIsland: { context in
-            let urgent = context.state.chats.first?.state ?? .working
+            let headline = context.state.headline(at: .now)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
                     LiveCardView(state: context.state, level: context.attributes.level, interactive: true,
                                  computerId: context.attributes.computerId, computerName: context.attributes.computerName, stale: context.isStale)
                 }
             } compactLeading: {
-                PixelCat().frame(width: 22, height: 22)
+                LiveIslandCat(headline: headline).frame(width: 22, height: 22)
             } compactTrailing: {
                 if context.state.listening && !context.isStale {
                     LiveMicIndicator(state: context.state)
                 } else {
-                    HStack(spacing: 3) {
-                        LiveStatusGlyph(state: urgent, size: 14)
-                        Text("\(context.state.counts?.values.reduce(0, +) ?? (context.state.chats.count + context.state.more))").font(.caption2.weight(.semibold)).monospacedDigit()
-                    }
+                    LiveIslandLabel(state: context.state, headline: headline)
                 }
             } minimal: {
                 if context.state.listening && !context.isStale {
                     LiveMicIndicator(state: context.state)
                 } else {
-                    LiveStatusGlyph(state: urgent, size: 14)
+                    LiveStatusGlyph(state: headline.state, size: 14)
                 }
             }
-            .widgetURL(LiveCardView.chatsURL)
-            .keylineTint(urgent.tint)
+            .widgetURL(LiveCardView.tapURL(context.state))
+            .keylineTint(headline.state.tint)
         }
-    }
-
-    private func chatURL(_ id: String?) -> URL? {
-        id.flatMap { URL(string: "nekko-agent://chat/\($0)") }
     }
 }
