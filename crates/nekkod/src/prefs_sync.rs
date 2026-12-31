@@ -114,6 +114,7 @@ const STAYS: &[(&str, &[&str])] = &[
             "privacyTerms",
             "sandboxMode",
             "skipYoloWarning",
+            "webTaskBlockedSites",
             "webTaskDownloads",
         ],
     ),
