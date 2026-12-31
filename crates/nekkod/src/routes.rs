@@ -1117,8 +1117,9 @@ impl Table {
                     None
                 };
                 let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
-                let relisted =
-                    channel == "session:setOptions" && LISTED_OPTIONS.iter().any(|k| arg(&args, 1).get(*k).is_some());
+                // An answered automation card (#5804) is not listed, but every open copy of the chat shows it.
+                let relisted = channel == "session:setOptions"
+                    && LISTED_OPTIONS.iter().chain(&["automationAnswers"]).any(|k| arg(&args, 1).get(*k).is_some());
                 let result = match channel {
                     "session:fork" if from_elsewhere(ctx, &id).await => fork_here(ctx, &id, &args).await?,
                     _ => session_ops(ctx, protected, channel, args).await?,

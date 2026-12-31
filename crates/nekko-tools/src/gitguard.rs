@@ -183,7 +183,13 @@ pub fn hardened_git_env() -> Vec<EnvChange> {
 /// named. Hooks are left alone, since they only run on commands that change
 /// the repository, which ask, and the user's hooks should run on those.
 pub fn agent_git_env() -> Vec<EnvChange> {
-    let mut env = config_overrides(&[("core.fsmonitor", "false"), ("safe.bareRepository", "explicit")]);
+    let mut env = config_overrides(&[
+        ("core.fsmonitor", "false"),
+        ("safe.bareRepository", "explicit"),
+        // Build output under a comparison worktree can exceed MAX_PATH.
+        #[cfg(windows)]
+        ("core.longpaths", "true"),
+    ]);
     env.push(("GIT_EXTERNAL_DIFF".into(), None));
     env
 }
@@ -307,6 +313,7 @@ mod tests {
     #[test]
     fn the_agent_env_keeps_hooks_and_limits_discovery() {
         let env = agent_git_env();
+        assert_eq!(env.iter().any(|(_, v)| v.as_deref() == Some("core.longpaths")), cfg!(windows));
         let values: Vec<_> = env.iter().filter_map(|(_, v)| v.clone()).collect();
         assert!(values.contains(&"safe.bareRepository".to_string()));
         assert!(values.contains(&"explicit".to_string()));

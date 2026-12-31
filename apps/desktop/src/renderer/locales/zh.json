@@ -4833,6 +4833,7 @@
   "Nekko found no file that lets {name} see photos. Pick a model that can.": "Nekko 没有找到能让 {name} 查看照片的文件。请选择能查看照片的模型。",
   "Every day at {time}": "每天 {time}",
   "Monday to Friday at {time}": "周一至周五 {time}",
+  "{first} to {last} at {time}": "{first}至{last} {time}",
   "{days} at {time}": "{days} {time}",
   "On day {day} of every month at {time}": "每月 {day} 日 {time}",
   "Once, {when}": "仅一次，{when}",
@@ -4960,9 +4961,10 @@
   "About my automation \"{name}\" ({id}), at \"{step}\":": "关于我的自动化“{name}”({id}) 中的“{step}”：",
   "About my automation \"{name}\" ({id}):": "关于我的自动化“{name}”({id})：",
   "Looking at {what} on my automations map:": "在我的自动化地图上查看 {what}：",
+  "On my automations map:": "在我的自动化地图上：",
+  "I took back your last change, so leave it out.": "我撤销了你上次的更改，请不要再加上它。",
   "Choose a model first, then I can change automations for you.": "先选择一个模型，然后我就能为你更改自动化。",
   "I need an answer from you in the chat.": "我需要你在聊天中回答。",
-  "Done.": "完成。",
   "CI runner": "CI 运行器",
   "Waits for a job": "等待任务",
   "When a job is queued": "有任务排队时",
@@ -4983,5 +4985,8 @@
   "Your icon and colour are the same on every device where you sign in.": "你的图标和颜色在你登录的每台设备上都相同。",
   "Your theme, text, side bar and layout are the same on every computer that syncs.": "主题、文字、侧边栏和布局在每台同步的电脑上都相同。",
   "Turn on Sync to have the same theme, text, side bar and layout on every computer.": "开启同步后，每台电脑上的主题、文字、侧边栏和布局都会相同。",
-  "Your settings and your look are the same on every computer that syncs.": "你的设置和外观在每台同步的电脑上都相同。"
+  "Your settings and your look are the same on every computer that syncs.": "你的设置和外观在每台同步的电脑上都相同。",
+  "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} 目前还不能在这里更改自动化。请在“模型”中添加其他模型，或使用“编辑”。",
+  "Stopped.": "已停止。",
+  "No answer came back. The chat shows what happened.": "没有收到回答。可在聊天中查看发生了什么。"
 }

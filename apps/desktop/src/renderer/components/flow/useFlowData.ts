@@ -9,6 +9,7 @@ import { useVisibleInterval } from '../../visibleInterval.js';
 import { kindOf, type ArtState, type Kind } from '../fleet/fleetArt.js';
 import { useAnswers } from '../fleet/fleetRows.js';
 import { useAutomationTasks } from '../SystemAutomations.js';
+import { pendingRead, readWorkflows, readRunners } from './flowReads.js';
 import { appOf, itemsOf, YOU, type FlowComputer, type FlowItem, type FlowPerson, type FlowState } from './flowModel.js';
 
 /** An organization's computer that is not one of this account's own: someone else's, seen through Fleet. */
@@ -40,14 +41,22 @@ function peopleOf(emails: string[]): FlowPerson[] {
 }
 
 const NONE: Shared[] = [];
+const readTeam = pendingRead(teamComputers);
+const readComputer = pendingRead(async (id) => {
+  const ask = (channel: 'tasks:list' | 'workflows:list', args?: unknown[]) => Promise.resolve(window.nekko.computerRead?.(id, channel, args)).catch(() => undefined);
+  return Promise.all([ask('workflows:list', [{ includeChats: true }]), ask('tasks:list')]);
+});
 
 /** Everything on the map: this computer read live, the others asked each minute, the team's as Fleet lists them. */
-export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson[]; computers: FlowComputer[]; items: FlowItem[]; ready: boolean; gone: (key: string) => boolean } {
+export function useFlowData(looks?: Record<string, Looks>, snapshot?: WorkflowsSnapshot | null): { people: FlowPerson[]; computers: FlowComputer[]; items: FlowItem[]; ready: boolean; gone: (key: string) => boolean } {
   const others = useStore((s) => s.computers), hereIcon = useStore((s) => s.settings?.machineIcon), sessions = useStore((s) => s.sessions), team = useStore((s) => s.hasFleet);
   const forms = useFleet((f) => f.forms);
   const running = useRunningSessionsSnapshot();
   const tasks = useAutomationTasks();
-  const [mine, setMine] = useState<WorkflowsSnapshot | null>(null);
+  // Automations already has a live snapshot for editing. Fleet needs its own.
+  const [ownSnapshot, setMine] = useState<WorkflowsSnapshot | null>(null);
+  const standalone = snapshot === undefined;
+  const mine = standalone ? ownSnapshot : snapshot;
   const [runners, setRunners] = useState<RunnerView[]>([]);
   const [shares, setTeam] = useState<Shared[] | null>(null), shared = shares ?? NONE;
   const [lists, answer] = useAnswers<{ flows: unknown; tasks: unknown }>();
@@ -57,26 +66,29 @@ export function useFlowData(looks?: Record<string, Looks>): { people: FlowPerson
   const ids = others.filter(writable).map((c) => c.id).join(',');
 
   useEffect(() => {
-    let live = true;
-    const show = (s: WorkflowsSnapshot) => { if (live) setMine(s); };
-    void window.nekko.listWorkflows().then(show, () => show({ workflows: [], runs: [] }));
-    const off = window.nekko.onWorkflowsUpdated(show);
-    // A computer that hosts no runner refuses the question.
-    const ran = (v: RunnerView[]) => { if (live) setRunners(v); };
-    void window.nekko.listRunners?.().then(ran, () => {});
-    const offRunners = window.nekko.onRunnersChanged?.(ran);
-    return () => { live = false; off(); offRunners?.(); };
+    if (!standalone) return;
+    let initial = true;
+    const show = (s: WorkflowsSnapshot) => { if (initial) setMine(s); };
+    void readWorkflows().then(show, () => show({ workflows: [], runs: [] }));
+    const off = window.nekko.onWorkflowsUpdated((s) => { initial = false; setMine(s); });
+    return () => { initial = false; off(); };
+  }, [standalone]);
+
+  useEffect(() => {
+    let initial = true;
+    void readRunners().then((v) => { if (initial) setRunners(v); }, () => {});
+    const off = window.nekko.onRunnersChanged?.((v) => { initial = false; setRunners(v); });
+    return () => { initial = false; off?.(); };
   }, []);
 
   const read = (live: () => boolean) => {
     for (const id of ids.split(',').filter(Boolean)) {
-      const ask = (channel: 'tasks:list' | 'workflows:list', args?: unknown[]) => Promise.resolve(window.nekko.computerRead?.(id, channel, args)).catch(() => undefined);
-      void Promise.all([ask('workflows:list', [{ includeChats: true }]), ask('tasks:list')]).then(([flows, list]) => {
+      void readComputer(id).then(([flows, list]) => {
         // One that can't say keeps its last answer.
         if (live() && (Array.isArray(flows) || Array.isArray(list)) && news(id, [flows, list])) answer(id, { flows, tasks: list });
       });
     }
-    if (team) void teamComputers().then((c) => { if (live() && c && news('', c)) setTeam(c); });
+    if (team) void readTeam().then((c) => { if (live() && c && news('', c)) setTeam(c); });
   };
   useVisibleInterval(read, 60_000, { immediate: true, deps: [ids, team] });
 

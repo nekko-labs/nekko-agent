@@ -71,6 +71,34 @@ fn a_whole_request_becomes_a_new_workflow_that_reads_only() {
     );
 }
 
+/// A model asked for a new time often lists the steps again as it was shown them.
+#[test]
+fn a_step_written_back_word_for_word_is_kept() {
+    let long = "Read it. ".repeat(100);
+    let wf = json!({ "id": "w", "name": "Mail", "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * 1-5" }],
+        "steps": [
+            { "id": "a", "name": "Read", "kind": "prompt", "run": long },
+            { "id": "b", "name": "Send it", "kind": "action", "run": "slack.postMessage", "params": { "channel": "#daily" } },
+        ] });
+    let shown: String = long.chars().take(600).collect();
+    let patch = |input: Value| match call_with(input, std::slice::from_ref(&wf), |_| {}) {
+        Ok(Outcome::Ready { proposal, .. }) => proposal["patch"].clone(),
+        other => panic!("{other:?}"),
+    };
+    let p = patch(json!({ "change": "Mail", "start": "weekdays", "time": "09:00", "steps": [
+        { "name": "Read", "do": shown },
+        { "name": "Send it", "do": "slack.postMessage" },
+    ] }));
+    assert_eq!(p["triggers"][0]["cron"], "0 9 * * 1-5");
+    assert_eq!(p.get("steps"), None);
+    // Named with the kind it was listed with, a step is still that step and keeps its channel.
+    let p = patch(json!({ "change": "Mail", "steps": [
+        { "name": "Read (prompt)", "do": "Read three." },
+        { "name": "Send it (action)", "do": "slack.postMessage" },
+    ] }));
+    assert_eq!(p["steps"], json!([{ "keep": "a", "set": { "run": "Read three." } }, { "keep": "b" }]));
+}
+
 /// A run in an automation's own chat sends the bare prompt: no event details,
 /// no step results. So only one step at a set time is that kind.
 #[test]
