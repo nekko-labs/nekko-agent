@@ -365,8 +365,12 @@ fn triggers<Tz: TimeZone>(
         Start::Hours => interval(3_600_000, ask, "hours")?,
         // "Every day" with days named means those days.
         Start::Daily | Start::Weekdays if !days(input)?.is_empty() => on_days(ask)?,
-        Start::Daily if not_every_day(input).is_some() => return Err(not_every_day(input).unwrap_or_default()),
-        Start::Daily => need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids)),
+        Start::Daily => {
+            if let Some(why) = not_every_day(input) {
+                return Err(why);
+            }
+            need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids))
+        }
         Start::Weekdays => need_time(ask).then(|| cron_triggers(&times, "* * 1-5", ctx.ids)),
         Start::Weekly => on_days(ask)?,
         Start::Monthly => {

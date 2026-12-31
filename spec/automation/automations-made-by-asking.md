@@ -50,6 +50,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 - A later draft of the same automation in the chat takes the buttons off the earlier card.
 - **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
 - **Asking first** `[implemented 2026-12-30; drafter and card tests, not tried with a live model]`. "Show me before you send it" drafts an **Ask me** step ([the step that waits for a yes](#the-step-that-waits-for-a-yes-5806)). The agent marks a step `ask_me` and writes the question; the drafter adds the result of the step before it, so the person sees the thing itself and not the agent's words about it. A no stops the run or goes back to a named step, never on. Refused with what to do instead: an ask with nothing after it, a step that both works and asks, one that shows a step no longer before it, and one in an automation that works in a pull request's checkout, which cannot wait. The card names the step whose result is shown and says where a no goes. A change that takes the step out says **It will no longer wait for your yes here.**
+- **An approval that would not happen is refused.** A step that says it waits for the user, without `ask_me`, does not stop the run. The check knows common English wordings only; for other wordings, the agent is told that nothing in the draft waits whenever the work may change something.
 - **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
 - **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
 - **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
@@ -73,14 +74,23 @@ Say in a chat what should happen by itself, or what should change about an autom
 
 `scripts/automation-drafts/requests.json` holds 42 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
 
-| Model | Where | Right | Date |
-| --- | --- | --- | --- |
-| Qwen3 8B, Q4_K_M, llama.cpp b12900, temperature 0.7, one run | Local | 19 of 38 | 2026-12-29 |
-| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | |
+`held-out.json` holds 30 more, asked only to check a change made with the first set in view. Never tune to one of them.
 
-- The local number is after two rounds of work on the tool's text and the drafter, done with this same set in view: 11, then 13 (both at temperature 0 with a short stand-in system prompt), then 19. So it flatters the model a little, and half is not good enough to rely on an 8B model.
-- The numbers above are from the 38 requests before the four on asking first were added (2026-12-30). Those four are `[not measured]`.
-- What it still gets wrong: weekdays or one day drafted as every day, a time that was said left out, a time made up when none was said, too much access for work that only reads, and changes to an automation it does not know by name. The card shows all of these before anything is saved.
+| Model | Where | Asked | Fixed set, before | Fixed set, after | Held out, before | Held out, after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen3 8B, Q4_K_M | Local | 3 times each | 45 of 126 (36%) | 75 of 126 (60%) | 24 of 90 (27%) | 49 of 90 (54%) |
+| Qwen3.8 27B, Q4_K_M | Local | Once each | 34 of 42 | 38 of 42 | 26 of 30 | 27 of 30 |
+| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | | | | |
+
+- Measured 2026-12-31 with llama.cpp at temperature 0.7, all 42 requests with the four on asking first. "Before" is the tool as of #6214. An earlier single run of Qwen3 8B gave 19 of 38 (2026-12-29).
+- The fixed set was in view while the tool's text and the drafter were changed, so its "after" flatters them. The held-out set was not. One run of the 27B model is noisy: a difference of one is none.
+- **What made the difference:**
+  - A model writes the fields in the order they are listed and skips those it has passed. The time now comes after the days, and the steps after both.
+  - Access names both answers, `look_and_report` and `edit_or_post`. A small model set a yes or no to yes by habit.
+  - The call starts with the user's own words for when (`when_said`). If they name days and the start is every day, the drafter sends the call back; it never corrects it unseen.
+  - A step that only says it waits for the user's approval is refused, because the run would go straight on and send.
+  - A change of days keeps the time the automation has, and a new one named like one there is shows what is there.
+- **Still wrong on the 8B model:** some work is done at once and not drafted (checks that fail, a date), a time is sometimes made up, and changes to an automation called only by its name are mostly missed: the model does not know the names. The card shows a wrong draft before anything is saved, and an 8B model is not good enough to rely on.
 - To measure a cloud model: `node scripts/automation-drafts/run.mjs --url <endpoint>/v1 --model <name> --key-env <variable>`.
 
 ## Rules for every screen
