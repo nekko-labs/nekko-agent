@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setup_details">Modelldetails</string>
     <string name="setup_configure">Konfigurieren: %1$s</string>
     <string name="setup_apply">Für nächsten Start speichern</string>
     <string name="setup_failed">Einstellungen nicht verfügbar. Zugriff am Computer prüfen.</string>

@@ -42,6 +42,19 @@ private struct SetupControl: Identifiable {
         max = raw["max"]?.int64 ?? 0
     }
 
+    var primary: Bool { ["engine", "draftModelId", "contextTokens", "parallelSlots"].contains(id) }
+
+    // Match loadSettings.contextStops and retain a custom preset as its own stop.
+    var stops: [Int64] {
+        guard min >= 0, max >= min else { return [] }
+        if id == "parallelSlots" || id == "gpuLayers" { return max <= 4096 ? Array(min...max) : [] }
+        guard id == "contextTokens", min >= 1, max <= 16_777_216 else { return [] }
+        var values: Set<Int64> = [Swift.max(min, Swift.min(max, 4096)), max]
+        for n in stride(from: Int64(10240), through: max - 5120, by: 10240) where n >= min { values.insert(n) }
+        if let n = Int64(value), (min...max).contains(n) { values.insert(n) }
+        return values.sorted()
+    }
+
     func valid(_ text: String) -> Bool {
         if text.isEmpty { return true }
         if let choices { return choices[text] != nil }
@@ -50,9 +63,80 @@ private struct SetupControl: Identifiable {
     }
 }
 
-struct ModelSetupEditor: View {
+private struct SetupSlider: View {
+    let id: String
+    let label: String
+    let stops: [Int64]
+    @Binding var text: String
+    @Environment(\.palette) private var palette
+
+    private func display(_ n: Int64) -> String {
+        id == "contextTokens" && n % 1024 == 0 ? "\(n / 1024)k" : n.formatted()
+    }
+
+    var body: some View {
+        let index = Int64(text).flatMap { stops.firstIndex(of: $0) }
+        let current = Int64(text).map(display) ?? String(localized: "Auto")
+        let last = stops.count - 1
+        VStack(spacing: 0) {
+            HStack {
+                Text(verbatim: label).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(verbatim: current).monospacedDigit()
+                if !text.isEmpty {
+                    Button("Auto") { text = "" }.frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(Text(verbatim: label + ": " + String(localized: "Auto")))
+                }
+            }.font(.subheadline).frame(minHeight: 44)
+            GeometryReader { geo in
+                let width = max(1, geo.size.width - 20)
+                let x = 10 + width * CGFloat(index ?? 0) / CGFloat(max(1, last))
+                let start: CGFloat = index == nil ? 0 : x + 6
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.inkFaint.opacity(0.3))
+                        .frame(width: max(0, geo.size.width - start), height: 6).offset(x: start)
+                    if index != nil {
+                        Capsule().fill(palette.accent).frame(width: x - 6, height: 6)
+                        Capsule().fill(palette.accent).frame(width: 4, height: 20).offset(x: x - 2)
+                    }
+                }
+                .frame(width: geo.size.width, height: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { point in choose(point.x, width) }
+                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { drag in
+                    if abs(drag.translation.width) > abs(drag.translation.height) { choose(drag.location.x, width) }
+                })
+            }
+            .frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: label)).accessibilityValue(Text(verbatim: current))
+            .accessibilityIdentifier("setup." + id)
+            .accessibilityAdjustableAction { direction in
+                let next = (index ?? -1) + (direction == .increment ? 1 : -1)
+                text = String(stops[max(0, min(last, next))])
+            }
+            HStack {
+                Text(verbatim: display(stops[0]))
+                Spacer()
+                if last > 0 { Text(verbatim: display(stops[last])) }
+            }.font(.caption).foregroundStyle(palette.inkSoft)
+        }
+    }
+
+    private func choose(_ x: CGFloat, _ width: CGFloat) {
+        let fraction = max(0, min(1, (x - 10) / width))
+        text = String(stops[Int((fraction * CGFloat(stops.count - 1)).rounded())])
+    }
+}
+
+#if DEBUG
+@MainActor private enum SetupSample { static var edits: [String: String] = [:] }
+#endif
+
+struct ModelSetupEditor<Details: View>: View {
     let model: String
     let computer: String?
+    @ViewBuilder let details: () -> Details
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var controls: [SetupControl] = []
@@ -61,18 +145,23 @@ struct ModelSetupEditor: View {
     @State private var busy = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             if busy { ProgressView() }
             if failed { Text("Settings unavailable. Check access on the computer.").font(.footnote) }
-            ForEach(controls.prefix(4)) { control($0) }
-            if controls.count > 4 {
-                DisclosureGroup("More controls") {
-                    ForEach(controls.dropFirst(4)) { control($0) }
+            ForEach(controls.filter(\.primary)) { control($0) }
+            let advanced = controls.filter { !$0.primary }
+            if !advanced.isEmpty {
+                DisclosureGroup { ForEach(advanced) { control($0) } } label: {
+                    Text("More controls").frame(minHeight: 44)
                 }
             }
+            if controls.isEmpty && failed { details() }
             if !controls.isEmpty {
-                Button("Save for next load") { Task { await request(save: true) } }
-                    .buttonStyle(.borderedProminent)
+                DisclosureGroup { details() } label: { Text("Model details").frame(minHeight: 44) }
+                Button { Task { await request(save: true) } } label: {
+                    Text("Save for next load").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 32)
+                }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(palette.accent)
                     .disabled(edits.isEmpty || controls.contains { field in edits[field.id].map { !field.valid($0) } ?? false })
                     .accessibilityIdentifier("setup.save")
             }
@@ -81,28 +170,33 @@ struct ModelSetupEditor: View {
         .task { await request(save: false) }
     }
 
-    private func control(_ field: SetupControl) -> some View {
+    @ViewBuilder private func control(_ field: SetupControl) -> some View {
         let label = setupLabels[field.id] ?? field.id
         let text = Binding(get: { edits[field.id] ?? field.value }, set: { edits[field.id] = $0 == field.value ? nil : $0 })
-        return HStack {
-            Text(verbatim: label)
-            Spacer()
-            if let choices = field.choices {
-                Picker(selection: text) {
-                    Text("Auto").tag("")
-                    ForEach(choices.keys.sorted(), id: \.self) { key in
-                        let value = ["true": String(localized: "On"), "false": String(localized: "Off"), "none": String(localized: "None")][key] ?? choices[key] ?? ""
-                        Text(verbatim: value).tag(key)
-                    }
-                } label: { Text(verbatim: label) }
-                .labelsHidden().accessibilityIdentifier("setup." + field.id)
-            } else {
-                TextField("Auto", text: text).keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 128)
-                    .accessibilityLabel(Text(verbatim: label)).accessibilityIdentifier("setup." + field.id)
+        let stops = field.stops
+        if !stops.isEmpty {
+            SetupSlider(id: field.id, label: label, stops: stops, text: text)
+        } else {
+            HStack {
+                Text(verbatim: label)
+                Spacer()
+                if let choices = field.choices {
+                    Picker(selection: text) {
+                        Text("Auto").tag("")
+                        ForEach(choices.keys.sorted(), id: \.self) { key in
+                            let value = ["true": String(localized: "On"), "false": String(localized: "Off"), "none": String(localized: "None")][key] ?? choices[key] ?? ""
+                            Text(verbatim: value).tag(key)
+                        }
+                    } label: { Text(verbatim: label) }
+                    .labelsHidden().accessibilityIdentifier("setup." + field.id)
+                } else {
+                    TextField("Auto", text: text).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 128)
+                        .accessibilityLabel(Text(verbatim: label)).accessibilityIdentifier("setup." + field.id)
+                }
             }
+            .frame(minHeight: 44)
         }
-        .frame(minHeight: 44)
     }
 
     private func request(save: Bool) async {
@@ -111,10 +205,11 @@ struct ModelSetupEditor: View {
         defer { busy = false }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestModelSetup") && computer == nil {
+            if save { SetupSample.edits.merge(edits) { _, next in next } }
             let sample: JSONValue = [
                 ["key": "engine", "value": "llama", "choices": ["llama": "llama.cpp", "flyx": "flyx"]],
-                ["key": "draftModelId", "value": .string(edits["draftModelId"] ?? "none"), "choices": ["none": "None", "draft": "Qwen3 0.6B"]],
-                ["key": "contextTokens", "value": "32768", "min": 1, "max": 131072],
+                ["key": "draftModelId", "value": .string(SetupSample.edits["draftModelId"] ?? "none"), "choices": ["none": "None", "draft": "Qwen3 0.6B"]],
+                ["key": "contextTokens", "value": .string(SetupSample.edits["contextTokens"] ?? "32768"), "min": 1, "max": 131072],
                 ["key": "parallelSlots", "value": "2", "min": 1, "max": 8],
                 ["key": "gpuLayers", "value": "0", "min": 0, "max": 48],
             ]

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setup_details">モデルの詳細</string>
     <string name="setup_configure">設定：%1$s</string>
     <string name="setup_apply">次回の読み込み用に保存</string>
     <string name="setup_failed">設定を利用できません。コンピュータのアクセス権を確認してください。</string>

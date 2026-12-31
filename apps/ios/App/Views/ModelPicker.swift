@@ -573,6 +573,17 @@ private struct LocalModelDetails: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
 
+    private var facts: some View {
+        ForEach(fields, id: \.0) { label, value in
+            if let value, !value.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).font(.footnote).foregroundStyle(palette.inkSoft)
+                    Text(verbatim: value).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
     private var fields: [(String, String?)] {
         let d = model.details, c = model.loadSettings
         let path = d["path"] ?? (model.id.contains("/") || model.id.contains("\\") ? model.id : nil)
@@ -605,16 +616,9 @@ private struct LocalModelDetails: View {
                     Button("Done") { dismiss() }.frame(minHeight: 44)
                 }
                 if model.providerId == engineProviderId {
-                    ModelSetupEditor(model: model.id, computer: computer)
-                }
-                ForEach(fields, id: \.0) { label, value in
-                    if let value, !value.isEmpty {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(label).font(.footnote).foregroundStyle(palette.inkSoft)
-                            Text(verbatim: value).textSelection(.enabled)
-                        }
-                    }
-                }
+                    ModelSetupEditor(model: model.id, computer: computer) { facts }
+                } else { facts }
+
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding().foregroundStyle(palette.ink)
         }

@@ -65,12 +65,32 @@ final class ModelTabsTests: XCTestCase {
             let draft = app.buttons["setup.draftModelId"].firstMatch
             XCTAssertTrue(draft.waitForExistence(timeout: 5))
             attach(app, "iphone-model-settings")
+            // The comparison harness runs on the previous editor too, with the same Model Server fixture.
+            if app.textFields["setup.contextTokens"].firstMatch.exists {
+                app.buttons["Done"].firstMatch.tap()
+                XCTAssertTrue(local.waitForExistence(timeout: 3))
+                XCTAssertEqual(local.isSelected, picked)
+                return
+            }
+            let context = app.descendants(matching: .any)["setup.contextTokens"].firstMatch
+            XCTAssertTrue(context.waitForExistence(timeout: 3))
+            XCTAssertEqual(context.value as? String, "32k")
+            context.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+            XCTAssertEqual(context.value as? String, "128k")
             draft.tap()
             app.buttons["Qwen3 0.6B"].firstMatch.tap()
             let save = app.buttons["setup.save"].firstMatch
             XCTAssertTrue(save.isEnabled)
             save.tap()
             XCTAssertFalse(save.isEnabled)
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(local.waitForExistence(timeout: 3))
+            XCTAssertEqual(local.isSelected, picked)
+            configure.tap()
+            XCTAssertTrue(context.waitForExistence(timeout: 3))
+            XCTAssertEqual(context.value as? String, "128k")
+            XCTAssertTrue(draft.label.contains("Qwen3 0.6B") || (draft.value as? String) == "Qwen3 0.6B")
+            attach(app, "iphone-model-saved")
         } else {
             app.buttons["modelPicker.info"].firstMatch.tap()
             XCTAssertTrue(app.staticTexts["qwen3:8b"].waitForExistence(timeout: 3))

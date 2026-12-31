@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="setup_details">模型详情</string>
     <string name="setup_configure">配置：%1$s</string>
     <string name="setup_apply">保存供下次加载</string>
     <string name="setup_failed">设置不可用。请检查电脑上的权限。</string>

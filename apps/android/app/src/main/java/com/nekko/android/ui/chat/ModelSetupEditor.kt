@@ -1,6 +1,15 @@
 package com.nekko.android.ui.chat
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.*
+import kotlin.math.roundToInt
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,7 +65,7 @@ private fun controls(reply: JsonElement) = reply.jsonObject.getValue("fields").j
 }
 
 @Composable
-internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupCall) {
+internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupCall, details: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val p = Nekko.palette
     var fields by remember { mutableStateOf(emptyList<Control>()) }
@@ -77,14 +86,18 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
     LaunchedEffect(computer, model) { request(null) }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error) Text(stringResource(R.string.setup_failed), color = p.danger)
-    fields.forEachIndexed { index, field ->
-        if (index == 4) TextButton(onClick = { more = !more }) { Text(stringResource(R.string.setup_more)) }
-        if (index >= 4 && !more) return@forEachIndexed
+    val (main, advanced) = fields.partition { it.id in listOf("engine", "draftModelId", "contextTokens", "parallelSlots") }
+    (main + advanced).forEach { field ->
+        if (field == advanced.firstOrNull()) SetupDisclosure(R.string.setup_more, more) { more = !more }
+        if (!more && field in advanced) return@forEach
         val text = edits[field.id] ?: field.value
         val label = stringResource(labels.getValue(field.id))
         val set: (String) -> Unit = { if (it == field.value) edits.remove(field.id) else edits[field.id] = it }
-        if (field.choices == null) {
-            OutlinedTextField(text, { if (it.length <= 10 && it.all(Char::isDigit)) set(it) },
+        val stops = remember(field) { field.bounds?.let { setupStops(field.id, it, field.value.toLongOrNull()) } }
+        if (!stops.isNullOrEmpty()) {
+            SetupSlider(field.id, label, stops, text, !busy, set)
+        } else if (field.choices == null) {
+            TextField(text, { if (it.length <= 10 && it.all(Char::isDigit)) set(it) },
                 modifier = Modifier.fillMaxWidth().testTag("setup.${field.id}"), label = { Text(label) },
                 placeholder = { Text(stringResource(R.string.picker_auto)) }, singleLine = true, enabled = !busy,
                 isError = !field.valid(text), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -102,7 +115,8 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
                 Text(label, color = p.ink, modifier = Modifier.weight(1f))
                 Box(Modifier.widthIn(max = 180.dp)) {
                     TextButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.testTag("setup.${field.id}")) {
-                        Text(options[text] ?: stringResource(R.string.picker_auto))
+                        Text(options[text] ?: stringResource(R.string.picker_auto), color = p.ink, modifier = Modifier.weight(1f, fill = false))
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, tint = p.inkSoft)
                     }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         options.forEach { (key, value) -> DropdownMenuItem(text = { Text(value) }, onClick = { set(key); open = false }) }
@@ -111,7 +125,84 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
             }
         }
     }
+    var showDetails by remember { mutableStateOf(false) }
+    if (fields.isNotEmpty()) SetupDisclosure(R.string.setup_details, showDetails) { showDetails = !showDetails }
+    if (showDetails || (error && fields.isEmpty())) details()
     if (fields.isNotEmpty()) Button(onClick = { scope.launch { request(edits.toMap()) } },
         enabled = !busy && edits.isNotEmpty() && fields.all { f -> edits[f.id]?.let(f::valid) != false },
-        modifier = Modifier.testTag("setup.save")) { Text(stringResource(R.string.setup_apply)) }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("setup.save")) { Text(stringResource(R.string.setup_apply)) }
+}
+
+@Composable
+private fun SetupDisclosure(label: Int, expanded: Boolean, toggle: () -> Unit) {
+    val p = Nekko.palette
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), color = p.ink, modifier = Modifier.weight(1f))
+        Icon(if (expanded) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.ChevronRight, null, tint = p.inkSoft)
+    }
+}
+
+// Match loadSettings.contextStops. Keep a nonstandard preset selectable without rounding it on open.
+internal fun setupStops(id: String, bounds: LongRange, saved: Long?): List<Long> {
+    if (bounds.isEmpty()) return emptyList()
+    if (id == "parallelSlots" || id == "gpuLayers") return if (bounds.last in 0..4096 && bounds.first >= 0) bounds.toList() else emptyList()
+    if (id != "contextTokens" || bounds.first < 1 || bounds.last > 16_777_216) return emptyList()
+    val values = sortedSetOf(4096L.coerceIn(bounds), bounds.last)
+    for (n in 10240L..(bounds.last - 5120) step 10240) if (n in bounds) values.add(n)
+    if (saved != null && saved in bounds) values.add(saved)
+    return values.toList()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SetupSlider(id: String, label: String, stops: List<Long>, text: String, enabled: Boolean, set: (String) -> Unit) {
+    val p = Nekko.palette
+    val index = stops.indexOf(text.toLongOrNull())
+    val auto = stringResource(R.string.picker_auto)
+    fun display(n: Long) = if (id == "contextTokens" && n % 1024 == 0L) "${n / 1024}k" else n.toString()
+    val current = text.toLongOrNull()?.let(::display) ?: auto
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = p.ink, modifier = Modifier.weight(1f))
+            Text(current, color = p.ink)
+            if (text.isNotEmpty()) TextButton(onClick = { set("") }, enabled = enabled) { Text(auto) }
+        }
+        val last = stops.lastIndex.coerceAtLeast(1)
+        // Material suppresses changes at the current stop. While Auto is active,
+        // the invisible thumb sits at zero, so a tap there must still set the minimum.
+        var moved by remember(id) { mutableStateOf(false) }
+        Slider(value = index.coerceAtLeast(0).toFloat(), valueRange = 0f..last.toFloat(), steps = last - 1,
+            onValueChange = {
+                moved = true
+                set(stops[it.roundToInt().coerceIn(stops.indices)].toString())
+            },
+            onValueChangeFinished = {
+                if (!moved && index < 0) set(stops.first().toString())
+                moved = false
+            }, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("setup.$id").semantics {
+                contentDescription = label
+                stateDescription = current
+            },
+            thumb = { Spacer(Modifier.width(20.dp)) },
+            track = {
+                Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                    val x = size.width * index.coerceAtLeast(0) / last
+                    val gap = 8.dp.toPx()
+                    fun segment(from: Float, to: Float, filled: Boolean) {
+                        if (from < to) drawLine(if (filled) p.accent else p.inkFaint.copy(alpha = .3f),
+                            Offset(from, center.y), Offset(to, center.y), 6.dp.toPx(), StrokeCap.Round)
+                    }
+                    if (index >= 0) {
+                        segment(0f, x - gap, true)
+                        drawLine(p.accent, Offset(x, center.y - gap), Offset(x, center.y + gap), 4.dp.toPx(), StrokeCap.Round)
+                    }
+                    segment(if (index < 0) 0f else x + gap, size.width, false)
+                }
+            })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(display(stops.first()), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+            if (stops.size > 1) Text(display(stops.last()), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+        }
+    }
 }

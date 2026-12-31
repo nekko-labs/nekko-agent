@@ -1,6 +1,6 @@
 package com.nekko.android.ui.chat
 
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
@@ -436,36 +436,43 @@ private fun LocalModelInfo(model: ModelInfo, name: String, computer: String?, se
     var open by remember(model.id, model.providerId, computer) { mutableStateOf(false) }
     val p = Nekko.palette
     IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag(if (editable) "modelPicker.configure" else "modelPicker.info")) {
-        Icon(if (editable) Icons.Outlined.Settings else Icons.Outlined.Info, stringResource(if (editable) R.string.setup_configure else R.string.picker_info, name), tint = p.inkSoft)
+        Icon(if (editable) Icons.Outlined.Tune else Icons.Outlined.Info, stringResource(if (editable) R.string.setup_configure else R.string.picker_info, name), tint = p.inkSoft)
     }
     if (!open) return
-    ModalBottomSheet(onDismissRequest = { open = false }, containerColor = p.paper,
+    ModalBottomSheet(onDismissRequest = { open = false }, containerColor = p.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, style = MaterialTheme.typography.titleLarge, color = p.ink)
-            if (setup != null && computer != null) ModelSetupEditor(computer, model.id, setup)
-            val d = model.details
-            val c = model.loadSettings
-            val path = d["path"] ?: model.id.takeIf { '/' in it || '\\' in it }
-            val fields = listOf(
-                R.string.picker_params to (model.parameters ?: d["parameter_size"]),
-                R.string.picker_active to (d["activeParams"] ?: d["activeParameters"] ?: d["active_params"]),
-                R.string.picker_context to model.contextLength?.toString(),
-                R.string.picker_configured to c["contextTokens"],
-                R.string.picker_quant to (d["quantization"] ?: d["quantization_level"] ?: d["quant"]),
-                R.string.picker_gpu to c["gpuLayers"], R.string.picker_cache to c["kvCacheDtype"],
-                R.string.picker_slots to c["parallelSlots"], R.string.picker_draft to c["draftModelId"],
-                R.string.picker_spec to c["speculative"]?.toBooleanStrictOrNull()?.let { stringResource(if (it) R.string.picker_on else R.string.picker_off) },
-                R.string.picker_size to model.sizeBytes?.let { android.text.format.Formatter.formatFileSize(androidx.compose.ui.platform.LocalContext.current, it) },
-                R.string.picker_path to path, R.string.picker_id to model.id.takeUnless { it == path },
-            )
-            for ((label, value) in fields) if (!value.isNullOrBlank()) {
-                Column {
-                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = p.inkSoft)
-                    Text(value, style = MaterialTheme.typography.bodyMedium, color = p.ink)
-                }
-            }
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, color = p.ink)
+            if (setup != null && computer != null) {
+                ModelSetupEditor(computer, model.id, setup) { ModelFacts(model) }
+            } else ModelFacts(model)
+        }
+    }
+}
+
+@Composable
+private fun ModelFacts(model: ModelInfo) {
+    val p = Nekko.palette
+    val d = model.details
+    val c = model.loadSettings
+    val path = d["path"] ?: model.id.takeIf { '/' in it || '\\' in it }
+    val fields = listOf(
+        R.string.picker_params to (model.parameters ?: d["parameter_size"]),
+        R.string.picker_active to (d["activeParams"] ?: d["activeParameters"] ?: d["active_params"]),
+        R.string.picker_context to model.contextLength?.toString(),
+        R.string.picker_configured to c["contextTokens"],
+        R.string.picker_quant to (d["quantization"] ?: d["quantization_level"] ?: d["quant"]),
+        R.string.picker_gpu to c["gpuLayers"], R.string.picker_cache to c["kvCacheDtype"],
+        R.string.picker_slots to c["parallelSlots"], R.string.picker_draft to c["draftModelId"],
+        R.string.picker_spec to c["speculative"]?.toBooleanStrictOrNull()?.let { stringResource(if (it) R.string.picker_on else R.string.picker_off) },
+        R.string.picker_size to model.sizeBytes?.let { android.text.format.Formatter.formatFileSize(androidx.compose.ui.platform.LocalContext.current, it) },
+        R.string.picker_path to path, R.string.picker_id to model.id.takeUnless { it == path },
+    )
+    for ((label, value) in fields) if (!value.isNullOrBlank()) {
+        Column {
+            Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = p.inkSoft)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = p.ink)
         }
     }
 }
