@@ -77,6 +77,10 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - **Android:** the same neutral line and **Manage billing** link as its Account screen, with no offer, until Google Play's rules for linking out are settled for the app (the reason is recorded in `AccountScreen.kt`).
 - Where the trial itself is taken (email, monthly or yearly, a wallet or a card) is the website's account page, not the phone app. See [plans and billing](../platform/plans-and-billing.md).
 
+## Android pictures without a synced still (#5927)
+
+A visible card in Library or chat can make a still from its offline copy. Android samples raster images, sets a bounded excerpt of text and data on a page, draws static HTML and SVG without page scripts or outside resources, and uses the bundled diagram renderer for Mermaid. The still stays beside the file in private no-backup storage, not in the chat diagram cache or the sync feed. A synced still wins. Replacing or removing the file discards the old picture. Files without a local copy, unreadable files, unsupported binary documents (including Office and PDF) and pages that need scripts may keep the kind icon. Physical-device performance is unverified.
+
 ## Separately delivered stills (#6206)
 
 Android and iPhone keep using the existing paged offline sync feed. A `library-preview` can update a thumbnail without writing the file again. It must open under the current key and match a known file and its exact revision. A stale preview cannot replace the current one. File changes reset the preview counter, and old inline thumbnails still work. Unlike the desktop's deferred fetch, the phones keep the small preview bytes offline when they sync. Physical-device performance remains unverified.
