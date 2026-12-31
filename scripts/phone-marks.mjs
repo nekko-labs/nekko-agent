@@ -3,7 +3,7 @@
 // phones' assets, so the chat rows and the Connectors page draw what the desktop draws:
 //   - provider marks (Lobe Icons, public/providers/*.svg): iOS ProviderMarks + Android provider_*.xml
 //   - PR status glyphs (Gentleface line, gentleface-icons.tsx): iOS PrIcons + Android pr_*.xml
-//   - connector marks (connectorIcons.tsx): iOS ConnectorMarks (Android has no Connectors page yet)
+//   - connector marks (connectorIcons.tsx): iOS ConnectorMarks, for the Connectors page and the Automations map
 //   - theme icons (theme-icons.tsx line art, plus phone-theme-icons.json for the rows only
 //     the phones list): iOS ThemeIcons + Android theme_*.xml
 // The desktop stays the only place the drawings live. Run it after changing one:
@@ -24,6 +24,13 @@ export const CONNECTORS = {
   gitlab: 'full', todoist: 'full', trello: 'full',
   jira: 'brand', asana: 'brand', clickup: 'brand', floop: 'brand',
   bitbucket: 'bitbucket',
+};
+/** Apps only the Automations map names (shapeApps in phone-access.json), and how each is drawn. */
+export const MAP_CONNECTORS = {
+  slack: 'full', gmail: 'full', gdrive: 'full', teams: 'full',
+  gdocs: 'brand', gcal: 'brand', discord: 'brand', gitea: 'brand', forgejo: 'brand',
+  tasksfile: 'ink',
+  outlook: 'neutral', outlookcal: 'neutral', onedrive: 'neutral', azure: 'neutral', applenotes: 'neutral', applereminders: 'neutral',
 };
 /** Theme icons from the desktop's picker (theme-icons.tsx). */
 export const DESKTOP_THEME_ICONS = ['cat', 'galaxy', 'terminal', 'mountain', 'flame', 'tree-evergreen', 'blueberry', 'wizard-hat', 'beanie'];
@@ -176,14 +183,25 @@ export function generate() {
       body: block.slice(block.indexOf('<>') + 2, block.lastIndexOf('</>')).trim().replace(/\s*\/>/g, '/>').replace(/\n\s*/g, ''),
     };
   };
+  // The desktop's own neutral line marks, for apps whose logo we may not use: their shapes, without the JSX around them.
+  const neutral = (kind) => {
+    const start = kind === 'azure' ? 'aria-label="azure"' : `{shape === '${kind}' && `;
+    const block = (ci.split(start)[1] ?? '').split(/<\/svg>|\{shape === /)[0];
+    const shapes = [...block.matchAll(/<(path|rect|circle)\s([^>]*?)\/>/g)].map(([, tag, attrs]) =>
+      `<${tag} ${[...attrs.matchAll(/\b(d|x|y|width|height|rx|cx|cy|r)="([^"]+)"/g)].map(([, k, v]) => `${k}="${v}"`).join(' ')}/>`);
+    if (!shapes.length) throw new Error(`${kind}: no shapes found in connectorIcons.tsx`);
+    return `<g fill="none" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${shapes.join('')}</g>`;
+  };
   const square = (viewBox, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="${viewBox}">${body}</svg>`;
   out[`${iosAssets}/ConnectorMarks/Contents.json`] = FOLDER;
-  for (const [kind, how] of Object.entries(CONNECTORS)) {
+  for (const [kind, how] of Object.entries({ ...CONNECTORS, ...MAP_CONNECTORS })) {
     const name = `connector-${kind}`;
-    if (how === 'full') {
+    if (how === 'neutral') {
+      imageset(out, 'ConnectorMarks', name, square('0 0 24 24', neutral(kind)), true);
+    } else if (how === 'full') {
       const f = full(kind);
-      // Asset-catalog SVGs keep to plain fills: Trello's top-to-bottom gradient becomes its darker stop.
-      const body = f.body.replace(/<defs>.*?<\/defs>/, '').replace(/fill=\{`url\(#\$\{g\}a\)`\}/, 'fill="#0079BF"');
+      // Asset-catalog SVGs keep to plain fills: Trello's top-to-bottom gradient becomes its darker stop, Teams' its middle one.
+      const body = f.body.replace(/<defs>.*?<\/defs>/, '').replace(/fill=\{`url\(#\$\{g\}a\)`\}/, `fill="${kind === 'teams' ? '#4D55BD' : '#0079BF'}"`);
       if (body.includes('url(')) throw new Error(`${kind}: a gradient is left in the phone's mark`);
       imageset(out, 'ConnectorMarks', name, square(f.viewBox, body), false);
     } else {
