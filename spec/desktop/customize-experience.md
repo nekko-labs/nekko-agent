@@ -13,7 +13,19 @@ Issue #6210.
 
 Philip asked to move themes to the top, then tone with inline illustrations of how each one feels, and to move working steps to the end with a real, visual example that animates between its states. He approved the design in nekko-brain (`nekko-designs/customize-experience-design.html`).
 
-**Status `[implemented on the desktop and Local Web UI, unit-tested and captured in a hidden window]`.** The phones keep their own Customize pages ([gaps](../phone/ios-and-android-stay-in-step.md)). The rest of this file is the page's history.
+**Status `[implemented on the desktop and Local Web UI, unit-tested and captured in a hidden window]`.** The rest of this file is the page's history.
+
+### Android (2026-12-31, #6212)
+
+Philip approved the phone design (nekko-brain `nekko-designs/phone-customize-design.html`) with option A: a tone picked on the phone also sets the connected computer's.
+
+**Status `[implemented on Android, unit-tested and run on an emulator; not tried on a phone]`.** The page has no introduction and, in order: Theme, Tone, How agents work, What shows, Working steps.
+
+- **Theme:** a strip of *This phone*, Nekko, Nebula, Terminal, Nord, Ember, Forest, Blueberry, Spooky and Winter. A family with a light and a dark version is one tile, opens the version for the mode on screen, and shows the light and dark switch; other themes hide it. **All themes** opens the full list and names a theme that is not on the strip. The first tile is *This phone*, not *Computer*: Android stopped following the computer's theme because the desktop's look did not fit the phone. **Text size and accessibility** opens Android's accessibility settings, since the app draws at the system's text size.
+- **Tone:** the five drawings, one to a page, and the sample reply. A tone saves when the page settles: on the connected computer (`agentTone`) first, then for chats that run on this phone. The page shows the computer's tone while it can be read. The line under the reply says who uses it, in one of eight cases (`ToneScope`): the computer, this phone's chats, both, a computer that needs an update, one that is not connected, or none. Where a pick would change nothing, the pages do not move. A refused save goes back to the saved tone and says why.
+- **What shows** is Simple or Advanced and the way to the visible controls.
+- **Working steps** really decides the fold in Android's chats ([smart working steps](../chat/smart-working-steps.md)). The samples play once when scrolled to, and with **Play again**. Its help line is *See each step of a reply, or one line you can open.*: the desktop's "finished steps fold to one line" is not so on a phone, where steps that show stay open.
+- With animations off in Android, the drawings are whole and still and the samples show every step.
 
 - **Order:** Theme, Tone, How agents work, What shows, Working steps. The page has no introduction of its own and no rules between sections.
 - **Theme:** every palette together, seasonal and plugin ones too, with the light and dark switch on the heading's row. Custom colors is a disclosure under them, beside the link to text size and accessibility.

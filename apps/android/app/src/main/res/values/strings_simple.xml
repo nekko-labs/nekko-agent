@@ -73,8 +73,8 @@
     <string name="simple_hint_context">How full this chat is, in tokens</string>
     <string name="simple_item_run">Run settings</string>
     <string name="simple_hint_run">Offline, incognito, Git branch and tool style, in the model menu</string>
-    <string name="simple_item_thinking">Reasoning and tool steps</string>
-    <string name="simple_hint_thinking">What the model thought, and each step it took</string>
+    <string name="simple_item_thinking">Reasoning</string>
+    <string name="simple_hint_thinking">What the model thought, inside each group of working steps</string>
     <string name="simple_item_pr">Pull request status</string>
     <string name="simple_hint_pr">The PR chip. Only while this chat has a pull request</string>
     <string name="simple_item_git">Git</string>

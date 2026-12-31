@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Customize > Experience: the theme strip, the tones and Working steps. The samples are the desktop's. -->
+<resources>
+    <string name="customize_tone_help">How replies sound. What Nekko can do stays the same.</string>
+    <string name="customize_agent_tone">Agent tone</string>
+    <string name="tone_question">Can I freeze cooked rice?</string>
+    <string name="tone_reply_default">Yes. Cool the rice quickly, freeze it the same day, and use it within a month. Reheat it until it is steaming hot.</string>
+    <string name="tone_reply_friendly">You can, and future you will be so glad! Cool it quickly, pop it in the freezer the same day, and you have an easy side ready for the next month. Just reheat it until it’s steaming.</string>
+    <string name="tone_reply_professional">Yes. Cool the rice promptly and freeze it the same day in sealed portions. Use within one month, and reheat until steaming throughout.</string>
+    <string name="tone_reply_concise">Yes. Cool fast, freeze same day, use within a month. Reheat until steaming.</string>
+    <string name="tone_reply_explanatory">Yes, and speed is what matters. Rice can carry spores that grow while it sits warm, and freezing stops them. So cool it fast (a thin layer on a tray works well), freeze it the same day, and reheat until steaming. For example, rice from dinner should be in the freezer before bed.</string>
+    <string name="customize_what_shows">What shows</string>
+    <string name="customize_working_steps">Working steps</string>
+    <string name="steps_smart">Smart</string>
+    <string name="steps_show">Always show</string>
+    <string name="steps_fold">Always fold</string>
+    <string name="steps_smart_detail">Show steps for coding requests. Fold them for other conversations.</string>
+    <string name="steps_show_detail">Every chat shows its steps.</string>
+    <string name="steps_fold_detail">Every chat folds its steps behind one summary line. Open it to see them.</string>
+    <string name="steps_coding_title">A coding request</string>
+    <string name="steps_coding_ask">Sign-in drops people on the home page. Fix it.</string>
+    <string name="steps_searched">Searched %1$s</string>
+    <string name="steps_read">Read %1$s</string>
+    <string name="steps_edited">Edited %1$s</string>
+    <string name="steps_running">Running %1$s</string>
+    <string name="steps_searching_now">Searching the code</string>
+    <string name="steps_reading_now">Reading the sign-in code</string>
+    <string name="steps_editing_now">Editing the sign-in code</string>
+    <string name="steps_tests_now">Running the tests</string>
+    <string name="steps_other_title">Any other chat</string>
+    <string name="steps_other_ask">Where should we go for a quiet weekend by the sea?</string>
+    <string name="steps_towns">Searched for quiet seaside towns</string>
+    <string name="steps_guides">Read 3 travel guides</string>
+    <string name="steps_hotels">Searched for small hotels</string>
+    <string name="steps_trains">Checking weekend trains</string>
+    <string name="steps_web_now">Searching the web</string>
+    <string name="steps_guides_now">Reading travel guides</string>
+    <string name="steps_hotels_now">Looking for small hotels</string>
+    <string name="steps_working">Working</string>
+    <string name="steps_sample">A sample, not your chats.</string>
+    <string name="steps_again">Play again</string>
+    <string name="customize_all_themes">All themes</string>
+    <string name="customize_dark_mode">Dark mode</string>
+    <string name="customize_text_size">Text size and accessibility</string>
+    <string name="customize_steps_help">See each step of a reply, or one line you can open.</string>
+    <string name="tone_scope_both">Used by %1$s and chats that run on this phone.</string>
+    <string name="tone_scope_computer">Used by %1$s.</string>
+    <string name="tone_scope_old_phone">%1$s needs an update to take its tone from here. Used by chats that run on this phone.</string>
+    <string name="tone_scope_old">%1$s needs an update to take its tone from here.</string>
+    <string name="tone_scope_away_phone">%1$s isn’t connected, so this changes only chats that run on this phone.</string>
+    <string name="tone_scope_away">Connect to %1$s to change its tone.</string>
+    <string name="tone_scope_phone">Used by chats that run on this phone.</string>
+    <string name="tone_scope_none">Pair a computer to choose its tone.</string>
+    <string name="tone_failed">%1$s didn’t take the tone. %2$s</string>
+</resources>
