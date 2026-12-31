@@ -112,6 +112,8 @@ export interface LibrarySyncFile {
   kind: string;
   /** The chat it came from (its title), or the project of a designs-folder file. */
   chat: string;
+  /** Local cache revision. A missing picture for this same revision keeps the previous one. */
+  thumbnailRevision?: number;
   /**
    * A small thumbnail for the file, as a data URL (base64 PNG or WebP, capped
    * at ~200 KB). The engine embeds it in the sealed record so another computer

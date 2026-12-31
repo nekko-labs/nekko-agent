@@ -76,6 +76,8 @@ pub struct LibraryFile {
     pub kind: String,
     /// The chat it came from (its title), or the project for a designs-folder file.
     pub chat: String,
+    /// Local preview cache key, never sent to the service. Older reports had none.
+    pub thumbnail_revision: Option<u64>,
     /// A small thumbnail for the file (base64url PNG or WebP, capped at ~200 KB), as reported
     /// by the app. Embedded in the sealed record so other computers can show it (#3044).
     pub thumbnail_data: String,
