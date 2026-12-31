@@ -23,18 +23,22 @@ export function estimate(text: string): Tier {
 }
 
 // Preference can outweigh a one-tier mismatch, never eligibility or a two-tier gap.
-export function choose(hosts: Host[], effort: Tier, preference: Preference): Host | undefined {
-  let winner: Host | undefined;
-  let best = -Infinity;
-  for (const h of hosts) {
+/** The computers that are first in line for a task: more than one when they are equally good. */
+export function leaders(hosts: Host[], effort: Tier, preference: Preference): Host[] {
+  const scored = hosts.flatMap((h) => {
     const spare = tiers.indexOf(h.tier) - tiers.indexOf(effort);
-    if (spare < 0) continue;
+    if (spare < 0) return [];
     const role = h.dedicated ? 'Dedicated' : 'Personal';
-    const score = -10 * spare + (role === preference ? 15 : 0)
-      + (h.dedicated ? 2 : 0) + (h.id === here && effort === 'Quick' ? 3 : 0) + Math.random();
-    if (score > best) { winner = h; best = score; }
-  }
-  return winner;
+    return [{ h, score: -10 * spare + (role === preference ? 15 : 0) + (h.dedicated ? 2 : 0) + (h.id === here && effort === 'Quick' ? 3 : 0) }];
+  });
+  const best = Math.max(...scored.map((s) => s.score));
+  return scored.filter((s) => s.score === best).map((s) => s.h);
+}
+
+/** One of the leaders, at random, so equals share the work. */
+export function choose(hosts: Host[], effort: Tier, preference: Preference): Host | undefined {
+  const first = leaders(hosts, effort, preference);
+  return first[Math.floor(Math.random() * first.length)];
 }
 
 async function bounded<T>(read: Promise<T>): Promise<T | null> {

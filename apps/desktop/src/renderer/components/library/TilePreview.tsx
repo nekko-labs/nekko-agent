@@ -40,6 +40,8 @@ type Props = {
   revision?: string | number;
   enabled: boolean;
   thumbnailData?: string | null;
+  /** A synced HTML copy may be captured offline, never run in a live tile. */
+  offlineCopy?: boolean;
   className?: string;
   mover?: string;
   badge?: React.ReactNode;
@@ -47,10 +49,10 @@ type Props = {
 
 export function TilePreview(props: Props) {
   // Drop old pixels, timers and served URLs when the version or source changes.
-  return <Preview key={JSON.stringify([props.path, props.revision, props.thumbnailData === undefined, props.enabled])} {...props} />;
+  return <Preview key={JSON.stringify([props.path, props.revision, props.thumbnailData === undefined, props.offlineCopy, props.enabled])} {...props} />;
 }
 
-function Preview({ kind, path, ext, revision, enabled, thumbnailData, className = '', mover, badge }: Props) {
+function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCopy, className = '', mover, badge }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const seen = useSeen(box, enabled);
   const local = thumbnailData === undefined;
@@ -63,7 +65,7 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, className 
   const [ready, setReady] = useState(false);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
-  const needsFrame = seen && html && checked && !picture;
+  const needsFrame = seen && html && checked && !picture && !offlineCopy;
 
   useEffect(() => {
     if (!seen || !html || checked) return;
@@ -73,6 +75,20 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, className 
     });
     return () => { live = false; };
   }, [seen, html, checked, path, revision]);
+
+  useEffect(() => {
+    if (!offlineCopy || !seen || !html || !checked || picture || !window.nekko.libraryThumbCapture) return;
+    let live = true;
+    void window.nekko.serveHtmlPreview!(path, { internet: false, controls: true }).then(async (s) => {
+      if (!s?.url) return;
+      try {
+        if (!live) return;
+        const png = await captureAndStoreHtmlThumbnail(path, revision, s.url);
+        if (live && png) setPicture(png);
+      } finally { await window.nekko.releaseHtmlPreview?.(s.id); }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [offlineCopy, seen, html, checked, picture, path, revision]);
 
   useEffect(() => {
     if (!needsFrame) return;

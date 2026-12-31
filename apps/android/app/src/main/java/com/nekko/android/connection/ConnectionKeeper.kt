@@ -142,6 +142,7 @@ class ConnectionKeeper(
 
     fun onForeground(visible: Boolean) {
         foreground.value = visible
+        if (visible) notices.clearEnded()
         // Leaving the app is the last moment Android reliably lets us start the service.
         if (!visible && _status.value != null) startService()
     }

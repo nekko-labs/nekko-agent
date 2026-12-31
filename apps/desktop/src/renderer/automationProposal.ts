@@ -24,7 +24,11 @@ function cronWords(cron: string): string | null {
   const time = joined(hours.split(',').map((h) => clock(Number(h), Number(minute))));
   if (day === '*' && week === '*') return tx('Every day at {time}', { time });
   if (day === '*' && week === '1-5') return tx('Monday to Friday at {time}', { time });
-  if (day === '*' && /^[0-6](,[0-6])*$/.test(week)) return tx('{days} at {time}', { days: joined(week.split(',').map((d) => dayName(Number(d)))), time });
+  // Monday first, so a week reads Monday to Sunday and Saturday with Sunday sit together.
+  const days = /^[0-7](,[0-7])*$/.test(week) ? [...new Set(week.split(',').map((d) => Number(d) || 7))].sort() : [];
+  if (day === '*' && days.length === 7) return tx('Every day at {time}', { time });
+  if (day === '*' && days.length > 2 && days.at(-1)! - days[0] === days.length - 1) return tx('{first} to {last} at {time}', { first: dayName(days[0]), last: dayName(days.at(-1)!), time });
+  if (day === '*' && days.length) return tx('{days} at {time}', { days: joined(days.map(dayName)), time });
   if (week === '*' && /^\d+$/.test(day)) return tx('On day {day} of every month at {time}', { day, time });
   return null;
 }

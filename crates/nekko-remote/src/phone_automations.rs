@@ -372,6 +372,9 @@ const HIDEABLE: &[&str] = &["name", "run", "with", "args", "cwd", "allowedTools"
 const DOES: &[&str] =
     &["kind", "run", "with", "args", "params", "cwd", "providerId", "modelId", "tools", "allowedTools", "when"];
 
+/// What stands in a name or a description for one that looks like it holds a key.
+const HIDDEN_TEXT: &str = "[hidden]";
+
 /// Each line that looks like it holds a key replaced.
 fn mask(s: &str) -> String {
     let mut out = String::new();
@@ -445,15 +448,101 @@ fn trigger_view(t: &Value) -> Value {
 /// One automation as a phone draws it: its steps and triggers, without a key,
 /// a password or a webhook's secret.
 pub fn workflow_view(w: &Value) -> Value {
+    shown(w, &policy().flow)
+}
+
+/// An automation drafted in a chat (#5804, `toolResult.automation`) as a phone
+/// gets it, to show and to answer. A new one has the fields a phone may send, so
+/// `workflow:create` takes the draft as it came. A change has its patch: the phone
+/// lays it over the automation it reads (`automations:flow`) and sends that as
+/// `workflow:update`. `atComputer` marks one a phone was not shown all of.
+pub fn draft_view(proposal: &Value) -> Option<Value> {
+    let mut out = json!({ "kind": proposal["kind"], "at": proposal["at"] });
+    match proposal["kind"].as_str() {
+        Some("new") if proposal["draft"].is_object() => {
+            out["draft"] = shown(&proposal["draft"], &policy().workflow);
+            if let Some(why) = proposal.get("refused").filter(|v| v.is_string()) {
+                out["refused"] = why.clone();
+            }
+            if has_hidden(&out["draft"]) {
+                out["atComputer"] = json!(true);
+            }
+        }
+        Some("change") if proposal["patch"].is_object() && id_ok(&proposal["workflowId"]) => {
+            let (patch, whole) = patch_view(&proposal["patch"]);
+            let name = proposal["name"].as_str().filter(|n| !secretish(n)).unwrap_or(HIDDEN_TEXT);
+            out["workflowId"] = proposal["workflowId"].clone();
+            out["name"] = json!(name);
+            out["updatedAt"] = proposal["updatedAt"].clone();
+            if !whole || has_hidden(&patch) {
+                out["atComputer"] = json!(true);
+            }
+            out["patch"] = patch;
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// A change's patch without its secrets, and whether every field of it is there:
+/// one a phone may not send must not be left out unsaid.
+fn patch_view(patch: &Value) -> (Value, bool) {
+    let mut out = shown(patch, &policy().workflow);
+    for k in ["steps", "triggers"] {
+        if patch.get(k).is_none() {
+            out.as_object_mut().into_iter().for_each(|o| drop(o.shift_remove(k)));
+        }
+    }
+    let had = |v: &Value| v.as_object().map_or(0, Map::len);
+    let mut whole = had(&out) == had(patch);
+    if let Some(Value::Array(edits)) = patch.get("steps") {
+        let edits = edits.iter().map(|e| {
+            if e["add"].is_object() {
+                let add = step_view(&e["add"]);
+                whole &= had(&add) == had(&e["add"]);
+                return json!({ "add": add });
+            }
+            let mut edit = crate::phone_views::pick_keys(e, &["keep".into(), "unset".into()]);
+            if e["set"].is_object() {
+                let mut set = step_view(&e["set"]);
+                whole &= had(&set) == had(&e["set"]);
+                // What the step is stays on the computer, so an address may be a webhook's.
+                if let Some(url) = set.pointer_mut("/params/url").filter(|u| u.is_string()) {
+                    *url = hidden(url.as_str().and_then(host_of));
+                }
+                edit.insert("set".into(), set);
+            }
+            Value::Object(edit)
+        });
+        out["steps"] = Value::Array(edits.collect());
+    }
+    (out, whole)
+}
+
+/// A phone's `automationAnswers`: what the person did with drafts, by tool-call
+/// id: turned a new one on, kept a change, or set either aside.
+pub fn answers_ok(v: &Value) -> bool {
+    v.as_object().is_some_and(|o| {
+        (1..=limit("answers")).contains(&o.len())
+            && o.iter().all(|(call, a)| {
+                id_ok(&json!(call))
+                    && one_of(&a["did"], &["on", "kept", "dismissed"])
+                    && a.as_object()
+                        .is_some_and(|a| a.iter().all(|(k, v)| k == "did" || (k == "workflowId" && id_ok(v))))
+            })
+    })
+}
+
+fn shown(w: &Value, keys: &[String]) -> Value {
     if !w.is_object() {
         return Value::Null;
     }
-    let mut out = crate::phone_views::pick_keys(w, &policy().flow);
+    let mut out = crate::phone_views::pick_keys(w, keys);
     for k in ["name", "description"] {
         if let Some(Value::String(s)) = out.get(k)
             && secretish(s)
         {
-            out.insert(k.into(), json!("[hidden]"));
+            out.insert(k.into(), json!(HIDDEN_TEXT));
         }
     }
     let each = |k: &str, view: fn(&Value) -> Value| -> Value {
@@ -661,6 +750,19 @@ pub fn asking(snapshot: &Value) -> Vec<(String, String, f64)> {
 
 /* ------------------------------ what the computer runs ------------------------------ */
 
+/// Whether a new automation from a phone holds something the phone was not shown.
+fn has_hidden(fields: &Value) -> bool {
+    fn marker(v: &Value) -> bool {
+        is_hidden(v)
+            || match v {
+                Value::Array(a) => a.iter().any(marker),
+                Value::Object(o) => o.values().any(marker),
+                _ => false,
+            }
+    }
+    ["name", "description"].iter().any(|k| fields[*k] == HIDDEN_TEXT) || marker(fields)
+}
+
 fn stored<'a>(was: Option<&'a Value>, list: &str, id: &Value) -> Option<&'a Value> {
     was?[list].as_array()?.iter().find(|x| &x["id"] == id)
 }
@@ -730,6 +832,10 @@ fn restore_trigger(t: &mut Value, was: Option<&Value>, secret: &dyn Fn() -> Stri
 /// `None`) or `workflow:update`: hidden values put back, webhook secrets kept or made.
 pub fn prepare(was: Option<&Value>, mut fields: Value, secret: &dyn Fn() -> String) -> Result<Value, Denied> {
     let bad = |what: String| denied("value-invalid", what);
+    // Nothing is stored to put back: a draft with a hidden value is turned on where the value is.
+    if was.is_none() && has_hidden(&fields) {
+        return Err(bad("this holds a hidden value, so only the computer can turn it on".into()));
+    }
     for s in fields.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
         let old = stored(was, "steps", &s["id"]);
         restore_step(s, old).map_err(bad)?;

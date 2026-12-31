@@ -133,6 +133,8 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     // One GPU and one set of simulators for every profile.
     "resource-queue.json",
     "simulators.json",
+    // The Mac apps macOS lets Nekko Agent control: one answer for the whole app.
+    "system-permissions.json",
     // This computer's identity: remote access, paired phones and their
     // second factor, the local relay, the sealing key for phones' provider keys,
     // the id that keeps local checkouts apart, and the old shared secrets file.

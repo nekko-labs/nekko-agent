@@ -94,24 +94,44 @@ export function createThumbnailCache(loader: (path: string, revision?: string | 
 }
 
 /** Store a small still picture, not the original multi-megabyte image or animation. */
-async function resizeImage(source: string): Promise<string | null> {
+async function resizeImage(source: string, edge = THUMBNAIL_EDGE, quality = 0.8): Promise<string | null> {
   const image = new Image();
   image.decoding = 'async';
   image.src = source;
   await image.decode();
   if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40_000_000) return null;
-  const scale = Math.min(1, THUMBNAIL_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
+  const scale = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
   const context = canvas.getContext('2d');
   if (!context) return null;
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/webp', 0.8);
+  return canvas.toDataURL('image/webp', quality);
+}
+
+/** The full local preview stays local. Never send an oversized or truncated image. */
+export async function syncThumbnail(source: string): Promise<string | null> {
+  if (!rasterThumbnail(source)) return null;
+  for (const edge of [240, 144, 96]) {
+    const still = await resizeImage(source, edge, 0.68);
+    if (still?.startsWith('data:image/webp;base64,') && still.length <= 12_000) return still;
+  }
+  return null;
+}
+
+type Listener = (path: string, revision: string | number, url: string) => void;
+const listeners = new Set<Listener>();
+export function onThumbnail(listener: Listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 /** Flush a computed thumbnail to the on-disk cache (non-blocking). */
 function persist(path: string, revision: string | number | undefined, url: string): void {
-  if (!window.nekko?.libraryThumbPut || revision === undefined) return;
+  if (revision === undefined) return;
+  diskThumbnails.remember(path, revision, url);
+  for (const notify of listeners) notify(path, revision, url);
+  if (!window.nekko?.libraryThumbPut) return;
   void window.nekko.libraryThumbPut(path, revision, url).catch(() => {});
 }
 
@@ -123,7 +143,9 @@ export function rasterThumbnail(data: string | null | undefined): string | null 
 // Rows and tiles share disk hits, short-lived misses, and in-flight IPC. Rows never read source files.
 export const diskThumbnails = createThumbnailCache(async (path, revision) => {
   if (revision === undefined) return null;
-  return rasterThumbnail(await window.nekko?.libraryThumbGet?.(path, revision));
+  const url = rasterThumbnail(await window.nekko?.libraryThumbGet?.(path, revision));
+  if (url) for (const notify of listeners) notify(path, revision, url);
+  return url;
 });
 
 const generatedThumbnails = createThumbnailCache(async (path, revision) => {
@@ -156,7 +178,6 @@ export async function captureAndStoreHtmlThumbnail(path: string, revision: strin
   try {
     const png = rasterThumbnail(await window.nekko.libraryThumbCapture(servedUrl));
     if (png) {
-      diskThumbnails.remember(path, revision, png);
       persist(path, revision, png);
     }
     return png;

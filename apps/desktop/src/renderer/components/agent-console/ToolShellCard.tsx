@@ -1,3 +1,4 @@
+import { wasBlocked } from './wasBlocked.js';
 import { memo, useContext, useEffect, useRef, useState } from 'react';
 import type { AgentEvent, ToolCall, ToolResult } from '@nekko-agent/shared';
 import { WatchSessionContext } from '../../agentWatches.js';
@@ -221,7 +222,8 @@ export const ToolShellCard = memo(function ToolShellCard({ call, result, live, f
       {/* Command header */}
       <div className="flex min-w-0 items-center gap-2 px-2 py-1">
         {live && <LeadDots />}
-        {isDone && <StatusIcon status={isFailed ? 'error' : 'done'} />}
+        {isDone && wasBlocked(result) && <span className="text-ink-soft">Blocked</span>}
+        {isDone && !wasBlocked(result) && <StatusIcon status={isFailed ? 'error' : 'done'} />}
         <div
           className="max-h-[3lh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ring"
           tabIndex={0}

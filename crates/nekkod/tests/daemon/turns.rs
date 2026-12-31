@@ -1389,6 +1389,61 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     assert_ne!(status, 200);
 }
 
+/// A command that controls another Mac app waits for the person in the chat,
+/// even in No restrictions, and macOS is asked only after a yes. The command
+/// never reaches the real `osascript` (`false &&`).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_that_controls_an_app_asks_in_the_chat_first() {
+    let session = json!({
+        "id": "s_app", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig_env("app-control", session, json!({}), &[("NEKKO_FAKE_APP_CONTROL", Some("allow"))]);
+    let command = r#"false && osascript -e 'tell application "Pages" to quit'; echo ran"#;
+    let model = scripted_model(vec![
+        call_tool("c_no", "bash", json!({ "command": command })),
+        call_tool("c_ahead", "request_system_permission", json!({ "app": "Pages", "reason": "To export the PDF." })),
+        call_tool("c_yes", "bash", json!({ "command": command })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_app", "s_app", json!({}));
+    let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{started}");
+
+    let held = wait_permission(rig.d.port, "s_app", "ask").await;
+    assert_eq!(held["systemPermission"], json!({ "kind": "control_app", "phase": "ask", "app": "Pages" }));
+    assert_eq!(held["call"]["input"]["command"], command);
+    post(rig.d.port, "tool:approve", json!(["s_app", held["call"]["id"], false]), Some(TOKEN)).await;
+
+    let ahead = until("the agent's own ask", Duration::from_secs(30), || async {
+        let card = wait_permission(rig.d.port, "s_app", "ask").await;
+        (card["call"]["id"] != held["call"]["id"]).then_some(card)
+    })
+    .await;
+    assert_eq!(ahead["systemPermission"]["reason"], "To export the PDF.");
+    post(rig.d.port, "tool:approve", json!(["s_app", ahead["call"]["id"], true]), Some(TOKEN)).await;
+
+    let (events, end) = turn_record(&rig, "turn_app", "s_app").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let saved = saved_session(&rig, "s_app");
+    let output = |id: &str| {
+        let messages = saved["messages"].as_array().unwrap();
+        let m = messages.iter().find(|m| m["role"] == "tool" && m["toolResult"]["toolCallId"] == id).unwrap();
+        m["toolResult"]["output"].as_str().unwrap_or_default().to_string()
+    };
+    assert!(output("c_no").contains("The command was not run."), "{}", output("c_no"));
+    assert!(!output("c_no").contains("ran\n"), "{}", output("c_no"));
+    assert!(output("c_ahead").starts_with("Nekko Agent may control Pages."), "{}", output("c_ahead"));
+    assert!(output("c_yes").contains("ran"), "{}", output("c_yes"));
+    // The no, the yes and the macOS window; the last command asked nothing.
+    let types = event_types(&events);
+    assert_eq!(types.iter().filter(|t| *t == "tool_approval_required").count(), 3, "{types:?}");
+    assert_eq!(types.iter().filter(|t| *t == "approval_resolved").count(), 3, "{types:?}");
+    let (_, pending) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending, json!({}));
+}
+
 /// A native chat's folder prompt follows its live mode: in No restrictions a
 /// read outside the chat's folders runs without asking, and a chat switched to
 /// Guardrails mid-turn asks for the same path at its next call.

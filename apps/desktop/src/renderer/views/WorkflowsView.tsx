@@ -44,6 +44,10 @@ import { STATUS } from '../tokens.js';
 import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
 import { useShown } from '../simpleMode.js';
+import { readWorkflows, readRunners } from '../components/flow/flowReads.js';
+import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
+import { useFlowScope } from '../components/flow/flowScope.js';
+import { QuietTabs } from '../components/primitives/Quiet.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { tx, useTexts, msg } from '../texts.js';
 
@@ -125,26 +129,36 @@ export function WorkflowsView() {
   const [section, setSection] = useState<'tasks' | 'ci' | 'system'>(ciRunnersFocus ? 'ci' : systemFocus ? 'system' : 'tasks');
   const [runners, setRunners] = useState<RunnerPresence>('none');
   const workflowFocus = useStore((s) => s.workflowFocus);
+  // The flow map comes first where the new automations are on (#5815); the list keeps history, categories and the rest.
+  const flow = useFlowMap();
+  const [listed, setListed] = useState(ciRunnersFocus || systemFocus);
+  const mapped = flow && !listed;
   /** A run a notification asked to show; its row opens on that run. */
   const [focusRun, setFocusRun] = useState<{ workflowId: string; runId: string } | null>(null);
 
   useEffect(() => {
-    void window.nekko.listWorkflows().then((next) => { setSnapshot(next); setLoaded(true); }).catch(() => setLoadFailed(true));
-    return window.nekko.onWorkflowsUpdated((next) => { setSnapshot(next); setLoaded(true); });
+    let initial = true;
+    const show = (next: WorkflowsSnapshot) => { setSnapshot(next); setLoaded(true); setLoadFailed(false); };
+    void readWorkflows().then((next) => { if (initial) show(next); }, () => { if (initial) setLoadFailed(true); });
+    const off = window.nekko.onWorkflowsUpdated((next) => { initial = false; show(next); });
+    return () => { initial = false; off(); };
   }, []);
 
   useEffect(() => {
-    if (ciRunnersFocus) setSection('ci');
+    if (ciRunnersFocus) { setSection('ci'); setListed(true); }
   }, [ciRunnersFocus]);
 
   useEffect(() => {
     if (!systemFocus) return;
     setSection('system');
+    setListed(true);
     useStore.setState({ systemAutomationsFocus: false });
   }, [systemFocus]);
 
   // A connected runner makes the section relevant; so does a daemon with no runner channel (not a Mac), whose page says where runners live.
-  useEffect(() => watchRunnerPresence(window.nekko, setRunners), []);
+  useEffect(() => {
+    if (!mapped) return watchRunnerPresence({ listRunners: readRunners, onRunnersChanged: window.nekko.onRunnersChanged }, setRunners);
+  }, [mapped]);
 
   // Re-read each time a sheet opens: a plugin enabled meanwhile shows up.
   const sheetOpen = !!(creating || editing || setup);
@@ -153,8 +167,25 @@ export function WorkflowsView() {
     void window.nekko.listWorkflowSkillDefs?.().then(setSkillDefs).catch(() => {});
   }, [sheetOpen]);
 
+  // Edit on Fleet's map opens the editor here, once the list has the automation.
+  const [toEdit, setToEdit] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toEdit || !loaded) return;
+    setToEdit(null);
+    const wf = snapshot.workflows.find((w) => w.id === toEdit);
+    if (wf) setEditing(wf);
+  }, [toEdit, loaded, snapshot]);
   useEffect(() => {
     if (!workflowFocus) return;
+    if (workflowFocus.edit) setToEdit(workflowFocus.workflowId);
+    if (flow) {
+      setListed(false);
+      // The map takes its own page's place first, and that starts it afresh.
+      useFlowScope.getState().enter('automations');
+      useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
+      useStore.setState({ workflowFocus: null });
+      return;
+    }
     setFocusRun(workflowFocus);
     setExpanded(workflowFocus.workflowId);
     setFilter({});
@@ -246,11 +277,21 @@ export function WorkflowsView() {
   const ciRelevant = useShown('ci', { runners: runners === 'some' || runners === 'unsupported' });
   const ciShown = ciRelevant || section === 'ci';
   const page = section === 'system' ? 'system' : ciShown ? section : 'tasks';
+  /** Open one that was just made, on whichever of the two is up. */
+  const show = (id: string) => { setExpanded(id); if (mapped) useFlowScope.setState({ open: `here/${id}`, tags: {}, step: null, saying: null, draft: null, camera: null }); };
+  const tabs = flow && <QuietTabs<'map' | 'list'> label={tx('Automations')} value={mapped ? 'map' : 'list'} onChange={(v) => setListed(v === 'list')} items={[{ value: 'map', label: tx('Map') }, { value: 'list', label: tx('List') }]} />;
   return (
-    <div className="automations-layout" onWheel={(e) => forwardWheelToContent(e, contentRef.current)}>
+    <div className={mapped ? 'flow-automations' : 'automations-layout'} onWheel={(e) => { if (!mapped) forwardWheelToContent(e, contentRef.current); }}>
+      {mapped ? <>
+        <div className="flow-automations-head"><h1 className="view-title">{tx('Automations')}</h1>{tabs}</div>
+        {paused && <AutomationsPausedLine onResume={() => void togglePaused(false)} />}
+        <FlowPage page="automations" snapshot={loaded || loadFailed ? snapshot : null} onNew={() => setPicking(true)} onRunners={() => { setSection('ci'); setListed(true); }}
+          onEdit={(i) => { const wf = workflows.find((w) => w.id === i.id); if (wf) setEditing(wf); }} />
+      </> : <>
       {/* Automations' sections, then the scheduled tasks list's filters */}
       <aside className="automations-rail">
         {!hasAppChrome && <h1 className="view-title">{tx('Automations')}</h1>}
+        {tabs && <div className="mb-3">{tabs}</div>}
         <nav aria-label={tx('Automations sections')} className="models-navigation" data-workflows-subnav>
           {([
             { id: 'tasks', label: tx('Scheduled tasks'), Icon: WorkflowIcon },
@@ -460,6 +501,7 @@ export function WorkflowsView() {
           </div>
         </div>}
       </div>
+      </>}
 
       {picking && (
         <TemplateGallery
@@ -479,7 +521,7 @@ export function WorkflowsView() {
             const created = await window.nekko.createWorkflow(input);
             setSetup(null);
             if (!created) return;
-            setExpanded(created.id);
+            show(created.id);
             const fresh = await window.nekko.listWorkflows();
             setSnapshot(fresh);
             const next = fresh.workflows.find((w) => w.id === created.id)?.nextRunAt;
@@ -499,7 +541,7 @@ export function WorkflowsView() {
             if (editing) await window.nekko.updateWorkflow(editing.id, patch as Partial<Workflow>);
             else {
               const created = await window.nekko.createWorkflow(patch);
-              if (created) setExpanded(created.id);
+              if (created) show(created.id);
             }
             setSnapshot(await window.nekko.listWorkflows());
           }}
