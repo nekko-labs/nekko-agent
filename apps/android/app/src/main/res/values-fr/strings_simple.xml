@@ -72,8 +72,8 @@
     <string name="simple_hint_context">Le remplissage de cette discussion, en jetons</string>
     <string name="simple_item_run">Réglages d’exécution</string>
     <string name="simple_hint_run">Hors ligne, incognito, branche Git et style d’outils, dans le menu du modèle</string>
-    <string name="simple_item_thinking">Raisonnement et étapes d’outils</string>
-    <string name="simple_hint_thinking">Ce que le modèle a pensé et chaque étape</string>
+    <string name="simple_item_thinking">Raisonnement</string>
+    <string name="simple_hint_thinking">Ce que le modèle a pensé, dans chaque groupe d’étapes de travail</string>
     <string name="simple_item_pr">État de la pull request</string>
     <string name="simple_hint_pr">La puce PR. Uniquement tant que cette discussion a une pull request</string>
     <string name="simple_item_git">Git</string>

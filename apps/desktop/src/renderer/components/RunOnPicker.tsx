@@ -4,6 +4,8 @@ import { computerIdOf, type Session } from '@nekko-agent/shared';
 import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { createChat } from '../newChatFolders.js';
+import { putCachedSession } from '../sessionCache.js';
+import { keepWindow } from '../windowKeys.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
 import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js';
@@ -62,10 +64,13 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
       check();
       seedHostDraft(next.id, saved.revision, draft);
     }
+    // The same window goes on with the new chat: it paints from the cache instead of being built again.
+    putCachedSession(next);
+    keepWindow(fromId, next.id);
     store.swapChat(fromId, next.id);
     moved = true;
     paused.finish();
-    if (useStore.getState().view === 'command') store.focusChatOnWall(next.id, { keepLayout: true });
+    if (useStore.getState().view === 'command') store.focusChatOnWall(next.id, { keepLayout: true, replaces: fromId });
     // Never clear a different device's draft or remove a chat that was sent during the move.
     if (previous?.draft) {
       const old = previous.draft;
@@ -96,6 +101,8 @@ export function RunOnPicker({ session, disabled, chip }: { session: Session | nu
   useFleetProfile();
   const pop = usePopover(320, 480);
   const [busy, setBusy] = useState(false);
+  // The computer being moved to (null: this one), shown on the chip while the move runs.
+  const [moving, setMoving] = useState<string | null | undefined>(undefined);
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
   const fleetChosen = useFleet((f) => (session ? !!f.chosen[session.id] : false));
   const fleetCount = useFleet((f) => Object.values(f.hosts).filter((h) => h.model && !h.paused).length);
@@ -111,7 +118,7 @@ export function RunOnPicker({ session, disabled, chip }: { session: Session | nu
   }, [pop.open]);
   if (!shown || !canMoveChat(session)) return null;
   const here = computerIdOf(session.id);
-  const current = computers.find((c) => c.id === here) ?? null;
+  const current = computers.find((c) => c.id === (moving === undefined ? here : moving)) ?? null;
   const gate = fleetGate(cloud, computers);
   const onFleet = fleetOn && fleetChosen && gate === 'ready';
   const pick = async (computerId: string | null, folderId?: string) => {
@@ -120,7 +127,8 @@ export function RunOnPicker({ session, disabled, chip }: { session: Session | nu
     if (busy) return;
     if (computerId === here && !folderId) return;
     setBusy(true);
-    try { await moveBlankChat(session.id, computerId, folderId); } finally { setBusy(false); }
+    setMoving(computerId);
+    try { await moveBlankChat(session.id, computerId, folderId); } finally { setBusy(false); setMoving(undefined); }
   };
   const pickFleet = () => {
     if (!fleetCount) { pop.setOpen(false); useStore.getState().setView('fleet'); return; }

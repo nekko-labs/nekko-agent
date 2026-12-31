@@ -99,6 +99,7 @@ class LiveRelayTest {
             app.themePrefs.set(if (theme == "dark") ThemeChoice.DARK else ThemeChoice.LIGHT)
             // A fresh install starts in Simple; the shots want every Expert-only control on screen.
             app.phonePrefs.set(EXPERT_MODE, true)
+            app.phonePrefs.set(com.nekko.android.monitors.WORKING_STEPS, com.nekko.protocol.WorkingSteps.SHOW)
         }
 
         // Store in scenarioForTest so closeScenarioRule closes it after the compose

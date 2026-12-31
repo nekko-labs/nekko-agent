@@ -23,7 +23,7 @@ data class SavedAutomations(val savedAt: Long, val workflows: List<JsonObject>, 
     companion object {
         const val VERSION = 1L
 
-        private val WORKFLOW_KEYS = listOf("id", "name", "enabled", "lastRunAt", "lastStatus", "nextRunAt", "waitingSince", "shape")
+        private val WORKFLOW_KEYS = listOf("id", "name", "enabled", "lastRunAt", "lastStatus", "nextRunAt", "waitingSince", "shape", "why")
         private val TASK_KEYS = listOf("id", "title", "status", "lastRunAt", "nextRunAt", "waitingSince")
 
         private fun keep(list: JsonElement?, keys: List<String>): List<JsonObject> =

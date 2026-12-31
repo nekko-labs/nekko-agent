@@ -147,7 +147,7 @@ private val PREVIEWS: Map<String, List<Line>> = mapOf(
     ),
     SimpleMode.CONVERSATION to listOf(
         line(Part(R.string.simple_part_goal)),
-        line(Part(R.string.simple_part_reasoning, "thinking"), Part(R.string.simple_part_ran, "thinking")),
+        line(Part(R.string.simple_part_reasoning, "thinking"), Part(R.string.simple_part_ran)),
         line(Part(R.string.simple_part_passed)),
         line(Part(R.string.simple_part_pr, "pr-status"), Part(R.string.simple_item_git, "ph-git")),
     ),

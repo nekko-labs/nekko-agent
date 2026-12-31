@@ -32,6 +32,16 @@ class StatusDashboardNotificationTest {
     private fun Notification.expanded() = extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
     private fun Notification.buttons() = actions.orEmpty().map { it.title.toString() }
 
+    @Test fun webTaskActionsStandAlone() {
+        for (step in listOf(
+            "Start a web task", "Spend money", "Type a password", "Send or post", "Delete or cancel",
+            "Run a script in a page", "Use another site", "Save a file", "Sign in on your computer",
+        )) {
+            assertEquals(step, post(LiveLevel.STANDARD, approval.copy(step = step)).line())
+        }
+        assertEquals(context.getString(R.string.card_wants_tool, "Custom"), post(LiveLevel.STANDARD, approval.copy(step = "Custom")).line())
+    }
+
     @Test fun oneHeadlineInOrder() {
         val a = post(LiveLevel.STANDARD, approval, working("w", "Login"), done)
         assertEquals(listOf("Ship the release needs you", "Wants to run a command"), listOf(a.title(), a.line()))

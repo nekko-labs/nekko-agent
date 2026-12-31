@@ -34,11 +34,11 @@ enum class Say {
     // steps
     STEP_PROMPT, STEP_SKILL, STEP_WORKFLOW, STEP_SHELL, STEP_ACTION, STEP_ACTION_APP, STEP_APPROVE,
     // what a row says about itself
-    NOTE_RAN, NOTE_NOT_RUN, NOTE_STARTED, NOTE_RUNNING, NOTE_WAITS_YES, NOTE_STOPPED, NOTE_WAITS_AWAY, NOTE_OFF, NOTE_DONE, NOTE_NEXT,
+    NOTE_RAN, NOTE_NOT_RUN, NOTE_STARTED, NOTE_RUNNING, NOTE_WAITS_YES, NOTE_STOPPED, NOTE_WAITS_AWAY, NOTE_OFF, NOTE_DONE, NOTE_NEXT, NOTE_PAUSED, NOTE_NEEDS,
 }
 
 /** A phrase and what fills it: names, a clock time, or a moment ([at], shown by the screen as "3h ago" or "Mon 09:00"). */
-data class Words(val say: Say, val args: List<String> = emptyList(), val at: Long? = null)
+data class Words(val say: Say, val args: List<String> = emptyList(), val at: Long? = null, /** What [Say.NOTE_NEEDS] is about. */ val needs: List<FlowNeed> = emptyList())
 
 enum class StopDid { RUNNING, DONE, FAILED, ASKS }
 
@@ -310,14 +310,19 @@ object FlowModel {
         else -> FlowKind.HAND
     }
 
-    /** What a list says about one automation. Only what the list carries: no runs, so a failure is a failure. */
-    fun stateOf(enabled: Boolean, lastStatus: String?, lastRunAt: Long?, waitingSince: Long?): Pair<FlowState, Words> {
+    /** Stops that are nobody's to put right: the next run tries again. */
+    private val PASSING = setOf("run:network", "run:interrupted", "run:busy")
+
+    /** What a list says about one automation, with [why] it needs its person in the computer's fixed words (`automationWhy`). */
+    fun stateOf(enabled: Boolean, lastStatus: String?, lastRunAt: Long?, waitingSince: Long?, why: List<String> = emptyList()): Pair<FlowState, Words> {
+        val needs = why.mapNotNull { FlowNeed.fromWord(it) }
         val ran = if (lastRunAt != null) Words(Say.NOTE_RAN, at = lastRunAt) else Words(Say.NOTE_NOT_RUN)
         return when {
             lastStatus == "running" || lastStatus == "queued" -> FlowState.RUNNING to Words(Say.NOTE_RUNNING)
             lastStatus == "waiting" -> FlowState.NEEDS to Words(Say.NOTE_WAITS_YES)
-            !enabled -> FlowState.OFF to Words(Say.NOTE_OFF)
-            lastStatus == "failure" -> FlowState.NEEDS to (if (lastRunAt != null) Words(Say.NOTE_STOPPED, at = lastRunAt) else Words(Say.NOTE_STOPPED))
+            !enabled -> if ("paused" in why) FlowState.NEEDS to Words(Say.NOTE_PAUSED) else FlowState.OFF to Words(Say.NOTE_OFF)
+            needs.isNotEmpty() -> FlowState.NEEDS to Words(Say.NOTE_NEEDS, needs = needs)
+            lastStatus == "failure" && why.none { it in PASSING } -> FlowState.NEEDS to (if (lastRunAt != null) Words(Say.NOTE_STOPPED, at = lastRunAt) else Words(Say.NOTE_STOPPED))
             waitingSince != null -> FlowState.WAITING to Words(Say.NOTE_WAITS_AWAY)
             else -> FlowState.READY to ran
         }
@@ -329,7 +334,7 @@ object FlowModel {
         val name = e.text("name") ?: return null
         val enabled = if (e["enabled"] == null) true else e.bool("enabled")
         val waitingSince = e.long("waitingSince")
-        val (state, note) = stateOf(enabled, e.text("lastStatus"), e.long("lastRunAt"), waitingSince)
+        val (state, note) = stateOf(enabled, e.text("lastStatus"), e.long("lastRunAt"), waitingSince, shapeWords(e["why"]))
         val stops = stopsOfShape(e["shape"])
         val shape = shapeWords(e["shape"])
         val starts = shape.filter { it.startsWith("start:") }.map { it.split(':').let { p -> p[1] to p.getOrNull(2) } }
