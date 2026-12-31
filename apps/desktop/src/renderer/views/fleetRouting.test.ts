@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { NekkoApi } from '@nekko-agent/shared';
-import { FleetBusy, choose, dispatch, estimate, here, why, type Host } from './fleetRouting.js';
+import { FleetBusy, choose, dispatch, estimate, here, leaders, why, type Host } from './fleetRouting.js';
 
 const small: Host = { id: here, name: 'Laptop', model: 'a', tier: 'Quick', dedicated: false };
 const server: Host = { id: 'box', name: 'Server', model: 'b', tier: 'Heavy', dedicated: true };
@@ -56,4 +56,10 @@ it('skips paused hosts and says why it chose one', async () => {
 it('treats a missing computer list as none, not a crash', async () => {
   const api = { ...fixture(), listComputers: async () => null } as unknown as NekkoApi;
   await expect(dispatch(api, [server], 'build it', 'Heavy', 'Balanced')).rejects.toBeInstanceOf(FleetBusy);
+});
+it('names every computer that could be next, and picks one of them', () => {
+  const twin = { ...server, id: 'twin' };
+  expect(leaders([server, twin, small], 'Heavy', 'Balanced').map((h) => h.id)).toEqual(['box', 'twin']);
+  expect(leaders([small], 'Heavy', 'Balanced')).toEqual([]);
+  expect(['box', 'twin']).toContain(choose([server, twin, small], 'Heavy', 'Balanced')!.id);
 });

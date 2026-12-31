@@ -175,6 +175,12 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
 
+## System permission card (desktop, #6201)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The card before macOS asks to control another app ([spec](../desktop/system-permission-card.md)) | The ordinary approval, whose sentence names the app and says macOS asks on the Mac | Same | None: macOS can only be answered on the Mac |
+
 ## Incognito and Privacy Shield in the composer (desktop first, #2599)
 
 | Feature | iPhone | Android | Follow-up |
@@ -292,6 +298,7 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | A reply's `secure-run` block, filled in on the computer the chat runs on ([spec](../chat/secure-run-card.md)); the phone says so instead of drawing a form | Implemented 2026-12-27 ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931)) | Implemented 2026-12-27 ([#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) | None |
 | The card of an automation drafted in a chat, with Turn on or Keep ([spec](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804)) | Not implemented: the reply says it in words, and it is turned on at the computer | Not implemented: the same | [#5832](https://github.com/nekko-labs/nekko-agent/issues/5832) |
 | Fleet and Automations as one flow map: apps shared between automations, tapping to scope, a draft drawn on its line ([spec](../automation/flow-map.md)), behind New automations | Not built; [designed](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-phone-design.html). A phone's browser has the narrow layout | Built, tested on an emulator with a made-up computer, not yet on a phone or against a real one | [#5834](https://github.com/nekko-labs/nekko-agent/issues/5834), [#5836](https://github.com/nekko-labs/nekko-agent/issues/5836), [#5862](https://github.com/nekko-labs/nekko-agent/issues/5862) |
+| Every step of an automation and its last output in full, with Kitt only speaking about them, and Fleet's Allocation on the map ([spec](../automation/flow-map.md#allocation-on-the-same-map)), behind New automations | Not built. A phone's browser has it | Not checked against this change; no Allocation map | [#6197](https://github.com/nekko-labs/nekko-agent/issues/6197) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished
@@ -313,3 +320,4 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Configurations lists a chat's folders and repositories by name, and the folder list opens on **In this chat** ([spec](../context/chat-environment-folders-and-repositories.md)), desktop first (#5849) | Not built | Not built | [#5860](https://github.com/nekko-labs/nekko-agent/issues/5860) |
 | Syncing pill, last known chat states, and milestones of larger turns ([spec](phone-sync-and-last-known-state.md)) | Built 2026-12-23 (#5606): unit-tested and captured in the simulator, not on a device | Not built | [#5610](https://github.com/nekko-labs/nekko-agent/issues/5610) |
 | Star, set the default, delete and download models on a connected computer ([spec](../desktop/connected-computers.md#managing-another-computers-models)), desktop first (#6152) | Not built | Not built | [#6154](https://github.com/nekko-labs/nekko-agent/issues/6154) |
+| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Not built | Not built | [#6211](https://github.com/nekko-labs/nekko-agent/issues/6211), [#6212](https://github.com/nekko-labs/nekko-agent/issues/6212) |

@@ -452,6 +452,11 @@ pub fn fake_claude() {
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
+        } else if text == "control pages" {
+            let command = r#"osascript -e 'tell application "Pages" to quit'"#;
+            let decision = ask_for("Bash", json!({ "command": command }), "toolu_pages");
+            out(assistant("m_app", json!([{ "type": "text", "text": decision.to_string() }])));
+            out(result(&decision.to_string(), "completed"));
         } else if text == "read outside" {
             // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
             let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
@@ -1419,6 +1424,28 @@ async fn allow_all_this_session_opens_the_chats_outside_paths() {
     let decided: Vec<&Value> = trail.as_array().unwrap().iter().filter(|e| e["type"] == "permission").collect();
     assert_eq!(decided.len(), 2, "{trail}");
     assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
+}
+
+/// Claude Code's own shell: a command that controls a Mac app is held in No
+/// restrictions too, and a no in macOS reaches Claude Code as the reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_command_that_controls_an_app_asks_in_the_chat_first() {
+    for (macos, word) in [("allow", "allow"), ("deny", "deny")] {
+        let rig = rig_env(&format!("app-control-{macos}"), "yolo", true, &[("NEKKO_FAKE_APP_CONTROL", Some(macos))]);
+        let (status, body) =
+            post(rig.d.port, "chat:turn", json!([spec(&rig, "ccM", "control pages")]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let card = wait_permission(rig.d.port, "s_cc", "ask").await;
+        assert_eq!(card["call"]["executedBy"], "claude-code");
+        post(rig.d.port, "tool:approve", json!(["s_cc", card["call"]["id"], true]), Some(TOKEN)).await;
+        let (_, end) = turn_record(&rig, "ccM", "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+        let said: Value = serde_json::from_str(assistant_texts(&saved(&rig)).last().unwrap()).unwrap();
+        assert_eq!(said["behavior"], word, "{said}");
+        if macos == "deny" {
+            assert!(said["message"].as_str().unwrap().contains("in the macOS window"), "{said}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

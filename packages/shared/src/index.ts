@@ -40,6 +40,7 @@ export * from './chat-store.js';
 export * from './chat-scope.js';
 export * from './ask.js';
 export * from './web-task.js';
+export * from './system-permission.js';
 export * from './session-board.js';
 export * from './session-summary.js';
 export * from './archive.js';

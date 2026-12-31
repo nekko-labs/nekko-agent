@@ -826,6 +826,7 @@ pub fn tool_verb(call: &Value) -> String {
         "ask_user" => "Ask",
         "agent_watch" => "Watch",
         "simulator" => "Simulator",
+        "request_system_permission" => "Ask to control",
         other => return other.replace('_', " "),
     }
     .to_string()

@@ -54,6 +54,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 pub mod agent_app;
+mod app_control;
 
 /// The built-in tools the daemon runs itself (`nekko-tools`).
 const NATIVE: &[&str] = &[
@@ -209,23 +210,24 @@ impl Pending {
         self.park_detailed_approval(session_id, call, reason, severity, None)
     }
 
-    /// [`Self::park_approval`] for a web task's prompt: `detail` says what it
-    /// is about, so a client that reconnects can still draw its card.
+    /// [`Self::park_approval`] for a prompt with a card of its own (`webTask`,
+    /// `systemPermission`): `detail` says what it is about under that name, so
+    /// a client that reconnects can still draw it.
     fn park_detailed_approval(
         &self,
         session_id: &str,
         call: &Value,
         reason: &str,
         severity: &Value,
-        detail: Option<&Value>,
+        detail: Option<(&'static str, &Value)>,
     ) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();
         let mut p = lock(&self.inner);
         let id = str_at(call, "id").unwrap_or_default().to_string();
         let mut approval =
             json!({ "call": call, "reason": reason, "severity": severity, "requestedAt": nekko_js::now_ms() });
-        if let Some(detail) = detail {
-            approval["webTask"] = detail.clone();
+        if let Some((about, detail)) = detail {
+            approval[about] = detail.clone();
         }
         p.approvals.insert(id, (session_id.into(), tx, approval.clone()));
         p.set(session_id, "approval", Some(approval));
@@ -1160,7 +1162,7 @@ impl Turns {
         detail: &Value,
         every_mode: bool,
     ) -> bool {
-        self.ask_approval(shared, call, reason, &json!("high"), every_mode, Some(detail)).await
+        self.ask_approval(shared, call, reason, &json!("high"), every_mode, Some(("webTask", detail))).await
     }
 
     /// A built-in tool reaching a path outside the chat's folders. YOLO ("No
@@ -1186,7 +1188,7 @@ impl Turns {
         reason: &str,
         severity: &Value,
         spend: bool,
-        detail: Option<&Value>,
+        detail: Option<(&'static str, &Value)>,
     ) -> bool {
         let call_id = str_at(call, "id").unwrap_or_default().to_string();
         // The audit trail keeps what was asked and who answered, never the
@@ -1221,8 +1223,8 @@ impl Turns {
             "reason": reason,
             "severity": severity,
         });
-        if let Some(detail) = detail {
-            event["webTask"] = detail.clone();
+        if let Some((about, detail)) = detail {
+            event[about] = detail.clone();
         }
         shared.emit(event);
         let answer = rx.await;
@@ -1316,12 +1318,22 @@ impl Turns {
             note("denied", json!({ "via": "simulators" }));
             return deny(&no);
         }
+        // A command that controls another Mac app waits for the person's word
+        // before macOS asks for it, once the mode lets the command run at all.
+        let held = async |shared: &Shared| {
+            let command = str_at(&input, "command").filter(|_| crate::harness::SHELL_TOOLS.contains(&tool.as_str()))?;
+            self.app_control_refusal(shared, &tool, command, Some("claude-code")).await
+        };
         // The folders as they stand now, so a folder added or removed mid-chat
         // is allowed or revoked at once; the bridge's own roots are the fallback.
         let roots = self.live_roots(session_id, roots);
         let open = lock(&self.chat_access(session_id)).open;
         match crate::harness::decide_in("Claude Code", &mode, &tool, &input, &rules, &roots, open) {
             crate::harness::Decision::Allow => {
+                if let Some(no) = held(&shared).await {
+                    note("denied", json!({ "via": "system permission" }));
+                    return deny(&no);
+                }
                 note("allowed", json!({ "via": "mode" }));
                 json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) })
             }
@@ -1369,7 +1381,13 @@ impl Turns {
                     let access = self.chat_access(session_id);
                     lock(&access).grant(&folders);
                 }
-                if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") }
+                if !answer.unwrap_or(false) {
+                    return deny("The user denied this action.");
+                }
+                match held(&shared).await {
+                    Some(no) => deny(&no),
+                    None => allow(),
+                }
             }
         }
     }
@@ -1522,6 +1540,20 @@ impl Turns {
                     let images: Vec<String> = a.image.into_iter().map(|(_, data)| data).collect();
                     json!({ "ok": true, "text": a.text, "images": images })
                 }
+                Err(e) => fail(&e),
+            });
+        }
+        if name == turn::system_permission::REQUEST_SYSTEM_PERMISSION {
+            if !self.claude_allows(&provider, "nekko_tools").await {
+                return Some(fail(
+                    "Asking ahead is not available for this Claude sign-in. Run the command: the chat asks the user before macOS does.",
+                ));
+            }
+            let Some(shared) = self.active_by_session(&entry.session_id) else {
+                return Some(fail("No turn is running for this chat, so nobody can be asked."));
+            };
+            return Some(match self.request_app_control(&shared, &input).await {
+                Ok(text) => json!({ "ok": true, "text": text }),
                 Err(e) => fail(&e),
             });
         }
@@ -2070,6 +2102,7 @@ impl Turns {
             "media": media,
             "video": video,
             "simulators": !sandbox && !external && !crate::simulators::lendable().await.is_empty(),
+            "systemPermissions": !sandbox && !external && crate::system_permission::gate().is_some(),
             "session": loaded,
             "offline": crate::connections::offline(&loaded),
             "orchestration": settings.get("orchestration").cloned().unwrap_or(Value::Null),
@@ -2967,6 +3000,11 @@ impl Turns {
             && !server.ready_media_models().await.is_empty()
         {
             tools.extend(crate::harness::BRIDGE_MEDIA.iter().map(|t| t.to_string()));
+        }
+        // Asking to control another app, on a Mac.
+        if !training && crate::system_permission::gate().is_some() && self.claude_allows(provider, "nekko_tools").await
+        {
+            tools.push(turn::system_permission::REQUEST_SYSTEM_PERMISSION.to_string());
         }
         // Reserving a simulator, on a computer that has any.
         if !incognito
@@ -5445,6 +5483,12 @@ impl TurnTools {
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
+            turn::system_permission::REQUEST_SYSTEM_PERMISSION => {
+                return Ok(match self.turns.request_app_control(&self.shared, &input).await {
+                    Ok(text) => result(id, text),
+                    Err(e) => error(id, e),
+                });
+            }
             "update_plan" if !self.training => return Ok(self.update_plan(id, &input).await),
             _ => {}
         }
@@ -5622,6 +5666,12 @@ impl TurnTools {
             if (name == "bash" || name == "start_process")
                 && let Some(command) = str_at(&input, "command")
                 && let Some(no) = crate::simulators::refuse(&self.shared.session_id, command).await
+            {
+                return Ok(error(id, no));
+            }
+            if (name == "bash" || name == "start_process")
+                && let Some(command) = str_at(&input, "command")
+                && let Some(no) = self.turns.app_control_refusal(&self.shared, name, command, None).await
             {
                 return Ok(error(id, no));
             }
@@ -7433,7 +7483,13 @@ mod tests {
     async fn a_web_task_prompt_keeps_what_it_is_about_for_a_client_that_reconnects() {
         let p = Pending::default();
         let detail = json!({ "kind": "stop", "stop": "pay", "host": "fly.io", "step": "click \"Pay\"" });
-        let rx = p.park_detailed_approval("s1", &call("c1"), "This would spend money", &json!("high"), Some(&detail));
+        let rx = p.park_detailed_approval(
+            "s1",
+            &call("c1"),
+            "This would spend money",
+            &json!("high"),
+            Some(("webTask", &detail)),
+        );
         assert_eq!(p.snapshot()["s1"]["approval"]["webTask"], detail);
         let _plain = p.park_approval("s2", &call("c2"), "Delete", &json!("high"));
         assert!(p.snapshot()["s2"]["approval"].get("webTask").is_none());
