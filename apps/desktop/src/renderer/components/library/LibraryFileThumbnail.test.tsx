@@ -48,7 +48,7 @@ it('captures an already synced design offline, without a live iframe or a read o
   const capture = vi.fn(async () => png);
   vi.stubGlobal('nekko', { serveHtmlPreview: serve, releaseHtmlPreview: release, libraryThumbCapture: capture });
   await act(async () => root.render(<TilePreview kind="design" path={copy.path} ext="html" revision={3} enabled offlineCopy />));
-  expect(serve).toHaveBeenCalledExactlyOnceWith(path, { internet: false, controls: true });
+  expect(serve).toHaveBeenCalledExactlyOnceWith(path, { internet: false });
   expect(capture).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1:3000/');
   expect(release).toHaveBeenCalledExactlyOnceWith('test');
   expect(host.querySelector('iframe')).toBeNull();

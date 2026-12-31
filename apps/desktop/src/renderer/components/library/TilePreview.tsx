@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isServableHtml, type HtmlPreviewServed } from '@nekko-agent/shared';
 import type { ArtifactKind } from '../../artifactsIndex.js';
-import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { ArtifactPreview } from './ArtifactPreview.js';
 import { FRAME } from './designCanvasView.js';
 import { captureAndStoreHtmlThumbnail, diskThumbnails, loadThumbnailWithDisk, peekThumbnail, rasterThumbnail, thumbnailKind } from './thumbnailCache.js';
@@ -24,12 +23,12 @@ function useSeen(ref: React.RefObject<HTMLElement | null>, enabled: boolean): bo
 }
 
 /**
- * What a file in Library actually looks like: an HTML page running, laid out
+ * What a file in Library actually looks like: a script-free HTML page, laid out
  * at a desktop width and shrunk to the tile, then held still; cached first-page
  * document text and resized images. Anything else, a file that cannot be read or served, and the moment
  * before a tile comes into view show the kind's drawing.
  *
- * A page runs where every served page does (an opaque-origin sandbox with no
+ * A page is drawn in an opaque-origin sandbox without scripts or
  * network), cannot be clicked or focused, and is served only once its tile is
  * near the screen. It is released when the tile goes.
  */
@@ -79,7 +78,7 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCop
   useEffect(() => {
     if (!offlineCopy || !seen || !html || !checked || picture || !window.nekko.libraryThumbCapture) return;
     let live = true;
-    void window.nekko.serveHtmlPreview!(path, { internet: false, controls: true }).then(async (s) => {
+    void window.nekko.serveHtmlPreview!(path, { internet: false }).then(async (s) => {
       if (!s?.url) return;
       try {
         if (!live) return;
@@ -95,7 +94,7 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCop
     let live = true;
     let id = '';
     const release = (id: string) => { void window.nekko.releaseHtmlPreview?.(id).catch(() => {}); };
-    void window.nekko.serveHtmlPreview!(path, { internet: false, controls: true }).then((s) => {
+    void window.nekko.serveHtmlPreview!(path, { internet: false }).then((s) => {
       if (!s?.url) return;
       if (!live) { release(s.id); return; }
       id = s.id;
@@ -128,7 +127,6 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCop
     if (!loaded || !needsFrame || !served) return;
     let live = true;
     const timer = setTimeout(() => {
-      frame.current?.contentWindow?.postMessage({ nekkoPreview: 'pause' }, '*');
       setReady(true);
       // Decode the still before taking the settled frame away.
       void captureAndStoreHtmlThumbnail(path, revision, served.url).then(async (png) => {
@@ -150,7 +148,7 @@ function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCop
       {!pictureUrl && <ArtifactPreview kind={kind} path={path} ext={ext} className="library-live-art" />}
       {pictureUrl && <img src={pictureUrl} alt="" className="library-live-image" decoding="async" draggable={false} />}
       {needsFrame && served && scale > 0 && (
-        <iframe ref={frame} title="" aria-hidden="true" tabIndex={-1} src={served.url} sandbox={SERVED_PREVIEW_SANDBOX} referrerPolicy="no-referrer" onLoad={() => setLoaded(true)}
+        <iframe ref={frame} title="" aria-hidden="true" tabIndex={-1} src={served.url} sandbox="" inert referrerPolicy="no-referrer" onLoad={() => setLoaded(true)}
           className="library-live-frame" data-ready={ready || undefined}
           style={{ width: FRAME.width, height: Math.ceil(height / scale), transform: `scale(${scale})` }} />
       )}

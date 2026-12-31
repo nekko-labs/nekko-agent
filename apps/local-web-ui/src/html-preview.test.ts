@@ -22,6 +22,17 @@ function page() {
 }
 
 describe('Local Web UI html preview', () => {
+  it('holds a remote copy inside the offline wrapper with no local folder', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1' });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, ['', { source: '<p>Report</p>', internet: true }], '127.0.0.1');
+    const holder = await (await fetch(served!.url)).text();
+    const entry = holder.match(/<iframe [^>]*src="([^"]+)"/)![1];
+    const page = await fetch(new URL(entry, served!.url));
+    expect(page.headers.get('content-security-policy')).toContain("connect-src 'none'");
+    expect(await page.text()).toContain('<p>Report</p>');
+  });
+
   it('answers at the host name the browser used, on its own port', async () => {
     const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
     previews.push(preview);
