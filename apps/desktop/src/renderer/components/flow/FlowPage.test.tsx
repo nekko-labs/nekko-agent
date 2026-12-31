@@ -89,6 +89,17 @@ describe('the flow map page', () => {
     expect(all('[data-flow-app="gmail"]')).toHaveLength(1);
     expect(all('[data-wire^="use:"]')).toHaveLength(2);
   });
+  it('opens a person’s fold even when it contains 30 automations', async () => {
+    const short = Array.from({ length: 30 }, (_, n) => wf(`job-${n}`, `Job ${n}`, { steps: [] }));
+    await act(async () => {
+      useFlowScope.setState({ across: true });
+      root.render(<FlowPage page="automations" snapshot={{ workflows: short, runs: [] }} />);
+    });
+    expect(all('[data-flow-item^="here/"]')).toHaveLength(0);
+    await click('[data-flow-fold="you"]');
+    expect(q('[data-flow-fold="you"]')).toBeNull();
+    expect(all('[data-flow-item^="here/"]')).toHaveLength(30);
+  });
   it('tapping tags the message box and lights the matches; again takes it away', async () => {
     await click('[data-flow-app="gmail"]');
     expect(q('[data-flow-tag="app"]')?.textContent).toContain('Gmail');
