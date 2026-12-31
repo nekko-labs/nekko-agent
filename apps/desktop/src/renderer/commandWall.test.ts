@@ -224,6 +224,15 @@ describe('reconcileWall', () => {
     const next = reconcileWall(seeded, [chat('a', { archivedAt: 5 } as Partial<SessionSummary>), chat('b', { createdAt: now + 1 })], [], now + 5);
     expect(allPanes(next.root).map((p) => `${p.zone}:${p.kind}:${p.refId}`)).toEqual(['Zone 1:zone:', 'Zone 2:zone:']);
   });
+  it('keeps an automation or training chat the person opened, and never starts a wall with one', () => {
+    for (const extra of [{ taskId: 't' }, { trainingRunId: 'r' }] as Partial<SessionSummary>[]) {
+      const run = chat('run', { updatedAt: now, ...extra });
+      const opened = openWallPane(seeded, 'chat', 'run');
+      expect(refs(opened.root)).toContain('run');
+      expect(reconcileWall(opened, [chat('a'), run], [], now + 5)).toBe(opened);
+      expect(refs(seedWall(DEFAULT_WALL_STATE, [run], now).root)).not.toContain('run');
+    }
+  });
   it('returns the same object when nothing changed', () => {
     expect(reconcileWall(seeded, [chat('a', { updatedAt: now }), chat('b', { createdAt: now + 1 })], [], now + 5)).toBe(seeded);
   });  it('marks the zone an archived chat leaves as offering a new chat in its folders (#2187)', () => {
