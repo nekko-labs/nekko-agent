@@ -3,7 +3,6 @@
 <resources>
     <string name="map_switch_fleet">Flota</string>
     <string name="map_switch_automations">Automatizaciones</string>
-    <string name="map_switch_cd">Agrupar por</string>
     <string name="map_filters_cd">Filtros</string>
     <string name="map_filter_count">%1$s %2$d</string>
     <string name="map_state_needs">Te necesita</string>
@@ -66,15 +65,11 @@
     <string name="map_cancel">Cancelar</string>
     <string name="map_rail_cd">Apps. Toca una para ver qué la usa.</string>
     <string name="map_uses">Usa %1$s</string>
-    <string name="map_row_cd">%1$s. %2$s. %3$s</string>
     <string name="map_tag_remove">Quitar %1$s</string>
     <string name="map_tag_step">en %1$s</string>
     <string name="map_none">Aún no hay nada.</string>
     <string name="map_none_matching">Nada coincide. Quita una etiqueta para ver más.</string>
-    <string name="map_fold_cd">%1$s, %2$d. Abre la lista.</string>
-    <string name="map_fold_count">%1$d</string>
     <string name="map_flow_loading">Leyendo los pasos</string>
-    <string name="map_open_on_computer">Abrir en el ordenador</string>
     <string name="map_open_on_computer_named">Abre esto en %1$s para ver los pasos.</string>
     <string name="map_flow_gone">Esta automatización ya no existe.</string>
     <string name="map_flow_error">No se pudieron leer los pasos.</string>
@@ -87,9 +82,7 @@
     <string name="map_stop_did_done">Hecho</string>
     <string name="map_stop_did_failed">Se detuvo aquí</string>
     <string name="map_stop_did_asks">Te pregunta aquí</string>
-    <string name="map_stop_cd">%1$s. %2$s</string>
     <string name="map_stop_unnamed">Paso sin nombre</string>
-    <string name="map_close_open">Cerrar</string>
     <string name="map_ask_hint">Pregunta o cambia lo que quieras</string>
     <string name="map_send">Enviar</string>
     <string name="map_dictate">Dictar</string>
@@ -118,5 +111,9 @@
     <string name="map_gone">Esta automatización ya no existe.</string>
     <string name="map_no_model">Elige primero un modelo predeterminado en tu ordenador.</string>
     <string name="map_step_up">Confirma para cambiar automatizaciones en %1$s.</string>
-    <string name="map_draft_cd">Un borrador. Guárdalo o no.</string>
+    <plurals name="map_rail_app">
+        <item quantity="one">%1$s, %2$d la usa</item>
+        <item quantity="other">%1$s, %2$d la usan</item>
+        <item quantity="many">%1$s, %2$d la usan</item>
+    </plurals>
 </resources>

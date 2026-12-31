@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -251,6 +253,7 @@ internal fun AutomationMapBody(
     val s by c.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
     val res = LocalResources.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf("") }
     var openGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var connectTo by remember { mutableStateOf<FlowComputer?>(null) }
@@ -259,8 +262,15 @@ internal fun AutomationMapBody(
     BoxWithConstraints(modifier.fillMaxSize().testTag("map.body")) {
         val wide = maxWidth >= 720.dp
         Column(Modifier.fillMaxSize()) {
-            SwitchRow(s.page) { c.page(it) }
-            FilterRow(s, c)
+            // On a short screen (a phone on its side) the switch and the filters share one row.
+            val compact = this@BoxWithConstraints.maxHeight < 480.dp
+            if (compact) Row(verticalAlignment = Alignment.CenterVertically) {
+                SwitchRow(s.page) { c.page(it) }
+                FilterRow(s, c, Modifier.weight(1f))
+            } else {
+                SwitchRow(s.page) { c.page(it) }
+                FilterRow(s, c)
+            }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 MapPane(
                     s, c, wide, openGroup, waiting, Modifier.weight(1f).fillMaxHeight(),
@@ -279,7 +289,11 @@ internal fun AutomationMapBody(
                     }
                 }
             }
-            BottomDock(s, c, computerName, text, { text = it }, mic, onOpenChat) { send(c, s, text, res) { text = "" } }
+            BottomDock(s, c, computerName, text, { text = it }, mic, onOpenChat, compact = compact, maxUpper = run {
+                val ime = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+                // With the keyboard up and a draft to decide, the map keeps the room: the reply waits behind Open chat.
+                if ((ime > 0.dp || compact) && s.draft != null) 0.dp else ((this@BoxWithConstraints.maxHeight - ime - (if (s.draft != null) 400.dp else 230.dp)) * 0.5f).coerceAtLeast(72.dp)
+            }) { send(c, s, text, res) { text = ""; focus.clearFocus() } }
         }
     }
     connectTo?.let { target ->
@@ -328,10 +342,10 @@ private fun stateGlyph(s: FlowState): StatusGlyph = when (s) {
 
 /** One scrolling row of filters: Needs you, Running, Waiting with their counts (hidden at zero), then the kinds present. */
 @Composable
-private fun FilterRow(s: MapState, c: AutomationMapController) {
+private fun FilterRow(s: MapState, c: AutomationMapController, modifier: Modifier = Modifier.fillMaxWidth()) {
     val p = Nekko.palette
     val cd = stringResource(R.string.map_filters_cd)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).semantics { contentDescription = cd }.testTag("map.filters"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).semantics { contentDescription = cd }.testTag("map.filters"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(FlowState.NEEDS, FlowState.RUNNING, FlowState.WAITING).forEach { st ->
             val n = c.count(st, s)
             val on = s.tags.state == st
@@ -619,7 +633,8 @@ private fun AutomationMapRow(
     val note = wordsText(item.note)
     val next = item.next?.takeIf { it.say != Say.NOTE_OFF }?.let { wordsText(it) }
     val uses = if (apps.isEmpty()) null else stringResource(R.string.map_uses, apps.joinToString(", ") { FlowApps.name(it) })
-    val spoken = listOfNotNull(item.title, kindWord, stateWord, note, next, uses).joinToString(". ")
+    val asOf = if (dimmed) computer?.asOf?.let { stringResource(R.string.map_as_of, momentText(it)) } else null
+    val spoken = listOfNotNull(item.title, kindWord, stateWord, note, next, asOf, uses).joinToString(". ")
     Row(
         Modifier.fillMaxWidth().alpha(if (dimmed) 0.55f else if (faded) 0.4f else 1f).heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = spoken }
@@ -638,6 +653,7 @@ private fun AutomationMapRow(
                 Text(note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                 if (next != null && item.state != FlowState.RUNNING) Text(next, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                 if (page == FlowPage.AUTOMATIONS && computer != null) Text(computer.name, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (asOf != null) Text(asOf, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
             }
         }
     }
@@ -648,7 +664,7 @@ private fun AutomationMapRow(
 private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, computer: String, onOpenChat: (String) -> Unit) {
     val p = Nekko.palette
     val flow = s.flow
-    val stops = if (s.draft != null && (s.draft.key == item.key || s.draft.key == DRAFT_KEY && item.key == DRAFT_KEY)) c.draftStops(s) else flow?.stops ?: item.stops
+    val stops = if (s.draft != null && s.open == item.key) c.draftStops(s) else flow?.stops ?: item.stops
     Column(Modifier.fillMaxWidth().testTag("map.line")) {
         when {
             flow?.loading == true && stops.isEmpty() -> Text(stringResource(R.string.map_flow_loading), color = p.inkSoft, style = MaterialTheme.typography.bodyMedium)
@@ -791,52 +807,66 @@ private fun BottomDock(
     onText: (String) -> Unit,
     mic: MicUi?,
     onOpenChat: (String) -> Unit,
+    compact: Boolean,
+    maxUpper: androidx.compose.ui.unit.Dp,
     onSend: () -> Unit,
 ) {
     val p = Nekko.palette
     Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp).padding(bottom = 10.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The reply and the notice scroll inside a share of the screen, so the map and the box always keep room.
+            if (maxUpper > 0.dp) Column(Modifier.heightIn(max = maxUpper).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             s.saying?.takeIf { it.atStop == null || s.openItem == null && s.open != DRAFT_KEY }?.let { SayingBubble(it, onOpenChat) }
             s.notice?.let { n ->
                 Text(noticeText(n, computer), style = MaterialTheme.typography.bodyMedium, color = if (n.kind == com.nekko.android.beyond.MapNotice.SAVED || n.kind == com.nekko.android.beyond.MapNotice.ON) p.success else p.ink, modifier = Modifier.testTag("map.notice"))
             }
-            s.draft?.let { DraftDock(s, it.proposal, c, computer) }
-            MessageBox(s, c, text, onText, mic, onSend)
+            }
+            // Undo and Keep stay in view whatever the reply says.
+            s.draft?.let { DraftDock(s, it.proposal, c, computer, compact) }
+            MessageBox(s, c, text, onText, mic, compact, onSend)
         }
     }
 }
 
 @Composable
-private fun DraftDock(s: MapState, proposal: AutomationProposal, c: AutomationMapController, computer: String) {
+private fun DraftDock(s: MapState, proposal: AutomationProposal, c: AutomationMapController, computer: String, compact: Boolean) {
     val p = Nekko.palette
     val name = (proposal as? AutomationProposal.New)?.name ?: (proposal as? AutomationProposal.Change)?.name.orEmpty()
     val title = if (proposal is AutomationProposal.New) stringResource(R.string.map_draft_new, name.ifEmpty { stringResource(R.string.map_draft_unnamed) })
     else stringResource(R.string.map_draft_change, name.ifEmpty { stringResource(R.string.map_draft_unnamed) })
     Surface(shape = RoundedCornerShape(20.dp), color = p.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "" }.testTag("map.draft")) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val words: @Composable () -> Unit = {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = p.ink)
             if (proposal.atComputer) Text(stringResource(R.string.map_at_computer, computer), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.testTag("map.at_computer"))
             (proposal as? AutomationProposal.New)?.refused?.let { Text(stringResource(R.string.map_refused_there, it, computer), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.testTag("map.refused")) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { c.dismiss() }, modifier = Modifier.heightIn(min = 48.dp).testTag("map.undo"), enabled = !s.draftBusy) {
-                    Text(stringResource(if (proposal is AutomationProposal.New) R.string.map_not_now else R.string.map_undo), color = p.ink)
-                }
-                val canSave = !proposal.atComputer && (proposal as? AutomationProposal.New)?.refused == null
-                if (canSave) Button(
-                    onClick = { if (proposal is AutomationProposal.New) c.turnOn() else c.keep() }, enabled = !s.draftBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk), modifier = Modifier.heightIn(min = 48.dp).testTag("map.keep"),
-                ) {
-                    if (s.draftBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accentInk)
-                    else Text(stringResource(if (proposal is AutomationProposal.New) R.string.map_turn_on else R.string.map_keep))
-                }
+        }
+        val buttons: @Composable () -> Unit = {
+            OutlinedButton(onClick = { c.dismiss() }, modifier = Modifier.heightIn(min = 48.dp).testTag("map.undo"), enabled = !s.draftBusy) {
+                Text(stringResource(if (proposal is AutomationProposal.New) R.string.map_not_now else R.string.map_undo), color = p.ink)
             }
+            val canSave = !proposal.atComputer && (proposal as? AutomationProposal.New)?.refused == null
+            if (canSave) Button(
+                onClick = { if (proposal is AutomationProposal.New) c.turnOn() else c.keep() }, enabled = !s.draftBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk), modifier = Modifier.heightIn(min = 48.dp).testTag("map.keep"),
+            ) {
+                if (s.draftBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accentInk)
+                else Text(stringResource(if (proposal is AutomationProposal.New) R.string.map_turn_on else R.string.map_keep))
+            }
+        }
+        // On a short screen the words and the two buttons share a row.
+        if (compact) Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) { words() }
+            buttons()
+        } else Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            words()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MessageBox(s: MapState, c: AutomationMapController, text: String, onText: (String) -> Unit, mic: MicUi?, onSend: () -> Unit) {
+private fun MessageBox(s: MapState, c: AutomationMapController, text: String, onText: (String) -> Unit, mic: MicUi?, compact: Boolean, onSend: () -> Unit) {
     val p = Nekko.palette
     val hint = stringResource(R.string.map_ask_hint)
     Surface(shape = RoundedCornerShape(20.dp), color = p.surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth().testTag("map.box")) {
@@ -853,7 +883,7 @@ private fun MessageBox(s: MapState, c: AutomationMapController, text: String, on
                 val name = stop?.name ?: stop?.words?.let { wordsText(it) } ?: ""
                 tags += Triple("step", stringResource(R.string.map_tag_step, name)) { c.pickStep(k) }
             }
-            if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+            val chips: @Composable () -> Unit = {
                 tags.forEach { (kind, label, remove) ->
                     Row(
                         Modifier.clip(RoundedCornerShape(12.dp)).background(p.accentSoft).padding(start = 11.dp).testTag("map.tag.$kind"),
@@ -865,9 +895,11 @@ private fun MessageBox(s: MapState, c: AutomationMapController, text: String, on
                         }
                     }
                 }
-            }
+                        }
+            if (tags.isNotEmpty() && !compact) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) { chips() }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                if (compact && tags.isNotEmpty()) Row(Modifier.widthIn(max = 260.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(start = if (compact && tags.isNotEmpty()) 8.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) Text(hint, color = p.inkFaint, style = MaterialTheme.typography.bodyLarge)
                     BasicTextField(
                         text, onText, Modifier.fillMaxWidth().testTag("map.input").semantics { contentDescription = hint }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),

@@ -3,7 +3,6 @@
 <resources>
     <string name="map_switch_fleet">フリート</string>
     <string name="map_switch_automations">オートメーション</string>
-    <string name="map_switch_cd">グループ化</string>
     <string name="map_filters_cd">フィルター</string>
     <string name="map_filter_count">%1$s %2$d</string>
     <string name="map_state_needs">対応が必要</string>
@@ -66,15 +65,11 @@
     <string name="map_cancel">キャンセル</string>
     <string name="map_rail_cd">アプリ。タップすると使っているものが見られます。</string>
     <string name="map_uses">%1$s を使用</string>
-    <string name="map_row_cd">%1$s。%2$s。%3$s</string>
     <string name="map_tag_remove">%1$s を外す</string>
     <string name="map_tag_step">%1$s で</string>
     <string name="map_none">まだ何もありません。</string>
     <string name="map_none_matching">該当なし。タグを外すと増えます。</string>
-    <string name="map_fold_cd">%1$s、%2$d 件。リストを開きます。</string>
-    <string name="map_fold_count">%1$d</string>
     <string name="map_flow_loading">ステップを読み込み中</string>
-    <string name="map_open_on_computer">コンピュータで開く</string>
     <string name="map_open_on_computer_named">ステップは %1$s で開くと見られます。</string>
     <string name="map_flow_gone">このオートメーションはもうありません。</string>
     <string name="map_flow_error">ステップを読み込めませんでした。</string>
@@ -87,9 +82,7 @@
     <string name="map_stop_did_done">完了</string>
     <string name="map_stop_did_failed">ここで停止</string>
     <string name="map_stop_did_asks">ここで確認</string>
-    <string name="map_stop_cd">%1$s。%2$s</string>
     <string name="map_stop_unnamed">名前のないステップ</string>
-    <string name="map_close_open">閉じる</string>
     <string name="map_ask_hint">質問や変更をどうぞ</string>
     <string name="map_send">送信</string>
     <string name="map_dictate">音声入力</string>
@@ -118,5 +111,7 @@
     <string name="map_gone">このオートメーションはもうありません。</string>
     <string name="map_no_model">先にコンピュータで既定のモデルを選んでください。</string>
     <string name="map_step_up">%1$s のオートメーションを変更するには確認が必要です。</string>
-    <string name="map_draft_cd">下書きです。保存するかどうか選べます。</string>
+    <plurals name="map_rail_app">
+        <item quantity="other">%1$s、%2$d 件が使用</item>
+    </plurals>
 </resources>

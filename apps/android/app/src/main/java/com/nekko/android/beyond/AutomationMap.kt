@@ -402,7 +402,7 @@ class AutomationMapController(
                         }
                         if (!saved) return@launch notice(MapNotice.NOT_SAVED)
                         noteAnswer(d, AutomationAnswer(AutomationAnswer.KEPT, p.workflowId))
-                        _state.update { it.copy(draft = null, notice = null, saying = (it.saying ?: Saying()).copy(text = "", busy = false)) }
+                        _state.update { it.copy(draft = null, notice = null, saying = it.saying?.copy(busy = false)) }
                         _state.update { it.copy(notice = Notice(MapNotice.SAVED)) }
                         load()
                     }
@@ -467,7 +467,7 @@ class AutomationMapController(
     private suspend fun reread(id: String) {
         val flow = readFlow(id).flow ?: return
         _state.update { s ->
-            if (s.draft == null) s else s.copy(draft = s.draft.copy(before = flow), flow = (s.flow ?: OpenFlow(s.draft.key)).copy(flow = flow, stops = FlowModel.stopsOf(flow.workflow, flow.newestRun)))
+            if (s.draft == null) s else s.copy(draft = s.draft.copy(before = flow), flow = (s.flow ?: OpenFlow(s.open ?: s.draft.key)).copy(flow = flow, stops = FlowModel.stopsOf(flow.workflow, flow.newestRun)))
         }
         load()
     }

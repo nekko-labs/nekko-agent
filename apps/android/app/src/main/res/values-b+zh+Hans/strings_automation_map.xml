@@ -3,7 +3,6 @@
 <resources>
     <string name="map_switch_fleet">设备群</string>
     <string name="map_switch_automations">自动化</string>
-    <string name="map_switch_cd">分组方式</string>
     <string name="map_filters_cd">筛选</string>
     <string name="map_filter_count">%1$s %2$d</string>
     <string name="map_state_needs">需要你处理</string>
@@ -66,15 +65,11 @@
     <string name="map_cancel">取消</string>
     <string name="map_rail_cd">应用。点按一个即可查看谁在使用它。</string>
     <string name="map_uses">使用 %1$s</string>
-    <string name="map_row_cd">%1$s。%2$s。%3$s</string>
     <string name="map_tag_remove">移除 %1$s</string>
     <string name="map_tag_step">在 %1$s</string>
     <string name="map_none">这里还没有内容。</string>
     <string name="map_none_matching">没有匹配项。移除一个标签可查看更多。</string>
-    <string name="map_fold_cd">%1$s，%2$d 项。打开列表。</string>
-    <string name="map_fold_count">%1$d</string>
     <string name="map_flow_loading">正在读取步骤</string>
-    <string name="map_open_on_computer">在电脑上打开</string>
     <string name="map_open_on_computer_named">请在 %1$s 上打开以查看步骤。</string>
     <string name="map_flow_gone">此自动化已不存在。</string>
     <string name="map_flow_error">无法读取步骤。</string>
@@ -87,9 +82,7 @@
     <string name="map_stop_did_done">已完成</string>
     <string name="map_stop_did_failed">在此停止</string>
     <string name="map_stop_did_asks">在此询问你</string>
-    <string name="map_stop_cd">%1$s。%2$s</string>
     <string name="map_stop_unnamed">未命名步骤</string>
-    <string name="map_close_open">关闭</string>
     <string name="map_ask_hint">提问或修改任何内容</string>
     <string name="map_send">发送</string>
     <string name="map_dictate">听写</string>
@@ -118,5 +111,7 @@
     <string name="map_gone">此自动化已不存在。</string>
     <string name="map_no_model">请先在电脑上选择默认模型。</string>
     <string name="map_step_up">确认后才能更改 %1$s 上的自动化。</string>
-    <string name="map_draft_cd">这是草稿，可选择保留或不保留。</string>
+    <plurals name="map_rail_app">
+        <item quantity="other">%1$s，%2$d 项在使用</item>
+    </plurals>
 </resources>

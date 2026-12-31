@@ -3,7 +3,6 @@
 <resources>
     <string name="map_switch_fleet">Fleet</string>
     <string name="map_switch_automations">Automations</string>
-    <string name="map_switch_cd">Group by</string>
     <string name="map_filters_cd">Filters</string>
     <string name="map_filter_count">%1$s %2$d</string>
 
@@ -78,17 +77,13 @@
         <item quantity="other">%1$s, %2$d use it</item>
     </plurals>
     <string name="map_uses">Uses %1$s</string>
-    <string name="map_row_cd">%1$s. %2$s. %3$s</string>
 
     <string name="map_tag_remove">Remove %1$s</string>
     <string name="map_tag_step">at %1$s</string>
     <string name="map_none">Nothing here yet.</string>
     <string name="map_none_matching">Nothing matches. Remove a tag to see more.</string>
-    <string name="map_fold_cd">%1$s, %2$d. Opens the list.</string>
-    <string name="map_fold_count">%1$d</string>
 
     <string name="map_flow_loading">Reading the steps</string>
-    <string name="map_open_on_computer">Open on the computer</string>
     <string name="map_open_on_computer_named">Open on %1$s to see the steps.</string>
     <string name="map_flow_gone">This automation no longer exists.</string>
     <string name="map_flow_error">The steps could not be read.</string>
@@ -101,9 +96,7 @@
     <string name="map_stop_did_done">Done</string>
     <string name="map_stop_did_failed">Stopped here</string>
     <string name="map_stop_did_asks">Asks you here</string>
-    <string name="map_stop_cd">%1$s. %2$s</string>
     <string name="map_stop_unnamed">Unnamed step</string>
-    <string name="map_close_open">Close</string>
 
     <string name="map_ask_hint">Ask or change anything</string>
     <string name="map_send">Send</string>
@@ -134,5 +127,4 @@
     <string name="map_gone">This automation no longer exists.</string>
     <string name="map_no_model">Choose a default model on your computer first.</string>
     <string name="map_step_up">Confirm to change automations on %1$s.</string>
-    <string name="map_draft_cd">A draft. Keep it or not.</string>
 </resources>

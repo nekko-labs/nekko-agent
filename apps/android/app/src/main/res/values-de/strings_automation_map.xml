@@ -3,7 +3,6 @@
 <resources>
     <string name="map_switch_fleet">Flotte</string>
     <string name="map_switch_automations">Automatisierungen</string>
-    <string name="map_switch_cd">Gruppieren nach</string>
     <string name="map_filters_cd">Filter</string>
     <string name="map_filter_count">%1$s %2$d</string>
     <string name="map_state_needs">Braucht dich</string>
@@ -66,15 +65,11 @@
     <string name="map_cancel">Abbrechen</string>
     <string name="map_rail_cd">Apps. Tippe auf eine, um zu sehen, was sie nutzt.</string>
     <string name="map_uses">Nutzt %1$s</string>
-    <string name="map_row_cd">%1$s. %2$s. %3$s</string>
     <string name="map_tag_remove">%1$s entfernen</string>
     <string name="map_tag_step">bei %1$s</string>
     <string name="map_none">Noch nichts hier.</string>
     <string name="map_none_matching">Nichts passt. Entferne ein Etikett, um mehr zu sehen.</string>
-    <string name="map_fold_cd">%1$s, %2$d. Öffnet die Liste.</string>
-    <string name="map_fold_count">%1$d</string>
     <string name="map_flow_loading">Schritte werden gelesen</string>
-    <string name="map_open_on_computer">Auf dem Computer öffnen</string>
     <string name="map_open_on_computer_named">Öffne sie auf %1$s, um die Schritte zu sehen.</string>
     <string name="map_flow_gone">Diese Automatisierung gibt es nicht mehr.</string>
     <string name="map_flow_error">Die Schritte konnten nicht gelesen werden.</string>
@@ -87,9 +82,7 @@
     <string name="map_stop_did_done">Fertig</string>
     <string name="map_stop_did_failed">Hier gestoppt</string>
     <string name="map_stop_did_asks">Fragt dich hier</string>
-    <string name="map_stop_cd">%1$s. %2$s</string>
     <string name="map_stop_unnamed">Schritt ohne Namen</string>
-    <string name="map_close_open">Schließen</string>
     <string name="map_ask_hint">Frag etwas oder ändere etwas</string>
     <string name="map_send">Senden</string>
     <string name="map_dictate">Diktieren</string>
@@ -118,5 +111,8 @@
     <string name="map_gone">Diese Automatisierung gibt es nicht mehr.</string>
     <string name="map_no_model">Wähle zuerst ein Standardmodell auf deinem Computer.</string>
     <string name="map_step_up">Bestätige, um Automatisierungen auf %1$s zu ändern.</string>
-    <string name="map_draft_cd">Ein Entwurf. Behalte ihn oder nicht.</string>
+    <plurals name="map_rail_app">
+        <item quantity="one">%1$s, %2$d nutzt es</item>
+        <item quantity="other">%1$s, %2$d nutzen es</item>
+    </plurals>
 </resources>
