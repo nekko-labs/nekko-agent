@@ -48,10 +48,14 @@ export function subscriptionProtections(s: SubscriptionApp): string[] {
   ];
 }
 
-/** What stays between the person, the app and its vendor, whatever Nekko does. */
+/** The limit that matters most, in bold at the top of the list. */
+export function subscriptionRisk(s: SubscriptionApp): string {
+  return `Can’t control what ${s.vendor} keeps or trains on (a risk of using this provider).`;
+}
+
+/** What else stays between the person, the app and its vendor, whatever Nekko does. */
 export function subscriptionLimits(s: SubscriptionApp): string[] {
   return [
-    `Can’t control what ${s.vendor} keeps or trains on. Your ${s.vendor} account settings and its terms decide that.`,
     'Can’t ask you about what the app does without asking. Anything its own settings allow runs with no prompt here.',
     'Can’t undo a command once it has run.',
     ...s.extraLimits,
@@ -77,6 +81,7 @@ export function SubscriptionAppNotice({ app, more }: {
         {subscriptionProtections(app).map((line) => <li key={line}><ShieldIcon className="h-3.5 w-3.5" />{line}</li>)}
       </NoticeList>
       <NoticeList label={tx('What Nekko can’t do for you')} id="limits">
+        <li><BanIcon className="h-3.5 w-3.5" /><span><b className="font-semibold text-ink">{subscriptionRisk(app)}</b> Your {app.vendor} account settings and its terms decide that.</span></li>
         {limits.map((line, i) => (
           <li key={line}><BanIcon className="h-3.5 w-3.5" /><span>{line}{more && i === limits.length - 1 ? <> {more}</> : null}</span></li>
         ))}
