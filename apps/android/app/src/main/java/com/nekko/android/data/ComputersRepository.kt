@@ -608,7 +608,7 @@ class ComputersRepository(
         logStatus(RelayState.CONNECTING)
         _state.update {
             it.copy(
-                activeId = id, conn = RelayState.CONNECTING, denied = null, connDetail = null,
+                activeId = id, conn = RelayState.CONNECTING, route = null, denied = null, connDetail = null,
                 summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), activity = emptyMap(), attention = AttentionState(),
                 // Another computer, or the same one later: its settings are unknown until it answers.
                 pcSettings = PcSettings(),
@@ -623,9 +623,10 @@ class ComputersRepository(
             )
         }
         if (taken != null && peer != null) {
+            val status = taken.client.status.value
             _state.update {
                 it.copy(
-                    conn = taken.client.status.value.state, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
+                    conn = status.state, route = status.route, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
                     activity = peer.activity, savedListAt = peer.savedAt,
                 )
             }
@@ -774,7 +775,7 @@ class ComputersRepository(
         client = null
         changeCalls = null
         val peer = Peer(
-            conn = s.conn, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
+            conn = s.conn, route = s.route, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
             workspaces = s.workspaces, loaded = liveList, savedAt = s.savedListAt,
         )
         _state.update { it.copy(conn = RelayState.IDLE, route = null) }
@@ -858,7 +859,7 @@ class ComputersRepository(
                 c.status.collect { s ->
                     if (links[id] !== link) return@collect
                     updatePeer(id) { p ->
-                        p.copy(conn = s.state, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
+                        p.copy(conn = s.state, route = s.route, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
                     }
                     if (s.state == RelayState.ONLINE) accountRetried.remove(id)
                     if (s.state == RelayState.DENIED && computer != null) retryAccount(computer, s.denied, active = false)

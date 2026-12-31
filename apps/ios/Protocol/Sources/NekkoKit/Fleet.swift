@@ -12,6 +12,7 @@ import NekkoProtocol
 /// What the phone knows about one fleet computer.
 public struct Peer: Equatable, Sendable {
     public var conn: RelayState = .connecting
+    public var route: String?
     public var detail: String?
     public var denied: DenyReason?
     public var summaries: [SessionSummary] = []
@@ -68,6 +69,12 @@ extension ComputersStore {
     /// A computer's connection state, active or not.
     public func state(of computerId: String) -> RelayState {
         computerId == activeId ? conn : peers[computerId]?.conn ?? .idle
+    }
+
+    /// A saved pairing URL need not be the socket that connected.
+    public func liveRoute(of computerId: String) -> String? {
+        guard state(of: computerId) == .online else { return nil }
+        return computerId == activeId ? route : peers[computerId]?.route
     }
 
     /// Prefer the original over a synced copy, breaking ties active first, then in pairing order.
@@ -363,6 +370,7 @@ extension ComputersStore {
             if s.state != .online { invalidateAttention(id); listReads[id] = nil }
             noteAccountStatus(id, s)
             peers[id]?.conn = s.state
+            peers[id]?.route = s.route
             peers[id]?.detail = s.detail
             if let d = s.denied { peers[id]?.denied = d } else if s.state == .online { peers[id]?.denied = nil }
             if s.state == .online {
