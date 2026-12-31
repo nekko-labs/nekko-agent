@@ -2,6 +2,16 @@ import XCTest
 @testable import NekkoProtocol
 
 final class VoiceSegmenterTests: XCTestCase {
+    func testTalkKeepsListeningAtRecordingLimit() {
+        var mic = VoiceSegmenter(sampleRate: rate, silenceSeconds: 1.2, maxSeconds: 30, threshold: 0.01)
+        XCTAssertNotNil(mic.feed(tone(30)))
+        XCTAssertTrue(mic.turnInProgress)
+        XCTAssertNil(mic.feed(quiet(2.3)))
+        XCTAssertTrue(mic.turnInProgress)
+        XCTAssertNil(mic.feed(quiet(0.1)))
+        XCTAssertFalse(mic.turnInProgress)
+    }
+
     private let rate = 16_000.0
     private func tone(_ seconds: Double) -> [Float] { (0..<Int(seconds * rate)).map { 0.5 * sin(Float($0) * 0.1) } }
     private func quiet(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * rate)) }

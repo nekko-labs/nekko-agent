@@ -129,6 +129,7 @@ final class Dictation {
     var onSpeech: (() -> Void)?
     /// Talk: the microphone stays open while the phone speaks, so the session is set up for both at once.
     var conversing = false
+    private var turnParts: [String] = []
     /// How loud the microphone hears someone, 0 to 1. Tap mode only.
     private(set) var level = 0.0
     /// Someone began to speak, or their words are all written down. With live words it takes one to begin, so a
@@ -588,6 +589,7 @@ final class Dictation {
 
     /// Stop without transcribing.
     func discard() {
+        turnParts.removeAll()
         clearPreview()
         captureGeneration += 1
         audioCancelled = true
@@ -770,7 +772,14 @@ final class Dictation {
     }
 
     private func updateTalking() {
-        let now = transcribing || (recording && (previewRecognizer == nil ? segmenter.hearingSpeech : !preview.isEmpty))
+        let speaking = conversing ? segmenter.turnInProgress : (previewRecognizer == nil ? segmenter.hearingSpeech : !preview.isEmpty)
+        let now = transcribing || (recording && speaking)
+        // Deliver before reporting quiet so echo suppression still knows who was speaking.
+        if !now, !turnParts.isEmpty {
+            let text = turnParts.joined(separator: " ")
+            turnParts.removeAll()
+            deliver(allowComputer ? text : spelled(text))
+        }
         guard now != talking else { return }
         talking = now
         onTalking?(now)
@@ -843,6 +852,12 @@ final class Dictation {
     // Whisper writes non-speech as bracketed or parenthesized tags ("[BLANK_AUDIO]", "(keyboard clicking)").
     private static let annotation = try! NSRegularExpression(pattern: #"\[[^\]\n]{1,40}]|\([^)\n]{1,40}\)"#)
 
+    private func deliver(_ text: String) {
+        let result = Words(text: text)
+        heard.append(result)
+        if let sink { sink(result) } else { park?(text) }
+    }
+
     private func transcribeSegment(_ samples: [Float], generation: Int, previewId: UUID?) async {
         let wav = Self.wav(samples)
         do {
@@ -859,9 +874,7 @@ final class Dictation {
             let range = NSRange(words.startIndex..., in: words)
             guard !Self.annotation.stringByReplacingMatches(in: words, range: range, withTemplate: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            let heardNow = Words(text: words)
-            heard.append(heardNow)
-            if let sink { sink(heardNow) } else { park?(words) }
+            if conversing { turnParts.append(words) } else { deliver(words) }
         } catch let e as DictationError {
             guard generation == captureGeneration else { return }
             // Dictation is off: nothing more is recorded.
@@ -971,11 +984,16 @@ final class Dictation {
             guard ContinuousClock.now < deadline else { throw RelayError("Speech recognition is busy. Try again.") }
             try await Task.sleep(for: .milliseconds(20))
         }
-        if let languages { return try await PhoneSpeech.transcribe(wav, languages, hints: hints).map(spelled) }
-        return try await Self.transcribeOnPhone(wav, with: recognizer, hints: hints).map(spelled)
+        if let languages { return try await PhoneSpeech.transcribe(wav, languages, hints: hints).map(spellSegment) }
+        return try await Self.transcribeOnPhone(wav, with: recognizer, hints: hints).map(spellSegment)
     }
 
     /// Apple reads about a hundred: the user's own words come first.
+    // In phone-only Talk a saved phrase may span two recording chunks. Correct once, after assembly.
+    private func spellSegment(_ text: String) -> String {
+        conversing && !allowComputer ? text : spelled(text)
+    }
+
     private var hints: [String] { Array(words.hints.prefix(100)) }
     private func spelled(_ text: String) -> String { words.fix(text) }
 

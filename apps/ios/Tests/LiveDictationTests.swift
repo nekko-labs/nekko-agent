@@ -4,6 +4,31 @@ import XCTest
 
 @MainActor
 final class LiveDictationTests: XCTestCase {
+    func testTalkWaitsThroughThinkingPauseAndKeepsEarlierWords() async {
+        let capture = Dictation()
+        capture.conversing = true
+        var next = ["Compare providers", "and privacy"].makeIterator()
+        capture.transcribe = { _ in next.next() }
+        var sent: [String] = []
+        capture.sink = { sent.append($0.text) }
+        capture.listenWithoutMicrophone()
+        defer { capture.discard() }
+        let block = Int(Dictation.sampleRate / 10)
+        func feed(_ value: Float, _ blocks: Int) {
+            for _ in 0..<blocks { capture.consume(Array(repeating: value, count: block)) }
+        }
+        feed(0.2, 6)
+        feed(0, 18)
+        await capture.drain()
+        XCTAssertTrue(sent.isEmpty)
+        feed(0.2, 6)
+        feed(0, 23)
+        await capture.drain()
+        XCTAssertTrue(sent.isEmpty)
+        feed(0, 5)
+        XCTAssertEqual(sent, ["Compare providers and privacy"])
+    }
+
     func testPreviewIsOptInAndRevisionsNeverDeliverWords() {
         let dictation = Dictation()
         XCTAssertFalse(dictation.previewEnabled)
