@@ -99,6 +99,14 @@ pub fn pr_number(event: Option<&Value>) -> Option<String> {
     Some(n)
 }
 
+/// The repo the run's steps see as `{{trigger.repo}}` (the payload's wins), so
+/// a checkout and the comment about it can never be for different repos.
+/// Empty when the event names none.
+pub fn pr_repo(event: Option<&Value>) -> String {
+    let repo = event.and_then(|e| e.pointer("/payload/repo").or_else(|| e.get("repo")));
+    repo.and_then(Value::as_str).unwrap_or("").trim().to_string()
+}
+
 /// A PR is trusted when its head is in the same repo and its author can
 /// push to it (`OWNER`, `MEMBER`, `COLLABORATOR`). Anything missing is untrusted.
 ///
@@ -152,6 +160,9 @@ mod tests {
         assert!(!pr_trusted(&pr(Value::Null, Value::Null)));
         assert_eq!(pr_number(Some(&pr(json!("OWNER"), json!(false)))), Some("7".into()));
         assert_eq!(pr_number(Some(&json!({ "event": "push", "payload": { "number": 7 } }))), None);
+        assert_eq!(pr_repo(Some(&json!({ "repo": " o/r " }))), "o/r");
+        assert_eq!(pr_repo(Some(&json!({ "repo": "o/r", "payload": { "repo": "o/other" } }))), "o/other");
+        assert_eq!(pr_repo(Some(&json!({ "payload": { "number": 7 } }))), "");
         assert_eq!(pr_number(Some(&json!({ "event": "pr_opened", "payload": { "number": "7; rm" } }))), None);
     }
 

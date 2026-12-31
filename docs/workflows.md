@@ -160,6 +160,9 @@ GitHub `pr_opened` or `pr_updated` event works on the PR's own code:
   `origin` on GitHub. The run fetches `pull/<number>/head` from `origin` into a
   ref of its own and checks it out as a detached Git worktree under the app's
   data folder (`workflow-checkouts/<run>`).
+- If `origin` is not the repository the event came from, the run fails before
+  anything is fetched and says so. An SSH host alias (`git@github-work:o/r`)
+  counts when it leads to github.com. An event that names no repository fails too.
 - Your checkout is never touched: no branch switch, no stash, no changed file.
 - The worktree and its ref are removed when the run ends, whether it
   succeeded, failed or was cancelled. Ones left by a crash are removed the next

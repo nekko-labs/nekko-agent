@@ -108,7 +108,7 @@ struct Fake {
     /// The settings each poll got, and what the next polls return (none: no poll).
     polls: Mutex<Vec<Value>>,
     poll_results: Mutex<VecDeque<Value>>,
-    /// PR checkouts made (`[folder, number, run]`) and removed, and a refusal to make one.
+    /// PR checkouts made (`[folder, repo, number, run]`) and removed, and a refusal to make one.
     checkouts: Mutex<Vec<Value>>,
     removed: Mutex<Vec<Value>>,
     checkout_error: Mutex<Option<String>>,
@@ -254,8 +254,8 @@ impl WorkflowHost for Fake {
     fn resolve_path(&self, root: &str, rel: &str) -> String {
         if rel.starts_with('/') { rel.to_string() } else { format!("{root}/{rel}") }
     }
-    fn pr_checkout(&self, folder: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
-        self.checkouts.lock().unwrap().push(json!([folder, number, run_id]));
+    fn pr_checkout(&self, folder: &str, repo: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+        self.checkouts.lock().unwrap().push(json!([folder, repo, number, run_id]));
         let r = match self.checkout_error.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(
@@ -744,7 +744,7 @@ async fn a_trusted_pr_is_reviewed_in_its_own_checkout_which_is_removed_after() {
     let runs = engine.dispatch_event(&pr_event("MEMBER", false)).await;
     assert_eq!(runs[0]["status"], "success", "{runs:?}");
     let checkouts = fake.checkouts.lock().unwrap().clone();
-    assert_eq!(checkouts, vec![json!(["/work", "42", runs[0]["id"]])]);
+    assert_eq!(checkouts, vec![json!(["/work", "o/r", "42", runs[0]["id"]])]);
     let first = saves(&fake)[0].clone();
     assert_eq!(first["gitIsolation"], true);
     assert_eq!(first["gitWorktrees"]["w"]["path"], json!(format!("/checkouts/{}", runs[0]["id"].as_str().unwrap())));
@@ -2570,4 +2570,94 @@ async fn every_failure_the_engine_makes_is_one_the_page_can_say() {
         std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&got).unwrap())).unwrap();
     }
     assert_eq!(json!(got), golden("run-problems.json"), "WRITE_RUN_PROBLEMS=1 writes it again");
+}
+
+/// A shell automation on one connector trigger, polled as `id`.
+async fn watch(engine: &Arc<Workflows>, id: &str, trigger: Value) {
+    let mut t = json!({ "id": id, "kind": "connector" });
+    for (k, v) in trigger.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+
+    engine
+        .create(&json!({
+            "name": id,
+            "workspaceId": "w",
+            "steps": [{ "id": "s", "name": "S", "kind": "shell", "run": format!("run {id}") }],
+            "triggers": [t],
+        }))
+        .await
+        .unwrap();
+}
+
+fn connected() -> Value {
+    let mut s = local_settings();
+    s["connectors"] = json!([
+        { "kind": "github", "connected": true, "token": "t" },
+        { "kind": "slack", "connected": true, "token": "x" },
+    ]);
+    s
+}
+
+fn one_event(event: &str) -> Value {
+    json!({ "events": [{ "id": "e1", "cursor": 2_000, "event": event, "payload": { "number": 42 } }], "nextCursor": 2_000 })
+}
+
+#[tokio::test]
+async fn a_polled_event_starts_only_automations_for_its_repo() {
+    let (engine, fake, dir) = engine_with("repo-match", connected());
+    let pr = |repo: &str| json!({ "connector": "github", "event": "pr_opened", "repo": repo, "pollIntervalMs": 0 });
+    watch(&engine, "a", pr("o/a")).await;
+    watch(&engine, "b", pr("o/b")).await;
+
+    // Only o/a's poll finds something.
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run a"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_message_starts_only_automations_for_its_channel() {
+    let (engine, fake, dir) = engine_with("channel-match", connected());
+    let message = |c: &str| json!({ "connector": "slack", "event": "message", "channel": c, "pollIntervalMs": 0 });
+    watch(&engine, "builds", message("#builds")).await;
+    watch(&engine, "ops", message("#ops")).await;
+
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("message"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run builds"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_sent_event_matches_its_repo_in_any_case_and_needs_one_when_the_trigger_names_it() {
+    let (engine, fake, dir) = engine_with("repo-sent", connected());
+    watch(&engine, "named", json!({ "connector": "github", "event": "pr_opened", "repo": " Alice/App " })).await;
+    watch(&engine, "any", json!({ "connector": "github", "event": "pr_opened" })).await;
+
+    let started = |repo: Value| {
+        let (engine, fake) = (engine.clone(), fake.clone());
+        async move {
+            fake.shells.lock().unwrap().clear();
+            engine
+                .dispatch_event(
+                    &json!({ "kind": "connector", "connector": "github", "event": "pr_opened", "repo": repo }),
+                )
+                .await;
+            let mut c = commands(&fake);
+            c.sort();
+            c
+        }
+    };
+    assert_eq!(started(json!("alice/app")).await, ["run any", "run named"]);
+    assert_eq!(started(json!("alice/other")).await, ["run any"]);
+    assert_eq!(started(Value::Null).await, ["run any"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

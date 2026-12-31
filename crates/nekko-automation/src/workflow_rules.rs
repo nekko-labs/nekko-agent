@@ -363,6 +363,19 @@ pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
             if !action.is_empty() && Some(action) != e.get("payload").and_then(|p| s(p, "action")) {
                 return false;
             }
+
+            // Repo and channel fail closed too: another repo's event must never start this workflow.
+            // Any case, as GitHub treats names and Nekko Cloud offers match them.
+            let repo = s(t, "repo").map(nekko_js::trim).unwrap_or("").to_lowercase();
+            if !repo.is_empty() && js_lower(e.get("repo")).trim() != repo {
+                return false;
+            }
+
+            let channel = strip_hash_trim(t.get("channel")).unwrap_or_default();
+            if !channel.is_empty() && strip_hash_trim(e.get("channel")).as_deref() != Some(channel.as_str()) {
+                return false;
+            }
+
             // Fails closed: an event with no actor never passes a trigger that names one.
             let actor = s(t, "actor").map(nekko_js::trim).unwrap_or("").to_lowercase();
             if !actor.is_empty() && s(e, "actor").map(str::to_lowercase).as_deref() != Some(actor.as_str()) {

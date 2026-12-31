@@ -126,8 +126,15 @@ pub trait WorkflowHost: Send + Sync + 'static {
     fn resolve_path(&self, root: &str, rel: &str) -> String;
     /// A checkout of the repository holding `folder` at pull request
     /// `number`'s head, made for run `run_id` outside the user's checkout:
-    /// the run chat's `gitWorktrees` record for that folder.
-    fn pr_checkout(&self, _folder: &str, _number: &str, _run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+    /// the run chat's `gitWorktrees` record for that folder. Refused when the
+    /// folder is not a clone of `repo` (`owner/name`), the event's.
+    fn pr_checkout(
+        &self,
+        _folder: &str,
+        _repo: &str,
+        _number: &str,
+        _run_id: &str,
+    ) -> BoxFut<'_, Result<Value, String>> {
         Box::pin(async { Err("pull request checkouts are not available here".to_string()) })
     }
     /// Remove a checkout [`WorkflowHost::pr_checkout`] made.
@@ -1669,7 +1676,8 @@ impl Workflows {
                     None => Err("this workflow has no project folder to check the pull request out from".into()),
                     Some(folder) => {
                         let path = nekko_js::display(folder.get("path").unwrap_or(&Value::Null));
-                        match self.host.pr_checkout(&path, &p.number, &run_id).await {
+                        let repo = skill_steps::pr_repo(event.as_ref());
+                        match self.host.pr_checkout(&path, &repo, &p.number, &run_id).await {
                             Ok(c) => {
                                 let id = nekko_js::display(folder.get("id").unwrap_or(&Value::Null));
                                 let mut worktrees = Map::new();

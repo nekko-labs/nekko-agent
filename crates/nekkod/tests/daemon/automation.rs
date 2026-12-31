@@ -635,6 +635,11 @@ async fn a_plugin_skill_reviews_a_pr_in_its_own_checkout() {
     git_at(&remote, &["checkout", "-q", "main"]);
     git_at(&base, &["clone", "-q", &remote.to_string_lossy(), "user"]);
     let user = base.join("user");
+    // The clone's origin is GitHub, its SSH the remote beside it.
+    git_at(&user, &["remote", "set-url", "origin", "git@github.com:o/r.git"]);
+    let serve = format!("f() {{ git upload-pack '{}'; }}; f", remote.to_string_lossy().replace('\\', "/"));
+    git_at(&user, &["config", "core.sshCommand", &serve]);
+    git_at(&user, &["config", "ssh.variant", "simple"]);
 
     let rules = root.join("skills/nyaa/references/rules.md").to_string_lossy().into_owned();
     let model = scripted_model(vec![

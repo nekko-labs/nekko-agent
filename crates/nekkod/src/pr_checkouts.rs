@@ -2,7 +2,9 @@
 //! the project's repository at the PR's head (`git fetch origin
 //! pull/<n>/head`), under the profile's `workflow-checkouts/<run>`, removed when the
 //! run ends. The user's checkout is never touched: the fetch lands on a ref of
-//! the run's own (`refs/nekko-runs/<run>`), deleted with the worktree.
+//! the run's own (`refs/nekko-runs/<run>`), deleted with the worktree. A folder
+//! whose `origin` is not the event's repo is refused before the fetch: its PR
+//! of the same number is other code, and the run would post about it.
 //!
 //! The run chat gets the checkout as its `gitWorktrees` record for the folder,
 //! the same record a worktree chat keeps, so its tools work in the checkout.
@@ -27,16 +29,24 @@ fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Make the checkout for run `run_id` of PR `number` from the repository
-/// holding `folder`: the chat's `gitWorktrees` record.
-pub fn make(profile_dir: &Path, folder: &str, number: &str, run_id: &str) -> Result<Value, String> {
+/// Make the checkout for run `run_id` of `repo`'s PR `number` from the
+/// repository holding `folder`: the chat's `gitWorktrees` record.
+pub fn make(profile_dir: &Path, folder: &str, repo: &str, number: &str, run_id: &str) -> Result<Value, String> {
     if !safe_id(run_id) || number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid pull request or run".into());
     }
     let root = git(folder, &["rev-parse", "--show-toplevel"]).map_err(|e| e.message)?;
     let reference = run_ref(run_id);
     let spec = format!("+pull/{number}/head:{reference}");
-    let host = remote_host(&git(&root, &["remote", "get-url", "origin"]).unwrap_or_default());
+    let origin = git(&root, &["remote", "get-url", "origin"]).unwrap_or_default();
+    if repo.is_empty() {
+        return Err("the event does not name its repository".into());
+    }
+    if !is_github_repo(&origin, repo, |host| ssh_hostname(&root, host)) {
+        return Err(format!("the project folder's origin is not {repo} on GitHub. Pick a folder cloned from {repo}."));
+    }
+
+    let host = remote_host(&origin);
     nekko_net::check("github", &host)?;
     let fetched = run("git", &["fetch", "--no-tags", "origin", &spec], &root, None, FETCH_TIMEOUT);
     let ev = nekko_net::Event::new("request").host(&host);
@@ -126,6 +136,40 @@ pub fn sweep(profile_dir: &Path) {
     }
 }
 
+/// Whether a git remote URL is `repo` (`owner/name`, any case) on github.com.
+/// `resolve` gives the real host behind an SSH alias (`git@github-work:o/r`).
+fn is_github_repo(url: &str, repo: &str, resolve: impl Fn(&str) -> Option<String>) -> bool {
+    let (ssh, host, path) = if url.contains("://") {
+        let Ok(u) = url::Url::parse(url) else { return false };
+        if !matches!(u.scheme(), "ssh" | "https" | "http") {
+            return false;
+        }
+        (u.scheme() == "ssh", u.host_str().unwrap_or("").to_string(), u.path().to_string())
+    } else {
+        // scp-like `git@github.com:owner/repo.git`
+        match url.split_once(':') {
+            Some((h, path)) if !h.contains('/') => (true, h.rsplit('@').next().unwrap_or(h).into(), path.into()),
+            _ => return false,
+        }
+    };
+
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    if repo.split('/').count() != 2 || !path.eq_ignore_ascii_case(repo) {
+        return false;
+    }
+
+    let github = |h: &str| h.eq_ignore_ascii_case("github.com") || (ssh && h.eq_ignore_ascii_case("ssh.github.com"));
+    github(&host) || (ssh && resolve(&host).is_some_and(|h| github(&h)))
+}
+
+/// The host name the user's SSH configuration gives `host`. Connects to nothing.
+fn ssh_hostname(cwd: &str, host: &str) -> Option<String> {
+    let (code, out, _) = run("ssh", &["-G", "--", host], cwd, None, Duration::from_secs(10)).ok()?;
+    let out = String::from_utf8_lossy(&out).into_owned();
+    (code == 0).then(|| out.lines().find_map(|l| l.strip_prefix("hostname ").map(|h| h.trim().to_string())))?
+}
+
 /// Where a git remote URL goes: its host, or `localhost` for a path on this computer.
 fn remote_host(url: &str) -> String {
     if let Ok(u) = url::Url::parse(url) {
@@ -180,6 +224,11 @@ mod tests {
         sh(&remote, &["update-ref", "refs/pull/7/head", &pr_sha]);
         sh(&remote, &["checkout", "-q", "main"]);
         sh(&base, &["clone", "-q", &remote.to_string_lossy(), "user"]);
+        // The clone's origin is GitHub, its SSH the remote beside it.
+        sh(&user, &["remote", "set-url", "origin", "git@github.com:O/r.git"]);
+        let serve = format!("f() {{ git upload-pack '{}'; }}; f", remote.to_string_lossy().replace('\\', "/"));
+        sh(&user, &["config", "core.sshCommand", &serve]);
+        sh(&user, &["config", "ssh.variant", "simple"]);
         (base, user, pr_sha)
     }
 
@@ -187,7 +236,7 @@ mod tests {
     fn a_checkout_holds_the_pr_head_and_leaves_the_users_checkout_alone() {
         let (base, user, pr_sha) = repos("make");
         let data = base.join("data");
-        let c = make(&data, &user.to_string_lossy(), "7", "run-1").unwrap();
+        let c = make(&data, &user.to_string_lossy(), "o/r", "7", "run-1").unwrap();
         let path = c["path"].as_str().unwrap();
         assert_eq!(std::fs::read_to_string(Path::new(path).join("a.txt")).unwrap(), "pr");
         assert_eq!(c["sha"], json!(pr_sha));
@@ -206,18 +255,77 @@ mod tests {
     fn a_missing_pr_fails_cleanly() {
         let (base, user, _) = repos("missing");
         let data = base.join("data");
-        let err = make(&data, &user.to_string_lossy(), "999", "run-2").unwrap_err();
+        let err = make(&data, &user.to_string_lossy(), "o/r", "999", "run-2").unwrap_err();
         assert!(err.contains("pull/999/head"), "{err}");
-        assert!(make(&data, &user.to_string_lossy(), "7; rm -rf /", "run-3").is_err());
-        assert!(make(&data, &user.to_string_lossy(), "7", "../escape").is_err());
+        assert!(make(&data, &user.to_string_lossy(), "o/r", "7; rm -rf /", "run-3").is_err());
+        assert!(make(&data, &user.to_string_lossy(), "o/r", "7", "../escape").is_err());
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_folder_from_another_repo_is_never_checked_out() {
+        let (base, user, _) = repos("other");
+        let data = base.join("data");
+        let folder = user.to_string_lossy();
+
+        // PR 7 exists here, but it is not o/other's PR 7.
+        let err = make(&data, &folder, "o/other", "7", "run-5").unwrap_err();
+        assert!(err.contains("origin is not o/other on GitHub"), "{err}");
+        let err = make(&data, &folder, "", "7", "run-5").unwrap_err();
+        assert!(err.contains("does not name its repository"), "{err}");
+
+        // Nothing was fetched or made.
+        assert!(sh(&user, &["for-each-ref", "refs/nekko-runs"]).is_empty());
+        assert_eq!(sh(&user, &["worktree", "list"]).lines().count(), 1);
+        assert!(!data.exists());
+
+        sh(&user, &["remote", "remove", "origin"]);
+        assert!(make(&data, &folder, "o/r", "7", "run-5").unwrap_err().contains("origin is not o/r"));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_remote_is_compared_by_host_owner_and_name() {
+        let resolve = |h: &str| match h {
+            "github.com-work" | "gh" => Some("github.com".to_string()),
+            h => Some(h.to_string()),
+        };
+        let is = |url: &str| is_github_repo(url, "o/r", resolve);
+        for url in [
+            "https://github.com/o/r.git",
+            "https://github.com/O/R/",
+            "https://x-access-token:abc@github.com/o/r",
+            "git@github.com:o/r.git",
+            "ssh://git@github.com/o/r",
+            "ssh://git@ssh.github.com:443/o/r.git",
+            "git@github.com-work:o/r.git",
+            "gh:o/r",
+        ] {
+            assert!(is(url), "{url}");
+        }
+        for url in [
+            "https://github.com/o/other.git",
+            "https://github.com/x/o/r",
+            "https://gitlab.com/o/r.git",
+            "https://gh/o/r",
+            "https://github.com.example.com/o/r",
+            "https://github.com@example.com/o/r",
+            "https://example.com#@github.com/o/r",
+            "git@github.example.com:o/r.git",
+            "file:///o/r",
+            "/srv/o/r",
+            "",
+        ] {
+            assert!(!is(url), "{url}");
+        }
+        assert!(!is_github_repo("https://github.com/r", "r", resolve));
     }
 
     #[test]
     fn a_left_over_checkout_is_swept() {
         let (base, user, _) = repos("sweep");
         let data = base.join("data");
-        let c = make(&data, &user.to_string_lossy(), "7", "run-4").unwrap();
+        let c = make(&data, &user.to_string_lossy(), "o/r", "7", "run-4").unwrap();
         sweep(&data);
         assert!(!Path::new(c["root"].as_str().unwrap()).exists());
         assert!(!sh(&user, &["worktree", "list"]).contains("run-4"));

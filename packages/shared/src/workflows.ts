@@ -460,14 +460,14 @@ export interface WorkflowTrigger {
   /** cli: the name it answers to. Defaults to the workflow's slug. */
   command?: string;
 
-  /** slack: the channel to listen in, and an optional word that must appear. */
+  /** slack/connector: the channel to listen in; slack: an optional word that must appear. */
   channel?: string;
   keyword?: string;
 
   /** git: which provider, which events, and which repo/branches to accept. */
   provider?: GitProvider;
   events?: GitEvent[];
-  /** `owner/name`; empty means any repo the listener receives. */
+  /** git/connector: `owner/name`; empty means any repo the listener receives. */
   repo?: string;
   /** Branch names or `prefix*` globs; empty means any branch. */
   branches?: string[];
