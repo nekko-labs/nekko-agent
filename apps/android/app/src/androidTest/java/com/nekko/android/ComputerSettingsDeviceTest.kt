@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.performScrollToNode
@@ -25,9 +26,12 @@ import com.nekko.android.ui.screens.ComputerScreen
 import com.nekko.android.ui.screens.ComputersScreen
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Channels
+import com.nekko.protocol.PairingLink
+import com.nekko.protocol.Reach
 import com.nekko.protocol.RelayConfig
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.RelayStatus
+import com.nekko.protocol.RouteChoice
 import com.nekko.protocol.WelcomedDevice
 import com.nekko.protocol.WireJson
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +74,7 @@ class ComputerSettingsDeviceTest {
         override val status = MutableStateFlow(RelayStatus(RelayState.IDLE))
         override val events = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
         override val welcome = MutableSharedFlow<WelcomedDevice>(replay = 1, extraBufferCapacity = 1)
-        override fun connect() { dials += config; status.value = RelayStatus(RelayState.ONLINE) }
+        override fun connect() { dials += config; status.value = RelayStatus(RelayState.ONLINE, route = config.relayUrl) }
         override fun close() { status.value = RelayStatus(RelayState.IDLE) }
         override fun nudge() {}
         override fun reconnect() {}
@@ -83,7 +87,10 @@ class ComputerSettingsDeviceTest {
         compose.waitForIdle()
     }
 
-    private fun pairedRepo(): Pair<ComputersRepository, String> {
+    private fun pairedRepo(
+        pairing: PairingLink = testPairing("wss://studio.ts.net", listOf("wss://relay.nekkoagent.com")),
+        accountReach: List<Reach> = emptyList(),
+    ): Pair<ComputersRepository, String> {
         val repo = ComputersRepository(
             store = object : SecureStore {
                 private val map = HashMap<String, String>()
@@ -94,9 +101,10 @@ class ComputerSettingsDeviceTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
             deviceName = { "Pixel" },
             deriveKey = { _, _ -> ByteArray(32) },
+            accountReach = MutableStateFlow(accountReach),
         )
         val id = runBlocking {
-            val id = repo.pair(testPairing("wss://studio.ts.net", listOf("wss://relay.nekkoagent.com")))
+            val id = repo.pair(pairing)
             repo.rename(id, "Studio Mac")
             repo.load()
             id
@@ -166,6 +174,23 @@ class ComputerSettingsDeviceTest {
         compose.waitUntil(5_000) { !repo.state.value.computers.first { it.id == id }.routeChoice.tailscale }
         compose.onNodeWithTag("computer.route.cloud").assertIsOn()
         compose.onNodeWithTag("computer.route.tailscale").assertIsOff()
+    }
+
+    @Test fun accountRelayIsAvailableForATailscalePairing() {
+        val pairing = testPairing("wss://studio.ts.net")
+        val cloud = "wss://relay.nekkoagent.com"
+        val reach = Reach("studio", "Studio Mac", listOf(cloud), pairing.room, pairing.key, TEST_HOST_KEY)
+        val (repo, id) = pairedRepo(pairing, listOf(reach))
+        runBlocking { repo.setRouteChoice(id, RouteChoice.CLOUD) }
+        compose.setContent { NekkoTheme(dark = true) { ComputerScreen(repo, id, onBack = {}, onProviders = {}) } }
+        compose.waitUntil(10_000) { repo.state.value.liveRoute(id) == cloud }
+        if (InstrumentationRegistry.getArguments().getString("routeEvidence") == "1") shot("account-relay")
+        compose.onNodeWithTag("computer.route.cloud").assertIsOn()
+        compose.onNodeWithTag("computer.route.add-cloud").assertDoesNotExist()
+        scrollTo("computer.route.tailscale")
+        compose.onNodeWithTag("computer.route.tailscale").assertIsOff().assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { repo.routeChoice(id) == RouteChoice.AUTO }
+        compose.onNodeWithTag("computer.route.cloud").assertIsEnabled().assertIsOn()
     }
 
     @Test fun computerPageRenameDialog() {

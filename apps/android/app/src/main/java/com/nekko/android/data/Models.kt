@@ -56,11 +56,14 @@ data class Computer(
      */
     val accountRoutes: List<String> = emptyList(),
 ) {
+    /** All known addresses, in pairing order followed by any the account added. */
+    val allRoutes: List<String> get() = (listOf(relayUrl) + alts + accountRoutes).distinct()
+
     /**
      * The addresses this phone dials, in the pairing's order then any the account added: [routeChoice]'s kinds,
      * or all when that leaves none.
      */
-    val routes: List<String> get() = routeChoice.filter((listOf(relayUrl) + alts + accountRoutes).distinct())
+    val routes: List<String> get() = routeChoice.filter(allRoutes)
 }
 
 /** Secret half of a pairing, kept in [SecureStore] only. */

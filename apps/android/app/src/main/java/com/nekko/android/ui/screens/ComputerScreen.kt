@@ -199,7 +199,7 @@ fun ComputerScreen(repo: ComputersRepository, computerId: String, onBack: () -> 
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).testTag("computer.scroll")) {
             Hero(c, summary, true, s.connOf(c.id))
             val live = s.liveRoute(c.id)
-            com.nekko.android.ui.settings.RouteChoiceGroup(c.name, listOf(c.relayUrl) + c.alts, c.routeChoice, live) { next ->
+            com.nekko.android.ui.settings.RouteChoiceGroup(c.name, c.allRoutes, c.routeChoice, live) { next ->
                 scope.launch { repo.setRouteChoice(c.id, next) }
             }
             Tiles(c, m, active, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

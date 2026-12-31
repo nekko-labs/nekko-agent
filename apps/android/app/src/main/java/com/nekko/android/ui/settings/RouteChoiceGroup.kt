@@ -30,12 +30,12 @@ import com.nekko.protocol.RelayRoute
 /**
  * "Connect through" (#3346): which kinds of route this phone dials to reach one computer, Tailscale
  * and/or Nekko Cloud Relay (both on is `auto`). The last one on can't be turned off, and a kind the
- * pairing link did not carry is off, with one quiet line on how to add it.
+ * neither the pairing nor the account supplies is off, with one quiet line on how to add it.
  */
 @Composable
 fun RouteChoiceGroup(
     computerName: String,
-    /** Every address the pairing carried, before the choice filters them. */
+    /** Every known address, including account routes, before the choice filters them. */
     routes: List<String>,
     choice: RouteChoice,
     liveRoute: String? = null,
