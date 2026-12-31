@@ -89,6 +89,7 @@ export interface ArtifactEntry {
   source: 'linked' | 'written' | 'folder' | 'cloud' | 'shared';
   /** Remote still, or null for a record without a usable local copy. */
   cloudPreview?: string | null;
+  previewRequest?: import('@nekko-agent/shared').LibraryPreviewRequest;
   hasCloudCopy?: boolean;
   /** For a `cloud` file: the computer it came from. */
   device?: string;

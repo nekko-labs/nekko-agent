@@ -119,7 +119,7 @@ app.whenReady().then(async () => {
     await check(`document.querySelector('[data-library-group]').dataset.libraryGroup === 'design' && document.querySelector('[data-artifact-kind]').dataset.artifactKind === 'design'`, 'designs-lead');
     if (!baseline) {
       await check(`document.querySelectorAll('[data-library-group="design"] [data-live-preview="page"] iframe[data-ready]').length === 2`, 'design-tiles-show-the-pages-themselves');
-      await check(`[...document.querySelectorAll('[data-library-group="design"] iframe')].every(f => f.getAttribute('sandbox') === 'allow-scripts allow-forms allow-modals' && getComputedStyle(f).pointerEvents === 'none' && f.tabIndex === -1)`, 'tile-pages-are-sandboxed-and-inert');
+      await check(`[...document.querySelectorAll('[data-library-group="design"] iframe')].every(f => f.getAttribute('sandbox') === '' && getComputedStyle(f).pointerEvents === 'none' && f.tabIndex === -1)`, 'tile-pages-are-sandboxed-and-inert');
       const tileFrames = win.webContents.mainFrame.framesInSubtree.filter(f => f.url.startsWith(origin));
       const held = await Promise.all(tileFrames.map(f => f.executeJavaScript(`document.getAnimations().every(a => a.playState !== 'running')`)));
       report.checks['tiles-hold-their-motion'] = tileFrames.length === 2 && held.every(Boolean);

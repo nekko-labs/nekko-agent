@@ -235,6 +235,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #6204 Library reads two visible previews together (2026-12-31)
+Area: desktop renderer, Library
+Result: fewer original reads in a fixture, not a network or timing measurement
+Conditions: hidden Windows Electron, one run each of `apps/desktop/scripts/library-copies-sandbox.cjs` at `779537b7f` and `dfc9e4e7b`. Only the second fixture offers separate previews for Forest and Lake.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Original reads for Forest and Lake | 2 | 0 |
+| Preview batches for those images | 0 | 1 |
+| Pictures displayed across the Library | 6 | 6 |
+
+Why: on a host with separate previews, the two visible cards can ask for their stills together instead of reading both local copies. The fixture uses a mock bridge. Production egress, time to display and chat cache hit rates remain unmeasured. Source: [#6208](https://github.com/nekko-labs/nekko-agent/pull/6208).
+
 ### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
 Area: iOS, Agents list
 Result: improvement in one list calculation, not a tap-to-screen measurement

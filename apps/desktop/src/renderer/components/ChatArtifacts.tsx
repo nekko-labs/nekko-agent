@@ -1,7 +1,7 @@
 import React from 'react';
 import { RemoteOutput } from './RemoteOutput.js';
 import { useAwayChat } from '../chatPlace.js';
-import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
+import { computerIdOf, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import type { ChatArtifact } from '../chatArtifacts.js';
@@ -10,8 +10,8 @@ import { fileListed, locateFile, locateMovedFile, type ListDir } from '../locate
 import { artifactKind } from '../artifactsIndex.js';
 import { useStore } from '../store.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
-import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
-import { useDevLink, useServedAlive } from '../servedPreviewHooks.js';
+import { isolatedDocument } from './ArtifactPreview.js';
+import { useDevLink } from '../servedPreviewHooks.js';
 import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
@@ -225,74 +225,38 @@ function FileCard({ artifact, sessionId, sandbox, preview }: { artifact: ChatArt
   </div>;
 }
 
-/**
- * A page a reply links to, shown small and always interactive. Once the card
- * nears the viewport the page is served with its folder, the same way the file
- * pane and Library run a page: an opaque-origin sandbox with scripts, no app
- * bridge and no network. It is laid out at a desktop size, scaled to the card,
- * and takes clicks, typing and scrolling like the page itself. Where it cannot
- * be served (no preview server, or the host refuses), the page's text is read
- * and drawn still in a `sandbox=""` frame with no script, network or input,
- * and the picture opens the file pane. In Sandbox nothing on the host is read
- * and the card stays plain.
- */
+/** Inline HTML is a still. Only opening the file may run its scripts. */
 export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtifact; sessionId: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
   const box = React.useRef<HTMLDivElement>(null);
   const near = useNearViewport(box, sandbox);
   const [thumb, setThumb] = React.useState<{ path: string; source?: string; note?: string } | null>(null);
-  const [served, setServed] = React.useState<{ path: string; url: string; id: string } | null>(null);
-  // The path that could not be served: the card falls back to the still picture for it.
-  const [failed, setFailed] = React.useState<string | null>(null);
-  // Bumped when the preview server lets the page go: the card serves it again (#4740).
-  const [epoch, setEpoch] = React.useState(0);
   const frame = React.useRef<HTMLIFrameElement>(null);
   const path = artifact.path;
   const design = artifactKind(path) === 'design';
-  const servable = isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
-  const still = !servable || failed === path;
-
-  // The page runs: served offline with its folder, released when the card goes.
   React.useEffect(() => {
-    if (sandbox || !near || !servable) return;
-    let active = true;
-    let id = '';
-    const release = (served: string) => { void window.nekko.releaseHtmlPreview?.(served).catch(() => {}); };
-    window.nekko.serveHtmlPreview!(path, { internet: false }).then(s => {
-      if (!s?.url) throw new Error('not served');
-      if (!active) { release(s.id); return; }
-      id = s.id;
-      setServed({ path, url: s.url, id: s.id });
-    }).catch(() => { if (active) setFailed(path); });
-    return () => { active = false; if (id) release(id); };
-  }, [path, sandbox, near, servable, epoch]);
-  useServedAlive(served?.path === path ? served.id : null, () => setEpoch((n) => n + 1));
-
-  // Only a page that cannot run is read, to draw it still.
-  React.useEffect(() => {
-    if (sandbox || !near || !still) return;
+    if (sandbox || !near) return;
     let active = true;
     void window.nekko.readFile(path, { kept: true }).then(file => {
       if (active) setThumb({ path, ...htmlThumbnail(file) });
     }).catch(() => { if (active) setThumb({ path, note: tx('Could not read the page') }); });
     return () => { active = false; };
-  }, [path, sandbox, near, still]);
+  }, [path, sandbox, near]);
 
-  const current = !sandbox && still && thumb?.path === path ? thumb : null;
+  const current = !sandbox && thumb?.path === path ? thumb : null;
   const source = current?.source;
-  const live = !sandbox && !still && served?.path === path ? served.url : '';
 
   // Scale the desktop-sized page to the card's width, whatever the card's width.
   React.useEffect(() => {
     const el = box.current;
-    if ((!source && !live) || !el) return;
+    if (!source || !el) return;
     const fit = () => { if (frame.current) frame.current.style.transform = `scale(${el.clientWidth / THUMB_VIEWPORT.width})`; };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [source, live]);
+  }, [source]);
 
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : path);
   const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
@@ -302,20 +266,14 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
   // A click anywhere on the card opens the page beside the chat (#3212); keyboard users have the Open button.
   return <div className="artifact-card artifact-render-card flex w-full min-w-0 flex-col overflow-hidden" role="group" aria-label={`${artifact.title}, HTML page`} data-render-card
     onContextMenu={onContextMenu} onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
-    {live
-      // The running page plays in the card but takes no clicks, so a click on it opens the page.
-      ? <div ref={box} className="artifact-render-thumb relative h-[200px] w-full overflow-hidden" data-render-thumb data-render-live>
-        <iframe ref={frame} title={artifact.title} src={live} sandbox={SERVED_PREVIEW_SANDBOX} referrerPolicy="no-referrer" tabIndex={-1}
-          className="absolute left-0 top-0 border-0 bg-white" style={{ ...frameStyle, pointerEvents: 'none' }} />
-      </div>
-      : <div ref={box} className="artifact-render-thumb relative h-[200px] w-full overflow-hidden" data-render-thumb aria-hidden>
+    <div ref={box} className="artifact-render-thumb relative h-[200px] w-full overflow-hidden" data-render-thumb aria-hidden>
         {source
           ? <iframe ref={frame} title={`${artifact.title} thumbnail`} sandbox="" referrerPolicy="no-referrer" tabIndex={-1} loading="lazy"
             srcDoc={isolatedDocument(source)}
             className="absolute left-0 top-0 border-0 bg-white"
             style={{ ...frameStyle, pointerEvents: 'none' }} />
           : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-ink-soft">{note}</span>}
-      </div>}
+    </div>
     <ChatArtifactFooter title={artifact.title} filename={artifact.filename} copySource={sandbox ? undefined : { path }} chip={artifact.filename.split('.').at(-1)} actions={<>
       {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" />}
       {design && <button type="button" className="artifact-card-action min-h-7 whitespace-nowrap px-2 text-xs disabled:opacity-50" disabled={sandbox} data-open-in-library

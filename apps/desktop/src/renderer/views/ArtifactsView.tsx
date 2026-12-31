@@ -1,3 +1,4 @@
+import { isAttachedFile } from '../sessionCache.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
@@ -426,13 +427,14 @@ export function ArtifactsView() {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('mouseup', mouse); };
   }, []);
   const openPath = selected ? version ?? selected.path : '';
-  const onCanvas = !!selected && selected.kind === 'design' && isHtml(openPath);
 
   // A file shared with you (#4728): its kept copy, found by its share or, opened before the list had it, by its path.
   const sharedEntry = selected
     ? shared.find((e) => (!!selected.shareId && e.shareId === selected.shareId) || e.path.toLowerCase() === selected.path.toLowerCase())
     : undefined;
   const sharedCopy = sharedEntry ? sharedCopies.find((c) => c.id === sharedEntry.shareId) ?? null : null;
+  const external = selected?.source === 'shared' || !!selected?.shareId || !!sharedEntry || isAttachedFile(openPath);
+  const onCanvas = !external && selected?.kind === 'design' && isHtml(openPath);
   // What asking Nekko Cloud for a newer version found, each time one is opened.
   const [copyCheck, setCopyCheck] = useState<CopyCheck | null>(null);
   const sharedId = sharedCopy?.id;
@@ -514,7 +516,7 @@ export function ArtifactsView() {
     return (
       <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
         <button type="button" data-artifact-row className="flex w-full min-w-0 items-center gap-3 px-2 py-1 text-left" onClick={() => select(e)} title={e.path}>
-          <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={thumbOf(e)} enabled={thumbnails} className="h-7 w-7 shrink-0 rounded-md" />
+          <LibraryFileThumbnail previewRequest={e.previewRequest} kind={e.kind} path={e.path} revision={revision} thumbnailData={thumbOf(e)} enabled={thumbnails} className="h-7 w-7 shrink-0 rounded-md" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-ink">{e.title}</span>
             {!listWide && <span className="block truncate text-2xs text-ink-faint">{meta(e)}</span>}
@@ -541,7 +543,7 @@ export function ArtifactsView() {
     return (
     <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
-        <TilePreview enabled={thumbnails} offlineCopy={e.hasCloudCopy} thumbnailData={thumbOf(e)} revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
+        <TilePreview previewRequest={e.previewRequest} enabled={thumbnails} offlineCopy={e.hasCloudCopy} thumbnailData={thumbOf(e)} revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
           <span className="library-tile-title">{e.title}</span>
           <span className="library-tile-meta">{meta(e)}</span>
@@ -733,7 +735,7 @@ export function ArtifactsView() {
                   ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
                   // Another computer's file is a copy: it changes there, never here. So is a file shared with you, unless you may edit it.
-                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
+                  : <FilePane path={openPath} external={external} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
                     live={sharedCopy && selected.kind !== 'design' ? { id: sharedCopy.id, key: sharedCopy.key, own: false, writes: canEdit } : undefined} />}
               </div>
             </>

@@ -5040,5 +5040,14 @@
   "What should move?": "Was soll sich bewegen?",
   "What happens in it?": "Was passiert im Clip?",
   "Last one took {time}": "Das letzte dauerte {time}",
-  "How long the last picture with this model took on this computer": "So lange dauerte das letzte Bild mit diesem Modell auf diesem Computer"
+  "How long the last picture with this model took on this computer": "So lange dauerte das letzte Bild mit diesem Modell auf diesem Computer",
+  "Interactive isolation is unavailable here. Showing a static preview.": "Eine isolierte interaktive Vorschau ist hier nicht verfügbar. Die Vorschau ist statisch.",
+  "Scripts are off for this shared or attached file.": "Für diese freigegebene oder angehängte Datei sind Skripte deaktiviert.",
+  "Preview options": "Vorschauoptionen",
+  "Static preview": "Statische Vorschau",
+  "The isolated preview did not start in time.": "Die isolierte Vorschau ist nicht rechtzeitig gestartet.",
+  "Isolated · network blocked": "Isoliert · Netzwerk gesperrt",
+  "Static preview · scripts off": "Statische Vorschau · Skripte aus",
+  "The interactive canvas could not start. Showing a static preview.": "Die interaktive Leinwand konnte nicht gestartet werden. Die Vorschau ist statisch.",
+  "The design is stopped.": "Das Design wurde angehalten."
 }

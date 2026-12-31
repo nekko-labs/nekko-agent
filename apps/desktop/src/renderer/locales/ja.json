@@ -5040,5 +5040,14 @@
   "What should move?": "どこを動かしますか？",
   "What happens in it?": "どんな場面にしますか？",
   "Last one took {time}": "前回は{time}",
-  "How long the last picture with this model took on this computer": "このコンピュータでこのモデルが前回の画像にかかった時間"
+  "How long the last picture with this model took on this computer": "このコンピュータでこのモデルが前回の画像にかかった時間",
+  "Interactive isolation is unavailable here. Showing a static preview.": "ここでは隔離された環境で操作できないため、静的プレビューを表示しています。",
+  "Scripts are off for this shared or attached file.": "この共有ファイルまたは添付ファイルではスクリプトが無効です。",
+  "Preview options": "プレビューのオプション",
+  "Static preview": "静的プレビュー",
+  "The isolated preview did not start in time.": "隔離環境でのプレビューの起動がタイムアウトしました。",
+  "Isolated · network blocked": "隔離環境 · ネットワーク遮断中",
+  "Static preview · scripts off": "静的プレビュー · スクリプト無効",
+  "The interactive canvas could not start. Showing a static preview.": "インタラクティブキャンバスを起動できなかったため、静的プレビューを表示しています。",
+  "The design is stopped.": "デザインを停止しました。"
 }
