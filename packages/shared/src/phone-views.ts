@@ -12,6 +12,7 @@
 
 import { limitsKeyFor, type SubscriptionLimits } from './limits.js';
 import { claudeCreditsAvailable } from './claude-plan-models.js';
+import { automationShape } from './workflows.js';
 
 /** The limits of these views. */
 export const PHONE_VIEWS = {
@@ -212,6 +213,7 @@ export function phoneWorkflowsView(snapshot: unknown, includeChats = false): Obj
     const out = pickKeys(w, PHONE_WORKFLOW_VIEW);
     cutField(out, 'description');
     out.stepCount = Array.isArray(w.steps) ? w.steps.length : 0;
+    out.shape = automationShape(w);
     return out;
   });
 }

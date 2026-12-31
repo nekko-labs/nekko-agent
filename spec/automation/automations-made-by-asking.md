@@ -17,7 +17,7 @@ area: automation
 ## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
 
 - Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
-- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Nothing else reads it yet.
+- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Fleet and Automations are drawn as [the flow map](flow-map.md). Nothing else reads it yet.
 - The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
 - The setting stays on the computer. Phones cannot see it until a phone screen needs it; then it is added to what a paired computer shows a phone, as Fleet's switch was.
 
@@ -135,6 +135,8 @@ One screen for every new automation. The chat is on the left. The flow is on the
 - **Built in** and **CI runners** stay as tabs beside **Yours**.
 
 ## Opening one
+
+**The flow is built, on [the flow map](flow-map.md) (2026-12-31).** What is below and not said there is still planned.
 
 - Opening a row shows its flow in the whole window, the sentence over it, and the chat folded to its message box. Three tabs: **How it works**, **Results**, **Settings**.
 - **How it works** has the last run written on the blocks and its answer one tap away.

@@ -13,9 +13,11 @@ import { goToGuide, useFleetGuide } from '../components/fleet/openFleetSetup.js'
 import { TeamFleet } from '../components/cloud/OrganizationSettings.js';
 import { ComputerArt } from '../components/fleet/ComputerArt.js';
 import { kindOf } from '../components/fleet/fleetArt.js';
+import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
 import { FleetMap, type MapComputer } from '../components/fleet/FleetMap.js';
 import { FleetPanel, liveWord, nameOf, partLine, TakesWork, totalOf, type Total } from '../components/fleet/FleetPanel.js';
 import { ART, liveOf, useAnswers, useFleetWork, type FleetRow, type Live } from '../components/fleet/fleetRows.js';
+import type { FlowItem } from '../components/flow/flowModel.js';
 import { whenOf, WhenIcon } from '../components/fleet/WhenPicker.js';
 import { hoursLine } from '../fleetHours.js';
 import { UserIcon } from '../icons.js';
@@ -72,11 +74,18 @@ export function FleetView() {
   const openAllocation = (id: string) => { setFocus(id); setTab('allocation'); };
 
   const map = tab === 'map' && !guide;
-  const dots: MapComputer[] = map ? rows.map((r) => ({
+  // The flow map takes the place of the dots and the panel beside them, with the rest of the new automations (#5815).
+  const flow = useFlowMap();
+  const dots: MapComputer[] = map && !flow ? rows.map((r) => ({
     id: r.id, name: nameOf(r), kind: r.kind, state: ART[r.live], person: r.live === 'person',
     word: r.live === 'working' && work.now[r.id]?.[0]?.title || liveWord(r.live),
     waiting: (work.automations[r.id] ?? []).filter((a) => a.waitingSince).length, dim: !!only && totalOf(r.live) !== only,
   })) : [];
+
+  const drawn = JSON.stringify(flow ? rows.map((r) => [r.id, r.kind, ART[r.live], ['free', 'working', 'unknown'].includes(r.live) ? '' : liveWord(r.live)]) : []);
+  const drawnAs = useMemo(() => Object.fromEntries((JSON.parse(drawn) as [string, FleetRow['kind'], (typeof ART)[Live], string][]).map(([id, kind, art, note]) => [id, { kind, art, ...(note ? { note } : {}) }])), [drawn]);
+  const editItem = (i: FlowItem) => { useStore.setState({ workflowFocus: { workflowId: i.id, runId: '', edit: true } }); useStore.getState().setView('workflows'); };
+  const openRunners = () => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); };
 
   return <div className="fleet-page h-full overflow-y-auto" data-fleet-page>
     <div className={`mx-auto flex min-w-0 flex-col px-5 ${map ? 'fleet-page-map h-full pt-8 pb-5' : 'max-w-3xl py-8'}`}>
@@ -92,7 +101,9 @@ export function FleetView() {
         // A fleet shared with people: its computers, members and invitations.
         ...(shared || tab === 'team' ? [{ value: 'team' as const, label: tx('Team') }] : []),
       ]} />
-      {tab === 'map' && <div className="fleet-map-row">
+      {tab === 'map' && flow && <FlowPage page="fleet" looks={drawnAs} onEdit={editItem} onRunners={openRunners}
+        extra={(id) => id && rows.some((r) => r.id === id) ? <button type="button" className="btn" onClick={() => openAllocation(id)}>{tx('Allocation')}</button> : null} />}
+      {tab === 'map' && !flow && <div className="fleet-map-row">
         <FleetMap computers={dots} chosen={chosen} onChoose={(id) => { setChosen(id); if (id) setOnly(null); }} />
         <FleetPanel rows={rows} chosen={chosen} work={work} queue={fleet.queue} only={only} onOnly={setOnly} onChoose={setChosen} onAllocation={openAllocation} onTasks={() => setTab('tasks')} />
       </div>}

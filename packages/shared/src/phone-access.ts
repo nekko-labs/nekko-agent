@@ -12,6 +12,7 @@
  * phone's own app lock is not a boundary; this is.
  */
 
+import { SHAPE_APPS } from './workflows.js';
 import { clientMessageIdOf } from './chat.js';
 import { PHONE_IMAGE_POLICY, phoneImageModels, phoneImageParamsProblem, phoneImageRequestProblem } from './phone-access-image.js';
 import {
@@ -2081,6 +2082,7 @@ export function phoneAccessPolicy() {
     repo: PHONE_REPO_POLICY,
     savedModes: PHONE_SAVED_MODES,
     mediaConfigurations: PHONE_MEDIA_CONFIGURATIONS,
+    shapeApps: [...SHAPE_APPS],
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],

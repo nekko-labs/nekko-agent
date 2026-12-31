@@ -264,7 +264,7 @@ export interface UiState {
   systemAutomationsFocus: boolean;
   /** A workflow run to show when the Workflows view opens (a notification click). */
   ciRunnersFocus: boolean;
-  workflowFocus: { workflowId: string; runId: string } | null;
+  workflowFocus: { workflowId: string; runId: string; edit?: boolean } | null;
   /** A memory note's title to open when the Memory view shows (a chat's memory card). */
   memoryFocus: string | null;
   settings: AppSettings | null;
