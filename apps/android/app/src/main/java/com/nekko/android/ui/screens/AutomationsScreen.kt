@@ -184,9 +184,9 @@ fun AutomationsScreen(
     var stepUp by remember { mutableStateOf<com.nekko.android.ui.security.PendingStepUp?>(null) }
     LaunchedEffect(mapState?.needsStepUp) {
         val d = mapState?.draft
-        if (map != null && mapState?.needsStepUp == true && d != null) {
+        if (map != null && mapState?.needsStepUp == true) {
             stepUp = com.nekko.android.ui.security.PendingStepUp(res.getString(R.string.map_step_up, computer)) { proof ->
-                if (d.proposal is com.nekko.protocol.AutomationProposal.New) map.turnOn(proof) else map.keep(proof)
+                if (d == null) map.turnBackOn(proof) else if (d.proposal is com.nekko.protocol.AutomationProposal.New) map.turnOn(proof) else map.keep(proof)
             }
         }
     }

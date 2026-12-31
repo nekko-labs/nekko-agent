@@ -224,7 +224,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### Setup, and the kinds of message (#5816)
 
-**Status: implemented on the computer, with engine and page tests. Phones still show the run's plain message only.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs) (behind New automations); with the switch off they show the run's plain message only.**
 
 - **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
 - **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
@@ -246,7 +246,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### Pausing itself (#5816)
 
-**Status: implemented on the computer, with engine and page tests. Phones show it as off, without the reason.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs), with **Turn it back on**; with the switch off they show it as off, without the reason.**
 
 - **After 3 failures in a row** (`FAILURES_BEFORE_PAUSE`) of runs nobody started by hand, an automation turns itself off. Schedules and events both count, and so does a run that went in circles.
 - **What does not count:** unfinished setup, signed out, no network, interrupted, too many waiting, waiting for a yes, a no, no answer, and cancelled. These leave the count as it was. A success resets it, also one started by hand, and so does changing the steps or turning it on.

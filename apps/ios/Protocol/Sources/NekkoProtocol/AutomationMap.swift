@@ -49,6 +49,9 @@ public enum FlowNote: Equatable, Codable, Sendable {
     case notRun
     case off
     case waitsUntilFree
+    /// It kept failing and turned itself off.
+    case pausedItself
+    case needs([FlowNeed])
 }
 
 public struct FlowStop: Equatable, Identifiable, Sendable {
@@ -201,7 +204,7 @@ public enum Flow {
         if starts.isEmpty { starts = [FlowStop(key: "t:hand", role: .start, name: .words(.whenYouStartIt))] }
         let status = run?.str("status"), live = status == "running" || status == "waiting"
         var failed: String?
-        if status == "failure" { failed = (run?["steps"]?.array ?? []).first { $0.str("status") == "failure" }?.str("stepId") }
+        if status == "failure" { failed = (run?["steps"]?.array ?? []).last { $0.str("status") == "failure" }?.str("stepId") }
         return starts + steps.map { s in
             var stop = stepStop(s)
             let last = (run?["steps"]?.array ?? []).last { $0.str("stepId") == s.str("id") }
@@ -394,11 +397,25 @@ public struct FlowDetail: Equatable, Sendable {
     public var steps: [JSONValue]
     public var triggers: [JSONValue]
     public var lastRun: JSONValue?
+    public var modelId: String?
+    public var toolAccess: String?
+    /// What it is missing, by name. None from a computer that does not say.
+    public var needs: [FlowNeed] = []
+    public var paused: Paused?
+
+    /// When it turned itself off, and after how many failures in a row.
+    public struct Paused: Equatable, Sendable {
+        public var failures: Int
+        public var since: Int64?
+    }
 
     public static func from(_ v: JSONValue?) -> FlowDetail? {
         guard let w = v?["workflow"], let id = w.str("id") else { return nil }
         return FlowDetail(id: id, name: w.str("name") ?? "", enabled: w.flag("enabled"), updatedAt: w.long("updatedAt"),
-                          steps: w["steps"]?.array ?? [], triggers: w["triggers"]?.array ?? [], lastRun: v?["runs"]?.array?.first)
+                          steps: w["steps"]?.array ?? [], triggers: w["triggers"]?.array ?? [],
+                          lastRun: v?["runs"]?.array?.first { $0.str("status") != "queued" }, modelId: w.str("modelId"), toolAccess: w.str("toolAccess"),
+                          needs: (w["needs"]?.array ?? []).compactMap(FlowNeed.from),
+                          paused: w["autoPaused"].flatMap { p in p.object == nil ? nil : Paused(failures: Int(p.long("failures") ?? 0), since: p.long("since")) })
     }
 
     public var stops: [FlowStop] { Flow.stops(triggers: triggers, steps: steps, run: lastRun) }

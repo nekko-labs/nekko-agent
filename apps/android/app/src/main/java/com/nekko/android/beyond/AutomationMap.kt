@@ -133,8 +133,12 @@ data class MapState(
     val notice: Notice? = null,
     /** A signed call was refused until a second factor is given: the screen asks and calls [keep] or [turnOn] again. */
     val needsStepUp: Boolean = false,
+    /** Run now was sent for these since the map was opened, until their computer lists them again. */
+    val started: Set<String> = emptySet(),
 ) {
     val items: List<FlowItem> get() = computers.flatMap { it.items }
+    /** What the open automation needs its person for. Not while a draft is laid over it: that is what is looked at then. */
+    val problems: List<com.nekko.protocol.FlowProblem> get() = flow?.flow?.takeIf { draft == null && openItem?.state == FlowState.NEEDS }?.let { com.nekko.protocol.FlowFacts.problems(it) }.orEmpty()
     val openItem: FlowItem? get() = open?.let { k -> items.firstOrNull { it.key == k } }
 }
 
@@ -447,6 +451,54 @@ class AutomationMapController(
                 throw e
             } catch (e: Exception) {
                 failed(e) {}
+            } finally {
+                _state.update { it.copy(draftBusy = false) }
+            }
+        }
+    }
+
+    private val starting = mutableSetOf<String>()
+
+    /** Run now, on one the owner already set up: sent at once, never later. */
+    fun runNow(item: FlowItem) {
+        if (item.remote || item.key in _state.value.started) return
+        if (!host.online()) return notice(MapNotice.OFFLINE)
+        if (!starting.add(item.key)) return // a second press before the computer answered
+        scope.launch {
+            try {
+                host.caller.call(if (item.task) Channels.TASK_RUN_NOW else Channels.WORKFLOW_RUN, JsonPrimitive(item.id))
+                _state.update { it.copy(started = it.started + item.key, notice = null) }
+                for (ms in listOf(1_500L, 4_000L, 10_000L, 20_000L)) {
+                    kotlinx.coroutines.delay(ms)
+                    if (host.online()) load()
+                }
+                _state.update { it.copy(started = it.started - item.key) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(started = it.started - item.key) }
+                notice(MapNotice.REFUSED, e.message)
+            } finally {
+                starting -= item.key
+            }
+        }
+    }
+
+    /** Turn an automation that paused itself back on: one signed change, sent once. */
+    fun turnBackOn(stepUp: StepUpProof? = null) {
+        val f = _state.value.flow?.flow ?: return
+        if (f.workflow["autoPaused"] !is JsonObject || _state.value.draftBusy) return
+        if (!host.online()) return notice(MapNotice.OFFLINE)
+        _state.update { it.copy(draftBusy = true, notice = null, needsStepUp = false) }
+        scope.launch {
+            try {
+                val saved = FlowChange.saved(host.change(Channels.WORKFLOW_UPDATE, listOf(JsonPrimitive(f.id), JsonObject(mapOf("enabled" to JsonPrimitive(true)))), stepUp))
+                notice(if (saved) MapNotice.ON else MapNotice.NOT_SAVED)
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed(e) { load() }
             } finally {
                 _state.update { it.copy(draftBusy = false) }
             }

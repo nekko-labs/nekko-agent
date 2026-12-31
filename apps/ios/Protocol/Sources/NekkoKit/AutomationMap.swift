@@ -217,6 +217,15 @@ public final class AutomationMapModel {
         return item.stops
     }
 
+    /// The open automation as it was read, when its computer gave it.
+    public var detail: FlowDetail? { if case .ready(let d) = flow { return d } else { return nil } }
+
+    /// What the open automation needs its person for. Not while a draft is laid over it: that is what is looked at then.
+    public var problems: [FlowProblem] {
+        guard proposal == nil, let k = openKey, items.first(where: { $0.key == k })?.state == .needs else { return [] }
+        return detail?.problems ?? []
+    }
+
     /// What the draft is, as stops to draw: a new automation's, or the open one's with the change on it.
     public var draftStops: [FlowStop] {
         guard let proposal, proposal.isNew else { return [] }
@@ -374,6 +383,26 @@ public final class AutomationMapModel {
         } catch {
             notice = .failed(store.readable(error).localizedDescription)
         }
+    }
+
+    /// Turn an automation that paused itself back on: one signed change, sent once.
+    public func turnBackOn() async {
+        guard let d = detail, d.paused != nil, !d.enabled, !working else { return }
+        guard store.conn == .online else { notice = .offline; return }
+        working = true
+        notice = nil
+        defer { working = false }
+        do {
+            let saved = try await store.call(guarded: Channels.workflowUpdate, [.string(d.id), ["enabled": true]])
+            notice = saved.isNull ? .notSaved : .turnedOn
+        } catch let e as ChangeRefused {
+            notice = .refused(e.message)
+            return
+        } catch {
+            notice = .maybeSaved
+        }
+        await load()
+        if let k = openKey, let item = items.first(where: { $0.key == k }) { await readFlow(item) }
     }
 
     // MARK: Undo, Keep, Turn on

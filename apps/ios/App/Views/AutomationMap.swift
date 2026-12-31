@@ -16,6 +16,7 @@ struct AutomationMapView: View {
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
+    @State private var stepHeights: [String: CGFloat] = [:]
     @State private var text = ""
     @State private var lens: String?
     @State private var anchors: [String: LineAnchor] = [:]
@@ -26,6 +27,7 @@ struct AutomationMapView: View {
     @FocusState private var typing: Bool
 
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let space = "map"
 
     /// Read again when the active computer changes, or any computer comes or goes.
@@ -37,7 +39,8 @@ struct AutomationMapView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 700
+            // Two columns need room for words: at the accessibility sizes only a large iPad on its side has it.
+            let wide = geo.size.width >= (typeSize.isAccessibilitySize && height != .compact ? 1100 : 700)
             if wide, height == .compact {
                 // A phone on its side is too short for a box across the bottom: it goes under what is open, and the list keeps its height.
                 HStack(spacing: 0) {
@@ -141,15 +144,18 @@ struct AutomationMapView: View {
             ZStack(alignment: .topLeading) {
                 // Behind the words, so a line never crosses what a step says.
                 if !railApps.isEmpty { LinesCanvas(anchors: anchors, rail: rail, lit: lit, animate: animates) }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if showOpenInline, let item = open { openInline(item) } else { list }
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if showOpenInline, let item = open { openInline(item) } else { list }
+                        }
+                        .padding(.leading, 16).padding(.trailing, railApps.isEmpty ? 16 : AppRail.width + 12)
+                        .padding(.bottom, 24)
                     }
-                    .padding(.leading, 16).padding(.trailing, railApps.isEmpty ? 16 : AppRail.width + 12)
-                    .padding(.bottom, 24)
+                    .scrollDismissesKeyboard(.interactively)
+                    .pawRefreshable { await model.load() }
+                    .task(id: model.step) { await showStep(reader, room: geo.size.height) }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .pawRefreshable { await model.load() }
                 if !railApps.isEmpty { railView(height: geo.size.height) }
             }
             .coordinateSpace(name: space)
@@ -157,6 +163,17 @@ struct AutomationMapView: View {
             .onPreferenceChange(RailFrames.self) { rail = $0 }
             .clipped()
         }
+    }
+
+    /// A tapped step low on the screen opens below the message box: move just enough to show it.
+    private func showStep(_ reader: ScrollViewProxy, room: CGFloat) async {
+        guard let step = model.step else { return }
+        // Once the step is open and its tag has made the message box taller.
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        // One taller than the room there is starts at its top.
+        let anchor: UnitPoint? = stepHeights[step, default: 0] > room ? .top : nil
+        if reduceMotion { reader.scrollTo(step, anchor: anchor) } else { withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(step, anchor: anchor) } }
     }
 
     /// Dots travel only on what runs, while it is seen, in the foreground, and never with reduced motion.
@@ -323,7 +340,8 @@ struct AutomationMapView: View {
                         Label("Close", systemImage: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
                             .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
-                    openBody(item)
+                    .accessibilityIdentifier("map.back")
+                    openBody(item, full: true)
                 } else {
                     Text("Tap an automation to open it here.").font(.subheadline).foregroundStyle(palette.inkSoft).padding(.top, 24)
                 }
@@ -331,6 +349,8 @@ struct AutomationMapView: View {
             .padding(16)
         }
         .frame(maxWidth: .infinity)
+        // Nothing of it shows below the message box.
+        .clipped()
         .accessibilityIdentifier("map.pane")
     }
 
@@ -339,10 +359,12 @@ struct AutomationMapView: View {
     }
 
     private func openNote(_ item: FlowItem) -> some View {
-        Text(MapText.note(item.note)).font(.footnote).foregroundStyle(palette.inkSoft)
+        // Once it is read, what it needs has a name.
+        let named: FlowNote = if case .needs = item.note, let n = model.detail?.needs, !n.isEmpty { .needs(n) } else { item.note }
+        return Text(MapText.note(named)).font(.footnote).foregroundStyle(palette.inkSoft)
     }
 
-    @ViewBuilder private func openBody(_ item: FlowItem) -> some View {
+    @ViewBuilder private func openBody(_ item: FlowItem, full: Bool = false) -> some View {
         let stops = model.stops
         Text(item.title).font(.title2.weight(.bold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
         // On two lines when one is too narrow, so no word is broken.
@@ -361,10 +383,16 @@ struct AutomationMapView: View {
             Text("Open on the computer to see what each step does.").font(.footnote).foregroundStyle(palette.inkSoft).padding(.bottom, 6)
         default: EmptyView()
         }
+        if let d = model.detail, !model.problems.isEmpty {
+            ProblemView(problems: model.problems, detail: d, computer: model.name(of: item.computer) ?? model.activeName, working: model.working) { Task { await model.turnBackOn() } }
+        }
         ForEach(Array(stops.enumerated()), id: \.element.key) { i, s in
-            StopRow(stop: s, selected: model.step == s.key, last: i == stops.count - 1, older: { if case .older = model.flow { true } else { false } }(), space: space) {
+            StopRow(stop: s, selected: model.step == s.key, last: i == stops.count - 1, older: { if case .older = model.flow { true } else { false } }(), space: space,
+                    detail: model.detail, full: full) {
                 model.pick(step: s.key)
             }
+            .id(s.key)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stepHeights[s.key] = $0 }
             if let b = model.bubble, b.at == s.key { bubbleView(b).padding(.bottom, 12) }
         }
         if !item.remote, item.state != .off || item.isTask {
@@ -448,7 +476,8 @@ struct AutomationMapView: View {
                     dockButton(p.isNew ? String(localized: "Turn on") : String(localized: "Keep"), prominent: true, id: p.isNew ? "map.turnOn" : "map.keep") {
                         Task { if p.isNew { await model.turnOn() } else { await model.keep() } }
                     }
-                    .frame(maxWidth: .infinity)
+                    // A button, not a bar, where the screen is wide.
+                    .frame(maxWidth: 420)
                 }
             }
         }

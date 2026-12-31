@@ -19,11 +19,13 @@ public struct ListedAutomation: Equatable, Codable, Sendable {
     public var taskStatus: String?
     public var shape: [String]?
     public var sessionId: String?
+    /// Why it needs its person, in the computer's fixed words (`automationWhy`): `paused`, `needs:connector:gmail`, `run:network`.
+    public var why: [String]?
 
     public init(id: String, name: String, source: Source = .workflow, enabled: Bool = true, lastRunAt: Int64? = nil, lastStatus: String? = nil,
-                nextRunAt: Int64? = nil, waitingSince: Int64? = nil, taskStatus: String? = nil, shape: [String]? = nil, sessionId: String? = nil) {
+                nextRunAt: Int64? = nil, waitingSince: Int64? = nil, taskStatus: String? = nil, shape: [String]? = nil, sessionId: String? = nil, why: [String]? = nil) {
         self.id = id; self.name = name; self.source = source; self.enabled = enabled; self.lastRunAt = lastRunAt; self.lastStatus = lastStatus
-        self.nextRunAt = nextRunAt; self.waitingSince = waitingSince; self.taskStatus = taskStatus; self.shape = shape; self.sessionId = sessionId
+        self.nextRunAt = nextRunAt; self.waitingSince = waitingSince; self.taskStatus = taskStatus; self.shape = shape; self.sessionId = sessionId; self.why = why
     }
 
     /// The workflows, then the tasks the list does not already have by the same id.
@@ -32,7 +34,7 @@ public struct ListedAutomation: Equatable, Codable, Sendable {
             guard let id = w.str("id"), let name = w.str("name") else { return nil }
             return ListedAutomation(id: id, name: name, enabled: w.flag("enabled"), lastRunAt: w.long("lastRunAt"), lastStatus: w.str("lastStatus"),
                                     nextRunAt: w.long("nextRunAt"), waitingSince: w.long("waitingSince"),
-                                    shape: w["shape"]?.array.map { $0.compactMap(\.string) })
+                                    shape: w["shape"]?.array.map { $0.compactMap(\.string) }, why: w["why"]?.array.map { $0.compactMap(\.string) })
         }
         let known = Set(flows.map(\.id))
         let rest: [ListedAutomation] = (tasks?.array ?? []).compactMap { t in
@@ -87,8 +89,10 @@ public enum FlowItems {
         return starts.contains(where: { $0.kind != "manual" && $0.kind != "cli" }) ? .event : .hand
     }
 
-    /// How it is doing, from what a list says (`stateOf`). A list carries no word of what an automation needs
-    /// (a missing connection, a pause it made itself), so those show as ready or stopped by their last run.
+    /// Stops that are nobody's to put right: the next run tries again (`stateOf`).
+    static let passing: Set<String> = ["run:network", "run:interrupted", "run:busy"]
+
+    /// How it is doing, from what a list says (`stateOf`). A computer from before `why` says only that it stopped.
     public static func state(_ l: ListedAutomation) -> (FlowState, FlowNote) {
         let ran: FlowNote = l.lastRunAt.map { .ran(at: $0) } ?? .notRun
         if l.source == .task {
@@ -104,8 +108,11 @@ public enum FlowItems {
         }
         if l.lastStatus == "running" || l.lastStatus == "queued" { return (.running, .running(since: nil)) }
         if l.lastStatus == "waiting" { return (.needs, .waitsForYes) }
-        if !l.enabled { return (.off, .off) }
-        if l.lastStatus == "failure" { return (.needs, .stopped(at: l.lastRunAt)) }
+        let why = l.why ?? []
+        if !l.enabled { return why.contains("paused") ? (.needs, .pausedItself) : (.off, .off) }
+        let needs = why.compactMap(FlowNeed.from(word:))
+        if !needs.isEmpty { return (.needs, .needs(needs)) }
+        if l.lastStatus == "failure", passing.isDisjoint(with: why) { return (.needs, .stopped(at: l.lastRunAt)) }
         if l.waitingSince != nil { return (.waiting, .waitsUntilFree) }
         return (.ready, ran)
     }
