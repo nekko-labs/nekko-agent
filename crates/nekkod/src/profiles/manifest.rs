@@ -72,6 +72,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "workflow-runs.json",
     "workflow-cursors.json",
     "workflow-events.json",
+    "workflow-paused.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",
@@ -254,6 +255,20 @@ mod tests {
             .filter(|n| level_of(n).is_none())
             .collect();
         assert!(missing.is_empty(), "not in PROFILE_ENTRIES or MACHINE_ENTRIES: {missing:?}");
+    }
+
+    /// The lists agree with each other, so a file in none of them passes the tests
+    /// above (#6133). This one reads the names the automation engine uses.
+    #[test]
+    fn every_file_the_automation_engine_names_is_classified() {
+        let engine = include_str!("../../../nekko-automation/src/workflows.rs");
+        let names: std::collections::BTreeSet<&str> = engine
+            .match_indices(".json\"")
+            .filter_map(|(at, _)| engine[..at].rfind('"').map(|start| &engine[start + 1..at + ".json".len()]))
+            .collect();
+        assert!(names.contains("workflows.json") && names.contains("workflow-paused.json"), "{names:?}");
+        let missing: Vec<&&str> = names.iter().filter(|n| level_of(n) != Some(Level::Profile)).collect();
+        assert!(missing.is_empty(), "add to PROFILE_ENTRIES: {missing:?}");
     }
 
     /// The desktop app's move of an older data folder knows these names; the

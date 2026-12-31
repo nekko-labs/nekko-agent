@@ -7,8 +7,10 @@
 //! chat for the whole run and report their outcome with a PASS/FAIL token.
 //! Definitions live in `workflows.json`, run history in `workflow-runs.json`
 //! (capped per workflow), connector-poll cursors in `workflow-cursors.json`,
-//! the events of unfinished runs in `workflow-events.json`; this process is
-//! their only writer.
+//! the events of unfinished runs in `workflow-events.json`, where runs that wait
+//! for a yes carry on from in `workflow-paused.json`; this process is their only
+//! writer. Delete everything and the move to profiles know each by name
+//! (nekkod `profiles/manifest.rs`).
 
 use crate::approval;
 use crate::json::{self, num};
@@ -473,7 +475,8 @@ impl Workflows {
         self.read_list("workflow-runs.json")
     }
 
-    /// Where each run that waits for a yes carries on from, by run id.
+    /// Where each run that waits for a yes carries on from, by run id: its event
+    /// and what its steps returned, so the file is owner-only.
     fn load_paused(&self) -> Map<String, Value> {
         match json::read_json(&self.dir.join("workflow-paused.json")) {
             Some(Value::Object(m)) => m,
@@ -482,7 +485,7 @@ impl Workflows {
     }
 
     fn write_paused(&self, paused: Map<String, Value>) -> bool {
-        json::write_json(&self.dir.join("workflow-paused.json"), &Value::Object(paused)).is_ok()
+        json::write_json_private(&self.dir.join("workflow-paused.json"), &Value::Object(paused)).is_ok()
     }
 
     fn write_workflows(&self, list: &[Value]) {
