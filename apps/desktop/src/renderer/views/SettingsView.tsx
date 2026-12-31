@@ -28,7 +28,7 @@ import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } fro
 import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { BrowserSettings } from '../components/BrowserSettings.js';
-import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget, useFreshInstructions } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
@@ -1185,6 +1185,7 @@ function WorktreeList() {
 
 /** Your standing instructions, sent on every turn. */
 function SystemPromptSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  useFreshInstructions();
   return (
     <SettingsSection id="customization" title={tx('System prompt')} help={tx('Additional standing instructions for how Nekko should work with you.')}>
       <PromptField label={tx('System prompt')} value={settings.systemInstructions ?? ''} save={(systemInstructions) => update({ systemInstructions })} />

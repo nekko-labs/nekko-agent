@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { saveSettings } from '../settingsIndex.js';
+import { saveSettings, useFreshInstructions } from '../settingsIndex.js';
 import { readTone, TONES, withTone, type ExperienceTone } from '../experienceTone.js';
 import { CheckIcon } from '../icons.js';
 import { useStore } from '../store.js';
@@ -20,6 +20,7 @@ const NAMES = Object.keys(TONES) as ExperienceTone[];
 /** Customize > Tone: Nekko in each tone, and one reply that changes with it. */
 export function ToneChoice() {
   useTexts();
+  useFreshInstructions();
   const saved = useStore((s) => readTone(s.settings?.systemInstructions ?? ''));
   // Shown at once; the saved tone again when the save ends, so a failed one goes back.
   const [picked, setPicked] = useState<ExperienceTone | null>(null);

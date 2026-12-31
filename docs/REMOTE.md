@@ -831,11 +831,11 @@ changes how the computer itself is set up:
   servers and hooks. Everything not on the allowed list is refused too, with an error that starts
   *Not allowed from a paired phone*.
 - **Settings a phone may change:** the chat mode for new chats (Always ask, Ask when it matters or No restrictions), what the chat pane's top-right button does (Archive or Delete),
-  whether deleting asks first, and voice on/off and its language. An update that touches any other
+  whether deleting asks first, the tone your agents reply in (one of the five in Customize, by name), and voice on/off and its language. An update that touches any other
   setting is refused as a whole: nothing in it is applied.
 - **Settings a phone can read:** only the theme and accents, the default and starred models, your
   saved prompts (name and text), whether automations are paused, and the settings above. API keys, tokens, provider details, folders, hooks, guardrails and your
-  instructions never leave the computer this way; provider lists arrive as name and type only.
+  instructions never leave the computer this way (a phone gets the tone's name, and picking another changes only the tone); provider lists arrive as name and type only.
 - **A chat's changes, read only, only if you allow it:** with *Let phones see changes* on (off
   unless you turn it on, in Remote access on the computer), a phone can see a diff of the files the
   agent changed in a chat. Your computer works out the diff and sends only that: short paths, a
