@@ -32,6 +32,7 @@ class Notices(private val context: Context) {
     private val needsYou = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val waitingNotices = HashMap<String, EventNotice>()
     private var attentionComputer: String? = null
+    private val ended = EndedChats()
 
     /** Reconcile local notifications with actual waiting inputs, including resolutions missed offline. */
     @Synchronized fun syncAttention(computer: String?, waiting: List<EventNotice>, silent: Boolean, authoritative: Boolean = true, resolved: Set<String> = emptySet()) {
@@ -101,22 +102,25 @@ class Notices(private val context: Context) {
 
     fun post(n: EventNotice, silent: Boolean = false) {
         if (!allowed()) return
+        // One chat is named and opens; with more, the notification counts them and opens the list.
+        val counts = if (n.needsYou) null else ended.add(n.sessionId, n.event).takeIf { it.all > 1 }
         val notification = NotificationCompat.Builder(context, if (n.needsYou) CHANNEL_NEEDS_YOU else CHANNEL_REPLIES)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title(n))
-            .setContentText(text(n))
+            .setContentTitle(counts?.let(::endedTitle) ?: title(n))
+            .setContentText(if (counts == null) text(n) else context.getString(R.string.chat_notice_open_to_see))
             .setCategory(if (n.needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (n.needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             // Text is already free of content; PRIVATE still hides it on a secure lock screen.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(!n.needsYou)
             .setOngoing(n.needsYou)
-            .setOnlyAlertOnce(n.needsYou)
+            // A chat that ends while the notification is up only updates it: no second sound.
+            .setOnlyAlertOnce(true)
             .setSilent(silent)
             // Android launchers may show this as a number or just a dot. One unit per chat.
             .setNumber(if (n.needsYou) 1 else 0)
             .setBadgeIconType(if (n.needsYou) NotificationCompat.BADGE_ICON_SMALL else NotificationCompat.BADGE_ICON_NONE)
-            .setContentIntent(openChat(n.sessionId))
+            .setContentIntent(if (counts == null) openChat(n.sessionId) else openApp())
             .apply {
                 if (n.needsYou) addExtras(android.os.Bundle().apply {
                     putString(EXTRA_COMPUTER, attentionComputer)
@@ -136,10 +140,25 @@ class Notices(private val context: Context) {
         if (n.needsYou) needsYou[E2E.activityTag(n.sessionId)] = n.sessionId
         try {
             // A reply cannot replace a waiting notification, nor can a racing dismissal cancel the reply.
-            manager.notify(EventNotice.tag(n.sessionId), if (n.needsYou) ID_EVENT else ID_REPLY, notification)
+            if (n.needsYou) manager.notify(EventNotice.tag(n.sessionId), ID_EVENT, notification)
+            else manager.notify(TAG_ENDED, ID_REPLY, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the post.
         }
+    }
+
+    /** "7 chats finished, 1 stopped with an error", for more than one chat. */
+    private fun endedTitle(c: EndedChats.Counts): String = when {
+        c.failed == 0 -> context.getString(R.string.chat_notice_ended_finished, c.finished)
+        c.finished == 0 -> context.getString(R.string.chat_notice_ended_failed, c.failed)
+        c.finished == 1 -> context.getString(R.string.chat_notice_ended_one_and_failed, c.failed)
+        else -> context.getString(R.string.chat_notice_ended_both, c.finished, c.failed)
+    }
+
+    /** The app is open: its chat list says what finished, and the next count starts at one. */
+    fun clearEnded() {
+        ended.clear()
+        manager.cancel(TAG_ENDED, ID_REPLY)
     }
 
     /**
@@ -525,6 +544,8 @@ class Notices(private val context: Context) {
 
         private const val EXTRA_COMPUTER = "attention.computer"
         const val TAG_TEST = "test"
+        /** The one notification about finished and failed chats. */
+        const val TAG_ENDED = "ended"
 
         /** The start of [EventNotice]'s line for a chat without a title. */
         private const val A_CHAT_ON = "A chat on "

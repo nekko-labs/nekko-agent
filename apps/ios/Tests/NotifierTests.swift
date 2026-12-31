@@ -126,6 +126,28 @@ final class NotifierTests: XCTestCase {
         XCTAssertNil(delivery.requests.last?.content.sound)
     }
 
+    /// 19 finished chats are one entry, under the id the relay's pushes use.
+    func testFinishedChatsShareOneQuietNotificationPerComputer() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        func end(_ chat: String, failed: Bool = false, on computer: String = "mac") {
+            let e: AgentEvent = failed ? .error(sessionId: chat, message: "rate limited") : .done(sessionId: chat, messageId: nil)
+            notifier.post(e, chatTitle: "Chat \(chat)", computer: "Studio Mac", hideContent: false, computerId: computer, finishedId: "entry-\(computer)")
+        }
+        end("a"); end("b"); end("b"); end("c", failed: true); end("a", on: "pc")
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.map(\.identifier), ["entry-mac", "entry-mac", "entry-mac", "entry-pc"])
+        XCTAssertEqual(delivery.requests.map(\.content.body), ["Finished on Studio Mac.", "2 chats finished", "2 chats finished, 1 stopped with an error", "Finished on Studio Mac."])
+        XCTAssertTrue(delivery.requests.allSatisfy { $0.content.sound == nil })
+        XCTAssertEqual(delivery.requests.map(\.content.interruptionLevel), [.passive, .passive, .active, .passive])
+        XCTAssertEqual(delivery.requests[0].content.userInfo["sessionId"] as? String, "a", "one chat: a tap opens it")
+        XCTAssertNil(delivery.requests[1].content.userInfo["sessionId"], "several: a tap opens the list")
+        notifier.clearFinished()
+        end("d")
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.last?.content.body, "Finished on Studio Mac.", "opening the app starts the count again")
+    }
+
     /// iOS refused a timed request just after install, and the app still said it was shown (#4581).
     func testTheTestNotificationGoesOutAtOnceAndSaysWhenIOSRefusesIt() async throws {
         let delivery = Delivery()

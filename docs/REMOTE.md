@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. Finished and failed replies share one notification per computer that counts the chats, so they never pile up. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -741,7 +741,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > permission) has a switch for **Approvals and questions**, **Finished replies** and **Failed
 > replies**, and sends that notification while you're out of the app. **Send a test notification**
 > shows one at once. When an approval or a question is answered elsewhere (the desktop, another phone)
-> or its run ends, its notification goes away by itself. Notifications say what happened and in which chat, never the reply, the
+> or its run ends, its notification goes away by itself. Finished and failed replies share one
+> notification: it names the chat while there is one, then counts them, and goes when you open the app. Notifications say what happened and in which chat, never the reply, the
 > command or the question; with the app lock on they don't name the chat either, and tapping one opens
 > the chat through the lock. Without push (not built yet), these only arrive while the phone is still
 > connected. If Android restricts Nekko in the background, Settings says so and opens the app's

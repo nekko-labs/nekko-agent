@@ -199,6 +199,10 @@
     <string name="chat_notice_staying_connected">Bleibt verbunden</string>
     <string name="chat_notice_reply_ready">Antwort fertig</string>
     <string name="chat_notice_reply_failed">Antwort fehlgeschlagen</string>
+    <string name="chat_notice_ended_finished">%1$d Chats fertig</string>
+    <string name="chat_notice_ended_failed">%1$d Chats mit einem Fehler beendet</string>
+    <string name="chat_notice_ended_one_and_failed">1 Chat fertig, %1$d mit einem Fehler beendet</string>
+    <string name="chat_notice_ended_both">%1$d Chats fertig, %2$d mit einem Fehler beendet</string>
     <string name="chat_notice_question_waiting">Frage wartet</string>
     <string name="chat_notice_approval_needed">Freigabe nötig</string>
     <string name="chat_notice_open_to_see">Öffne Nekko, um es zu sehen.</string>
