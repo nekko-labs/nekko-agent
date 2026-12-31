@@ -143,14 +143,20 @@ struct ProfileRow: View {
 
     private var detail: String {
         guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device.") }
-        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
+        let plan: String
+        switch account.plan {
+        case "team": plan = String(localized: "Enterprise")
+        case "trial": plan = String(localized: "Trial")
+        case "pro": plan = String(localized: "Pro")
+        default: plan = String(localized: "Free")
+        }
         let sync: String
         switch cloud.phase {
         case .idle: sync = String(localized: "Up to date")
         case .syncing: sync = String(localized: "Syncing…")
         case .needsJoin: sync = String(localized: "Add this iPhone")
         case .awaitingApproval: sync = String(localized: "Waiting for approval")
-        case .needsPlan: sync = String(localized: "Sync isn’t included")
+        case .needsPlan: sync = account.plan == "free" ? String(localized: "Sync with Pro") : String(localized: "Sync unavailable")
         case .notSetUp: sync = String(localized: "Turn sync on on your computer")
         case .error: sync = String(localized: "Needs attention")
         case .signedOut: sync = ""

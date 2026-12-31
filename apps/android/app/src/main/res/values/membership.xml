@@ -1,4 +1,8 @@
 <resources>
+    <string name="membership_pro">Pro</string>
+    <string name="membership_free">Free</string>
+    <string name="membership_trial">Trial</string>
+    <string name="membership_enterprise">Enterprise</string>
     <string name="membership_relay">Nekko Relay · Connect without a VPN</string>
     <string name="membership_sync">Sync · Continue chats on another device</string>
     <string name="membership_recommended">Recommended</string>

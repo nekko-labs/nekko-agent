@@ -26,10 +26,10 @@ import com.nekko.protocol.RelayRoute
 @Composable
 internal fun Membership(plan: String, expanded: Boolean = false) {
     val title = when (plan) {
-        "pro" -> R.string.account_plan_pro
-        "team" -> R.string.account_plan_enterprise
-        "trial" -> R.string.account_plan_trial
-        else -> R.string.account_plan_free
+        "pro" -> R.string.membership_pro
+        "team" -> R.string.membership_enterprise
+        "trial" -> R.string.membership_trial
+        else -> R.string.membership_free
     }
     val p = Nekko.palette
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -46,7 +46,7 @@ internal fun Membership(plan: String, expanded: Boolean = false) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(painterResource(icon), null, Modifier.size(20.dp), tint = p.accent)
                     Text(stringResource(text), Modifier.weight(1f), color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                    if (title == R.string.account_plan_free) Text(stringResource(R.string.account_plan_pro), color = p.accent)
+                    if (title == R.string.membership_free) Text(stringResource(R.string.membership_pro), color = p.accent)
                 }
             }
         }
