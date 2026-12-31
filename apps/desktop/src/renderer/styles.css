@@ -3174,11 +3174,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 /* New words fade in through these steps, newest first (useWordFade): opaque
    paper-to-ink mixes, so a word reads the same over prose and over code. The
    accent wave that drifted through the letters was dropped (#4747): its
-   text-clipped fill repainted the whole reply for every word. */
-::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, var(--paper)); }
-::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
-::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
-::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
+   text-clipped fill repainted the whole reply for every word. On the live reply
+   only, whose text inherits them: a bare ::highlight() is matched and styled for
+   every element of the app on every restyle, which slowed each chat switch (#1998). */
+.word-fade::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, var(--paper)); }
+.word-fade::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
+.word-fade::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
+.word-fade::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
 
 .msg-ai {
   overflow-wrap: anywhere;
@@ -3329,8 +3331,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .chat-search-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* No focus ring or tint on the field: only a line under it shows where to type. */
 .chat-search-input, .chat-search-input:focus, .chat-search-input:focus-visible { outline: none; box-shadow: none; }
-::highlight(nekko-chat-search) { background-color: color-mix(in srgb, var(--highlight) 32%, transparent); color: inherit; }
-::highlight(nekko-chat-search-current) { background-color: var(--highlight); color: #1b1304; }
+:root[data-search-highlights] ::highlight(nekko-chat-search) { background-color: color-mix(in srgb, var(--highlight) 32%, transparent); color: inherit; }
+:root[data-search-highlights] ::highlight(nekko-chat-search-current) { background-color: var(--highlight); color: #1b1304; }
 /* Search within Settings (icon in the Appearance header + floating bar). */
 .settings-search-btn { display: inline-flex; align-items: center; justify-content: center; height: 28px; width: 28px; border-radius: 6px; color: var(--ink-faint); }
 @media (hover: hover) {
@@ -3399,8 +3401,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .settings-search-pop { position: fixed; z-index: 60; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; box-sizing: border-box; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); }
 .settings-search-input { flex: 1; min-width: 0; background: transparent; font-size: var(--text-sm); color: var(--ink); }
 .settings-search-input, .settings-search-input:focus, .settings-search-input:focus-visible { outline: none; box-shadow: none; }
-::highlight(nekko-settings-search) { background-color: color-mix(in srgb, var(--highlight) 32%, transparent); color: inherit; }
-::highlight(nekko-settings-search-current) { background-color: var(--highlight); color: #1b1304; }
+:root[data-search-highlights] ::highlight(nekko-settings-search) { background-color: color-mix(in srgb, var(--highlight) 32%, transparent); color: inherit; }
+:root[data-search-highlights] ::highlight(nekko-settings-search-current) { background-color: var(--highlight); color: #1b1304; }
 
 /* One windowed transcript row (VirtualTranscript). It contains its children's
    margins, so its measured height is exactly the space it takes; the gap to
