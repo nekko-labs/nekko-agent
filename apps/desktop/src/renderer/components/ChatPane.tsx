@@ -4005,7 +4005,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   // The message box as a panel: not on a new chat's greeting.
   const panel = panelWanted && !cleanStart;
-  // The box's bottom row (Run on, folder, Configurations, the model, the context meter). Under the bar on the card; in the bar of a panel.
+  // The box's bottom row (folder, Configurations, the model, the context meter). Under the bar on the card; in the bar of a panel.
   // Photo and Voice run on this computer and keep no folder: their row is Configurations and the model.
   const agentRow = !imageMode && !voiceMode;
   // Video keeps the folder and the chat's own model (its agent still talks); its Configurations chip replaces the Mode chip.
@@ -4019,7 +4019,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
                   {panelMode && session && <ConfigurationsChip session={session} open={configurationsOpen} onToggle={() => setConfigurationsOpen(!configurationsOpen)} busy={streaming} />}
                   {modelInRow && modelControls}
-                  {modelInRow && canMoveChat(session) && <RunOnPicker chip session={session} disabled={streaming || !!firstDraftSending} />}
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
                     {session?.interpret && <button type="button" className="ctl-toggle whitespace-nowrap" aria-pressed="true" data-interpret-chip title={tx('Every message is translated into the other language. Click to stop.')} aria-label={tx('Translating {languages}. Stop', { languages: interpretLabel(session.interpret) })}
@@ -5031,6 +5030,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </>)}
                   {(header || wallWindow || modeInBar) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
+                      {/* Where it runs comes before what it does: +, Run on, then the mode. */}
+                      {modelInRow && canMoveChat(session) && <RunOnPicker chip session={session} disabled={streaming || !!firstDraftSending} />}
                       {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive} />}
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>

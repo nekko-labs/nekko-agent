@@ -3,15 +3,15 @@ import { useStore } from '../../store.js';
 import { GfSendIcon } from '../../gentleface-icons.js';
 import { ConnectorIcon } from '../../connectorIcons.js';
 import { CloseIcon, PlusIcon } from '../../icons.js';
-import { runWords } from '../../automationProposal.js';
 import { tx, useTexts } from '../../texts.js';
 import { here } from '../../views/fleetRouting.js';
 import { FlowCanvas, type FlowViewProps } from './FlowCanvas.js';
 import { openChat } from './flowActions.js';
+import { hasDetails, ItemDetails, ItemHead, MapDetails } from './FlowDetails.js';
 import { FlowList } from './FlowList.js';
 import { layoutFlow, type Measure } from './flowLayout.js';
 import { appName, appsOf, hits, KINDS, STATES, stopsWith, TAG_ORDER, tagged, YOU, type FlowItem, type FlowKind, type FlowPage as Page, type FlowState, type Names, type Stop, type TagKind } from './flowModel.js';
-import { Bubble, ItemActions, Problem, problemOf, StateWord } from './flowParts.js';
+import { Bubble, ItemActions, problemOf, StateWord } from './flowParts.js';
 import { DRAFT_KEY, useFlowScope } from './flowScope.js';
 import { KittHead } from './KittHead.js';
 import { askAgent } from './kittChat.js';
@@ -65,11 +65,10 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   useTexts();
   const data = useFlowData(looks);
   const scope = useFlowScope();
-  const { tags, open, step, saying, draft, camera, enter, tap, openItem, pickStep, out, look, drop } = scope;
+  const { tags, open, step, saying, draft, camera, across, setAcross, enter, tap, openItem, pickStep, out, look, drop } = scope;
   const host = useRef<HTMLDivElement>(null);
   const measure = useMeasure(host);
   const [width, setWidth] = useState(0), narrow = width > 0 && width < NARROW;
-  const [noteH, setNoteH] = useState(0);
   useLayoutEffect(() => { enter(page); }, [page, enter]);
   useLayoutEffect(() => {
     const el = host.current;
@@ -111,16 +110,15 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   const scoped = !!opened || tagged(tags);
   const picked = opened?.stops.find((s) => s.key === step);
   const problem = problemOf(opened);
-  const last = (opened?.stops.length ?? 1) - 1;
+  // In one column, the details stand under the stop they are about.
   const noteAfter = !opened ? -1 : draft ? Math.max(0, opened.stops.reduce((at, s, n) => (s.change && s.change !== 'removed' ? n : at), 0))
-    : saying ? (saying.at ? Math.max(0, opened.stops.findIndex((s) => s.key === saying.at)) : last)
     : picked ? opened.stops.indexOf(picked) : problem ?? -1;
   const itemKey = useCallback((id: string) => `${here}/${id}`, []);
   const status = (i: FlowItem) => (i.state === 'ready' ? '' : tx(STATES[i.state]));
   const layout = useMemo(() => layoutFlow({
-    page, people: data.people, computers: data.computers, items, open: opened?.key ?? null, scoped, app: tags.app, status, measure, actions: 48, width,
-    lit: (i) => (opened ? i.key === opened.key : hits(i, tags)), note: noteAfter >= 0 ? { after: noteAfter, height: noteH + 12 } : null,
-  }), [page, data.people, data.computers, items, opened, scoped, tags, measure, noteAfter, noteH, width]);
+    page, people: data.people, computers: data.computers, items, open: opened?.key ?? null, scoped, app: tags.app, status, measure, width, across: across && !narrow,
+    lit: (i) => (opened ? i.key === opened.key : hits(i, tags)),
+  }), [page, data.people, data.computers, items, opened, scoped, tags, measure, width, across, narrow]);
 
   const ask = (text: string) => {
     const t = text.trim();
@@ -130,14 +128,12 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   };
   const onItem = (i: FlowItem) => { if (i.kind === 'agent') openChat(i.sessionId!); else openItem(i.key); };
   const onStep = (s: Stop) => pickStep(s.key);
-  const detail = picked && opened?.workflow && !draft ? <StepDetail item={opened} stop={picked} onAsk={ask} /> : null;
-  const note = !opened || noteAfter < 0 ? null
-    : <Bubble saying={saying} draft={draft} itemKey={itemKey}>{!draft && !saying && <>{(!detail || opened.stops.indexOf(picked!) === problem) && <Problem item={opened} />}{detail}</>}</Bubble>;
-  const view: FlowViewProps = {
-    page, layout, people, computers, tags, scoped, step, note, noteAfter, onNoteHeight: setNoteH, onItem, onStep, onOut: out,
-    onTag: (kind, value) => tap(kind, value, items),
-    actions: opened ? <ItemActions item={opened} onEdit={onEdit} onRunners={onRunners} /> : null,
-  };
+  const full = opened && hasDetails(opened) && <ItemDetails item={opened} picked={picked} draft={draft} itemKey={itemKey} onAsk={ask} brief={narrow} />;
+  const actions = opened && <ItemActions item={opened} onEdit={onEdit} onRunners={onRunners} />;
+  const view: FlowViewProps = { page, layout, people, computers, tags, scoped, step, onItem, onStep, onOut: out, onTag: (kind, value) => tap(kind, value, items) };
+  // Kitt names what it speaks about; pressing the name shows that in full.
+  const told = opened?.stops.find((s) => s.key === saying?.at), about = opened && saying ? { name: told?.name ?? opened.title, stop: told } : undefined;
+  const direction = <button type="button" className="flow-direction" data-flow-direction={across ? 'across' : 'down'} title={across ? tx('Steps run left to right. Switch to top to bottom.') : tx('Steps run top to bottom. Switch to left to right.')} onClick={() => setAcross(!across)}>{across ? tx('Left to right') : tx('Top to bottom')}</button>;
   const empty = data.ready && page === 'automations' && !items.length;
 
   return (
@@ -146,11 +142,15 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
         {extra?.(tags.computer)}
         {onNew && <button type="button" className="btn btn-primary shrink-0" aria-label={tx('New automation')} onClick={onNew}>{narrow ? <PlusIcon className="h-4 w-4" /> : tx('New automation')}</button>}
       </Filters>
-      <div className="flow-body">
+      <div className="flow-body" data-open={(!!opened && !narrow) || undefined} data-across={across || undefined}>
         {empty ? <p className="flow-empty">{tx('No automations yet. Say below what you want done, and when.')}</p>
-          : narrow ? <FlowList {...view} /> : <FlowCanvas {...view} camera={camera} onCamera={look} />}
+          : narrow ? <FlowList {...view} actions={actions} note={full} noteAfter={noteAfter} />
+            : <div className="flow-split">
+              <FlowCanvas {...view} camera={camera} onCamera={look} tools={direction} />
+              {opened && <MapDetails label={opened.title} head={opened.key !== DRAFT_KEY && <ItemHead item={opened} actions={actions} />}>{full}</MapDetails>}
+            </div>}
         <div className="flow-foot">
-          {!opened && saying && <Bubble saying={saying} itemKey={itemKey} />}
+          {saying && (saying.text || saying.busy || saying.undo || saying.chat) && <Bubble saying={saying} about={about} onAbout={() => useFlowScope.setState({ step: told?.key ?? null })} />}
           <AskBox names={names} opened={opened} picked={picked} onAsk={ask} onDrop={drop} />
         </div>
       </div>
@@ -168,20 +168,6 @@ function Filters({ page, items, tags, narrow, onTag, children }: { page: Page; i
     <div role="group" aria-label={tx('Filters')}>{narrow ? <>{byState}{byKind}</> : <>{byKind}{byState}</>}</div>
     <div className="flow-filters-end">{children}</div>
   </div>;
-}
-
-/** What one step does, in full, and a way to change it by saying so. */
-function StepDetail({ item, stop, onAsk }: { item: FlowItem; stop: Stop; onAsk: (text: string) => void }) {
-  const steps = item.workflow!.steps, step = steps.find((s) => s.id === stop.stepId);
-  const raw = step && (step.kind === 'action' ? Object.values(step.params ?? {}).filter(Boolean).join('\n') : step.kind === 'skill' ? [step.run, step.args].filter(Boolean).join(' ') : step.run);
-  // Another step's result by that step's name; a command stays exactly as it runs.
-  const text = raw && (step.kind === 'shell' ? raw : runWords({ kind: 'approve' }, raw, steps));
-  const first = tx('Ask me first');
-  return <>
-    <p>{step ? tx('Tell me what to change here, or what to add after it.') : tx('Tell me when it should start instead.')}</p>
-    {text && <div className={`flow-step-text overflow-y-auto${step?.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{text}</div>}
-    {step && step.kind !== 'approve' && <div className="flow-acts"><button type="button" className="btn btn-outline" onClick={() => onAsk(tx('Ask me before this step runs, and wait for my yes.'))}>{first}</button></div>}
-  </>;
 }
 
 function AskBox({ names, opened, picked, onAsk, onDrop }: { names: Names; opened?: FlowItem; picked?: Stop; onAsk: (text: string) => void; onDrop: (what: TagKind | 'open' | 'step') => void }) {

@@ -13,7 +13,10 @@ import { KindIcon, StateWord, StopGlyph, StopWords, Strip } from './flowParts.js
  * one column that scrolls, computers as its headings, and the apps on a rail
  * that stays at the right edge, so every line still ends at its app.
  */
-export function FlowList(props: FlowViewProps) {
+export function FlowList(props: FlowViewProps & {
+  /** The picked stop in full, under the stop at `noteAfter`, and the buttons under the open line. */
+  note: React.ReactNode; noteAfter: number; actions: React.ReactNode;
+}) {
   const { page, layout, people, computers, tags, scoped, step, onTag, onItem, onStep, note, noteAfter, actions } = props;
   const box = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null), rail = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
@@ -58,18 +61,22 @@ export function FlowList(props: FlowViewProps) {
     if (open) scroll.current?.querySelector(`[data-flow-item="${CSS.escape(open)}"]`)?.scrollIntoView?.({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [open]);
 
-  // What is said under a stop is brought clear of the message box as it arrives and grows.
+  // What is said under a stop is kept in sight as it arrives and grows.
   const was = useRef(open);
   useLayoutEffect(() => {
-    const same = was.current === open, el = scroll.current?.querySelector('.flow-say');
+    const same = was.current === open, list = scroll.current, el = list?.querySelector<HTMLElement>('.flow-inline');
     was.current = open;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!list || !el || typeof ResizeObserver === 'undefined') return;
     let first = !same;
     const seen = new ResizeObserver(() => {
       if (first) { first = false; return; }
-      el.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      // A draft's buttons first; what is longer than the page starts at its stop.
+      const keep = el.querySelector('[data-proposal-yes]'), long = el.offsetHeight > list.clientHeight - 80;
+      (keep ?? (long ? el.parentElement! : el)).scrollIntoView?.({ block: long && !keep ? 'start' : 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
     });
     seen.observe(el);
+    // What Kitt says takes room from the page.
+    seen.observe(list);
     return () => seen.disconnect();
   }, [open, step, noteAfter]);
 
@@ -133,7 +140,7 @@ function Line({ item, step, onStep, note, after }: { item: FlowItem; step: strin
       const same = { className: 'flow-stop', 'data-role': s.role, 'data-did': s.did, 'data-change': s.change, 'data-flow-stop': s.key, ...(s.app && s.change !== 'removed' ? { 'data-flow-from': `${item.key}:${s.key}`, 'data-flow-apps': s.app, 'data-flow-look': s.change ? 'new' : 'lit', 'data-flow-run': '1' } : {}) };
       return <li key={s.key}>
         {item.remote || item.runner ? <div {...same}>{inner}</div> : <button type="button" {...same} aria-pressed={step === s.key} onClick={() => onStep(s, item)}>{inner}</button>}
-        {after === n && note}
+        {after === n && note && <div className="flow-inline">{note}</div>}
       </li>;
     })}
   </ol>;
