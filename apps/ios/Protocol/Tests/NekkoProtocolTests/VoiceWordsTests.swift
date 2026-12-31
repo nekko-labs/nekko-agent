@@ -3,6 +3,16 @@ import XCTest
 @testable import NekkoProtocol
 
 final class VoiceWordsTests: XCTestCase {
+    func testPersonalAliasesSurviveReloadWithoutChangingOtherDictionaries() throws {
+        var lists = VoiceLists()
+        lists.add(word: "Nekko")
+        lists.setHeard("Nekko", "echo, neck oh")
+        let patch = try XCTUnwrap(lists.patch(from: VoiceLists()))
+        let saved = VoiceLists.from(patch["voice"])
+        XCTAssertEqual(VoiceWords.fix("Echo and neck oh", own: saved.words), "Nekko and Nekko")
+        XCTAssertEqual(VoiceWords.fix("an echo", own: []), "an echo")
+    }
+
     private func fixture(_ name: String) throws -> JSONValue {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<6 { root.deleteLastPathComponent() }

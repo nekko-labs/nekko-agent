@@ -17,6 +17,11 @@ public struct VoiceSegmenter {
     private var lastVoicedEnd = 0
     private var silent = 0
 
+    // A transcription cut (including the 30 s cap) is not a conversation boundary.
+    // Count quiet audio across cuts, not wall time spent waiting for recognition.
+    private var remainingTurnSamples = 0
+    public var turnInProgress: Bool { remainingTurnSamples > 0 }
+
     /// `silenceSeconds` is clamped to 0.3...5, as on the desktop.
     public init(sampleRate: Double, silenceSeconds: Double, maxSeconds: Double = 30, threshold: Float) {
         self.sampleRate = sampleRate
@@ -38,6 +43,7 @@ public struct VoiceSegmenter {
     public mutating func flush() -> [Float]? {
         if let segment = drain(final: true) { return segment }
         let segment = isKeepable ? buffer : nil
+        remainingTurnSamples = 0
         reset()
         return segment
     }
@@ -65,10 +71,12 @@ public struct VoiceSegmenter {
             let rms = (chunk.reduce(0) { $0 + $1 * $1 } / Float(chunk.count)).squareRoot()
             buffer += chunk
             if rms > threshold {
+                remainingTurnSamples = Int(sampleRate * 2.4)
                 firstVoiced = firstVoiced ?? buffer.count - chunk.count
                 lastVoicedEnd = buffer.count
                 silent = 0
             } else {
+                remainingTurnSamples = max(0, remainingTurnSamples - chunk.count)
                 silent += chunk.count
             }
             if firstVoiced == nil {

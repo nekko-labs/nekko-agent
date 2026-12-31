@@ -830,6 +830,44 @@ public final class CloudSync {
         return true
     }
 
+    /// Keep normal deltas and cold restores to one request. Resolve a warm replay's
+    /// missing pictures before advancing the cursor or applying any part of this page.
+    private func pullPage(token t: String, replay: Bool) async throws -> JSONValue {
+        let url = "/v1/sync/pull?since=\(state.cursor)&limit=200"
+        let skip = !libraryEnabled || libraryFiles == nil
+        let deferred = skip || replay
+        let page = try await request("GET", path(deferred ? url + "&previews=defer" : url), token: t)
+        guard deferred, !skip, page["previewBatches"]?.bool == true, case .object(var fields) = page,
+              var rows = page["objects"]?.array else { return page }
+        var missing: [Int] = []
+        for (index, row) in rows.enumerated() {
+            guard row.str("collection") == "library-preview", row.str("blob") == nil,
+                  let id = row.str("objectId") else { continue }
+            let replaced = rows.contains { $0.str("collection") == "library" && $0.str("objectId") == id && $0.long("revision") != state.revisions[id] }
+            if replaced || !libraryEntries.contains(where: { $0.id == id && $0.hasThumb && $0.previewRevision == row.long("revision") }) {
+                missing.append(index)
+            }
+        }
+        for start in stride(from: 0, to: missing.count, by: 32) {
+            let chunk = missing.dropFirst(start).prefix(32)
+            let ids = chunk.compactMap { rows[$0]["objectId"] }
+            let batch = try await request("POST", path("/v1/sync/previews"), json: .object(["objectIds": .array(ids)]), token: t)
+            for index in chunk {
+                let marker = rows[index]
+                guard let match = batch["objects"]?.array?.first(where: { row in
+                    row.str("blob") != nil && row.str("collection") == "library-preview" && row.str("objectId") == marker.str("objectId") &&
+                    row.long("keyId") == marker.long("keyId") && row.long("seq") == marker.long("seq") && row.long("revision") == marker.long("revision")
+                }) else {
+                    // The file changed or disappeared between the two requests. Retry from the same position.
+                    return try await request("GET", path(url), token: t)
+                }
+                rows[index] = match
+            }
+        }
+        fields["objects"] = .array(rows)
+        return .object(fields)
+    }
+
     /// Pull and apply everything new. False when it stopped at a record under a
     /// newer key epoch than this iPhone holds (it stays unread until then).
     private func pull(token t: String, backfillReach: Bool = false) async throws -> Bool {
@@ -842,9 +880,11 @@ public final class CloudSync {
             saveLibrary()
             save()
         }
+        let replay = state.cursor == 0 && libraryEntries.contains { $0.hasThumb && $0.previewRevision > 0 }
         while true {
             let since = state.cursor
-            let page = try await request("GET", path("/v1/sync/pull?since=\(since)&limit=200"), token: t)
+            let page = try await pullPage(token: t, replay: replay)
+            guard account?.id == accountId else { throw CloudError(message: "Account changed while syncing.") }
             let objects = page["objects"]?.array ?? []
             for o in objects {
                 if let kid = o.long("keyId"), kid > Int64(state.keyId ?? 0) { return false }
