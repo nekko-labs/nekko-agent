@@ -395,13 +395,23 @@ pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
 
 /// `matchWorkflows(list, e)`: every enabled workflow the event should start.
 pub fn match_workflows<'a>(list: &'a [Value], e: &Value) -> Vec<&'a Value> {
+    matching(list, e, |_| true)
+}
+
+/// The enabled workflows an event found by polling trigger `trigger_id` should
+/// start: the one with that trigger (or each, if a hand-written file shares the id).
+pub fn match_polled<'a>(list: &'a [Value], trigger_id: &str, e: &Value) -> Vec<&'a Value> {
+    matching(list, e, |t| nekko_js::display(t.get("id").unwrap_or(&Value::Null)) == trigger_id)
+}
+
+fn matching<'a>(list: &'a [Value], e: &Value, asked: impl Fn(&Value) -> bool) -> Vec<&'a Value> {
     list.iter()
         .filter(|wf| {
             truthy(wf.get("enabled"))
                 && wf
                     .get("triggers")
                     .and_then(Value::as_array)
-                    .is_some_and(|ts| ts.iter().any(|t| trigger_accepts(wf, t, e)))
+                    .is_some_and(|ts| ts.iter().any(|t| asked(t) && trigger_accepts(wf, t, e)))
         })
         .collect()
 }

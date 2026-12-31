@@ -72,6 +72,8 @@ The template ships a disarmed **Connector** trigger as the starter:
    - An event starts only automations whose trigger names its repo (in any case) or leaves **Repo**
      empty. An event that carries no repo never starts a trigger that names one. Slack
      **Channel** works the same way.
+   - Each trigger is checked on its own, and what it finds starts only its own automation. Two
+     automations watching the same repo and event each run once per event.
 3. **Poll every N minutes** defaults to 1. Each new matching event starts a run; a late or
    duplicated page can't refire (events are deduped by id, and the cursor survives restarts).
    Each event is stored before its run starts, so quitting mid-run doesn't run it again.

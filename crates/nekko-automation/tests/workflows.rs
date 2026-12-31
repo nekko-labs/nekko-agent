@@ -1422,8 +1422,9 @@ async fn a_run_waits_to_start_until_it_is_saved_as_started() {
 #[tokio::test]
 async fn one_polls_events_run_one_after_another_across_automations() {
     let (engine, fake, dir, gate) = held_polls("one-at-a-time").await;
+    // The same trigger id, as a copied file can have: one poll serves both.
     engine
-        .create(&json!({ "name": "Only two", "triggers": [{ "id": "t2", "kind": "connector", "connector": "github", "event": "pr_opened", "filter": "second", "pollIntervalMs": 1e12 }],
+        .create(&json!({ "name": "Only two", "triggers": [{ "id": "t1", "kind": "connector", "connector": "github", "event": "pr_opened", "filter": "second", "pollIntervalMs": 1e12 }],
             "steps": [{ "id": "o", "name": "o", "kind": "shell", "run": "other {{trigger.number}}" }] }))
         .await
         .unwrap();
@@ -2659,5 +2660,36 @@ async fn a_sent_event_matches_its_repo_in_any_case_and_needs_one_when_the_trigge
     assert_eq!(started(json!("alice/app")).await, ["run any", "run named"]);
     assert_eq!(started(json!("alice/other")).await, ["run any"]);
     assert_eq!(started(Value::Null).await, ["run any"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn two_automations_on_one_repo_each_run_once() {
+    let (engine, fake, dir) = engine_with("poll-once", connected());
+    let pr = || json!({ "connector": "github", "event": "pr_opened", "repo": "o/r", "pollIntervalMs": 0 });
+    watch(&engine, "a", pr()).await;
+    watch(&engine, "b", pr()).await;
+
+    // Both polls find the same event.
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), one_event("pr_opened")]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run a", "run b"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_event_does_not_start_an_any_repo_automation_it_was_not_polled_for() {
+    let (engine, fake, dir) = engine_with("poll-any", connected());
+    watch(&engine, "named", json!({ "connector": "github", "event": "pr_opened", "repo": "o/a", "pollIntervalMs": 0 }))
+        .await;
+    watch(&engine, "any", json!({ "connector": "github", "event": "pr_opened", "pollIntervalMs": 0 })).await;
+
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(commands(&fake), ["run named"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

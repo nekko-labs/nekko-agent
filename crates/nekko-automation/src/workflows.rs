@@ -1353,8 +1353,9 @@ impl Workflows {
         Place::Queued(Queued { run_id, line })
     }
 
-    /// Store a queued run for each workflow these polled events start, in
-    /// order, with the trigger's new `position`; each event with its runs.
+    /// Store a queued run for each of these polled events the trigger accepts,
+    /// in order, with the trigger's new `position`; each event with its runs.
+    /// Only the polled trigger is asked: every other one has its own poll.
     /// Nothing runs yet: the caller saves that position first. If they cannot
     /// be stored, none is accepted and the next poll brings them back.
     fn accept_polled(
@@ -1370,7 +1371,7 @@ impl Workflows {
         let mut accepted = Vec::new();
         let mut stored = Vec::new();
         for event in events {
-            let runs: Vec<Value> = match_workflows(&list, event)
+            let runs: Vec<Value> = rules::match_polled(&list, trigger_id, event)
                 .into_iter()
                 .filter(|wf| may_start(wf, "connector", settings))
                 .map(|wf| self.queued_run(id_of(wf).unwrap_or(""), &json!("connector"), Some(event)))
