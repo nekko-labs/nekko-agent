@@ -27,7 +27,8 @@ export function localHtmlPreview(options: HtmlPreviewServerOptions) {
       }
       if (!hostname) throw new Error('The preview needs the address this page was opened at.');
       try {
-        const served = await server.serve(args[0] as string, { internet: flag('internet'), controls: flag('controls'), edit: flag('edit') });
+        const source = typeof opts === 'object' && opts !== null && 'source' in opts ? opts.source : undefined;
+        const served = await server.serve(args[0] as string, { internet: flag('internet'), controls: flag('controls'), edit: flag('edit'), ...(typeof source === 'string' ? { source } : {}) });
         return { id: served.id, url: `http://${hostname}:${served.port}${served.path}` };
       } catch (e) {
         throw new Error(e instanceof HtmlPreviewRefusal ? e.message : 'The preview server could not start.');

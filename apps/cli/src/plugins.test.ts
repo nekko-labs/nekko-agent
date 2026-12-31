@@ -105,7 +105,7 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
     pluginsToolAccess: vi.fn(async () => ({ folders: [], policy: "ask" as const })),
     pluginsSetToolAccess: vi.fn(async (_id: string, access: PluginToolAccess) => access),
     customizationsGet: vi.fn(async () => ({
-      format: 1 as const, pieces: { model: "hide" as const }, placements: {}, deviceOnly: [],
+      format: 1 as const, pieces: { model: "hide" as const }, placements: {},
       theme: { mode: "dark" as const, preset: "dark", accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
       nav: { order: null, views: null },
     })),

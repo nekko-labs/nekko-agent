@@ -101,7 +101,7 @@ export function SavedConfigurations({ mode, session, onChange, busy }: { mode: M
             {mine.map((c) => (
               <li key={c.id} className="flex items-center gap-1" data-saved-configuration={c.id}>
                 <button type="button" className="photo-menu-row quiet-row min-w-0 flex-1" aria-pressed={active?.id === c.id} onClick={() => { close(); void apply(c); }}>
-                  <span className="min-w-0 truncate text-xs">{c.name}</span>
+                  <span className="min-w-0 break-words text-xs">{c.name}</span>
                   {active?.id === c.id && <CheckIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
                 </button>
                 <button type="button" className={`grid h-6 w-6 shrink-0 place-items-center rounded hover:text-ink ${starred === c.id ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={starred === c.id} data-config-default={c.id}

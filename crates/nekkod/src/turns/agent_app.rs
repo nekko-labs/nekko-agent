@@ -317,10 +317,22 @@ impl ChatHost {
                 self.ask(&call, &reason, severity, &folders).await
             }
         };
+        // The protocol's answer has no room for the reason here either.
+        let allow = allow && !self.controls_a_refused_app(&tool, &input).await;
         if allow && kind == "execute" {
             self.0.execute_grants.fetch_add(1, Ordering::SeqCst);
         }
         Ok(outcome(allow, &options))
+    }
+
+    /// Whether the command controls a Mac app the person did not allow (app_control.rs).
+    async fn controls_a_refused_app(&self, tool: &str, input: &Value) -> bool {
+        let Some(command) = str_at(input, "command").filter(|c| !c.is_empty()) else { return false };
+        let no = self.0.turns.app_control_refusal(&self.0.shared, "bash", command, Some(self.0.app.id)).await;
+        if no.is_some() {
+            self.audit(tool, input, "denied", json!({ "via": "system permission" }));
+        }
+        no.is_some()
     }
 
     /// The folders the chat may reach now: the settings' folders as they stand,
@@ -487,6 +499,9 @@ impl ChatHost {
             if !allowed {
                 return Err(rpc_denied("The user did not allow this command."));
             }
+        }
+        if let Some(no) = self.0.turns.app_control_refusal(&self.0.shared, "bash", &line, Some(self.0.app.id)).await {
+            return Err(rpc_denied(&no));
         }
 
         let path = acp::which(command).map_or_else(|| command.to_string(), |p| p.to_string_lossy().into_owned());

@@ -22,6 +22,7 @@ export const PHONE_AUTOMATION_CHANNELS: readonly string[] = [
   'task:create',
   'task:delete',
   'task:update',
+  'workflow:answer',
   'workflow:cancel',
   'workflow:create',
   'workflow:delete',
@@ -33,14 +34,19 @@ export const PHONE_AUTOMATION_CHANNELS: readonly string[] = [
  * this phone has the yes, `automations:flow [workflowId]` gives one automation
  * to draw. A computer from before #5832 refuses both with `channel-denied`,
  * which is how a phone knows it cannot change automations there.
+ *
+ * `automations:waiting` lists the runs that wait for a yes (#5806), each with
+ * all it asks about, and `automations:file [runId, hash, index]` is one of the
+ * files it shows. An older computer refuses both the same way: the phone says
+ * to answer there.
  */
-export const PHONE_AUTOMATION_READ_CHANNELS: readonly string[] = ['automations:access', 'automations:flow'];
+export const PHONE_AUTOMATION_READ_CHANNELS: readonly string[] = ['automations:access', 'automations:file', 'automations:flow', 'automations:waiting'];
 
 /** What a phone may send, key by key. A key that is not here refuses the whole call. */
 export const PHONE_AUTOMATION_KEYS = {
   workflow: ['category', 'description', 'enabled', 'localModelOnly', 'modelId', 'name', 'notify', 'prCheckout', 'providerId', 'runPolicy', 'steps', 'toolAccess', 'triggers', 'workspaceId'],
   task: ['condition', 'intervalMs', 'keepAlive', 'kind', 'modelId', 'prompt', 'providerId', 'runAt', 'runPolicy', 'title', 'workspaceId'],
-  step: ['allowedTools', 'args', 'continueOnError', 'cwd', 'id', 'kind', 'modelId', 'name', 'onFailure', 'onSuccess', 'params', 'providerId', 'retries', 'run', 'timeoutSec', 'tools', 'when', 'with'],
+  step: ['allowedTools', 'args', 'continueOnError', 'cwd', 'editable', 'files', 'id', 'kind', 'modelId', 'name', 'onFailure', 'onSuccess', 'params', 'providerId', 'retries', 'run', 'timeoutSec', 'tools', 'waitHours', 'when', 'with'],
   trigger: ['action', 'actor', 'branches', 'channel', 'command', 'connector', 'cron', 'enabled', 'event', 'events', 'filter', 'id', 'includeDrafts', 'intervalMs', 'keyword', 'kind', 'pollIntervalMs', 'provider', 'repo', 'runAt', 'startAt'],
   /** `automations:flow`: the workflow's own fields beside `steps` and `triggers`. */
   flow: ['category', 'createdAt', 'description', 'enabled', 'id', 'lastRunAt', 'lastStatus', 'localModelOnly', 'modelId', 'name', 'nextRunAt', 'notify', 'prCheckout', 'providerId', 'runCount', 'runPolicy', 'toolAccess', 'updatedAt', 'waitingSince', 'workspaceId'],
@@ -61,9 +67,70 @@ export const PHONE_AUTOMATION_LIMITS = {
   runs: 20,
   runSteps: 100,
   outputChars: 600,
+  /** `automations:waiting`: the most runs in one reply, the oldest question first. */
+  waitingRuns: 100,
+  /** A file to approve: past this a phone cannot show all of it, so it cannot say yes. */
+  approvalFileBytes: 4 * 1024 * 1024,
+  /** The same for text, which a phone lays out whole. */
+  approvalTextBytes: 200_000,
+  /** `automationAnswers`: the cards one `session:setOptions` may answer. */
+  answers: 20,
   /** After *Not now* or *Take back* the computer does not ask about that phone again for this long. */
   askAgainMs: 10 * 60 * 1000,
 } as const;
+
+/**
+ * Whether a phone's `automationAnswers` (`session:setOptions`) is one it may send: what the person did with the
+ * drafts of a chat, by tool-call id. The computer adds them to the ones it has.
+ */
+export function phoneAutomationAnswersOk(value: unknown): boolean {
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  // eslint-disable-next-line no-control-regex
+  const id = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v.length <= PHONE_AUTOMATION_LIMITS.nameChars && !/[\u0000-\u001f\u007f-\u009f]/.test(v);
+  if (!isObj(value)) return false;
+  const all = Object.entries(value);
+  return all.length > 0 && all.length <= PHONE_AUTOMATION_LIMITS.answers && all.every(([call, a]) =>
+    id(call) && isObj(a) && (a.did === 'on' || a.did === 'kept' || a.did === 'dismissed') &&
+    Object.entries(a).every(([k, v]) => k === 'did' || (k === 'workflowId' && id(v))));
+}
+
+/**
+ * `toolResult.automation` as a phone gets it (#5804). `draft` holds only what `workflow:create` takes from a phone, so it
+ * is sent back as it came. A `change` is laid over the automation the phone reads with `automations:flow`
+ * (`editedStep`, `replacedByStart`), unless its `updatedAt` is another by then, and sent as `workflow:update`.
+ * `atComputer`: something in it was left out or hidden, so it is answered there. A paired computer gets neither.
+ */
+export type PhoneAutomationProposal =
+  | {
+    kind: 'new';
+    /** When it was drafted (epoch ms). */
+    at: number;
+    draft: {
+      name: string;
+      steps: PhoneFlowStep[];
+      triggers: PhoneFlowTrigger[];
+      toolAccess?: WorkflowToolAccess | null;
+      notify?: WorkflowNotify;
+      [key: string]: unknown;
+    };
+    /** Why the chat's own model may not run it with nobody there: the person picks another. */
+    refused?: string;
+    atComputer?: true;
+  }
+  | {
+    kind: 'change';
+    at: number;
+    workflowId: string;
+    name: string;
+    updatedAt: number | null;
+    /** `AutomationChange` with hidden values marked. */
+    patch: {
+      steps?: Array<{ add: PhoneFlowStep } | { keep: string; set?: Partial<PhoneFlowStep>; unset?: string[] }>;
+      triggers?: PhoneFlowTrigger[];
+      [key: string]: unknown;
+    };
+    atComputer?: true;
+  };
 
 /** The policy as data, for the Rust gate. */
 export function phoneAutomationsPolicy() {
@@ -138,4 +205,34 @@ export interface PhoneAutomationFlow {
     steps: Array<{ stepId: string; status: WorkflowStepStatus; attempt: number; startedAt: number; endedAt?: number; sessionId?: string; output?: string; error?: string }>;
     [key: string]: unknown;
   }>;
+}
+
+/** Why a phone cannot show all of what is asked, and so may not say yes: it holds what looks like a key, or it is too large. */
+export type PhoneApprovalBlock = 'hidden' | 'size';
+
+/** `automations:waiting`: a run that waits for a yes. */
+export interface PhoneWaitingRun {
+  runId: string;
+  workflowId: string;
+  /** The automation, and the step that asks. */
+  name: string;
+  step: string;
+  /** Names this exact question: `workflow:answer` carries it back. */
+  hash: string;
+  /** All of it, unless `blocked` is `hidden`. */
+  text: string;
+  /** The text may be changed with the yes. */
+  editable?: true;
+  /** It asks again because a file changed. */
+  changed?: true;
+  askedAt: number;
+  expiresAt: number;
+  files: Array<{ name: string; size: number; blocked?: PhoneApprovalBlock }>;
+  blocked?: PhoneApprovalBlock;
+}
+
+/** `workflow:answer [{ runId, hash, yes, text? }]`, as a phone hears it. */
+export interface PhoneAnswerReply {
+  ok: boolean;
+  why?: 'answered' | 'expired' | 'changed';
 }

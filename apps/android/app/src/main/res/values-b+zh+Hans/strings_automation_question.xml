@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answering a waiting automation (#5806). -->
+<resources>
+    <string name="automation_notice_title">有自动化需要你同意</string>
+    <string name="automation_notice_text">打开 Nekko Agent 查看它在问什么。</string>
+    <string name="automation_needs_you">需要你处理</string>
+    <string name="automation_unnamed">一个自动化</string>
+    <string name="automation_see_question">查看它在问什么</string>
+    <string name="automation_waits">等待你同意</string>
+    <string name="automation_waits_there">等待你同意。请在 %1$s 上回答。</string>
+    <string name="automation_waiting_for_you">正在等你</string>
+    <string name="automation_needs_yes">需要你同意</string>
+    <string name="automation_file_changed">提问后有文件发生了变化，所以再次询问。</string>
+    <string name="automation_will_use">它将使用的内容</string>
+    <string name="automation_deadline">在你回答之前不会继续。如果没有回答，它将于 %1$s 停止。</string>
+    <string name="automation_open">打开</string>
+    <string name="automation_changed">它询问的内容已改变。回答前请再看一遍。</string>
+    <string name="automation_look_again">再看一遍</string>
+    <string name="automation_no">暂不</string>
+    <string name="automation_yes">是，继续</string>
+    <string name="automation_block_hidden">其中一部分看起来像密码或密钥，因此只保留在 %1$s 上。你无法在这里同意。请在 %1$s 上回答。</string>
+    <string name="automation_block_size">有文件太大，无法在这里完整显示，因此你无法在这里同意。请在 %1$s 上回答。</string>
+    <string name="automation_block_kind">这部手机无法打开 %1$s，因此你无法在这里同意。请在 %2$s 上回答。</string>
+    <string name="automation_block_other">这部手机无法显示全部内容，因此你无法在这里同意。请在 %1$s 上回答。</string>
+    <string name="automation_expired">回答时间已过</string>
+    <string name="automation_expired_detail">它没有继续。</string>
+    <string name="automation_gone">它已不再等待</string>
+    <string name="automation_gone_detail">它已被回答，或已停止。</string>
+    <string name="automation_answer_on">请在 %1$s 上回答</string>
+    <string name="automation_needs_newer">要在手机上回答，%1$s 需要更新的 Nekko Agent。</string>
+    <string name="automation_read_failed">无法读取问题</string>
+    <string name="automation_try_again">重试</string>
+    <string name="automation_not_sent">你的回答没有送达</string>
+    <string name="automation_step_up">让 %1$s 上等待中的自动化继续</string>
+</resources>

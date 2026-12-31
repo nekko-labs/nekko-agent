@@ -8,10 +8,13 @@
 //!   (Task Manager's Memory column), from the kernel's process snapshot, one
 //!   call for every process. macOS: the physical footprint (Activity
 //!   Monitor's Memory). Linux: `RssAnon`.
-//! - [`GpuSampler`]: GPU use per process on Windows, as Task Manager's GPU
-//!   column shows it: the busiest engine. Elsewhere it reads nothing.
+//! - [`GpuSampler`]: GPU use per process. Windows: the busiest engine, as Task
+//!   Manager's GPU column shows it. macOS: the share of the time since the last
+//!   call the GPU spent on it, from the driver's own per-client counters (no
+//!   admin rights). Elsewhere it reads nothing.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 /// The private memory of each of `pids` that could be read, in bytes.
 pub fn private_bytes(pids: &HashSet<u32>) -> HashMap<u32, u64> {
@@ -38,8 +41,8 @@ impl GpuSampler {
         Self { inner: platform::Gpu::open() }
     }
 
-    /// Percent of the busiest GPU engine each process used since the last
-    /// call, for the processes that used any.
+    /// Percent of the GPU (Windows: of its busiest engine) each process used
+    /// since the last call, for the processes that used any.
     pub fn sample(&mut self) -> HashMap<u32, f32> {
         self.inner.as_mut().map(platform::Gpu::sample).unwrap_or_default()
     }
@@ -233,6 +236,7 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use std::collections::{HashMap, HashSet};
+    use std::time::Instant;
 
     pub fn private_bytes(pids: &HashSet<u32>) -> HashMap<u32, u64> {
         pids.iter()
@@ -248,15 +252,34 @@ mod platform {
             .collect()
     }
 
-    pub struct Gpu;
+    /// Each process's GPU time so far, and when it was read.
+    pub struct Gpu {
+        last: Option<(Instant, HashMap<u32, u64>)>,
+    }
 
     impl Gpu {
         pub fn open() -> Option<Self> {
-            None
+            Some(Self { last: read() })
         }
+
         pub fn sample(&mut self) -> HashMap<u32, f32> {
-            HashMap::new()
+            let now = read();
+            let used = match (&self.last, &now) {
+                (Some((t0, before)), Some((t1, after))) => super::gpu_share(before, after, t1.duration_since(*t0)),
+                _ => HashMap::new(),
+            };
+            self.last = now;
+            used
         }
+    }
+
+    fn read() -> Option<(Instant, HashMap<u32, u64>)> {
+        let out = std::process::Command::new("/usr/sbin/ioreg")
+            .args(["-r", "-l", "-w", "0", "-c", "IOAccelerator"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some((Instant::now(), super::gpu_times(&String::from_utf8_lossy(&out.stdout))))
     }
 
     pub fn gpu_process_memory(_: u32) -> Option<super::GpuProcessMemory> {
@@ -301,6 +324,38 @@ fn rss_anon(status: &str) -> Option<u64> {
     Some(kb * 1024)
 }
 
+/// GPU time each process has used, in nanoseconds, from `ioreg -l -c
+/// IOAccelerator`: every client of the driver names its process and lists its
+/// command queues' `accumulatedGPUTime`. A process may hold several clients.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn gpu_times(ioreg: &str) -> HashMap<u32, u64> {
+    let digits = |s: &str| s.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u64>().ok());
+    let mut out = HashMap::new();
+    for client in ioreg.split("+-o ") {
+        let Some(pid) = client
+            .split_once("\"IOUserClientCreator\" = \"pid ")
+            .and_then(|(_, rest)| digits(rest))
+            .and_then(|pid| u32::try_from(pid).ok())
+        else {
+            continue;
+        };
+        let used: u64 = client.split("\"accumulatedGPUTime\"=").skip(1).filter_map(digits).sum();
+        *out.entry(pid).or_insert(0) += used;
+    }
+    out
+}
+
+/// Percent of `elapsed` the GPU spent on each process between two readings. A
+/// total that fell (the process closed a queue) reads as idle.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn gpu_share(before: &HashMap<u32, u64>, after: &HashMap<u32, u64>, elapsed: Duration) -> HashMap<u32, f32> {
+    let ns = elapsed.as_nanos() as f64;
+    busiest_engine(after.iter().map(|(pid, now)| {
+        let used = now.saturating_sub(before.get(pid).copied().unwrap_or(0));
+        (*pid, used as f64 / ns * 100.0)
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +387,31 @@ mod tests {
         let got = sum_process_memory(57324, readings).unwrap();
         assert_eq!(got, GpuProcessMemory { dedicated: 25_544_000_000, shared: 1_224_001_000 });
         assert_eq!(sum_process_memory(5, readings), None, "a process with no instance reads nothing");
+    }
+
+    #[test]
+    fn reads_gpu_time_per_process_on_macos() {
+        let ioreg = r#"+-o AGXAcceleratorG13X  <class AGXAcceleratorG13X>
+  | "PerformanceStatistics" = {"Device Utilization %"=27}
+  +-o AGXDeviceUserClient  <class AGXDeviceUserClient, id 0x1>
+  |   "AppUsage" = ({"API"="Metal","lastSubmittedTime"=9,"accumulatedGPUTime"=1000},{"API"="Metal","accumulatedGPUTime"=500})
+  |   "IOUserClientCreator" = "pid 442, WindowServer"
+  +-o AGXDeviceUserClient  <class AGXDeviceUserClient, id 0x2>
+  |   "IOUserClientCreator" = "pid 442, WindowServer"
+  |   "AppUsage" = ({"API"="Metal","accumulatedGPUTime"=20})
+  +-o AGXDeviceUserClient  <class AGXDeviceUserClient, id 0x3>
+      "IOUserClientCreator" = "pid 7, Finder"
+"#;
+        assert_eq!(gpu_times(ioreg), HashMap::from([(442, 1520), (7, 0)]));
+    }
+
+    #[test]
+    fn gpu_share_is_the_time_used_between_readings() {
+        let before = HashMap::from([(1, 1_000_000_000), (2, 5_000), (3, 900)]);
+        let after = HashMap::from([(1, 1_500_000_000), (2, 5_000), (3, 100), (4, 200_000_000)]);
+        let got = gpu_share(&before, &after, Duration::from_secs(2));
+        assert_eq!(got, HashMap::from([(1, 25.0), (4, 10.0)]), "idle and closed queues are left out");
+        assert!(gpu_share(&before, &before, Duration::ZERO).is_empty());
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LibraryFileThumbnail } from './LibraryFileThumbnail.js';
 import { TilePreview } from './TilePreview.js';
+import { remoteEntries } from './librarySyncState.js';
 
 const png = 'data:image/png;base64,AAAA';
 let host: HTMLDivElement;
@@ -35,6 +36,23 @@ it('does not look up folded rows or remote paths and rejects external thumbnails
   expect(serve).not.toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
   expect(host.querySelector('img,iframe')).toBeNull();
+});
+
+it('captures an already synced design offline, without a live iframe or a read of the original', async () => {
+  const path = 'C:/data/cloud/library/0123456789abcdef0123456789abcdef/design.html';
+  const record = { path, originalPath: '/other/design.html', device: 'Laptop', deviceId: 'laptop', id: 'f', title: 'Design', chat: '', kind: 'design', size: 500, modifiedAt: 3 };
+  const [copy, large, original, outside] = remoteEntries([record, { ...record, thumbOnly: true }, { ...record, originalPath: path }, { ...record, path: 'C:/private/design.html' }]);
+  expect([copy, large, original, outside].map((r) => r.hasCloudCopy)).toEqual([true, false, false, false]);
+  const serve = vi.fn(async () => ({ id: 'test', url: 'http://127.0.0.1:3000/' }));
+  const release = vi.fn(async () => {});
+  const capture = vi.fn(async () => png);
+  vi.stubGlobal('nekko', { serveHtmlPreview: serve, releaseHtmlPreview: release, libraryThumbCapture: capture });
+  await act(async () => root.render(<TilePreview kind="design" path={copy.path} ext="html" revision={3} enabled offlineCopy />));
+  expect(serve).toHaveBeenCalledExactlyOnceWith(path, { internet: false });
+  expect(capture).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1:3000/');
+  expect(release).toHaveBeenCalledExactlyOnceWith('test');
+  expect(host.querySelector('iframe')).toBeNull();
+  expect(host.querySelector('img')?.src).toBe(png);
 });
 
 it('shares the same revision between row and HTML tile, and ignores stale results', async () => {

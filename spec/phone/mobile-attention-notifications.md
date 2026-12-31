@@ -63,6 +63,13 @@ See [native Android](native-android-app.md). The active computer's distinct, vis
 
 Android launchers own presentation: some display a number, others a dot, and users can disable badges. This does not promise a numeric icon count on every launcher.
 
+### A waiting automation (#5806)
+
+- A run that stops for a yes sends the same content-free needs-you `notify` as a chat, with the tag of `run:<run id>`, and a `dismiss` when it stops waiting. It is sent only for a question asked in the last two minutes, so a restart does not repeat old ones.
+- It uses the existing push path. The relay and its payloads are unchanged. On Android it is local and needs the live connection, as every notification there does.
+- Opening it leads to the question in the app after unlocking. It carries no answer buttons.
+- The badge still counts chats only. A waiting automation is not in the snapshot or the number. An Android launcher may still show its dot for the notification.
+
 ## Verification and limitations
 
 Implemented regression coverage includes real Rust WebSockets for reconnects, ready-read races, duplicate/overlapping requests, five-second timeout and 30-second reconciliation; relay/APNs payload tests for manifests, multiple rooms, ordering, permissions and privacy; Swift package state/registration/persistence tests; Android JVM and isolated native notification/permission tests.

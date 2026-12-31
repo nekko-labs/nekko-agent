@@ -1,5 +1,5 @@
 import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteAutomationsChange, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
+import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, runNoticeKey, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -55,9 +55,9 @@ export function startMainNotifications(
   const notifyRuns = async (snapshot: WorkflowsSnapshot) => {
     const runs = Array.isArray(snapshot?.runs) ? snapshot.runs : [];
     const workflows = Array.isArray(snapshot?.workflows) ? snapshot.workflows : [];
-    const fresh = runs.filter((r) => (r.status === 'success' || r.status === 'failure') && (r.endedAt ?? 0) >= since && !toldRuns.has(r.id));
+    const fresh = runs.filter((r) => { const key = runNoticeKey(r, since); return key && !toldRuns.has(key); });
     if (!fresh.length) return;
-    for (const r of fresh) toldRuns.add(r.id);
+    for (const r of fresh) toldRuns.add(runNoticeKey(r, since)!);
     try {
       const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
       if (disposed || settings?.desktopNotifications === false) return;
@@ -71,7 +71,7 @@ export function startMainNotifications(
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
     // Keep the memory to runs still in the history.
     const kept = new Set(runs.map((r) => r.id));
-    for (const id of toldRuns) if (!kept.has(id)) toldRuns.delete(id);
+    for (const id of toldRuns) if (!kept.has(id.split(':')[0]!)) toldRuns.delete(id);
   };
 
   /**

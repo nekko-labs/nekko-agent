@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ view: 'models' }));
+const state = vi.hoisted(() => ({ view: 'models', computers: [] as object[], modelsComputer: null as string | null, computerChoices: {} }));
 vi.mock('../store.js', () => ({ useStore: (select: (s: typeof state) => unknown) => select(state) }));
 vi.mock('../chrome.js', () => ({ hasAppChrome: true }));
 vi.mock('./ModelsView.js', () => ({ ModelsView: ({ localOnly }: { localOnly?: boolean }) => <div data-providers={localOnly ? 'local' : 'cloud'} /> }));
@@ -57,6 +57,18 @@ describe('Models workspace', () => {
     expect(spy()).toBe('local');
     scroller.scrollTop = 1700;
     expect(spy()).toBe('library');
+  });
+  it('shows a connected computer in place of the local section once it is chosen', () => {
+    const studio = { id: 'c1', name: 'Mac Studio', state: 'online' };
+    Object.assign(state, { computers: [studio], modelsComputer: 'c1' });
+    const html = renderToStaticMarkup(<ModelsWorkspace />);
+    // Not on this account: it says what to do, and manages nothing.
+    expect(html).toContain('data-computer-models-denied');
+    expect(html).not.toContain('data-models-section="engines"');
+    Object.assign(state, { modelsComputer: null });
+    expect(renderToStaticMarkup(<ModelsWorkspace />)).toContain('>Mac Studio<');
+    Object.assign(state, { computers: [] });
+    expect(renderToStaticMarkup(<ModelsWorkspace />)).not.toContain('role="radiogroup"');
   });
   it('guides only someone with no local model and no local server of their own', () => {
     const engine = { enabled: true, kind: 'llamacpp' } as const;

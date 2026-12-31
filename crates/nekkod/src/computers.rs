@@ -55,6 +55,8 @@ const PAIR_LIMIT: Duration = Duration::from_secs(30);
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(250);
 const CALL_LIMIT: Duration = Duration::from_secs(120);
+/// A clone over there may take its own 15 minutes (`repos.rs`), and a little to answer.
+const CLONE_LIMIT: Duration = Duration::from_secs(16 * 60);
 /// How long the Agents refresh button waits on one computer. A link that looks
 /// online but stopped answering would otherwise hold it for five calls of
 /// `CALL_LIMIT` each; past this the computer is named as not refreshed, and
@@ -175,7 +177,9 @@ pub struct Computers {
     /// Where those providers point: this run's listener and its token.
     tunnel: std::sync::OnceLock<(u16, Arc<str>)>,
     /// Nekko Cloud, for computers of this account found in an org's fleet.
-    cloud: std::sync::OnceLock<Arc<nekko_cloud::Cloud>>,
+    cloud: Arc<std::sync::OnceLock<Arc<nekko_cloud::Cloud>>>,
+    /// The account key the links' proofs were made under, once looked at (`redial_owned`).
+    proved_under: Mutex<Option<Option<u32>>>,
     /// The pairing lobby this computer has open, if any: one at a time.
     lobby: Mutex<Option<HostLobby>>,
     /// Each account computer's link (#3795): how it was dialled and when, so a
@@ -265,6 +269,8 @@ fn status_value(p: &Paired, s: Option<Status>) -> Value {
         o.insert("route".into(), json!(s.as_ref().and_then(|s| s.route.clone())));
         o.insert("read".into(), json!(on("read")));
         o.insert("change".into(), json!(on("change")));
+        // It knows this computer as one of its own account's: its models can be managed from here.
+        o.insert("owner".into(), json!(s.as_ref().is_some_and(|s| s.device["owner"] == true)));
         // A computer of this account reached with no pairing (decision 0128, #3795).
         if p.is_account() {
             o.remove("fleet");
@@ -334,7 +340,8 @@ impl Computers {
             ctx: std::sync::OnceLock::new(),
             settings: std::sync::OnceLock::new(),
             tunnel: std::sync::OnceLock::new(),
-            cloud: std::sync::OnceLock::new(),
+            cloud: Arc::default(),
+            proved_under: Mutex::default(),
             lobby: Mutex::default(),
             account_dials: Mutex::default(),
             saving: Mutex::default(),
@@ -438,6 +445,14 @@ impl Computers {
             .map_err(|e| e.to_string())
     }
 
+    /// Says on a paired link that this computer is of the same account, when it
+    /// is signed in and unlocked. Read at each handshake: Nekko Cloud attaches
+    /// after the first links open.
+    fn owner_signer(&self) -> nekko_remote::fleet::FleetSigner {
+        let cloud = self.cloud.clone();
+        Arc::new(move |b| crate::fleet::signer(cloud.get()?.clone(), String::new())(b))
+    }
+
     fn config(&self, p: &Paired) -> Option<Config> {
         let s: Secrets = serde_json::from_str(&self.vault.get(&p.id)?).ok()?;
         let key = SigningKey::from_slice(&unhex(&s.device_key)?).ok()?;
@@ -451,6 +466,7 @@ impl Computers {
             key,
             pair_code: None,
             fleet: None,
+            owner: Some(self.owner_signer()),
         })
     }
 
@@ -901,6 +917,9 @@ impl Computers {
             if let (Some(a), Some(o)) = (seen.get(&p.id).and_then(|s| s.access.as_ref()), v.as_object_mut()) {
                 o.insert("read".into(), a.get("read").cloned().unwrap_or(json!(true)));
                 o.insert("change".into(), a.get("change").cloned().unwrap_or(json!(true)));
+                if let Some(owner) = a.get("owner") {
+                    o.insert("owner".into(), owner.clone());
+                }
             }
             if let (Some(i), Some(o)) = (seen.get(&p.id).and_then(|s| s.icon.as_ref()), v.as_object_mut()) {
                 o.insert("icon".into(), json!(i));
@@ -966,6 +985,7 @@ impl Computers {
             key,
             pair_code: Some(code),
             fleet: None,
+            owner: Some(self.owner_signer()),
         };
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         let client = Client::start(cfg.clone(), tx);
@@ -1054,6 +1074,7 @@ impl Computers {
             key,
             pair_code: None,
             fleet: Some(crate::fleet::signer(cloud.clone(), org_id.to_string())),
+            owner: None,
         };
         let name = target.name.clone();
         let mut state = self.try_fleet(&cfg).await;
@@ -1165,6 +1186,7 @@ impl Computers {
                 key,
                 pair_code: None,
                 fleet: Some(crate::fleet::signer(cloud.clone(), String::new())),
+                owner: None,
             };
             let color = color.unwrap_or_else(|| lock(&self.list).len() as u32);
             let paired = Paired {
@@ -1233,17 +1255,41 @@ impl Computers {
         all.as_array()?.iter().find(|r| r["id"] == id).cloned()
     }
 
+    /// A paired link says whose account this is only in its handshake, so a
+    /// sign-in, a sign-out or a new account key connects those links again. The
+    /// first look only does so for links that opened before the account was read.
+    async fn redial_owned(self: &Arc<Self>, key: Option<u32>) {
+        let before = lock(&self.proved_under).replace(key);
+        if before == Some(key) || (before.is_none() && key.is_none()) {
+            return;
+        }
+        let paired: Vec<Paired> = lock(&self.list).iter().filter(|p| p.fleet.is_none()).cloned().collect();
+        for p in paired {
+            let Some(s) = lock(&self.links).get(&p.id).map(Client::status) else { continue };
+            if s.state != State::Online || (before.is_none() && s.device["owner"] == true) {
+                continue;
+            }
+            let Some(cfg) = self.config(&p) else { continue };
+            let old = lock(&self.links).remove(&p.id);
+            if let Some(c) = old {
+                c.stop();
+            }
+            self.open(&p.id, cfg);
+        }
+    }
+
     /// Drop every fleet link once this desktop is signed out or locked: what
     /// opened them is gone, so they go too (fleet.rs runs this).
     pub async fn drop_fleet_unless_ready(self: &Arc<Self>) {
-        let ready = match self.cloud.get() {
+        let key = match self.cloud.get() {
             Some(c) => {
                 let c = c.clone();
-                tokio::task::spawn_blocking(move || c.fleet_ready()).await.unwrap_or(false)
+                tokio::task::spawn_blocking(move || c.fleet_key()).await.unwrap_or(None)
             }
-            None => false,
+            None => None,
         };
-        if ready {
+        self.redial_owned(key).await;
+        if key.is_some() {
             return;
         }
         let ids: Vec<(String, bool)> =
@@ -1344,7 +1390,8 @@ impl Computers {
             }
             "computers:call" => {
                 let channel = arg(1).as_str().ok_or("A channel is required.")?;
-                self.client(id)?.call(channel, arg(2).clone()).await.map_err(|e| e.to_string())
+                let limit = if channel == "repos:clone" { CLONE_LIMIT } else { CALL_LIMIT };
+                self.client(id)?.call_for(channel, arg(2).clone(), limit).await.map_err(|e| e.to_string())
             }
             "computers:catalog" => self.catalog(id).await,
             "computers:stats" => {
@@ -1689,6 +1736,7 @@ mod tests {
             key: new_key().unwrap().0,
             pair_code: None,
             fleet: None,
+            owner: None,
         };
         lock(&c.links).insert("ab12cd34".into(), Client::start(cfg, tx));
         assert_eq!(c.list()[0]["state"], "connecting", "never online: shown as it is");

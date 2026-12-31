@@ -334,6 +334,15 @@ class ComputersRepository(
     /** Next up's notebook from the active computer, each time it changes there (`notebook:changed`). */
     val notebookChanges: SharedFlow<com.nekko.protocol.Notebook> = _notebook.asSharedFlow()
 
+    private val _automationChanges = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 64)
+    /** An automation or a run changed on a connected computer: its id, and whether one waits for the owner's yes there. */
+    val automationChanges: SharedFlow<Pair<String, Boolean>> = _automationChanges.asSharedFlow()
+
+    private suspend fun automationsChanged(id: String, payload: JsonElement) {
+        val list = com.nekko.protocol.AutomationWorkflow.list((payload as? kotlinx.serialization.json.JsonObject)?.get("workflows"))
+        _automationChanges.emit(id to list.any { it.waits })
+    }
+
     private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
     /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
     val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
@@ -391,6 +400,13 @@ class ComputersRepository(
     fun chatCaller(computerId: String?): Caller = callerUsing {
         check(computerId != null && _state.value.activeId == computerId) { "This chat belongs to another computer." }
         remote()
+    }
+
+    /** A signed change for [computerId] only: refused once another computer is the active one. */
+    suspend fun changeOn(computerId: String, channel: String, args: List<JsonElement>, stepUp: StepUpProof? = null): JsonElement {
+        val here = { check(_state.value.activeId == computerId) { "This belongs to another computer. Open it again." } }
+        here()
+        return callChange(channel, args, stepUp, authorize = here)
     }
 
     private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
@@ -679,6 +695,10 @@ class ComputersRepository(
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
                         return@collect
                     }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
+                        return@collect
+                    }
                     if (channel == TerminalChannels.EVENT) {
                         TerminalEvent.from(payload)?.let { _terminalEvents.emit(it) }
                         return@collect
@@ -852,6 +872,10 @@ class ComputersRepository(
                     if (links[id] !== link) return@collect
                     if (channel == RunnerAlert.EVENT) {
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
+                        return@collect
+                    }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
                         return@collect
                     }
                     if (channel != Events.AGENT_EVENT) return@collect

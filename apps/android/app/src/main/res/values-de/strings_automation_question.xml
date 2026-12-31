@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answering a waiting automation (#5806). -->
+<resources>
+    <string name="automation_notice_title">Eine Automatisierung braucht dein Ja</string>
+    <string name="automation_notice_text">Öffne Nekko Agent, um zu sehen, was sie fragt.</string>
+    <string name="automation_needs_you">Braucht dich</string>
+    <string name="automation_unnamed">Eine Automatisierung</string>
+    <string name="automation_see_question">Ansehen, was sie fragt</string>
+    <string name="automation_waits">Wartet auf dein Ja</string>
+    <string name="automation_waits_there">Wartet auf dein Ja. Antworte auf %1$s.</string>
+    <string name="automation_waiting_for_you">Wartet auf dich</string>
+    <string name="automation_needs_yes">Sie braucht dein Ja</string>
+    <string name="automation_file_changed">Eine Datei hat sich nach der Frage geändert, deshalb fragt sie noch einmal.</string>
+    <string name="automation_will_use">Was sie verwenden wird</string>
+    <string name="automation_deadline">Bis du antwortest, passiert nichts weiter. Ohne Antwort endet sie am %1$s.</string>
+    <string name="automation_open">Öffnen</string>
+    <string name="automation_changed">Worum es geht, hat sich geändert. Sieh es dir noch einmal an, bevor du antwortest.</string>
+    <string name="automation_look_again">Noch einmal ansehen</string>
+    <string name="automation_no">Nicht jetzt</string>
+    <string name="automation_yes">Ja, weiter</string>
+    <string name="automation_block_hidden">Ein Teil sieht wie ein Passwort oder Schlüssel aus und bleibt deshalb auf %1$s. Von hier aus kannst du nicht Ja sagen. Antworte auf %1$s.</string>
+    <string name="automation_block_size">Eine Datei ist zu groß, um sie hier ganz zu zeigen, deshalb kannst du von hier aus nicht Ja sagen. Antworte auf %1$s.</string>
+    <string name="automation_block_kind">Dieses Handy kann %1$s nicht öffnen, deshalb kannst du von hier aus nicht Ja sagen. Antworte auf %2$s.</string>
+    <string name="automation_block_other">Dieses Handy kann nicht alles zeigen, deshalb kannst du von hier aus nicht Ja sagen. Antworte auf %1$s.</string>
+    <string name="automation_expired">Die Zeit zum Antworten ist vorbei</string>
+    <string name="automation_expired_detail">Sie hat nicht weitergemacht.</string>
+    <string name="automation_gone">Sie wartet nicht mehr</string>
+    <string name="automation_gone_detail">Sie wurde schon beantwortet oder ist beendet.</string>
+    <string name="automation_answer_on">Auf %1$s beantworten</string>
+    <string name="automation_needs_newer">Zum Antworten vom Handy braucht %1$s einen neueren Nekko Agent.</string>
+    <string name="automation_read_failed">Die Frage konnte nicht geladen werden</string>
+    <string name="automation_try_again">Erneut versuchen</string>
+    <string name="automation_not_sent">Deine Antwort kam nicht an</string>
+    <string name="automation_step_up">Die wartende Automatisierung auf %1$s weitermachen lassen</string>
+</resources>

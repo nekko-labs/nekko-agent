@@ -148,7 +148,7 @@ async function main() {
     const f = await open('route=/nekko-designs/checkout-design.html&known=' + encodeURIComponent('C:/demo/nekko-designs/checkout-design.html'));
     await f.p.waitForTimeout(1500);
     await shot(f.p, label === 'before' ? '03-link-to-stopped-design' : '07-fallback-renders-the-design', 1200);
-    if (label !== 'before') expectThat('fallback renders the design', await f.p.$('[data-render-live]'));
+    if (label !== 'before') expectThat('fallback renders the design', await f.p.$('[data-render-thumb] iframe'));
     await f.ctx.close();
   } finally {
     await browser.close();

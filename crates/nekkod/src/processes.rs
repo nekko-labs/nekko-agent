@@ -79,7 +79,7 @@ pub struct Proc {
     pub bytes: u64,
     /// Percent of the whole machine (all cores), as Task Manager shows it.
     pub cpu: f32,
-    /// Percent of the busiest GPU engine, as Task Manager's GPU column shows it.
+    /// Percent of the GPU (Windows: of its busiest engine, as Task Manager shows it).
     pub gpu: f32,
     pub command: Option<String>,
     /// Seconds a build daemon has been idle; absent for every other process.

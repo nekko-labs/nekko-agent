@@ -217,14 +217,17 @@ object Transcript {
     fun toolLabel(call: ToolCall): String {
         val detail = listOf("command", "path", "file_path", "pattern", "query", "url", "name", "prompt", "task")
             .firstNotNullOfOrNull { k -> (call.input[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.ifEmpty { null } }
-        val verb = TOOL_VERBS[call.name] ?: call.name.replace('_', ' ')
+        val verb = toolVerb(call)
         return if (detail != null) "$verb ${oneLine(detail, 80)}" else verb
     }
+
+    /** What a tool call does, without what it acts on: the Lock Screen card's words for a waiting call. */
+    fun toolVerb(call: ToolCall): String = TOOL_VERBS[call.name] ?: call.name.replace('_', ' ')
 
     private val TOOL_VERBS = mapOf(
         "read_file" to "Read", "write_file" to "Write", "edit_file" to "Edit", "list_dir" to "List",
         "glob" to "Find", "grep" to "Search", "bash" to "Run", "web_fetch" to "Fetch",
-        "web_search" to "Search the web for", "spawn_agent" to "Delegate", "ask_user" to "Ask",
+        "web_search" to "Search the web for", "spawn_agent" to "Delegate", "ask_user" to "Ask", "agent_watch" to "Watch",
     )
 
     private fun oneLine(s: String, max: Int): String {

@@ -31,7 +31,8 @@ const BLOB_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 /// `auto_start_engine` off (a one-shot CLI command): the model server is left as it is.
 pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     // Every profile's chats.
-    let marked: usize = ctx.profiles.each().iter().map(|stores| reconcile_interrupted(&stores.sessions)).sum();
+    let marked: usize =
+        ctx.profiles.each().iter().map(|stores| reconcile(&stores.sessions, auto_start_engine.then_some(ctx))).sum();
     if marked > 0 {
         eprintln!("nekkod: {marked} chat(s) were mid-reply when the app last closed");
     }
@@ -115,10 +116,17 @@ fn keep_awake(ctx: &Ctx) {
     });
 }
 
+/// What the windows and phones show as an interruption, not a failure (`PERSISTED_INTERRUPTION`, interruption.ts).
+const INTERRUPTED: &str = "This reply was interrupted before it finished.";
+
 /// `reconcileInterruptedChats` with nothing still running: every chat that
 /// still carries `activeRun` gets the interrupted reply (unless its last
 /// message is the user's or already says so) and loses the marker.
+#[cfg(test)]
 pub fn reconcile_interrupted(store: &nekko_store::SessionStore) -> usize {
+    reconcile(store, None)
+}
+fn reconcile(store: &nekko_store::SessionStore, ctx: Option<&Ctx>) -> usize {
     let mut marked = 0;
     // From the chat list's index, saved between launches: a launch reads only
     // the chats changed since, not every chat file before it can answer (#4132).
@@ -137,11 +145,35 @@ pub fn reconcile_interrupted(store: &nekko_store::SessionStore) -> usize {
                     list.push(interrupted_reply());
                 }
             }
+            if ctx.is_some()
+                && let Some(token) = s["activeRun"].get("recoveryId").cloned()
+                && let Some(last) = s["messages"].as_array().and_then(|ms| ms.last())
+                && matches!(last["role"].as_str(), Some("assistant" | "user"))
+                && last.get("toolCalls").is_none()
+            {
+                s.insert(
+                    "turnFailure".into(),
+                    json!({"message":INTERRUPTED,"afterMessageId":last["id"],"recoveryId":token}),
+                );
+            }
+            // Nothing was written, so no reply carries the mark: the record is what offers Continue.
+            if s.get("turnFailure").is_none_or(Value::is_null)
+                && let Some(last) = s.get("messages").and_then(Value::as_array).and_then(|ms| ms.last())
+                && last["role"] == "user"
+            {
+                let failure = json!({ "message": INTERRUPTED, "afterMessageId": last["id"] });
+                s.insert("turnFailure".into(), failure);
+            }
             crate::orchestrate_state::interrupt_spawn(s);
             s.remove("activeRun");
             Ok(true)
         });
-        if matches!(changed, Ok(Some(_))) {
+        if let Ok(Some(saved)) = changed {
+            if let Some(ctx) = ctx
+                && saved.pointer("/turnFailure/recoveryId").is_some()
+            {
+                crate::recovery::schedule(ctx, id.to_owned(), saved["turnFailure"].clone());
+            }
             marked += 1;
         }
     }

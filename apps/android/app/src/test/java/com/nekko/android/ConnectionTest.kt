@@ -142,5 +142,13 @@ class ConnectionTest {
     @Test
     fun `one notice per chat, tagged for push to replace`() {
         assertEquals("chat:s1", EventNotice.tag("s1"))
+        // A chat counts once in the shared notification, as it last ended.
+        val ended = com.nekko.android.connection.EndedChats()
+        ended.add("a", PhoneEvent.FINISHED)
+        ended.add("a", PhoneEvent.FINISHED)
+        assertEquals(1, ended.add("a", PhoneEvent.FAILED).all)
+        assertEquals(com.nekko.android.connection.EndedChats.Counts(1, 1), ended.add("b", PhoneEvent.FINISHED))
+        ended.clear()
+        assertEquals(1, ended.add("c", PhoneEvent.FINISHED).all)
     }
 }

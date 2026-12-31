@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. Finished and failed replies share one notification per computer that counts the chats, so they never pile up. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -72,7 +72,7 @@ A desktop can connect to another computer the same way a phone does (Settings, C
 
 **Without pasting a link.** On the computer you want to reach, make a link (Settings, Computers, *Make a link*). For the ten minutes it works, a computer on the same Wi-Fi finds it under *Add a computer*, *On this network*. Click **Connect** there and both screens show the same six digits. If they match, tap **Pair** on the first computer; if they don't, tap **Don't pair**, because something between the two swapped keys. Nothing is shared before **Pair**. This uses the local network, so on Tailscale alone paste the link instead.
 
-**Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
+**Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. It can also add this computer's folders to a chat and clone repositories here with your connected GitHub or GitLab account; turn off **Change** for it to stop that. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
 
 If you turn on step-up (Settings, Security), raising a chat's mode from a computer is refused until you confirm it on this computer.
 
@@ -83,6 +83,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 **Watching another computer.** Once a computer is connected, the Monitors panel has a switch beside its title. Pick the computer, and Hardware, Local models and Utilization all read that one: its CPU, memory and GPU, the models its Model Server holds, and its cloud plans' quota and token use. A model's Settings, Open Model Server and Manage providers stay with this computer, so they hide while you watch another.
 
 **Its Model Server from here.** While the Monitors panel watches a connected computer, Local models can load a model there, unload one or all, and set how many stay loaded, when an idle one unloads and whether a chat may load one, unless that Model Server keeps its own model settings.
+
+**Managing its models from here.** When both computers are signed in to the same Nekko Cloud account, open **Models** and pick the other computer under *Local model server*. You can star its models, set its default, delete one, search Hugging Face and download to it. Deleting always asks first and names the computer. In a chat that runs there, right-click a model in the picker for the same. Stars and the default are saved on that computer, so all your computers show the same ones. A computer paired with a link that isn't on your account can use the models but not manage them. Turn off **Change** for a computer to stop it.
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
@@ -605,6 +607,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 >   and limits** show the same lists and Run now.
 > - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
 >   workflows with how each last went, and **Run now**. You set them up on the computer.
+>   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git
 >   work on your computer and asks you before anything that needs approval. Or do it yourself from
@@ -737,7 +741,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > permission) has a switch for **Approvals and questions**, **Finished replies** and **Failed
 > replies**, and sends that notification while you're out of the app. **Send a test notification**
 > shows one at once. When an approval or a question is answered elsewhere (the desktop, another phone)
-> or its run ends, its notification goes away by itself. Notifications say what happened and in which chat, never the reply, the
+> or its run ends, its notification goes away by itself. Finished and failed replies share one
+> notification: it names the chat while there is one, then counts them, and goes when you open the app. Notifications say what happened and in which chat, never the reply, the
 > command or the question; with the app lock on they don't name the chat either, and tapping one opens
 > the chat through the lock. Without push (not built yet), these only arrive while the phone is still
 > connected. If Android restricts Nekko in the background, Settings says so and opens the app's
@@ -760,17 +765,13 @@ inference or close the native apps' remaining feature and release gaps; see the
 
 **The native iPhone app** (`apps/ios`, SwiftUI) runs chats over the encrypted relay, and
 adds what only iOS can: one **Live Activity** card for all your chats on the Lock Screen and in
-the Dynamic Island (only ever one, tied to the active computer; while the app runs its counts
-cover every chat the chat list shows, and its header says so: "All computers"). The current
-[status dashboard](voice.md#from-the-status-dashboard) replaces tappable chat chips with
-Building, Need input and Done counts, primary **Talk to Nekko**, and secondary **Open app**.
-On iOS 18+ voice requires authentication; on iOS 17 it opens the list without automatic
-listening. The dashboard replaces the old focused-chat microphone and chip actions;
-review chats and approvals in the app. **Settings → Live Activities** still offers None,
-Minimal, Standard and Detailed; Minimal removes chat text from push payloads, whereas
-Standard/Detailed still permit it even though the dashboard draws counts. Native/device
-verification for the redesign remains incomplete; background push delivery requires
-APNs configuration. Separate notifications retain Allow /
+the Dynamic Island (only ever one, tied to the active computer; while the app runs it covers every
+chat the chat list shows). It says one thing: the chat that needs you, else a chat that just stopped
+with an error, else what is working, else **All done**, and it leaves 15 minutes after the last chat
+ended. For an approval, **Review** asks for Face ID, reads the command from your computer over the
+encrypted connection and shows it on the card; only then can you **Allow** it. Long or risky ones open
+in the app. **Settings → Live Activities** offers None, Minimal (counts only, no names), Standard and
+Detailed. Updates while the app is closed need a relay with APNs set up. Separate notifications retain Allow /
 Deny actions while the app is in the background (Allow asks you to unlock first); photo attachments;
 and dictation (Whisper on your computer when Nekko Voice is installed, else the iPhone's own
 speech recognition). Its pairing screen leads with Tailscale and shows whether Tailscale is on on

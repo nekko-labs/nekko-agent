@@ -10,7 +10,7 @@ describe('agent panel view', () => {
   it('defaults to grouping by activity, most recently active first', () => {
     expect(DEFAULT_AGENT_PANEL_VIEW).toEqual({
       groupBy: 'status', sortBy: 'updated', direction: 'desc',
-      showMetadata: true, showAutomations: true, showEmptyGroups: false,
+      showMetadata: true, includeAutomationRuns: false, showEmptyGroups: false,
       showModel: true, showContext: true, showPullRequests: true, showGit: true, showSubagents: true, showWindows: true, showUpdated: true,
       showComputer: true,
       showComputerIcons: true,
@@ -20,10 +20,15 @@ describe('agent panel view', () => {
     expect(isDefaultView({ ...DEFAULT_AGENT_PANEL_VIEW, showMetadata: false })).toBe(false);
   });
 
+  it('requires opt-in because old views saved the former default even for unrelated changes', () => {
+    expect(parseAgentPanelView(JSON.stringify({ showAutomations: true })).includeAutomationRuns).toBe(false);
+    expect(parseAgentPanelView(JSON.stringify({ includeAutomationRuns: true })).includeAutomationRuns).toBe(true);
+  });
+
   it('reads a saved view and drops anything no longer valid', () => {
     expect(parseAgentPanelView(null)).toBe(DEFAULT_AGENT_PANEL_VIEW);
     expect(parseAgentPanelView('not json')).toBe(DEFAULT_AGENT_PANEL_VIEW);
-    expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'bogus', direction: 'asc', showMetadata: false, showProvider: false, showAutomations: 'yes' })))
+    expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'bogus', direction: 'asc', showMetadata: false, showProvider: false, includeAutomationRuns: 'yes' })))
       .toEqual({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', direction: 'asc', showMetadata: false });
   });
 

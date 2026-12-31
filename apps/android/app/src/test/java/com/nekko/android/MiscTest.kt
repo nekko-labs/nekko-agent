@@ -26,6 +26,8 @@ class MiscTest {
         // A CI runner alert's tap opens that computer's page.
         assertEquals(DeepLink.Computer("c1"), DeepLink.from("nekko-agent://computer/c1", "nekko-agent", "computer", listOf("c1")))
         assertEquals(null, DeepLink.from("nekko-agent://computer", "nekko-agent", "computer", emptyList()))
+        assertEquals(DeepLink.Automation("c1", "r1"), DeepLink.from("nekko-agent://automation/c1/r1", "nekko-agent", "automation", listOf("c1", "r1")))
+        assertEquals(null, DeepLink.from("nekko-agent://automation/c1", "nekko-agent", "automation", listOf("c1")))
         assertEquals(DeepLink.Chat("s1", alwaysAllow = "call_1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=call_1", "nekko-agent", "chat", listOf("s1"), "call_1"))
         // An empty call id is a plain chat link.
         assertEquals(DeepLink.Chat("s1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=", "nekko-agent", "chat", listOf("s1"), ""))

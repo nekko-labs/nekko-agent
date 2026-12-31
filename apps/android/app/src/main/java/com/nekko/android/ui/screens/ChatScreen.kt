@@ -42,7 +42,9 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -295,11 +297,18 @@ private fun ChatScreenContent(
     }
     val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.ready)
-    val failedEarlier = androidx.compose.runtime.rememberUpdatedState(chat.earlierFailed)
+    val canLoadEarlier = androidx.compose.runtime.rememberUpdatedState(chat.omittedMessages > 0 && !chat.loadingEarlier && !chat.earlierFailed)
     LaunchedEffect(list, chat.paged) {
+        // A load turns this off and back on, so it fires again while the reader is still near the top:
+        // a long turn's steps fold to one line, and the page may have added little to read.
         if (chat.paged) androidx.compose.runtime.snapshotFlow {
-            follow.awayFromEnd && list.firstVisibleItemIndex <= 1
-        }.collect { near -> if (near && !failedEarlier.value) vm.loadEarlier() }
+            follow.awayFromEnd && list.firstVisibleItemIndex <= EARLIER_ROWS && canLoadEarlier.value
+        }.collectLatest { near ->
+            if (!near) return@collectLatest
+            // Let the page that just arrived settle first: the reader's place moves down below it.
+            delay(150)
+            vm.loadEarlier()
+        }
     }
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
@@ -490,6 +499,19 @@ private fun ChatScreenContent(
     val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
         transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
     }
+    // What the plan's line says. Waiting on the person or out of touch, nothing claims to be moving.
+    val planSteps by vm.plan.collectAsStateWithLifecycle()
+    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+    val planEnding = com.nekko.protocol.AgentPlan.ending(chat.blocks, chat.footers)
+    val planMoment = com.nekko.protocol.AgentPlan.moment(
+        running = chat.running,
+        held = chat.approval != null || chat.question != null || chat.compacting || chat.savedAt != null || chat.sendsLater != null || chat.blocked != null,
+        ended = planEnding.takeIf { chat.error == null },
+    )
+    // The plan says Done for the last reply, so that reply's own line leaves it out.
+    val doneOnPlan = planEnding?.id.takeIf {
+        planMoment == com.nekko.protocol.AgentPlan.Moment.DONE && planSteps.isNotEmpty() && planMode != com.nekko.android.data.PlanDisplay.HIDDEN
+    }
     // LazyColumn normally follows the first visible key. At the very top that
     // key belongs to the loading button, which disappears when the page arrives.
     var earlierAnchor by remember(list) { mutableStateOf<Pair<Any, Int>?>(null) }
@@ -513,8 +535,9 @@ private fun ChatScreenContent(
             // Only track the layout belonging to this page, not its replacement.
             androidx.compose.runtime.snapshotFlow { list.layoutInfo.visibleItemsInfo }.collect { visible ->
                 val first = visible.firstOrNull() ?: return@collect
-                if (first.key == "omitted:$omitted") {
-                    earlierAnchor = visible.getOrNull(1)?.let { it.key to it.offset }
+                // A turn's steps line and groups get a new key when earlier steps join them, so they can't hold the place.
+                if (first.key == "omitted:$omitted" || !keepsKey(first.key)) {
+                    earlierAnchor = (visible.firstOrNull { it.index > 0 && keepsKey(it.key) } ?: visible.getOrNull(1))?.let { it.key to it.offset }
                 } else if (first.index > 0) earlierAnchor = null
             }
         }
@@ -824,7 +847,7 @@ private fun ChatScreenContent(
                                     when {
                                         // A finished reply's metrics and, when it completed, its check (#2112).
                                         row is TranscriptRow.Strategy -> com.nekko.android.ui.chat.TurnStrategyRow(row.strategy)
-                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details)
+                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details, showsStatus = row.details.id != doneOnPlan)
                                         row is TranscriptRow.Steps -> StepsLine(row.steps.steps, row.steps.running, row.steps.durationMs, row.steps.open) {
                                             openTurns = if (row.steps.open) openTurns - row.steps.turn else openTurns + row.steps.turn
                                         }
@@ -908,9 +931,7 @@ private fun ChatScreenContent(
                                         )
                                     }
                                     // The agent's plan is the last line of the chat, after the activity row and the reply.
-                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
-                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode, moment = planMoment) }
                                 }
                             }
                         }
@@ -1521,6 +1542,12 @@ internal fun transcriptRows(
     flush()
     return out
 }
+
+/** How many rows from the top of a long chat the older messages start to load. */
+private const val EARLIER_ROWS = 4
+
+/** Whether a row keeps its key when older messages arrive above it. */
+internal fun keepsKey(key: Any): Boolean = key is String && listOf("omitted:", "steps:", "purpose:", "strategy:").none { key.startsWith(it) }
 
 /** A list key for a transcript row: the block's own key, its first block's for a purpose group, or its turn's for folded steps. */
 internal fun rowKey(row: TranscriptRow): String = when (row) {

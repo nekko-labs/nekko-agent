@@ -87,7 +87,7 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
 }
 
 /** The configuration panel's computer and folder menu: this computer or a connected one, each with its folders. */
-export function RunOnPicker({ session, disabled }: { session: Session | null; disabled?: boolean }) {
+export function RunOnPicker({ session, disabled, chip }: { session: Session | null; disabled?: boolean; chip?: boolean }) {
   useTexts();
   const computers = useStore((s) => s.computers);
   const catalogs = useStore((s) => s.computerCatalogs);
@@ -138,7 +138,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   );
   return (
     <>
-      <button ref={pop.anchor} type="button" className="quiet-field flex min-w-0 items-center justify-between gap-2 text-xs" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
+      <button ref={pop.anchor} type="button" className={chip ? 'ctl-menu lifted-chip min-w-0 max-w-40' : 'quiet-field flex min-w-0 items-center justify-between gap-2 text-xs'} disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
         aria-label={`${tx('Run on')}: ${onFleet ? tx('Fleet') : current?.name ?? thisComputerName()}`} title={onFleet ? tx('Fleet sends to a computer that can handle it') : tx('The computer this chat runs on')}
         data-run-on={onFleet ? 'fleet' : here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         {onFleet

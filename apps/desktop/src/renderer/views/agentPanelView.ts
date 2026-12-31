@@ -31,7 +31,7 @@ export type AgentPanelView = {
   showWindows: boolean;
   showUpdated: boolean;
   /** Chats an automation started (they carry a task id). */
-  showAutomations: boolean;
+  includeAutomationRuns: boolean;
   /** Groups with nothing in them, shown with a muted dash placeholder. */
   showEmptyGroups: boolean;
   /** Which computer a card's agent runs on, for a card on another computer. */
@@ -55,7 +55,7 @@ export const DEFAULT_AGENT_PANEL_VIEW: AgentPanelView = {
   collapseDoneSubagents: true,
   showWindows: true,
   showUpdated: true,
-  showAutomations: true,
+  includeAutomationRuns: false,
   showEmptyGroups: false,
   showComputer: true,
   showComputerIcons: true,
@@ -103,7 +103,7 @@ export function parseAgentPanelView(raw: string | null): AgentPanelView {
     collapseDoneSubagents: bool(saved.collapseDoneSubagents, d.collapseDoneSubagents),
     showWindows: bool(saved.showWindows, d.showWindows),
     showUpdated: bool(saved.showUpdated, d.showUpdated),
-    showAutomations: bool(saved.showAutomations, d.showAutomations),
+    includeAutomationRuns: bool(saved.includeAutomationRuns, d.includeAutomationRuns),
     showEmptyGroups: bool(saved.showEmptyGroups, d.showEmptyGroups),
     showComputer: bool(saved.showComputer, d.showComputer),
     showComputerIcons: bool(saved.showComputerIcons, d.showComputerIcons),

@@ -8,6 +8,7 @@
 //! published feeds and electron-updater's own answers; the side effects
 //! (dialogs, downloads, launching an installer) are thin layers on top.
 
+pub mod automation;
 pub mod dialogs;
 pub mod mic;
 pub mod release_key;

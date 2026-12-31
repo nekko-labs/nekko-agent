@@ -36,7 +36,7 @@ class LiveCardsTest {
         // Waiting on the person wins over a compaction.
         r = LiveCards.next(r, AgentEvent.ApprovalRequired("s", Approval(bash, "deletes files", Severity.HIGH)), 12.0)!!
         r = LiveCards.next(r, AgentEvent.ClaudeCodeCompacting("s", CompactingState.RUNNING, null), 13.0)!!
-        assertEquals("Run npm test", r.step)
+        assertEquals("Run", r.step)
     }
 
     @Test fun `a run's step follows its events, and an approval waits with its call`() {
@@ -51,7 +51,7 @@ class LiveCardsTest {
         assertEquals("high", r.severity)
         // Text while it waits doesn't hide what it waits for.
         r = LiveCards.next(r, AgentEvent.Text("s", "…"), 13.0)!!
-        assertEquals("Run npm test", r.step)
+        assertEquals("Run", r.step)
         r = LiveCards.next(r, AgentEvent.ToolResultReady("s", com.nekko.protocol.ToolResult("call_1", "ok", false)), 14.0)!!
         assertFalse(r.needsYou)
         assertNull(r.callId)
@@ -97,6 +97,13 @@ class LiveCardsTest {
         assertEquals("Watching PR…", chats["pr"]!!.step)
         assertEquals(LiveChatState.WATCHING, chats["bg"]!!.state)
         assertEquals("Watching…", chats["bg"]!!.step)
+        // Still watching after its own run finished: it isn't done.
+        assertEquals(LiveChatState.WATCHING, LiveCards.chats(summaries, emptyMap(), mapOf("pr" to LiveCards.Run(finishedAt = 90.0)), 100.0).single { it.id == "pr" }.state)
+        // An error leads until the user was in the app.
+        val stopped = LiveCards.Run(finishedAt = 90.0, failed = true)
+        fun led(run: LiveCards.Run) = LiveCards.chats(summaries.filter { it.id == "d" }, emptyMap(), mapOf("d" to run), 100.0).single().newError(100.0)
+        assertTrue(led(stopped))
+        assertFalse(led(stopped.copy(seen = true)))
         // The computer saying it needs you wins even before the phone saw the event.
         val cold = LiveCards.chats(summaries.take(1), activity, emptyMap(), 100.0).single()
         assertEquals("Needs you", cold.step)

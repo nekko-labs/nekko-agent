@@ -23,6 +23,7 @@ struct NekkoCardAttributes: ActivityAttributes, Equatable {
 @MainActor
 enum IntentRouter {
     static var approve: (@MainActor @Sendable (_ sessionId: String, _ callId: String, _ allow: Bool) async -> Void)?
+    static var review: (@MainActor @Sendable (_ sessionId: String, _ callId: String) async -> Void)?
     static var stop: (@MainActor @Sendable (_ sessionId: String) async -> Void)?
     // The card's buttons.
     static var focus: (@MainActor @Sendable (_ sessionId: String) async -> Void)?
@@ -82,6 +83,31 @@ struct AllowToolIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await IntentRouter.approve?(sessionId, callId, true)
+        return .result()
+    }
+}
+
+/// The card's first step: read the waiting call from the computer over the
+/// encrypted connection and put it on the card, so Allow answers something the
+/// user could read. Face ID or the passcode first, since it shows the command.
+struct ReviewToolIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Review a tool call"
+    static let description = IntentDescription("Show the tool call your computer is waiting on.")
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Chat") var sessionId: String
+    @Parameter(title: "Tool call") var callId: String
+
+    init() {}
+
+    init(sessionId: String, callId: String) {
+        self.sessionId = sessionId
+        self.callId = callId
+    }
+
+    func perform() async throws -> some IntentResult {
+        await IntentRouter.review?(sessionId, callId)
         return .result()
     }
 }
@@ -163,7 +189,7 @@ struct TalkToChatIntent: LiveActivityIntent {
 @available(iOS 18, *)
 extension TalkToChatIntent: AudioRecordingIntent {}
 
-/// The primary card action. Authentication precedes all microphone access.
+/// App-wide voice from the card. Authentication precedes all microphone access.
 struct TalkToNekkoIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Talk to Nekko"
     static let isDiscoverable = false

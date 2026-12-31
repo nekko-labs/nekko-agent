@@ -299,10 +299,11 @@ export function registerAccount(
   app.get("/v1/auth/me", async (req, reply) => {
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
-    const { rows } = await db.query<UserRow>("select id, email, plan, auth_subject, delete_at from users where id = $1", [caller.userId]);
+    const { rows } = await db.query<UserRow & { profile_look_rev: number }>("select id, email, plan, auth_subject, delete_at, profile_look_rev from users where id = $1", [caller.userId]);
     // What this account may see of unreleased features, and whether it may switch them (a team account).
     const seen = features ? await featuresFor(db, features, caller.userId) : { staff: false, features: {} };
-    return { account: { ...account(rows[0]), ...seen }, device: caller.deviceId };
+    // `lookRev`: a device reads the profile's look (GET /v1/account/profile) only when this moved.
+    return { account: { ...account(rows[0]), ...seen, lookRev: rows[0].profile_look_rev }, device: caller.deviceId };
   });
 
   // Sign out this device: its token stops working. Its sync device and wraps

@@ -16,7 +16,7 @@ describe('sidebarSubagents', () => {
   it('nests open and closed descendants under the first available chat and keeps sibling order', () => {
     const sessions = [chat('leaf', { parentSessionId: 'middle' }), chat('middle', { parentSessionId: 'child' }),
       chat('child', { parentSessionId: 'root', createdAt: 2 }), chat('first', { parentSessionId: 'root' }),
-      chat('root', { parentSessionId: 'missing' }), chat('archived', { parentSessionId: 'root', archivedAt: 1 })];
+      chat('root'), chat('archived', { parentSessionId: 'root', archivedAt: 1 })];
     const { childrenOf, descendantsOf, nestedIds } = sidebarSubagents(new Map(sessions.map(s => [s.id, s])));
     expect(childrenOf.get('root')?.map(s => s.id)).toEqual(['first', 'child']);
     expect(descendantsOf.get('root')).toHaveLength(4);
@@ -25,12 +25,22 @@ describe('sidebarSubagents', () => {
     expect(unopenedChats(sessions, open, nestedIds).map(s => s.id)).toEqual(['root']);
   });
 
+  it('waits for a remote parent instead of listing open or saved children as agents', () => {
+    const child = chat('@peer:child', { parentSessionId: '@peer:parent' });
+    const sessions = [child, chat('ordinary')];
+    const { nestedIds } = sidebarSubagents(new Map(sessions.map(s => [s.id, s])));
+    expect(sidebarWorkspaces([workspace(child.id)], nestedIds)).toEqual([]);
+    expect(unopenedChats(sessions, [], nestedIds).map(s => s.id)).toEqual(['ordinary']);
+    sessions.push(chat('@peer:parent'));
+    expect(sidebarSubagents(new Map(sessions.map(s => [s.id, s]))).childrenOf.get('@peer:parent')).toEqual([child]);
+  });
+
   it('does not recurse into cycles or promote live descendants of an archived chat', () => {
     const sessions = [chat('a', { parentSessionId: 'b' }), chat('b', { parentSessionId: 'a' }),
       chat('archived', { archivedAt: 1 }), chat('child', { parentSessionId: 'archived' }), chat('leaf', { parentSessionId: 'child' })];
     const { descendantsOf, nestedIds } = sidebarSubagents(new Map(sessions.map(s => [s.id, s])));
     expect([...descendantsOf.keys()]).toEqual(['archived']);
-    expect(unopenedChats(sessions, [], nestedIds).map(s => s.id)).toEqual(['a', 'b']);
+    expect(unopenedChats(sessions, [], nestedIds).map(s => s.id)).toEqual([]);
   });
 });
 

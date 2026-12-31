@@ -65,7 +65,7 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   bitbucket: { action: 'Create an app password on Bitbucket', hint: 'Bitbucket: Personal settings, App passwords. Enable Repositories:Read and Pull requests:Read and Write.', url: bitbucketAppPasswordUrl },
   azure: { action: 'Create a PAT in Azure DevOps', hint: 'Enter the organization URL first. In Azure DevOps: User settings, Personal access tokens, New Token. Scopes: Code (read), Pull Requests (read & write).', url: (f) => azurePatUrl(f.orgUrl) },
   linear: { action: 'Create an API key in Linear', hint: 'Settings, Security & access, New API key.', url: at('https://linear.app/settings/api') },
-  slack: { action: 'Get a token from your Slack app', hint: 'A bot or user token (xoxb- or xoxp-) with channels:read and search:read.', url: at('https://api.slack.com/apps') },
+  slack: { action: 'Get a token from your Slack app', hint: 'A bot token (xoxb-) posts as your app. Give it chat:write, channels:read and channels:history.', url: at('https://api.slack.com/apps') },
   discord: { action: 'Get a bot token from Discord', hint: 'Developer Portal, your app, Bot, Reset Token.', url: at('https://discord.com/developers/applications') },
   jira: { action: 'Create a Jira API token', hint: 'id.atlassian.com, Security, Create and manage API tokens.', url: at('https://id.atlassian.com/manage-profile/security/api-tokens') },
   teams: { action: 'Add an incoming webhook in Teams', hint: 'Channel, Manage channel, Connectors, Incoming Webhook. A Graph token is optional and enables reads.', url: at('https://learn.microsoft.com/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook') },

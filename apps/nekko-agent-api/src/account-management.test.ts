@@ -95,6 +95,30 @@ describe("setup answers on the profile (#4621)", () => {
 });
 
 describe("PUT /v1/account/profile", () => {
+  it("keeps one look for the profile, numbered, that every device of the account reads", async () => {
+    const { token } = await createUser();
+    const app = server();
+    const put = (look: unknown) => app.inject({ method: "PUT", url: "/v1/account/profile", headers: auth(token), payload: { look } });
+    const read = async (url: string) => (await app.inject({ method: "GET", url, headers: auth(token) })).json();
+    expect(await read("/v1/account/profile")).toMatchObject({ look: null, lookRev: 0 });
+    const cat = { name: "Personal", color: 3, icon: { kind: "cat", id: "sumi" } };
+    expect((await put({ ...cat, extra: "dropped" })).json()).toMatchObject({ look: cat, lookRev: 1 });
+    const picture = { name: "Work", color: "#65ad8a", icon: { kind: "image", dataUrl: `data:image/webp;base64,${"A".repeat(60_000)}` } };
+    expect((await put(picture)).statusCode).toBe(200);
+    expect(await read("/v1/account/profile")).toMatchObject({ look: picture, lookRev: 2 });
+    expect((await read("/v1/auth/me")).account.lookRev).toBe(2);
+  });
+
+  it("refuses a look that is not one the apps make", async () => {
+    const { token } = await createUser();
+    const good = { name: "Personal", color: 0, icon: { kind: "cat", id: "sumi" } };
+    for (const look of [
+      null, {}, { ...good, name: " " }, { ...good, name: "a\nb" }, { ...good, name: "x".repeat(41) }, { ...good, color: 64 }, { ...good, color: "red" },
+      { ...good, icon: { kind: "cat", id: "../x" } }, { ...good, icon: { kind: "image", dataUrl: "https://example.com/a.png" } },
+      { ...good, icon: { kind: "image", dataUrl: "data:image/svg+xml;base64,AAAA" } }, { ...good, icon: { kind: "image", dataUrl: `data:image/png;base64,${"A".repeat(131_100)}` } },
+    ]) expect((await server().inject({ method: "PUT", url: "/v1/account/profile", headers: auth(token), payload: { look } })).statusCode, JSON.stringify(look)?.slice(0, 80)).toBe(400);
+  });
+
   it("updates display name", async () => {
     const { token } = await createUser();
     const app = server();

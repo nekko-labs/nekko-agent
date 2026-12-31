@@ -94,7 +94,7 @@ Opt-in reusable sync carries workflow mode and loop options, saved configuration
 
 - The switch is a slider in the panel's top left corner in both views. Its knob is the accent colour. It is one element across the views, so it slides and keeps the keyboard focus. It changes only what the panel shows, never a chat's settings or what a configuration saves.
 - **Simple** is a 400px popover with one column, in this order: Incognito, Folders, Approvals (each choice with one line on what it does) and Run on (with the connected-computer picker). It has no saved configurations, and so no Save, Update or Revert. Effort lives on the composer, so it is not repeated here.
-- **Advanced** shows the saved configurations rail and every section: Environment, Privacy and Approach, with the flyouts.
+- **Advanced** shows the saved configurations rail and every section: Environment, Privacy and Approach, with the flyouts. The rail shows each configuration's whole name; a long one takes a second line, never an ellipsis `[2026-12-30]`.
 - A setting hidden in Simple keeps its value and still applies to the chat. Simple's last line names the ones that are set (*Also set: worktrees, 1 skill*) and opens Advanced.
 - In a sandbox, Simple fixes Approvals on *Always ask* and says why on the row.
 - The status bar's folder shortcut opens the panel in whichever view is chosen, with the folder list open.

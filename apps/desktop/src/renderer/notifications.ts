@@ -5,7 +5,7 @@
  */
 
 import type { AgentEvent, WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
+import { decideNotification, decideRunNotice, runNoticeKey, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
 export { decideNotification, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
 import { useStore } from './store.js';
 
@@ -90,8 +90,9 @@ export function startDesktopNotifications(): () => void {
     const { enabled, windowHidden } = context();
     const workflowsVisible = !windowHidden && useStore.getState().view === 'workflows';
     for (const run of snapshot.runs) {
-      if ((run.status !== 'success' && run.status !== 'failure') || (run.endedAt ?? 0) < since || toldRuns.has(run.id)) continue;
-      toldRuns.add(run.id);
+      const key = runNoticeKey(run, since);
+      if (!key || toldRuns.has(key)) continue;
+      toldRuns.add(key);
       const wf = snapshot.workflows.find((w) => w.id === run.workflowId);
       const notice = wf && decideRunNotice(run, wf, { enabled, workflowsVisible });
       if (notice) deliver(notice);
