@@ -792,7 +792,7 @@ private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean
 }
 
 @Composable
-private fun SayingBubble(say: com.nekko.android.beyond.Saying, onOpenChat: (String) -> Unit, onStop: () -> Unit) {
+private fun SayingBubble(say: com.nekko.android.beyond.Saying, onOpenChat: (String) -> Unit, notice: (@Composable () -> Unit)? = null, onStop: () -> Unit) {
     val p = Nekko.palette
     Surface(shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp), color = p.surface, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().testTag("map.saying")) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -807,6 +807,7 @@ private fun SayingBubble(say: com.nekko.android.beyond.Saying, onOpenChat: (Stri
                 com.nekko.android.beyond.SayNote.STOPPED -> stringResource(R.string.map_stopped)
                 null -> if (say.asks && say.text.isEmpty()) stringResource(R.string.map_needs_answer) else say.text
             }
+            notice?.invoke()
             if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium, color = if (say.error) p.danger else p.ink)
             say.chatId?.let { chat -> TextButton(onClick = { onOpenChat(chat) }, modifier = Modifier.heightIn(min = 48.dp).testTag("map.open_chat")) { Text(stringResource(R.string.map_open_chat), color = p.accent, fontWeight = FontWeight.SemiBold) } }
         }
@@ -855,10 +856,14 @@ private fun BottomDock(
         Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The reply and the notice scroll inside a share of the screen, so the map and the box always keep room.
             if (maxUpper > 0.dp) Column(Modifier.heightIn(max = maxUpper).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            s.saying?.takeIf { it.atStop == null || s.openItem == null && s.open != DRAFT_KEY }?.let { SayingBubble(it, onOpenChat) { c.stop() } }
-            s.notice?.let { n ->
+            val said = s.saying?.takeIf { it.atStop == null || s.openItem == null && s.open != DRAFT_KEY }
+            val notice: (@Composable () -> Unit)? = s.notice?.let { n -> {
                 Text(noticeText(n, computer), style = MaterialTheme.typography.bodyMedium, color = if (n.kind == com.nekko.android.beyond.MapNotice.SAVED || n.kind == com.nekko.android.beyond.MapNotice.ON) p.success else p.ink, modifier = Modifier.testTag("map.notice"))
-            }
+            } }
+            // With nothing else said, what became of the draft and the way to its chat are one thing.
+            val together = said != null && !said.busy && !said.asks && said.note == null && said.text.isEmpty()
+            said?.let { SayingBubble(it, onOpenChat, notice = notice.takeIf { together }) { c.stop() } }
+            if (!together) notice?.invoke()
             }
             // Undo and Keep stay in view whatever the reply says.
             s.draft?.let { DraftDock(s, it.proposal, c, computer, compact) }

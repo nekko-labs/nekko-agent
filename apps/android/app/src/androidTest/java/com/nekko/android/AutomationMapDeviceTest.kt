@@ -66,6 +66,7 @@ class AutomationMapDeviceTest {
     @Volatile private var flowUpdatedAt = 5L
     @Volatile private var many = 0
     @Volatile private var silent = false
+    @Volatile private var mapOn = true
     @Volatile private var draftJson: String? = null
     private lateinit var repo: ComputersRepository
 
@@ -117,7 +118,7 @@ class AutomationMapDeviceTest {
         override fun reconnect() = Unit
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = call(channel, *args)
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement = when (channel) {
-            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":true}}""")
+            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":$mapOn}}""")
             Channels.TASKS_LIST -> WireJson.parseToJsonElement("""[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":${System.currentTimeMillis() + 86_400_000},"waitingSince":${System.currentTimeMillis() - 120_000}}]""")
             Channels.WORKFLOWS_LIST -> WireJson.parseToJsonElement(workflows())
             Channels.AUTOMATIONS_WAITING -> WireJson.parseToJsonElement("[]")
@@ -187,6 +188,7 @@ class AutomationMapDeviceTest {
                 }
             }
         }
+        if (!mapOn) return
         awaitTag("map.body")
         compose.onNodeWithTag("map.switch.automations").performClick()
         if (rows) awaitTag("map.row.report")
@@ -274,6 +276,44 @@ class AutomationMapDeviceTest {
         compose.waitUntil(20_000) { signed.isNotEmpty() }
         assertTrue(signed[0], signed[0].startsWith("workflow:create"))
         assertTrue(signed[0], signed[0].contains("\"enabled\":true"))
+    }
+
+    /** The "before": the same computer with the switch off shows the screen as it was. */
+    @Test fun withTheSwitchOffTheScreenIsAsItWas() {
+        mapOn = false
+        open()
+        awaitTag("automations.list")
+        compose.onNodeWithTag("map.body").assertDoesNotExist()
+        shots("map-switch-off")
+    }
+
+    /** The tour for the pull request, recorded: list, the rail, an open automation, a stop, a draft, Keep. */
+    @Test fun theTourForTheRecording() {
+        draftJson = change
+        open()
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+        shell.executeShellCommand("screenrecord --time-limit 19 /sdcard/Download/map-flow.mp4")
+        Thread.sleep(2_000)
+        compose.onNodeWithTag("map.rail").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, height * 0.1f))
+            repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, height * 0.09f)); advanceEventTime(260) }
+            up()
+        }
+        Thread.sleep(1_500)
+        compose.onNodeWithTag("map.row.report").performClick()
+        awaitTag("map.stop.s:check")
+        Thread.sleep(2_000)
+        compose.onNodeWithTag("map.stop.s:check").performClick()
+        Thread.sleep(2_000)
+        compose.onNodeWithTag("map.input").performTextInput("Tell the channel too")
+        compose.onNodeWithTag("map.send").performClick()
+        awaitTag("map.keep")
+        Thread.sleep(2_200)
+        compose.onNodeWithTag("map.keep").performClick()
+        awaitText("Saved. The next run uses it.")
+        Thread.sleep(2_500)
+        shell.executeShellCommand("pkill -SIGINT screenrecord").close()
+        Thread.sleep(2_500)
     }
 
     @Test fun aTurnThatEndsWithNothingSaysSo() {
