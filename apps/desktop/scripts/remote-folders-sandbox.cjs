@@ -31,6 +31,12 @@ app.whenReady().then(async () => {
       await sleep(100);
       await run('document.querySelector("form button[type=submit]").click()');
       await sleep(400);
+      // Its repositories are listed and cloned over there.
+      await run('[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Add repository")).click()');
+      await sleep(400);
+      await shot('repositories');
+      await run('document.querySelector("[role=option]").click()');
+      await sleep(400);
       report.calls = await run('window.integration.calls');
     }
   } catch (e) { report.errors.push(String(e)); }

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answering a waiting automation (#5806). -->
+<resources>
+    <string name="automation_notice_title">オートメーションがあなたの確認を待っています</string>
+    <string name="automation_notice_text">Nekko Agentを開いて質問を確認してください。</string>
+    <string name="automation_needs_you">対応が必要</string>
+    <string name="automation_unnamed">オートメーション</string>
+    <string name="automation_see_question">質問を見る</string>
+    <string name="automation_waits">あなたの「はい」を待っています</string>
+    <string name="automation_waits_there">あなたの「はい」を待っています。%1$sで回答してください。</string>
+    <string name="automation_waiting_for_you">あなたを待っています</string>
+    <string name="automation_needs_yes">あなたの「はい」が必要です</string>
+    <string name="automation_file_changed">質問のあとにファイルが変わったため、もう一度確認しています。</string>
+    <string name="automation_will_use">使用される内容</string>
+    <string name="automation_deadline">回答するまで先に進みません。回答がなければ%1$sに停止します。</string>
+    <string name="automation_open">開く</string>
+    <string name="automation_changed">質問の内容が変わりました。回答する前にもう一度確認してください。</string>
+    <string name="automation_look_again">もう一度見る</string>
+    <string name="automation_no">今はしない</string>
+    <string name="automation_yes">はい、続ける</string>
+    <string name="automation_block_hidden">一部がパスワードやキーのように見えるため、%1$sから送られません。ここでは「はい」と答えられません。%1$sで回答してください。</string>
+    <string name="automation_block_size">ファイルが大きすぎてここでは全体を表示できないため、「はい」と答えられません。%1$sで回答してください。</string>
+    <string name="automation_block_kind">このスマートフォンでは%1$sを開けないため、「はい」と答えられません。%2$sで回答してください。</string>
+    <string name="automation_block_other">このスマートフォンではすべてを表示できないため、「はい」と答えられません。%1$sで回答してください。</string>
+    <string name="automation_expired">回答の期限が過ぎました</string>
+    <string name="automation_expired_detail">先に進みませんでした。</string>
+    <string name="automation_gone">もう待っていません</string>
+    <string name="automation_gone_detail">すでに回答されたか、停止しました。</string>
+    <string name="automation_answer_on">%1$sで回答してください</string>
+    <string name="automation_needs_newer">スマートフォンから回答するには、%1$sのNekko Agentを新しくしてください。</string>
+    <string name="automation_read_failed">質問を読み込めませんでした</string>
+    <string name="automation_try_again">もう一度試す</string>
+    <string name="automation_not_sent">回答は届きませんでした</string>
+    <string name="automation_step_up">%1$sで待機中のオートメーションを続ける</string>
+</resources>

@@ -384,6 +384,10 @@ pub fn slugify(name: &str) -> String {
 /// `runWorkflowAction(op, config, params, ctx)`: every failure folded into
 /// an error outcome. `ctx` is `{ event?, run? }`.
 pub async fn run_action(http: &dyn Http, op: &str, config: Option<&Value>, params: &Value, ctx: &Value) -> Outcome {
+    if crate::gmail_compose::is_op(op) {
+        // These need a connected Google account's permission, which only the daemon holds.
+        return Outcome::fail("Gmail drafts and sending run through a connected Google account, not a key.");
+    }
     if !OPS.contains(&op) {
         return Outcome::fail(format!("Unknown action \"{op}\". Pick one from the action list."));
     }

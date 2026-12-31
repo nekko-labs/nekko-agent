@@ -14,6 +14,8 @@
 //!   `{ "hidden": true }` marker; [`prepare`] puts the stored value back when the
 //!   phone returns the marker, and only into the step it came from, unchanged, so
 //!   a phone can't move a key to where it could read it.
+//! - [`waiting_view`] is all of what a waiting run asks (#5806), or says why this
+//!   phone cannot be shown all of it, and then [`may_answer`] refuses its yes.
 //! - [`widens`] names a change that lets an automation do more than before,
 //!   which also takes the authenticator when the owner turned that on.
 //!
@@ -21,11 +23,18 @@
 //! packages/shared/src/phone-automations.ts).
 
 use crate::phone::{Denied, denied};
+use nekko_privacy::holds_secret;
+/// The one set of rules, shared with automations drafted in a chat (#5804).
+pub use nekko_privacy::secretish;
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
 pub const ACCESS: &str = "automations:access";
 pub const FLOW: &str = "automations:flow";
+/// The runs that wait for a yes, and one file of what a run asks about (#5806).
+pub const WAITING: &str = "automations:waiting";
+pub const FILE: &str = "automations:file";
+pub const ANSWER: &str = "workflow:answer";
 
 struct Policy {
     channels: Vec<String>,
@@ -163,7 +172,10 @@ fn step(v: &Value) -> Check {
     let o = v.as_object().ok_or("step")?;
     keys_in(o, &policy().step, "step field")?;
     need(o.get("id").is_some_and(id_ok), "step id")?;
-    need(o.get("kind").is_some_and(|k| one_of(k, &["prompt", "skill", "workflow", "shell", "action"])), "step kind")?;
+    need(
+        o.get("kind").is_some_and(|k| one_of(k, &["prompt", "skill", "workflow", "shell", "action", "approve"])),
+        "step kind",
+    )?;
     need(o.contains_key("name") && o.contains_key("run"), "step name and run")?;
     for (k, v) in o {
         let ok = match k.as_str() {
@@ -176,7 +188,9 @@ fn step(v: &Value) -> Check {
             }),
             "providerId" | "modelId" => line(v),
             "retries" => v.as_u64().is_some_and(|n| n <= 100),
-            "timeoutSec" => positive(v),
+            "timeoutSec" | "waitHours" => positive(v),
+            "editable" => v.is_boolean(),
+            "files" => lines(v),
             "continueOnError" => v.is_boolean(),
             "onSuccess" | "onFailure" => transition(v),
             "tools" => one_of(v, &["none"]),
@@ -278,6 +292,21 @@ fn task_fields(v: &Value, patch: bool) -> Check {
     Ok(())
 }
 
+/// `{ runId, hash, yes, text? }`: the text only with a yes.
+fn answer_fields(v: &Value) -> Check {
+    let o = v.as_object().ok_or("answer")?;
+    for (k, v) in o {
+        let ok = match k.as_str() {
+            "runId" | "hash" => id_ok(v),
+            "yes" => v.is_boolean(),
+            "text" => o.get("yes") == Some(&Value::Bool(true)) && text(v),
+            _ => false,
+        };
+        need(ok, &format!("answer {}", crate::hello::cut16(k, 60)))?;
+    }
+    need(["runId", "hash", "yes"].iter().all(|k| o.contains_key(*k)), "answer runId, hash and yes")
+}
+
 /// A phone's call: known keys of the right type, or `value-invalid` with what was wrong.
 pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
     let bad = |what: String| denied("value-invalid", what);
@@ -286,7 +315,7 @@ pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
         return Err(bad("too long".into()));
     }
     let count = match channel {
-        "workflow:create" | "task:create" | "workflow:delete" | "workflow:cancel" | "task:delete" => 1,
+        "workflow:create" | "task:create" | "workflow:delete" | "workflow:cancel" | "task:delete" | ANSWER => 1,
         "workflow:update" | "task:update" => 2,
         _ => return Err(denied("channel-denied", channel)),
     };
@@ -305,6 +334,8 @@ pub fn screen(channel: &str, args: &Value) -> Result<Call, Denied> {
         if channel == "task:create" {
             need(list[0].get("kind").is_some() && list[0].get("prompt").is_some(), "kind and prompt").map_err(bad)?;
         }
+    } else if channel == ANSWER {
+        answer_fields(&list[0]).map_err(bad)?;
     } else {
         need(id_ok(&list[0]), "id").map_err(bad)?;
     }
@@ -341,49 +372,11 @@ const HIDEABLE: &[&str] = &["name", "run", "with", "args", "cwd", "allowedTools"
 const DOES: &[&str] =
     &["kind", "run", "with", "args", "params", "cwd", "providerId", "modelId", "tools", "allowedTools", "when"];
 
-/// Whether `s` looks like it holds a key or a password. Leans to yes: a wrong
-/// yes hides a step's text on the phone, a wrong no sends a key to it.
-pub fn secretish(s: &str) -> bool {
-    static RULES: OnceLock<Vec<regress::Regex>> = OnceLock::new();
-    let rules = RULES.get_or_init(|| {
-        [
-            r"\b(?:bearer|basic)\s+(?![${<])[A-Za-z0-9._~+/=-]{8,}",
-            r"[?&#](?:[a-z_-]*(?:token|key|secret|signature|password)|sig|auth|code|pwd)=(?![${<{])[^&\s]{4,}",
-            r"(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*[\x22']?\s*=\s*[\x22']?(?![${<])[^\s\x22']{4,}",
-            r"(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[a-z0-9_-]*[\x22']?\s*:\s*[\x22']?(?![${<])(?=[^\s\x22']*\d)[^\s\x22']{6,}",
-            r"--?(?:password|passwd|pass|token|secret|api-?key|auth)[ =]+[\x22']?(?![${<-])[^\s\x22']{4,}",
-            r"(?:^|\s)(?:-u|--user)[ =]?[\x22']?(?![${<])[^\s:\x22']+:(?![${<])[^\s\x22']{3,}",
-            r"hooks\.slack\.com/(?:services|workflows|triggers)/|/api/webhooks/\d+/|webhook\.office\.com/|\.logic\.azure\.com/",
-            r"\b[0-9a-f]{32,}\b",
-        ]
-        .iter()
-        .map(|p| regress::Regex::with_flags(p, "i").expect("automation secret pattern compiles"))
-        .collect()
-    });
-    // A long run of mixed letters and digits is a key, not a word.
-    let random = |run: &str| {
-        run.len() >= 24
-            && run.bytes().any(|b| b.is_ascii_uppercase())
-            && run.bytes().any(|b| b.is_ascii_lowercase())
-            && run.bytes().any(|b| b.is_ascii_digit())
-    };
-    !nekko_privacy::scan(s, &|k| k == nekko_privacy::Kind::Secret, &[], &[]).is_empty()
-        || rules.iter().any(|r| r.find(s).is_some())
-        || s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(random)
-}
+/// What stands in a name or a description for one that looks like it holds a key.
+const HIDDEN_TEXT: &str = "[hidden]";
 
-/// Whether any text inside `v` looks like it holds a key.
-fn holds_secret(v: &Value) -> bool {
-    match v {
-        Value::String(s) => secretish(s),
-        Value::Array(a) => a.iter().any(holds_secret),
-        Value::Object(o) => o.values().any(holds_secret),
-        _ => false,
-    }
-}
-
-/// Output and errors: each line that looks like it holds a key replaced, then cut.
-fn clean(s: &str) -> String {
+/// Each line that looks like it holds a key replaced.
+fn mask(s: &str) -> String {
     let mut out = String::new();
     let mut at = 0;
     for span in nekko_privacy::scan(s, &|k| k == nekko_privacy::Kind::Secret, &[], &[]) {
@@ -393,7 +386,12 @@ fn clean(s: &str) -> String {
     }
     out.push_str(&s[at..]);
     let lines: Vec<&str> = out.split('\n').map(|l| if secretish(l) { "[hidden]" } else { l }).collect();
-    crate::hello::cut16(&lines.join("\n"), limit("outputChars")).to_string()
+    lines.join("\n")
+}
+
+/// Output and errors: without keys, then cut.
+fn clean(s: &str) -> String {
+    crate::hello::cut16(&mask(s), limit("outputChars")).to_string()
 }
 
 /// A webhook's address is itself the key to it, so only the host is shown.
@@ -450,15 +448,101 @@ fn trigger_view(t: &Value) -> Value {
 /// One automation as a phone draws it: its steps and triggers, without a key,
 /// a password or a webhook's secret.
 pub fn workflow_view(w: &Value) -> Value {
+    shown(w, &policy().flow)
+}
+
+/// An automation drafted in a chat (#5804, `toolResult.automation`) as a phone
+/// gets it, to show and to answer. A new one has the fields a phone may send, so
+/// `workflow:create` takes the draft as it came. A change has its patch: the phone
+/// lays it over the automation it reads (`automations:flow`) and sends that as
+/// `workflow:update`. `atComputer` marks one a phone was not shown all of.
+pub fn draft_view(proposal: &Value) -> Option<Value> {
+    let mut out = json!({ "kind": proposal["kind"], "at": proposal["at"] });
+    match proposal["kind"].as_str() {
+        Some("new") if proposal["draft"].is_object() => {
+            out["draft"] = shown(&proposal["draft"], &policy().workflow);
+            if let Some(why) = proposal.get("refused").filter(|v| v.is_string()) {
+                out["refused"] = why.clone();
+            }
+            if has_hidden(&out["draft"]) {
+                out["atComputer"] = json!(true);
+            }
+        }
+        Some("change") if proposal["patch"].is_object() && id_ok(&proposal["workflowId"]) => {
+            let (patch, whole) = patch_view(&proposal["patch"]);
+            let name = proposal["name"].as_str().filter(|n| !secretish(n)).unwrap_or(HIDDEN_TEXT);
+            out["workflowId"] = proposal["workflowId"].clone();
+            out["name"] = json!(name);
+            out["updatedAt"] = proposal["updatedAt"].clone();
+            if !whole || has_hidden(&patch) {
+                out["atComputer"] = json!(true);
+            }
+            out["patch"] = patch;
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// A change's patch without its secrets, and whether every field of it is there:
+/// one a phone may not send must not be left out unsaid.
+fn patch_view(patch: &Value) -> (Value, bool) {
+    let mut out = shown(patch, &policy().workflow);
+    for k in ["steps", "triggers"] {
+        if patch.get(k).is_none() {
+            out.as_object_mut().into_iter().for_each(|o| drop(o.shift_remove(k)));
+        }
+    }
+    let had = |v: &Value| v.as_object().map_or(0, Map::len);
+    let mut whole = had(&out) == had(patch);
+    if let Some(Value::Array(edits)) = patch.get("steps") {
+        let edits = edits.iter().map(|e| {
+            if e["add"].is_object() {
+                let add = step_view(&e["add"]);
+                whole &= had(&add) == had(&e["add"]);
+                return json!({ "add": add });
+            }
+            let mut edit = crate::phone_views::pick_keys(e, &["keep".into(), "unset".into()]);
+            if e["set"].is_object() {
+                let mut set = step_view(&e["set"]);
+                whole &= had(&set) == had(&e["set"]);
+                // What the step is stays on the computer, so an address may be a webhook's.
+                if let Some(url) = set.pointer_mut("/params/url").filter(|u| u.is_string()) {
+                    *url = hidden(url.as_str().and_then(host_of));
+                }
+                edit.insert("set".into(), set);
+            }
+            Value::Object(edit)
+        });
+        out["steps"] = Value::Array(edits.collect());
+    }
+    (out, whole)
+}
+
+/// A phone's `automationAnswers`: what the person did with drafts, by tool-call
+/// id: turned a new one on, kept a change, or set either aside.
+pub fn answers_ok(v: &Value) -> bool {
+    v.as_object().is_some_and(|o| {
+        (1..=limit("answers")).contains(&o.len())
+            && o.iter().all(|(call, a)| {
+                id_ok(&json!(call))
+                    && one_of(&a["did"], &["on", "kept", "dismissed"])
+                    && a.as_object()
+                        .is_some_and(|a| a.iter().all(|(k, v)| k == "did" || (k == "workflowId" && id_ok(v))))
+            })
+    })
+}
+
+fn shown(w: &Value, keys: &[String]) -> Value {
     if !w.is_object() {
         return Value::Null;
     }
-    let mut out = crate::phone_views::pick_keys(w, &policy().flow);
+    let mut out = crate::phone_views::pick_keys(w, keys);
     for k in ["name", "description"] {
         if let Some(Value::String(s)) = out.get(k)
             && secretish(s)
         {
-            out.insert(k.into(), json!("[hidden]"));
+            out.insert(k.into(), json!(HIDDEN_TEXT));
         }
     }
     let each = |k: &str, view: fn(&Value) -> Value| -> Value {
@@ -499,7 +583,185 @@ pub fn flow_view(snapshot: &Value, id: &str) -> Value {
     json!({ "workflow": workflow_view(w), "runs": runs.collect::<Vec<_>>() })
 }
 
+/* ------------------------------ a run that waits for a yes ------------------------------ */
+
+const HIDDEN: &str = "hidden";
+const SIZE: &str = "size";
+
+/// Text a phone lays out whole; anything else is a picture or a document it opens.
+fn is_text_file(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "txt" | "json" | "csv" | "md" | "markdown" | "html" | "htm" | "svg")
+}
+
+/// Why a phone cannot be shown all of this file.
+fn file_block(f: &Value) -> Option<&'static str> {
+    let (name, path) = (f["name"].as_str().unwrap_or(""), f["path"].as_str().unwrap_or(""));
+    let most = limit(if is_text_file(name) { "approvalTextBytes" } else { "approvalFileBytes" }) as u64;
+    if secretish(name) || crate::phone_files::secret_path(path) {
+        Some(HIDDEN)
+    } else if f["size"].as_u64().is_none_or(|n| n > most) {
+        Some(SIZE)
+    } else {
+        None
+    }
+}
+
+fn file_view(f: &Value) -> Value {
+    let block = file_block(f);
+    let name = f["name"].as_str().filter(|n| !secretish(n)).unwrap_or("[hidden]");
+    let mut out = json!({ "name": name, "size": f["size"] });
+    if let Some(b) = block {
+        out["blocked"] = json!(b);
+    }
+    out
+}
+
+fn is_waiting(r: &Value) -> bool {
+    r["status"] == "waiting" && r["approval"].is_object()
+}
+
+/// The question of one waiting run, all of it. `blocked` when a key had to be
+/// left out or a file is too large: a yes is for all of it, so not from here.
+fn question(w: Option<&Value>, r: &Value) -> Value {
+    let ask = &r["approval"];
+    let text = ask["text"].as_str().unwrap_or("");
+    let shown = mask(text);
+    let named = |v: Option<&Value>| -> (Value, bool) {
+        match v.and_then(Value::as_str) {
+            Some(s) if secretish(s) => (json!("[hidden]"), true),
+            Some(s) => (json!(s), false),
+            None => (json!(""), false),
+        }
+    };
+    let (name, a) = named(w.and_then(|w| w.get("name")));
+    let (step, b) = named(stored(w, "steps", &ask["stepId"]).and_then(|s| s.get("name")));
+    let files: Vec<Value> = ask["files"].as_array().into_iter().flatten().map(file_view).collect();
+    let block = if a || b || shown != text {
+        json!(HIDDEN)
+    } else {
+        files.iter().find_map(|f| f.get("blocked").cloned()).unwrap_or(Value::Null)
+    };
+    let mut out = json!({
+        "runId": r["id"], "workflowId": r["workflowId"], "name": name, "step": step, "hash": ask["hash"],
+        "text": shown, "askedAt": ask["askedAt"], "expiresAt": ask["expiresAt"], "files": files,
+    });
+    for k in ["editable", "changed"] {
+        if ask[k] == Value::Bool(true) {
+            out[k] = json!(true);
+        }
+    }
+    if !block.is_null() {
+        out["blocked"] = block;
+    }
+    out
+}
+
+fn waiting_runs(snapshot: &Value) -> impl Iterator<Item = &Value> {
+    snapshot["runs"].as_array().into_iter().flatten().filter(|r| is_waiting(r))
+}
+
+/// `automations:waiting`: every run that waits for a yes, the oldest question first.
+pub fn waiting_view(snapshot: &Value) -> Value {
+    let mut runs: Vec<&Value> = waiting_runs(snapshot).collect();
+    let at = |r: &Value| r["approval"]["askedAt"].as_f64().unwrap_or(0.0);
+    runs.sort_by(|a, b| at(a).total_cmp(&at(b)));
+    let view = |r: &&Value| question(find(snapshot, r["workflowId"].as_str().unwrap_or("")), r);
+    Value::Array(runs.iter().take(limit("waitingRuns")).map(view).collect())
+}
+
+/// Whether the phone was shown all of what it says yes to. Any other question
+/// than the one there now goes on to the engine, which answers what became of it.
+pub fn may_answer(snapshot: &Value, answer: &Value) -> Result<(), Denied> {
+    let same = |r: &&Value| r["id"] == answer["runId"] && r["approval"]["hash"] == answer["hash"];
+    let Some(run) = waiting_runs(snapshot).find(same) else { return Ok(()) };
+    let asked = question(find(snapshot, run["workflowId"].as_str().unwrap_or("")), run);
+    match asked["blocked"].as_str() {
+        Some(_) if answer["yes"] == Value::Bool(true) => Err(denied("approval-not-shown", ANSWER)),
+        _ => Ok(()),
+    }
+}
+
+/// What a phone hears of its answer: whether it counted, else why not.
+pub fn answer_view(out: &Value) -> Value {
+    if out["ok"] == Value::Bool(true) { json!({ "ok": true }) } else { json!({ "ok": false, "why": out["why"] }) }
+}
+
+/// `automations:file [runId, hash, index]`: the file of the question there now.
+pub fn asked_file(snapshot: &Value, args: &Value) -> Result<Value, Denied> {
+    let bad = || denied("value-invalid", "file");
+    let a = args.as_array().filter(|a| a.len() == 3 && id_ok(&a[0]) && id_ok(&a[1])).ok_or_else(bad)?;
+    let index = a[2].as_u64().ok_or_else(bad)? as usize;
+    let run = waiting_runs(snapshot).find(|r| r["id"] == a[0] && r["approval"]["hash"] == a[1]);
+    let file = run.and_then(|r| r["approval"]["files"].get(index)).ok_or_else(|| denied("approval-gone", FILE))?;
+    match file_block(file) {
+        Some(_) => Err(denied("approval-not-shown", FILE)),
+        None => Ok(file.clone()),
+    }
+}
+
+/// The bytes that were asked about, as `artifact:read` sends a file. A file
+/// that is different or somewhere else now is not the one in the question.
+pub fn read_asked(file: &Value) -> Result<Value, Denied> {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    use std::io::Read as _;
+    let gone = || denied("approval-gone", FILE);
+    let path = std::path::Path::new(file["path"].as_str().unwrap_or(""));
+    if !std::fs::canonicalize(path).is_ok_and(|p| p == path) {
+        return Err(gone());
+    }
+    let mut bytes = Vec::new();
+    let most = limit("approvalFileBytes") as u64 + 1;
+    let open = std::fs::File::open(path).and_then(|f| f.take(most).read_to_end(&mut bytes));
+    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    if open.is_err() || file["sha256"].as_str() != Some(&sha) {
+        return Err(gone());
+    }
+    let name = file["name"].as_str().unwrap_or("");
+    let mut out = json!({ "path": name, "name": name, "size": bytes.len() });
+    match std::str::from_utf8(&bytes) {
+        Ok(text) if is_text_file(name) => {
+            out["kind"] = json!("text");
+            out["content"] = json!(text);
+        }
+        _ => {
+            out["kind"] = json!("binary");
+            out["base64"] = json!(base64::engine::general_purpose::STANDARD.encode(&bytes));
+        }
+    }
+    Ok(out)
+}
+
+/// What a phone hears when the list changed (`workflows:updated`): the list as
+/// `workflows:list` shows it, never the steps, the runs or a question.
+pub fn updated_view(snapshot: &Value) -> Value {
+    json!({ "workflows": crate::phone_views::workflows(snapshot, &crate::phone::policy().views, false), "runs": [] })
+}
+
+/// The questions in a `workflows:updated`: each run and when it asked (ms).
+pub fn asking(snapshot: &Value) -> Vec<(String, String, f64)> {
+    let row = |r: &Value| {
+        let ask = &r["approval"];
+        Some((r["id"].as_str()?.to_string(), ask["hash"].as_str()?.to_string(), ask["askedAt"].as_f64()?))
+    };
+    waiting_runs(snapshot).filter_map(row).collect()
+}
+
 /* ------------------------------ what the computer runs ------------------------------ */
+
+/// Whether a new automation from a phone holds something the phone was not shown.
+fn has_hidden(fields: &Value) -> bool {
+    fn marker(v: &Value) -> bool {
+        is_hidden(v)
+            || match v {
+                Value::Array(a) => a.iter().any(marker),
+                Value::Object(o) => o.values().any(marker),
+                _ => false,
+            }
+    }
+    ["name", "description"].iter().any(|k| fields[*k] == HIDDEN_TEXT) || marker(fields)
+}
 
 fn stored<'a>(was: Option<&'a Value>, list: &str, id: &Value) -> Option<&'a Value> {
     was?[list].as_array()?.iter().find(|x| &x["id"] == id)
@@ -570,6 +832,10 @@ fn restore_trigger(t: &mut Value, was: Option<&Value>, secret: &dyn Fn() -> Stri
 /// `None`) or `workflow:update`: hidden values put back, webhook secrets kept or made.
 pub fn prepare(was: Option<&Value>, mut fields: Value, secret: &dyn Fn() -> String) -> Result<Value, Denied> {
     let bad = |what: String| denied("value-invalid", what);
+    // Nothing is stored to put back: a draft with a hidden value is turned on where the value is.
+    if was.is_none() && has_hidden(&fields) {
+        return Err(bad("this holds a hidden value, so only the computer can turn it on".into()));
+    }
     for s in fields.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
         let old = stored(was, "steps", &s["id"]);
         restore_step(s, old).map_err(bad)?;

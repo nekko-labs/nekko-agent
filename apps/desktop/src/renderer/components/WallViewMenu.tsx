@@ -89,7 +89,7 @@ export function WallProfileView({ wall, setWall }: Pick<Props, 'wall' | 'setWall
     <div className="wall-view-profile-choices">
       {choice('all', 'All profiles', 'All profiles')}
       {choice('grouped', 'Grouped', 'Grouped by profile')}
-      {profiles.map((p) => choice(p.id, <><ProfileMark profile={p} size={14} bare title="" /><span dir="auto">{p.name}</span></>, `Only ${p.name}`))}
+      {profiles.map((p) => choice(p.id, <><ProfileMark profile={p} size={14} title="" /><span dir="auto">{p.name}</span></>, `Only ${p.name}`))}
     </div>
   </fieldset>;
 }

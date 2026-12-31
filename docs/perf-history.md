@@ -31,6 +31,49 @@ Conditions: Windows 11 Pro desktop, headless Chromium at 1440x1000 and 60 Hz, pr
 
 Why: the board stays mounted under React Activity with its effects disconnected, so working chats add nothing. The page draws about 13 frames a second for its own decorations with or without the board, and a trace shows the hidden board adding about 1 ms of layout bookkeeping to each; almost none of it is script. More or longer chats on the board will cost more. Not measured in the packaged app.
 
+### #6192 Repeated trips from Agents to Automations (2026-12-31)
+Area: renderer, Automations
+Result: fewer reads in flight, no consistent latency improvement in isolation
+Conditions: Windows, hidden Electron, `NEKKO_LAYOUT_SANDBOX=revisit-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs`, 20 synthetic workflows, one connected computer answering after 5 seconds. Ten round trips each on List then Map, 85 ms pauses. GC at trips 1, 5 and 10. Same fixture on d11ff06a4 without the final assertions. No real network or engine load.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Pending remote reads on Map trips 1 / 5 / 10 | 2 / 10 / 20 | 2 / 2 / 2 |
+| Local workflow / runner reads in ten Map trips | 20 / 20 | 10 / 10 |
+| Local workflow / runner reads in ten List trips | 10 / 10 | 10 / 10 |
+| Map / back to Agents, trip 10, ms | 26 / 19 | 25 / 30 |
+| List / back to Agents, trip 10, ms | 26 / 19 | 27 / 30 |
+
+Why: the editor and map no longer each read a snapshot. A return shares outstanding reads until they settle. No accumulating DOM nodes or progressive frame slowdown reproduced. An additional after run during tests also peaked at two remote reads (last Map round trip 31 / 29 ms). The real multi-device latency remains unverified.
+
+### #6170 Winter's snow bank grows once a minute, not on every frame (2026-12-31)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 1728x1080 at 2x, the built app in the Local Web UI with seeded chats, theme Winter, dark. "Before" is the old drift and its smooth hour-long animation put back into the same page, with the new snow hidden. GPU process share of the GPU from the driver's `accumulatedGPUTime` over 8 s, alternating after and before, three rounds, on a Mac busy with other builds.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat | 17.7%, 20.4%, 17.3% | 5.3%, 5.1%, 4.8% |
+| Open chat | 0.15%, 0.15%, 0.14% | 0.13%, 0.33%, 0.30% |
+
+Why: the drift's pile-up was a linear transform over an hour, so it moved on every display frame and the new chat's glass blurred it again each time; #6143 stepped the flakes but missed it. It now takes 60 steps. The new, larger bank and the ledge on the message box are still, and cost about 0.1 points in an open chat. The desktop app itself has not been measured.
+
+### #6143 Working status, its icons and the new-chat tint stop redrawing every frame (2026-12-30)
+Area: renderer, GPU/energy
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2, Playwright Chromium (new headless, Metal, 60 Hz), 2056x1290 at 2x, a page of the real components and styles with three plain panels, theme Winter. GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 6 s. Run order after, before, after, two rounds each, on a Mac in normal use. The page is not committed.
+
+| GPU process, share of the GPU | Before | After |
+|---|---|---|
+| New chat, nothing else moving | 9.5%, 9.9% | 0.2%, 0.2%, 0.2%, 0.2% |
+| New chat, Winter's snow | 10.9%, 11.2% | 1.9%, 1.2%, 1.4%, 1.5% |
+| Shimmering status in two chats | 5.6%, 5.0% | 1.1%, 1.4%, 1.5%, 1.5% |
+| Thinking icon in two chats | 5.2%, 4.7% | 1.3%, 1.4%, 1.4%, 1.3% |
+| Status rocket in two chats | 3.1%, 2.7% | 1.7%, 1.8%, 1.7%, 1.7% |
+| All of a working chat's decorations, two chats | 8.7%, 9.1% | 2.9%, 2.7%, 2.9%, 2.5% |
+
+Why: the shimmer, the thinking and terminal icons and the new-chat tint had no steps and were not on the decoration clock, so each redrew the window on every display frame, and the new chat's glass blurred it again each time. The first three are now on the clock, which ticks 15 times a second instead of 30 (nothing left on it needs more), and the tint moves once a second. In the running app before the change the GPU process used 3.5 to 19% on a ProMotion display; the app itself has not been measured after.
+
 ### #6089 iPhone: dragging New chat up and down (2026-12-29)
 Area: iPhone app, main thread
 Result: improvement
@@ -191,6 +234,19 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #6204 Library reads two visible previews together (2026-12-31)
+Area: desktop renderer, Library
+Result: fewer original reads in a fixture, not a network or timing measurement
+Conditions: hidden Windows Electron, one run each of `apps/desktop/scripts/library-copies-sandbox.cjs` at `779537b7f` and `dfc9e4e7b`. Only the second fixture offers separate previews for Forest and Lake.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Original reads for Forest and Lake | 2 | 0 |
+| Preview batches for those images | 0 | 1 |
+| Pictures displayed across the Library | 6 | 6 |
+
+Why: on a host with separate previews, the two visible cards can ask for their stills together instead of reading both local copies. The fixture uses a mock bridge. Production egress, time to display and chat cache hit rates remain unmeasured. Source: [#6208](https://github.com/nekko-labs/nekko-agent/pull/6208).
 
 ### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
 Area: iOS, Agents list

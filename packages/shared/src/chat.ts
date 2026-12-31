@@ -41,6 +41,8 @@ export interface ToolResult {
    * row only: `output`, which the model reads, never names the profile.
    */
   otherProfile?: { profileId: string; root: string };
+  /** `propose_automation`: the draft the chat shows as a card. For the app only: the model reads `output`. */
+  automation?: import('./workflows.js').AutomationProposal;
 }
 
 /**
@@ -1093,6 +1095,10 @@ export interface Session {
    * approval; the user can take one back from the Permissions menu.
    */
   knownRecipients?: string[];
+  /** What the person did with each automation this chat proposed, by the proposing call's id. */
+  automationAnswers?: Record<string, import('./workflows.js').AutomationAnswer>;
+  /** This chat looks into why a run stopped (`workflow:look`): it only reads, and proposes changes to this automation alone. */
+  automationFix?: { workflowId: string; runId: string };
   /** Connector kinds whose context this chat's turns do not fetch. */
   disabledConnectors?: string[];
   /**
@@ -1273,7 +1279,7 @@ export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
   | { type: 'tool_call'; sessionId: string; call: ToolCall }
-  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high'; /** What a web task's prompt is about (`web-task.ts`); check it with `parseWebTaskAsk`. */ webTask?: unknown }
+  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high'; /** What a web task's prompt is about (`web-task.ts`); check it with `parseWebTaskAsk`. */ webTask?: unknown; /** The Mac app a prompt is about (`system-permission.ts`); check it with `parseSystemPermissionAsk`. */ systemPermission?: unknown }
   | { type: 'tool_result'; sessionId: string; result: ToolResult }
   /** The agent stopped to ask before carrying on. See `ask.ts`. */
   | { type: 'question'; sessionId: string; request: import('./ask.js').AskRequest }
@@ -1416,6 +1422,8 @@ export interface PendingInput {
     requestedAt: number;
     /** What a web task's prompt is about (`web-task.ts`). */
     webTask?: unknown;
+    /** The Mac app a prompt is about (`system-permission.ts`). */
+    systemPermission?: unknown;
   };
   /** An `ask_user` call waiting on answers. */
   question?: import('./ask.js').AskRequest;

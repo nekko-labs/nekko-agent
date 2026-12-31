@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CONNECTORS, DESKTOP_THEME_ICONS, PHONE_THEME_ICONS, PR_GLYPHS, PROVIDERS, androidDrawables, generate, iosAssets, root } from './phone-marks.mjs';
+import { CONNECTORS, DESKTOP_THEME_ICONS, MAP_CONNECTORS, PHONE_THEME_ICONS, PR_GLYPHS, PROVIDERS, androidDrawables, generate, iosAssets, root } from './phone-marks.mjs';
 
 const files = generate();
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -18,7 +18,7 @@ test('no mark is left over in the generated folders', () => {
   const sets = (folder) => readdirSync(join(root, iosAssets, folder)).filter((f) => f.endsWith('.imageset')).sort();
   assert.deepEqual(sets('ProviderMarks'), PROVIDERS.map((p) => `provider-${p}.imageset`).sort());
   assert.deepEqual(sets('PrIcons'), Object.values(PR_GLYPHS).map((n) => `${n}.imageset`).sort());
-  assert.deepEqual(sets('ConnectorMarks'), Object.keys(CONNECTORS).map((k) => `connector-${k}.imageset`).sort());
+  assert.deepEqual(sets('ConnectorMarks'), Object.keys({ ...CONNECTORS, ...MAP_CONNECTORS }).map((k) => `connector-${k}.imageset`).sort());
   const drawables = readdirSync(join(root, androidDrawables)).filter((f) => /^(provider|pr)_/.test(f)).sort();
   assert.deepEqual(drawables, [...PROVIDERS.map((p) => `provider_${p}.xml`), ...Object.values(PR_GLYPHS).map((n) => `${n.replace('-', '_')}.xml`)].sort());
   const themes = [...DESKTOP_THEME_ICONS, ...PHONE_THEME_ICONS];
@@ -48,6 +48,13 @@ test('both phones give every theme the same icon, and the desktop nine match its
 test('every phone connector kind has a mark', () => {
   const kinds = [...read('apps/ios/Protocol/Sources/NekkoKit/PhoneConnectors.swift').matchAll(/Kind\(id: "([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...kinds].sort(), Object.keys(CONNECTORS).sort());
+});
+
+test('the iPhone map tints exactly the marks drawn in ink', () => {
+  const swift = read('apps/ios/App/Views/AutomationMapParts.swift');
+  const tinted = [...(/monochrome: Set<String> = \[([^\]]+)\]/.exec(swift)?.[1] ?? '').matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  const ink = Object.entries({ ...CONNECTORS, ...MAP_CONNECTORS }).filter(([, how]) => how === 'ink' || how === 'neutral').map(([k]) => k);
+  assert.deepEqual(tinted.sort(), ink.sort());
 });
 
 test('each phone maps every provider mark the rules can name', () => {

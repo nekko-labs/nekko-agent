@@ -52,6 +52,10 @@ pub struct Config {
     /// A computer of the same account found through an org's fleet: every
     /// HELLO carries the proof this makes (decision 0102). Never with a code.
     pub fleet: Option<crate::fleet::FleetSigner>,
+    /// A paired link's own account proof: makes this computer an owner of the
+    /// other one when both are signed in to the same account. `None`, or a
+    /// signer with nothing to say, connects as any paired computer does.
+    pub owner: Option<crate::fleet::FleetSigner>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -305,14 +309,17 @@ impl Shared {
         if let (Some(code), Some(o)) = (lock(&self.pair).clone(), hello.as_object_mut()) {
             o.insert("pair".into(), json!(code));
         }
+        let binding = crate::fleet::Binding {
+            room: cfg.room.clone(),
+            challenge: nonce.to_string(),
+            host_eph: host_eph.to_string(),
+            client_eph: ours.public.clone(),
+            hello_key: crate::proof::public_key(&cfg.key),
+        };
+        if let (Some(proof), Some(o)) = (cfg.owner.as_ref().and_then(|s| s(&binding)), hello.as_object_mut()) {
+            o.insert("account".into(), proof);
+        }
         if let Some(signer) = &cfg.fleet {
-            let binding = crate::fleet::Binding {
-                room: cfg.room.clone(),
-                challenge: nonce.to_string(),
-                host_eph: host_eph.to_string(),
-                client_eph: ours.public.clone(),
-                hello_key: crate::proof::public_key(&cfg.key),
-            };
             // Signed out or locked here: say nothing, and the handshake runs out.
             let Some(proof) = signer(&binding) else { return };
             if let Some(o) = hello.as_object_mut() {

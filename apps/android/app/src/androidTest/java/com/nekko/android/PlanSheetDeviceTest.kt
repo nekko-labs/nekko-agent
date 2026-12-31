@@ -20,6 +20,7 @@ import com.nekko.android.data.SecureStore
 import com.nekko.android.ui.screens.ChatScreen
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Channels
+import com.nekko.protocol.Events
 import com.nekko.protocol.RelayConfig
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.RelayStatus
@@ -48,7 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The agent's plan as a line at the end of the chat (`phone-plan-in-chat-design-v2.html`). Folded it is
+ * The agent's plan as a line at the end of the chat (`phone-plan-in-chat-design-v3.html`). Folded it is
  * the word Plan and one line per step; tapped it unfolds the whole list beneath it, and tapped again
  * it folds. Run with `-e nekkoRevision before` on main for the comparison (no assertions there).
  * Screenshots under `evidence/`.
@@ -75,6 +76,7 @@ class PlanSheetDeviceTest {
         compose.onNode(hasTestTag("chat.planStep.step_1")).assertDoesNotExist()
         assertEquals(0, compose.onAllNodes(hasText("Check against last month"), useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNode(hasTestTag("chat.planRow")).performClick()
+
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planStep.step_4")).fetchSemanticsNodes().isNotEmpty() }
         (1..4).forEach { compose.onNode(hasTestTag("chat.planStep.step_$it")).assertExists() }
         compose.onNode(hasTestTag("chat.planStep.step_1")).assert(hasContentDescription("Read the importer, Done"))
@@ -83,6 +85,37 @@ class PlanSheetDeviceTest {
         shot("2-open")
         compose.onNode(hasTestTag("chat.planRow")).performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planStep.step_1")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun aRunningTurnNamesItsStep() {
+        show()
+        computer.starts()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("In progress", substring = true)).fetchSemanticsNodes().isNotEmpty() || revision != "after" }
+        settle()
+        shot("3-running")
+        if (revision != "after") return
+        compose.onNode(hasTestTag("chat.planRow")).assert(hasContentDescription("Plan, 2 of 4 steps done. In progress: Check against last month"))
+        compose.onNode(hasTestTag("chat.planRow")).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat.planStep.step_4")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasTestTag("chat.planStep.step_3")).assert(hasContentDescription("Check against last month, In progress"))
+        Thread.sleep(700)
+        shot("4-running-open")
+    }
+
+    @Test fun aFinishedTurnSaysDoneBesideThePlanOnly() {
+        computer.finished = true
+        show()
+        settle()
+        shot("5-done")
+        if (revision != "after") return
+        compose.onNode(hasTestTag("chat.planRow")).assert(hasContentDescription("Plan, 4 of 4 steps done. Done"))
+        assertEquals("Done is said once", 1, compose.onAllNodes(hasContentDescription("Done", substring = true)).fetchSemanticsNodes().size)
+    }
+
+    private fun show() {
+        val vm = ChatViewModel("s1", repo(), null, null)
+        compose.setContent { NekkoTheme(dark = true) { ChatScreen(vm, onBack = {}) } }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("chat.planRow")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun repo(): ComputersRepository {
@@ -133,6 +166,13 @@ class PlanSheetDeviceTest {
 
     /** One chat with a plan: explored, built (PR 42), verifying now, ship next. */
     private class FakeComputer {
+        private val live = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
+        /** A turn is known to run from its first event. */
+        fun starts() = check(live.tryEmit(Events.AGENT_EVENT to com.nekko.protocol.WireJson.parseToJsonElement(
+            """{"type":"tool_call","sessionId":"s1","call":{"id":"t9","name":"Bash","input":{"command":"npm test"}}}""")))
+        var finished = false
+        private fun status(s: String) = if (finished) "done" else s
+        private val stats get() = if (finished) ""","turnStats":{"providerId":"anthropic","modelId":"claude-opus-4-7","inputTokens":1000,"outputTokens":500,"outputMs":10000,"wallMs":50000,"calls":3,"stop":"complete"}""" else ""
         private fun meta() = buildJsonObject {
             put("id", "s1"); put("title", "CSV import"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("updatedAt", 1)
         }
@@ -148,13 +188,13 @@ class PlanSheetDeviceTest {
                    {"id":"a1","role":"assistant","content":"","createdAt":2,"toolCalls":[{"id":"p1","name":"update_plan","input":{"steps":[{"title":"Read the importer","status":"done"},{"title":"Fix the totals","status":"active"}]}}]},
                    {"id":"a2","role":"assistant","content":"","createdAt":3,"toolCalls":[{"id":"g","name":"Bash","input":{"command":"gh pr create"}}]},
                    {"id":"r","role":"tool","content":"","createdAt":4,"toolResult":{"toolCallId":"g","output":"$pr","isError":false}},
-                   {"id":"a3","role":"assistant","content":"Opened the PR; checking the totals against last month now.","createdAt":5}
+                   {"id":"a3","role":"assistant","content":"Opened the PR; checking the totals against last month now.","createdAt":5$stats}
                  ],
                  "agentPlan":[
                    {"id":"step_1","title":"Read the importer","status":"done","kind":"explore"},
                    {"id":"step_2","title":"Fix the totals","status":"done","kind":"build"},
-                   {"id":"step_3","title":"Check against last month","status":"active","kind":"verify","note":"Comparing 1,204 rows"},
-                   {"id":"step_4","title":"Ship it","status":"pending","kind":"ship"}
+                   {"id":"step_3","title":"Check against last month","status":"${status("active")}","kind":"verify","note":"Comparing 1,204 rows"},
+                   {"id":"step_4","title":"Ship it","status":"${status("pending")}","kind":"ship"}
                  ]}
             """)
             Channels.PR_SESSION_LIST -> com.nekko.protocol.WireJson.parseToJsonElement("""[{"url":"$pr","number":42,"title":"Fix the totals","state":"open","checks":"passing"}]""")
@@ -165,7 +205,7 @@ class PlanSheetDeviceTest {
 
         fun remote(config: RelayConfig): Remote = object : Remote {
             override val status = MutableStateFlow(RelayStatus(RelayState.IDLE))
-            override val events = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
+            override val events = live
             override val welcome = MutableSharedFlow<WelcomedDevice>(replay = 1, extraBufferCapacity = 1)
             override fun connect() { status.value = RelayStatus(RelayState.ONLINE) }
             override fun close() { status.value = RelayStatus(RelayState.IDLE) }

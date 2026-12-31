@@ -41,6 +41,7 @@ function open(url: string): Promise<Sock> {
   const waiters: ((v: any) => void)[] = [];
   ws.addEventListener('message', (ev: any) => {
     const v = JSON.parse(String(ev.data));
+    if (v.type === 'relay') return; // Every agent hears what the relay can do.
     const w = waiters.shift();
     w ? w(v) : queue.push(v);
   });

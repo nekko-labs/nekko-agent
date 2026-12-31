@@ -32,11 +32,13 @@ mod fleet_link;
 pub mod github_app;
 mod http;
 pub mod library;
+pub mod look;
 pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
 pub mod prefs;
+mod previews;
 mod project_icons;
 pub mod reach;
 pub mod records;
@@ -107,6 +109,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:setKind",
     "sync:deleteAll",
     "library:sync",
+    "library:previews",
     "org:list",
     "org:create",
     "org:get",
@@ -191,9 +194,10 @@ struct Live {
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
+    preview_batches: bool,
     reusable_version: u64,
     chat_metadata_version: u64,
-    /// Counts the person's look taken from the cloud (#4335), so clients know to re-read it.
+    /// Counts the profile's look and settings taken from the cloud, so clients know to re-read them.
     prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
@@ -235,6 +239,10 @@ pub struct Cloud {
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
     prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
+    /// The profile's name, colour and icon, kept with the account (look.rs).
+    look: std::sync::OnceLock<Arc<dyn look::Store>>,
+    /// One comparison of the look at a time.
+    look_run: tokio::sync::Mutex<()>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -360,6 +368,8 @@ impl Cloud {
             sessions: o.sessions,
             reusable: Default::default(),
             prefs: Default::default(),
+            look: Default::default(),
+            look_run: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -425,6 +435,8 @@ impl Cloud {
             loop {
                 if me.ready() {
                     let _ = me.sync_quick().await;
+                } else {
+                    me.read_account_when_due().await;
                 }
                 let spread = pace::unit();
                 let mut waited = Duration::ZERO;
@@ -595,9 +607,6 @@ impl Cloud {
                 if kind == reusable::COLLECTION && self.reusable.get().is_none() {
                     return Err("Saved prompts and skills sync is unavailable on this computer.".into());
                 }
-                if kind == prefs::COLLECTION && !self.has_prefs() {
-                    return Err("Your look can't sync on this computer.".into());
-                }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
                 if !known {
@@ -611,6 +620,7 @@ impl Cloud {
             "sync:deleteAll" => self.delete_all().await,
             // The files Library lists on this computer (#2748). Kept only while Library sync is
             // available to this account; a new or changed file starts a sync at once.
+            "library:previews" => self.read_previews(args.first().unwrap_or(&Value::Null)).await,
             "library:sync" => {
                 if !self.library_available() {
                     return Ok(self.status());
@@ -618,8 +628,10 @@ impl Cloud {
                 let files = library::files_from_app(args.first().unwrap_or(&Value::Null));
                 let mut fresh = false;
                 self.edit(|s| {
-                    for f in files {
-                        if s.library_files.len() >= library::MAX_FILES && !s.library_files.contains_key(&f.path) {
+                    for mut f in files {
+                        if let Some(old) = s.library_files.get(&f.path) {
+                            library::keep_preview(&mut f, old);
+                        } else if s.library_files.len() >= library::MAX_FILES {
                             continue;
                         }
                         if s.library_files.get(&f.path) != Some(&f) {
@@ -899,6 +911,26 @@ impl Cloud {
         lock(&self.state).account_record.as_deref().and_then(|t| AccountRecord::parse(t.as_bytes()))
     }
 
+    /// Signed in without sync (its plan, or it is off here): the account is still read every 10
+    /// minutes, so the profile's look follows.
+    async fn read_account_when_due(&self) {
+        let Ok(token) = self.token() else { return };
+        if lock(&self.full_read).due(&token, Instant::now()) && self.refresh().await.is_ok() {
+            self.changed();
+        }
+    }
+
+    /// The profile's look or settings may have changed here: send what did, now rather than at the
+    /// next timer pass.
+    pub async fn profile_changed(self: &Arc<Self>) {
+        if self.look_waits() {
+            let _ = self.refresh().await;
+        }
+        if self.ready() && self.prefs_wait() {
+            let _ = self.sync_quick().await;
+        }
+    }
+
     fn ready(&self) -> bool {
         let s = lock(&self.state);
         s.enabled && s.account.as_ref().is_some_and(|a| a.can_sync) && self.vault.get("token").is_some()
@@ -1073,7 +1105,10 @@ impl Cloud {
                         "id": id, "deviceId": f.device_id, "device": f.device, "path": path, "originalPath": f.path,
                         "title": f.title, "kind": f.kind, "chat": f.chat, "modifiedAt": f.modified_at, "size": f.size,
                     });
-                    if !f.thumbnail_data.is_empty() {
+                    if let Some(rev) = s.preview_revisions.get(id).filter(|_| on) {
+                        obj["previewRevision"] = json!(rev);
+                        obj["fileRevision"] = json!(s.revisions.get(id));
+                    } else if !f.thumbnail_data.is_empty() {
                         obj["thumbnailData"] = json!(f.thumbnail_data);
                     }
                     if f.thumb_only {
@@ -1090,9 +1125,6 @@ impl Cloud {
         let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
         if self.reusable.get().is_some() {
             kinds["reusable"] = json!(s.kind_on(reusable::COLLECTION));
-        }
-        if self.has_prefs() {
-            kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));
         }
         json!({
             "signedIn": signed_in,
@@ -1175,6 +1207,7 @@ impl Cloud {
         let token = self.token()?;
         let me = self.api.get(&token, "/v1/auth/me").await.map_err(e)?;
         let account = Account::from_api(&me["account"]);
+        let look_rev = me["account"]["lookRev"].as_u64();
         {
             let mut s = lock(&self.state);
             if self.token().as_deref() != Ok(token.as_str()) || s.account.as_ref().is_some_and(|a| a.id != account.id) {
@@ -1182,6 +1215,10 @@ impl Cloud {
             }
             s.account = Some(account);
             s.save(&self.dir)?;
+        }
+        // Never holds up the account; what did not arrive is made up by the next read.
+        if let Err(err) = self.sync_look(&token, look_rev).await {
+            eprintln!("nekkod: the profile's look did not sync: {err}");
         }
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         lock(&self.live).remote = Some(remote);
@@ -2111,6 +2148,12 @@ impl Cloud {
                 s.cursor = 0;
                 s.rewinds += 1;
             }
+            // An older build passed over the settings it did not know: pull them once.
+            if !s.profile_settings_ready {
+                s.profile_settings_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -2140,7 +2183,7 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
-            // The person's look; a failure waits for the next pass.
+            // The profile's settings; a failure waits for the next pass.
             let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
@@ -2216,8 +2259,12 @@ impl Cloud {
                 let s = lock(&self.state);
                 (s.cursor, s.rewinds)
             };
-            let page =
-                self.api.get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}")).await.map_err(e)?;
+            let page = self
+                .api
+                .get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}&previews=defer"))
+                .await
+                .map_err(e)?;
+            lock(&self.live).preview_batches = page["previewBatches"] == true;
             let objects = page["objects"].as_array().cloned().unwrap_or_default();
             let held = self.key_id();
             // Moves the cursor on, unless a kind came back on since this page began.
@@ -2266,6 +2313,9 @@ impl Cloud {
     /// still write. Anything that doesn't open, or isn't newer than a revision
     /// seen before (a rollback), is ignored.
     fn apply(&self, account_id: &str, o: &Value) -> Result<(), String> {
+        if o["collection"] == previews::COLLECTION {
+            return self.note_preview(o);
+        }
         let (Some(collection), Some(oid), Some(rev), Some(kid), Some(blob)) = (
             o["collection"].as_str(),
             o["objectId"].as_str(),
@@ -2541,6 +2591,7 @@ impl Cloud {
         };
         if from == mine {
             return self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
             });
         }
@@ -2558,6 +2609,7 @@ impl Cloud {
                     // Store the metadata and thumbnail but write nothing to disk.
                     lock(&self.live).pulled += 1;
                     return self.edit(|s| {
+                        s.preview_revisions.remove(oid);
                         s.revisions.insert(oid.into(), rev);
                         s.library_remote.insert(oid.into(), f);
                     });
@@ -2572,6 +2624,7 @@ impl Cloud {
                     lock(&self.live).pulled += 1;
                 }
                 self.edit(|s| {
+                    s.preview_revisions.remove(oid);
                     s.revisions.insert(oid.into(), rev);
                     if written {
                         s.library_remote.insert(oid.into(), f);
@@ -2581,6 +2634,7 @@ impl Cloud {
                 })
             }
             LibraryRecord::Deleted { .. } => self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
                 s.library_remote.remove(oid);
             }),
@@ -3016,6 +3070,7 @@ impl Cloud {
         let key_id = self.key_id();
         let keyring = self.keyring(key_id).ok_or("This device has no sync keys.")?;
 
+        let separate = lock(&self.live).preview_batches;
         enum Work {
             File {
                 path: String,
@@ -3071,18 +3126,19 @@ impl Cloud {
                         k.key_id == key_id
                             && k.size == size
                             && k.modified_at == modified
-                            && k.thumbnail_digest
-                                == st
-                                    .library_files
-                                    .get(path)
-                                    .map(|f| {
-                                        if f.thumbnail_data.is_empty() {
-                                            String::new()
-                                        } else {
-                                            records::digest(f.thumbnail_data.as_bytes())
-                                        }
-                                    })
-                                    .unwrap_or_default()
+                            && (separate
+                                || k.thumbnail_digest
+                                    == st
+                                        .library_files
+                                        .get(path)
+                                        .map(|f| {
+                                            if f.thumbnail_data.is_empty() {
+                                                String::new()
+                                            } else {
+                                                records::digest(f.thumbnail_data.as_bytes())
+                                            }
+                                        })
+                                        .unwrap_or_default())
                     }) {
                         work.push(Work::File { path: path.clone(), size, modified });
                     }
@@ -3168,10 +3224,17 @@ impl Cloud {
                         // whose thumbnail hasn't changed) is only noted, not uploaded.
                         let what = serde_json::to_vec(&json!([f.title, f.kind, f.chat])).unwrap_or_default();
                         let digest = records::digest(&[what, data.clone()].concat());
-                        let thumbnail_digest = if f.thumbnail_data.is_empty() {
-                            String::new()
-                        } else {
+                        // A saved file can change before a new screen capture arrives.
+                        // Don't attach the old still to the new contents. A re-key of
+                        // unchanged contents does need a freshly sealed preview.
+                        let thumbnail_digest = if !separate && !f.thumbnail_data.is_empty() {
                             records::digest(f.thumbnail_data.as_bytes())
+                        } else {
+                            st.library
+                                .get(&path)
+                                .filter(|old| old.digest != digest)
+                                .map(|old| old.thumbnail_digest.clone())
+                                .unwrap_or_default()
                         };
                         let synced = LibrarySynced {
                             modified_at: modified,
@@ -3185,14 +3248,21 @@ impl Cloud {
                             !k.deleted
                                 && k.key_id == key_id
                                 && k.digest == synced.digest
-                                && k.thumbnail_digest == synced.thumbnail_digest
+                                && (separate || k.thumbnail_digest == synced.thumbnail_digest)
                         }) {
                             self.edit(|s| {
-                                s.library.insert(path.clone(), synced.clone());
+                                if let Some(previous) = s.library.get_mut(&path) {
+                                    previous.modified_at = modified;
+                                    previous.size = size;
+                                }
                             })?;
                             continue;
                         }
-                        let plain = library::file_plaintext(&device_id, &st.device_label, f, modified, &data);
+                        let mut original = f.clone();
+                        if separate {
+                            original.thumbnail_data.clear();
+                        }
+                        let plain = library::file_plaintext(&device_id, &st.device_label, &original, modified, &data);
                         (path, plain, synced)
                     }
                 };
@@ -3239,6 +3309,7 @@ impl Cloud {
                     Some("ok") => {
                         lock(&self.live).pushed += 1;
                         self.edit(|s| {
+                            s.preview_revisions.remove(&oid);
                             s.revisions.insert(oid, revision);
                             s.library.insert(path, synced);
                         })?;
@@ -3254,6 +3325,10 @@ impl Cloud {
                     _ => {}
                 }
             }
+        }
+        if separate && !again {
+            // A missing picture must never block originals or unrelated sync kinds.
+            again |= self.push_previews(token, &st, &skipped).await.unwrap_or(false);
         }
         lock(&self.live).library_skipped = skipped;
         Ok(again)

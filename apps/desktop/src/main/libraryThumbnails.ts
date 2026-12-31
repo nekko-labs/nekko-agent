@@ -141,6 +141,7 @@ export function registerLibraryThumbnails(
       height: CAPTURE_HEIGHT,
       webPreferences: {
         partition: 'nekko-thumb-capture',
+        javascript: false,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

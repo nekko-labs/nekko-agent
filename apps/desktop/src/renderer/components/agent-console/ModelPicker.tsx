@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, pickerListsProvider, pickerModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { agentAppPlan } from '@nekko-agent/shared';
+import { agentAppPlan, computerIdOf, type LocalModel } from '@nekko-agent/shared';
 import {
   AUTO_MODEL_ID, blockLabel, curateProviderModels, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
@@ -18,6 +18,9 @@ import { Group, QuietTabs } from '../primitives/Quiet.js';
 import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, StarIcon } from '../../icons.js';
 import { FusionIcon } from '../../gentleface-icons.js';
 import type { FusionCatalog } from './FusionColumn.js';
+import { managesModels, qualifyChoices, saveComputerChoices, unqualify, useComputerChoices, type ModelChoices } from '../../computerChoices.js';
+import { ENGINE_PROVIDER_ID } from '../engine/localModelShortcuts.js';
+import { useModelRowActions } from '../engine/ModelRowActions.js';
 import { tx, useTexts, msg } from '../../texts.js';
 
 // Search, Effort, padding, a column heading, and room to reach a model row.
@@ -120,8 +123,28 @@ export function ModelPicker({
   const providers = listedProviders.filter((p) => pickerListsProvider(p, hasLocal));
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
-  const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
+  const localSettings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
   const refreshSettings = useStore((s) => s.refreshSettings);
+  // A chat on another computer lists only that computer's providers. On this same account, the
+  // stars and the default are that computer's own, not this one's.
+  const awayId = computerIdOf(providers[0]?.id);
+  const away = useStore((s) => s.computers.find((c) => c.id === (awayId ?? providers.find((p) => p.id === menu?.pid)?.computerId)));
+  const own = awayId && managesModels(away) ? away : undefined;
+  const theirs = useComputerChoices(own?.id ?? null, open || expanded);
+  const settings: ModelChoices | null = own && theirs ? qualifyChoices(own.id, theirs) : localSettings;
+  const saveChoices = async (patch: ModelChoices) => {
+    if (own && theirs) {
+      await saveComputerChoices(own.id, {
+        ...patch,
+        ...(patch.favoriteModels && { favoriteModels: patch.favoriteModels.map((key) => unqualify(own.id, key)) }),
+        ...(patch.defaultProviderId && { defaultProviderId: unqualify(own.id, patch.defaultProviderId) }),
+      });
+      return;
+    }
+    await window.nekko.updateSettings(patch);
+    refreshSettings();
+  };
+  const refused = (e: unknown) => useStore.getState().pushToast('error', e instanceof Error ? e.message : String(e));
   const setOpen = (next: boolean) => onOpenChange(next);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<'all' | 'cloud' | 'local'>('all');
@@ -220,13 +243,24 @@ export function ModelPicker({
     }
     return () => { live = false; };
   }, [open, expanded, providers]);
+  const awayActions = useModelRowActions(ENGINE_PROVIDER_ID, async () => {
+    const pid = `@${own?.id}:${ENGINE_PROVIDER_ID}`;
+    const list = await window.nekko.listModels(pid).catch(() => null);
+    setByProvider((prev) => ({ ...prev, [pid]: list }));
+  }, own);
+  const deleteAway = async (modelId: string) => {
+    if (!own) return;
+    const list = await window.nekko.computerModels(own.id, 'engine:models') as LocalModel[] | null;
+    const model = list?.find((m) => m.id === modelId);
+    if (model) await awayActions.remove(model);
+    else refused(tx('{computer} no longer has this model.', { computer: own.name }));
+  };
   const pending = providers.some((p) => byProvider[p.id] === undefined && p.id !== providerId);
 
   const favSet = new Set(settings?.favoriteModels ?? []);
   const toggleFavorite = async (key: string) => {
     const next = nextFavoriteModels(settings?.favoriteModels, key);
-    await window.nekko.updateSettings({ favoriteModels: next });
-    refreshSettings();
+    await saveChoices({ favoriteModels: next }).catch(refused);
   };
 
   const modelsOf = (pid: string): ModelInfo[] => {
@@ -554,7 +588,7 @@ export function ModelPicker({
     </section>
   );
   const fusionColumn = (scrolls: boolean) => fusionNode && (
-    <div className={scrolls ? 'min-h-0 min-w-0 overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion>{fusionNode}</div>
+    <div className={scrolls ? 'flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion={scrolls ? 'column' : 'stack'}>{fusionNode}</div>
   );
   const searching = !!query.trim();
 
@@ -620,7 +654,10 @@ export function ModelPicker({
   return (
     // min-w-20: squeezed by a phone-width strip, the chip used to wrap its name one letter per line.
     <div ref={ref} className={expanded ? 'h-full min-h-0 w-full min-w-0' : 'relative min-w-20 max-w-[260px]'}>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}><ContextAction onClick={() => { void window.nekko.updateSettings({defaultProviderId:menu.pid,defaultModelId:menu.mid}).then(() => refreshSettings()).catch(e => useStore.getState().pushToast('error', String(e))); setMenu(null); }}>{tx('Set as default')}</ContextAction></ContextMenu>}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}><ContextAction onClick={() => { void saveChoices({ defaultProviderId: menu.pid, defaultModelId: menu.mid }).catch(refused); setMenu(null); }}>{tx('Set as default')}</ContextAction>
+        {own && menu.pid === `@${own.id}:${ENGINE_PROVIDER_ID}` && <ContextAction onClick={() => { void deleteAway(menu.mid).catch(refused); setMenu(null); }}>{tx('Delete from {computer}…', { computer: own.name })}</ContextAction>}
+        {managesModels(away) && <ContextAction onClick={() => { useStore.getState().openComputerModels(away.id); setMenu(null); setOpen(false); }}>{tx('Manage models on {computer}', { computer: away.name })}</ContextAction>}
+      </ContextMenu>}
       {!expanded && <button
         className="ctl-menu lifted-chip max-w-full"
         data-model-trigger

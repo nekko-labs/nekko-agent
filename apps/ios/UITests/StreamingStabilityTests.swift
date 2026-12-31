@@ -40,6 +40,24 @@ final class StreamingStabilityTests: XCTestCase {
         attach(app, "paging-earlier")
     }
 
+    /// Long turns fold to a line, so a page can add almost nothing: scrolling alone still reaches the first prompt (#6223).
+    func testScrollingBackThroughLongTurnsReachesTheFirstPrompt() {
+        let app = launch(["-refreshLongTurns", "-refreshOnline"])
+        let transcript = app.scrollViews["chat.transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Result 5.12'")).firstMatch.waitForExistence(timeout: 15))
+        let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Request 1:'")).firstMatch
+        var swipes = 0
+        while swipes < 40 && !(first.exists && first.isHittable) {
+            transcript.swipeDown()
+            swipes += 1
+            if swipes == 3 { attach(app, "long-turns-scrolling") }
+        }
+        attach(app, "long-turns-first")
+        guard !baseline else { return }
+        XCTAssertTrue(first.exists && first.isHittable, "after \(swipes) swipes, with no button pressed")
+    }
+
     func testScrollToLatestInAnIdleChat() {
         let app = launch(["-refreshLongChat"])
         let latest = app.staticTexts["You are at the latest message."]

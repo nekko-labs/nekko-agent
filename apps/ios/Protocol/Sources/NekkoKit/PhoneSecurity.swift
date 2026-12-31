@@ -100,6 +100,8 @@ extension StepUp {
         case Channels.settingsUpdate:
             if let m = mode(args.first?.str("defaultChatMode")) { return "Make \(m) the default for new chats on \(computer)" }
             return "Change the settings on \(computer)"
+        case Channels.workflowAnswer:
+            return "Let the waiting automation go on, on \(computer)"
         default:
             if channel.hasPrefix("security:") { return "Add a security key or passkey on \(computer)" }
             return "Confirm this on \(computer)"

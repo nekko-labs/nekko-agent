@@ -129,7 +129,7 @@ Planned: the prompt as a card inside the phone apps, and the reasons for a no th
 Under Settings > Safety, a Browser panel for the agent's own browser.
 
 - **Signed-in sites.** Every site the kept browser holds something for, with Sign out for one and Sign out of all. Signing out closes the browser's open pages first. The list is read on this computer only: the Local Web UI and a phone say to open the app on the computer.
-- **Never use.** Sites a web task may not open. A task that names one, or names a site that would cover one, does not start, and a step that would go to one mid-task is refused without asking: the agent is told the person blocked it and not to reach it another way. A site covers its subdomains. "Never use" on a signed-in site also signs it out.
+- **Never use.** Sites a web task may not open. Like download permissions, this list stays on this computer and does not sync. A task that names one, or names a site that would cover one, does not start, and a step that would go to one mid-task is refused without asking: the agent is told the person blocked it and not to reach it another way. A site covers its subdomains. "Never use" on a signed-in site also signs it out.
 - **Downloads.** Save safe files without asking, on or off, and each "always from this site" choice with Ask again to take it back.
 - These are app settings a phone cannot change.
 

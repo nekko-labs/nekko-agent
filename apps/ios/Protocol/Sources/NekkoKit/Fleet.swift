@@ -378,6 +378,7 @@ extension ComputersStore {
         case .control:
             break
         case .event(let channel, let payload):
+            if channel == Events.workflowsUpdated, AutomationWorkflow.list(payload["workflows"]).contains(where: \.waits) { onAutomationWaiting?(id) }
             guard channel == Events.agentEvent, let e = AgentEvent.from(payload), let before = peers[id]?.activity else { return }
             let next = ActivityTracker.next(before, e)
             if next != before { peers[id]?.activity = next }

@@ -66,10 +66,10 @@ private fun parts(s: TurnStats): List<String> = buildList {
  * A finished reply's closing line (#2112, the iPhone's TurnDetailsView, #1911): a check and Done
  * when the computer recorded that the turn completed, then the model, effort, tokens, speed and
  * time on one wrapping line. A tap opens the breakdown underneath (cache, decode and total time,
- * model calls, how it ended) and closes it again.
+ * model calls, how it ended) and closes it again. [showsStatus] is off while the plan's line says Done.
  */
 @Composable
-fun TurnDetailsRow(details: TurnDetails, modifier: Modifier = Modifier) {
+fun TurnDetailsRow(details: TurnDetails, modifier: Modifier = Modifier, showsStatus: Boolean = true) {
     val p = Nekko.palette
     val s = details.stats
     var open by rememberSaveable(details.id) { mutableStateOf(false) }
@@ -87,12 +87,12 @@ fun TurnDetailsRow(details: TurnDetails, modifier: Modifier = Modifier) {
     ) {
         Column(
             Modifier.semantics(mergeDescendants = true) {
-                contentDescription = (if (details.successful) "$done. " else "") + line.joinToString(", ")
+                contentDescription = (if (showsStatus && details.successful) "$done. " else "") + line.joinToString(", ")
                 stateDescription = toggle
             },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (details.successful) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (showsStatus && details.successful) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Filled.Check, contentDescription = null, tint = p.success, modifier = Modifier.size(14.dp))
                 Text(done, style = MaterialTheme.typography.labelSmall, color = p.success)
             }
