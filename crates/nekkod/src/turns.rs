@@ -54,6 +54,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 pub mod agent_app;
+mod app_control;
 
 /// The built-in tools the daemon runs itself (`nekko-tools`).
 const NATIVE: &[&str] = &[
@@ -206,11 +207,28 @@ impl PendingInner {
 
 impl Pending {
     fn park_approval(&self, session_id: &str, call: &Value, reason: &str, severity: &Value) -> oneshot::Receiver<bool> {
+        self.park_detailed_approval(session_id, call, reason, severity, None)
+    }
+
+    /// [`Self::park_approval`] for a prompt with a card of its own (`webTask`,
+    /// `systemPermission`): `detail` says what it is about under that name, so
+    /// a client that reconnects can still draw it.
+    fn park_detailed_approval(
+        &self,
+        session_id: &str,
+        call: &Value,
+        reason: &str,
+        severity: &Value,
+        detail: Option<(&'static str, &Value)>,
+    ) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();
         let mut p = lock(&self.inner);
         let id = str_at(call, "id").unwrap_or_default().to_string();
-        let approval =
+        let mut approval =
             json!({ "call": call, "reason": reason, "severity": severity, "requestedAt": nekko_js::now_ms() });
+        if let Some((about, detail)) = detail {
+            approval[about] = detail.clone();
+        }
         p.approvals.insert(id, (session_id.into(), tx, approval.clone()));
         p.set(session_id, "approval", Some(approval));
         rx
@@ -352,6 +370,51 @@ enum Out {
     Event(Value),
     /// The loop has ended: nothing more for the forwarder.
     End,
+    /// The daemon is stopping: save the reply as far as it got, answer, and
+    /// take nothing more.
+    Cut(oneshot::Sender<()>),
+}
+
+/// What the reply has streamed since the newest checkpoint: only the engine's
+/// loop holds it, and a daemon that is stopping does not wait for that.
+#[derive(Default)]
+struct Unsaved {
+    text: String,
+    reasoning: String,
+}
+
+impl Unsaved {
+    fn note(&mut self, session_id: &str, e: &Value) {
+        if str_at(e, "sessionId").is_some_and(|id| id != session_id) {
+            return;
+        }
+        let delta = str_at(e, "delta").unwrap_or_default();
+        match str_at(e, "type") {
+            Some("text") => self.text.push_str(delta),
+            Some("reasoning") => self.reasoning.push_str(delta),
+            // Saved with the transcript, or dropped for another try.
+            Some("step" | "steered" | "done" | "error" | "retry") => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    /// The reply as a stopped one is kept (`end_interrupted`, nekko-loop).
+    fn message(&self) -> Option<Value> {
+        let (text, reasoning) = (js::trim(&self.text), js::trim(&self.reasoning));
+        if text.is_empty() && reasoning.is_empty() {
+            return None;
+        }
+        let mut m = Turns::steering_message(&match text {
+            "" => nekko_loop::INTERRUPTED_NOTE.to_string(),
+            text => format!("{text}\n\n{}", nekko_loop::INTERRUPTED_NOTE),
+        });
+        m["role"] = json!("assistant");
+        if !reasoning.is_empty() {
+            m["reasoning"] = json!(reasoning);
+        }
+        m["interrupted"] = json!(true);
+        Some(m)
+    }
 }
 
 /// Billing identity captured by admission for the actual route.
@@ -385,6 +448,9 @@ fn subscription_chat_counts<'a>(
 struct Shared {
     admitted: bool,
     session_id: String,
+    /// Why the person said no to a web task's prompt, by call id, until the
+    /// tool that asked reads it.
+    decline_reasons: Mutex<HashMap<String, String>>,
     /// Opaque sign-in reference of the actual route, not the chat’s home provider.
     subscription_key: Option<String>,
     /// The stores of the chat's profile, found once when the turn starts.
@@ -392,6 +458,8 @@ struct Shared {
     cancel: Cancel,
     /// A new user message is what stopped the turn, so its end is no failure.
     interrupted: Arc<std::sync::atomic::AtomicBool>,
+    /// The daemon's stop saved the reply as far as it got ([`Out::Cut`]).
+    cut: Arc<std::sync::atomic::AtomicBool>,
     steering: Steering,
     events: mpsc::UnboundedSender<Out>,
     /// The transcript at the newest checkpoint the forwarder has not saved yet.
@@ -616,6 +684,8 @@ pub struct Turns {
     agent_dispatch: OnceLock<AgentDispatcher>,
     /// The model server, for the picture tools (media_tools.rs).
     media: Option<Arc<crate::model_server::Server>>,
+    /// The model downloads, for a photo whose model is still getting its projector.
+    downloads: Option<Arc<crate::downloads::ModelDownloads>>,
     /// Live control queues for each Claude Code child (stop_task / background_tasks
     /// from the UI). Weak references: when the child dies the Arc drops and the
     /// entry is pruned on next access.
@@ -673,6 +743,7 @@ impl Turns {
             dispatch: OnceLock::new(),
             agent_dispatch: OnceLock::new(),
             media: None,
+            downloads: None,
             control_queues: Mutex::default(),
             chat_access: Mutex::default(),
         }
@@ -731,6 +802,11 @@ impl Turns {
     /// The model server, so a chat's agent can make pictures with its local models.
     pub fn with_media(mut self, server: Arc<crate::model_server::Server>) -> Self {
         self.media = Some(server);
+        self
+    }
+
+    pub fn with_downloads(mut self, downloads: Arc<crate::downloads::ModelDownloads>) -> Self {
+        self.downloads = Some(downloads);
         self
     }
 
@@ -920,11 +996,25 @@ impl Turns {
     /// Settings › Automatically resume after internet restoration (strict opt-in).
     pub(crate) async fn auto_resume_on(&self, session_id: &str) -> bool {
         let settings = self.profiles.stores_of(session_id).settings.store.clone();
+        let id = session_id.to_string();
         tokio::task::spawn_blocking(move || {
-            settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
+            let s = settings.shared();
+            s.get("autoResumeOnInternetRestore") == Some(&Value::Bool(true)) || crate::recovery::enabled(&s, &id)
         })
         .await
         .unwrap_or(false)
+    }
+
+    /// The daemon is stopping: every running reply is saved as far as it got,
+    /// still marked running, so the next launch shows it as interrupted. The
+    /// turns are not stopped here: that would start what is queued behind them.
+    pub async fn save_cut_replies(&self, within: Duration) {
+        let turns: Vec<Arc<Shared>> = lock(&self.running).values().cloned().collect();
+        let saved = turns.iter().filter(|s| !s.cancel.is_cancelled()).filter_map(|shared| {
+            let (tx, rx) = oneshot::channel();
+            shared.events.send(Out::Cut(tx)).ok().map(|()| rx)
+        });
+        let _ = tokio::time::timeout(within, futures_util::future::join_all(saved)).await;
     }
 
     /// `turn:abort`: stop a turn by id; true when there was one.
@@ -1051,14 +1141,28 @@ impl Turns {
     /// The approval prompt: the live policy first (the user can allow the
     /// rest of the turn while it waits), then park and ask.
     async fn request_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value) -> bool {
-        self.ask_approval(shared, call, reason, severity, false).await
+        self.ask_approval(shared, call, reason, severity, false, None).await
     }
 
     /// A call that spends the user's money (a paid cloud picture): asked in
     /// every mode, YOLO included (decided 2026-11-19), and denied outright in
     /// an unattended run, whatever its tool policy allows.
     async fn request_spend_approval(&self, shared: &Shared, call: &Value, reason: &str) -> bool {
-        self.ask_approval(shared, call, reason, &json!("high"), true).await
+        self.ask_approval(shared, call, reason, &json!("high"), true, None).await
+    }
+
+    /// A web task's prompt (spec/agents/web-tasks.md): `detail` goes to the
+    /// app with the prompt, and the person's reason for a no is kept for the
+    /// tool to read. `every_mode` asks as a spend does.
+    async fn request_web_task_approval(
+        &self,
+        shared: &Shared,
+        call: &Value,
+        reason: &str,
+        detail: &Value,
+        every_mode: bool,
+    ) -> bool {
+        self.ask_approval(shared, call, reason, &json!("high"), every_mode, Some(("webTask", detail))).await
     }
 
     /// A built-in tool reaching a path outside the chat's folders. YOLO ("No
@@ -1074,10 +1178,18 @@ impl Turns {
             }));
             return true;
         }
-        self.ask_approval(shared, call, reason, &json!("high"), true).await
+        self.ask_approval(shared, call, reason, &json!("high"), true, None).await
     }
 
-    async fn ask_approval(&self, shared: &Shared, call: &Value, reason: &str, severity: &Value, spend: bool) -> bool {
+    async fn ask_approval(
+        &self,
+        shared: &Shared,
+        call: &Value,
+        reason: &str,
+        severity: &Value,
+        spend: bool,
+        detail: Option<(&'static str, &Value)>,
+    ) -> bool {
         let call_id = str_at(call, "id").unwrap_or_default().to_string();
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
@@ -1103,19 +1215,31 @@ impl Turns {
             lock(&shared.unattended.denied).insert(call_id, turn::workflow_access::unattended_denial(name, reason));
             return false;
         }
-        let rx = self.pending.park_approval(&shared.session_id, call, reason, severity);
-        shared.emit(json!({
+        let rx = self.pending.park_detailed_approval(&shared.session_id, call, reason, severity, detail);
+        let mut event = json!({
             "type": "tool_approval_required",
             "sessionId": shared.session_id,
             "call": call,
             "reason": reason,
             "severity": severity,
-        }));
+        });
+        if let Some((about, detail)) = detail {
+            event[about] = detail.clone();
+        }
+        shared.emit(event);
         let answer = rx.await;
         // Answered (or dropped): every client can stop showing it as waiting
         // now, not only when the approved tool's result lands minutes later.
         shared.emit(json!({ "type": "approval_resolved", "sessionId": shared.session_id, "callId": call_id }));
         let by = self.pending.take_answered_by(&call_id).unwrap_or(Value::Null);
+        // The person's reason for a no (one of the fixed ones; the route
+        // dropped anything else) waits for the tool that asked.
+        if detail.is_some()
+            && answer == Ok(false)
+            && let Some(why) = by.get("reason").and_then(Value::as_str)
+        {
+            lock(&shared.decline_reasons).insert(call_id.clone(), why.to_string());
+        }
         match answer {
             Ok(true) => note("approved", by),
             Ok(false) if !by.is_null() => note("denied", by),
@@ -1194,12 +1318,22 @@ impl Turns {
             note("denied", json!({ "via": "simulators" }));
             return deny(&no);
         }
+        // A command that controls another Mac app waits for the person's word
+        // before macOS asks for it, once the mode lets the command run at all.
+        let held = async |shared: &Shared| {
+            let command = str_at(&input, "command").filter(|_| crate::harness::SHELL_TOOLS.contains(&tool.as_str()))?;
+            self.app_control_refusal(shared, &tool, command, Some("claude-code")).await
+        };
         // The folders as they stand now, so a folder added or removed mid-chat
         // is allowed or revoked at once; the bridge's own roots are the fallback.
         let roots = self.live_roots(session_id, roots);
         let open = lock(&self.chat_access(session_id)).open;
         match crate::harness::decide_in("Claude Code", &mode, &tool, &input, &rules, &roots, open) {
             crate::harness::Decision::Allow => {
+                if let Some(no) = held(&shared).await {
+                    note("denied", json!({ "via": "system permission" }));
+                    return deny(&no);
+                }
                 note("allowed", json!({ "via": "mode" }));
                 json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) })
             }
@@ -1247,7 +1381,13 @@ impl Turns {
                     let access = self.chat_access(session_id);
                     lock(&access).grant(&folders);
                 }
-                if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") }
+                if !answer.unwrap_or(false) {
+                    return deny("The user denied this action.");
+                }
+                match held(&shared).await {
+                    Some(no) => deny(&no),
+                    None => allow(),
+                }
             }
         }
     }
@@ -1403,6 +1543,20 @@ impl Turns {
                 Err(e) => fail(&e),
             });
         }
+        if name == turn::system_permission::REQUEST_SYSTEM_PERMISSION {
+            if !self.claude_allows(&provider, "nekko_tools").await {
+                return Some(fail(
+                    "Asking ahead is not available for this Claude sign-in. Run the command: the chat asks the user before macOS does.",
+                ));
+            }
+            let Some(shared) = self.active_by_session(&entry.session_id) else {
+                return Some(fail("No turn is running for this chat, so nobody can be asked."));
+            };
+            return Some(match self.request_app_control(&shared, &input).await {
+                Ok(text) => json!({ "ok": true, "text": text }),
+                Err(e) => fail(&e),
+            });
+        }
         if name != crate::harness::BRIDGE_WATCH {
             return Some(fail("Unknown Nekko tool."));
         }
@@ -1550,12 +1704,14 @@ impl Turns {
         let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            decline_reasons: Mutex::default(),
             admitted,
             session_id,
             subscription_key: turn_subscription_key(&spec),
             stores,
             cancel: Cancel::default(),
             interrupted: Arc::default(),
+            cut: Arc::default(),
             steering: Arc::default(),
             events: tx,
             latest: Arc::default(),
@@ -1946,6 +2102,7 @@ impl Turns {
             "media": media,
             "video": video,
             "simulators": !sandbox && !external && !crate::simulators::lendable().await.is_empty(),
+            "systemPermissions": !sandbox && !external && crate::system_permission::gate().is_some(),
             "session": loaded,
             "offline": crate::connections::offline(&loaded),
             "orchestration": settings.get("orchestration").cloned().unwrap_or(Value::Null),
@@ -1953,6 +2110,13 @@ impl Turns {
             "mcpTools": mcp_tools,
             "decide": !sandbox && facts.get("decide") == Some(&Value::Bool(true)),
             "noTools": js::truthy(opts.get("noTools")),
+            // Behind Settings > Developer > Experimental > New automations, and
+            // never in a turn nobody started: an automation cannot draft another.
+            "automations": !sandbox
+                && !external
+                && !crate::claude_policy::is_unattended(opts)
+                && (turn::automation_tool::fixes(&loaded).is_some()
+                    || new_automations(&shared.stores.settings.store.shared())),
         });
         let mut tools = turn::turn_tools(&tool_input);
         if managed {
@@ -2184,6 +2348,7 @@ impl Turns {
             "contextBlock": &parts.stable,
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
+            "automationFix": loaded.get("automationFix").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
             "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
@@ -2315,6 +2480,14 @@ impl Turns {
                 run["spawnParentId"] = parent.clone();
                 run["spawnCallId"] = call.clone();
             }
+            if !worker
+                && !incognito
+                && !crate::claude_policy::is_unattended(opts)
+                && !shared.unattended.is_on()
+                && crate::recovery::enabled(&shared.stores.settings.store.shared(), &shared.session_id)
+            {
+                run["recoveryId"] = json!(shared.turn_id);
+            }
             obj.insert("activeRun".into(), run);
             obj.remove("turnFailure");
         }
@@ -2351,6 +2524,7 @@ impl Turns {
                 last_error: shared.last_error.clone(),
                 cancel: shared.cancel.clone(),
                 interrupted: shared.interrupted.clone(),
+                cut: shared.cut.clone(),
                 latest: shared.latest.clone(),
                 phase: shared.phase.clone(),
             },
@@ -2481,7 +2655,9 @@ impl Turns {
                 Box::pin(async move {
                     tokio::task::spawn_blocking(move || {
                         let settings = settings.shared();
-                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true)) {
+                        if settings.get("autoResumeOnInternetRestore") != Some(&Value::Bool(true))
+                            && !crate::recovery::enabled(&settings, &sid)
+                        {
                             return false;
                         }
                         let provider =
@@ -2637,6 +2813,17 @@ impl Turns {
         let events = shared.events.clone();
         let latest = shared.latest.clone();
         let str_of = |v: &Value, k: &str| str_at(v, k).map(str::to_string);
+        // A photo for our own model that has no projector yet: answer once it lands.
+        let mut image_input = facts.get("imageInput").and_then(Value::as_bool);
+        if let (Some(false), Some(downloads), Some(model)) = (image_input, &self.downloads, str_at(opts, "modelId"))
+            && facts.pointer("/provider/managedCachePrompt") == Some(&json!(true))
+            && history.iter().any(|m| m["images"].as_array().is_some_and(|i| !i.is_empty()))
+        {
+            tokio::select! {
+                sees = downloads.can_see_by_now(model) => image_input = Some(sees),
+                () = shared.cancel.cancelled() => {}
+            }
+        }
         let run = RunOptions {
             session_id: session_id.clone(),
             model: str_of(opts, "modelId").unwrap_or_default(),
@@ -2650,7 +2837,7 @@ impl Turns {
             max_history_turns: opts.get("maxHistoryTurns").and_then(Value::as_f64),
             context_window: facts.get("contextWindow").and_then(Value::as_f64).filter(|w| *w > 0.0),
             max_output_tokens: None,
-            image_input: facts.get("imageInput").and_then(Value::as_bool),
+            image_input,
             resume: opts.get("resume") == Some(&json!(true)),
             cancel: shared.cancel.clone(),
             steering: shared.steering.clone(),
@@ -2813,6 +3000,11 @@ impl Turns {
             && !server.ready_media_models().await.is_empty()
         {
             tools.extend(crate::harness::BRIDGE_MEDIA.iter().map(|t| t.to_string()));
+        }
+        // Asking to control another app, on a Mac.
+        if !training && crate::system_permission::gate().is_some() && self.claude_allows(provider, "nekko_tools").await
+        {
+            tools.push(turn::system_permission::REQUEST_SYSTEM_PERMISSION.to_string());
         }
         // Reserving a simulator, on a computer that has any.
         if !incognito
@@ -3258,7 +3450,11 @@ impl Turns {
             .clone()
             .filter(|_| last_stop.is_none())
             .map(|message| if stopped { "Stopped".to_string() } else { message });
-        if let Some(obj) = lock(session).as_object_mut() {
+        // A reply our own stop cut off did not fail: with `activeRun` left on it,
+        // the next launch marks it interrupted, as after a crash (boot.rs).
+        let restarting =
+            shared.cut.load(Ordering::SeqCst) || (failure.is_some() && !stopped && crate::procgroup::stopping());
+        if !restarting && let Some(obj) = lock(session).as_object_mut() {
             let run = obj.remove("activeRun");
             if failure.is_some() && shared.interrupted.load(Ordering::SeqCst) {
                 if let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) {
@@ -3272,6 +3468,12 @@ impl Turns {
                 let mut saved = json!({ "message": message, "afterMessageId": after });
                 if stopped && let Some(provider) = run.as_ref().and_then(|r| r.get("providerId")) {
                     saved["providerId"] = provider.clone();
+                }
+                if !stopped
+                    && crate::recovery::transient(&message)
+                    && let Some(token) = run.as_ref().and_then(|r| r.get("recoveryId"))
+                {
+                    saved["recoveryId"] = token.clone();
                 }
                 obj.insert("turnFailure".into(), saved);
             }
@@ -4047,6 +4249,8 @@ struct Forward {
     cancel: Cancel,
     /// [`Shared::interrupted`]
     interrupted: Arc<std::sync::atomic::AtomicBool>,
+    /// [`Shared::cut`]
+    cut: Arc<std::sync::atomic::AtomicBool>,
     /// [`Shared::latest`]: the transcript a checkpoint saves, taken by the
     /// first checkpoint that finds it; one that finds it taken saves the chat
     /// as it stands, which already has that newer transcript.
@@ -4064,6 +4268,7 @@ struct Forward {
 async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option<Value> {
     let mut last_stop = None;
     let mut deltas = Deltas::default();
+    let mut unsaved = Unsaved::default();
     // A step's save still being written.
     let mut saving: Option<tokio::task::JoinHandle<()>> = None;
     // When the chat's deferred checkpoint save is due to be written.
@@ -4093,6 +4298,22 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
         }
         let (event, snapshot) = match out {
             None | Some(Out::End) => break,
+            Some(Out::Cut(saved)) => {
+                f.cut.store(true, Ordering::SeqCst);
+                if let Some(save) = saving.take() {
+                    let _ = save.await;
+                }
+                if let Some(reply) = unsaved.message()
+                    && let Some(Value::Array(messages)) = lock(&f.session).get_mut("messages")
+                {
+                    messages.push(reply);
+                }
+                f.store.discard_deferred(&f.session_id);
+                save_due = None;
+                persist(&f.store, &f.session, f.incognito).await;
+                let _ = saved.send(());
+                break;
+            }
             Some(Out::Event(mut e)) => {
                 deltas.flush(&f.hub);
                 shed_images(&f.store, &mut e).await;
@@ -4101,6 +4322,7 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 continue;
             }
             Some(Out::Loop(mut e, s)) => {
+                unsaved.note(&f.session_id, &e);
                 if str_at(&e, "type") == Some("error") {
                     if !f.provider_id.is_empty() {
                         e["providerId"] = json!(f.provider_id);
@@ -4310,6 +4532,76 @@ impl nekko_tools::Approver for DaemonApprover {
             let call = serde_json::to_value(call).unwrap_or(Value::Null);
             self.turns.request_folder_approval(&self.shared, &call, reason).await
         })
+    }
+
+    /// A file a web task downloaded. The person's standing choices
+    /// (`webTaskDownloads` in settings) answer for a safe file from a site of
+    /// the task; anything else asks in every mode, and an unattended run
+    /// denies it (spec/agents/web-tasks.md).
+    fn approve_download<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        detail: &'a Value,
+        host: &'a str,
+        rule: bool,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            if rule && !self.shared.unattended.is_on() {
+                let settings = self.shared.stores.settings.store.get();
+                if download_rules(&settings).allows(host, true) {
+                    self.shared.audit(json!({
+                        "type": "approval", "callId": str_at(&call, "id").unwrap_or_default(),
+                        "tool": call.get("name"), "severity": "high", "answer": "approved",
+                        "by": { "via": "download rule" },
+                    }));
+                    return true;
+                }
+            }
+            self.turns.request_web_task_approval(&self.shared, &call, reason, detail, true).await
+        })
+    }
+
+    fn approve_detailed<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        detail: &'a Value,
+        every_mode: bool,
+    ) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_web_task_approval(&self.shared, &call, reason, detail, every_mode).await
+        })
+    }
+
+    fn decline_reason(&self, call: &ToolCall) -> Option<String> {
+        lock(&self.shared.decline_reasons).remove(&call.id)
+    }
+
+    /// A browser step that would pay or type a password: asked like a spend,
+    /// in every mode (spec/agents/web-tasks.md).
+    fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> nekko_tools::BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let call = serde_json::to_value(call).unwrap_or(Value::Null);
+            self.turns.request_spend_approval(&self.shared, &call, reason).await
+        })
+    }
+}
+
+/// The `webTaskDownloads` setting: `{ safeFiles?: bool, sites?: [host] }`.
+fn download_rules(settings: &Value) -> nekko_web::web_task::DownloadRules {
+    let rules = settings.get("webTaskDownloads");
+    nekko_web::web_task::DownloadRules {
+        safe_files: rules.and_then(|r| r.get("safeFiles")) == Some(&Value::Bool(true)),
+        sites: rules
+            .and_then(|r| r.get("sites"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter().filter_map(Value::as_str).filter_map(|s| nekko_web::web_task::normalize_site(s).ok()).collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -4622,6 +4914,26 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
 /// Why a call in a tainted chat asks (decision 0054).
 const TAINT_NOTE: &str =
     "This chat has read content from the web or a tool, which can carry instructions to the agent.";
+
+/// Settings > Developer > Experimental > New automations.
+fn new_automations(settings: &Value) -> bool {
+    settings.pointer("/experimental/newAutomations") == Some(&Value::Bool(true))
+}
+
+/// Why `provider` may not run with nobody there, by the same gates admission
+/// uses (a Claude plan, an agent app on a consumer plan); `None` when it may.
+fn unattended_refusal(
+    settings: &Value,
+    policy: Option<&crate::claude_policy::ClaudePolicyStore>,
+    provider: &Value,
+) -> Option<String> {
+    let found = settings.get("providers")?.as_array()?.iter().find(|p| p.get("id") == Some(provider))?;
+    let opts = json!({ "unattended": true });
+    if let Some(Err(refusal)) = policy.map(|p| p.gate_turn(found, &opts)) {
+        return Some(refusal.message.to_string());
+    }
+    agent_app::gate_turn(found, &opts).err()
+}
 
 fn result(id: &str, output: impl Into<String>) -> Value {
     json!({ "toolCallId": id, "output": output.into() })
@@ -5165,11 +5477,18 @@ impl TurnTools {
             turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
             turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
             turn::plan::TODOS => return Ok(self.todos(id, &input).await),
+            turn::automation_tool::PROPOSE_AUTOMATION => return Ok(self.propose_automation(id, input).await),
             turn::plan::SIMULATOR => return Ok(self.simulator(call, id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
+            turn::system_permission::REQUEST_SYSTEM_PERMISSION => {
+                return Ok(match self.turns.request_app_control(&self.shared, &input).await {
+                    Ok(text) => result(id, text),
+                    Err(e) => error(id, e),
+                });
+            }
             "update_plan" if !self.training => return Ok(self.update_plan(id, &input).await),
             _ => {}
         }
@@ -5350,6 +5669,12 @@ impl TurnTools {
             {
                 return Ok(error(id, no));
             }
+            if (name == "bash" || name == "start_process")
+                && let Some(command) = str_at(&input, "command")
+                && let Some(no) = self.turns.app_control_refusal(&self.shared, name, command, None).await
+            {
+                return Ok(error(id, no));
+            }
             let call: ToolCall = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?;
             // Clone the shared context and stamp this call's id so the command
             // log can emit per-call output events for the transcript card.
@@ -5391,6 +5716,60 @@ impl TurnTools {
         match tokio::task::spawn_blocking(move || todos.tool(&sid, &input)).await {
             Ok(Ok(text)) => result(id, text),
             Ok(Err(e)) => error(id, format!("To-dos: {e}")),
+            Err(e) => error(id, e.to_string()),
+        }
+    }
+
+    /// `propose_automation`: a draft for the chat's card (nekko-automation
+    /// draft.rs). It is handed a copy of the list, never the engine: saving and
+    /// turning on are the person's, through `workflow:create` and
+    /// `workflow:update` from the card.
+    async fn propose_automation(&self, id: &str, input: Value) -> Value {
+        let session = lock(&self.session).clone();
+        if !turn::automation_tool::offers_automations(&session) {
+            return error(id, "Automations cannot be drafted in this chat.");
+        }
+        let workflows = self.shared.stores.automation.workflows.clone();
+        let settings = self.shared.stores.settings.store.clone();
+        let policy = self.turns.claude_policy.clone();
+        let (provider, model) = (self.provider_id.clone(), self.model_id.clone());
+        let drafted = tokio::task::spawn_blocking(move || {
+            use nekko_automation::draft;
+            let settings = settings.shared();
+            let list = workflows.list();
+            let refused = unattended_refusal(&settings, policy.as_deref(), &provider);
+            let model = match (provider.as_str(), model.as_str()) {
+                (Some(p), Some(m)) if refused.is_none() && m != turn::variants::AUTO_MODEL_ID => Some((p, m)),
+                _ => None,
+            };
+            let github = settings.get("connectors").and_then(Value::as_array).is_some_and(|cs| {
+                cs.iter().any(|c| str_at(c, "kind") == Some("github") && js::truthy(c.get("connected")))
+            });
+            draft::propose(
+                &chrono::Local,
+                &input,
+                &draft::Context {
+                    now: js::now_ms() as f64,
+                    workflows: &list,
+                    workspace_id: str_at(&session, "workspaceId"),
+                    model,
+                    refused: refused.as_deref(),
+                    github,
+                    fix: turn::automation_tool::fixes(&session),
+                    ids: &nekko_automation::tasks::random_uuid,
+                },
+            )
+        })
+        .await;
+        use nekko_automation::draft::Outcome;
+        match drafted {
+            Ok(Ok(Outcome::Ready { text, proposal })) => {
+                let mut out = result(id, text);
+                out["automation"] = proposal;
+                out
+            }
+            Ok(Ok(Outcome::Unknown { text, .. } | Outcome::Current { text })) => result(id, text),
+            Ok(Err(e)) => error(id, format!("{e} Fix that and call propose_automation again.")),
             Err(e) => error(id, e.to_string()),
         }
     }
@@ -7101,6 +7480,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_web_task_prompt_keeps_what_it_is_about_for_a_client_that_reconnects() {
+        let p = Pending::default();
+        let detail = json!({ "kind": "stop", "stop": "pay", "host": "fly.io", "step": "click \"Pay\"" });
+        let rx = p.park_detailed_approval(
+            "s1",
+            &call("c1"),
+            "This would spend money",
+            &json!("high"),
+            Some(("webTask", &detail)),
+        );
+        assert_eq!(p.snapshot()["s1"]["approval"]["webTask"], detail);
+        let _plain = p.park_approval("s2", &call("c2"), "Delete", &json!("high"));
+        assert!(p.snapshot()["s2"]["approval"].get("webTask").is_none());
+        assert!(p.approve_by("s1", "c1", false, json!({ "via": "this computer", "reason": "wrong_item" })));
+        assert!(!rx.await.unwrap());
+        assert_eq!(p.take_answered_by("c1").unwrap()["reason"], "wrong_item");
+    }
+
+    #[tokio::test]
     async fn a_question_and_an_approval_share_the_session_entry() {
         let p = Pending::default();
         let approval = p.park_approval("s1", &call("c1"), "r", &json!("low"));
@@ -7225,6 +7623,29 @@ mod tests {
         let todos = vec![json!({ "id": "todo_1", "title": "New", "status": "active" })];
         let plan = claude_code_plan(Some(&json!(plan)), PlanCall::Replace(todos), 6).unwrap();
         assert_eq!(titles(&plan), [pair("New", "active")]);
+    }
+
+    #[test]
+    fn a_reply_the_stop_cuts_off_keeps_only_what_no_checkpoint_has() {
+        let mut u = Unsaved::default();
+        let e = |kind: &str, chat: &str, delta: &str| json!({ "type": kind, "sessionId": chat, "delta": delta });
+        u.note("s", &e("text", "s", "saved with its step"));
+        u.note("s", &e("step", "s", ""));
+        assert!(u.message().is_none());
+        u.note("s", &e("reasoning", "s", "hmm"));
+        u.note("s", &e("text", "s", "half "));
+        u.note("s", &e("text", "sub-agent", "not this chat's"));
+        u.note("s", &e("tool_result", "s", ""));
+        u.note("s", &e("text", "s", "a reply"));
+        let m = u.message().unwrap();
+        assert_eq!(m["content"], format!("half a reply\n\n{}", nekko_loop::INTERRUPTED_NOTE));
+        assert_eq!(
+            (&m["role"], &m["reasoning"], &m["interrupted"]),
+            (&json!("assistant"), &json!("hmm"), &json!(true))
+        );
+        // Another try starts the reply over.
+        u.note("s", &e("retry", "s", ""));
+        assert!(u.message().is_none());
     }
 
     #[test]

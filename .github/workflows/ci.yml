@@ -2,18 +2,19 @@ name: CI
 
 # Two tiers (scripts/ci-scope.mjs decides which jobs each run needs):
 #
-#   pull_request   build, the speed contract and the loopback itests, gated by
-#                  the paths the PR touches. A change only to the native phone
-#                  apps (apps/ios, apps/android) skips all three: their own
-#                  workflows test them. `gate` here is what main requires;
-#                  there is no merge queue, so this is the last check before
-#                  main (decision 0059).
+#   pull_request   build, the speed contract, the loopback itests and the Linux
+#                  daemon job, gated by the paths the PR touches. A change only
+#                  to the native phone apps (apps/ios, apps/android) skips them
+#                  all, as their own workflows test them; the iPhone's golden
+#                  copies still run the daemon job, which compares them.
+#                  `gate` here is what main requires; there is no merge queue,
+#                  so this is the last check before main (decision 0059).
 #   schedule       nightly: every job on every OS (the Linux, Windows and macOS
 #                  daemon and capture), the speed contract and the itests.
 #                  Skipped when main has not moved.
 #
-# Platform builds run nightly rather than per change, here and in the iOS,
-# Android, installer and development-identity workflows. A `deploy:linux`,
+# Other platform builds run nightly rather than per change, here and in the iOS,
+# Android, installer and development-identity workflows. A
 # `deploy:windows`, `deploy:macos`, `deploy:ios` or `deploy:android` label opts
 # a single PR into that platform's runs (`ci:perf` forces the speed contract), and
 # `gate` waits for the runs a deploy label turns on in other workflows
@@ -141,7 +142,8 @@ jobs:
       - run: npm run typecheck
 
   # The engine daemon (crates/). Real ptys on every platform the app ships on,
-  # since ConPTY and Unix ptys fail differently.
+  # since ConPTY and Unix ptys fail differently. Linux runs on every PR that
+  # touches what this tests; Windows and macOS with their label, or nightly.
   daemon:
     needs: scope
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.daemon_os != '[]'

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isAuroraHour } from '../seasonal.js';
+import { SnowBank } from './Snow.js';
 
 /**
  * Eight snowflake designs. Each is one arm, drawn pointing up from the centre
@@ -95,11 +96,11 @@ const defaultNow = () => new Date();
 
 /**
  * Winter's backdrop: large, faint snowflakes in eight designs drifting slowly
- * down the window, and a soft drift along the bottom. Each flake picks its
+ * down the window, and a low bank of snow along the bottom. Each flake picks its
  * design, column, size and speed at random, and when it lands a new random
  * flake takes its place. Decorative only: it never intercepts input, and it
  * pauses while the window is hidden. Two things are left for people to find
- * (spec/brand/winter-theme.md): the drift slowly piles up over the first hour
+ * (spec/brand/winter-theme.md): the bank slowly piles up over the first hour
  * the app is open, and late at night a faint aurora shimmers along the top.
  */
 export function WinterBackground({ now = defaultNow, random = Math.random }: { now?: () => Date; random?: () => number }) {
@@ -133,9 +134,7 @@ export function WinterBackground({ now = defaultNow, random = Math.random }: { n
           </div>
         );
       })}
-      <svg className="winter-drift" data-winter-egg="drift" viewBox="0 0 1200 60" preserveAspectRatio="none">
-        <path d="M0 60V34C90 22 170 18 260 28S430 46 520 34 700 10 800 22 980 46 1080 32 1170 20 1200 24V60Z" fill="currentColor" />
-      </svg>
+      <div className="winter-drift" data-winter-egg="drift"><SnowBank /></div>
     </div>
   );
 }

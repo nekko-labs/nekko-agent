@@ -94,6 +94,12 @@ public enum E2E {
         toHex(Data(SHA256.hash(data: Data("nekko-runner:\(alertId)".utf8)).prefix(16)))
     }
 
+    /// The one notification about a computer's finished chats, pushed or local: the id the
+    /// relay gives it (`finishedId` in apps/relay-server), so either replaces the other.
+    public static func finishedId(room: String) -> String {
+        toHex(Data(SHA256.hash(data: Data("nekko-finished:\(room.lowercased())".utf8)).prefix(16)))
+    }
+
     public static func randomBytes(_ n: Int) -> Data {
         var g = SystemRandomNumberGenerator()
         return Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &g) })

@@ -346,7 +346,7 @@ network), only real image files (PNG, JPEG, GIF, WebP, AVIF) up to 10 MB, and
 without your cookies or logins. As you scroll or reopen a chat, nearby photos load automatically
 if their address came from a search, a page or your own message. GitHub attachment
 images and PR screenshots published through pr-media also load this way. Other
-unverified addresses show **Load image** and the site it would contact.
+unverified addresses show the site they would contact. **Load image** loads just one image. Below it, “Automatically load images from this source?” groups **Always load** and **Ignore**. Both choices remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior.
 
 ### Plan and capacity at a glance
 
@@ -499,7 +499,9 @@ kind:
 - **Git providers**: GitHub and GitLab.
 - **Project management**: Linear, Jira, Asana, Trello, ClickUp, Todoist, Floop
   and a local tasks file.
-- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail.
+- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail. Where Slack sign-in is
+  available you sign in in the browser and Nekko acts as you there: an automation's posts
+  appear under your name. A bot token still works, and posts as the app instead.
 - **Docs and files**: Google Drive.
 - **Gateways**: [Hypergate](https://hypergate.app), which runs your MCP servers
   behind one endpoint and keeps your API keys in a local vault. **Connect** first

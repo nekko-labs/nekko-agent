@@ -296,6 +296,7 @@ async fn a_device_of_the_account_opens_a_chat_on_a_shared_computer_and_loses_it_
         key,
         pair_code: None,
         fleet: Some(signer.clone()),
+        owner: None,
     };
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     // The desk's copy of the account record predates the laptop: the first try is refused and
@@ -479,7 +480,7 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
     assert!(desk.cloud.account_computers().is_empty(), "the laptop publishes nothing: remote access is off there");
 
     // The laptop dials with the account HELLO (empty org), as the daemon does.
-    let signer = signer(laptop.cloud.clone(), String::new());
+    let hello = signer(laptop.cloud.clone(), String::new());
     let account_device = laptop.cloud.fleet_device().unwrap();
     let cfg = Config {
         routes: target.connect.routes.clone(),
@@ -490,7 +491,8 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
         name: "Laptop".into(),
         key: p256::ecdsa::SigningKey::from_slice(&[9u8; 32]).unwrap(),
         pair_code: None,
-        fleet: Some(signer),
+        fleet: Some(hello),
+        owner: None,
     };
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let mut client = Client::start(cfg.clone(), tx.clone());
@@ -518,6 +520,25 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
     assert_eq!(me["platform"], nekko_remote::hello::COMPUTER_PLATFORM, "a desktop is let in as a computer: {me}");
     assert_eq!(svc.devices(), json!([]), "nothing joins the paired registry");
 
+    // Paired by code instead: the same account's proof makes the laptop an owner, another account's doesn't.
+    let stranger = device(&url, "Stranger");
+    sign_in(&stranger, &format!("stranger-{tag}@example.com")).await;
+    call(&stranger, "sync:turnOn", json!([])).await.unwrap();
+    for (who, name, owns) in [(&laptop, "macbook", true), (&stranger, "stranger", false)] {
+        let code = svc.pair_computer()["code"].as_str().unwrap().to_string();
+        let owner = signer(who.cloud.clone(), String::new());
+        let paired =
+            Config { device_id: name.into(), pair_code: Some(code), fleet: None, owner: Some(owner), ..cfg.clone() };
+        let link = Client::start(paired, tx.clone());
+        let mut rx = link.watch();
+        let up = tokio::time::timeout(Duration::from_secs(15), rx.wait_for(|s| s.state == State::Online)).await;
+        assert!(up.is_ok(), "{name} is paired either way: {:?}", link.status().state);
+        assert_eq!(svc.device(name).unwrap().owner, owns, "{name}");
+        assert_eq!(link.status().device["owner"] == true, owns, "{name}");
+        link.stop();
+    }
+    call(&stranger, "cloud:signOut", json!([])).await.unwrap();
+
     // A prompt from the laptop runs on the desk.
     client.call("chat:send", json!([{ "sessionId": "s1", "text": "hello" }])).await.unwrap();
     let mut text = String::new();
@@ -540,5 +561,7 @@ async fn a_desktop_reaches_a_computer_of_its_account_with_no_pairing_and_no_org(
     client.stop();
 
     call(&desk, "cloud:signOut", json!([])).await.unwrap();
+    svc.recheck_fleet();
+    assert!(!svc.device("macbook").unwrap().owner, "signed out here: paired still, an owner no more");
     call(&laptop, "cloud:signOut", json!([])).await.unwrap();
 }

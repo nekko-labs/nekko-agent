@@ -248,12 +248,12 @@ function FusionModels({ entries, fusion, onFusion, onBack }: { entries: Entry[];
   const lead = column('lead');
   const grid = 'grid grid-cols-[minmax(0,1fr)_76px_100px] items-center pr-3';
   return (
-    <section aria-label="Models Fusion can use" className="min-w-0 px-1 pb-1" data-fusion-models>
-      <button type="button" className="quiet-row text-xs font-semibold text-ink" onClick={onBack} data-fusion-models-back>
+    <section aria-label="Models Fusion can use" className="flex min-h-32 min-w-0 flex-col px-1 pb-1" data-fusion-models>
+      <button type="button" className="quiet-row shrink-0 text-xs font-semibold text-ink" onClick={onBack} data-fusion-models-back>
         <span aria-hidden="true">‹</span>Models Fusion can use
       </button>
       {/* Header and list reserve the same scrollbar gutter, so the header boxes stay over the row boxes when the list scrolls. */}
-      <div className={`${grid} overflow-hidden py-1 text-2xs text-ink-soft [scrollbar-gutter:stable]`} role="row">
+      <div className={`${grid} shrink-0 overflow-hidden py-1 text-2xs text-ink-soft [scrollbar-gutter:stable]`} role="row">
         <span className="pl-3">Model</span>
         {roles.map((role) => {
           const c = column(role);
@@ -263,7 +263,8 @@ function FusionModels({ entries, fusion, onFusion, onBack }: { entries: Entry[];
           </label>;
         })}
       </div>
-      <div className="max-h-80 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      {/* In a column of its own the list takes the height that is left, so it is the only scroller and its last row and the footer stay in view. Stacked, it is capped. */}
+      <div className="max-h-80 min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [[data-model-fusion=column]_&]:max-h-none">
         {groups.map((provider) => {
           const rows = entries.filter((e) => e.provider === provider);
           const local = servesLocalModels(provider);
@@ -288,7 +289,7 @@ function FusionModels({ entries, fusion, onFusion, onBack }: { entries: Entry[];
         })}
         {!entries.length && <p className="px-3 py-2 text-2xs text-ink-faint">Loading models…</p>}
       </div>
-      <div className="flex gap-2 px-3 pt-2 text-2xs text-ink-faint" data-fusion-models-foot>
+      <div className="flex shrink-0 gap-2 px-3 pt-2 text-2xs text-ink-faint" data-fusion-models-foot>
         {lead.list.length > 0 && lead.ticked === 0
           ? <span className="text-warning-text">Tick at least one Lead model. Until then Fusion can't pick a model for a prompt.</span>
           : <><span>Lead: {lead.ticked} · Subagents: {column('subagents').ticked}</span><span className="ml-auto">Applies to every Fusion chat</span></>}

@@ -262,12 +262,19 @@ impl Cloud {
         lock(&self.state).device_id.clone()
     }
 
-    /// Whether this device could prove itself to a computer of its account now.
-    pub fn fleet_ready(&self) -> bool {
-        self.account_id().is_ok()
+    /// The account key this device could prove itself with to a computer of its
+    /// account now; `None` when signed out or locked.
+    pub fn fleet_key(&self) -> Option<u32> {
+        let key = self.key_id();
+        let ready = self.account_id().is_ok()
             && self.token().is_ok()
             && lock(&self.state).device_id.is_some()
-            && self.keyring(self.key_id()).is_some()
+            && self.keyring(key).is_some();
+        ready.then_some(key)
+    }
+
+    pub fn fleet_ready(&self) -> bool {
+        self.fleet_key().is_some()
     }
 
     /// The HELLO's `fleet` object for one handshake: who this device is and a

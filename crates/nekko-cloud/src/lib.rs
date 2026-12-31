@@ -32,6 +32,7 @@ mod fleet_link;
 pub mod github_app;
 mod http;
 pub mod library;
+pub mod look;
 pub mod nekko_app;
 mod org_records;
 mod orgs;
@@ -193,7 +194,7 @@ struct Live {
     syncing: bool,
     reusable_version: u64,
     chat_metadata_version: u64,
-    /// Counts the person's look taken from the cloud (#4335), so clients know to re-read it.
+    /// Counts the profile's look and settings taken from the cloud, so clients know to re-read them.
     prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
@@ -235,6 +236,10 @@ pub struct Cloud {
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
     prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
+    /// The profile's name, colour and icon, kept with the account (look.rs).
+    look: std::sync::OnceLock<Arc<dyn look::Store>>,
+    /// One comparison of the look at a time.
+    look_run: tokio::sync::Mutex<()>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -360,6 +365,8 @@ impl Cloud {
             sessions: o.sessions,
             reusable: Default::default(),
             prefs: Default::default(),
+            look: Default::default(),
+            look_run: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -425,6 +432,8 @@ impl Cloud {
             loop {
                 if me.ready() {
                     let _ = me.sync_quick().await;
+                } else {
+                    me.read_account_when_due().await;
                 }
                 let spread = pace::unit();
                 let mut waited = Duration::ZERO;
@@ -595,9 +604,6 @@ impl Cloud {
                 if kind == reusable::COLLECTION && self.reusable.get().is_none() {
                     return Err("Saved prompts and skills sync is unavailable on this computer.".into());
                 }
-                if kind == prefs::COLLECTION && !self.has_prefs() {
-                    return Err("Your look can't sync on this computer.".into());
-                }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
                 if !known {
@@ -618,8 +624,10 @@ impl Cloud {
                 let files = library::files_from_app(args.first().unwrap_or(&Value::Null));
                 let mut fresh = false;
                 self.edit(|s| {
-                    for f in files {
-                        if s.library_files.len() >= library::MAX_FILES && !s.library_files.contains_key(&f.path) {
+                    for mut f in files {
+                        if let Some(old) = s.library_files.get(&f.path) {
+                            library::keep_preview(&mut f, old);
+                        } else if s.library_files.len() >= library::MAX_FILES {
                             continue;
                         }
                         if s.library_files.get(&f.path) != Some(&f) {
@@ -899,6 +907,26 @@ impl Cloud {
         lock(&self.state).account_record.as_deref().and_then(|t| AccountRecord::parse(t.as_bytes()))
     }
 
+    /// Signed in without sync (its plan, or it is off here): the account is still read every 10
+    /// minutes, so the profile's look follows.
+    async fn read_account_when_due(&self) {
+        let Ok(token) = self.token() else { return };
+        if lock(&self.full_read).due(&token, Instant::now()) && self.refresh().await.is_ok() {
+            self.changed();
+        }
+    }
+
+    /// The profile's look or settings may have changed here: send what did, now rather than at the
+    /// next timer pass.
+    pub async fn profile_changed(self: &Arc<Self>) {
+        if self.look_waits() {
+            let _ = self.refresh().await;
+        }
+        if self.ready() && self.prefs_wait() {
+            let _ = self.sync_quick().await;
+        }
+    }
+
     fn ready(&self) -> bool {
         let s = lock(&self.state);
         s.enabled && s.account.as_ref().is_some_and(|a| a.can_sync) && self.vault.get("token").is_some()
@@ -1091,9 +1119,6 @@ impl Cloud {
         if self.reusable.get().is_some() {
             kinds["reusable"] = json!(s.kind_on(reusable::COLLECTION));
         }
-        if self.has_prefs() {
-            kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));
-        }
         json!({
             "signedIn": signed_in,
             "projectIcons": if signed_in {
@@ -1175,6 +1200,7 @@ impl Cloud {
         let token = self.token()?;
         let me = self.api.get(&token, "/v1/auth/me").await.map_err(e)?;
         let account = Account::from_api(&me["account"]);
+        let look_rev = me["account"]["lookRev"].as_u64();
         {
             let mut s = lock(&self.state);
             if self.token().as_deref() != Ok(token.as_str()) || s.account.as_ref().is_some_and(|a| a.id != account.id) {
@@ -1182,6 +1208,10 @@ impl Cloud {
             }
             s.account = Some(account);
             s.save(&self.dir)?;
+        }
+        // Never holds up the account; what did not arrive is made up by the next read.
+        if let Err(err) = self.sync_look(&token, look_rev).await {
+            eprintln!("nekkod: the profile's look did not sync: {err}");
         }
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         lock(&self.live).remote = Some(remote);
@@ -2111,6 +2141,12 @@ impl Cloud {
                 s.cursor = 0;
                 s.rewinds += 1;
             }
+            // An older build passed over the settings it did not know: pull them once.
+            if !s.profile_settings_ready {
+                s.profile_settings_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -2140,7 +2176,7 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
-            // The person's look; a failure waits for the next pass.
+            // The profile's settings; a failure waits for the next pass.
             let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);

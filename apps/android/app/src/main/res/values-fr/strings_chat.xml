@@ -199,6 +199,10 @@
     <string name="chat_notice_staying_connected">Connexion maintenue</string>
     <string name="chat_notice_reply_ready">Réponse prête</string>
     <string name="chat_notice_reply_failed">Échec de la réponse</string>
+    <string name="chat_notice_ended_finished">%1$d discussions terminées</string>
+    <string name="chat_notice_ended_failed">%1$d discussions arrêtées par une erreur</string>
+    <string name="chat_notice_ended_one_and_failed">1 discussion terminée, %1$d en erreur</string>
+    <string name="chat_notice_ended_both">%1$d discussions terminées, %2$d en erreur</string>
     <string name="chat_notice_question_waiting">Question en attente</string>
     <string name="chat_notice_approval_needed">Approbation requise</string>
     <string name="chat_notice_open_to_see">Ouvrez Nekko pour le voir.</string>
@@ -308,6 +312,7 @@
     <string name="plan_done">Fait</string>
     <string name="plan_skipped">Ignorée</string>
     <string name="plan_pending">En attente</string>
+    <string name="plan_active">En cours</string>
     <string name="response_waiting">En attente · envoyé à la connexion</string>
     <string name="response_sending">Envoi…</string>
     <string name="response_sent">Envoyé</string>

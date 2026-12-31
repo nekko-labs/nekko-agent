@@ -37,6 +37,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
+| A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 
 ## Live dashboard voice gaps (current worktree, native-unverified)
@@ -83,6 +84,7 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | Feature | iPhone | Android | Gap / follow-up |
 | --- | --- | --- | --- |
 | Large + menu rows, Mode (or New chat) last opening into Agent / Photo / Video, and **Files** over `attachment:upload` ([spec](iphone-add-menu-mode-and-files.md)) | Built 2026-12-09, simulator-tested | Old menu order; uploads only video clips (`ClipTray`) | Android: same order and a Files row reusing `ClipTray`'s upload ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
+| Videos from the photo library, in a chat and in New chat ([spec](iphone-add-menu-mode-and-files.md#videos)) | Built 2026-12-29, simulator-tested | In a chat only (`ClipTray`) | Android: videos in New chat, with the Files row ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
 
 ## Chat groups and tags (#3334)
 
@@ -101,6 +103,12 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | Feature | iPhone | Android | Gap / follow-up |
 | --- | --- | --- | --- |
 | Signing in brings back setup's answers and skips the questions (desktop, 2026-12-10) | No setup questions to skip | No setup questions to skip | Read and save the same answers when either app asks one: [#4628](https://github.com/nekko-labs/nekko-agent/issues/4628) |
+
+## The profile's cat, name and colour (#3740)
+
+| Feature | iPhone | Android | Gap / follow-up |
+| --- | --- | --- | --- |
+| Shown from the account, the same as on the person's computers (2026-12-31, [spec](../platform/profiles.md)) | Settings row, account page, side panel | Settings row, Nekko Cloud, account page | Choosing one is on a computer only |
 
 ## Pending response messages (#2476, #2497)
 
@@ -134,12 +142,14 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | --- | --- | --- |
 | [iPhone transcript and Simple configuration](iphone-simple-and-expert-modes.md) ([#5535](https://github.com/nekko-labs/nekko-agent/issues/5535)) | Move suggested drafts below replies, narrow outgoing prompts, simplify the configuration chip and use one caret row with a checkmark for completed work. | [#5541](https://github.com/nekko-labs/nekko-agent/issues/5541) |
 | [Live composer dictation and turn background](phone-composer-mode-line.md) (iPhone [#5524](https://github.com/nekko-labs/nekko-agent/issues/5524), physical verification pending) | Match the first-use and draft-only dictation flow, on-device-only preview, and listening and turn glow across New chat, paired chat and phone-only chat. When New chat takes the glow, light the ground behind its box too (the iPhone's rounded rise under a glass box, 2026-12-24), so the gutters do not frame a dark block; Android's chat box is solid, so chats show no difference today. | [#5525](https://github.com/nekko-labs/nekko-agent/issues/5525) |
+| [Agents' rows fade softly before the slim bar](phone-composer-panel-and-create-menu.md) (iPhone [#6084](https://github.com/nekko-labs/nekko-agent/issues/6084)) | The list stops at a straight edge above the bar; give it the same long, uneven fade. | [#6085](https://github.com/nekko-labs/nekko-agent/issues/6085) |
 | [The chat glow is smoke](phone-composer-mode-line.md) (iPhone [#6006](https://github.com/nekko-labs/nekko-agent/issues/6006)) | Replace the curtain with the same smoke, drawn small by the graphics chip. | [#6007](https://github.com/nekko-labs/nekko-agent/issues/6007) |
 | [Whose turn it is while listening, and what you can say](phone-composer-mode-line.md) (iPhone [#5596](https://github.com/nekko-labs/nekko-agent/issues/5596)) | The turn line, the two glow colours with lit edges, and the list of phrases from the message box and Settings. | [#5598](https://github.com/nekko-labs/nekko-agent/issues/5598) |
 | [A chat started on this phone opens with its first message moving to the top](phone-composer-mode-line.md) (iPhone [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)) | Chats with a computer have the motion; a phone-only chat opens on a separate screen without it. | [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186) |
 | [First-run connection wizard](iphone-connection-wizard.md) on iPhone | Match the Cloud, Tailscale, and Direct Connect choices, route-specific setup, artwork, and motion. | [#3670](https://github.com/nekko-labs/nekko-agent/issues/3670) |
 | Computer controls: Cloud fleet group | Waits with Nekko Cloud (#2122); service management, the Models filter and Connect to <computer> landed (2026-11-12/13) | [#2059](https://github.com/nekko-labs/nekko-agent/issues/2059) |
 | Push notifications (chats, and CI runner alerts since #3516) | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
+| "All done" once every chat has stopped ([spec](one-updating-notification.md), 2026-12-31) | One local notification that counts finished chats, without an "All done" of its own | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
 | Nekko Cloud machines | Deferred until proven on the iPhone | [#2122](https://github.com/nekko-labs/nekko-agent/issues/2122) |
 | Apple Watch glance | No Wear OS app; needs a decision | [#2123](https://github.com/nekko-labs/nekko-agent/issues/2123) |
 | Background grace period | The keep-alive service holds the socket instead | AN-28 |
@@ -164,6 +174,12 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
+
+## System permission card (desktop, #6201)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The card before macOS asks to control another app ([spec](../desktop/system-permission-card.md)) | The ordinary approval, whose sentence names the app and says macOS asks on the Mac | Same | None: macOS can only be answered on the Mac |
 
 ## Incognito and Privacy Shield in the composer (desktop first, #2599)
 
@@ -280,6 +296,9 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 | A reply's `secure-run` block, filled in on the computer the chat runs on ([spec](../chat/secure-run-card.md)); the phone says so instead of drawing a form | Implemented 2026-12-27 ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931)) | Implemented 2026-12-27 ([#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) | None |
+| The card of an automation drafted in a chat, with Turn on or Keep ([spec](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804)) | Not implemented: the reply says it in words, and it is turned on at the computer | Not implemented: the same | [#5832](https://github.com/nekko-labs/nekko-agent/issues/5832) |
+| Fleet and Automations as one flow map: apps shared between automations, tapping to scope, a draft drawn on its line ([spec](../automation/flow-map.md)), behind New automations | Not built; [designed](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-phone-design.html). A phone's browser has the narrow layout | Built, tested on an emulator with a made-up computer, not yet on a phone or against a real one | [#5834](https://github.com/nekko-labs/nekko-agent/issues/5834), [#5836](https://github.com/nekko-labs/nekko-agent/issues/5836), [#5862](https://github.com/nekko-labs/nekko-agent/issues/5862) |
+| Every step of an automation and its last output in full, with Kitt only speaking about them, and Fleet's Allocation on the map ([spec](../automation/flow-map.md#allocation-on-the-same-map)), behind New automations | Not built. A phone's browser has it | Not checked against this change; no Allocation map | [#6197](https://github.com/nekko-labs/nekko-agent/issues/6197) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished
@@ -300,3 +319,4 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | New chat starts with every starred folder and repository ([spec](../context/chat-environment-folders-and-repositories.md)); **Continue here** on another computer's chat starts from this computer's defaults (#5848, desktop and its daemon) | Starred folders implemented | Starred folders not built | [#5852](https://github.com/nekko-labs/nekko-agent/issues/5852) |
 | Configurations lists a chat's folders and repositories by name, and the folder list opens on **In this chat** ([spec](../context/chat-environment-folders-and-repositories.md)), desktop first (#5849) | Not built | Not built | [#5860](https://github.com/nekko-labs/nekko-agent/issues/5860) |
 | Syncing pill, last known chat states, and milestones of larger turns ([spec](phone-sync-and-last-known-state.md)) | Built 2026-12-23 (#5606): unit-tested and captured in the simulator, not on a device | Not built | [#5610](https://github.com/nekko-labs/nekko-agent/issues/5610) |
+| Star, set the default, delete and download models on a connected computer ([spec](../desktop/connected-computers.md#managing-another-computers-models)), desktop first (#6152) | Not built | Not built | [#6154](https://github.com/nekko-labs/nekko-agent/issues/6154) |

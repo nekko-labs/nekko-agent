@@ -807,7 +807,7 @@ function navSettings() {
       source: location.pathname,
       utm,
       website: form.elements.website?.value || '',
-      // Product updates are their own unticked choice; the API records which policy text was agreed to.
+      // Nekko news is its own unticked choice; the API records which policy text was agreed to.
       marketing: Boolean(form.elements.marketing?.checked),
       policyVersion: '2026-12-28',
     };

@@ -149,6 +149,37 @@ final class PlanTests: XCTestCase {
         XCTAssertNil(AgentPlan.openByDefault(Array(plan.prefix(2)), links: ["s1": task]))
     }
 
+    private func ending(interrupted: Bool = false) -> TurnDetails? {
+        TurnDetails(message: ChatMessage.from(["id": "a", "role": "assistant", "content": "Done.", "interrupted": .bool(interrupted),
+            "turnStats": ["providerId": "p", "modelId": "m", "inputTokens": 1, "outputTokens": 1, "wallMs": 1000, "calls": 1, "stop": "complete"]])!)
+    }
+
+    func testTheLineSaysWhatTheChatIsDoing() {
+        XCTAssertEqual(AgentPlan.moment(running: true, held: false, ended: nil), .working)
+        XCTAssertEqual(AgentPlan.moment(running: true, held: true, ended: nil), .held)
+        XCTAssertEqual(AgentPlan.moment(running: true, held: false, ended: ending()), .working, "a turn that runs is never done")
+        XCTAssertEqual(AgentPlan.moment(running: false, held: false, ended: ending()), .done)
+        XCTAssertEqual(AgentPlan.moment(running: false, held: false, ended: ending(interrupted: true)), .idle, "stopped is not done")
+        XCTAssertEqual(AgentPlan.moment(running: false, held: false, ended: nil), .idle)
+    }
+
+    func testOnlyAStepMarkedActiveIsNamedAndOnlyWhileATurnRuns() {
+        let plan = [PlanStep(id: "1", title: "Read", status: .done), PlanStep(id: "2", title: "Check", status: .active), PlanStep(id: "3", title: "Ship", status: .pending)]
+        XCTAssertEqual(AgentPlan.named(plan, .working)?.id, "2")
+        XCTAssertEqual(AgentPlan.named(plan, .held)?.id, "2")
+        XCTAssertNil(AgentPlan.named(plan, .done))
+        XCTAssertNil(AgentPlan.named(plan, .idle))
+        XCTAssertNil(AgentPlan.named([plan[0], plan[2]], .working), "a pending step is not guessed at")
+    }
+
+    func testTheEndingBelongsToTheLastBlock() {
+        let reply = Block.assistant(id: "a", text: "Done.", reasoning: nil, streaming: false, interrupted: false)
+        let footers = ["a": ending()!]
+        XCTAssertEqual(AgentPlan.ending([reply], footers)?.id, "a")
+        XCTAssertNil(AgentPlan.ending([reply, .user(id: "u2", text: "And now?", at: nil, images: 0)], footers), "a new prompt takes Done away")
+        XCTAssertNil(AgentPlan.ending([], footers))
+    }
+
     func testPausedAfterAnInterruptedReply() {
         let messages = [msg("u", "user", "go", at: 1), msg("a", "assistant", "", at: 2, interrupted: true)]
         XCTAssertTrue(AgentPlan.paused(messages, running: false))

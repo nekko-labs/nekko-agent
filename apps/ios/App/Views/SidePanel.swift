@@ -383,9 +383,13 @@ struct SidePanelView: View {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 1)) { accountOpen.toggle() }
                 } label: {
                     HStack(spacing: 12) {
-                        Image("nav-profile").resizable().scaledToFit().frame(width: 20, height: 20)
-                            .frame(width: 36, height: 36)
-                            .background(palette.accent.opacity(accountOpen ? 0.26 : 0.16), in: Circle())
+                        if let look = cloud.look {
+                            ProfileMark(look: look, size: 36)
+                        } else {
+                            Image("nav-profile").resizable().scaledToFit().frame(width: 20, height: 20)
+                                .frame(width: 36, height: 36)
+                                .background(palette.accent.opacity(accountOpen ? 0.26 : 0.16), in: Circle())
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(accountTitle).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(accountDetail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)

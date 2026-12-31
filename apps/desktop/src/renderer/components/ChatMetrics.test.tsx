@@ -110,7 +110,6 @@ describe('context token formatting', () => {
     const html = renderToStaticMarkup(<ContextGauge bundle={bundle} reported={{ used: 42000, window: 200000 }} />);
     expect(html).toContain('42k / 200k');
     expect(html).not.toContain('/ ~');
-    expect(html).toContain('Reported by Claude Code after its last model call.');
   });
   it.each([[0, 'success'], [599999, 'success'], [600000, 'warning'], [849999, 'warning'], [850000, 'danger'], [1000000, 'danger']])
     ('retains the filled gauge at %i tokens with %s tone', (tokens, tone) => {

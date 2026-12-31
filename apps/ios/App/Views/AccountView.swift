@@ -186,21 +186,17 @@ struct AccountView: View {
 
 // MARK: Header
 
-/// Avatar (email initial) and email address.
+/// The profile's cat or picture, and the email address.
 private struct AccountHeaderView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(spacing: 10) {
-            AvatarBadge(size: 64) {
-                if let email = cloud.account?.email, let first = email.first {
-                    Text(String(first).uppercased())
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(palette.accent)
-                } else {
-                    CatMark().frame(width: 32, height: 32).foregroundStyle(palette.inkSoft)
-                }
+            if let look = cloud.look {
+                ProfileMark(look: look, size: 72)
+            } else {
+                AvatarBadge(size: 64) { CatMark().frame(width: 32, height: 32).foregroundStyle(palette.inkSoft) }
             }
             if let email = cloud.account?.email {
                 Text(email)

@@ -343,6 +343,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "messaging-state.json",
     // Automation.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
@@ -389,6 +390,8 @@ pub const WIPE_OWNED: &[&str] = &[
     "migration.json",
     // Which chat used which simulator, and the headers of models looked at.
     "simulators.json",
+    // The apps macOS lets Nekko Agent control.
+    "system-permissions.json",
     "catalog",
     // Files older builds wrote.
     "audit.jsonl",

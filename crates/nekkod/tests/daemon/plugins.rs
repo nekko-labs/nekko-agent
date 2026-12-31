@@ -567,14 +567,13 @@ async fn customizations_are_one_document_that_exports_as_a_style_plugin() {
     let (code, doc) = post(
         d.port,
         "customizations:update",
-        json!([{ "pieces": { "model": "hide", "cost": "show", "Nope": "show" }, "theme": { "preset": "midnight", "accent": "#6b4eff" }, "deviceOnly": ["theme", "secrets"] }]),
+        json!([{ "pieces": { "model": "hide", "cost": "show", "Nope": "show" }, "theme": { "preset": "midnight", "accent": "#6b4eff" } }]),
         Some(TOKEN),
     )
     .await;
     assert_eq!(code, 200, "{doc}");
     assert_eq!(doc["pieces"], json!({ "cost": "show", "model": "hide" }));
     assert_eq!(doc["theme"]["preset"], "midnight");
-    assert_eq!(doc["deviceOnly"], json!(["theme"]));
     let (_, settings) = post(d.port, "settings:get", json!([]), Some(TOKEN)).await;
     assert_eq!(settings["themePreset"], "midnight", "the theme stays where the app reads it");
     assert!(root.join("customizations.json").exists());

@@ -26,6 +26,18 @@ const scenarios: Record<string, { relay: any; remote: any; cloud?: any }> = {
     },
     relay: tailnetUp, cloud: PRO,
   },
+  // #5832: one phone allowed to change automations, one turned down, one of the account.
+  'phone-automations': {
+    remote: {
+      enabled: true, online: true, relayUrl: TAILNET, room: 'fixture-room', connected: ['d1'], devices: phones,
+      automationPhones: [
+        { id: 'd1', name: 'iPhone', platform: 'ios', state: 'allowed', at: Date.now() - 36e5 * 3, by: 'sam' },
+        { id: 'd2', name: 'iPad', platform: 'ios', state: 'declined', at: Date.now() - 6e4 },
+        { id: 'fleet:d3', name: 'Pixel', state: 'allowed', at: Date.now() - 864e5 * 2, by: 'sam', account: true },
+      ],
+    },
+    relay: tailnetUp,
+  },
   'pro-cloud-only': {
     remote: { enabled: true, online: true, relayUrl: CLOUD, room: 'fixture-room', connected: ['d1'], devices: phones, relays: [{ url: CLOUD, via: 'cloud', online: true }] },
     relay: tailnetUp, cloud: PRO,
@@ -67,6 +79,24 @@ const bridge: any = {
     current = { ...current, remote: { ...current.remote, devices: current.remote.devices.map((d: any) => (d.id === id ? { ...d, route } : d)) } };
     return current.remote.devices;
   },
+  allowRemoteAutomations: async (id: string) => {
+    calls.push('remote:allowAutomations ' + id);
+    const automationPhones = current.remote.automationPhones.map((p: any) => (p.id === id ? { ...p, state: 'allowed', at: Date.now(), by: 'sam' } : p));
+    current = { ...current, remote: { ...current.remote, automationPhones } };
+    return current.remote;
+  },
+  stopRemoteAutomations: async (id: string) => {
+    calls.push('remote:stopAutomations ' + id);
+    const automationPhones = current.remote.automationPhones.map((p: any) => (p.id === id ? { ...p, state: 'declined', at: Date.now(), by: undefined } : p));
+    current = { ...current, remote: { ...current.remote, automationPhones } };
+    return current.remote;
+  },
+  getRemoteActivity: async () => [
+    { at: Date.now() - 36e5 * 3 - 6e4, channel: 'workflow:create', ok: false, reason: 'automations-ask' },
+    { at: Date.now() - 36e5 * 3, channel: 'workflow:create', ok: true },
+    { at: Date.now() - 36e5, channel: 'workflow:update', ok: true },
+    { at: Date.now() - 6e5, channel: 'workflow:cancel', ok: true },
+  ],
   localRelayStatus: async () => current.relay,
   localRelayStart: async () => {
     calls.push('localRelay:start');

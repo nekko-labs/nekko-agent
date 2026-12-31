@@ -76,6 +76,8 @@ pub struct LibraryFile {
     pub kind: String,
     /// The chat it came from (its title), or the project for a designs-folder file.
     pub chat: String,
+    /// Local preview cache key, never sent to the service. Older reports had none.
+    pub thumbnail_revision: Option<u64>,
     /// A small thumbnail for the file (base64url PNG or WebP, capped at ~200 KB), as reported
     /// by the app. Embedded in the sealed record so other computers can show it (#3044).
     pub thumbnail_data: String,
@@ -235,7 +237,11 @@ pub struct State {
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
     pub reusable: BTreeMap<String, crate::reusable::Synced>,
-    /// The person's look (#4335), per field: what was last taken or sent.
+    /// The profile's look as last taken or given: the account's number for it, and its digest (look.rs).
+    pub look: Option<(u64, String)>,
+    /// This build knows every profile setting that syncs and has pulled them (prefs.rs).
+    pub profile_settings_ready: bool,
+    /// The profile's settings (#4335), per field: what was last taken or sent.
     #[serde(default)]
     pub prefs: BTreeMap<String, crate::prefs::Synced>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -294,9 +300,10 @@ pub struct State {
     pub rewinds: u64,
 }
 
-/// The kinds of record Settings can turn off one by one. What a plugin saves is
-/// never one: it stays on the computer (decision 0190).
-pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION, crate::prefs::COLLECTION];
+/// The kinds of record Settings can turn off one by one. The profile's settings are not one: a
+/// profile is the same on every device. What a plugin saves is never one either: it stays on the
+/// computer (decision 0190).
+pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION];
 
 impl State {
     pub fn path(dir: &Path) -> PathBuf {
@@ -307,6 +314,8 @@ impl State {
         let mut state: State =
             std::fs::read(Self::path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         state.turn_all_kinds_on_once();
+        // "Your look" could be turned off on one computer until 2026-12-31.
+        state.kinds_off.remove(crate::prefs::COLLECTION);
         state
     }
 
@@ -378,7 +387,6 @@ impl State {
                 !self.kind_on("chats")
             }
             crate::library::LIBRARY => !self.kind_on("library"),
-            crate::prefs::COLLECTION => !self.kind_on(crate::prefs::COLLECTION),
             crate::reusable::COLLECTION => {
                 !self.enabled
                     || !self.kind_on(crate::reusable::COLLECTION)

@@ -550,9 +550,15 @@ picture. The Nekko engine tells the app which of its models have one, so for a t
 model such as Qwen3 4B the composer greys out **Photo / Video** and says why.
 
 A vision model whose projector was never downloaded (common when the weights came from
-another app) answers text only. Its row under **Models** says **No projector**: open it and
-press **Fetch it now**. If the model is running, Nekko loads it again with the projector as
-soon as it finishes the reply it is on. Then send the picture again.
+another app) answers text only. Add a photo to a chat with it and Nekko asks to download the
+file, with its size: **Download**, **Always install** or **Not now**. You can send the message
+right away. The reply waits for the download, then looks at the photo. If you cancel the
+download, or it fails, the reply goes on without the photo.
+
+**Always install** (also under **Models > System models**) downloads it without asking from
+then on, for messages sent from your phone too. The same file is under **Models**: open the
+row that says **No projector** and press **Fetch it now**. If the model is running, Nekko
+loads it again with the projector as soon as it finishes the reply it is on.
 
 A picture can still end up in a text-only chat: you attached it while a vision model was
 picked and then switched, or you used a server the app cannot classify. Such a server

@@ -88,10 +88,34 @@ export interface RemoteStatus {
   alsoRelays?: string[];
   /** Decision 0116, only while there is more than one relay: how each route is doing. Online is any of them. */
   relays?: RelayRouteStatus[];
+  /** #5832: phones that asked to change automations, and what the owner said. Absent while there are none. */
+  automationPhones?: AutomationPhone[];
   /** Decision 0128: `false` once the owner turned off devices of this computer's Nekko Cloud account connecting without pairing; absent means on. */
   accountDevices?: boolean;
   /** Devices let in without a pairing (decisions 0102 and 0128): `account` for this account's own, else through `orgId`'s fleet. */
   fleet?: { id: string; name: string; orgId: string; account?: boolean; computer?: boolean }[];
+}
+
+/** A phone and the owner's yes for changing automations (`remote:allowAutomations`, `remote:stopAutomations`). */
+export interface AutomationPhone {
+  id: string;
+  name: string;
+  platform?: string;
+  /** `asked`: waiting for an answer. `declined`: turned down or taken back moments ago; the computer asks again later. */
+  state: 'asked' | 'allowed' | 'declined';
+  /** When it asked, was allowed, or was turned down. */
+  at: number;
+  /** allowed: the computer user who said yes. */
+  by?: string;
+  /** A phone of this Nekko Cloud account, connected without pairing. */
+  account?: boolean;
+}
+
+/** The hub event `remote:automationsChanged`. */
+export interface RemoteAutomationsChange {
+  id: string;
+  name: string;
+  state: AutomationPhone['state'];
 }
 
 /**
@@ -282,7 +306,9 @@ export const CARD_CHANNEL = 'card:set';
  *   relay → agent : { type:'c', cid, data }        (data = client's raw frame)
  *   agent → relay : { type:'d', cid, data }        (unicast to one client)
  *   agent → relay : { type:'kick', cid }           (relay closes that client)
- *   agent → relay : { type:'notify', kind, tag?, deviceId?, title, body } (content-free push trigger)
+ *   relay → agent : { type:'relay', features }      (what this relay knows: 'idle')
+ *   agent → relay : { type:'notify', kind, tag?, deviceId?, quiet?, title, body } (content-free push trigger)
+ *   agent → relay : { type:'notify', kind:'idle' } (nothing has worked for a minute, after quiet finishes)
  *   agent → relay : { type:'dismiss', tag }        (a needs-you push was handled)
  *   agent → relay : { type:'push-remove', deviceId }
  *   agent → relay : { type:'activity', tag, phase, callId?, severity? } (per-chat Live Activity, older iPhones)

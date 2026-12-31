@@ -1,4 +1,4 @@
-import type { NekkoApi } from '@nekko-agent/shared';
+import { withDownloadRule, type AppSettings, type DeclineReason, type NekkoApi, type WebTaskAsk } from '@nekko-agent/shared';
 
 /**
  * How far an approval reaches: this call only, this MCP tool in this chat
@@ -40,4 +40,28 @@ export async function decideApproval(
   const allowAll = approved && (scope === 'session' || scope === 'always') ? scope : undefined;
   await (allowAll ? api.approveTool(sessionId, callId, approved, allowAll) : api.approveTool(sessionId, callId, approved));
   return { session, settings };
+}
+
+/**
+ * Answer a web task's prompt (`WebTaskCard`). A standing download choice is
+ * saved before the held file is released, and only for a prompt that offered
+ * one. A no may carry one of the fixed reasons.
+ */
+export async function decideWebTask(
+  api: Pick<NekkoApi, 'updateSettings' | 'approveTool'>,
+  sessionId: string,
+  callId: string,
+  choice: { ok: true; always?: 'site' | 'safe' } | { ok: false; reason?: DeclineReason },
+  ask: WebTaskAsk,
+  downloads: AppSettings['webTaskDownloads'],
+) {
+  if (!choice.ok) {
+    await (choice.reason ? api.approveTool(sessionId, callId, false, { via: 'this computer', reason: choice.reason }) : api.approveTool(sessionId, callId, false));
+    return { settings: null };
+  }
+  const settings = choice.always && ask.kind === 'download' && ask.rule
+    ? await api.updateSettings({ webTaskDownloads: withDownloadRule(downloads, choice.always, ask.host) })
+    : null;
+  await api.approveTool(sessionId, callId, true);
+  return { settings };
 }

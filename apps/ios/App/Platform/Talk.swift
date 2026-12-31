@@ -99,6 +99,9 @@ final class Talk {
     }
 
     private func converse(_ target: ConversationTarget, store: ComputersStore, phone: PhoneChats) {
+        // The chat's model can be replaced under a running conversation (a rotation rebuilds the screen):
+        // every turn asks for the current target.
+        let current: @MainActor () -> ConversationTarget = { [weak self] in self?.target ?? target }
         let capture = Dictation(), playback = ConversationSpeaker(sharesSession: true)
         dictation = capture
         speaker = playback
@@ -117,7 +120,7 @@ final class Talk {
         voice.start(.init(open: { [weak self] in
             self?.wantsMicrophone = true
             self?.keepAwake()
-            capture.pair = target.interpret(phone: phone)
+            capture.pair = current().interpret(phone: phone)
             try await Self.listen(capture, store)
             self?.opened = true
         }, close: { [weak self] in
@@ -125,23 +128,23 @@ final class Talk {
             capture.discard()
             self?.restoreAutoLock()
         }, speak: { [weak self] reply in
-            let language = target.interpret(phone: phone)?.language(of: reply)
+            let language = current().interpret(phone: phone)?.language(of: reply)
             self?.speaking = language
             try await playback.speak(reply, language: language)
             self?.speaking = nil
         }, hush: { playback.stop() }), respond: { [weak self] words in
             switch Self.translation(words) {
-            case .on(let pair): try await target.setInterpret(pair, phone: phone); capture.pair = pair; return nil
-            case .off: try await target.setInterpret(nil, phone: phone); capture.pair = nil; return nil
+            case .on(let pair): try await current().setInterpret(pair, phone: phone); capture.pair = pair; return nil
+            case .off: try await current().setInterpret(nil, phone: phone); capture.pair = nil; return nil
             case nil: break
             }
-            return try await target.respond(words, store: store, phone: phone, adding: { (self?.adding ?? 0) > 0 },
+            return try await current().respond(words, store: store, phone: phone, adding: { (self?.adding ?? 0) > 0 },
                                             asks: { if self?.asking != $0 { self?.asking = $0 } })
         }, more: { [weak self] words in
             guard Self.translation(words) == nil else { return false }
             self?.adding += 1
             defer { self?.adding -= 1 }
-            return try await target.add(words)
+            return try await current().add(words)
         })
     }
 
@@ -164,6 +167,18 @@ final class Talk {
             guard let self, wantsMicrophone, voice.active, capture === dictation, !capture.recording, !capture.starting else { return }
             if capture.refused { return voice.fail(capture.error ?? "") }
             do { try await Self.listen(capture, store) } catch is CancellationError {} catch { voice.fail(error.localizedDescription) }
+        }
+    }
+
+    /// The chat's screen was rebuilt (a rotation) and loaded its own model of the same chat: turns go to that one.
+    func retarget(_ next: ConversationTarget) {
+        guard open, let target else { return }
+        switch (target, next) {
+        case (.computer(let old, let a), .computer(let new, let b)) where old.sessionId == new.sessionId && a == b:
+            self.target = next
+        case (.phone(let a), .phone(let b)) where a == b:
+            self.target = next
+        default: break
         }
     }
 

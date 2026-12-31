@@ -7,6 +7,9 @@ import { ModelsView } from './ModelsView.js';
 import { ModelServerView } from './ModelServerView.js';
 import { SystemModels } from '../components/engine/SystemModels.js';
 import { Engines } from '../components/engine/Engines.js';
+import { ComputerModels } from '../components/engine/ComputerModels.js';
+import { thisComputerName } from '../components/ComputerChip.js';
+import { QuietTabs } from '../components/primitives/Quiet.js';
 import { FirstLocalModel } from '../components/engine/FirstLocalModel.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { reducedMotionQuery } from '../motion.js';
@@ -95,14 +98,16 @@ export function ModelsWorkspace() {
     // After the page has laid out its sections.
     if (id) requestAnimationFrame(() => goTo(id));
   }, [modelsJump, goTo]);
-  const fullLocal = firstRun.value === false;
+  const computers = useStore((s) => s.computers);
+  const computer = useStore((s) => s.computers.find((c) => c.id === s.modelsComputer));
+  const fullLocal = firstRun.value === false && !computer;
   // A change of engine re-reads the model server below it, which offers that engine's models.
   const [engineEpoch, engineChanged] = useReducer((n: number) => n + 1, 0);
   return <div className="models-layout" onWheel={(e) => { releaseJump(); forwardWheelToContent(e, scrollRef.current); }}>
     <aside className="models-rail">
       {!hasAppChrome && <h1 className="view-title">{tx('Models')}</h1>}
       <nav aria-label={tx('Models sections')} className="models-navigation">
-        {MODELS_SECTIONS.filter((s) => !('parent' in s) || s.id === 'engines' || s.id === 'system' || fullLocal).map((s) => (
+        {MODELS_SECTIONS.filter((s) => !('parent' in s) || (!computer && (s.id === 'engines' || s.id === 'system')) || fullLocal).map((s) => (
           <button
             key={s.id}
             type="button"
@@ -127,6 +132,10 @@ export function ModelsWorkspace() {
       </section>
       <section data-models-section="local" className="models-section models-section-local" aria-labelledby="models-local-title">
         <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> {tx('Local model server')}</h2>
+          {computers.length > 0 && <QuietTabs role="radiogroup" label={tx('Computer whose models to manage')} className="mb-(--q-group)" value={computer?.id ?? ''}
+            onChange={(id) => useStore.setState({ modelsComputer: id || null })}
+            items={[{ value: '', label: thisComputerName() }, ...computers.map((c) => ({ value: c.id, label: c.name, hint: c.state === 'online' ? undefined : tx('Offline') }))]} />}
+          {computer ? <ComputerModels computer={computer} /> : <>
         {/* Engines, System models and the Model server below read as one stack of panels. */}
         <div className={`${firstRun.value === false ? 'mb-(--q-group)' : 'mb-(--q-section)'} space-y-(--q-group)`}><Engines onChanged={engineChanged} /><SystemModels /></div>
         {firstRun.value === null ? null : firstRun.value ? <FirstLocalModel onShowAll={showAll} /> : <>
@@ -135,6 +144,7 @@ export function ModelsWorkspace() {
             <h3 className="models-section-title">{tx('Connected servers')}</h3>
             <ModelsView localOnly />
           </div>
+        </>}
         </>}
       </section>
     </div>

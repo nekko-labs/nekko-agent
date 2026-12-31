@@ -118,7 +118,7 @@ const extra = {
   "confirm-beta": confirmationBody("beta", "https://example.com/confirm", UNSUBSCRIBE),
   "confirm-app": confirmationBody("app", "https://example.com/confirm", UNSUBSCRIBE),
   "confirm-cloud": confirmationBody("cloud", "https://example.com/confirm", UNSUBSCRIBE),
-  "beta_welcome": betaWelcome(new Date("2026-12-16T00:00:00Z"), UNSUBSCRIBE),
+  "beta_welcome": betaWelcome(128, UNSUBSCRIBE),
   "newsletter": newsletterEmailBody("What's new", NEWS, UNSUBSCRIBE),
   "payment_failed_final": TEMPLATES.payment_failed({ ...sampleData, final: true }, settings),
 };

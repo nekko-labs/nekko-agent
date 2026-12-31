@@ -384,6 +384,11 @@ impl OpenAiCompatProvider {
                 if tools {
                     details.insert("tools".into(), json!("yes"));
                 }
+                // Preserve the engine's classification for paired pickers. A helper
+                // can have an opaque id and no base configured yet.
+                if m.get("modality").and_then(Value::as_str) == Some("draft") {
+                    details.insert("modality".into(), json!("draft"));
+                }
                 // What the model takes as input (OpenRouter's catalog, the
                 // Nekko engine's projector check), for the composer and turn.
                 let inputs: Vec<String> = m
@@ -394,6 +399,13 @@ impl OpenAiCompatProvider {
                     .unwrap_or_default();
                 if !inputs.is_empty() {
                     details.insert("inputModalities".into(), json!(inputs.join(",")));
+                    // The Nekko engine's vision model without its projector: the
+                    // composer offers to fetch the file instead of ruling photos out.
+                    if m.get("modality").and_then(Value::as_str) == Some("vision")
+                        && !inputs.iter().any(|i| i == "image")
+                    {
+                        details.insert("visionFile".into(), json!("missing"));
+                    }
                 }
                 for key in ["path", "location"] {
                     if let Some(Value::String(s)) = m.get(key) {

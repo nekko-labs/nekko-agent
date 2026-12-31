@@ -87,6 +87,9 @@ export interface ArtifactEntry {
    * someone shared with you, kept when its link opened (read-only, #4728).
    */
   source: 'linked' | 'written' | 'folder' | 'cloud' | 'shared';
+  /** Remote still, or null for a record without a usable local copy. */
+  cloudPreview?: string | null;
+  hasCloudCopy?: boolean;
   /** For a `cloud` file: the computer it came from. */
   device?: string;
   /** For a `shared` file: the share it is a copy of. */

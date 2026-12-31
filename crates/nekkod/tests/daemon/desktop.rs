@@ -452,6 +452,8 @@ async fn the_host_boot_work_runs_here_and_the_relay_and_listing_report_their_sta
     let (_, asked) = post(d.port, "session:get", json!(["s_asked"]), Some(TOKEN)).await;
     assert!(asked.get("activeRun").is_none(), "{asked}");
     assert_eq!(asked["messages"].as_array().unwrap().len(), 1, "a user message last gets no note");
+    let failure = json!({ "message": "This reply was interrupted before it finished.", "afterMessageId": "m1" });
+    assert_eq!(asked["turnFailure"], failure, "what offers Continue when nothing was written");
 
     // The model server's provider entry exists from the first launch.
     until("the engine provider", Duration::from_secs(10), || async {

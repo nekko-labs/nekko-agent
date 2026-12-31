@@ -26,7 +26,7 @@ export interface ProcessRow {
   bytes: number;
   /** Percent of the whole machine, all cores together, as Task Manager shows it. */
   cpu: number;
-  /** Percent of the busiest GPU engine (Windows); absent when idle or unread. */
+  /** Percent of the GPU (Windows: of its busiest engine; macOS: of its time); absent when idle or unread. */
   gpu?: number;
   /** The command line, secrets redacted and cut short. */
   command?: string;
@@ -300,9 +300,9 @@ export function formatProcessGpu(gpu: number | undefined): string {
   return gpu < 1 ? 'GPU <1%' : `GPU ${Math.round(gpu)}%`;
 }
 
-/** CPU as the monitors write it: `12%`, `0.4%`, `<0.1%`, or nothing when idle. */
+/** CPU as the monitors write it: `CPU 12%`, `CPU 0.4%`, `CPU <0.1%`, or nothing when idle. */
 export function formatProcessCpu(cpu: number): string {
   if (!(cpu > 0)) return '';
-  if (cpu < 0.1) return '<0.1%';
-  return cpu < 10 ? `${cpu.toFixed(1)}%` : `${Math.round(cpu)}%`;
+  if (cpu < 0.1) return 'CPU <0.1%';
+  return `CPU ${cpu < 10 ? cpu.toFixed(1) : Math.round(cpu)}%`;
 }

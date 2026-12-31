@@ -15,6 +15,8 @@ enum Route: Hashable {
     case pair
     case connection
     case automations
+    /// What one waiting run asks, and the answer (#5806).
+    case automationQuestion(String)
     case usage
     case files
     case logs
@@ -123,6 +125,8 @@ struct RootView: View {
                 } else if old == .compact && new == .regular, morph.isOpen || !path.isEmpty {
                     // The bar's open composer becomes New chat's pane; its words, photos and files are kept outside it.
                     let carried = (morph.isOpen ? [Route.newChat] : []) + path
+                    // The bar's composer closes for the pane's one: what is being said carries on (#6077).
+                    if morph.isOpen { app.voices.handOver(VoiceSessions.newChat()) }
                     morph.finish()
                     path = []
                     panes.sync(computer: store.activeId, prefs: app.prefs)
@@ -160,6 +164,12 @@ struct RootView: View {
                 guard let id else { return }
                 app.openComputer = nil
                 open(.computer(id))
+            }
+            // The notification of a waiting automation: its question, once the app is unlocked.
+            .onChange(of: app.openQuestion, initial: true) { _, id in
+                guard let id else { return }
+                app.openQuestion = nil
+                open(.automationQuestion(id))
             }
             .onChange(of: app.openChat, initial: true) { _, id in
                 guard let id else { return }
@@ -330,6 +340,7 @@ struct RouteView: View {
         case .pair: PairView { path.removeAll() }
         case .connection: ConnectionView()
         case .automations: AutomationsView()
+        case .automationQuestion(let id): AutomationQuestionView(runId: id)
         case .usage: UsageView()
         case .files: FoldersView()
         case .logs: LogsView()

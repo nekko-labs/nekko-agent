@@ -8,11 +8,11 @@ The repo's required check is `gate`, which passes when every job its run needed
 passed. A run replaced by a newer push or label ends its `gate` as cancelled, not failed:
 nothing to diagnose there, and it still blocks the merge. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
 (decision 0056), so `gate` on the PR also waits for the speed contract and the
-itests (decision 0059):
+itests (decision 0059), and for the Linux daemon job (decision 0199):
 
 | Tier | When | Runs |
 | --- | --- | --- |
-| PR | every push to a PR | `build`; `perf` when the change touches what the speed contract measures (or with `ci:perf`); the itests whenever it needs `build`; `daemon` and `capture` only on the OSes a `deploy:linux` / `deploy:windows` / `deploy:macos` label names, when the change touches what they test |
+| PR | every push to a PR | `build`; `perf` when the change touches what the speed contract measures (or with `ci:perf`); the itests whenever it needs `build`; `daemon` on Linux when the change touches what it tests (`crates/`, the Cargo and Rust toolchain files, `packages/shared/`, and the other files the crates read: `DAEMON` in `scripts/ci-scope.mjs`); `daemon` on Windows and macOS, and `capture`, only with a `deploy:windows` / `deploy:macos` label, when the change touches what they test |
 | Full | nightly at 03:17 JST (skipped if `main` has not moved), or `gh workflow run ci.yml --ref <branch>` | every job on every OS, macOS included, plus `perf` and the itests |
 
 Every other platform build is nightly too, or on a PR with its label:

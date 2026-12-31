@@ -1,11 +1,14 @@
 {
+  "{name} needs setup": "{name} est à configurer",
+  "{name} needs you": "{name} a besoin de vous",
+  "{name} needs your yes": "{name} attend votre accord",
+  "{name} paused itself": "{name} s’est mise en pause",
+  "{name} stopped": "{name} s'est arrêtée",
   "A chat": "Un chat",
-  "A step failed.": "Une étape a échoué.",
   "About {app}": "À propos de {app}",
   "Add a payment method to keep Pro, or move to the Free plan. Your data is kept.": "Ajoutez un moyen de paiement pour garder Pro, ou passez à l’offre Free. Vos données sont conservées.",
   "Approval needed": "Approbation nécessaire",
   "Asked from your phone": "Demandé depuis votre téléphone",
-  "At \"{step}\": {why}": "À « {step} » : {why}",
   "Bye!": "Au revoir !",
   "Catch you later!": "À bientôt !",
   "CI runners: 1 VM running": "Exécuteurs CI : 1 machine virtuelle active",
@@ -21,6 +24,9 @@
   "Help": "Aide",
   "Hide Others": "Masquer les autres",
   "Hide {app}": "Masquer {app}",
+  "It failed {n} times in a row.": "Elle a échoué {n} fois de suite.",
+  "It stopped at \"{step}\".": "Elle s’est arrêtée à « {step} ».",
+  "It stopped before it was done.": "Elle s’est arrêtée avant la fin.",
   "Keeping this Mac awake for CI": "Ce Mac reste éveillé pour la CI",
   "Nekko Agent has a question": "Nekko Agent a une question",
   "Nekko Agent needs a secret": "Nekko Agent a besoin d’un secret",
@@ -71,6 +77,8 @@
   "Your trial ends tomorrow": "Votre essai se termine demain",
   "{chat}: continuing where it stopped.": "{chat} : reprend là où il s’était arrêté.",
   "{chat}: open it and press Retry to carry on.": "{chat} : ouvrez-le et cliquez sur Réessayer pour continuer.",
-  "{name} failed": "{name} a échoué",
-  "{name} finished": "{name} est terminé"
+  "{name} finished": "{name} est terminé",
+  "Let {name} change automations?": "Autoriser {name} à modifier les automatisations ?",
+  "your phone": "votre téléphone",
+  "It can’t until you say yes on this computer": "Impossible tant que vous n’avez pas accepté sur cet ordinateur"
 }

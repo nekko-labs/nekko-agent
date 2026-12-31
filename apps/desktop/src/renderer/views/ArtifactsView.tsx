@@ -320,21 +320,8 @@ export function ArtifactsView() {
 
   // Library on Nekko Cloud (#2748): the engine is told this computer's files and backs them up;
   // other computers' files join the list as read-only copies. Nothing shows unless it is open to the account.
-  // `getRevision` gives each entry the same revision token that LibraryFileThumbnail uses, so the
-  // engine receives the correct cached thumbnail for every file (#3044).
-  // We use e.at (the message timestamp that produced/linked the file) so that sending a new message
-  // in a chat does not invalidate all its files' thumbnails.
-  const getRevision = (e: ArtifactEntry) => e.at;
-  const library = useLibrarySync(entries, getRevision);
+  const library = useLibrarySync(entries);
   const remote = useMemo(() => groupDesignVersions(remoteEntries(library?.remote ?? [])), [library?.remote]);
-  // Map of path -> thumbnail data URL for remote files that sent a thumbnail from their computer (#3044).
-  const remoteThumbs = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const r of (library?.remote ?? [])) {
-      if (r.thumbnailData) m.set(r.path.replaceAll('\\', '/'), r.thumbnailData);
-    }
-    return m;
-  }, [library?.remote]);
   const everything = useMemo(() => (entries && (remote.length || shared.length) ? [...entries, ...remote, ...shared] : entries), [entries, remote, shared]);
 
   // The kinds that have files lead the slider; the setup answer's kind comes first.
@@ -516,8 +503,8 @@ export function ArtifactsView() {
     select(null);
   };
 
-  // A cloud path must never borrow a preview from a local file with the same name.
-  const thumbOf = (e: ArtifactEntry) => e.source === 'cloud' ? remoteThumbs.get(e.path) ?? null : undefined;
+  // Never use the remote original as a local path, even if it happens to exist here.
+  const thumbOf = (e: ArtifactEntry) => e.source !== 'cloud' || (e.hasCloudCopy && !e.cloudPreview) ? undefined : e.cloudPreview ?? null;
   const row = (e: ArtifactEntry, thumbnails: boolean) => {
     const active = selected?.path === e.path;
     // Use the file's own message timestamp as the revision key (#3043).
@@ -554,7 +541,7 @@ export function ArtifactsView() {
     return (
     <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
-        <TilePreview enabled={thumbnails} thumbnailData={thumbOf(e)} revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
+        <TilePreview enabled={thumbnails} offlineCopy={e.hasCloudCopy} thumbnailData={thumbOf(e)} revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
           <span className="library-tile-title">{e.title}</span>
           <span className="library-tile-meta">{meta(e)}</span>

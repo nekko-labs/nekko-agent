@@ -139,6 +139,7 @@ pub fn shown(session: &Value, base: Option<&str>) -> Vec<(String, LibraryFile)> 
                 kind: kind.into(),
                 chat: chat.clone(),
                 path,
+                thumbnail_revision: None,
                 thumbnail_data: String::new(),
             };
             out.push((linked, file));

@@ -59,6 +59,7 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 - **Manual runs** ("Run now", the Run button, the CLI) always start at once.
 - **Goal runs.** A person starts them, and their time budget would run out while they waited.
 - "Pause all automations" still overrides everything.
+- **A run that fails says why** `[fixed 2026-12-29; unit-tested, not yet observed in a live app]`. A chat task whose turn the host refuses or that ends in an error (a Claude subscription, which may not run unattended; a provider that is down) shows *Run failed:* and the reason as its last result, instead of an empty one or the answer of the run before. A repeating task tries again at its next time; a one-time task ends as an error.
 
 **An event during a run waits its turn** `[implemented 2026-12-25, unit-tested; a daemon test covers a sender that hangs up]`. A workflow runs once at a time. Before this change an event that arrived meanwhile was skipped without a trace.
 - It joins the history as a `queued` run and starts when the runs before it end, in the order the events came. Each keeps its own event: two pull requests are two runs, never merged into one.
@@ -71,9 +72,10 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 **One event, one run, across a quit** `[implemented 2026-12-29, #6062; engine tests with a fake connector, not tried against live GitHub]`. Before this change, quitting during a run that a poll started made the same event run again.
 - **Waiting runs resume.** After a restart they keep their order and are judged again when their turn comes (pause, on or off, current steps). Different workflows resume side by side, one run each, and on a local model one at a time over all of them (below).
 - **A run that had started is not retried.** It ends as "Interrupted", because its steps may already have posted. Running it again is a person's choice.
+- **A quit stops the line first.** Nothing starts, goes on or ends from then on, so ending a running step's process neither marks its run failed nor starts the next event (tested on the real daemon with SIGTERM). Every event is stored as soon as the settings are read, before its setup is checked, so one that arrives during the quit, or just before it, runs after the next start. The shutdown deadline is set before the quit waits for a write in progress.
 - **Order of writes.** A poll stores its events as queued runs, oldest first, together with the trigger's new position. Then it saves that position, and only then puts the runs in line. If a quit falls between the first two, the restart restores the stored position before anything starts. If the events cannot be stored, the position stays and the next poll tries again. A run waits to start until it is saved as started.
-- **Nekko Cloud offers do not resume.** Cloud offers the request again when the lease lapses, so resuming it here too would answer twice. A waiting one is written off ("Interrupted: Nekko Agent stopped before this run could start").
-- **Privacy.** A waiting event is kept in `workflow-events.json`, owner-only, without the webhook secret, until its run ends. It is never part of the run record, which goes to windows and phones.
+- **Nekko Cloud requests resume too.** Cloud does not offer an accepted request again: once the lease lapses, the eyes reaction Cloud added marks it as picked up. If that reaction could not be posted or read, Cloud may offer it again and it runs twice, but the second answer edits the first reply.
+- **Privacy.** Every event is kept in `workflow-events.json`, owner-only, without the webhook secret, until its run ends. It is never part of the run record, which goes to windows and phones.
 - **Files.** An existing `workflow-cursors.json` loads unchanged. A run an older build left waiting has no stored event, so it is written off as before.
 
 **Each trigger is polled on its own** `[implemented 2026-12-29, #6063; engine tests with a fake connector, not tried against live GitHub]`. Before this change one long run, or one slow request, stopped every connector trigger from being checked.
@@ -82,7 +84,7 @@ The default is **Only when I'm idle for automations on a local model** (the buil
 - **Order.** Runs of one automation still go one at a time, in the order the history lists them.
 - **One local model at a time.** Event runs on a local model go one at a time across all automations, first come first served; the others show as `queued` and can be cancelled. The one-by-one polling did this by accident for connector events; it now covers every event kind. One is a starting point: measure before raising it.
   - Cloud models, and workflows with only shell and action steps, are not held.
-  - Schedules, manual runs and steps that start another workflow do not wait for it.
+  - Schedules, manual runs, steps that start another workflow and a run that goes on after your yes do not wait for it. A run that waits for a yes does not hold the model.
   - While an automation's event waits for the model, that automation counts as busy: a schedule waits, and Run says it is already running. Cancelling the waiting run frees it.
   - A run that hangs holds the others until it is cancelled. Time limits for prompt and skill steps are planned (#5807).
 

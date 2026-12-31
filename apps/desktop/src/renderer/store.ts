@@ -17,9 +17,11 @@ import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
 import { draftSessionIds } from './composerDrafts.js';
+import type { ModelChoices } from './computerChoices.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
 import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
+import { startWithSetup } from './lastSetup.js';
 import { createChat, terminalFolder } from './newChatFolders.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
@@ -262,7 +264,7 @@ export interface UiState {
   systemAutomationsFocus: boolean;
   /** A workflow run to show when the Workflows view opens (a notification click). */
   ciRunnersFocus: boolean;
-  workflowFocus: { workflowId: string; runId: string } | null;
+  workflowFocus: { workflowId: string; runId: string; edit?: boolean } | null;
   /** A memory note's title to open when the Memory view shows (a chat's memory card). */
   memoryFocus: string | null;
   settings: AppSettings | null;
@@ -430,6 +432,12 @@ export interface UiState {
   /** Computers this one is connected to. Empty for almost everyone: nothing below reads it then. */
   computers: ComputerStatus[];
   computerCatalogs: Record<string, ComputerCatalog>;
+  /** The favorites and default model of each computer on this account, as its own settings have them. */
+  computerChoices: Record<string, ModelChoices>;
+  /** The computer the Models page shows in its local section; null is this one. */
+  modelsComputer: string | null;
+  /** Open the Models page on a connected computer's models. */
+  openComputerModels: (id: string) => void;
   refreshComputers: () => Promise<void>;
   setActiveSession: (id: string | null) => void;
   refreshProviders: () => Promise<void>;
@@ -865,6 +873,9 @@ export const useStore = create<UiState>((set, get) => ({
   providers: [],
   computers: [],
   computerCatalogs: {},
+  computerChoices: {},
+  modelsComputer: null,
+  openComputerModels: (id) => set((s) => (viewEnabled('modelserver', s.settings) ? { view: 'modelserver', modelsComputer: id } : {})),
   models: [],
   activeProviderId: null,
   activeModelId: null,
@@ -984,7 +995,7 @@ export const useStore = create<UiState>((set, get) => ({
     // A provider can be slow or unavailable. Opening an editable chat never
     // needs its catalog; refresh it independently for the model picker.
     void get().refreshProviders().catch(() => {});
-    const s = await createChat(get(), workspaceId);
+    const s = workspaceId ? await createChat(get(), workspaceId) : await startWithSetup(get());
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
     putCachedSession(s);

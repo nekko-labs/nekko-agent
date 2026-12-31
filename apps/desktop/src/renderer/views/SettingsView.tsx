@@ -38,6 +38,7 @@ import { hasAppChrome } from '../chrome.js';
 import { ServiceLoadState } from '../components/ServiceLoadState.js';
 import { ServiceManagement } from '../components/ServiceManagement.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { MergedWorktreeSettings } from '../components/MergedWorktrees.js';
 import { SettingsSearch } from '../components/SettingsSearch.js';
 import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
@@ -1101,11 +1102,7 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
           <option value="local-changes">{tx('HEAD plus tracked local edits')}</option>
         </select>
       } />
-      <SettingRow
-        title={tx('Remove worktrees after their PR merges')}
-        detail={tx('Checked hourly. Worktrees with local changes, untracked files or a running chat are kept.')}
-        control={<Toggle aria-label={tx('Remove worktrees after their PR merges')} on={settings.gitManagement?.removeMerged !== false} onChange={(v) => update({ gitManagement: { ...settings.gitManagement, removeMerged: v } })} />}
-      />
+      <MergedWorktreeSettings value={settings.gitManagement} onChange={(gitManagement) => update({ gitManagement })} />
     </SettingsSection>
   );
 }
@@ -1354,7 +1351,9 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
     ? isWeb ? tx('A newer build is ready.') : tx('Update available: v{version}', { version: status?.version ?? '' })
     : stage === 'downloaded'
       ? tx('Ready to install v{version}.', { version: status?.version ?? '' })
-      : stage === 'downloading'
+      : stage === 'waiting'
+        ? tx('Restarting when your agents finish.')
+        : stage === 'downloading'
         ? tx('Downloading v{version}', { version: status?.version ?? '' })
         : stage === 'installing'
           ? tx('Installing v{version} and restarting.', { version: status?.version ?? '' })
@@ -1410,6 +1409,7 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
             <button className="btn btn-ghost py-1 text-xs" onClick={updater.skip}>{tx('Skip')}</button>
           </>
         )}
+        {stage === 'waiting' && <button className="btn btn-ghost py-1 text-xs" onClick={updater.cancelInstall}>{tx('Cancel')}</button>}
         {stage === 'failed' && <button className="btn btn-ghost py-1 text-xs" onClick={() => void updater.retry()}>{tx('Retry')}</button>}
         {statusText && <span className={`text-xs ${stage === 'failed' ? 'text-danger-text' : 'text-ink-faint'}`} role="status" aria-live="polite">{statusText}</span>}
       </div>
@@ -1559,7 +1559,14 @@ export function ClaudePlanFeaturesSection({ settings, update }: { settings: AppS
 
 /** Explicit opt-in: unlike ordinary provider retries this can restart a call after an outage. */
 export function InternetRecoverySetting({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
-  return <SettingRow
+  return <>
+    <SettingRow title={tx('Automatically recover all agents')}
+      detail={tx('Continue interrupted chats after a restart, reconnect or temporary provider error. Extra requests may incur charges.')}
+      control={<Toggle on={settings.automaticRecovery === true} onChange={(automaticRecovery) => update({ automaticRecovery })}
+        aria-label={tx('Automatically recover all agents')} />} />
+    {!!settings.recoveryChatIds?.length && !settings.automaticRecovery && <SettingRow title={tx('Automatic recovery for individual agents')}
+      control={<button type="button" className="btn btn-outline" onClick={() => update({ recoveryChatIds: [] })}>{tx('Turn off for all selected agents')}</button>} />}
+    {!settings.automaticRecovery && <SettingRow
     id="internet-recovery"
     title="Automatically resume after internet restoration"
     detailId="internet-recovery-hint"
@@ -1573,5 +1580,6 @@ export function InternetRecoverySetting({ settings, update }: { settings: AppSet
     </>}
     control={<Toggle on={settings.autoResumeOnInternetRestore === true} onChange={(v) => update({ autoResumeOnInternetRestore: v })}
       aria-label="Automatically resume after internet restoration" aria-describedby="internet-recovery-hint" />}
-  />;
+  />}
+  </>;
 }

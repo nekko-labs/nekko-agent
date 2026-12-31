@@ -11,6 +11,7 @@
 //! Screenshots travel as image attachments, never as base64 in the text.
 
 use crate::cdp::Cdp;
+use crate::web_task::{self, StopKind, TaskScope};
 use nekko_js as js;
 use nekko_tools::path::native;
 use nekko_tools::{BoxFuture, Cancel, Severity, ToolCall, ToolContext, assert_in_jail, resolve_path};
@@ -206,6 +207,8 @@ impl Bridge for HttpBridge {
 pub struct Browsers {
     dedicated: Mutex<HashSet<String>>,
     existing: Mutex<HashMap<String, Arc<Cdp>>>,
+    /// Each chat's approved web task ([`crate::web_task`]).
+    tasks: Mutex<HashMap<String, TaskScope>>,
 }
 
 impl Browsers {
@@ -217,6 +220,31 @@ impl Browsers {
     pub fn forget(&self, session_id: &str) {
         lock(&self.existing).remove(session_id);
         lock(&self.dedicated).remove(session_id);
+        lock(&self.tasks).remove(session_id);
+    }
+
+    /// The sites of the chat's web task, if one is approved and still in use.
+    /// Reading them counts as use.
+    pub fn task_sites(&self, session_id: &str) -> Option<Vec<String>> {
+        let mut tasks = lock(&self.tasks);
+        if tasks.get(session_id).is_some_and(TaskScope::expired) {
+            tasks.remove(session_id);
+        }
+        let scope = tasks.get_mut(session_id)?;
+        scope.last_used = std::time::Instant::now();
+        Some(scope.sites.clone())
+    }
+
+    fn start_task(&self, session_id: &str, sites: Vec<String>) {
+        lock(&self.tasks).insert(session_id.to_string(), TaskScope::new(sites));
+    }
+
+    /// Add a site the person approved mid-task; the task's sites afterwards.
+    fn add_task_site(&self, session_id: &str, site: String) -> Option<Vec<String>> {
+        let mut tasks = lock(&self.tasks);
+        let scope = tasks.get_mut(session_id)?;
+        scope.add(site);
+        Some(scope.sites.clone())
     }
 }
 
@@ -239,6 +267,277 @@ async fn approve(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
         ok = ctx.approver.approve(call, reason, Severity::High) => ok,
         _ = ctx.cancel.cancelled() => false,
     }
+}
+
+/// A web task's prompt: what it is about goes along as data, so the app can
+/// draw a card. `every_mode` asks even in YOLO (paying, a password).
+async fn approve_detailed(call: &ToolCall, ctx: &ToolContext, reason: &str, detail: &Value, every_mode: bool) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_detailed(call, reason, detail, every_mode) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// Keeping a downloaded file: the person's standing choices may answer for a
+/// safe file from a site of the task, otherwise it asks in every mode.
+async fn approve_download(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    reason: &str,
+    detail: &Value,
+    host: &str,
+    rule: bool,
+) -> bool {
+    tokio::select! {
+        ok = ctx.approver.approve_download(call, reason, detail, host, rule) => ok,
+        _ = ctx.cancel.cancelled() => false,
+    }
+}
+
+/// The files a step started downloading. The bridge holds each one outside
+/// the person's folders; here the person (or their standing choice) decides
+/// whether it is kept, and only then does it reach the chat's folder. Returns
+/// what the model is told about each.
+async fn settle_downloads(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: &dyn Bridge,
+    browsers: &Browsers,
+    sites: &[String],
+    downloads: &[Value],
+) -> Vec<String> {
+    let folder = ctx.default_cwd.clone().or_else(|| ctx.workspaces.first().map(|w| w.path.clone()));
+    let mut notes = Vec::new();
+    for download in downloads.iter().take(web_task::MAX_DOWNLOADS) {
+        let text = |key: &str| download.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (id, host) = (text("id"), text("host"));
+        if id.is_empty() {
+            continue;
+        }
+        let name = web_task::download_name(&text("name"));
+        let drop = || async {
+            let _ = web_task_op(bridge, &Cancel::new(), sid, "downloadDrop", json!({ "id": id })).await;
+        };
+        let Some(folder) = folder.as_deref() else {
+            drop().await;
+            notes.push(format!("{name} was not saved: this chat has no folder to save it in."));
+            continue;
+        };
+        let safe = web_task::safe_download(&name);
+        let bytes = download.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+        let rule = safe && !host.is_empty() && web_task::host_in_sites(&host, sites);
+        let from = if host.is_empty() { "this page" } else { &host };
+        let reason = web_task::download_reason(&name, from, bytes, safe, folder);
+        let detail = json!({
+            "kind": "download", "name": name, "host": host, "bytes": bytes, "safe": safe, "folder": folder, "rule": rule,
+        });
+        if !approve_download(call, ctx, &reason, &detail, &host, rule).await {
+            drop().await;
+            let why = ctx.approver.decline_reason(call);
+            let why = why.as_deref().and_then(web_task::decline_note).map(|n| format!(" {n}")).unwrap_or_default();
+            notes.push(format!(
+                "{name} was not saved: the person chose not to keep it. Do not download it again another way.{why}"
+            ));
+            continue;
+        }
+        let deadline = tokio::time::Instant::now() + web_task::DOWNLOAD_LIMIT;
+        let note = loop {
+            let wait = json!({ "id": id, "dir": folder, "name": name });
+            match web_task_op(bridge, &ctx.cancel, sid, "downloadSave", wait).await {
+                Ok(v) if v.get("done") == Some(&json!(true)) => {
+                    break match v.get("path").and_then(Value::as_str) {
+                        Some(path) => format!("Saved {name} to {path}."),
+                        None => format!("{name} did not finish downloading; nothing was saved."),
+                    };
+                }
+                Ok(_) if tokio::time::Instant::now() < deadline && !ctx.cancel.is_cancelled() => {
+                    // A long download is use: the task does not run out meanwhile.
+                    browsers.task_sites(sid);
+                }
+                other => {
+                    drop().await;
+                    break match other {
+                        Err(e) => format!("{name} was not saved: {e}"),
+                        Ok(_) => format!("{name} was not saved: the download took too long or was stopped."),
+                    };
+                }
+            }
+        };
+        notes.push(note);
+    }
+    notes
+}
+
+/// A web task request to the bridge that is not a page action.
+async fn web_task_op(bridge: &dyn Bridge, cancel: &Cancel, sid: &str, op: &str, extra: Value) -> Result<Value, String> {
+    let mut body = extra.as_object().cloned().unwrap_or_default();
+    body.insert("tool".into(), json!("webTask"));
+    body.insert("op".into(), json!(op));
+    body.insert("sessionId".into(), json!(sid));
+    let (status_ok, result) = bridge.post(&Value::Object(body), cancel).await?;
+    if status_ok {
+        return Ok(result);
+    }
+    Err(result
+        .get("error")
+        .filter(|e| !e.is_null())
+        .map(js::display)
+        .unwrap_or_else(|| "In-app browser action failed.".into()))
+}
+
+/// `action: "sign_in"`: hand the window to the person to sign in. Asked in
+/// every mode, because a password follows; the tool then waits for them to
+/// close the window. Nothing reads or drives the page meanwhile.
+async fn sign_in(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
+    let Some(sites) = browsers.task_sites(sid) else {
+        return err(call, "Signing in is part of a web task. Declare the task first (action: task).");
+    };
+    let Some(bridge) = bridge else {
+        return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
+    };
+    let here = match web_task_op(bridge, &ctx.cancel, sid, "where", json!({ "sites": sites })).await {
+        Ok(v) => v,
+        Err(e) => return err(call, e),
+    };
+    let host = here.get("host").and_then(Value::as_str).unwrap_or_default().to_string();
+    if host.is_empty() || !web_task::host_in_sites(&host, &sites) {
+        return err(call, "Open the sign-in page on one of the task's sites first, then call sign_in.");
+    }
+    let detail = json!({ "kind": "sign_in", "host": host });
+    if !approve_detailed(call, ctx, &web_task::sign_in_reason(&host), &detail, true).await {
+        return err(
+            call,
+            "Not approved: the person chose not to sign in. Carry on with what does not need it, or ask what they would like instead.",
+        );
+    }
+    if let Err(e) = web_task_op(bridge, &ctx.cancel, sid, "signIn", json!({ "sites": sites })).await {
+        return err(call, e);
+    }
+    let deadline = tokio::time::Instant::now() + web_task::SIGN_IN_LIMIT;
+    loop {
+        match web_task_op(bridge, &ctx.cancel, sid, "signInWait", json!({})).await {
+            Ok(v) if v.get("done") == Some(&json!(true)) => {
+                // Signing in is use: the task does not run out while they type.
+                browsers.task_sites(sid);
+                return ok(
+                    call,
+                    format!(
+                        "The person closed the sign-in window on {host}. Take a snapshot to see whether they are signed in."
+                    ),
+                );
+            }
+            Ok(_) if tokio::time::Instant::now() < deadline && !ctx.cancel.is_cancelled() => {
+                browsers.task_sites(sid);
+            }
+            other => {
+                // Stopped, timed out or failed: take the window back whatever happened.
+                let _ = web_task_op(bridge, &Cancel::new(), sid, "signInEnd", json!({})).await;
+                return err(call, match other {
+                    Err(e) => e,
+                    Ok(_) => "The sign-in window was open for 10 minutes and has been closed. Ask the person whether they want to try again.".to_string(),
+                });
+            }
+        }
+    }
+}
+
+/// `action: "sign_out"`: forget a site's sign-in, or every site's.
+async fn sign_out(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
+    let site = match call.input.get("site") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => match web_task::normalize_site(s) {
+            Ok(site) => Some(site),
+            Err(e) => return err(call, e),
+        },
+        Some(_) => return err(call, "site is a host such as example.com; leave it out to sign out of every site."),
+    };
+    let Some(bridge) = bridge else {
+        return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
+    };
+    if !approve(call, ctx, &web_task::sign_out_reason(site.as_deref())).await {
+        return err(call, "Sign-out not approved.");
+    }
+    // The bridge closes the pages that held the sign-in.
+    lock(&browsers.dedicated).remove(sid);
+    match web_task_op(bridge, &ctx.cancel, sid, "signOut", json!({ "site": site })).await {
+        Ok(v) => ok(call, v.get("output").and_then(Value::as_str).unwrap_or("Signed out.")),
+        Err(e) => err(call, e),
+    }
+}
+
+/// `action: "task"`: ask once for the whole task (spec/agents/web-tasks.md).
+async fn start_task(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    sid: &str,
+    bridge: Option<&dyn Bridge>,
+    browsers: &Browsers,
+) -> Value {
+    let input = &call.input;
+    if input.get("mode").and_then(Value::as_str) != Some("dedicated") {
+        return err(call, "A web task runs in dedicated mode (the in-app browser).");
+    }
+    if lock(&browsers.existing).contains_key(sid) {
+        return err(call, "Close the current browser session before switching modes or ports.");
+    }
+    let goal = match input.get("goal") {
+        Some(Value::String(g)) if !js::trim(g).is_empty() && js::len16(g) <= web_task::MAX_GOAL => {
+            js::trim(g).to_string()
+        }
+        _ => {
+            return err(
+                call,
+                format!(
+                    "task needs a goal: one plain sentence of at most {} characters saying what you will do.",
+                    web_task::MAX_GOAL
+                ),
+            );
+        }
+    };
+    let raw: Option<Vec<String>> = input
+        .get("sites")
+        .and_then(Value::as_array)
+        .and_then(|a| a.iter().map(|s| s.as_str().map(str::to_string)).collect());
+    let Some(raw) = raw else {
+        return err(call, "task needs sites: the hosts you will use, for example [\"example.com\"].");
+    };
+    let sites = match web_task::normalize_sites(&raw) {
+        Ok(s) => s,
+        Err(e) => return err(call, e),
+    };
+    for site in &sites {
+        if let Err(e) = nekko_net::check("web-tools", site) {
+            return err(call, e);
+        }
+    }
+    let detail = json!({ "kind": "task", "goal": goal, "sites": sites });
+    if !approve_detailed(call, ctx, &web_task::task_reason(&goal, &sites), &detail, false).await {
+        let why = ctx.approver.decline_reason(call);
+        let why = why.as_deref().and_then(web_task::decline_note).map(|n| format!(" {n}")).unwrap_or_default();
+        return err(call, format!("Web task not approved.{why}"));
+    }
+    // A task works in the browser that keeps sign-ins. Pages the chat had
+    // open belong to its own private one: close them, nothing carries over.
+    if lock(&browsers.dedicated).remove(sid)
+        && let Some(bridge) = bridge
+    {
+        let _ = bridge.post(&json!({ "action": "close", "sessionId": sid }), &ctx.cancel).await;
+    }
+    browsers.start_task(sid, sites.clone());
+    ok(call, web_task::task_started(&sites))
 }
 
 /// `String(v)`, for values a template literal shows.
@@ -333,6 +632,15 @@ pub async fn browser_tool(
         return err(call, "Browser control is available only in a local desktop chat.");
     };
     let input = &call.input;
+    match input.get("action").and_then(Value::as_str) {
+        Some("task") => return start_task(call, ctx, &sid, bridge, browsers).await,
+        Some("sign_in" | "sign_out") if input.get("mode").and_then(Value::as_str) != Some("dedicated") => {
+            return err(call, "Signing in and out is for dedicated mode (the in-app browser).");
+        }
+        Some("sign_in") => return sign_in(call, ctx, &sid, bridge, browsers).await,
+        Some("sign_out") => return sign_out(call, ctx, &sid, bridge, browsers).await,
+        _ => {}
+    }
     let (mode, action, port) = match browser_preflight(input) {
         Ok(p) => p,
         Err(e) => return err(call, e),
@@ -350,18 +658,85 @@ pub async fn browser_tool(
     {
         return err(call, "Close the current browser session before switching modes or ports.");
     }
-    if !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
+    // An approved web task covers its sites: no prompt for each step. Opening
+    // a site outside it still asks, and adds the site when the person agrees.
+    // (The bridge stops an address outside the task before anything loads.)
+    let mut task = if mode == "dedicated" { browsers.task_sites(&sid) } else { None };
+    if task.is_none() && !approve(call, ctx, &browser_reason(input, &mode, &action)).await {
         return err(call, "Browser action not approved.");
     }
     if mode == "dedicated" {
         let Some(bridge) = bridge else {
             return err(call, "In-app browser is unavailable. Restart the desktop app to enable it.");
         };
+        if action == "close" {
+            lock(&browsers.tasks).remove(&sid);
+        }
         let mut body = input.as_object().cloned().unwrap_or_default();
+        body.remove("confirmed");
+        body.remove("sites");
         body.insert("sessionId".into(), json!(sid));
-        let (status_ok, result) = match bridge.post(&Value::Object(body), &ctx.cancel).await {
-            Ok(r) => r,
-            Err(e) => return err(call, e),
+        if let Some(sites) = &task {
+            body.insert("sites".into(), json!(sites));
+        }
+        // The bridge answers with a stop instead of acting when the step would
+        // pay, type a password, send, delete, run a script or act on a site
+        // outside the task. Ask, then send the step again with the stop confirmed.
+        let mut confirmed: Vec<&'static str> = Vec::new();
+        let (status_ok, result) = loop {
+            let (status_ok, result) = match bridge.post(&Value::Object(body.clone()), &ctx.cancel).await {
+                Ok(r) => r,
+                Err(e) => return err(call, e),
+            };
+            let Some(stop) = result.get("stop").filter(|s| status_ok && s.is_object()) else {
+                break (status_ok, result);
+            };
+            let Some(kind) = stop.get("kind").and_then(Value::as_str).and_then(StopKind::parse) else {
+                return err(call, "In-app browser stopped for a reason this version does not know. Update the app.");
+            };
+            if confirmed.contains(&kind.as_str()) || confirmed.len() >= 3 {
+                return err(call, "In-app browser did not accept the confirmation; nothing was done.");
+            }
+            let text = |key: &str| stop.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            let (label, host, expression) = (text("label"), text("host"), show(input.get("expression")));
+            let reason = web_task::stop_reason(
+                kind,
+                &action,
+                js::slice16(&label, 120),
+                input.get("key").and_then(Value::as_str),
+                &host,
+                js::slice16(&expression, 300),
+            );
+            // Outside a task the step itself was just approved; only what asks
+            // in every mode asks again.
+            // A site the kept browser is signed in to is not entered on the mode's say-so.
+            let signed_in = kind == StopKind::Site && stop.get("signedIn") == Some(&json!(true));
+            let reason = if signed_in { web_task::signed_in_site_reason(&host) } else { reason };
+            let detail = json!({
+                "kind": "stop",
+                "stop": kind.as_str(),
+                "host": host,
+                "step": web_task::stop_step(&action, js::slice16(&label, 120), input.get("key").and_then(Value::as_str)),
+                "signedIn": signed_in,
+            });
+            let agreed = if kind.always() || signed_in {
+                approve_detailed(call, ctx, &reason, &detail, true).await
+            } else if task.is_some() {
+                approve_detailed(call, ctx, &reason, &detail, false).await
+            } else {
+                true
+            };
+            if !agreed {
+                return err(call, web_task::declined_because(kind, ctx.approver.decline_reason(call).as_deref()));
+            }
+            if kind == StopKind::Site && !host.is_empty() {
+                task = browsers.add_task_site(&sid, host);
+                if let Some(sites) = &task {
+                    body.insert("sites".into(), json!(sites));
+                }
+            }
+            confirmed.push(kind.as_str());
+            body.insert("confirmed".into(), json!(confirmed));
         };
         if status_ok {
             if action == "close" {
@@ -380,7 +755,14 @@ pub async fn browser_tool(
                     .unwrap_or_else(|| "In-app browser action failed.".into()),
             );
         }
-        let output = result.get("output").filter(|o| !o.is_null()).map(js::display);
+        let mut output = result.get("output").filter(|o| !o.is_null()).map(js::display);
+        if let (Some(sites), Some(downloads)) = (&task, result.get("downloads").and_then(Value::as_array)) {
+            let notes = settle_downloads(call, ctx, &sid, bridge, browsers, sites, downloads).await;
+            if !notes.is_empty() {
+                let before = output.take().filter(|o| !o.is_empty());
+                output = Some(before.into_iter().chain(notes).collect::<Vec<_>>().join("\n"));
+            }
+        }
         if action == "screenshot" {
             let image = result.get("image");
             let data = image.and_then(|i| i.get("data")).and_then(Value::as_str).filter(|d| !d.is_empty());

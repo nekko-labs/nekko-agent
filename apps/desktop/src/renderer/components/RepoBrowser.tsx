@@ -3,7 +3,7 @@ import { type RemoteRepo, type RemoteRepoList, type WorkspaceFolder } from '@nek
 import { ConnectorIcon } from '../connectorIcons.js';
 import { CheckIcon, FolderIcon, PlugIcon, SearchIcon } from '../icons.js';
 import { useStore } from '../store.js';
-import { hasRepoProvider, RepoFolderNeeded } from '../sessionFolders.js';
+import { computerLabel, hasRepoProvider, readComputer, RepoFolderNeeded } from '../sessionFolders.js';
 
 const PROVIDER_LABEL = { github: 'GitHub', gitlab: 'GitLab' } as const;
 const NO_FOLDERS: WorkspaceFolder[] = [];
@@ -82,17 +82,21 @@ export function needsServerSearch(providers: string, query: string): boolean {
  * and wires it in (or, with `isAdded`, takes an added one back out); the row
  * shows progress and any failure inline, since a clone can take a while.
  */
-export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
+export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded, computerId }: {
   onPick: (repo: RemoteRepo) => Promise<void>;
   onConnect: () => void;
   autoFocus?: boolean;
   /** Marks repositories already in the chat; tapping one then removes it. */
   isAdded?: (repo: RemoteRepo) => boolean;
+  /** The chat's other computer: its connected accounts and its folders, not this one's. */
+  computerId?: string;
 }) {
   // A string, so the selector's answer is stable between renders.
-  const providers = useStore((s) => (s.settings?.connectors ?? []).filter((c) => hasRepoProvider([c])).map((c) => c.kind).sort().join(','));
+  const here = useStore((s) => (s.settings?.connectors ?? []).filter((c) => hasRepoProvider([c])).map((c) => c.kind).sort().join(','));
+  // Another computer's accounts are known only from its answer, so its list is always asked for.
+  const providers = computerId ? `@${computerId}` : here;
   const connected = !!providers;
-  const saved = useStore((s) => s.settings?.workspaces) ?? NO_FOLDERS;
+  const saved = useStore((s) => (computerId ? s.computerCatalogs[computerId]?.workspaces : s.settings?.workspaces)) ?? NO_FOLDERS;
   const [query, setQuery] = useState('');
   const [list, setList] = useState<RemoteRepoList | null>(() => (lastList?.key === providers ? lastList.list : null));
   const [loading, setLoading] = useState(false);
@@ -100,7 +104,8 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
   const [error, setError] = useState<string | null>(null);
   const [needsFolder, setNeedsFolder] = useState<{ repo: RemoteRepo; suggested: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const serverQuery = needsServerSearch(providers, query) ? query.trim() : '';
+  const searched = computerId ? (list?.providers ?? []).map((p) => p.kind).join(',') : providers;
+  const serverQuery = needsServerSearch(searched, query) ? query.trim() : '';
 
   // One read on open (skipped while the last one is fresh), then a server
   // search only for GitLab, a moment after typing stops. Everything else
@@ -114,16 +119,17 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
     let live = true;
     const t = setTimeout(() => {
       setLoading(true);
-      window.nekko.listRepos(serverQuery)
+      (computerId ? readComputer(computerId, 'repos:list', [serverQuery]) as Promise<RemoteRepoList> : window.nekko.listRepos(serverQuery))
         .then((l) => {
-          if (!serverQuery) lastList = { key: providers, at: Date.now(), list: l };
+          // No account there yet: ask again next time, it may be connected by then.
+          if (!serverQuery && l.providers.length) lastList = { key: providers, at: Date.now(), list: l };
           if (live) setList(l);
         })
-        .catch((e) => { if (live) setError(String(e)); })
+        .catch((e) => { if (live) { setError(String(e).replace(/^Error:\s*/, '')); setList((l) => l ?? { repos: [], providers: [] }); } })
         .finally(() => { if (live) setLoading(false); });
     }, serverQuery ? 300 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [connected, providers, serverQuery]);
+  }, [connected, providers, serverQuery, computerId]);
 
   useEffect(() => { if (autoFocus && connected) input.current?.focus({ preventScroll: true }); }, [autoFocus, connected]);
 
@@ -161,7 +167,12 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
       onChosen={(dir) => void saveFolder(dir)} onCancel={() => setNeedsFolder(null)} />;
   }
 
+  if (computerId && list && !list.providers.length) {
+    return <p role={error ? 'alert' : 'status'} className={`px-3 py-2 text-2xs ${error ? 'text-danger' : 'text-ink-faint'}`}>{error ?? `Connect GitHub or GitLab on ${computerLabel(computerId)}, in Settings > Connectors, to add its repositories here.`}</p>;
+  }
+
   const failures = (list?.providers ?? []).filter((p) => p.error);
+  const place = computerId ? computerLabel(computerId) : 'this computer';
   return (
     <div className="flex min-h-0 flex-col" aria-busy={loading || !!busy}>
       <label className="mx-1 mb-1 flex items-center gap-2 rounded-lg border border-line px-2 py-1">
@@ -179,7 +190,7 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
           const inChat = !!isAdded?.(r);
           return (
             <button key={key} type="button" role="option" aria-selected={inChat} disabled={!!busy && busy !== key}
-              title={inChat ? `In this chat. Click to remove ${r.fullName} from it` : added ? `Already on this computer: ${added.path}` : `Add ${r.fullName} from ${PROVIDER_LABEL[r.provider]}: a copy already on this computer is used, otherwise it is cloned`}
+              title={inChat ? `In this chat. Click to remove ${r.fullName} from it` : added ? `Already on ${place}: ${added.path}` : `Add ${r.fullName} from ${PROVIDER_LABEL[r.provider]}: a copy already on ${place} is used, otherwise it is cloned`}
               className={`flex w-full min-w-0 items-start gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2 disabled:opacity-50 ${inChat ? 'text-accent' : ''}`}
               onClick={() => pick(r)}>
               {isAdded && <span aria-hidden className={`mt-0.5 shrink-0 ${inChat ? '' : 'invisible'}`}><CheckIcon className="block h-3 w-3" /></span>}
@@ -192,7 +203,7 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
                 {r.description && <span className="truncate text-2xs text-ink-faint">{r.description}</span>}
               </span>
               <span className="flex shrink-0 items-center gap-1 text-2xs text-ink-faint">
-                {busy === key ? <><span className="chat-finder-spinner" aria-hidden />{inChat ? 'Removing…' : 'Adding…'}</> : !inChat && added ? 'On this computer' : ''}
+                {busy === key ? <><span className="chat-finder-spinner" aria-hidden />{inChat ? 'Removing…' : 'Adding…'}</> : !inChat && added ? `On ${place}` : ''}
               </span>
             </button>
           );

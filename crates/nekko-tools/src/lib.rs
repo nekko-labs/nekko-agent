@@ -17,6 +17,7 @@
 //! surrogate pair).
 
 mod allowlist;
+pub mod app_control;
 mod bash;
 mod changes;
 mod context;

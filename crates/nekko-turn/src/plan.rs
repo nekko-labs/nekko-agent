@@ -35,7 +35,8 @@ pub fn turn_can_ask(session: &Value) -> bool {
 /// is the TS `TurnToolInput`: `session`, `offline`, `orchestration`,
 /// `allowBrowserControl`, `mcpTools`, `decide`, `noTools`, and the daemon's
 /// own `media` and `video` (this computer has a picture / video model ready)
-/// and `simulators` (it can run iOS simulators or Android emulators).
+/// `simulators` (it can run iOS simulators or Android emulators) and
+/// `systemPermissions` (it is a Mac, which asks before one app controls another).
 pub fn turn_tools(input: &Value) -> Vec<Value> {
     let offline = truthy(input, "offline");
     let c = catalog();
@@ -126,6 +127,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if offers_todos(session) && !disabled.contains(TODOS) {
         tools.push(todos_tool());
     }
+    // Drafts only: the person turns one on, on the card the chat shows (#5804).
+    if truthy(input, "automations") && crate::automation_tool::offers_automations(session) {
+        let tool = crate::automation_tool::propose_automation_tool();
+        if !disabled.contains(name(&tool)) {
+            tools.push(tool);
+        }
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
@@ -145,6 +153,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if can_ask && !disabled.contains(crate::secret::REQUEST_SECRET) {
         tools.push(crate::secret::request_secret_tool());
     }
+    // Only on a Mac, where controlling another app needs the person's word.
+    if truthy(input, "systemPermissions")
+        && can_ask
+        && !disabled.contains(crate::system_permission::REQUEST_SYSTEM_PERMISSION)
+    {
+        tools.push(crate::system_permission::tool());
+    }
     if truthy(input, "decide") && !offline && !disabled.contains(name(&c.decide)) {
         tools.push(c.decide.clone());
     }
@@ -156,6 +171,9 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     // offline chat cannot be woken by.
     if truthy(input, "video") && !training && !incognito && !offline && !disabled.contains(name(&c.video)) {
         tools.push(c.video.clone());
+    }
+    if crate::automation_tool::fixes(session).is_some() {
+        tools.retain(|t| crate::automation_tool::allowed_in_a_fix(name(t)));
     }
     tools
 }
@@ -171,6 +189,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
     "search_chats",
     "read_chat",
     "todos",
+    crate::automation_tool::PROPOSE_AUTOMATION,
     "browser",
     "capture",
     "delegation_targets",
@@ -569,6 +588,13 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
+    // A chat that looks into a stopped automation is told so even where it has no
+    // tool to draft with (another agent's app): it then says the fix in words.
+    let automations = if input.get("automationFix").is_some_and(Value::is_object) {
+        Some(crate::automation_tool::FIX_INSTRUCTIONS)
+    } else {
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS)
+    };
     // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
     // an id that no longer names a saved prompt adds nothing.
     // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
@@ -588,6 +614,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let instructions = [
         own,
         watch,
+        automations,
         Some(approach_skills.as_str()),
         Some(saved_prompts.as_str()),
         Some(tracking.as_str()),
