@@ -143,8 +143,39 @@ class LibraryDeviceTest {
 
     private fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
+    @Test fun missingPicturesUseOnlyTheOfflineCopy() = runBlocking {
+        val landing = requireNotNull(store.picture(page))
+        val rendered = android.graphics.BitmapFactory.decodeByteArray(landing, 0, landing.size)
+        assertTrue(rendered.width <= 480 && rendered.height <= 480)
+        assertTrue("Page should contain ink", (0 until rendered.width step 3).any { x ->
+            (0 until rendered.height step 3).any { y -> rendered.getPixel(x, y) != AndroidColor.WHITE }
+        })
+        // A single short heading has no second paragraph. Android's offline error page does.
+        assertTrue("Do not cache a WebView error", (0 until rendered.width step 4).all { x ->
+            (rendered.height * 3 / 4 until rendered.height step 4).all { y -> rendered.getPixel(x, y) == AndroidColor.WHITE }
+        })
+        assertTrue(LibraryFileStore(context).picture(page)!!.contentEquals(landing))
+        assertTrue(store.picture(sales) != null)
+        assertTrue(store.picture(flow) != null)
+        val red = png(AndroidColor.RED)
+        store.put(photo.key, red, null)
+        assertTrue(store.picture(photo.copy(hasThumb = false)) != null)
+        store.putThumbnail(page.key, red)
+        assertTrue(store.picture(page)!!.contentEquals(red))
+        store.put(page.key, byteArrayOf(), null)
+        assertTrue(store.picture(page) == null)
+        store.remove(photo.key)
+        assertTrue(store.picture(photo) == null)
+        store.clear()
+        assertTrue(store.picture(big) == null)
+    }
+
     @Test fun groupsChipsFoldingAndSearch() {
         show(view())
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("library.picture.web", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
         shot("dark-list")
         // One group and one chip per kind the list holds, Documents before Pages; no Designs here.
         for (k in listOf("doc", "web", "diagram", "data")) assertTrue(k, has("library.chip.$k"))
