@@ -56,6 +56,7 @@ import { interpretLabel, voiceComposer } from '../voiceActions.js';
 import { voiceTalk } from '../voiceTalk.js';
 import { decideApproval, decideWebTask, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { WebTaskChoice } from './agent-console/WebTaskCard.js';
+import { WebTaskStrip } from './agent-console/WebTaskStrip.js';
 import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt, SendOptions } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import { PHONE_UPLOAD, computerIdOf, parseSystemPermissionAsk, parseWebTaskAsk } from '@nekko-agent/shared';
@@ -4477,6 +4478,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         <div ref={composerSectionRef} data-composer-panel={panel ? (panelState.hidden ? 'hidden' : 'shown') : undefined} data-panel-max={(panel && panelState.maximised && !panelState.hidden) || undefined} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
           {cleanStart && <CleanStartGreeting sessionId={windowKey(sessionId)} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? tx('Let’s get photo mode set up.') : firstChat ? firstChatGreeting(userName) : undefined} />}
                     <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
+            {!cleanStart && surface !== 'composer' && <WebTaskStrip key={sessionId} sessionId={sessionId} streaming={streaming} />}
             {approval && surface !== 'composer' && <ApprovalBar docked approval={approval} onDecide={approve} onChooseWebTask={chooseWebTask} computerName={computer?.name} />}
             {/* Folded away while the agent waits on the person, so it never covers the question or the approval above it (#3288). */}
             {!cleanStart && !question && !approval && (

@@ -118,6 +118,24 @@ Each web task prompt says what it is about, so the person reads a card and not a
 - **Why not.** Under the buttons, one optional tap says no with a reason: I didn't ask for this, Wrong amount or item, I'll do it myself, Not now, I don't trust it with this. Each card offers only the reasons that can be true of it. The reason is one of these fixed five; it goes into the chat's audit trail and the agent is told in fixed words, so it can ask what was wanted instead of trying again. Anything that is not one of the five is dropped by the engine and never reaches the model.
 - A prompt the app does not recognise (a newer engine, a damaged message) shows as the plain prompt.
 
+## Pause and take over
+
+While a chat has a web task open, a strip above the composer names the site the browser is on and gives the person two controls. They are the person's own: the model has no way to press them, so a page cannot ask for them.
+
+| The strip says | Controls | What happens |
+| --- | --- | --- |
+| Web task, with the site | Pause, Take over | The agent is working |
+| Web task paused | Resume, Take over | Every step is refused until Resume. The model is told the person paused and to wait, not to try another way |
+| You have the browser window | Hand back | The task's window is shown to the person to drive. Nothing reads, drives or captures it meanwhile |
+| Sign-in window open | None | Closing the sign-in window ends it |
+
+- Take over shows the same window the agent was using, titled with the site, "You are driving" and "Nekko cannot see this window". Closing the window hands it back, the same as Hand back.
+- After a hand back, the first step tells the model once that the person had the window and the page may have changed, so it looks before acting.
+- Stops still apply after a hand back: what the person did in the window is theirs, what the agent does next is asked as before.
+- The strip asks the window shell every 2 seconds while a turn runs or a task is open, and not otherwise. It shows nothing for a chat with no task.
+- Desktop only. The Local Web UI and the phone do not have the strip.
+- Not built yet: a live view of the browser beside the chat, and an address strip drawn by the app inside a handed-over window (the site is in the window's title).
+
 ## On the phone
 
 `[implemented 2026-12-30 in the engine's card for both phones; unit-tested, not seen on a device. The phone's own screens still show the prompt as a sentence, and cannot give a reason for a no]`
