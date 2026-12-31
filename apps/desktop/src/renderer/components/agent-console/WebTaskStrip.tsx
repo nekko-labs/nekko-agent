@@ -54,7 +54,17 @@ const NONE: WebTaskState = { active: false, host: '', paused: false, takenOver: 
  * turn runs or a task is open, and not otherwise. Absent where the shell has
  * no agent browser (the Local Web UI, a phone).
  */
-export function WebTaskStrip({ sessionId, streaming }: { sessionId: string; streaming: boolean }) {
+type StripProps = { sessionId: string; streaming: boolean };
+
+export function WebTaskStrip(props: StripProps) {
+  // Cold chat switches should not install the browser poller or its effects.
+  // Keep it mounted after a turn so an active task can outlive streaming.
+  const [started, setStarted] = useState(false);
+  if (!started && props.streaming) setStarted(true);
+  return started ? <TaskMonitor {...props} /> : null;
+}
+
+function TaskMonitor({ sessionId, streaming }: StripProps) {
   const [state, setState] = useState<WebTaskState>(NONE);
   const [error, setError] = useState<string>();
   const live = useRef(true);
