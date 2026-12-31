@@ -24,7 +24,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Job | iPhone | Android |
 | --- | --- | --- |
-| A running chat on the Lock Screen | Live Activity | Live Update (Android 16) |
+| What matters now, on the Lock Screen ([one headline](live-card-status-dashboard.md)) | Live Activity, with Review then Allow on the card | Live Update (Android 16); Review opens the chat |
 | Counts at a glance | Home Screen and Lock Screen widgets | Home Screen widget |
 | One-tap status | Control Center control | Quick Settings tile |
 | Open a new chat from the icon | Home Screen quick action | Launcher shortcut |
@@ -40,7 +40,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 
-## Live dashboard voice gaps (current worktree, native-unverified)
+## Live card voice gaps (not reachable from either card since 2026-12-31)
 
 Both implementations use scoped counts and initial English `status`, `send to NAME saying MESSAGE`, `confirm send to NAME saying MESSAGE`, `cancel` grammar. No focused-chat fallback, free-form assistant or approvals dispatcher is implemented. Exact confirmation expires after 60 seconds. See [dashboard behavior and pending checks](live-card-status-dashboard.md).
 
@@ -200,7 +200,7 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | Collapsed progress notes and continuation summaries | Notes fold into the turn's status line instead (2026-12-09); summaries as before | Same folds (2026-11-13); the system bar hides the keyboard | #4506 |
-| Smart working steps (Smart, Always show, Always fold) | Implemented 2026-12-09 | Not implemented | #4506 |
+| Smart working steps (Smart, Always show, Always fold) | Implemented 2026-12-09 | Implemented 2026-12-31 in Customize (#6212); the iPhone's richer folded line is not | #4506 |
 | A chat's watchers above the message box with details and Cancel, and **Cancel watchers…** / **Mark as done** in the list ([spec](../agents/watch-lifecycle-and-delegation-recovery.md#watchers-on-the-phones-2026-12-24)) | Implemented 2026-12-24; the list's watchers open in a sheet | Implemented 2026-12-24; the list's watchers open in place | None in what they do; not yet used on a real phone. |
 | A Done chat's sub-agents fold behind "N sub-agents" | Implemented 2026-12-09 | Not implemented: always open | #4506 |
 | Saved chats and chat lists written off the main thread, unchanged chats skipped (#3386) | Implemented, unit-tested in NekkoKit | Not implemented: `OfflineFileStore.save` writes synchronously on the caller's thread | https://github.com/nekko-labs/nekko-agent/issues/3419 |
@@ -297,8 +297,9 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 | A reply's `secure-run` block, filled in on the computer the chat runs on ([spec](../chat/secure-run-card.md)); the phone says so instead of drawing a form | Implemented 2026-12-27 ([#5931](https://github.com/nekko-labs/nekko-agent/issues/5931)) | Implemented 2026-12-27 ([#5932](https://github.com/nekko-labs/nekko-agent/issues/5932)) | None |
 | The card of an automation drafted in a chat, with Turn on or Keep ([spec](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804)) | Not implemented: the reply says it in words, and it is turned on at the computer | Not implemented: the same | [#5832](https://github.com/nekko-labs/nekko-agent/issues/5832) |
-| Fleet and Automations as one flow map: apps shared between automations, tapping to scope, a draft drawn on its line ([spec](../automation/flow-map.md)), behind New automations | Not built; [designed](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-phone-design.html). A phone's browser has the narrow layout | Built, tested on an emulator with a made-up computer, not yet on a phone or against a real one | [#5834](https://github.com/nekko-labs/nekko-agent/issues/5834), [#5836](https://github.com/nekko-labs/nekko-agent/issues/5836), [#5862](https://github.com/nekko-labs/nekko-agent/issues/5862) |
-| Every step of an automation and its last output in full, with Kitt only speaking about them, and Fleet's Allocation on the map ([spec](../automation/flow-map.md#allocation-on-the-same-map)), behind New automations | Not built. A phone's browser has it | Not checked against this change; no Allocation map | [#6197](https://github.com/nekko-labs/nekko-agent/issues/6197) |
+| Fleet and Automations as one flow map: apps shared between automations, tapping to scope, a draft drawn on its line ([spec](../automation/flow-map.md)), behind New automations | Built, tested on iPhone and iPad simulators with a made-up computer, not yet on a phone or against a real computer | Built, tested on an emulator with a made-up computer, not yet on a phone or against a real one | [#5834](https://github.com/nekko-labs/nekko-agent/issues/5834), [#5836](https://github.com/nekko-labs/nekko-agent/issues/5836), [#5862](https://github.com/nekko-labs/nekko-agent/issues/5862) |
+| What a stopped automation needs, by name, and turning one that paused itself back on ([spec](../automation/flow-map.md#what-a-stopped-one-needs)), behind New automations | Built, tested on a simulator with a made-up computer | Built, tested on an emulator with a made-up computer | Not yet against a real computer |
+| Every step of an automation and its last output in full, with Kitt only speaking about them, and Fleet's Allocation on the map ([spec](../automation/flow-map.md#allocation-on-the-same-map)), behind New automations | Steps and last output built; no Allocation map | Steps and last output built; no Allocation map | [#6197](https://github.com/nekko-labs/nekko-agent/issues/6197) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished
@@ -320,4 +321,4 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Configurations lists a chat's folders and repositories by name, and the folder list opens on **In this chat** ([spec](../context/chat-environment-folders-and-repositories.md)), desktop first (#5849) | Not built | Not built | [#5860](https://github.com/nekko-labs/nekko-agent/issues/5860) |
 | Syncing pill, last known chat states, and milestones of larger turns ([spec](phone-sync-and-last-known-state.md)) | Built 2026-12-23 (#5606): unit-tested and captured in the simulator, not on a device | Not built | [#5610](https://github.com/nekko-labs/nekko-agent/issues/5610) |
 | Star, set the default, delete and download models on a connected computer ([spec](../desktop/connected-computers.md#managing-another-computers-models)), desktop first (#6152) | Not built | Not built | [#6154](https://github.com/nekko-labs/nekko-agent/issues/6154) |
-| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Not built | Not built | [#6211](https://github.com/nekko-labs/nekko-agent/issues/6211), [#6212](https://github.com/nekko-labs/nekko-agent/issues/6212) |
+| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Not built | Built 2026-12-31: unit-tested and run on an emulator, not on a phone | [#6211](https://github.com/nekko-labs/nekko-agent/issues/6211), [#6212](https://github.com/nekko-labs/nekko-agent/issues/6212) |

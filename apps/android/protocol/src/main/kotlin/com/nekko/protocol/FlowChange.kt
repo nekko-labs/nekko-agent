@@ -81,7 +81,8 @@ data class AutomationFlow(val workflow: JsonObject, val runs: List<JsonObject>) 
     val id: String get() = workflow.str("id").orEmpty()
     val updatedAt: Long? get() = workflow.long("updatedAt")
     val name: String get() = workflow.str("name").orEmpty()
-    val newestRun: JsonObject? get() = runs.firstOrNull()
+    /** One that only waits its turn has nothing to tell yet. */
+    val newestRun: JsonObject? get() = runs.firstOrNull { it.str("status") != "queued" }
 
     companion object {
         /** Null when the computer has no such automation (`null`) or answers something else. */

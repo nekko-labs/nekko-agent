@@ -189,9 +189,9 @@ export const LOG_SERIALIZERS = {
  * connections (57P03 starting up or shutting down, 53300 too many). A
  * connection lost mid-query is not here: that query may have run.
  */
+import { connectionFailure, readiness } from "./reliability.js";
 export function databaseUnavailable(e: { message?: string; code?: unknown }): boolean {
-  const m = e.message ?? "";
-  return m.includes("due to connection timeout") || m.includes("timeout exceeded when trying to connect") || e.code === "57P03" || e.code === "53300";
+  return !!connectionFailure(e);
 }
 
 export const DEFAULT_PUBLIC_URL ="https://nekko-agent-api.fly.dev";
@@ -252,14 +252,15 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: "not-found" }));
 
   // A 5xx never carries the error's own text: a pg message can name tables or
-  // quote values, and the apps showed it to people verbatim. The log keeps it.
+  // quote values. Only record a fixed category.
+  const reasons = new WeakMap<object, string>();
   // Postgres not connecting in time is 503 `unavailable` with a Retry-After,
   // which the apps retry on their own (#3186).
   app.setErrorHandler((error: FastifyError, req, reply) => {
     if ((error.statusCode ?? 500) < 500) return reply.send(error);
+    reasons.set(req, error instanceof BusyError ? "memory-busy" : connectionFailure(error) ?? "internal");
     // The memory queue was full or slow: the apps retry `busy` on their own.
     if (error instanceof BusyError) return reply.code(503).header("retry-after", "5").send({ error: "busy" });
-    req.log.error({ err: error }, "request failed");
     if (databaseUnavailable(error)) return reply.code(503).header("retry-after", "5").send({ error: "unavailable" });
     return reply.code(error.statusCode ?? 500).send({ error: "internal" });
   });
@@ -267,7 +268,15 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   if (opts.alert) {
     const alert = opts.alert;
     app.addHook("onResponse", async (req, reply) => {
-      if (reply.statusCode >= 500) alert(`${req.method} ${req.routeOptions.url ?? "(no route)"} answered ${reply.statusCode}`);
+      if (reply.statusCode < 500) return;
+      const summary = `${req.method} ${req.routeOptions.url ?? "(no route)"} answered ${reply.statusCode}`;
+      const diagnostic = {
+        reason: reasons.get(req) ?? "route-response", region: process.env.FLY_REGION,
+        machine: process.env.FLY_MACHINE_ID, image: process.env.FLY_IMAGE_REF,
+        durationMs: Math.round(reply.elapsedTime), pool: opts.db.stats?.(),
+      };
+      app.log.error(diagnostic, summary);
+      alert(summary, JSON.stringify(diagnostic));
     });
   }
 
@@ -306,6 +315,13 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   // Fly's health check, and what the page calls on load to wake a stopped
   // machine before anyone presses Join. The watchdog (watchdog.ts) asks it too,
   // so it isn't logged: two probes every 30s would bury the request log.
+  const ready = readiness(opts.db);
+  app.get("/readyz", { logLevel: "silent" }, async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    if (await ready()) return { ok: true };
+    reasons.set(req, "database-probe-failed");
+    return reply.code(503).send({ ok: false });
+  });
   app.get("/healthz", { logLevel: "silent" }, async () => ({ ok: true }));
 
   // Public, non-sensitive: tells apps whether Nekko Cloud sign-up is open or

@@ -14,17 +14,6 @@ public enum LiveChatState: String, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         self = LiveChatState(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .working
     }
-
-    /// Sort order on the card: what needs you first.
-    var rank: Int {
-        switch self {
-        case .needsYou: return 0
-        case .working: return 1
-        case .watching: return 2
-        case .done: return 3
-        case .failed: return 4
-        }
-    }
 }
 
 public struct LiveChat: Codable, Hashable, Sendable {
@@ -51,10 +40,13 @@ public struct LiveChat: Codable, Hashable, Sendable {
     /// The waiting call is an MCP tool, so the card offers "Always allow this
     /// tool" (decision 0054). Left out of the state when false.
     public var alwaysAllow: Bool
+    /// The app was opened after this error, so it no longer leads the card.
+    /// Left out of the state when false.
+    public var seen: Bool
 
     public init(id: String, short: String, state: LiveChatState, step: String, reply: String, closeWord: String,
                 finishedAt: Date?, callId: String?, severity: String?, startedAt: Date? = nil, title: String = "",
-                alwaysAllow: Bool = false) {
+                alwaysAllow: Bool = false, seen: Bool = false) {
         self.id = id
         self.short = short
         self.title = title
@@ -67,10 +59,28 @@ public struct LiveChat: Codable, Hashable, Sendable {
         self.severity = severity
         self.startedAt = startedAt
         self.alwaysAllow = alwaysAllow
+        self.seen = seen
+    }
+
+    /// An error nobody has seen yet, in its first 15 minutes: it leads the card.
+    func newError(at now: Date) -> Bool {
+        guard state == .failed, !seen, let at = finishedAt else { return false }
+        return now.timeIntervalSince(at) <= LiveCardRules.doneTail
+    }
+
+    /// Sort order on the card, which is the order its headline is picked in.
+    func rank(at now: Date) -> Int {
+        switch state {
+        case .needsYou: return 0
+        case .failed: return newError(at: now) ? 1 : 5
+        case .working: return 2
+        case .watching: return 3
+        case .done: return 4
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, short, title, state, step, reply, closeWord, finishedAt, startedAt, callId, severity, alwaysAllow
+        case id, short, title, state, step, reply, closeWord, finishedAt, startedAt, callId, severity, alwaysAllow, seen
     }
 
     /// Pushes may omit anything but the id and state.
@@ -88,6 +98,7 @@ public struct LiveChat: Codable, Hashable, Sendable {
         severity = try c.decodeIfPresent(String.self, forKey: .severity)
         startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
         alwaysAllow = try c.decodeIfPresent(Bool.self, forKey: .alwaysAllow) ?? false
+        seen = try c.decodeIfPresent(Bool.self, forKey: .seen) ?? false
     }
 
     /// Written as the synthesized encoder would, except an empty title is left
@@ -107,6 +118,7 @@ public struct LiveChat: Codable, Hashable, Sendable {
         try c.encodeIfPresent(callId, forKey: .callId)
         try c.encodeIfPresent(severity, forKey: .severity)
         if alwaysAllow { try c.encode(true, forKey: .alwaysAllow) }
+        if seen { try c.encode(true, forKey: .seen) }
     }
 }
 
@@ -127,9 +139,12 @@ public struct LiveCardState: Codable, Hashable, Sendable {
     public var scope: String?
     /// When the card's mic opened, for the running timer while listening. Local only.
     public var listeningSince: Date?
+    /// The waiting call as **Review** read it from the computer. Local only: it
+    /// reaches the card without passing the relay or Apple (decision 0065).
+    public var review: CardReview?
 
     public init(chats: [LiveChat], focusId: String?, more: Int, listening: Bool, heard: String, counts: [String: Int]? = nil,
-                scope: String? = nil, listeningSince: Date? = nil) {
+                scope: String? = nil, listeningSince: Date? = nil, review: CardReview? = nil) {
         self.chats = chats
         self.focusId = focusId
         self.counts = counts
@@ -138,6 +153,7 @@ public struct LiveCardState: Codable, Hashable, Sendable {
         self.heard = heard
         self.scope = scope
         self.listeningSince = listeningSince
+        self.review = review
     }
 
     /// Pushes from the relay may leave fields out; they fall back to empty.
@@ -151,6 +167,52 @@ public struct LiveCardState: Codable, Hashable, Sendable {
         heard = try c.decodeIfPresent(String.self, forKey: .heard) ?? ""
         scope = try c.decodeIfPresent(String.self, forKey: .scope)
         listeningSince = try c.decodeIfPresent(Date.self, forKey: .listeningSince)
+        review = try c.decodeIfPresent(CardReview.self, forKey: .review)
+    }
+}
+
+/// What the card shows of one waiting call after **Review**.
+public struct CardReview: Codable, Hashable, Sendable {
+    public enum Phase: String, Codable, Sendable {
+        /// Being read from the computer.
+        case reading
+        /// All of it is on the card: it can be allowed there.
+        case ready
+        /// More than the card can show: the app decides.
+        case tooLong
+        /// The computer is waiting on another call by now: review that one.
+        case changed
+    }
+    /// The only call that Allow may answer.
+    public var callId: String
+    public var phase: Phase
+    public var text: String
+
+    public init(callId: String, phase: Phase, text: String = "") {
+        self.callId = callId
+        self.phase = phase
+        self.text = text
+    }
+
+    /// At most three lines on the narrowest card, so it is never cut.
+    public static let maxText = 80
+
+    /// The review of `call`. Ready only when everything the call would do is
+    /// one short line the card draws whole: a write's content, an argument the
+    /// line leaves out, a line break or a hidden character sends it to the app.
+    public static func of(_ call: ToolCall) -> CardReview {
+        let shown = ["command", "path", "file_path", "pattern", "query", "url"]
+        let notes: Set<String> = ["description", "timeout"]
+        let acts = call.input.filter { !notes.contains($0.key) && $0.value != .null }
+        guard acts.count == 1, let (key, value) = acts.first, shown.contains(key), let line = value.string else {
+            return CardReview(callId: call.id, phase: .tooLong)
+        }
+        let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hidden = CharacterSet.controlCharacters.union(.newlines).union(.illegalCharacters)
+        let whole = !text.isEmpty && text.count <= maxText && !text.unicodeScalars.contains {
+            hidden.contains($0) || $0.properties.isDefaultIgnorableCodePoint || $0.properties.isBidiControl
+        }
+        return whole ? CardReview(callId: call.id, phase: .ready, text: text) : CardReview(callId: call.id, phase: .tooLong)
     }
 }
 
@@ -165,7 +227,7 @@ public enum LiveCardVoice {
     public static let processing = "Processing…"
     public static let sending = "Sending…"
     /// iOS can't ask for the microphone from the Lock Screen: the card's main
-    /// button opens the app to ask instead (`LiveCardView.voiceSetupURL`).
+    /// button opened the app to ask instead (`nekko-agent://voice`).
     public static let micNeeded = "Microphone access needed. Tap Allow microphone."
 
     /// Still capturing speech: Cancel and Finish speaking apply.
@@ -185,8 +247,11 @@ public func cardScope(computerName: String, computers: Int, phoneChats: Bool) ->
 
 public enum LiveCardRules {
     public static let maxChats = 8
-    /// A finished chat stays on the card this long.
+    /// A finished chat is counted on the card this long.
     public static let finishedTail: TimeInterval = 2 * 3600
+    /// With nothing left working, waiting or watching, the card leaves this long
+    /// after the last finish; an error nobody has seen leads the card as long.
+    public static let doneTail: TimeInterval = 15 * 60
     /// The encoded state's budget, under ActivityKit's 4 KB.
     public static let maxBytes = 3500
     /// A chip's title, in characters (the chip cuts it shorter to fit).
@@ -208,11 +273,16 @@ public func buildCard(chats: [LiveChat], previous: LiveCardState?, pinnedFocus: 
     }
     // Most recent first within a state; ties keep the caller's order.
     let sorted = live.sorted { a, b in
-        if a.element.state.rank != b.element.state.rank { return a.element.state.rank < b.element.state.rank }
+        let ra = a.element.rank(at: now), rb = b.element.rank(at: now)
+        if ra != rb { return ra < rb }
         let ta = a.element.finishedAt ?? .distantPast, tb = b.element.finishedAt ?? .distantPast
         return ta != tb ? ta > tb : a.offset < b.offset
     }.map(\.element)
-    guard !sorted.isEmpty else { return nil }
+    // All done: the card says so for a while, then leaves.
+    guard sorted.contains(where: { c in
+        guard c.state == .done || c.state == .failed else { return true }
+        return c.finishedAt.map { now.timeIntervalSince($0) <= LiveCardRules.doneTail } ?? false
+    }) else { return nil }
 
     let counts = Dictionary(sorted.map { ($0.state.rawValue, 1) }, uniquingKeysWith: +)
     var kept = Array(sorted.prefix(LiveCardRules.maxChats))
@@ -239,6 +309,49 @@ public func buildCard(chats: [LiveChat], previous: LiveCardState?, pinnedFocus: 
         card.more += 1
     }
     return card
+}
+
+/// The one thing the card says, most important first.
+public enum LiveHeadline: Equatable, Sendable {
+    case needsYou(LiveChat?)
+    /// A new error (`LiveChat.newError`).
+    case failed(LiveChat)
+    case working(LiveChat?)
+    case watching(LiveChat?)
+    case allDone
+    case none
+
+    /// The chat it is about; nil when the card only has a count.
+    public var chat: LiveChat? {
+        switch self {
+        case .needsYou(let c), .working(let c), .watching(let c): return c
+        case .failed(let c): return c
+        case .allDone, .none: return nil
+        }
+    }
+}
+
+extension LiveCardState {
+    /// How many chats are in `state`, the ones past the card's eight included.
+    public func count(_ state: LiveChatState) -> Int {
+        if let counts { return max(0, counts[state.rawValue] ?? 0) }
+        return chats.filter { $0.state == state }.count
+    }
+
+    /// The card's headline. Read from the chats rather than their order, since
+    /// a computer from before headlines lists its errors last.
+    public func headline(at now: Date) -> LiveHeadline {
+        func first(_ state: LiveChatState) -> LiveChat? { chats.first { $0.state == state } }
+        if count(.needsYou) > 0 {
+            // The call under review keeps the card while another chat starts waiting.
+            let reviewed = review.flatMap { r in chats.first { $0.state == .needsYou && $0.callId == r.callId } }
+            return .needsYou(reviewed ?? first(.needsYou))
+        }
+        if let failed = chats.first(where: { $0.newError(at: now) }) { return .failed(failed) }
+        if count(.working) > 0 { return .working(first(.working)) }
+        if count(.watching) > 0 { return .watching(first(.watching)) }
+        return count(.done) + count(.failed) > 0 ? .allDone : .none
+    }
 }
 
 /// The chats the card draws as chips, and how many more there are (one "+N"

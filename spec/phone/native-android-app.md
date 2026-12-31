@@ -16,7 +16,7 @@ split-from: SPEC.md (2026-10-22)
 
 ## Live status dashboard and voice (implemented, native-unverified)
 
-The current worktree implements the [three-goal dashboard](live-card-status-dashboard.md): scoped Building / Need input / Done totals, secondary Watching/Failed and partial/stale indicators, Talk to Nekko first and Open app second on the ongoing notification/Live Update. Android owns notification action styling. All enabled levels show content-free totals rather than focused-chat controls.
+The ongoing notification/Live Update says [one headline](live-card-status-dashboard.md): the chat that needs you, a new error, what is working, or All done. Its one button, Review or Answer, opens the chat.
 
 Talk to Nekko opens a foreground sheet behind the app lock; entry never starts the microphone. Tap Listen explicitly after permissions/unlock. Capture/dispatch require the resumed, unlocked, uncovered app on the original computer; backgrounding or scope change cancels capture. It uses the existing Dictation engine; phone recognition may use its provider’s network service. Initial English grammar: `status`, `send to NAME saying MESSAGE`, `confirm send to NAME saying MESSAGE`, `cancel`. A send needs a unique full chat name and exact computer/target/message confirmation within 60 seconds. It reports queued, not confirmed sent or completed. Cancel does not recall queued work. No free-form assistant, approvals or stop-work command is implemented.
 

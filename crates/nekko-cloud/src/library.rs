@@ -37,7 +37,7 @@ const MAX_THUMB: usize = 300_000;
 
 /// A thumbnail as a PNG or WebP base64 data URL within `MAX_THUMB`, or empty. An oversized one is
 /// dropped, never cut short: a truncated image would sync as a broken picture.
-fn bounded_thumb(t: &str) -> String {
+pub(crate) fn bounded_thumb(t: &str) -> String {
     let ok = t.len() <= MAX_THUMB
         && ["data:image/png;base64,", "data:image/webp;base64,"].iter().any(|p| {
             t.strip_prefix(p).is_some_and(|b| {

@@ -239,7 +239,7 @@ class WireTest {
         val channels = policy["channels"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
         for (ch in Channels.ALL) assertTrue("the computer refuses $ch from a phone", ch in channels)
         val keys = policy["settingsKeys"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
-        val patch = PcSettings.patch(PcSettings.ChatMode.YOLO, PcSettings.ChatAction.DELETE, skipConfirm = true)
+        val patch = PcSettings.patch(PcSettings.ChatMode.YOLO, PcSettings.ChatAction.DELETE, skipConfirm = true, tone = PhoneTone.CONCISE)
         for (k in patch.keys) assertTrue("the computer refuses setting $k from a phone", k in keys)
         val modes = policy["chatModes"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
         for (m in PcSettings.ChatMode.entries) assertTrue("the computer refuses chat mode ${m.wire} from a phone", m.wire in modes)

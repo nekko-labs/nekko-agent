@@ -4,6 +4,7 @@ const { app, BrowserWindow, session } = require('electron');
 const path = require('node:path');
 const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
 const out = outputDir();
+const stress = process.env.NEKKO_REVISIT_STRESS === '1';
 useProfile(app, out);
 app.whenReady().then(async () => {
   isolate(session, { devtools: true });
@@ -19,9 +20,22 @@ app.whenReady().then(async () => {
   await run(`(() => {
     document.querySelector('.zones-intro button[aria-label="Close"]')?.click();
     const { bridge, store } = layoutFixture;
-    const flows = Array.from({length:20}, (_,i) => ({id:'w'+i, name:'Briefing '+i, enabled:false, createdAt:1, updatedAt:1, steps:[], triggers:[]}));
+    const stress = ${stress};
+    const now = Date.now();
+    const flows = Array.from({ length: stress ? 200 : 20 }, (_, i) => ({
+      id:'w'+i, name:'Briefing '+i, category:'Work', enabled:stress, createdAt:1, updatedAt:1, lastStatus: stress && i === 0 ? 'failure' : undefined,
+      steps: Array.from({ length: stress ? (i === 0 ? 50 : 2) : 0 }, (_, j) => ({
+        id:'s'+j, name:'Review '+j, kind:'prompt', run:'Review the daily report.'
+      })),
+      triggers: stress ? [{id:'t'+i, kind:'schedule', cron:'0 9 * * *'}] : [],
+    }));
+    const runs = Array.from({ length: stress ? 365 : 0 }, (_, i) => {
+      const flow = flows[i % flows.length], startedAt = now - (i + 1) * 86400000;
+      return { id:'r'+i, workflowId:flow.id, status:i === 0 ? 'failure' : 'success', triggerKind:'schedule', startedAt, endedAt:startedAt+5000,
+        steps:flow.steps.map(s => ({stepId:s.id, status:'success', attempt:1, startedAt, endedAt:startedAt+5000, output:'Done'})) };
+    });
     window.counts = { workflows:0, runners:0, remote:0, pending:0, peak:0, listeners:0 };
-    bridge.listWorkflows = async () => { counts.workflows++; return { workflows: structuredClone(flows), runs:[] }; };
+    bridge.listWorkflows = async () => { counts.workflows++; return structuredClone({workflows:flows, runs}); };
     bridge.listRunners = async () => { counts.runners++; return []; };
     bridge.onWorkflowsUpdated = bridge.onRunnersChanged = () => { counts.listeners++; return () => counts.listeners--; };
     bridge.computerRead = async () => { counts.remote++; counts.peak = Math.max(counts.peak, ++counts.pending); await new Promise(r => setTimeout(r, 5000)); counts.pending--; return []; };
@@ -43,20 +57,55 @@ app.whenReady().then(async () => {
     await run(`layoutFixture.store.setState(s => ({settings:{...s.settings,experimental:{newAutomations:${map}}}}))`);
     await sleep(250);
     const before = await run('({...counts})');
+    const visits = [], returns = [];
     for (let lap = 1; lap <= 10; lap++) {
-      const there = await run(`visit('workflows','${map ? '[data-flow-page]' : '[data-workflow-row]'}')`);
+      const there = await run(`visit('workflows','${map ? (stress ? '[data-flow-fold], [data-flow-item="here/w0"]' : '[data-flow-page]') : '[data-workflow-row]'}')`);
+      visits.push(there);
       await sleep(85);
+      if (stress && map && lap === 10) {
+        const action = await run(`(async () => {
+          const paint = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const start = performance.now();
+          const row = '[data-flow-item="here/w0"]';
+          if (!document.querySelector(row)) {
+            // A person with 200 flows remains folded. Scope to the one needing attention.
+            document.querySelector('[data-flow-state="needs"]').click();
+            await paint();
+          }
+          document.querySelector(row).click();
+          await paint();
+          const open = performance.now();
+          const steps = document.querySelectorAll('[data-flow-stop]').length;
+          const box = document.querySelector('[data-flow-ask] input');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box,'Review today');
+          box.dispatchEvent(new Event('input',{bubbles:true}));
+          await paint();
+          if (box.value !== 'Review today') throw Error('Draft lost');
+          return { open:Math.round(open-start), steps, type:Math.round(performance.now()-open) };
+        })()`);
+        console.log('flow', action);
+        if (action.steps < 50 || action.open > 1500 || action.type > 500) throw Error('Large flow interaction budget missed');
+      }
       const back = await run(`visit('command','main .msg-ai, main textarea, main [contenteditable]')`);
       await sleep(85);
       if ([1,5,10].includes(lap)) {
         await cdp('HeapProfiler.collectGarbage');
         console.log(map ? 'Map' : 'List', lap, await run('({...counts})'), await cdp('Memory.getDOMCounters'));
       }
+      returns.push(back);
       console.log('ms', there, back);
+    }
+    if (stress) {
+      const p90 = values => [...values].sort((a,b) => a-b)[8];
+      console.log('p90 ms', p90(visits), p90(returns));
+      if (p90(visits) > 1500 || p90(returns) > 750) throw Error('Revisit budget missed');
+      const hidden = await run('JSON.stringify([counts.workflows,counts.runners,counts.remote,counts.listeners])');
+      await sleep(1200);
+      if (hidden !== await run('JSON.stringify([counts.workflows,counts.runners,counts.remote,counts.listeners])')) throw Error('Read while hidden');
     }
     const delta = await run(`Object.fromEntries(Object.keys(counts).map(k => [k, counts[k]-(${JSON.stringify(before)})[k]]))`);
     console.log('delta', delta);
-    if (delta.listeners || delta.workflows !== 10 || delta.runners !== 10 || (map && delta.peak !== 2)) throw Error('Duplicate reads or listeners left on the page');
+    if (delta.listeners || delta.workflows !== 10 || delta.runners !== 10 || (map && (delta.peak !== 2 || !delta.remote))) throw Error('Duplicate reads or listeners left on the page');
   }
   wc.debugger.detach();
   app.exit(0);

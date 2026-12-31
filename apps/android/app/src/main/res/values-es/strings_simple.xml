@@ -72,8 +72,8 @@
     <string name="simple_hint_context">Cuánto se ha llenado este chat, en tokens</string>
     <string name="simple_item_run">Ajustes de ejecución</string>
     <string name="simple_hint_run">Sin conexión, incógnito, rama de Git y estilo de herramientas, en el menú del modelo</string>
-    <string name="simple_item_thinking">Razonamiento y pasos de herramientas</string>
-    <string name="simple_hint_thinking">Lo que pensó el modelo y cada paso que dio</string>
+    <string name="simple_item_thinking">Razonamiento</string>
+    <string name="simple_hint_thinking">Lo que pensó el modelo, dentro de cada grupo de pasos de trabajo</string>
     <string name="simple_item_pr">Estado de la pull request</string>
     <string name="simple_hint_pr">La etiqueta de PR. Solo mientras este chat tenga una pull request</string>
     <string name="simple_item_git">Git</string>

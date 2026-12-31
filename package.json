@@ -27,6 +27,7 @@
     "test:cli-package": "node scripts/smoke-cli-pack.mjs",
     "perf": "node scripts/perf/run.mjs",
     "perf:strict": "node scripts/perf/run.mjs --strict",
+    "perf:automations": "node scripts/perf/automations.mjs",
     "test": "node scripts/check-claude-compliance.mjs && npm run test:scripts && npm run test:node -w @nekko-agent/desktop && vitest run",
     "test:scripts": "node scripts/test-inventory.mjs",
     "test:perf-browser": "node --test scripts/perf/browser-runtime.test.mjs",
@@ -53,6 +54,9 @@
     "yjs": "13.6.33"
   },
   "overrides": {
+    "@fastify/static": {
+      "glob": "^15.0.20"
+    },
     "app-builder-lib": {
       "@electron/get": "5.1.0",
       "minimatch": "^11.0.5",
@@ -62,6 +66,7 @@
     },
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "tar": "^8.2.3",
     "vite": "^8.3.5"
   },
   "allowScripts": {

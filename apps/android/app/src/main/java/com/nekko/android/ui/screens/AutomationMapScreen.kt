@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -75,6 +77,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +112,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -130,6 +138,14 @@ import com.nekko.android.ui.components.StatusGlyphIcon
 import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.AutomationProposal
+import com.nekko.protocol.StopReason
+import com.nekko.protocol.StepRan
+import com.nekko.protocol.NeedKind
+import com.nekko.protocol.FlowProblem
+import com.nekko.protocol.FlowFacts
+import com.nekko.protocol.FactValue
+import com.nekko.protocol.Fact
+import com.nekko.protocol.AutomationFlow
 import com.nekko.protocol.FlowApps
 import com.nekko.protocol.FlowComputer
 import com.nekko.protocol.FlowItem
@@ -286,7 +302,7 @@ internal fun AutomationMapBody(
                         if (item != null) {
                             Text(item.title, style = MaterialTheme.typography.titleLarge, color = p.ink, modifier = Modifier.semantics { heading() })
                             Spacer(Modifier.height(8.dp))
-                            OpenLine(s, c, item, computerName, onOpenChat)
+                            OpenLine(s, c, item, computerName, onOpenChat, full = true)
                         }
                     }
                 }
@@ -438,7 +454,7 @@ private fun MapPane(
                             is MapRow.Question -> WaitingRow(row.q) { onQuestion(row.q.runId) }
                             is MapRow.Heading -> GroupHeading(row, s, c) { onGroup(row.id) }
                             is MapRow.Item -> AutomationMapRow(
-                                row.item, row.computer, s.page, row.open, dimmed = row.item.remote, lit = lit, apps = rowApps[row.key].orEmpty(),
+                                named(row.item, s), row.computer, s.page, row.open, dimmed = row.item.remote, lit = lit, apps = rowApps[row.key].orEmpty(),
                                 onClick = {
                                     when {
                                         row.item.key == DRAFT_KEY -> Unit
@@ -639,6 +655,12 @@ private fun GroupHeading(h: MapRow.Heading, s: MapState, c: AutomationMapControl
     }
 }
 
+/** A list only says what kind of thing is missing. Once the automation is read, its row says the name. */
+private fun named(item: FlowItem, s: MapState): FlowItem {
+    val needs = s.flow?.takeIf { it.key == item.key }?.flow?.let { FlowFacts.needs(it) }.orEmpty()
+    return if (needs.isEmpty() || item.note.say != Say.NOTE_NEEDS) item else item.copy(note = Words(Say.NOTE_NEEDS, needs = needs))
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutomationMapRow(
@@ -690,7 +712,7 @@ private fun AutomationMapRow(
 
 /** An opened automation as stops down one line, with a draft laid over it and what was said beside a stop. */
 @Composable
-private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, computer: String, onOpenChat: (String) -> Unit) {
+private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, computer: String, onOpenChat: (String) -> Unit, /** Beside the list there is room for every step in full. */ full: Boolean = false) {
     val p = Nekko.palette
     val flow = s.flow
     val stops = if (s.draft != null && s.open == item.key) c.draftStops(s) else flow?.stops ?: item.stops
@@ -704,9 +726,18 @@ private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, co
             stringResource(R.string.map_open_on_computer_named, computer.ifEmpty { stringResource(R.string.your_computer) }), color = p.inkSoft,
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp).testTag("map.open_on_computer"),
         )
+        val read = flow?.flow
+        val problems = s.problems
+        if (read != null && problems.isNotEmpty()) ProblemBlock(problems, read, computer.ifEmpty { stringResource(R.string.your_computer) }, s.draftBusy) { c.turnBackOn() }
         stops.forEachIndexed { i, stop ->
-            StopRow(stop, first = i == 0, last = i == stops.lastIndex, selected = s.step == stop.key, onClick = { c.pickStep(stop.key) })
+            StopRow(stop, first = i == 0, last = i == stops.lastIndex, selected = s.step == stop.key, flow = read, full = full, onOpenChat = onOpenChat, onClick = { c.pickStep(stop.key) })
             s.saying?.takeIf { it.atStop == stop.key }?.let { Box(Modifier.padding(start = 40.dp, bottom = 8.dp)) { SayingBubble(it, onOpenChat) { c.stop() } } }
+        }
+        if (s.draft == null && !item.remote && (item.enabled || item.state == FlowState.NEEDS || item.task)) {
+            val started = item.key in s.started
+            TextButton(onClick = { c.runNow(item) }, enabled = !started, modifier = Modifier.heightIn(min = 48.dp).testTag("map.run")) {
+                Text(stringResource(if (started) R.string.settings_started else R.string.settings_run_now), color = if (started) p.inkSoft else p.accent)
+            }
         }
     }
 }
@@ -721,7 +752,7 @@ private fun roleIcon(r: StopRole): ImageVector = when (r) {
 }
 
 @Composable
-private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean, flow: AutomationFlow?, full: Boolean, onOpenChat: (String) -> Unit, onClick: () -> Unit) {
     val p = Nekko.palette
     val role = stringResource(roleRes(stop.role))
     val roleColor = when (stop.role) {
@@ -751,15 +782,31 @@ private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean
     }
     val was = stop.was?.let { stringResource(R.string.map_stop_was, it) }
         ?: stop.wasWords.takeIf { it.isNotEmpty() }?.let { w -> stringResource(R.string.map_stop_was, w.map { wordsText(it) }.joinToString(", ")) }
-    val spoken = listOfNotNull(role, name, badge, was, did).joinToString(". ")
+    // A step a draft changes says what it will do, not what it waits for.
+    val needs = if (stop.change == null && flow != null) FlowFacts.needs(flow).filter { stop.stepId != null && stop.stepId in it.stepIds } else emptyList()
+    val waits = if (needs.isEmpty()) null else stringResource(R.string.map_waits_for, needs.map { needText(it) }.joinToString(", "))
+    val spoken = listOfNotNull(role, name, badge, was, did, waits).joinToString(". ")
     val lineX = with(LocalDensity.current) { 13.dp.toPx() }
     val cap = with(LocalDensity.current) { 18.dp.toPx() }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).drawBehind {
+    val showsMade = stringResource(R.string.map_shows_made, "\u0001")
+    val facts = remember(flow, stop, showsMade) { if (flow == null || stop.change != null) emptyList() else FlowFacts.facts(flow, stop.stepId) { showsMade.replace("\u0001", it) } }
+    // A tapped step low on the screen opens below the message box: move just enough to show it.
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) {
+        if (!selected || full) return@LaunchedEffect
+        // Once the step is open and its tag has made the message box taller.
+        repeat(2) { withFrameNanos { } }
+        view.bringIntoView()
+    }
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(view).drawBehind {
             val top = if (first) cap else 0f
             val bottom = if (last) cap else size.height
             if (bottom > top) drawLine(lineColor, Offset(lineX, top), Offset(lineX, bottom), strokeWidth = 1.5.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(10f, 10f)) else null)
-        }.clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = spoken; this.selected = selected }
+        },
+    ) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = spoken; this.selected = selected }
             .padding(bottom = 10.dp).testTag("map.stop.${stop.key}"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -779,13 +826,108 @@ private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean
             if (badge != null) Text(badge, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (removed) p.danger else p.accent)
             if (was != null) Text(was, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, textDecoration = TextDecoration.LineThrough)
             if (did != null) Text(did, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = if (stop.did == StopDid.FAILED) p.danger else p.inkSoft)
-            if (selected) {
-                val detail = when {
-                    stop.detailHidden -> kept
-                    stop.detail != null -> stop.detail
-                    else -> null
+            if (waits != null) Text(waits, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = p.attention)
+        }
+    }
+    if (selected || full) Box(Modifier.padding(start = 38.dp, bottom = 14.dp)) {
+        if (facts.isNotEmpty()) StepInFull(facts, FlowFacts.ran(flow!!, stop.stepId), onOpenChat)
+        else (if (stop.detailHidden) kept else stop.detail)?.let {
+            SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.testTag("map.stop.detail")) }
+        }
+    }
+    }
+}
+
+/** What a step does, field by field, and beneath it how it went the last time with everything it made. */
+@Composable
+private fun StepInFull(facts: List<Fact>, ran: StepRan?, onOpenChat: (String) -> Unit) {
+    val p = Nekko.palette
+    val label = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    Surface(shape = RoundedCornerShape(12.dp), color = p.surface, modifier = Modifier.fillMaxWidth().testTag("map.stop.full")) {
+        SelectionContainer {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                facts.forEach { f ->
+                    val v = f.value
+                    Column(Modifier.semantics(mergeDescendants = true) {}) {
+                        Text(factLabel(f), style = label, color = p.inkSoft)
+                        Text(
+                            factText(v), color = if (v is FactValue.Hidden) p.inkSoft else p.ink,
+                            style = if (v is FactValue.Text && v.code) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
-                detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 16, modifier = Modifier.padding(top = 4.dp).testTag("map.stop.detail")) }
+                HorizontalDivider(color = p.inkFaint.copy(alpha = 0.3f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.map_last_run), style = label, color = p.inkSoft, modifier = Modifier.semantics { heading() })
+                    if (ran == null) Text(stringResource(R.string.map_note_not_run), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+                    else {
+                        Text(ranText(ran), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (ran.status == "failure") p.danger else p.ink)
+                        ran.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.danger, modifier = Modifier.testTag("map.stop.error")) }
+                        ran.output?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.testTag("map.stop.output")) }
+                        ran.sessionId?.let { id ->
+                            TextButton(onClick = { onOpenChat(id) }, modifier = Modifier.heightIn(min = 48.dp).testTag("map.stop.chat")) { Text(stringResource(R.string.map_open_chat), color = p.accent) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Why an open automation stopped and the one thing to do about it, above its steps. A missing account or key is
+ * connected at the computer: a phone never sees one, so it says where and what.
+ */
+@Composable
+private fun ProblemBlock(problems: List<FlowProblem>, flow: AutomationFlow, computer: String, busy: Boolean, onTurnBackOn: () -> Unit) {
+    val p = Nekko.palette
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val title = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    val steps = remember(flow) { FlowModel.stopsOf(flow.workflow).filter { it.stepId != null }.associateBy { it.stepId } }
+    @Composable fun note(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+    @Composable fun act(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = p.ink)
+    @Composable fun nameOf(stop: Stop): String = stop.name ?: if (stop.hidden) stringResource(R.string.map_kept_on_computer) else stop.words?.let { wordsText(it) }.orEmpty()
+    Surface(shape = RoundedCornerShape(14.dp), color = p.surface, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("map.problem")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            problems.forEach { problem ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    when (problem) {
+                        is FlowProblem.PausedItself -> {
+                            Text(stringResource(R.string.map_paused_title, problem.failures), style = title, color = p.ink)
+                            if (problem.worked) note(stringResource(R.string.map_paused_worked))
+                            else problem.since?.let { note(stringResource(R.string.map_paused_since, dayText(context, it))) }
+                            TextButton(onClick = onTurnBackOn, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("map.turn_back_on")) {
+                                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent) else Text(stringResource(R.string.map_turn_back_on), color = p.accent)
+                            }
+                        }
+                        is FlowProblem.Needs -> {
+                            val n = problem.needs.size
+                            Text(if (n == 1) stringResource(R.string.map_needs_one) else stringResource(R.string.map_needs_many, n), style = title, color = p.ink)
+                            problem.needs.forEach { need ->
+                                Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) {}.testTag("map.need"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                        if (need.app != null) AppMark(need.app!!, 28.dp)
+                                        else Icon(if (need.kind == NeedKind.MODEL) Icons.Outlined.Memory else Icons.Outlined.Key, null, tint = p.inkSoft, modifier = Modifier.size(20.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(needName(need), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.ink)
+                                        val waiting = need.stepIds.mapNotNull { steps[it] }.map { nameOf(it) }
+                                        if (waiting.isNotEmpty()) note(stringResource(R.string.map_need_for, waiting.joinToString(", ")))
+                                        act(needAction(need, computer))
+                                    }
+                                }
+                            }
+                            note(stringResource(R.string.map_need_then))
+                        }
+                        is FlowProblem.Stopped -> {
+                            Text(stoppedText(problem, problem.step?.let { nameOf(it) }), style = title, color = if (problem.reason == null) p.danger else p.ink)
+                            if (problem.reason == StopReason.NETWORK) note(stringResource(R.string.map_stopped_network_why))
+                            if (problem.reason == StopReason.INTERRUPTED) note(stringResource(R.string.map_stopped_interrupted_why))
+                            if (problem.restDidNotRun) note(stringResource(R.string.map_stopped_rest))
+                            problem.need?.let { act(if (problem.reason == StopReason.SIGN_IN) stringResource(R.string.map_need_sign_in, needName(it), computer) else needAction(it, computer)) }
+                        }
+                    }
+                }
             }
         }
     }

@@ -560,6 +560,7 @@
   "Browse on demand": "Parcourez à la demande",
   "Browse resources": "Parcourir les ressources",
   "Browse {source}": "Parcourir {source}",
+  "Browser": "Navigateur",
   "Browser caches the app rebuilds as it goes": "Caches du navigateur que l’app reconstruit au fur et à mesure",
   "Browser origins (CORS)": "Origines de navigateur (CORS)",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "La consultation et le téléchargement de modèles, et l’installation de llama.cpp, MLX et de la voix.",
@@ -5033,5 +5034,14 @@
   "Your settings and your look are the same on every computer that syncs.": "Vos réglages et votre apparence sont les mêmes sur chaque ordinateur synchronisé.",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} ne peut pas encore modifier les automatisations ici. Ajoutez un autre modèle dans Modèles, ou utilisez Modifier.",
   "Stopped.": "Arrêté.",
-  "No answer came back. The chat shows what happened.": "Aucune réponse n’est revenue. La discussion montre ce qui s’est passé."
+  "No answer came back. The chat shows what happened.": "Aucune réponse n’est revenue. La discussion montre ce qui s’est passé.",
+  "Interactive isolation is unavailable here. Showing a static preview.": "L’aperçu interactif isolé n’est pas disponible ici. Un aperçu statique s’affiche.",
+  "Scripts are off for this shared or attached file.": "Les scripts sont désactivés pour ce fichier partagé ou joint.",
+  "Preview options": "Options de l’aperçu",
+  "Static preview": "Aperçu statique",
+  "The isolated preview did not start in time.": "L’aperçu isolé n’a pas démarré à temps.",
+  "Isolated · network blocked": "Isolé · réseau bloqué",
+  "Static preview · scripts off": "Aperçu statique · scripts désactivés",
+  "The interactive canvas could not start. Showing a static preview.": "Impossible de démarrer le canevas interactif. Un aperçu statique s’affiche.",
+  "The design is stopped.": "Le design est arrêté."
 }

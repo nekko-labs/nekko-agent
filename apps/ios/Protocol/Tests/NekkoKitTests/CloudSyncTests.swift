@@ -39,6 +39,9 @@ final class CloudSyncTests: XCTestCase {
         var sessions = 0
         /// The account's feature switches, as `/v1/auth/me` answers them.
         var features: JSONValue = .object([:])
+        var previewBatches: [Int] = []
+        var previewPayloads = 0
+        var omitPreviewBatch = false
         /// Change an answer before the phone sees it: (method, path, body).
         var rewrite: ((String, String, inout JSONValue) -> Void)?
         let lock = NSLock()
@@ -106,7 +109,19 @@ final class CloudSyncTests: XCTestCase {
             case ("GET", "/v1/sync/pull"):
                 let since = Int64(q.first { $0.name == "since" }?.value ?? "0") ?? 0
                 let page = objects.filter { $0.seq > since }.sorted { $0.seq < $1.seq }
-                return (200, .object(["objects": .array(page.map(wire)), "next": .int(page.last?.seq ?? since), "more": .bool(false)]))
+                let deferred = q.contains { $0.name == "previews" && $0.value == "defer" }
+                let rows = page.map { record -> JSONValue in
+                    let row = wire(record)
+                    guard record.collection == "library-preview", case .object(var fields) = row else { return row }
+                    if deferred { fields.removeValue(forKey: "blob") } else { previewPayloads += 1 }
+                    return .object(fields)
+                }
+                return (200, .object(["objects": .array(rows), "next": .int(page.last?.seq ?? since), "more": .bool(false), "previewBatches": .bool(deferred)]))
+            case ("POST", "/v1/sync/previews"):
+                let ids = b["objectIds"]?.array?.compactMap { $0.string } ?? []
+                previewBatches.append(ids.count)
+                let found = objects.filter { !omitPreviewBatch && $0.collection == "library-preview" && ids.contains($0.objectId) }
+                return (200, .object(["objects": .array(found.map(wire))]))
             case ("POST", "/v1/sync/push"):
                 guard proven != nil, proven == keyrings.keys.max() else { return (403, .object(["error": .string("needs-synced-device")])) }
                 var results: [JSONValue] = []

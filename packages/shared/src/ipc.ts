@@ -424,6 +424,7 @@ export const IpcChannels = {
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
+  fileImageThumbnails: 'file:imageThumbnails',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -804,6 +805,7 @@ export const IpcChannels = {
   syncDeleteAll: 'sync:deleteAll',
   // The files Library lists on this computer, for Library sync (crates/nekko-cloud, #2748).
   librarySync: 'library:sync',
+  libraryPreviews: 'library:previews',
   // Nekko Cloud organizations and the shared computer fleet (crates/nekko-cloud).
   orgList: 'org:list',
   orgCreate: 'org:create',
@@ -1089,6 +1091,7 @@ export interface NekkoApi {
    * when Library sync is open to the account (`status.library` is not null).
    * Merged with what it already knows; a file leaves only when it is gone from disk.
    */
+  libraryPreviews?(items: import('./cloud.js').LibraryPreviewRequest[]): Promise<Record<string, string>>;
   librarySync(files: import('./cloud.js').LibrarySyncFile[]): Promise<import('./cloud.js').CloudStatus>;
   /** Organizations you belong to and invites waiting for you. */
   orgList(): Promise<import('./cloud.js').OrgList>;
@@ -1753,6 +1756,10 @@ export interface NekkoApi {
   listAgentItems?(): Promise<import('./storage.js').AgentItems>;
   /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
+  /** Desktop only: the sites the browser that keeps web task sign-ins holds something for. Absent in the Local Web UI. */
+  webTaskSites?(): Promise<string[]>;
+  /** Desktop only: forget one site's sign-in in that browser, or every site's. */
+  webTaskSignOut?(site?: string): Promise<void>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */
@@ -1765,6 +1772,7 @@ export interface NekkoApi {
   readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
+  readImageThumbnails?(items: { path: string; chat: string }[]): Promise<(FileContent | null)[]>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).

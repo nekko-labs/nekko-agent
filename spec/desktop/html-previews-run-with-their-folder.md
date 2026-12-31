@@ -9,6 +9,14 @@ area: desktop
 
 Requested 2026-11-11: "when opening a design in the library, it doesn't load since it's html. We need to support a webserver for these." A design an agent writes is a page plus its own stylesheet, scripts, images and fonts. The preview drew only the page's text, with scripts off and nothing else allowed to load, so most designs opened as unstyled text. A preview should show the design as it would look in a browser, without giving the page the app, the user's sign-ins or the network. Decision: [0085](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0085-html-previews-are-served-with-their-folder.md).
 
+## Interactive on open (implemented in the shared desktop and Local Web UI renderer, not released)
+
+A generated HTML page should work when opened, including when its chat runs on another computer. A glance at a card must not run that page.
+
+- A complete connected-computer output or generated board concept runs from its authorized HTML text alone. The host holds at most 5 MB per copy in the existing bounded preview registry. No path is resolved, no sibling is served, and no internet or editing switch is offered. The frame and response restrict scripts to inline code without an app origin. Closing, stopping and reloading release the old address, even when the host answers late.
+- Reload starts over offline. Preview options → Static preview removes the running frame, unlike pausing its animation. Open interactive preview starts it again. A missing, refusing or timed-out host explains why the preview is static. Never enable scripts directly on the static document.
+- Shared files and recognized attachments start static and require an explicit choice to run the copy. Incomplete remote copies are not run. Inline examples, cards, Library tile frames and hidden HTML thumbnail captures do not run page scripts. This does not change external website links, native phone viewers or the existing WebRTC limitation below.
+
 ## Behavior
 
 - Previewing a `.html`/`.htm` file in Library or the file pane serves it from a local web server together with its folder, and frames that address live. Scripts (including module scripts), linked stylesheets, images, fonts, media and fetches of files in the folder work. A saved edit reloads the frame.

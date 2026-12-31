@@ -50,6 +50,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 - A later draft of the same automation in the chat takes the buttons off the earlier card.
 - **What is missing** comes back to the agent as a list, with nothing shown to the person: no time, no repository, no work. It asks for that and does not guess. A request with neither work nor a start ends in a question.
 - **Asking first** `[implemented 2026-12-30; drafter and card tests, not tried with a live model]`. "Show me before you send it" drafts an **Ask me** step ([the step that waits for a yes](#the-step-that-waits-for-a-yes-5806)). The agent marks a step `ask_me` and writes the question; the drafter adds the result of the step before it, so the person sees the thing itself and not the agent's words about it. A no stops the run or goes back to a named step, never on. Refused with what to do instead: an ask with nothing after it, a step that both works and asks, one that shows a step no longer before it, and one in an automation that works in a pull request's checkout, which cannot wait. The card names the step whose result is shown and says where a no goes. A change that takes the step out says **It will no longer wait for your yes here.**
+- **An approval that would not happen is refused.** A step that says it waits for the user, without `ask_me`, does not stop the run. The check knows common English wordings only; for other wordings, the agent is told that nothing in the draft waits whenever the work may change something.
 - **What it may do** starts at reading (files, web pages, and git and GitHub held to reads). Changing files, running commands and connected apps are drafted only when the work needs them, and the card says so.
 - **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
 - **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
@@ -73,14 +74,23 @@ Say in a chat what should happen by itself, or what should change about an autom
 
 `scripts/automation-drafts/requests.json` holds 42 fixed requests, from one line to a long paragraph, in English, German and Japanese, with changes to existing automations and requests that must end in a question. `scripts/automation-drafts/run.mjs` gives them to a model with a chat's own system prompt and tool list and the real drafter, and counts those that come out right.
 
-| Model | Where | Right | Date |
-| --- | --- | --- | --- |
-| Qwen3 8B, Q4_K_M, llama.cpp b12900, temperature 0.7, one run | Local | 19 of 38 | 2026-12-29 |
-| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | |
+`held-out.json` holds 30 more, asked only to check a change made with the first set in view. Never tune to one of them.
 
-- The local number is after two rounds of work on the tool's text and the drafter, done with this same set in view: 11, then 13 (both at temperature 0 with a short stand-in system prompt), then 19. So it flatters the model a little, and half is not good enough to rely on an 8B model.
-- The numbers above are from the 38 requests before the four on asking first were added (2026-12-30). Those four are `[not measured]`.
-- What it still gets wrong: weekdays or one day drafted as every day, a time that was said left out, a time made up when none was said, too much access for work that only reads, and changes to an automation it does not know by name. The card shows all of these before anything is saved.
+| Model | Where | Asked | Fixed set, before | Fixed set, after | Held out, before | Held out, after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen3 8B, Q4_K_M | Local | 3 times each | 45 of 126 (36%) | 75 of 126 (60%) | 24 of 90 (27%) | 49 of 90 (54%) |
+| Qwen3.8 27B, Q4_K_M | Local | Once each | 34 of 42 | 38 of 42 | 26 of 30 | 27 of 30 |
+| A cloud model | Cloud | `[not measured]`: no model provider key was available to the run | | | | |
+
+- Measured 2026-12-31 with llama.cpp at temperature 0.7, all 42 requests with the four on asking first. "Before" is the tool as of #6214. An earlier single run of Qwen3 8B gave 19 of 38 (2026-12-29).
+- The fixed set was in view while the tool's text and the drafter were changed, so its "after" flatters them. The held-out set was not. One run of the 27B model is noisy: a difference of one is none.
+- **What made the difference:**
+  - A model writes the fields in the order they are listed and skips those it has passed. The time now comes after the days, and the steps after both.
+  - Access names both answers, `look_and_report` and `edit_or_post`. A small model set a yes or no to yes by habit.
+  - The call starts with the user's own words for when (`when_said`). If they name days and the start is every day, the drafter sends the call back; it never corrects it unseen.
+  - A step that only says it waits for the user's approval is refused, because the run would go straight on and send.
+  - A change of days keeps the time the automation has, and a new one named like one there is shows what is there.
+- **Still wrong on the 8B model:** some work is done at once and not drafted (checks that fail, a date), a time is sometimes made up, and changes to an automation called only by its name are mostly missed: the model does not know the names. The card shows a wrong draft before anything is saved, and an 8B model is not good enough to rely on.
 - To measure a cloud model: `node scripts/automation-drafts/run.mjs --url <endpoint>/v1 --model <name> --key-env <variable>`.
 
 ## Rules for every screen
@@ -203,7 +213,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 **Status: implemented on the computer, with engine and page tests, and on iPhone and Android ([Answering from a phone](#answering-from-a-phone-5806)).**
 
 - An `approve` step shows `run` (a template) and `files` (in the automation's folder, links followed, at most 10 of 50 MB), and stops the run as `waiting`. What it shows is never shortened: too much is refused.
-- **The run is saved, not held.** Where it was (steps as they were, outputs so far, the event without its webhook secret) goes to `workflow-paused.json`; the task ends, and with it the turn and any model. A restart keeps it waiting. Edits to the automation apply from its next run.
+- **The run is saved, not held.** Where it was (steps as they were, outputs so far, the event without its webhook secret) goes to `workflow-paused.json`, which only the owner can read, moves with the run history when profiles are turned on, and goes with **Delete everything** (#6133); the task ends, and with it the turn and any model. A restart keeps it waiting. Edits to the automation apply from its next run.
 - **`workflow:answer { runId, hash, yes, text? }`.** `hash` names the exact question, and claiming it is one write under the file lock, so the first answer wins. The answers `answered`, `expired` and `changed` say why one did not count.
 - **A yes covers the bytes shown.** Files are hashed when asked, when answered, before the step right after the yes, and again before anything is sent. A different file asks again.
 - **Nothing sends without it.** An action marked `sends` (`gmail.sendDraft`) runs only after a yes in the same run. It spends that yes, and is tried once whatever its retries. This binds the yes to the run, not to the draft's contents in Gmail, which the engine cannot see.
@@ -214,7 +224,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### Setup, and the kinds of message (#5816)
 
-**Status: implemented on the computer, with engine and page tests. Phones still show the run's plain message only.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs) (behind New automations); with the switch off they show the run's plain message only.**
 
 - **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
 - **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
@@ -236,7 +246,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### Pausing itself (#5816)
 
-**Status: implemented on the computer, with engine and page tests. Phones show it as off, without the reason.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs), with **Turn it back on**; with the switch off they show it as off, without the reason.**
 
 - **After 3 failures in a row** (`FAILURES_BEFORE_PAUSE`) of runs nobody started by hand, an automation turns itself off. Schedules and events both count, and so does a run that went in circles.
 - **What does not count:** unfinished setup, signed out, no network, interrupted, too many waiting, waiting for a yes, a no, no answer, and cancelled. These leave the count as it was. A success resets it, also one started by hand, and so does changing the steps or turning it on.
@@ -256,7 +266,7 @@ iPhone and Android have the same features, each in its own platform's style.
 
 ### What a phone may change (#5832)
 
-**Status: implemented on the computer; tested with a simulated phone against the real daemon. The phones use it to answer a waiting step (#5806); the Android map makes and changes them from a draft (#5836); the iPhone's does not yet** (#5834, #5839, #5840).
+**Status: implemented on the computer; tested with a simulated phone against the real daemon. The phones use it to answer a waiting step (#5806); the iPhone and Android maps make and change them from a draft (#5834, #5836)** (also #5839, #5840).
 
 - **One yes on the computer for each phone.** The first time a phone tries to make, change, delete or stop an automation, the computer refuses it with `automations-ask` and asks its owner. The question says that automations keep running after the phone is gone and can run commands and use connected accounts. **Not now** has the focus, so Enter is never a yes. After a no, the same phone cannot ask again for 10 minutes.
 - **What the yes does not replace.** The Change switch must be on, and every change carries a fresh signed proof. The yes is held for the key that signed the asking call; another key needs its own.

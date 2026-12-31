@@ -19,7 +19,7 @@ final class LiveCardTests: XCTestCase {
             chat("f", .failed, finished: 60), chat("d-old", .done, finished: 600), chat("d-new", .done, finished: 60),
             chat("w", .watching), chat("r", .working), chat("n", .needsYou),
         ])!
-        XCTAssertEqual(card.chats.map(\.id), ["n", "r", "w", "d-new", "d-old", "f"])
+        XCTAssertEqual(card.chats.map(\.id), ["n", "f", "r", "w", "d-new", "d-old"], "the order its headline is picked in")
         XCTAssertEqual(card.focusId, "n")
     }
 
@@ -51,9 +51,15 @@ final class LiveCardTests: XCTestCase {
     }
 
     func testDropsOldFinishedChats() {
-        let card = build([chat("old", .done, finished: 2 * 3600 + 60), chat("older", .failed, finished: 5 * 3600), chat("ok", .done, finished: 2 * 3600 - 60)])!
-        XCTAssertEqual(card.chats.map(\.id), ["ok"])
+        let card = build([chat("old", .done, finished: 2 * 3600 + 60), chat("older", .failed, finished: 5 * 3600), chat("ok", .done, finished: 2 * 3600 - 60),
+                          chat("new", .done, finished: 15 * 60)])!
+        XCTAssertEqual(card.chats.map(\.id), ["new", "ok"])
         XCTAssertEqual(card.more, 0)
+    }
+
+    func testLeavesFifteenMinutesAfterTheLastFinish() {
+        XCTAssertNil(build([chat("a", .done, finished: 15 * 60 + 1), chat("b", .failed, finished: 20 * 60)]))
+        XCTAssertNotNil(build([chat("a", .done, finished: 15 * 60 + 1), chat("w", .watching)]))
     }
 
     func testNilWhenNothingLeftOrLevelNone() {
@@ -266,6 +272,21 @@ final class LiveCardTests: XCTestCase {
             if let at = c["finishedAt"] as? Double { XCTAssertEqual(state.chats[0].finishedAt, Date(timeIntervalSinceReferenceDate: at), name) }
             if let at = c["startedAt"] as? Double { XCTAssertEqual(state.chats[0].startedAt, Date(timeIntervalSinceReferenceDate: at), name) }
         }
+        for c in try XCTUnwrap(root["headline"] as? [[String: Any]]) {
+            let name = c["name"] as? String ?? ""
+            let headline = try decode(LiveCardState.self, c["json"] ?? [:]).headline(at: now)
+            let kind: String
+            switch headline {
+            case .needsYou: kind = "needsYou"
+            case .failed: kind = "failed"
+            case .working: kind = "working"
+            case .watching: kind = "watching"
+            case .allDone: kind = "allDone"
+            case .none: kind = "none"
+            }
+            XCTAssertEqual(kind, c["headline"] as? String, name)
+            XCTAssertEqual(headline.chat?.id, c["chat"] as? String, name)
+        }
         for c in try XCTUnwrap(root["shortTitle"] as? [[String]]) { XCTAssertEqual(shortTitle(c[0]), c[1], c[0]) }
         for c in try XCTUnwrap(root["closeWord"] as? [[Any]]) {
             XCTAssertEqual(closeWord(for: c[0] as? String ?? "?", failed: c[1] as? Bool ?? false), c[2] as? String, "\(c[0])")
@@ -307,5 +328,37 @@ final class LiveCardTests: XCTestCase {
         s.listening = false
         s.heard = LiveCardVoice.listening
         XCTAssertFalse(LiveCardVoice.capturing(s))
+    }
+
+    /// Allow is offered on the card only for a call it shows whole.
+    func testReviewIsReadyOnlyForACallThatFitsTheCard() {
+        func review(_ name: String, _ input: [String: JSONValue]) -> CardReview { .of(ToolCall(id: "c1", name: name, input: input)) }
+        XCTAssertEqual(review("bash", ["command": "npm test", "description": "Run the tests"]), CardReview(callId: "c1", phase: .ready, text: "npm test"))
+        XCTAssertEqual(review("web_fetch", ["url": "https://example.com"]).phase, .ready)
+        XCTAssertEqual(review("bash", ["command": .string(String(repeating: "x", count: CardReview.maxText))]).phase, .ready)
+        for (why, input) in [
+            ("too long", ["command": .string(String(repeating: "x", count: CardReview.maxText + 1))]),
+            ("a second line", ["command": "npm test\nrm -rf ~"]),
+            ("text that reads backwards", ["command": "echo \u{202E}fdp.exe"]),
+            ("a character nobody sees", ["command": "rm\u{200B} -rf"]),
+            ("what the file would hold", ["path": "a.txt", "content": "hi"]),
+            ("another argument", ["command": "ls", "cwd": "/"]),
+            ("an argument with no line of its own", ["text": "hello"]),
+            ("nothing", [:]),
+        ] as [(String, [String: JSONValue])] {
+            XCTAssertEqual(review("bash", input), CardReview(callId: "c1", phase: .tooLong), why)
+        }
+    }
+
+    func testTheCallUnderReviewKeepsTheHeadline() throws {
+        var card = try XCTUnwrap(build([chat("a", .needsYou), chat("b", .needsYou)]))
+        card.chats[0].callId = "1"
+        card.chats[1].callId = "2"
+        XCTAssertEqual(card.headline(at: now).chat?.id, "a")
+        card.review = CardReview(callId: "2", phase: .reading)
+        XCTAssertEqual(card.headline(at: now).chat?.id, "b")
+        card.review = CardReview(callId: "gone", phase: .reading)
+        XCTAssertEqual(card.headline(at: now).chat?.id, "a")
+        XCTAssertEqual(try JSONDecoder().decode(LiveCardState.self, from: JSONEncoder().encode(card)), card, "the review survives ActivityKit")
     }
 }

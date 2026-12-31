@@ -92,7 +92,7 @@ fun rememberChatPreviews(vm: ChatViewModel, folder: String?, computerId: String?
     val entries = view?.library.orEmpty()
     return remember(vm.previews, folder, entries, computerId, computerName, openLibrary) {
         val library = if (app != null && openLibrary != null && entries.isNotEmpty()) {
-            ChatLibrary(entries, computerId, computerName, { app.libraryFiles.thumbBytes(it.key) }, { openLibrary(it.key) })
+            ChatLibrary(entries, computerId, computerName, app.libraryFiles::picture, { openLibrary(it.key) })
         } else null
         vm.previews.with(folder, library)
     }

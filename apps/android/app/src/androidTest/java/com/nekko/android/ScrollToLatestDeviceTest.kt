@@ -40,6 +40,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -48,6 +49,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -138,6 +141,24 @@ class ScrollToLatestDeviceTest {
         compose.onNodeWithTag("chat.scrollToLatest").assertIsDisplayed()
     }
 
+    /** Long turns fold to a line, so a page can add almost nothing: scrolling alone still reaches the first prompt (#6223). */
+    @Test fun scrollingBackThroughLongTurnsReachesTheFirstPrompt() {
+        computer.longTurns = true
+        open()
+        compose.waitUntil(15_000) { visibleText("Result 5.12") }
+        settle()
+        var swipes = 0
+        while (swipes < 40 && !visibleText("Request 1:")) {
+            compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = height * 0.3f, durationMillis = 300) }
+            settle()
+            swipes += 1
+            if (swipes == 3) shot("long-turns-scrolling")
+        }
+        shot("long-turns-first")
+        if (before) return
+        assertEquals("after $swipes swipes, with no button pressed", true, visibleText("Request 1:"))
+    }
+
     @Test fun emptyChatHasNoPill() {
         computer.empty = true
         open()
@@ -199,6 +220,29 @@ class ScrollToLatestDeviceTest {
 
     private class FakeComputer {
         var empty = false
+        /** Five turns of 80 messages, nearly all tool steps: a page of them folds to one line. */
+        var longTurns = false
+
+        private fun page(before: Int, limit: Int) = buildJsonObject {
+            val from = maxOf(0, before - limit)
+            meta().forEach { (key, value) -> put(key, value) }
+            put("omittedMessages", from)
+            put("messages", buildJsonArray {
+                for (i in from until before) add(buildJsonObject {
+                    put("id", "m-$i")
+                    val turn = i / 80 + 1
+                    when {
+                        i % 80 == 0 -> { put("role", "user"); put("content", "Request $turn: check the next part of the project.") }
+                        i % 80 == 79 -> { put("role", "assistant"); put("content", (1..12).joinToString("\n\n") { "Result $turn.$it: this part of the project was checked and works as it should." }) }
+                        i % 2 == 1 -> {
+                            put("role", "assistant"); put("content", "")
+                            put("toolCalls", buildJsonArray { add(buildJsonObject { put("id", "c-$i"); put("name", "read_file"); put("input", buildJsonObject { put("path", "notes.txt") }) }) })
+                        }
+                        else -> { put("role", "tool"); put("content", ""); put("toolResult", buildJsonObject { put("toolCallId", "c-${i - 1}"); put("output", "ok") }) }
+                    }
+                })
+            })
+        }
         private val events = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
         private fun meta() = buildJsonObject {
             put("id", "s1"); put("title", "Project notes"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("updatedAt", 1)
@@ -234,7 +278,13 @@ class ScrollToLatestDeviceTest {
             override fun close() { status.value = RelayStatus(RelayState.IDLE) }
             override fun nudge() {}
             override fun reconnect() {}
-            override suspend fun call(channel: String, vararg args: JsonElement) = answer(channel)
+            override val sessionPages get() = longTurns
+            override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
+                if (channel != Channels.SESSION_PAGE) return answer(channel)
+                val before = args.getOrNull(1)?.jsonPrimitive?.content ?: return page(400, 40)
+                delay(400)
+                return page(before.removePrefix("m-").toInt(), args[2].jsonPrimitive.int)
+            }
             override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = answer(channel)
         }
     }

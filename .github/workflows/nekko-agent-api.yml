@@ -30,6 +30,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/nekko-agent-api/package-lock.json
       - run: npm ci
+      - run: node --test scripts/guards.test.mjs
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

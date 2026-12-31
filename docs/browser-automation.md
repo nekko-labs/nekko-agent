@@ -87,3 +87,11 @@ Every web task prompt goes through `Approver::approve_detailed` (or `approve_dow
 A no with a reason is `tool:approve` with `{ via: 'this computer', reason }` as its fourth argument. The route drops a reason that is not one of `DECLINE_REASONS` (`crates/nekko-web/src/web_task.rs`), the audit trail keeps it in `by`, and the tool reads it once with `Approver::decline_reason` to tell the model in fixed words.
 
 Evidence: `node scripts/web-task-cards-evidence.cjs` (hidden window, before and after, both themes).
+
+### Settings > Browser
+
+The kept profile lives in the Electron main process, so the panel talks to the window shell, not the engine: `webTask:signedInSites` and `webTask:signOut` (`apps/desktop/src/webTaskBrowser.ts`), handled in `main/index.ts` for the app's own windows only and answered by `signedInSites` and `signOut` on the browser bridge. They are not engine channels and a phone cannot call them.
+
+The never-use list is the `webTaskBlockedSites` setting. The daemon copies it into `ToolContext::web_task_blocked` when a turn starts; `start_task` and the site stop check it with `web_task::blocked_site`.
+
+Evidence: `node scripts/browser-settings-evidence.cjs` (hidden window, both themes; the panel is new, so no before).

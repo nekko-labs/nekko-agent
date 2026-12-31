@@ -560,6 +560,7 @@
   "Browse on demand": "Explora cuando haga falta",
   "Browse resources": "Explorar recursos",
   "Browse {source}": "Explorar {source}",
+  "Browser": "Navegador",
   "Browser caches the app rebuilds as it goes": "Cachés del navegador que la app vuelve a crear sobre la marcha",
   "Browser origins (CORS)": "Orígenes del navegador (CORS)",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "Explorar y descargar modelos, e instalar llama.cpp, MLX y voz.",
@@ -5033,5 +5034,14 @@
   "Your settings and your look are the same on every computer that syncs.": "Tus ajustes y tu aspecto son los mismos en todos los ordenadores que se sincronizan.",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} todavía no puede cambiar automatizaciones desde aquí. Añade otro modelo en Modelos o usa Editar.",
   "Stopped.": "Detenido.",
-  "No answer came back. The chat shows what happened.": "No llegó ninguna respuesta. El chat muestra qué pasó."
+  "No answer came back. The chat shows what happened.": "No llegó ninguna respuesta. El chat muestra qué pasó.",
+  "Interactive isolation is unavailable here. Showing a static preview.": "La vista previa interactiva aislada no está disponible aquí. Se muestra una vista previa estática.",
+  "Scripts are off for this shared or attached file.": "Los scripts están desactivados para este archivo compartido o adjunto.",
+  "Preview options": "Opciones de vista previa",
+  "Static preview": "Vista previa estática",
+  "The isolated preview did not start in time.": "La vista previa aislada tardó demasiado en iniciarse.",
+  "Isolated · network blocked": "En aislamiento · red bloqueada",
+  "Static preview · scripts off": "Vista previa estática · scripts desactivados",
+  "The interactive canvas could not start. Showing a static preview.": "No se pudo iniciar el lienzo interactivo. Se muestra una vista previa estática.",
+  "The design is stopped.": "Se ha detenido el diseño."
 }

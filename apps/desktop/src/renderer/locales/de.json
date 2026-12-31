@@ -560,6 +560,7 @@
   "Browse on demand": "Bei Bedarf stöbern",
   "Browse resources": "Ressourcen ansehen",
   "Browse {source}": "{source} durchstöbern",
+  "Browser": "Browser",
   "Browser caches the app rebuilds as it goes": "Browser-Caches, die die App nebenbei neu aufbaut",
   "Browser origins (CORS)": "Browser-Ursprünge (CORS)",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "Modelle ansehen und herunterladen sowie llama.cpp, MLX und Sprache installieren.",
@@ -5033,5 +5034,14 @@
   "Your settings and your look are the same on every computer that syncs.": "Deine Einstellungen und dein Aussehen sind auf jedem synchronisierten Computer gleich.",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} kann Automatisierungen hier noch nicht ändern. Füge unter Modelle ein anderes Modell hinzu oder nutze Bearbeiten.",
   "Stopped.": "Gestoppt.",
-  "No answer came back. The chat shows what happened.": "Es kam keine Antwort. Der Chat zeigt, was passiert ist."
+  "No answer came back. The chat shows what happened.": "Es kam keine Antwort. Der Chat zeigt, was passiert ist.",
+  "Interactive isolation is unavailable here. Showing a static preview.": "Eine isolierte interaktive Vorschau ist hier nicht verfügbar. Die Vorschau ist statisch.",
+  "Scripts are off for this shared or attached file.": "Für diese freigegebene oder angehängte Datei sind Skripte deaktiviert.",
+  "Preview options": "Vorschauoptionen",
+  "Static preview": "Statische Vorschau",
+  "The isolated preview did not start in time.": "Die isolierte Vorschau ist nicht rechtzeitig gestartet.",
+  "Isolated · network blocked": "Isoliert · Netzwerk gesperrt",
+  "Static preview · scripts off": "Statische Vorschau · Skripte aus",
+  "The interactive canvas could not start. Showing a static preview.": "Die interaktive Leinwand konnte nicht gestartet werden. Die Vorschau ist statisch.",
+  "The design is stopped.": "Das Design wurde angehalten."
 }

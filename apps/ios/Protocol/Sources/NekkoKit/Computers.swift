@@ -825,6 +825,7 @@ public final class ComputersStore {
         if wasActive { disconnect() } else { dropLink(id) }
         store.set(Self.secretKey(id), nil)
         store.set(FleetUsageModel.snapshotKey(id), nil)
+        store.set(AutomationMapModel.cacheKey(id), nil)
         chatListCache?.remove(id)
         if wasActive {
             drafts.load(nil)
@@ -1377,11 +1378,13 @@ public final class ComputersStore {
     /// A chip tap (`focus`) or the close button under a finished chat (`dismiss`) on
     /// the card, so the card the computer pushes shows the same. A computer from
     /// before `card:set` refuses it; the card on this phone has it either way.
-    public func cardAction(focus: String? = nil, dismiss: String? = nil) async {
+    /// `seen`: the user was in the app, so errors up to now stop leading the card.
+    public func cardAction(focus: String? = nil, dismiss: String? = nil, seen: Bool = false) async {
         guard let c = client else { return }
         var args: [String: JSONValue] = [:]
         if let focus { args["focus"] = .string(focus) }
         if let dismiss { args["dismiss"] = .string(dismiss) }
+        if seen { args["seen"] = .bool(true) }
         _ = try? await c.call(Channels.cardSet, [.object(args)], timeout: 15)
     }
 

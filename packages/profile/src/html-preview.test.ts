@@ -43,6 +43,22 @@ const raw = (port: number, path: string) => new Promise<number>((resolve, reject
 });
 
 describe('html preview server', () => {
+  it('serves authorized text only, with no sibling, edit or internet capability', async () => {
+    const s = server();
+    const source = '<script>document.body.textContent = 42</script>';
+    const { port, path, id } = await s.serve('', { source, internet: true, controls: true, edit: true });
+    const response = await get(port, path);
+    expect(await response.text()).toBe(withStorageShim(source));
+    expect(response.headers.get('content-security-policy')).toContain("connect-src 'none'");
+    expect(response.headers.get('content-security-policy')).toContain('sandbox allow-scripts');
+    expect(s.allowsInternet(id)).toBe(false);
+    expect((await get(port, '/' + id + '/other.html')).status).toBe(404);
+    s.release(id);
+    expect((await get(port, path)).status).toBe(404);
+    await expect(s.serve('index.html', { source, internet: false })).rejects.toThrow(HtmlPreviewRefusal);
+    await expect(s.serve('', { source: 'x'.repeat(5 * 1024 * 1024 + 1), internet: false })).rejects.toThrow(HtmlPreviewRefusal);
+  });
+
   it('serves the page with its folder, and a policy that keeps it local', async () => {
     const { site } = design();
     const s = server();

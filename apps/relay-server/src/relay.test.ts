@@ -552,6 +552,62 @@ describe('relay v2 routing', () => {
       expect(sent.map((p) => p.body)).toEqual(['1 chat stopped with an error.']);
     });
 
+    it('leaves a quiet finish to the card while one is up, and to the notification once Apple says it is gone', async () => {
+      const sent: PushPayload[] = [];
+      const cards: string[] = [];
+      let up = true;
+      const pushSender: PushSender = {
+        enabled: true,
+        send: async (_t, _p, payload) => void sent.push(payload),
+        sendCard: async (_t, push) => {
+          cards.push(push.event);
+          if (!up) return 'gone';
+        },
+      };
+      const { url } = await startRelay({ pushSender });
+      const agent = await connect(url, { room: 'card', role: 'agent', key: 'k' });
+      const c = await connect(url, { room: 'card', role: 'client', key: 'k' });
+      await c.next();
+      await agent.next();
+      c.send({ type: 'register-push', token: 'a'.repeat(64), platform: 'ios', deviceId: phone(1) });
+      await c.next();
+      c.send({ type: 'register-card', deviceId: phone(1), token: 'b'.repeat(64), startToken: 'c'.repeat(64), level: 'standard', computerId: 'm', computerName: 'Mac' });
+      await settle();
+      c.ws.close();
+      await agent.next();
+      const card = (type = 'card') => agent.send({ type, state: { chats: [{ id: 's1', state: 'working' }] } });
+      const ended = (kind: string, n: number) => agent.send({ type: 'notify', kind, tag: chat(n), quiet: true });
+
+      ended('finished', 1);
+      card();
+      await settle();
+      expect(sent).toEqual([]);
+      // An error still lights the screen, with the count the card already had; so does the last word.
+      ended('failed', 2);
+      agent.send({ type: 'notify', kind: 'idle' });
+      await settle();
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([
+        ['1 chat finished, 1 stopped with an error.', 'active'],
+        ['All done. 1 chat finished, 1 stopped with an error.', undefined],
+      ]);
+
+      // Swiped away: the finish only the card was told comes as the notification.
+      sent.length = 0;
+      up = false;
+      ended('finished', 3);
+      card();
+      await settle();
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([['2 chats finished, 1 stopped with an error.', 'passive']]);
+      ended('finished', 4);
+      await settle();
+      expect(sent.at(-1)!.body).toBe('3 chats finished, 1 stopped with an error.');
+      // And no new card until the phone registers again.
+      cards.length = 0;
+      card('card-start');
+      await settle();
+      expect(cards).toEqual([]);
+    });
+
     it('tells an agent that it knows idle', async () => {
       const { url } = await startRelay();
       const ws = new WebSocket(`${url}/relay?${new URLSearchParams({ room: 'caps', role: 'agent', key: 'k' })}`);

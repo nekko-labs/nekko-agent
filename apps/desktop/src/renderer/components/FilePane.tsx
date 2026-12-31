@@ -1,3 +1,4 @@
+import { isAttachedFile } from '../sessionCache.js';
 import { remoteRef } from '../remoteArtifact.js';
 import { RemoteOutput } from './RemoteOutput.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -128,13 +129,16 @@ function PdfPreview({ data, name }: { data: string; name: string }) {
 export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
   useTexts();
   const remote = remoteRef(props.path);
-  return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} />;
+  const shared = useStore(s => s.sharedCopies?.some(copy => copy.path.toLowerCase() === props.path.toLowerCase()));
+  return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} external={props.external || shared} />;
 }
 
 /** Where a pane's saves go instead of the file (#4678): `leaving` is the last one, as the pane closes. */
 export type SaveTo = (text: string, kind: 'auto' | 'manual' | 'leaving') => Promise<void>;
 
-function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo, live }: {
+function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo, live, external, staticNote }: {
+  external?: boolean;
+  staticNote?: string;
   path: string;
   /** The share this file is a copy of, to edit or watch it together with others (#2751). */
   live?: LiveTarget;
@@ -174,7 +178,7 @@ function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo
   }, []);
   if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} live={live} />;
+  return <HostFilePane key={current.path} path={current.path} external={external || isAttachedFile(path)} staticNote={staticNote} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} live={live} />;
 }
 
 /** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
@@ -193,7 +197,7 @@ function MissingFile({ path, checked }: { path: string; checked?: string }) {
   );
 }
 
-function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo, live: target }: { path: string; live?: LiveTarget; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo, live: target, external, staticNote }: { path: string; external?: boolean; staticNote?: string; live?: LiveTarget; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
   const saver = useRef(saveTo);
   saver.current = saveTo;
   const isMd = /\.(md|markdown)$/i.test(path);
@@ -731,7 +735,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
           ) : binary ? (
             <p className="p-4 text-xs text-ink-faint">{tx("Binary file, can't display as text.")}</p>
           ) : isHtml && preview ? (
-            <ArtifactPreview source={content} title={name} path={path} reloadKey={saved?.at ?? 0} onTextEdit={editable && !/\.svg$/i.test(path) ? textEdit : undefined} />
+            <ArtifactPreview external={external || isAttachedFile(path)} staticNote={staticNote} source={content} title={name} path={path} reloadKey={saved?.at ?? 0} onTextEdit={editable && !/\.svg$/i.test(path) ? textEdit : undefined} />
           ) : isMermaid && preview ? (
             <MermaidDiagram code={content} canvas />
           ) : isMd && preview ? (

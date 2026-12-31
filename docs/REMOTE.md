@@ -521,9 +521,14 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
-> list's view menu. **Experience** picks Simple or Advanced, the **Tone** of models running on this
-> phone (Default, Friendly, Professional, Concise or Explanatory; agents on your computer keep its
-> own tone) and the look. **Skills** lists your computer's skills: type `/name` in a chat to run one.
+> list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
+> themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or
+> Explanatory, each with a sample answer), Simple or Advanced, and **Working steps**: Smart shows the
+> steps of coding requests and folds other chats, or always show or fold them. A tone you pick is saved
+> on the connected computer and for chats that run on this phone; the line under the sample says which.
+> While the computer is not connected it changes only this phone's chats, and a computer on an older
+> version says it needs an update. **Skills** lists your computer's skills: type `/name` in a chat to
+> run one.
 >
 > **Vibration** (Android): while the app is open, the phone vibrates when the agent needs your
 > approval (two pulses) or asks you a question (one long pulse). In **Settings → Vibration** you can
@@ -765,17 +770,13 @@ inference or close the native apps' remaining feature and release gaps; see the
 
 **The native iPhone app** (`apps/ios`, SwiftUI) runs chats over the encrypted relay, and
 adds what only iOS can: one **Live Activity** card for all your chats on the Lock Screen and in
-the Dynamic Island (only ever one, tied to the active computer; while the app runs its counts
-cover every chat the chat list shows, and its header says so: "All computers"). The current
-[status dashboard](voice.md#from-the-status-dashboard) replaces tappable chat chips with
-Building, Need input and Done counts, primary **Talk to Nekko**, and secondary **Open app**.
-On iOS 18+ voice requires authentication; on iOS 17 it opens the list without automatic
-listening. The dashboard replaces the old focused-chat microphone and chip actions;
-review chats and approvals in the app. **Settings → Live Activities** still offers None,
-Minimal, Standard and Detailed; Minimal removes chat text from push payloads, whereas
-Standard/Detailed still permit it even though the dashboard draws counts. Native/device
-verification for the redesign remains incomplete; background push delivery requires
-APNs configuration. Separate notifications retain Allow /
+the Dynamic Island (only ever one, tied to the active computer; while the app runs it covers every
+chat the chat list shows). It says one thing: the chat that needs you, else a chat that just stopped
+with an error, else what is working, else **All done**, and it leaves 15 minutes after the last chat
+ended. For an approval, **Review** asks for Face ID, reads the command from your computer over the
+encrypted connection and shows it on the card; only then can you **Allow** it. Long or risky ones open
+in the app. **Settings → Live Activities** offers None, Minimal (counts only, no names), Standard and
+Detailed. Updates while the app is closed need a relay with APNs set up. Separate notifications retain Allow /
 Deny actions while the app is in the background (Allow asks you to unlock first); photo attachments;
 and dictation (Whisper on your computer when Nekko Voice is installed, else the iPhone's own
 speech recognition). Its pairing screen leads with Tailscale and shows whether Tailscale is on on
@@ -835,11 +836,11 @@ changes how the computer itself is set up:
   servers and hooks. Everything not on the allowed list is refused too, with an error that starts
   *Not allowed from a paired phone*.
 - **Settings a phone may change:** the chat mode for new chats (Always ask, Ask when it matters or No restrictions), what the chat pane's top-right button does (Archive or Delete),
-  whether deleting asks first, and voice on/off and its language. An update that touches any other
+  whether deleting asks first, the tone your agents reply in (one of the five in Customize, by name), and voice on/off and its language. An update that touches any other
   setting is refused as a whole: nothing in it is applied.
 - **Settings a phone can read:** only the theme and accents, the default and starred models, your
   saved prompts (name and text), whether automations are paused, and the settings above. API keys, tokens, provider details, folders, hooks, guardrails and your
-  instructions never leave the computer this way; provider lists arrive as name and type only.
+  instructions never leave the computer this way (a phone gets the tone's name, and picking another changes only the tone); provider lists arrive as name and type only.
 - **A chat's changes, read only, only if you allow it:** with *Let phones see changes* on (off
   unless you turn it on, in Remote access on the computer), a phone can see a diff of the files the
   agent changed in a chat. Your computer works out the diff and sends only that: short paths, a

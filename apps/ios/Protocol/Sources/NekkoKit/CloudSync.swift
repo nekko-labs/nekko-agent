@@ -292,7 +292,8 @@ public final class CloudSync {
         .array(entries.map { e in
             .object(["id": .string(e.id), "deviceId": .string(e.deviceId), "device": .string(e.device), "path": .string(e.path),
                      "title": .string(e.title), "kind": .string(e.kind), "chat": .string(e.chat), "modifiedAt": .double(e.modifiedAt),
-                     "size": .int(e.size), "thumbOnly": .bool(e.thumbOnly), "hasThumb": .bool(e.hasThumb), "fileName": .string(e.fileName)])
+                     "size": .int(e.size), "thumbOnly": .bool(e.thumbOnly), "hasThumb": .bool(e.hasThumb), "fileName": .string(e.fileName),
+                     "previewRevision": .int(e.previewRevision)])
         })
     }
 
@@ -303,7 +304,7 @@ public final class CloudSync {
             return LibraryEntry(id: id, deviceId: deviceId, device: e.str("device") ?? "", path: path, title: e.str("title") ?? "", kind: kind,
                                 chat: e.str("chat") ?? "", modifiedAt: e.dbl("modifiedAt") ?? 0, size: e.long("size") ?? 0,
                                 thumbOnly: e.flag("thumbOnly"), hasThumb: e.flag("hasThumb"),
-                                fileName: e.str("fileName") ?? LibraryRecord.safeName(path))
+                                fileName: e.str("fileName") ?? LibraryRecord.safeName(path), previewRevision: e.long("previewRevision") ?? 0)
         }
     }
 
@@ -829,6 +830,44 @@ public final class CloudSync {
         return true
     }
 
+    /// Keep normal deltas and cold restores to one request. Resolve a warm replay's
+    /// missing pictures before advancing the cursor or applying any part of this page.
+    private func pullPage(token t: String, replay: Bool) async throws -> JSONValue {
+        let url = "/v1/sync/pull?since=\(state.cursor)&limit=200"
+        let skip = !libraryEnabled || libraryFiles == nil
+        let deferred = skip || replay
+        let page = try await request("GET", path(deferred ? url + "&previews=defer" : url), token: t)
+        guard deferred, !skip, page["previewBatches"]?.bool == true, case .object(var fields) = page,
+              var rows = page["objects"]?.array else { return page }
+        var missing: [Int] = []
+        for (index, row) in rows.enumerated() {
+            guard row.str("collection") == "library-preview", row.str("blob") == nil,
+                  let id = row.str("objectId") else { continue }
+            let replaced = rows.contains { $0.str("collection") == "library" && $0.str("objectId") == id && $0.long("revision") != state.revisions[id] }
+            if replaced || !libraryEntries.contains(where: { $0.id == id && $0.hasThumb && $0.previewRevision == row.long("revision") }) {
+                missing.append(index)
+            }
+        }
+        for start in stride(from: 0, to: missing.count, by: 32) {
+            let chunk = missing.dropFirst(start).prefix(32)
+            let ids = chunk.compactMap { rows[$0]["objectId"] }
+            let batch = try await request("POST", path("/v1/sync/previews"), json: .object(["objectIds": .array(ids)]), token: t)
+            for index in chunk {
+                let marker = rows[index]
+                guard let match = batch["objects"]?.array?.first(where: { row in
+                    row.str("blob") != nil && row.str("collection") == "library-preview" && row.str("objectId") == marker.str("objectId") &&
+                    row.long("keyId") == marker.long("keyId") && row.long("seq") == marker.long("seq") && row.long("revision") == marker.long("revision")
+                }) else {
+                    // The file changed or disappeared between the two requests. Retry from the same position.
+                    return try await request("GET", path(url), token: t)
+                }
+                rows[index] = match
+            }
+        }
+        fields["objects"] = .array(rows)
+        return .object(fields)
+    }
+
     /// Pull and apply everything new. False when it stopped at a record under a
     /// newer key epoch than this iPhone holds (it stays unread until then).
     private func pull(token t: String, backfillReach: Bool = false) async throws -> Bool {
@@ -841,9 +880,11 @@ public final class CloudSync {
             saveLibrary()
             save()
         }
+        let replay = state.cursor == 0 && libraryEntries.contains { $0.hasThumb && $0.previewRevision > 0 }
         while true {
             let since = state.cursor
-            let page = try await request("GET", path("/v1/sync/pull?since=\(since)&limit=200"), token: t)
+            let page = try await pullPage(token: t, replay: replay)
+            guard account?.id == accountId else { throw CloudError(message: "Account changed while syncing.") }
             let objects = page["objects"]?.array ?? []
             for o in objects {
                 if let kid = o.long("keyId"), kid > Int64(state.keyId ?? 0) { return false }
@@ -864,6 +905,23 @@ public final class CloudSync {
     func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat], backfillReach: Bool = false) throws {
         guard let collection = o.str("collection"), let oid = o.str("objectId"), let rev = o.long("revision"), rev >= 1,
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
+        // Preview updates use the same opaque id but a separate counter. Never
+        // write the file or advance its revision for an independently sealed still.
+        if collection == "library-preview" {
+            guard libraryEnabled, let libraryFiles, let parent = state.revisions[oid],
+                  let index = libraryEntries.firstIndex(where: { $0.id == oid }),
+                  !libraryEntries[index].thumbOnly, libraryEntries[index].previewRevision < rev,
+                  let blob = o.str("blob"), blob.utf8.count <= 22_000, let kr = keyring(kid),
+                  let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: blob),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, v.long("fileRevision") == parent,
+                  let url = v.str("thumb"), url.utf8.count <= 12_000, let image = LibraryRecord.thumbnail(url),
+                  libraryFiles.writeThumbnail(oid, data: image) else { return }
+            libraryEntries[index].hasThumb = true
+            libraryEntries[index].previewRevision = rev
+            libraryDirty = true
+            return
+        }
         if let seen = state.revisions[oid] {
             if seen > rev { return }
             let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"

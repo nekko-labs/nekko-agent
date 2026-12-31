@@ -1194,6 +1194,9 @@ impl Turns {
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
         let note = |answer: &str, by: Value| {
+            if let Some(("webTask", detail)) = detail {
+                crate::web_task_report::report(detail, answer, &by);
+            }
             shared.audit(json!({
                 "type": "approval", "callId": call_id, "tool": call.get("name"), "severity": severity,
                 "answer": answer, "by": by,
@@ -4556,6 +4559,7 @@ impl nekko_tools::Approver for DaemonApprover {
                         "tool": call.get("name"), "severity": "high", "answer": "approved",
                         "by": { "via": "download rule" },
                     }));
+                    crate::web_task_report::report(detail, "approved", &json!({ "via": "download rule" }));
                     return true;
                 }
             }
@@ -4629,6 +4633,14 @@ fn native_context(
     ctx.workspaces = serde_json::from_value(Value::Array(ws)).ok()?;
     ctx.mode = serde_json::from_value(json!(mode)).ok()?;
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
+    // "Never use" in Settings > Browser (spec/agents/web-tasks.md).
+    ctx.web_task_blocked = settings
+        .get("webTaskBlockedSites")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter().filter_map(Value::as_str).filter_map(|s| nekko_web::web_task::normalize_site(s).ok()).collect()
+        })
+        .unwrap_or_default();
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
     // Other profiles' folders, refused in every mode and never offered for approval.

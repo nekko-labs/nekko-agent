@@ -24,7 +24,9 @@ import {
   renameZone,
   setZoneTint,
   zoneTints,
+  zoneOf,
   openWallPane,
+  replaceWallChat,
   startZones,
   targetZone,
   autoShape,
@@ -552,4 +554,17 @@ describe('agent panel preferences', () => {
   });
 });
 
-
+describe('replaceWallChat', () => {
+  it('puts the new chat in the same window, whichever zone is active', () => {
+    let state = openWallPane({ ...DEFAULT_WALL_STATE, root: null }, 'chat', 'a');
+    const spot = addZone(state.root, { edge: 'right' });
+    state = openWallPane({ ...state, root: spot.root, activeZone: spot.id }, 'chat', 'b');
+    const window = zoneOf(state.root, 'chat', 'a');
+    const next = replaceWallChat({ ...state, hero: 'a', folded: { a: true } }, 'a', 'a2');
+    expect(zoneOf(next.root, 'chat', 'a2')).toBe(window);
+    expect(zoneOf(next.root, 'chat', 'a')).toBeNull();
+    expect(allPanes(next.root)).toHaveLength(allPanes(state.root).length);
+    expect(next).toMatchObject({ hero: 'a2', activeZone: window, folded: { a2: true } });
+    expect(replaceWallChat(state, 'gone', 'x')).toBe(state);
+  });
+});

@@ -27,7 +27,8 @@ import { AccountPage } from '../components/account/AccountPage.js';
 import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
 import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
-import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { BrowserSettings } from '../components/BrowserSettings.js';
+import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget, useFreshInstructions } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
@@ -553,6 +554,9 @@ export function SettingsView() {
                 </SettingsPanel>
                 <SettingsPanel id="connections" title={tx('Connections')} Icon={GlobeIcon} line={settings.connections?.allOff ? tx('All connections off') : tx('On')} attention={settings.connections?.allOff === true}>
                   <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="browser" title={tx('Browser')} Icon={GlobeIcon}>
+                  <ErrorBoundary label="Browser"><BrowserSettings settings={settings} update={update} /></ErrorBoundary>
                 </SettingsPanel>
               </div>
             </SettingsGroup>
@@ -1181,6 +1185,7 @@ function WorktreeList() {
 
 /** Your standing instructions, sent on every turn. */
 function SystemPromptSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  useFreshInstructions();
   return (
     <SettingsSection id="customization" title={tx('System prompt')} help={tx('Additional standing instructions for how Nekko should work with you.')}>
       <PromptField label={tx('System prompt')} value={settings.systemInstructions ?? ''} save={(systemInstructions) => update({ systemInstructions })} />

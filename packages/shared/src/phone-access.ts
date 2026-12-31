@@ -32,6 +32,7 @@ import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from
 import { COMPUTER_ICONS } from './computers.js';
 import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationAnswersOk, phoneAutomationsPolicy } from './phone-automations.js';
 import { skillTurnText } from './skills.js';
+import { isTone, readTone, TONES, withTone } from './tone.js';
 import { stepUpPolicy, STEP_UP_CHALLENGE } from './step-up.js';
 import { phoneChangesView, PHONE_CHANGES_VIEW } from './phone-changes.js';
 import {
@@ -731,6 +732,8 @@ export function checkPhoneAccess(channel: string, access: PhoneDeviceAccess): vo
  * patch refuses the whole update: nothing is applied.
  */
 export const PHONE_SETTINGS_KEYS = [
+  // One of `TONES` by name; saved as its block in `systemInstructions`, which a phone never sends or reads.
+  'agentTone',
   'chatPaneAction',
   'defaultChatMode',
   'defaultWorkspaceIds',
@@ -752,6 +755,8 @@ export const PHONE_SETTINGS_KEYS = [
 export const PHONE_SETTINGS_VIEW = [
   'accent',
   'accent2',
+  // The tone's name, read out of the instructions (never the instructions).
+  'agentTone',
   // Whether the computer's automations are paused (read only; set on the computer).
   'automationsPaused',
   'chatPaneAction',
@@ -1210,6 +1215,9 @@ function chatMode(value: unknown, what: string): void {
 /** One phone-settable setting's value, or why not. */
 function settingValue(path: string, value: unknown): void {
   switch (path) {
+    case 'agentTone':
+      if (isTone(value)) return;
+      break;
     case 'defaultWorkspaceIds':
       if (Array.isArray(value) && value.length <= 100 && value.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(id))) return;
       break;
@@ -1619,6 +1627,8 @@ function expandPhoneSkill(
   return { ...base, text: skillTurnText(found.template as string, skill.input), skill };
 }
 
+const instructionsOf = (settings: unknown): string => (isObj(settings) && typeof settings.systemInstructions === 'string' ? settings.systemInstructions : '');
+
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
@@ -1631,6 +1641,10 @@ export function phoneSettingsUpdate(sets: Array<[string, unknown]>, current: unk
   for (const [path, value] of sets) {
     if (!(PHONE_SETTINGS_KEYS as readonly string[]).includes(path)) continue;
     const [head, sub] = path.split('.', 2);
+    if (path === 'agentTone') {
+      if (isTone(value)) patch.systemInstructions = withTone(instructionsOf(current), value);
+      continue;
+    }
     if (UNSAFE_KEYS.has(head) || (sub !== undefined && UNSAFE_KEYS.has(sub))) continue;
     if (sub === undefined) {
       patch[head] = value;
@@ -1708,6 +1722,7 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
         if (media) Object.assign(view, media);
         if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
         else delete view.defaultSavedModeId;
+        view.agentTone = readTone(instructionsOf(result));
       }
       return view;
     }
@@ -2052,7 +2067,7 @@ export async function callFromPhone(
     callArgs = [key, false];
   }
   if (settingsPatch) {
-    const nested = settingsPatch.some(([path]) => path.includes('.'));
+    const nested = settingsPatch.some(([path]) => path.includes('.') || path === 'agentTone');
     const current = nested ? await dispatch('settings:get', []) : undefined;
     callArgs = [phoneSettingsUpdate(settingsPatch, current)];
   }
@@ -2104,6 +2119,7 @@ export function phoneAccessPolicy() {
     activityLimit: PHONE_ACTIVITY_LIMIT,
     settingsKeys: [...PHONE_SETTINGS_KEYS],
     settingsView: [...PHONE_SETTINGS_VIEW],
+    tones: { ...TONES },
     providerView: [...PHONE_PROVIDER_VIEW],
     summaryOmit: [...PHONE_SUMMARY_OMIT],
     profiles: { view: [...PHONE_PROFILES.view], createKeys: [...PHONE_PROFILES.createKeys], idChars: PHONE_PROFILES.idChars, iconChars: PHONE_PROFILES.iconChars },

@@ -216,6 +216,11 @@ const EVENTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("voice_used", &["engine"]),
+    // One web task prompt and how it was answered (web_task_report.rs): the
+    // kind of prompt, the kind of stop, the answer, who or what answered and
+    // one of five fixed reasons for a no. Never a site, an amount, a file, a
+    // folder, the goal or page text.
+    ("web_task_prompt", &["kind", "stop", "answer", "by", "reason", "sites", "safe", "signed_in"]),
     ("runner_job", &["result", "seconds"]),
     ("screen_viewed", &["screen"]),
     ("click", &["screen", "control"]),
@@ -294,8 +299,15 @@ const EVENTS: &[(&str, &[&str])] = &[
 const LOCATION_TERMS: u64 = 2;
 
 /// Events only the engine sends; `telemetry:capture` refuses them from the UI.
-const ENGINE_ONLY: &[&str] =
-    &["app_started", "turn_started", "voice_used", "runner_job", "local_speed_snapshot", "connector_used"];
+const ENGINE_ONLY: &[&str] = &[
+    "app_started",
+    "turn_started",
+    "voice_used",
+    "runner_job",
+    "local_speed_snapshot",
+    "connector_used",
+    "web_task_prompt",
+];
 
 #[derive(Default)]
 struct State {

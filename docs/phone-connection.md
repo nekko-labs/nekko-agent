@@ -34,7 +34,7 @@ Both native apps reach the computer the same way: relay v2 over a WebSocket, end
 
 ## Status dashboard and voice
 
-Implemented in the current worktree, not yet shipped or native/device-verified: the live card/ongoing notification shows Building, Need input and recent Done counts for its named computer, with Watching/Failed and stale/partial detail. Talk to Nekko is primary; Open app leads to the list for review and approvals.
+The live card (iPhone) and ongoing notification (Android) say one headline: the chat that needs you, a new error, what is working, or All done. See [the spec](../spec/phone/live-card-status-dashboard.md). Neither shows Talk to Nekko now; the voice code below has no button until it is tested on a real iPhone.
 
 Voice initially accepts English `status`, `send to NAME saying MESSAGE`, `confirm send to NAME saying MESSAGE` and `cancel`. A send needs a unique full chat name and exact same computer/target/message confirmation within 60 seconds. Arbitrary speech never becomes a prompt to the focused chat. No free-form assistant, approvals or other action executor is supported; queued/sent does not mean completed.
 

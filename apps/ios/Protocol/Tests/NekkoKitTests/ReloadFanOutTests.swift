@@ -19,10 +19,57 @@ final class ReloadFanOutTests: XCTestCase {
         await chat.loadEarlier()
         await chat.reload()
         XCTAssertEqual(chat.session?.messages.map(\.id), ["a", "b"])
-        XCTAssertEqual(c.callsTo(Channels.sessionPage), [["s"], ["s", "b", 40], ["s"]])
+        XCTAssertEqual(c.callsTo(Channels.sessionPage), [["s"], ["s", "b", 100], ["s"]])
         c.replies[Channels.sessionPage] = { _ in ["id": "s", "omittedMessages": 1, "messages": [["id": "c", "role": "user"]]] }
         await chat.reload()
         XCTAssertEqual(chat.session?.messages.map(\.id), ["c"])
+    }
+
+    /// `before` ids are numbers: message n of a chat whose every tenth message is a prompt and the rest tool steps.
+    private nonisolated static func page(_ before: Int, _ count: Int) -> JSONValue {
+        let start = max(0, before - count)
+        let rows: [JSONValue] = (start..<before).map { ["id": .string("\($0)"), "role": .string($0 % 10 == 0 ? "user" : "tool")] }
+        return ["id": "s", "omittedMessages": .int(Int64(start)), "messages": .array(rows)]
+    }
+
+    func testOneLoadReadsOnUntilThereAreSeveralPrompts() async throws {
+        let (s, c) = try await ChatModelTests.makeOnline()
+        c.sessionPages = true
+        // Large messages: the computer sends 20 a page, two prompts each.
+        c.replies[Channels.sessionPage] = { args in
+            guard args.count > 1, case .string(let id) = args[1] else { return Self.page(200, 20) }
+            return Self.page(Int(id)!, 20)
+        }
+        let chat = ChatModel(sessionId: "s", store: s)
+        await chat.reload()
+        await chat.loadEarlier()
+        XCTAssertEqual(chat.session?.messages.map(\.id), (120..<200).map(String.init), "three pages, six prompts")
+        XCTAssertEqual(chat.session?.omittedMessages, 120)
+    }
+
+    func testEarlierMessagesSurviveARefreshAndALaterFailedRead() async throws {
+        let (s, c) = try await ChatModelTests.makeOnline()
+        c.sessionPages = true
+        c.replies[Channels.sessionPage] = { args in
+            guard args.count > 1, case .string(let id) = args[1] else { return Self.page(200, 20) }
+            if id == "160" { throw RelayError("busy") }
+            return Self.page(Int(id)!, 20)
+        }
+        let chat = ChatModel(sessionId: "s", store: s)
+        await chat.reload()
+        let load = Task { await chat.loadEarlier() }
+        // The running turn saved another message while the older ones were read.
+        c.replies[Channels.sessionPage] = { args in
+            guard args.count > 1, case .string(let id) = args[1] else { return Self.page(201, 21) }
+            if id == "160" { throw RelayError("busy") }
+            return Self.page(Int(id)!, 20)
+        }
+        await chat.reload()
+        await load.value
+        XCTAssertEqual(chat.session?.messages.first?.id, "160", "the page that did arrive is kept")
+        XCTAssertEqual(chat.session?.omittedMessages, 160)
+        XCTAssertEqual(chat.session?.messages.last?.id, "200", "and so is the refresh")
+        XCTAssertTrue(chat.earlierFailed)
     }
 
     func testSkillsAreReadOnceNotOnEveryReload() async throws {

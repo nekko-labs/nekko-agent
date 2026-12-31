@@ -1,0 +1,26 @@
+name: Cloud API availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3-59/5 * * * *'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/nekko-agent-api/scripts
+      - name: Check production from outside Fly
+        shell: bash
+        run: |
+          set -o pipefail
+          args=()
+          if [[ "${{ vars.CLOUD_READINESS_ENABLED == 'true' }}" != true ]]; then
+            echo 'Liveness only. Enable CLOUD_READINESS_ENABLED after the first readiness release.' >> "$GITHUB_STEP_SUMMARY"
+            args+=(--legacy)
+          fi
+          node apps/nekko-agent-api/scripts/availability.mjs "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
