@@ -165,6 +165,10 @@ Prompts may be positional, piped through stdin (`nekko-agent chat -`), or loaded
 from a file (`nekko-agent chat --file prompt.md`). `--quiet` suppresses human
 progress on stderr.
 
+For a new chat, `--in-place` uses the workspace checkout instead of a separate
+worktree or Sandbox. If the server cannot confirm that mode, the CLI stops
+without sending the prompt. Resumed chats keep their existing execution mode.
+
 ## Machine output
 
 `--json` emits exactly one JSON object on stdout. Chat objects have this shape:

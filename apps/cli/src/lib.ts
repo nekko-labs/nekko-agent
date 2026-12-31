@@ -200,7 +200,7 @@ export interface Client {
   abortChat(sessionId: string): Promise<void>;
   approveTool(sessionId: string, callId: string, approved: boolean): Promise<void>;
   onAgentEvent(cb: (e: AgentEvent) => void): () => void;
-  setSessionOptions(id: string, patch: Partial<Pick<Session, 'mode' | 'disabledTools' | 'title' | 'incognito' | 'gitIsolation'>>): Promise<void>;
+  setSessionOptions(id: string, patch: Partial<Pick<Session, 'mode' | 'disabledTools' | 'title' | 'incognito' | 'executionMode' | 'gitIsolation'>>): Promise<void>;
   listTrainingRuns(): Promise<TrainingRun[]>;
   createTrainingRun(input: NewTrainingRun): Promise<TrainingRun>;
   startTrainingRun(id: string): Promise<TrainingRun[]>;

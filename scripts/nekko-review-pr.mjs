@@ -239,6 +239,12 @@ function look(pr) {
   return { ...decide({ pr, reviews, patch: changes.patch, findings }), ...changes };
 }
 
+/** Older workers saved just the findings, before attempts were tracked across passes. */
+export function readPendingFindings(file) {
+  const pending = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return Array.isArray(pending) ? { tries: 0, findings: pending } : pending;
+}
+
 async function fix(pr, step) {
   const file = findingsFile(pr);
   if (step.action === 'stuck') {
@@ -246,7 +252,7 @@ async function fix(pr, step) {
       () => comments(pr.number).some((c) => (c.body ?? '').includes(`queue-repair:${NEEDS_HUMAN}:${pr.headRefOid}`)));
     log(`#${pr.number}: ${step.why}; handed to a person.`);
   } else {
-    const { tries, findings } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const { tries, findings } = readPendingFindings(file);
     const outcome = await repair(pr, { kind: 'review', findings, followUp: pr.state === 'MERGED', patient: tries + 1 < FIX_PASSES });
     log(`#${pr.number}: review fixes: ${outcome.text}.`);
     if (outcome.again) return fs.writeFileSync(file, JSON.stringify({ tries: tries + 1, findings }));
