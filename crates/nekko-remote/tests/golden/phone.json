@@ -2783,7 +2783,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2871,7 +2872,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2999,7 +3001,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3095,7 +3098,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3191,7 +3195,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3319,7 +3324,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
