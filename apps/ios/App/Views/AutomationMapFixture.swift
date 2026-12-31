@@ -101,6 +101,12 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
         return .object(o)
     }
 
+    private static func why(_ row: JSONValue, _ words: [String]) -> JSONValue {
+        var o = row.object ?? [:]
+        o["why"] = .array(words.map(JSONValue.string))
+        return .object(o)
+    }
+
     static let laptopRows: [ListedAutomation] = [
         ListedAutomation(id: "brief", name: "Weekly calendar brief", lastRunAt: now - 86_400_000, lastStatus: "success", nextRunAt: now + 86_400_000,
                          shape: ["start:schedule", "action:gcal", "prompt", "action:gmail"]),
@@ -119,6 +125,15 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
                         status: i % 11 == 0 ? "running" : i % 7 == 0 ? "failure" : "success", next: i % 3 == 1 ? 3_600_000 : nil)
             })
         }
+        if Self.has("-uiTestAutomationMapNeeds") {
+            let on = lock.withLock { updated }
+            return .array([
+                Self.why(Self.wf("invoice", "Send the monthly invoice", ["start:schedule", "prompt", "action:gmail"], status: nil), ["needs:hypergate", "needs:connector:gmail"]),
+                Self.why(Self.wf("backup", "Nightly backup", ["start:schedule", "shell"], status: "failure", ran: 7 * 3_600_000, enabled: on), on ? [] : ["paused"]),
+                Self.why(Self.wf("inbox", "Sort the inbox", ["start:connector:gmail", "prompt"], status: "failure", ran: 3_600_000), ["run:signIn"]),
+                Self.why(Self.wf("news", "News digest", ["start:schedule", "prompt"], status: "failure", ran: 3_600_000), ["run:network"]),
+            ])
+        }
         return .array([
             Self.wf("report", "Monthly report", ["start:schedule", "prompt", "action:gmail", "approve"], status: "failure", ran: 6 * 3_600_000, next: 18 * 3_600_000),
             Self.wf("mail", "Morning mail", ["start:schedule", "prompt", "action:slack"], next: 3 * 3_600_000),
@@ -133,18 +148,40 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
                                                                 "nextRunAt": .int(Self.now + 7_200_000), "waitingSince": .int(Self.now - 60_000)]]
     }
 
+    /// Longer than a screen, so a test can see that all of it is there.
+    private static let found = "Two numbers are missing from the brief.\n\n" + (1...24).map { "\($0). Line \($0) of the brief matches the report." }.joined(separator: "\n") + "\n\nThat is all of it."
+
     private func flow(_ id: String) throws -> JSONValue {
         let bumped = lock.withLock { updated }
         let stale = Self.has("-uiTestAutomationMapChanged")
         switch id {
         case "report":
-            return ["workflow": ["id": "report", "name": "Monthly report", "enabled": true, "updatedAt": .int(stale ? 7 : bumped ? 6 : 5),
+            return ["workflow": ["id": "report", "name": "Monthly report", "enabled": true, "updatedAt": .int(stale ? 7 : bumped ? 6 : 5), "modelId": "qwen3-14b", "toolAccess": "workspace",
                                  "triggers": [["id": "t1", "kind": "schedule", "cron": bumped ? "0 10 * * 1-5" : "7 9 * * *"]],
-                                 "steps": [["id": "check", "kind": "prompt", "name": "Check against the brief", "run": "Compare the numbers with the brief and list anything missing."],
-                                           ["id": "draft", "kind": "action", "name": "Write the email", "run": "gmail.createDraft"],
-                                           ["id": "ask", "kind": "approve", "name": "Review and send", "run": "{{steps.draft.output}}"]]],
+                                 "steps": [["id": "check", "kind": "prompt", "name": "Check against the brief", "run": "Compare the numbers with the brief and list anything missing.", "retries": 1, "timeoutSec": 900],
+                                           ["id": "draft", "kind": "action", "name": "Write the email", "run": "gmail.createDraft", "params": ["to": "team@example.com", "subject": "Monthly report"]],
+                                           ["id": "ask", "kind": "approve", "name": "Review and send", "run": "{{steps.draft.output}}", "onFailure": ["goto": "step", "stepId": "draft"]]]],
                     "runs": [["id": "r1", "status": "failure", "startedAt": .int(Self.now - 6 * 3_600_000),
-                              "steps": [["stepId": "check", "status": "success", "attempt": 1, "startedAt": 1], ["stepId": "draft", "status": "failure", "attempt": 1, "startedAt": 2, "error": "no"]]]]]
+                              "steps": [["stepId": "check", "status": "success", "attempt": 1, "startedAt": .int(Self.now - 6 * 3_600_000), "endedAt": .int(Self.now - 6 * 3_600_000 + 41_000), "sessionId": "chat7", "output": .string(Self.found)],
+                                        ["stepId": "draft", "status": "failure", "attempt": 1, "startedAt": .int(Self.now - 6 * 3_600_000 + 41_000), "endedAt": .int(Self.now - 6 * 3_600_000 + 43_000), "error": "Gmail refused the draft."]]]]]
+        case "invoice":
+            return ["workflow": ["id": "invoice", "name": "Send the monthly invoice", "enabled": true, "updatedAt": 1, "triggers": [["id": "t", "kind": "schedule", "cron": "0 9 1 * *"]],
+                                 "needs": [["kind": "hypergate", "label": "gmail-app-password", "stepIds": ["send"]], ["kind": "connector", "label": "Gmail", "app": "gmail", "access": true, "stepIds": ["read", "send"]]],
+                                 "steps": [["id": "read", "kind": "prompt", "name": "Add up the hours", "run": "Read this month's hours and add them up."],
+                                           ["id": "send", "kind": "action", "name": "Send it", "run": "gmail.createDraft", "params": ["to": "billing@example.com", "replyTo": ["hidden": true]]]]], "runs": []]
+        case "backup":
+            return ["workflow": ["id": "backup", "name": "Nightly backup", "enabled": .bool(bumped), "updatedAt": 1, "triggers": [["id": "t", "kind": "schedule", "cron": "0 2 * * *"]],
+                                 "autoPaused": bumped ? nil : ["at": .int(Self.now - 7 * 3_600_000), "failures": 5, "since": .int(Self.now - 5 * 86_400_000)],
+                                 "steps": [["id": "copy", "kind": "shell", "name": "Copy the photos", "run": "rsync -a ~/Pictures /Volumes/Backup/Pictures", "cwd": "~/Pictures", "retries": 2, "timeoutSec": 600],
+                                           ["id": "tell", "kind": "prompt", "name": "Say what was copied", "run": "Say it in one line."]]].compactMapValuesNull(),
+                    "runs": [["id": "r1", "status": "failure", "startedAt": .int(Self.now - 7 * 3_600_000),
+                              "steps": [["stepId": "copy", "status": "failure", "attempt": 1, "startedAt": .int(Self.now - 7 * 3_600_000)],
+                                        ["stepId": "copy", "status": "failure", "attempt": 2, "startedAt": .int(Self.now - 7 * 3_600_000), "endedAt": .int(Self.now - 7 * 3_600_000 + 72_000), "error": "rsync: /Volumes/Backup is not there"]]]]]
+        case "inbox":
+            return ["workflow": ["id": "inbox", "name": "Sort the inbox", "enabled": true, "updatedAt": 1, "triggers": [["id": "t", "kind": "connector", "connector": "gmail"]],
+                                 "steps": [["id": "sort", "kind": "prompt", "name": "Sort new mail", "run": "Put each new message in its folder."], ["id": "say", "kind": "prompt", "name": "Say what is left", "run": "List what needs an answer."]]],
+                    "runs": [["id": "r1", "status": "failure", "startedAt": .int(Self.now - 3_600_000), "reason": ["kind": "signIn", "need": ["kind": "connector", "label": "Gmail", "app": "gmail", "stepIds": ["sort"]]],
+                              "steps": [["stepId": "sort", "status": "failure", "attempt": 1, "startedAt": .int(Self.now - 3_600_000), "error": "401 Unauthorized"]]]]]
         case "bugs":
             return ["workflow": ["id": "bugs", "name": "File new bug reports", "enabled": true, "updatedAt": 3,
                                  "triggers": [["id": "t1", "kind": "connector", "connector": "gmail", "event": "message"]],

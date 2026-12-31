@@ -8,7 +8,20 @@ import androidx.compose.ui.res.stringResource
 import com.nekko.android.R
 import com.nekko.android.beyond.MapNotice
 import com.nekko.android.beyond.Notice
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import com.nekko.protocol.Access
+import com.nekko.protocol.Fact
+import com.nekko.protocol.FactLabel
+import com.nekko.protocol.FactValue
 import com.nekko.protocol.FlowApps
+import com.nekko.protocol.FlowFacts
+import com.nekko.protocol.FlowNeed
+import com.nekko.protocol.FlowProblem
+import com.nekko.protocol.NeedKind
+import com.nekko.protocol.StepRan
+import com.nekko.protocol.StopReason
 import com.nekko.protocol.FlowKind
 import com.nekko.protocol.FlowState
 import com.nekko.protocol.Say
@@ -51,7 +64,12 @@ internal fun momentText(at: Long): String {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
     if (at <= now) return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
-    val near = at - now < 6 * DateUtils.DAY_IN_MILLIS
+    return dayText(context, at, now)
+}
+
+/** "9:00 AM" today, "Mon 9:00 AM" near it, or a date: for "since", which "3 days ago" does not follow. */
+internal fun dayText(context: android.content.Context, at: Long, now: Long = System.currentTimeMillis()): String {
+    val near = kotlin.math.abs(at - now) < 6 * DateUtils.DAY_IN_MILLIS
     val sameDay = DateUtils.isToday(at)
     val flags = when {
         sameDay -> DateUtils.FORMAT_SHOW_TIME
@@ -99,9 +117,110 @@ internal fun wordsText(w: Words): String {
         Say.NOTE_WAITS_AWAY -> stringResource(R.string.map_note_waits_away)
         Say.NOTE_OFF -> stringResource(R.string.map_note_off)
         Say.NOTE_DONE -> stringResource(R.string.map_stop_did_done)
+        Say.NOTE_PAUSED -> stringResource(R.string.map_note_paused)
+        Say.NOTE_NEEDS -> stringResource(R.string.map_note_needs, w.needs.map { needText(it) }.joinToString(", "))
         Say.NOTE_NEXT -> stringResource(R.string.map_note_next, w.at?.let { momentText(it) }.orEmpty())
     }
 }
+
+/** A need inside a sentence: "Needs a model", "Needs Gmail". A list does not name a key or an account. */
+@Composable
+internal fun needText(n: FlowNeed): String = when {
+    n.kind == NeedKind.MODEL -> stringResource(R.string.map_need_model)
+    n.label != null -> n.label!!
+    n.app != null -> FlowApps.name(n.app!!)
+    n.kind == NeedKind.HYPERGATE -> stringResource(R.string.map_need_key)
+    else -> stringResource(R.string.map_need_app)
+}
+
+/** The same as a line of its own. */
+@Composable
+internal fun needName(n: FlowNeed): String = if (n.kind == NeedKind.MODEL) stringResource(R.string.map_need_model_name) else needText(n)
+
+@Composable
+internal fun needAction(n: FlowNeed, computer: String): String = stringResource(
+    if (n.kind == NeedKind.MODEL) R.string.map_need_choose else if (n.access) R.string.map_need_allow else R.string.map_need_connect, computer,
+)
+
+@Composable
+internal fun stoppedText(p: FlowProblem.Stopped, step: String?): String {
+    val need = p.need
+    return when {
+        p.reason == StopReason.SETUP && step != null && need != null -> stringResource(R.string.map_stopped_setup, step, needText(need))
+        p.reason == StopReason.SIGN_IN && need != null -> stringResource(R.string.map_stopped_sign_in, needName(need))
+        p.reason == StopReason.NETWORK && step != null -> stringResource(R.string.map_stopped_network, step)
+        p.reason == StopReason.CIRCLES -> stringResource(R.string.map_stopped_circles)
+        p.reason == StopReason.BUSY -> stringResource(R.string.map_stopped_busy)
+        p.reason == StopReason.INTERRUPTED -> stringResource(R.string.map_stopped_interrupted)
+        step != null -> stringResource(R.string.map_stopped_at, step)
+        else -> stringResource(R.string.map_stopped_before)
+    }
+}
+
+@Composable
+internal fun factLabel(f: Fact): String = when (f.label) {
+    FactLabel.INSTRUCTIONS -> stringResource(R.string.map_fact_instructions)
+    FactLabel.SKILL -> stringResource(R.string.map_fact_skill)
+    FactLabel.COMMAND -> stringResource(R.string.map_fact_command)
+    FactLabel.FOLDER -> stringResource(R.string.map_fact_folder)
+    FactLabel.ACTION -> stringResource(R.string.map_fact_action)
+    FactLabel.AUTOMATION -> stringResource(R.string.map_fact_automation)
+    FactLabel.SHOWS_YOU -> stringResource(R.string.map_fact_shows)
+    FactLabel.FILES -> stringResource(R.string.map_fact_files)
+    FactLabel.ALSO_TOLD -> stringResource(R.string.map_fact_told)
+    FactLabel.MODEL -> stringResource(R.string.map_fact_model)
+    FactLabel.MAY_DO -> stringResource(R.string.map_fact_may)
+    FactLabel.ONLY_WHEN -> stringResource(R.string.map_fact_when)
+    FactLabel.RETRIES -> stringResource(R.string.map_fact_retries)
+    FactLabel.GIVES_UP -> stringResource(R.string.map_fact_gives_up)
+    FactLabel.IF_FAILS -> stringResource(R.string.map_fact_fails)
+    FactLabel.IF_NO -> stringResource(R.string.map_fact_no)
+    FactLabel.FIELD -> FlowFacts.fieldWords(f.field.orEmpty())
+}
+
+@Composable
+internal fun factText(v: FactValue): String = when (v) {
+    is FactValue.Text -> v.text
+    is FactValue.Hidden -> stringResource(R.string.map_kept_on_computer) + v.host?.let { " ($it)" }.orEmpty()
+    is FactValue.Count -> v.n.toString()
+    is FactValue.Seconds -> tookText(v.n)
+    is FactValue.Tools -> stringResource(R.string.map_may_tools, v.tools.joinToString(", "))
+    is FactValue.May -> stringResource(
+        when (v.access) {
+            Access.NONE -> R.string.map_may_none
+            Access.READ -> R.string.map_may_read
+            Access.ALLOWLIST -> R.string.map_may_allowlist
+            Access.WORKSPACE -> R.string.map_may_workspace
+            Access.WORKSPACE_ASKS -> R.string.map_may_workspace_asks
+        },
+    )
+    FactValue.GoesOn -> stringResource(R.string.map_fail_go_on)
+    FactValue.Ends -> stringResource(R.string.map_fail_end)
+    FactValue.Stops -> stringResource(R.string.map_fail_stop)
+    is FactValue.Back -> stringResource(R.string.map_fail_back, v.step)
+}
+
+/** "1 min, 12 sec", in the phone's language. */
+internal fun tookText(seconds: Int): String {
+    val parts = listOf(seconds / 3600 to MeasureUnit.HOUR, seconds % 3600 / 60 to MeasureUnit.MINUTE, seconds % 60 to MeasureUnit.SECOND)
+        .filter { it.first > 0 }.ifEmpty { listOf(0 to MeasureUnit.SECOND) }.take(2).map { Measure(it.first, it.second) }
+    return MeasureFormat.getInstance(java.util.Locale.getDefault(), MeasureFormat.FormatWidth.SHORT).formatMeasures(*parts.toTypedArray())
+}
+
+/** "Done · 5 hr. ago · 12 sec · attempt 2". */
+@Composable
+internal fun ranText(r: StepRan): String = listOfNotNull(
+    stringResource(
+        when (r.status) {
+            "success" -> R.string.map_stop_did_done
+            "failure" -> R.string.map_stop_did_failed
+            "running" -> R.string.map_stop_did_running
+            "skipped" -> R.string.map_ran_skipped
+            else -> R.string.map_state_waiting
+        },
+    ),
+    r.startedAt?.let { momentText(it) }, r.seconds?.let { tookText(it) }, if (r.attempt > 1) stringResource(R.string.map_ran_attempt, r.attempt) else null,
+).joinToString(" · ")
 
 @Composable
 internal fun railText(app: String, uses: Int): String = pluralStringResource(R.plurals.map_rail_app, uses, FlowApps.name(app), uses)

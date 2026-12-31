@@ -72,8 +72,8 @@
     <string name="simple_hint_context">このチャットの使用量(トークン)</string>
     <string name="simple_item_run">実行設定</string>
     <string name="simple_hint_run">オフライン、シークレット、Git ブランチ、ツールの形式(モデルメニュー内)</string>
-    <string name="simple_item_thinking">推論とツールの手順</string>
-    <string name="simple_hint_thinking">モデルが考えたことと各ステップ</string>
+    <string name="simple_item_thinking">推論</string>
+    <string name="simple_hint_thinking">各作業手順のまとまりの中の、モデルが考えた内容</string>
     <string name="simple_item_pr">プルリクエストの状態</string>
     <string name="simple_hint_pr">PR チップ。このチャットにプルリクエストがあるときだけ表示します</string>
     <string name="simple_item_git">Git</string>

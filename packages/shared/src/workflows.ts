@@ -763,6 +763,30 @@ export function automationShape(wf: { triggers?: unknown; steps?: unknown }): st
   return [...starts, ...steps].slice(0, SHAPE_MAX);
 }
 
+const NEED_KINDS: readonly unknown[] = ['connector', 'hypergate', 'model'] satisfies WorkflowNeed['kind'][];
+const REASON_KINDS: readonly unknown[] = ['setup', 'signIn', 'network', 'circles', 'busy', 'interrupted'] satisfies WorkflowRunReason['kind'][];
+
+/**
+ * Why an automation needs its person, for the same list: `paused`,
+ * `needs:<kind>[:<app>]`, `run:<reason>`. Fixed words only, so no name of a key,
+ * an account or a step. The daemon writes the same (`phone_automations.rs` `why`).
+ */
+export function automationWhy(wf: { [key: string]: unknown }, runs: readonly { [key: string]: unknown }[]): string[] {
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const out = new Set<string>();
+  if (isObj(wf.autoPaused) && wf.enabled !== true) out.add('paused');
+  for (const n of (Array.isArray(wf.needs) ? wf.needs : []).slice(0, 20)) {
+    if (!isObj(n) || !NEED_KINDS.includes(n.kind)) continue;
+    const app = n.kind === 'connector' ? appId(n.id) : undefined;
+    out.add(`needs:${n.kind as string}${app ? `:${app}` : ''}`);
+  }
+  if (wf.lastStatus === 'failure') {
+    const reason = runs.find((r) => r.workflowId === wf.id && r.status !== 'queued')?.reason;
+    if (isObj(reason) && REASON_KINDS.includes(reason.kind)) out.add(`run:${reason.kind as string}`);
+  }
+  return [...out];
+}
+
 /** The starts a proposed start takes the place of: times and GitHub events (draft.rs `replaced_by_start`). */
 export function replacedByStart(t: WorkflowTrigger): boolean {
   return t.kind === 'schedule' || (t.kind === 'connector' && t.connector === 'github');

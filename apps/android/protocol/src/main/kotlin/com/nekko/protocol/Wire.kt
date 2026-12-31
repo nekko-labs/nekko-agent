@@ -751,6 +751,8 @@ data class PcSettings(
     val newAutomations: Boolean = false,
     /** The computer downloads what a photo needs without asking (`installForFiles`). Read only here. */
     val installsForFiles: Boolean = false,
+    /** The tone the computer's agents reply in (`agentTone`), by name; null from a computer that takes none from a phone. */
+    val agentTone: PhoneTone? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -789,6 +791,7 @@ data class PcSettings(
                 fleet = o["experimental"].obj()?.bool("fleet") == true,
                 newAutomations = o["experimental"].obj()?.bool("newAutomations") == true,
                 installsForFiles = o.bool("installForFiles"),
+                agentTone = o.str("agentTone")?.let(PhoneTone::parse),
                 defaultWorkspaceIds = o["defaultWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
@@ -803,11 +806,12 @@ data class PcSettings(
         }
 
         /** The `settings:update` patch for one change: never more than the phone-settable keys. */
-        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null, defaultFolders: List<String>? = null) = buildJsonObject {
+        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null, defaultFolders: List<String>? = null, tone: PhoneTone? = null) = buildJsonObject {
             mode?.let { put("defaultChatMode", it.wire) }
             action?.let { put("chatPaneAction", it.wire) }
             skipConfirm?.let { put("skipDeleteConfirmation", it) }
             icon?.let { put("machineIcon", it) }
+            tone?.let { put("agentTone", it.wire) }
             defaultFolders?.let { ids -> put("defaultWorkspaceIds", JsonArray(ids.map(::JsonPrimitive))) }
         }
     }

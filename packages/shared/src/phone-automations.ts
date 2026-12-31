@@ -13,7 +13,7 @@
  * The daemon's gate decides (crates/nekko-remote/src/phone_automations.rs); it
  * reads these lists from `phone-access.json` (`automations`).
  */
-import type { WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind, WorkflowNotify } from './workflows.js';
+import type { WorkflowRunReason, WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind, WorkflowNotify } from './workflows.js';
 import type { WorkflowToolAccess } from './workflow-access.js';
 import type { AutomationRunPolicy } from './tasks.js';
 
@@ -67,6 +67,8 @@ export const PHONE_AUTOMATION_LIMITS = {
   runs: 20,
   runSteps: 100,
   outputChars: 600,
+  /** The same for the newest run: all the engine keeps of a step's output. */
+  lastOutputChars: 4000,
   /** `automations:waiting`: the most runs in one reply, the oldest question first. */
   waitingRuns: 100,
   /** A file to approve: past this a phone cannot show all of it, so it cannot say yes. */
@@ -180,6 +182,16 @@ export interface PhoneFlowTrigger {
   [key: string]: unknown;
 }
 
+/** One thing an automation is missing (`WorkflowNeed`): its name, never its value. `app` for a connector of `shapeApps`. */
+export interface PhoneNeed {
+  kind: 'connector' | 'hypergate' | 'model';
+  label?: string;
+  app?: string;
+  /** It exists, and is not allowed to be used yet. */
+  access?: true;
+  stepIds: string[];
+}
+
 /** `automations:flow [workflowId]`: `null` when there is no such automation. */
 export interface PhoneAutomationFlow {
   workflow: {
@@ -193,15 +205,20 @@ export interface PhoneAutomationFlow {
     toolAccess?: WorkflowToolAccess | null;
     notify?: WorkflowNotify;
     runPolicy?: AutomationRunPolicy | null;
+    needs?: PhoneNeed[];
+    /** It kept failing and turned itself off. */
+    autoPaused?: { at: number; failures: number; since: number };
     [key: string]: unknown;
   };
-  /** Newest first. */
+  /** Newest first. The first carries the whole output the computer kept. */
   runs: Array<{
     id: string;
     status: WorkflowRunStatus;
     startedAt: number;
     endedAt?: number;
     message?: string;
+    /** Why it stopped, when that is something a person can act on in a known way. */
+    reason?: { kind: WorkflowRunReason['kind']; need?: PhoneNeed };
     steps: Array<{ stepId: string; status: WorkflowStepStatus; attempt: number; startedAt: number; endedAt?: number; sessionId?: string; output?: string; error?: string }>;
     [key: string]: unknown;
   }>;

@@ -139,4 +139,18 @@ final class AutomationMapChatTests: XCTestCase {
         XCTAssertTrue(d.callsTo(Channels.chatSend).isEmpty)
         XCTAssertEqual(alone.bubble?.text, "Claude Code cannot change automations from here yet. Add another model on the computer.")
     }
+
+    func testTurningOnePausedByItselfBackOnIsOneSignedChange() async throws {
+        let (m, c) = try await makeMap()
+        c.replies[Channels.workflowsList] = { _ in [["id": "report", "name": "Monthly report", "enabled": false, "why": ["paused"], "shape": ["start:schedule", "prompt"]]] }
+        c.replies[Channels.automationsFlow] = { _ in ["workflow": ["id": "report", "name": "Monthly report", "enabled": false, "steps": [], "triggers": [], "autoPaused": ["at": 1, "failures": 3, "since": 1]], "runs": []] }
+        c.replies[Channels.workflowUpdate] = { _ in ["id": "report"] }
+        await m.load()
+        await m.open(m.items[0].key)
+        XCTAssertEqual(m.problems.count, 1)
+        XCTAssertTrue(c.callsTo(Channels.workflowUpdate).isEmpty, "only a press turns it on")
+        await m.turnBackOn()
+        XCTAssertEqual(c.callsTo(Channels.workflowUpdate).map { Array($0.prefix(2)) }, [["report", ["enabled": true]]])
+        XCTAssertEqual(m.notice, .turnedOn)
+    }
 }

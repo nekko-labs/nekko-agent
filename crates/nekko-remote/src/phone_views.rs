@@ -209,6 +209,7 @@ pub fn tasks(tasks: &Value, views: &Views) -> Value {
 /// phones from before the one list also read `tasks:list`, which has them.
 pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value {
     let Some(list) = snapshot.get("workflows").and_then(Value::as_array) else { return json!([]) };
+    let runs = snapshot.get("runs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     Value::Array(
         list.iter()
             .filter(|w| w.is_object() && (include_chats || !w.get("chat").is_some_and(Value::is_object)))
@@ -217,6 +218,10 @@ pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value 
                 cut_field(&mut out, "description", views.text_chars);
                 out.insert("stepCount".into(), json!(w.get("steps").and_then(Value::as_array).map_or(0, Vec::len)));
                 out.insert("shape".into(), json!(shape(w, &views.shape_apps)));
+                let why = crate::phone_automations::why(w, runs, &views.shape_apps);
+                if !why.is_empty() {
+                    out.insert("why".into(), json!(why));
+                }
                 Value::Object(out)
             })
             .collect(),
