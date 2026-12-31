@@ -5056,6 +5056,7 @@
   "The design is stopped.": "デザインを停止しました。",
   "Add this computer to {name}?": "このコンピューターを {name} に追加しますか？",
   "Add this computer to your organizations?": "このコンピューターを組織に追加しますか？",
+  "This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.": "このコンピューターは追加されましたが、情報がまだ組織に届いていません。Nekko Agent が引き続き送信を試みます。",
   "Members will see its name, whether it’s online and the local models it can run.": "メンバーには、名前、オンラインかどうか、実行できるローカルモデルが表示されます。",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "チャットとファイルは非公開のままで、ほかの人が開いたり使ったりすることはできません。リモートアクセスがオンの場合、あなたのほかのコンピューターからここでチャットを開けます。",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "確認はコンピューターごとに 1 回だけです。設定 › アカウント › フリートでいつでも変更できます。",

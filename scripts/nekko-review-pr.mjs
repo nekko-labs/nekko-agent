@@ -159,6 +159,12 @@ function lock() {
   return false;
 }
 const running = () => holds(LOCK);
+function ownsLock() {
+  try { return Number(fs.readFileSync(LOCK, 'utf8')) === process.pid; } catch { return false; }
+}
+function touchLock() {
+  try { if (ownsLock()) fs.utimesSync(LOCK, new Date(), new Date()); } catch { /* the next touch tries again */ }
+}
 
 /**
  * Runs a Node script that outlives this process, and returns its process id.
@@ -262,6 +268,8 @@ async function fix(pr, step) {
 }
 
 async function guarded(pr, work) {
+  // A long scan runs git and gh without a pause, so the timer in main() cannot.
+  touchLock();
   try {
     return await work();
   } catch (e) {
@@ -307,7 +315,7 @@ async function main() {
   if (process.argv.includes('--start')) return start();
   if (!lock()) return console.log('A pass is still running.');
   const began = new Date();
-  setInterval(() => { try { fs.utimesSync(LOCK, new Date(), new Date()); } catch { /* the next tick tries again */ } }, 60_000).unref();
+  setInterval(touchLock, 60_000).unref();
   try {
     await pass({ dryRun: process.argv.includes('--dry-run') });
   } catch (e) {
@@ -315,7 +323,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     fs.writeFileSync(LAST, `${began.toISOString()} to ${new Date().toISOString()}\n${lines.join('\n') || 'Nothing to do.'}\n`);
-    fs.rmSync(LOCK, { force: true });
+    if (ownsLock()) fs.rmSync(LOCK, { force: true });
   }
 }
 

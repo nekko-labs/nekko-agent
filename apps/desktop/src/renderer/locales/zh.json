@@ -5056,6 +5056,7 @@
   "The design is stopped.": "设计已停止运行。",
   "Add this computer to {name}?": "将此电脑添加到 {name}？",
   "Add this computer to your organizations?": "将此电脑添加到你的组织？",
+  "This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.": "此电脑已添加，但其信息尚未送达组织。Nekko Agent 会继续尝试。",
   "Members will see its name, whether it’s online and the local models it can run.": "成员会看到它的名称、是否在线以及可运行的本地模型。",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "你的聊天和文件保持私密，其他人无法打开或使用这台电脑。开启远程访问后，你自己的其他电脑可以在这里打开聊天。",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "每台电脑只询问一次。可随时在“设置 › 账户 › 机群”中更改。",

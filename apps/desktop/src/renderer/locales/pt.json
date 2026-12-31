@@ -5056,6 +5056,7 @@
   "The design is stopped.": "O design foi interrompido.",
   "Add this computer to {name}?": "Adicionar este computador a {name}?",
   "Add this computer to your organizations?": "Adicionar este computador às suas organizações?",
+  "This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.": "Este computador foi adicionado, mas os seus dados ainda não chegaram à organização. O Nekko Agent continua a tentar.",
   "Members will see its name, whether it’s online and the local models it can run.": "Os membros verão o nome, se está online e os modelos locais que ele pode executar.",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "Suas conversas e arquivos continuam privados, e ninguém mais pode abri-lo ou usá-lo. Com o acesso remoto ativado, seus outros computadores podem abrir conversas aqui.",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "A pergunta aparece uma vez em cada computador. Mude quando quiser em Configurações › Conta › Frota.",

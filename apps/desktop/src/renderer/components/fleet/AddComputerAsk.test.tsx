@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { declineFleetAsk, fleetAskDue, setFleetAskOrgs, useFleetAsk } from '../../fleetAsk.js';
+import { declineFleetAsk, fleetAskDue, postponeFleetAsk, setFleetAskOrgs, useFleetAsk } from '../../fleetAsk.js';
 import { AddComputerAskView } from './AddComputerAsk.js';
 
 const org = (id: string, over = {}) => ({ id, name: id, hasKey: true, sharing: false, ...over });
@@ -10,7 +10,7 @@ const due = () => fleetAskDue(useFleetAsk.getState()).map((o) => o.id);
 
 beforeEach(() => {
   localStorage.clear();
-  useFleetAsk.setState({ account: '', orgs: [], declined: [] });
+  useFleetAsk.setState({ account: '', orgs: [], declined: [], failed: [] });
 });
 
 describe('asking to add this computer', () => {
@@ -31,6 +31,15 @@ describe('asking to add this computer', () => {
     expect(localStorage.getItem('nekko.fleetAsk.declined')).toContain('|a');
     setFleetAskOrgs('kim@example.com', [org('a')]);
     expect(due()).toEqual(['a']);
+  });
+
+  it('asks again the next time the app opens when adding failed', () => {
+    setFleetAskOrgs('sam@example.com', [org('a'), org('b')]);
+    postponeFleetAsk('a');
+    expect(due()).toEqual(['b']);
+    expect(localStorage.getItem('nekko.fleetAsk.declined')).toBeNull();
+    useFleetAsk.setState({ failed: [] });
+    expect(due()).toEqual(['a', 'b']);
   });
 });
 
