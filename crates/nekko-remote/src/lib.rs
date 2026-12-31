@@ -15,6 +15,7 @@ pub mod chat_links;
 pub mod client;
 mod dial;
 pub mod e2e;
+mod finishes;
 pub mod fleet;
 pub mod hello;
 pub mod jsobj;

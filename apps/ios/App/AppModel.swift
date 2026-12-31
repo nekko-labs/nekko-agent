@@ -421,6 +421,7 @@ final class AppModel {
         guard !NativeFixtureRoute.isolated else { return }
         backgroundReturn.activate()
         foreground = true
+        notifier.clearFinished()
         endBackgroundTask()
         OutboxRefresh.cancel()
         if started {
@@ -783,7 +784,7 @@ final class AppModel {
         // Only currently listed chats and enabled kinds. Attention also reaches an unrelated foreground chat.
         guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind), let chat else { return }
         notifier.post(e, chatTitle: chat.title.isEmpty ? "Chat" : chat.title, computer: computer?.name ?? "Your computer",
-                      hideContent: prefs.appLock, computerId: computerId)
+                      hideContent: prefs.appLock, computerId: computerId, finishedId: store.finishedNotificationId(computerId))
     }
 
     /// From a notification action or a Live Activity button: wait for the

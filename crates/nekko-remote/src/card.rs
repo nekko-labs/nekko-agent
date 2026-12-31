@@ -425,7 +425,35 @@ pub struct Cards {
     resend: bool,
 }
 
+/// A chat the list has, for `finishes`.
+pub(crate) struct Listed {
+    pub visible: bool,
+    pub watching: bool,
+}
+
+impl Run {
+    /// Still going: a run waiting on the phone stays however long it waits
+    /// (only FORGET_RUN ends it), any other goes quiet after QUIET_RUN.
+    fn live(&self, now: f64) -> bool {
+        self.finished.is_none() && (self.needs_you || now - self.last_event_at < QUIET_RUN)
+    }
+}
+
 impl Cards {
+    pub(crate) fn listed(&self, id: &str) -> Option<Listed> {
+        let s = self.summaries.iter().flatten().find(|s| s.id == id)?;
+        Some(Listed { visible: s.visible, watching: s.watching.is_some() })
+    }
+
+    pub(crate) fn is_running(&self, id: &str, now: f64) -> bool {
+        self.runs.get(id).is_some_and(|r| r.live(now))
+    }
+
+    /// Whether any chat a phone lists (or one the list does not have yet) works or waits.
+    pub(crate) fn any_running(&self, now: f64) -> bool {
+        self.runs.iter().any(|(id, r)| r.live(now) && self.listed(id).is_none_or(|s| s.visible))
+    }
+
     /// The highest level any phone asked for.
     pub fn level(&self) -> LiveLevel {
         self.levels.values().copied().max().unwrap_or(LiveLevel::None)
@@ -664,8 +692,7 @@ impl Cards {
             .filter(|(id, _)| !self.dismissed.contains(*id))
             .filter_map(|(id, s)| {
                 let run = self.runs.get(id);
-                // A run waiting on the phone stays however long it waits (only FORGET_RUN ends it).
-                let live = run.filter(|r| r.finished.is_none() && (r.needs_you || now - r.last_event_at < QUIET_RUN));
+                let live = run.filter(|r| r.live(now));
                 let (state, step) = if let Some(live) = live {
                     (if live.needs_you { LiveChatState::NeedsYou } else { LiveChatState::Working }, live.step.clone())
                 } else if let Some(step) = s.and_then(|s| s.watching) {
