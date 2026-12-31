@@ -13,8 +13,8 @@ import { chatCountLabel, nextProfileDraft } from './profileDraft.js';
 
 /**
  * The Profiles panel of Settings > Account (spec/platform/profiles.md): a card
- * each, then the edited one's name, icon and colour, and Delete. Shown once Profiles is on in
- * Experimental.
+ * each, then the edited one's name, icon and colour, and Delete. With Profiles
+ * off in Experimental there is one profile: only its icon and colour show.
  */
 export function ProfilesSection() {
   useTexts();
@@ -28,7 +28,8 @@ export function ProfilesSection() {
   const info = useProfilesInfo();
   const [confirming, setConfirming] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
-  if (!profilesEnabled(settings)) return null;
+  if (!settings) return null;
+  if (!profilesEnabled(settings)) return <OneProfile profile={active} />;
   const selected = profiles.find((p) => p.id === selectedId) ?? active;
   const editing = draft ?? { profile: selected, isNew: false, copy: [] as ProfileCopy[] };
   const chats = chatsOfProfile(sessions, profiles, selected);
@@ -110,6 +111,33 @@ export function ProfilesSection() {
           )}
         </div>
       </div>}
+    </SettingsSection>
+  );
+}
+
+/** The one profile's icon and colour, the same on every device signed in to its account. */
+export function OneProfile({ profile }: { profile: Profile }) {
+  const pushToast = useStore((s) => s.pushToast);
+  const [draft, setDraft] = useState<Profile | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    const id = await saveProfile(draft, false);
+    setSaving(false);
+    if (id) setDraft(null);
+  };
+  return (
+    <SettingsSection bare id="profiles" title={tx('Your profile')} help={tx('Your icon and colour are the same on every device where you sign in.')}>
+      <div className="mt-(--q-group) flex max-w-md flex-col gap-5" data-one-profile>
+        <ProfileEditor named={false} draft={draft ?? profile} onChange={setDraft} onError={(m) => pushToast('error', m)} />
+        {draft && (
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary px-3 py-1 text-xs" disabled={saving} onClick={() => void save()}>{tx('Save')}</button>
+            <button type="button" className="btn btn-ghost px-3 py-1 text-xs" disabled={saving} onClick={() => setDraft(null)}>{tx('Cancel')}</button>
+          </div>
+        )}
+      </div>
     </SettingsSection>
   );
 }

@@ -104,6 +104,12 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | --- | --- | --- | --- |
 | Signing in brings back setup's answers and skips the questions (desktop, 2026-12-10) | No setup questions to skip | No setup questions to skip | Read and save the same answers when either app asks one: [#4628](https://github.com/nekko-labs/nekko-agent/issues/4628) |
 
+## The profile's cat, name and colour (#3740)
+
+| Feature | iPhone | Android | Gap / follow-up |
+| --- | --- | --- | --- |
+| Shown from the account, the same as on the person's computers (2026-12-31, [spec](../platform/profiles.md)) | Settings row, account page, side panel | Settings row, Nekko Cloud, account page | Choosing one is on a computer only |
+
 ## Pending response messages (#2476, #2497)
 
 Both phones keep in-chat answers and one-time Allow/Deny as pending response messages: the iPhone since #2499 (2026-11-13), Android since [#2497](https://github.com/nekko-labs/nekko-agent/issues/2497) (2026-11-16, JVM-tested and emulator-verified, not on a physical phone).

@@ -9,7 +9,7 @@ import type { Customizations } from '@nekko-agent/shared';
 
 const doc = (pieces: Customizations['pieces']): Customizations => ({
   format: 1, pieces, theme: { mode: null, preset: null, accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
-  nav: { order: null, views: null }, placements: {}, deviceOnly: [],
+  nav: { order: null, views: null }, placements: {},
 });
 
 let changed: ((d: Customizations) => void) | undefined;

@@ -1,8 +1,8 @@
 /*
  * A person's customizations as one document (#4335). The engine owns it
  * (`customizations:get`, `customizations:update`): which pieces show, the
- * theme, the rail, where things were moved, and which of those this device
- * keeps to itself. The theme and rail stay in settings, where the app reads
+ * theme, the rail and where things were moved. It is the same on every device
+ * the person's Sync covers. The theme and rail stay in settings, where the app reads
  * them; the document is how they sync and export together.
  *
  * Exported, it is a Style plugin (`plugins:exportStyle`): the pieces and the
@@ -30,8 +30,6 @@ export interface Customizations {
   nav: { order: string[] | null; views: { skills?: boolean; connectors?: boolean } | null };
   /** Surface id to a slot, or `{ slot, layout }`. */
   placements: Record<string, string | { slot: string; layout?: string }>;
-  /** Fields this device keeps to itself instead of following sync. */
-  deviceOnly: Array<'pieces' | 'theme' | 'nav' | 'placements' | 'fleetCanvas'>;
   fleetCanvas?: { background: 'dots' | 'grid' | 'plain'; spacing: 16 | 24 | 32 } | null;
   /**
    * The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on
@@ -39,16 +37,16 @@ export interface Customizations {
    */
   layout?: string | null;
   /**
-   * How the message box is drawn on this computer (#4958): today's card, or a
-   * panel docked at the bottom like a terminal panel. Never syncs or exports.
-   * null: never chosen here, so the arrangement a plugin theme names (#4960)
+   * How the message box is drawn (#4958): today's card, or a
+   * panel docked at the bottom like a terminal panel. Syncs, never exports.
+   * null: never chosen, so the arrangement a plugin theme names (#4960)
    * may decide. The person's own choice always wins over it.
    */
   composerStyle?: ComposerStyle | null;
   /**
-   * How Nekko's own Agents page shows open chats on this computer: the board
-   * (default) or tabs across the top. Never syncs or exports. A plugin layout
-   * replaces either. null: never chosen here, as for `composerStyle`.
+   * How Nekko's own Agents page shows open chats: the board (default) or
+   * tabs across the top. Syncs, never exports. A plugin layout
+   * replaces either. null: never chosen, as for `composerStyle`.
    */
   agentsView?: AgentsView | null;
 }
@@ -61,7 +59,6 @@ export type CustomizationsPatch = Partial<{
   theme: Partial<CustomizationsTheme>;
   nav: Partial<Customizations['nav']>;
   placements: Customizations['placements'];
-  deviceOnly: Customizations['deviceOnly'];
   layout: string | null;
   composerStyle: ComposerStyle;
   agentsView: AgentsView;

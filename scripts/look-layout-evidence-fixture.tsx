@@ -8,7 +8,7 @@ import '../apps/desktop/src/renderer/styles.css';
 const doc: Customizations = {
   format: 1, pieces: { model: 'hide' },
   theme: { mode: 'dark', preset: 'midnight', accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
-  nav: { order: null, views: null }, placements: {}, deviceOnly: ['theme'],
+  nav: { order: null, views: null }, placements: {},
 } as Customizations;
 const status = (on: boolean) => ({
   signedIn: true, oauthPending: false,
