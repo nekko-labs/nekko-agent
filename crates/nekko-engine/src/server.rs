@@ -29,6 +29,11 @@ use std::time::Duration;
 /// Source: flyx docs/models.md at v0.2.3.
 const FLYX_GGUF_ARCHES: &[&str] = &["qwen35", "qwen3", "qwen4exp", "inkling2_loop"];
 
+/// Shared by setup and the loader so the picker doesn't offer a fallback as a native load.
+pub fn flyx_reads_gguf(model: &Value) -> bool {
+    model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a))
+}
+
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
 const AIRLLM_LOAD_BUDGET_SECS: u64 = 4 * 3600;
@@ -1049,8 +1054,7 @@ impl ModelServer {
             Some(engine) => engine == "flyx",
             None => run_option.is_some_and(|c| c.engine == "flyx") || preferred.as_deref() == Some("flyx"),
         };
-        let flyx_reads =
-            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        let flyx_reads = flyx_reads_gguf(&model);
         if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {
             self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }

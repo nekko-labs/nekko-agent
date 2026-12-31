@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_details">模型详情</string>
+    <string name="setup_configure">配置：%1$s</string>
+    <string name="setup_apply">保存供下次加载</string>
+    <string name="setup_failed">设置不可用。请检查电脑上的权限。</string>
+    <string name="setup_none">无</string>
+    <string name="setup_more">更多设置</string>
+    <string name="setup_engine">引擎</string>
+    <string name="setup_draftmodelid">草稿模型</string>
+    <string name="setup_contexttokens">总上下文（令牌）</string>
+    <string name="setup_parallelslots">并行槽位</string>
+    <string name="setup_gpulayers">GPU 层数</string>
+    <string name="setup_kvcachedtype">KV 缓存</string>
+    <string name="setup_threads">CPU 线程</string>
+    <string name="setup_threadsbatch">批处理线程</string>
+    <string name="setup_batchsize">批大小</string>
+    <string name="setup_ubatchsize">微批大小</string>
+    <string name="setup_cpumoelayers">CPU 专家层</string>
+    <string name="setup_cpuffnlayers">CPU FFN 层</string>
+    <string name="setup_moecachemib">专家缓存（MiB）</string>
+    <string name="setup_seed">种子</string>
+    <string name="setup_flashattention">Flash Attention</string>
+    <string name="setup_mmap">内存映射</string>
+    <string name="setup_mlock">锁定内存</string>
+    <string name="setup_kvongpu">GPU 上的 KV 缓存</string>
+    <string name="setup_lazytables">按需加载表</string>
+    <string name="setup_ttlseconds">保持加载（秒）</string>
+    <string name="setup_thinking">思考</string>
+</resources>

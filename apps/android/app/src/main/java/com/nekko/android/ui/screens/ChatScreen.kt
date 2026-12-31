@@ -1207,7 +1207,8 @@ private fun ChatModelPicker(vm: ChatViewModel, chat: ChatUi, computers: com.nekk
         computers, current, chat.modeState?.current?.effort,
         onPick = { if (it != current) save(pick = it) },
         onEffort = { save(effort = it) },
-        onLoad = { force -> vm.loadPicker(force) },
+        onLoad = { force -> vm.repo.loadPicker(force) },
+        setup = vm.repo::modelSetup,
         onDismiss = onDismiss, busy = busy, enabled = enabled && !saving, error = error,
     )
 }

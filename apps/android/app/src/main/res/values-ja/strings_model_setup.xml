@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_details">モデルの詳細</string>
+    <string name="setup_configure">設定：%1$s</string>
+    <string name="setup_apply">次回の読み込み用に保存</string>
+    <string name="setup_failed">設定を利用できません。コンピュータのアクセス権を確認してください。</string>
+    <string name="setup_none">なし</string>
+    <string name="setup_more">詳細設定</string>
+    <string name="setup_engine">エンジン</string>
+    <string name="setup_draftmodelid">ドラフトモデル</string>
+    <string name="setup_contexttokens">合計コンテキスト（トークン）</string>
+    <string name="setup_parallelslots">並列スロット数</string>
+    <string name="setup_gpulayers">GPU レイヤー数</string>
+    <string name="setup_kvcachedtype">KV キャッシュ</string>
+    <string name="setup_threads">CPU スレッド</string>
+    <string name="setup_threadsbatch">バッチスレッド</string>
+    <string name="setup_batchsize">バッチサイズ</string>
+    <string name="setup_ubatchsize">マイクロバッチサイズ</string>
+    <string name="setup_cpumoelayers">CPU エキスパート層</string>
+    <string name="setup_cpuffnlayers">CPU FFN 層</string>
+    <string name="setup_moecachemib">エキスパートキャッシュ（MiB）</string>
+    <string name="setup_seed">シード</string>
+    <string name="setup_flashattention">Flash Attention</string>
+    <string name="setup_mmap">メモリマップ</string>
+    <string name="setup_mlock">メモリに固定</string>
+    <string name="setup_kvongpu">GPU 上の KV キャッシュ</string>
+    <string name="setup_lazytables">必要に応じてテーブルを読み込む</string>
+    <string name="setup_ttlseconds">読み込みを維持（秒）</string>
+    <string name="setup_thinking">思考</string>
+</resources>

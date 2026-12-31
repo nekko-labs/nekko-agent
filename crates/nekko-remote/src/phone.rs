@@ -862,6 +862,12 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             }
         }
         "engine:settings" => keys_within(arg(0), &policy().engine_keys, "model server settings")?,
+        "engine:modelSetup" => {
+            id(0, "model id")?;
+            if args.len() > 2 || (args.len() == 2 && !arg(1).is_object()) {
+                return Err(denied("value-invalid", "preset"));
+            }
+        }
         "engine:saveModelPreset" => {
             id(0, "model id")?;
             if !arg(1).is_object() {
@@ -1818,7 +1824,12 @@ impl Gate {
                 out
             }
             Class::Change => {
-                if let Err(d) = self.check_change(&who, &channel, &args) {
+                let allowed = self.check_change(&who, &channel, &args);
+                let allowed = match allowed {
+                    Ok(()) => self.check_model_settings(&channel).await,
+                    Err(d) => Err(d),
+                };
+                if let Err(d) = allowed {
                     self.record(&who, &channel, Err(d.code.to_string()));
                     return Err(d.to_string());
                 }
@@ -2205,6 +2216,18 @@ impl Gate {
         (edit || yes("needsProof"), yes("raisesMode"))
     }
 
+    async fn check_model_settings(&self, channel: &str) -> Result<(), Denied> {
+        if has(&policy().model_setting_channels, channel) {
+            let settings = (self.run)("settings:get".to_string(), json!([]))
+                .await
+                .map_err(|_| denied("server-locked", channel))?;
+            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
+                return Err(denied("server-locked", channel));
+            }
+        }
+        Ok(())
+    }
+
     async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
         let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", channel))?;
         if !device.access.change {
@@ -2233,14 +2256,7 @@ impl Gate {
             }
             return Ok(true);
         }
-        if has(&policy().model_setting_channels, channel) {
-            let settings = (self.run)("settings:get".to_string(), json!([]))
-                .await
-                .map_err(|_| denied("server-locked", channel))?;
-            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
-                return Err(denied("server-locked", channel));
-            }
-        }
+        self.check_model_settings(channel).await?;
         if self.mode_raise(channel, &list).await {
             // Said first, so a phone without a registered key learns it must sign.
             if who.proof.is_none() {
@@ -3538,6 +3554,26 @@ mod tests {
                 assert!(set(bad.clone()).unwrap_err().contains("value-invalid"), "{bad}");
             }
             assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 4);
+        }
+
+        #[test]
+        fn model_setup_checks_change_proof_and_server_lock_before_listing_or_editing() {
+            let key = signer(1);
+            const CHANNEL: &str = "engine:modelSetup";
+            for args in [json!(["m"]), json!(["m", {"parallelSlots":"2"}])] {
+                let signed = || Some(proof(&key, "phone-1", CHANNEL, &args, NOW as i64));
+                let off = policy_rig(DeviceAccess { read: true, change: false }, Some(&key), None, "ask");
+                assert_eq!(off.ask(CHANNEL, args.clone(), signed()), refused("change-off", CHANNEL));
+                let mut r = policy_rig(ON, Some(&key), None, "ask");
+                assert_eq!(r.ask(CHANNEL, args.clone(), None), refused("proof-required", CHANNEL));
+                let locked = host(r.calls.clone(), json!({"engine":{"clientModelSettings":false}}));
+                r.gated = gate_with(locked, r.devices.clone(), Classes::from_policy());
+                assert_eq!(r.ask(CHANNEL, args.clone(), signed()), refused("server-locked", CHANNEL));
+                assert_eq!(ran(&r, CHANNEL), 0);
+                let allowed = policy_rig(ON, Some(&key), None, "ask");
+                assert!(allowed.ask(CHANNEL, args.clone(), signed()).is_ok());
+                assert_eq!(ran(&allowed, CHANNEL), 1);
+            }
         }
 
         #[test]
