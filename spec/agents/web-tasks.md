@@ -114,7 +114,7 @@ Each web task prompt says what it is about, so the person reads a card and not a
 
 `[implemented 2026-12-30 in the engine's card for both phones; unit-tested, not seen on a device. The phone's own screens still show the prompt as a sentence, and cannot give a reason for a no]`
 
-A web task's prompt reaches a paired phone like any approval: a notification, the Live card, and Approve or Deny there. The card now says what kind of step is waiting in fixed words: Start a web task, Spend money, Type a password, Send or post, Delete or cancel, Run a script in a page, Use another site, Save a file, Sign in on your computer.
+A web task's prompt reaches a paired phone like any approval: a notification, the Live card, and Approve or Deny there. The card now says what kind of step is waiting in fixed words: Start a web task, Spend money, Type a password, Send or post, Delete or cancel, Run a script in a page, Use another site, Save a file, Sign in on your computer. Android shows these complete actions directly rather than treating them as tool names. End-to-end delivery to a paired phone remains unverified.
 
 - The card never carries the site, the amount, the file or the goal. It travels through the relay and the push service as plain text, so only the kind goes.
 - iPhone and Android read the same card, so both change together.

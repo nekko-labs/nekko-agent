@@ -97,6 +97,9 @@ data class CardWords(
 
         /** What kind of action waits, from its verb: never the command. */
         private fun request(context: Context, verb: String): String = when (verb) {
+            // The engine sends complete actions for Web Tasks, not tool names.
+            "Start a web task", "Spend money", "Type a password", "Send or post", "Delete or cancel",
+            "Run a script in a page", "Use another site", "Save a file", "Sign in on your computer" -> verb
             "Run" -> context.getString(R.string.card_wants_run)
             "Write", "Edit" -> context.getString(R.string.card_wants_file)
             "Fetch" -> context.getString(R.string.card_wants_web)
