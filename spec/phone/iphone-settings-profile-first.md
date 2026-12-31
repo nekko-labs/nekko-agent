@@ -15,7 +15,7 @@ Philip (2026-11-17, from app 0.10.1005): reorganise Settings like Apple's own Se
 
 The signed-in profile keeps the existing account mark. A pixel-art membership card opens the account. Free accounts can discover Pro sync and relay benefits without changing permissions or billing. The phone previews pairing and current chat progress for the active computer. The full set of permanent desktop milestones and guided automation are still planned for phones.
 
-Hardware artwork sits directly on the surface. The live connection label comes from that computer’s online socket, not the pairing address. If the transport is unknown, show state alone. Connect through sits under the computer name. Highlight an available Nekko Cloud Relay in gold and explain that choosing both routes is automatic. Keep saved preferences and the last enabled route intact.
+Hardware artwork sits directly on the surface. The live connection label comes from that computer’s online socket, not the pairing address. If the transport is unknown, show state alone. Connect through sits under the computer name. Do not label a local-only pairing Tailscale or promote a custom internet server. Highlight an available hosted Nekko Cloud Relay in gold and explain that choosing both routes is automatic. Keep saved preferences and the last enabled route intact.
 
 ## What the user sees
 

@@ -56,7 +56,6 @@ struct HardwareArt: View {
 }
 
 func connectionName(_ address: String) -> String {
-    let host = URL(string: address)?.host?.lowercased()
-    if host == "nekko-agent-relay.fly.dev" || host == "relay.nekkoagent.com" { return "Nekko Cloud Relay" }
+    if RelayRoute.isNekkoRelay(address) { return "Nekko Cloud Relay" }
     return routeName(RelayRoute.of(address))
 }

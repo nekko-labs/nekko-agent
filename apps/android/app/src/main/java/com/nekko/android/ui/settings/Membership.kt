@@ -70,7 +70,6 @@ internal fun HardwareArt(icon: String?, platform: String?, modifier: Modifier = 
 
 @Composable
 internal fun connectionName(address: String): String {
-    val host = android.net.Uri.parse(address).host
-    return if (host == "nekko-agent-relay.fly.dev" || host == "relay.nekkoagent.com") stringResource(R.string.conn_route_cloud)
+    return if (RelayRoute.isNekkoRelay(address)) stringResource(R.string.conn_route_cloud)
     else routeLabel(RelayRoute.of(address))
 }

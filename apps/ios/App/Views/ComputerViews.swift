@@ -729,16 +729,19 @@ private struct ConnectThroughSection: View {
         let merged = store.withReach(computer)
         if merged.hasDirectRoute || merged.hasCloudRoute {
             let kinds = merged.routes
+            let publicRoutes = merged.allRoutes.filter { RelayRoute.of($0) == .internet }
+            let hosted = !publicRoutes.isEmpty && publicRoutes.allSatisfy(RelayRoute.isNekkoRelay)
+            let localOnly = merged.hasDirectRoute && !merged.allRoutes.contains { RelayRoute.of($0) == .tailscale }
             let tailscale = kinds.contains { RelayRoute.of($0) != .internet }
             let cloud = kinds.contains { RelayRoute.of($0) == .internet }
             Section {
                 if let live = store.liveRoute(of: computer.id) {
                     LabeledContent("Connected via", value: connectionName(live))
                 }
-                row("Nekko Cloud Relay", id: "cloud", on: cloud, carried: merged.hasCloudRoute, lastOn: cloud && !tailscale) {
+                row(merged.hasCloudRoute && !hosted ? routeName(.internet) : "Nekko Cloud Relay", id: "cloud", on: cloud, carried: merged.hasCloudRoute, lastOn: cloud && !tailscale, recommended: hosted) {
                     store.setRouteChoice(computer.id, RouteChoice(tailscale: tailscale, cloud: !cloud))
                 }
-                row("Tailscale", id: "tailscale", on: tailscale, carried: merged.hasDirectRoute, lastOn: tailscale && !cloud) {
+                row(localOnly ? routeName(.lan) : "Tailscale", id: "tailscale", on: tailscale, carried: merged.hasDirectRoute, lastOn: tailscale && !cloud) {
                     store.setRouteChoice(computer.id, RouteChoice(tailscale: !tailscale, cloud: cloud))
                 }
             } header: { SectionTitle("Connect through") } footer: {
@@ -758,10 +761,10 @@ private struct ConnectThroughSection: View {
 
     @Environment(\.colorScheme) private var scheme
 
-    private func row(_ title: String, id: String, on: Bool, carried: Bool, lastOn: Bool, toggle: @escaping () -> Void) -> some View {
+    private func row(_ title: String, id: String, on: Bool, carried: Bool, lastOn: Bool, recommended: Bool = false, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
             HStack {
-                if id == "cloud" && carried {
+                if recommended {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(title, image: "setting_relay")
                         Text("Recommended").font(.caption.weight(.semibold))

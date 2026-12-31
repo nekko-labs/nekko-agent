@@ -25,6 +25,7 @@ import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.RouteChoice
+import com.nekko.protocol.RelayRoute
 
 /**
  * "Connect through" (#3346): which kinds of route this phone dials to reach one computer, Tailscale
@@ -43,18 +44,24 @@ fun RouteChoiceGroup(
     val p = Nekko.palette
     val hasTailscale = RouteChoice.carriesTailscale(routes)
     val hasCloud = RouteChoice.carriesCloud(routes)
-    val tailscaleOn = hasTailscale && choice.tailscale
-    val cloudOn = hasCloud && choice.cloud
+    val selected = choice.filter(routes)
+    val tailscaleOn = RouteChoice.carriesTailscale(selected)
+    val cloudOn = RouteChoice.carriesCloud(selected)
+    val hosted = hasCloud && routes.filter { RelayRoute.of(it) == RelayRoute.INTERNET }.all(RelayRoute::isNekkoRelay)
+    val directTitle = when {
+        !hasTailscale || routes.any { RelayRoute.of(it) == RelayRoute.TAILSCALE } -> R.string.conn_route_tailscale
+        else -> R.string.settings_route_lan
+    }
     SectionHeader(stringResource(R.string.conn_route_title))
     NCard(Modifier.padding(horizontal = 16.dp)) {
         liveRoute?.let {
             Text(stringResource(R.string.membership_now, connectionName(it)), color = p.inkSoft, style = MaterialTheme.typography.bodySmall)
         }
-        RouteRow(stringResource(R.string.conn_route_cloud), cloudOn, available = hasCloud, canToggle = hasCloud && (!cloudOn || tailscaleOn), tag = "computer.route.cloud") {
+        RouteRow(stringResource(if (hasCloud && !hosted) R.string.settings_route_internet else R.string.conn_route_cloud), cloudOn, recommended = hosted, available = hasCloud, canToggle = hasCloud && (!cloudOn || tailscaleOn), tag = "computer.route.cloud") {
             onChoice(RouteChoice.of(tailscaleOn, it))
         }
         HorizontalDivider(color = p.line)
-        RouteRow(stringResource(R.string.conn_route_tailscale), tailscaleOn, available = hasTailscale, canToggle = hasTailscale && (!tailscaleOn || cloudOn), tag = "computer.route.tailscale") {
+        RouteRow(stringResource(directTitle), tailscaleOn, available = hasTailscale, canToggle = hasTailscale && (!tailscaleOn || cloudOn), tag = "computer.route.tailscale") {
             onChoice(RouteChoice.of(it, cloudOn))
         }
     }
@@ -66,7 +73,7 @@ fun RouteChoiceGroup(
 }
 
 @Composable
-private fun RouteRow(label: String, on: Boolean, available: Boolean, canToggle: Boolean, tag: String, onToggle: (Boolean) -> Unit) {
+private fun RouteRow(label: String, on: Boolean, available: Boolean, canToggle: Boolean, tag: String, recommended: Boolean = false, onToggle: (Boolean) -> Unit) {
     val p = Nekko.palette
     Row(
         Modifier.fillMaxWidth()
@@ -74,7 +81,6 @@ private fun RouteRow(label: String, on: Boolean, available: Boolean, canToggle: 
             .heightIn(min = 56.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val recommended = available && tag == "computer.route.cloud"
         val gold = if (p.paper.luminance() < .35f) Color(0xFFFFD278) else Color(0xFF805000)
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = when {
