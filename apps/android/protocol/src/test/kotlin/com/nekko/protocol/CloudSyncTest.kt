@@ -865,6 +865,7 @@ class CloudSyncTest {
             if (data == null) this.data.remove(key) else this.data[key] = data
             if (thumb == null) thumbs.remove(key) else thumbs[key] = thumb
         }
+        override suspend fun putThumbnail(key: String, thumb: ByteArray) { thumbs[key] = thumb }
         override suspend fun remove(key: String) { data.remove(key); thumbs.remove(key) }
         override suspend fun clear() { data.clear(); thumbs.clear(); index = null; cleared++ }
         override suspend fun loadIndex() = index
@@ -915,6 +916,35 @@ class CloudSyncTest {
         p.sync()
         assertTrue(p.view.value.library.isEmpty())
         assertTrue(files.data.isEmpty() && files.thumbs.isEmpty())
+    }
+
+    @Test fun `a separate thumbnail must match the parent revision and never replace the file`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val p = libraryPhone(fake, files)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        val path = "/notes.md"
+        val id = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, path))
+        sealLibrary(fake, mac, fileJson(mac.id, path), 2, mac.id, path)
+        p.sync()
+        val key = p.view.value.library.single().key
+        val bytes = files.data.getValue(key)
+        suspend fun still(parent: Long, rev: Long) {
+            val plain = """{"v":1,"fileRevision":$parent,"thumb":"data:image/webp;base64,UklGRg=="}"""
+            val kind = "library-preview"
+            fake.add(kind, id, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, kind, id, rev, plain.toByteArray()))
+            p.sync()
+        }
+        still(2, 1)
+        assertTrue(p.view.value.library.single().hasThumb)
+        assertTrue(files.data[key] === bytes)
+        still(1, 5)
+        assertEquals(1L, LibraryRecords.decodeIndex(files.index).single().previewRevision)
+        sealLibrary(fake, mac, fileJson(mac.id, path, body = "New"), 3, mac.id, path)
+        p.sync()
+        assertTrue(files.thumbs.isEmpty())
     }
 
     @Test fun `a thumbnail only record lists with no bytes`() = runBlocking {

@@ -77,6 +77,10 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - **Android:** the same neutral line and **Manage billing** link as its Account screen, with no offer, until Google Play's rules for linking out are settled for the app (the reason is recorded in `AccountScreen.kt`).
 - Where the trial itself is taken (email, monthly or yearly, a wallet or a card) is the website's account page, not the phone app. See [plans and billing](../platform/plans-and-billing.md).
 
+## Separately delivered stills (#6206)
+
+Android and iPhone keep using the existing paged offline sync feed. A `library-preview` can update a thumbnail without writing the file again. It must open under the current key and match a known file and its exact revision. A stale preview cannot replace the current one. File changes reset the preview counter, and old inline thumbnails still work. Unlike the desktop's deferred fetch, the phones keep the small preview bytes offline when they sync. Physical-device performance remains unverified.
+
 ## How it works
 
 - **The records are already on their way to the phone.** Computers upload each Library file as a sealed record in the `library` sync collection. The phone's sync already pulls every collection and, until now, skipped this one.
