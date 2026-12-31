@@ -235,6 +235,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #6230 Cold, warm and damaged Library preview reads (2026-12-31)
+Area: engine and Cloud, local HTTP bodies
+Result: cache measurement, not billed traffic
+Conditions: Windows, one `cargo test -p nekko-cloud --test library_live -- --nocapture` with two isolated clients, fake auth and fresh in-memory PGlite. Use the environment in `crates/nekko-cloud/tests/library_live.rs` including `DEV_PREVIEW_METRICS=1` on the dev API. The synthetic 11,831-byte data URL exercises sealing and storage, not pixel decoding.
+
+| Metric | Cold then warm | Corrupt then warm |
+|---|---:|---:|
+| Successful reads | 2 | 2 |
+| Network batches | 1 | 1 |
+| Batch request / response body bytes | 61 / 16,594 | 61 / 16,594 |
+
+Four successful reads and two single-item batches imply two hits and two misses. The late preview push had 16,603 request bytes and 99 response bytes, no original upload and no original history. Each client's marker pull was 178 response bytes. The dev-only meter records whole JSON bodies, including any other records on mixed pages, not HTTP headers, TLS, transit compression or production savings. Source: [#6230](https://github.com/nekko-labs/nekko-agent/issues/6230).
 ### #6231 Share pending chat photos even during eviction (2026-12-31)
 Area: desktop renderer, chat
 Result: fewer duplicate host calls, with a lower retention ceiling for large photos
