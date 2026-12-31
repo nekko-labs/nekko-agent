@@ -306,7 +306,7 @@ struct ModelPicker: View {
         }
         .pawRefreshable { await store.loadAllModels(force: true); await store.loadAllLimits() }
         .onChange(of: query.isEmpty) { _, empty in if empty { scope = .all } }
-        .sheet(item: $inspected) { LocalModelDetails(model: $0) }
+        .sheet(item: $inspected) { LocalModelDetails(computer: store.activeId, model: $0) }
         .watchingProvider(selected.0)
         .task(id: [store.activeId, store.conn == .online ? "online" : nil]) {
             await store.loadAllModels()
@@ -552,11 +552,11 @@ struct ModelPicker: View {
             }
             if local, let model = store.models[p]?.first(where: { $0.id == m }) {
                 Button { inspected = model } label: {
-                    Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: p == engineProviderId ? "slider.horizontal.3" : "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(palette.inkSoft)
-                .accessibilityLabel(Text("Model details: \(title)"))
-                .accessibilityIdentifier("modelPicker.info")
+                .accessibilityLabel(p == engineProviderId ? Text("Configure: \(title)") : Text("Model details: \(title)"))
+                .accessibilityIdentifier(p == engineProviderId ? "modelPicker.configure" : "modelPicker.info")
             }
         }
     }
@@ -568,6 +568,7 @@ private func shortLocalName(_ name: String) -> String {
 }
 
 private struct LocalModelDetails: View {
+    let computer: String?
     let model: ModelInfo
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -603,6 +604,9 @@ private struct LocalModelDetails: View {
                     Spacer()
                     Button("Done") { dismiss() }.frame(minHeight: 44)
                 }
+                if model.providerId == engineProviderId {
+                    ModelSetupEditor(model: model.id, computer: computer)
+                }
                 ForEach(fields, id: \.0) { label, value in
                     if let value, !value.isEmpty {
                         VStack(alignment: .leading, spacing: 3) {
@@ -614,6 +618,6 @@ private struct LocalModelDetails: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding().foregroundStyle(palette.ink)
         }
-        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .presentationDetents(model.providerId == engineProviderId ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
     }
 }

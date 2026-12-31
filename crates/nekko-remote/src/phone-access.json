@@ -548,6 +548,7 @@
   "machine:summary",
   "notebook:get",
   "notebook:update",
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
@@ -752,6 +753,7 @@
   "security:challenge"
  ],
  "changeChannels": [
+  "engine:modelSetup",
   "chat:generateImage",
   "chat:voiceTurn",
   "chat:narrateRedo",
@@ -1186,6 +1188,7 @@
   ]
  },
  "modelSettingChannels": [
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",

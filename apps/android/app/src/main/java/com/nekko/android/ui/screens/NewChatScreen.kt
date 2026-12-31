@@ -489,6 +489,7 @@ fun NewChatScreen(
                 if (computerId != null && modelId != null) defaults?.setEffort(computerId, modelId, value)
             },
             onLoad = { force -> repo.loadPicker(force) },
+            setup = repo::modelSetup,
             onDismiss = { modelsOpen = false },
         )
     }

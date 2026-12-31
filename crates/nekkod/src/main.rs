@@ -86,6 +86,7 @@ mod kept_files;
 mod keys;
 mod layout;
 mod library;
+mod model_setup;
 mod limit_resume;
 mod local_relay;
 mod logs;

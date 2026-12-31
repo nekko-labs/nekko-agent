@@ -218,6 +218,7 @@ export const PHONE_CHANNELS = [
   'machine:summary',
   'notebook:get',
   'notebook:update',
+  'engine:modelSetup',
   'engine:saveModelPreset',
   'engine:settings',
   'engine:unloadAll',
@@ -592,6 +593,7 @@ export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
  */
 export const PHONE_PROVIDER_CHANGE_CHANNELS: readonly string[] = ['providers:saveSealed', 'providers:setEnabled'];
 export const PHONE_CHANGE_CHANNELS: readonly string[] = [
+  'engine:modelSetup',
   'chat:generateImage',
   // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
   'chat:voiceTurn',
@@ -971,7 +973,7 @@ export const PHONE_OPTION_VALUES = {
 export const PHONE_ENGINE_KEYS = ['autoStart', 'autoload', 'idleTtlSeconds', 'jitLoad', 'maxLoaded', 'overloadGuard'] as const;
 export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettings', 'shareWithComputers', 'overloadReserveMB'] as const;
 /** Refused with `server-locked` while the Model Server sets its own. */
-export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
+export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
 // A new companion role fails to compile here until a phone is refused its path too.
@@ -1440,6 +1442,10 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       // Passed to a runtime's own CLI on the computer: a leading dash would read as a flag.
       if (typeof args[1] !== 'string' || args[1] === '' || args[1].startsWith('-')) throw new PhoneAccessError('value-invalid', 'model id');
+      return {};
+    case 'engine:modelSetup':
+      if (typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'model id');
+      if (args.length > 2 || (args.length === 2 && !isObj(args[1]))) throw new PhoneAccessError('value-invalid', 'preset');
       return {};
     case 'engine:saveModelPreset': {
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'model id');

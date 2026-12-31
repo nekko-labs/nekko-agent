@@ -1565,6 +1565,17 @@ class ComputersRepository(
         return session.id
     }
 
+    suspend fun modelSetup(computer: String, model: String, patch: Map<String, String>?): JsonElement {
+        val connection = client ?: error("Not connected")
+        val args = listOf(JsonPrimitive(model)) + listOfNotNull(patch?.let { JsonObject(it.mapValues { entry -> JsonPrimitive(entry.value) }) })
+        val here = { check(client === connection && state.value.activeId == computer) { "The computer connection changed." } }
+        here()
+        val result = callChange(Channels.ENGINE_MODEL_SETUP, args, authorize = here)
+        here()
+        if (patch != null) loadPicker(true)
+        return result
+    }
+
     suspend fun loadModels(providerId: String): List<ModelInfo> {
         _state.value.models[providerId]?.let { return it }
         val connection = connectionSequence.get()

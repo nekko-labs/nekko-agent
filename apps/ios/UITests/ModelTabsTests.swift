@@ -50,6 +50,37 @@ final class ModelTabsTests: XCTestCase {
         XCTAssertTrue(local.exists)
     }
 
+    func testModelSetupKeepsSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                               "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestModelTabs", "-uiTestModelSetup"]
+        app.launch()
+        let local = row("Qwen3 8B", in: app)
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        let picked = local.isSelected
+        attach(app, "iphone-model-picker")
+        let configure = app.buttons["modelPicker.configure"].firstMatch
+        if configure.exists {
+            configure.tap()
+            let draft = app.buttons["setup.draftModelId"].firstMatch
+            XCTAssertTrue(draft.waitForExistence(timeout: 5))
+            attach(app, "iphone-model-settings")
+            draft.tap()
+            app.buttons["Qwen3 0.6B"].firstMatch.tap()
+            let save = app.buttons["setup.save"].firstMatch
+            XCTAssertTrue(save.isEnabled)
+            save.tap()
+            XCTAssertFalse(save.isEnabled)
+        } else {
+            app.buttons["modelPicker.info"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["qwen3:8b"].waitForExistence(timeout: 3))
+            attach(app, "iphone-model-details")
+        }
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 3))
+        XCTAssertEqual(local.isSelected, picked)
+    }
+
     private func row(_ name: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }

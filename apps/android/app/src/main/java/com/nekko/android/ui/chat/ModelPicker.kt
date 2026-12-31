@@ -1,5 +1,6 @@
 package com.nekko.android.ui.chat
 
+import androidx.compose.material.icons.outlined.Settings
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
@@ -118,11 +119,12 @@ internal fun ModelPickerSheet(
     busy: Effort? = null,
     enabled: Boolean = true,
     error: String? = null,
+    setup: ModelSetupCall? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Nekko.palette.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // The foot runs to the screen's edge and pads itself over the navigation bar.
         contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) }) {
-        ModelPickerPage(computers, selected, effort, onPick, onEffort, onLoad, onDismiss, busy, enabled, error)
+        ModelPickerPage(computers, selected, effort, onPick, onEffort, onLoad, onDismiss, busy, enabled, error, setup)
     }
 }
 
@@ -145,6 +147,7 @@ internal fun ModelPickerPage(
     busy: Effort? = null,
     enabled: Boolean = true,
     error: String? = null,
+    setup: ModelSetupCall? = null,
 ) {
     val p = Nekko.palette
     val simple = LocalSimple.current
@@ -166,7 +169,7 @@ internal fun ModelPickerPage(
         ModelChoice.starred(groups, ModelCuration.recent(computers.summaries)).take(5)
     }
     val starred = ModelChoice.starred(groups, computers.defaults.favoriteModels).filter { it !in recent }
-    val rows = Rows(computers, selected, onPick, enabled)
+    val rows = Rows(computers, selected, onPick, enabled, setup)
 
     Column(Modifier.fillMaxWidth().testTag("modelPicker")) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -262,7 +265,7 @@ private fun kept(folds: List<ModelSnapshots.Fold>, provider: String, computers: 
 }
 
 /** What every row of the list needs besides its model. */
-private class Rows(val computers: ComputersState, val selected: ModelPick?, val onPick: (ModelPick) -> Unit, val enabled: Boolean) {
+private class Rows(val computers: ComputersState, val selected: ModelPick?, val onPick: (ModelPick) -> Unit, val enabled: Boolean, val setup: ModelSetupCall?) {
     @Composable
     fun Row(provider: PublicProvider, m: ModelInfo, named: Boolean = false, modifier: Modifier = Modifier) {
         val key = ModelPick(provider.id, m.id)
@@ -275,7 +278,7 @@ private class Rows(val computers: ComputersState, val selected: ModelPick?, val 
                 meta = if (local) null else modelMeta(provider, m), selected = key == selected, isDefault = d.defaultProviderId == provider.id && d.defaultModelId == m.id,
                 plan = planWords(provider, computers.limits[provider.id], m.id), enabled = enabled, modifier = Modifier.weight(1f),
             ) { onPick(key) }
-            if (local) LocalModelInfo(m, name)
+            if (local) LocalModelInfo(m, name, computers.activeId, setup.takeIf { provider.id == com.nekko.protocol.ENGINE_PROVIDER_ID })
         }
     }
 }
@@ -428,11 +431,12 @@ private fun ModelRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LocalModelInfo(model: ModelInfo, name: String) {
-    var open by remember(model.id, model.providerId) { mutableStateOf(false) }
+private fun LocalModelInfo(model: ModelInfo, name: String, computer: String?, setup: ModelSetupCall?) {
+    val editable = setup != null && computer != null
+    var open by remember(model.id, model.providerId, computer) { mutableStateOf(false) }
     val p = Nekko.palette
-    IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("modelPicker.info")) {
-        Icon(Icons.Outlined.Info, stringResource(R.string.picker_info, name), tint = p.inkSoft)
+    IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag(if (editable) "modelPicker.configure" else "modelPicker.info")) {
+        Icon(if (editable) Icons.Outlined.Settings else Icons.Outlined.Info, stringResource(if (editable) R.string.setup_configure else R.string.picker_info, name), tint = p.inkSoft)
     }
     if (!open) return
     ModalBottomSheet(onDismissRequest = { open = false }, containerColor = p.paper,
@@ -440,6 +444,7 @@ private fun LocalModelInfo(model: ModelInfo, name: String) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(name, style = MaterialTheme.typography.titleLarge, color = p.ink)
+            if (setup != null && computer != null) ModelSetupEditor(computer, model.id, setup)
             val d = model.details
             val c = model.loadSettings
             val path = d["path"] ?: model.id.takeIf { '/' in it || '\\' in it }
