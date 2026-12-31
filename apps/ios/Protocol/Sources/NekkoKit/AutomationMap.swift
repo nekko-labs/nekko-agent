@@ -65,6 +65,8 @@ public final class AutomationMapModel {
     public private(set) var notice: MapNotice?
     public private(set) var bubble: MapBubble?
     public private(set) var lastChat: String?
+    /// Run now was sent for these since the lists were read.
+    public private(set) var started: Set<String> = []
     /// The computer the open automation, and so any draft, belongs to.
     public var openComputer: String? { openKey.flatMap { k in items.first { $0.key == k }?.computer } }
 
@@ -84,7 +86,12 @@ public final class AutomationMapModel {
 
     // MARK: Reading the lists
 
-    struct Cached: Codable { var at: Date; var rows: [ListedAutomation] }
+    /// What the phone keeps of a computer between reads: its rows (name, state, times, shape) and when they were read.
+    public struct Cached: Codable, Sendable {
+        public var at: Date
+        public var rows: [ListedAutomation]
+        public init(at: Date, rows: [ListedAutomation]) { self.at = at; self.rows = rows }
+    }
     public nonisolated static func cacheKey(_ id: String) -> String { "automationmap.v1." + id }
 
     private func cached(_ id: String) -> Cached? {
@@ -292,6 +299,26 @@ public final class AutomationMapModel {
     /// Show a draft that did not come through the chat (a fixture, a test).
     public func present(_ p: Proposal) { show(p) }
 
+    /// Run now on one the owner already set up: sent at once, never later.
+    public func run(_ item: FlowItem) async {
+        guard store.conn == .online, !item.remote else { notice = .offline; return }
+        do {
+            _ = try await store.remote().call(item.isTask ? Channels.taskRunNow : Channels.workflowRun, [.string(item.id)])
+            started.insert(item.key)
+            Task { @MainActor [weak self] in
+                for seconds in [1.5, 4, 10, 20] as [Double] {
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                    guard let self, self.store.conn == .online else { return }
+                    let keep = self.started
+                    await self.load()
+                    self.started = keep
+                }
+            }
+        } catch {
+            notice = .failed(store.readable(error).localizedDescription)
+        }
+    }
+
     // MARK: Undo, Keep, Turn on
 
     /// Undo (a change) and Not now (a new one): the draft goes, nothing is saved.
@@ -376,5 +403,12 @@ extension ComputersStore {
         async let t = try? c.call(Channels.tasksList)
         let (workflows, tasks) = await (w, t)
         return workflows == nil && tasks == nil ? nil : (workflows, tasks)
+    }
+}
+
+extension ComputersStore {
+    /// Keep a computer's rows as the phone read them (a fixture and a test seed with this; the model writes it itself).
+    public func keepAutomationRows(_ cached: AutomationMapModel.Cached, for computer: String) {
+        if let data = try? JSONEncoder().encode(cached) { store.set(AutomationMapModel.cacheKey(computer), String(decoding: data, as: UTF8.self)) }
     }
 }

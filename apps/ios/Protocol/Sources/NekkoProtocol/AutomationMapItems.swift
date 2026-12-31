@@ -240,6 +240,11 @@ public struct ScopeWords: Sendable {
     public var kind: @Sendable (FlowKind) -> String
     public var state: @Sendable (FlowState) -> String
 
+    public init(about: @escaping @Sendable (String, String) -> String, aboutStep: @escaping @Sendable (String, String, String) -> String,
+                looking: @escaping @Sendable (String) -> String, kind: @escaping @Sendable (FlowKind) -> String, state: @escaping @Sendable (FlowState) -> String) {
+        self.about = about; self.aboutStep = aboutStep; self.looking = looking; self.kind = kind; self.state = state
+    }
+
     public static let english = ScopeWords(
         about: { "About my automation \"\($0)\" (\($1)):" },
         aboutStep: { "About my automation \"\($0)\" (\($1)), at \"\($2)\":" },
