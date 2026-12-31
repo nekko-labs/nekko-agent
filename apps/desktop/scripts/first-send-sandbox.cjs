@@ -31,11 +31,12 @@ app.whenReady().then(async () => {
       await run('layoutFixture.showFolderComposer(' + clean + ', true, "full", "Check the project layout and suggest one improvement.")');
       await wait(`!!document.querySelector('[data-composer-action="send"]:enabled')`);
       await sleep(300);
-      // A first draft moves into the transcript only when the host has taken it.
+      // Hold admission until the handoff is complete: a slow host must not stall the UI.
       await run(`void (layoutFixture.bridge.sendChat = async opts => {
         const f = layoutFixture;
         f.lastSend = opts;
         if (!opts.clientMessageId) return;
+        if (!${baseline}) await new Promise(resolve => { f.accept = resolve; });
         const saved = f.records.find(s => s.id === opts.sessionId);
         saved.messages = [...saved.messages, { id: 'saved-first', role: 'user', content: opts.text, createdAt: Date.now() }];
         saved.clientMessageIds = [opts.clientMessageId];
@@ -81,6 +82,13 @@ app.whenReady().then(async () => {
         save(name + '-handoff', frames[2]);
         save(name + '-active', frames.at(-1));
         gif(path.join(out, name + '.gif'), [fs.readFileSync(path.join(out, name + '-draft.png')), ...frames], [90, ...Array(10).fill(3), 90]);
+      }
+      if (clean && !baseline) {
+        assert(await run(`document.body.innerText.includes('Starting chat')`));
+        assert.equal(await run(`layoutFixture.records.find(s => s.id === layoutFixture.lastSend.sessionId).messages.length`), 0);
+        await run('layoutFixture.accept()');
+        await wait(`!document.body.innerText.includes('Starting chat')`);
+        assert.equal((await run(state)).count, 1, 'receipt replaces the pending prompt');
       }
       console.log(JSON.stringify({ width, reduced, clean, from, states, effects }));
       win.webContents.debugger.detach();

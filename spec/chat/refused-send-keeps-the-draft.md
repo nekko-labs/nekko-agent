@@ -12,7 +12,7 @@ area: chat
 **What happens now.**
 
 - Desktop and the Local Web UI open New chat and allow drafting even when no provider is configured, its model list is slow, or it has no usable model. A missing model prevents a reply, not the chat or its draft. Nothing is sent to a different provider as a fallback.
-- The first typed send stays in the chat's editable composer until the engine records receipt. A blocked or refused send does not create a user turn. Recover or choose a model, then press Send again in that chat. An unchanged retry uses the same message ID; repeated clicks while the first send is pending cannot enqueue extra copies.
+- The first typed prompt moves into the conversation immediately, before startup checks finish. **Starting chat…** marks a pending preview, not a receipt. Keep the draft until the engine records receipt, then replace the preview with the saved prompt once. On refusal, remove the preview and show the draft in the composer. Later idle sends show **Sending message…** during preparation. A blocked or refused send does not create a user turn. Recover or choose a model, then press Send again in that chat. An unchanged retry uses the same message ID; repeated clicks while the first send is pending cannot enqueue extra copies.
 - A saved receipt clears its draft, even after reopening, without overwriting newer edits. Normal chat admission, Sandbox, privacy and remote/read-only checks still apply. Drafts use the existing local and host draft storage rules; Incognito and Sync off don't add a host draft.
 
 - For a later typed send, if it ends and the saved chat does not have the prompt (and no turn is running), the message box gets back the text, photos, videos, attached files and skill it held.
