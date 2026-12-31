@@ -34,7 +34,7 @@ area: automation
 - An automation opens in place, as a line of stops. Each stop says what it is: **Starts it**, **Agent**, **App**, **Command**, **Skill**, **Automation** or **Asks you**. A stop that uses an app has its own line to it.
 - **Run now**, **Pause** and **Edit** are under it. Edit opens the full editor.
 - Where it stopped, Kitt says so at that stop, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
-- Tapping a stop adds it as a tag, and shows in full what it does.
+- Tapping a stop adds it as a tag, and shows in full what it does. Where it stopped, the reason stays beside that.
 
 ## Changing one by saying so
 
@@ -42,7 +42,9 @@ area: automation
 - The agent's draft is drawn **on the line itself**: changed stops with what they were, new ones dashed, removed ones struck through.
 - **Nothing is saved until the person presses Keep** (or Turn on, for a new one). It is the same draft and the same check as [in a chat](automations-made-by-asking.md#drafting-in-a-chat-5804).
 - After Keep, **Undo** puts back only what that change touched, and not when something else changed the same parts since.
-- The talk is an ordinary chat in Ask mode, and **Open chat** goes to it.
+- The talk is an ordinary chat in Ask mode, and **Open chat** goes to it. While the answer is on its way there is **Stop** as well.
+- A draft turned down or undone is told to the chat with the next message, so it is not drafted again.
+- **An agent app cannot draft yet.** Claude Code and other agent apps bring their own tools, so when one of those is the usual model, the map uses the first other model that is set up, and says so plainly when there is none.
 
 ## The join with Kitt
 
@@ -73,7 +75,9 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - [x] What starts an automation, what an agent does, what an app does and where it asks are named in words, not by color alone.
 - [x] Nothing is saved, turned on or run without the person's own press.
 - [x] A press on something that moves before it is let go still counts for that thing.
-- [ ] Checked with real computers, a real organization and a real model.
+- [x] Checked with a real engine and a real model.
+- [x] Drawn from one person's real automations, runs and CI runner, read only.
+- [ ] Checked with several real computers and a real organization.
 - [ ] Kitt reads and drives the map through the join.
 - [ ] The phone apps have it ([gaps](../phone/ios-and-android-stay-in-step.md)).
 

@@ -4833,6 +4833,7 @@
   "Nekko found no file that lets {name} see photos. Pick a model that can.": "{name} が写真を見られるようにするファイルは見つかりませんでした。写真を見られるモデルを選んでください。",
   "Every day at {time}": "毎日 {time}",
   "Monday to Friday at {time}": "月曜から金曜の {time}",
+  "{first} to {last} at {time}": "{first}から{last}の {time}",
   "{days} at {time}": "{days} {time}",
   "On day {day} of every month at {time}": "毎月{day}日 {time}",
   "Once, {when}": "1回だけ、{when}",
@@ -4960,9 +4961,10 @@
   "About my automation \"{name}\" ({id}), at \"{step}\":": "自動化「{name}」({id}) の「{step}」について：",
   "About my automation \"{name}\" ({id}):": "自動化「{name}」({id}) について：",
   "Looking at {what} on my automations map:": "自動化マップの {what} について：",
+  "On my automations map:": "自動化マップで：",
+  "I took back your last change, so leave it out.": "直前の変更は取り消したので、含めないでください。",
   "Choose a model first, then I can change automations for you.": "先にモデルを選ぶと、自動化を変更できます。",
   "I need an answer from you in the chat.": "チャットで回答が必要です。",
-  "Done.": "完了しました。",
   "CI runner": "CI ランナー",
   "Waits for a job": "ジョブを待機中",
   "When a job is queued": "ジョブが列に入ったとき",
@@ -4983,5 +4985,8 @@
   "Your icon and colour are the same on every device where you sign in.": "アイコンと色は、サインインしたすべてのデバイスで同じになります。",
   "Your theme, text, side bar and layout are the same on every computer that syncs.": "テーマ、文字、サイドバー、レイアウトは、同期しているすべてのコンピューターで同じになります。",
   "Turn on Sync to have the same theme, text, side bar and layout on every computer.": "同期をオンにすると、テーマ、文字、サイドバー、レイアウトがすべてのコンピューターで同じになります。",
-  "Your settings and your look are the same on every computer that syncs.": "設定と見た目は、同期しているすべてのコンピューターで同じになります。"
+  "Your settings and your look are the same on every computer that syncs.": "設定と見た目は、同期しているすべてのコンピューターで同じになります。",
+  "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name}はまだここから自動化を変更できません。「モデル」で別のモデルを追加するか、「編集」を使ってください。",
+  "Stopped.": "停止しました。",
+  "No answer came back. The chat shows what happened.": "返答がありませんでした。何が起きたかはチャットで確認できます。"
 }

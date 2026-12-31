@@ -49,6 +49,8 @@ pub const DIRECT: &[&str] = &[
     "read_chat",
     // A reminder the person asked for is one call, not a search.
     "todos",
+    // The draft is shown to the person from the call itself; a script's result would lose it.
+    "propose_automation",
     // It can wait minutes for a free device, longer than a script may run.
     "simulator",
 ];
@@ -298,6 +300,9 @@ mod tests {
         // The user's notes are one call away, not behind `search_tools` (#4094).
         let (direct, _) = split(vec![json!({ "name": "recall_memory" }), tool("grep", "Search.")]);
         assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["recall_memory"]);
+        // So is drafting an automation, which the system prompt names.
+        let (direct, _) = split(vec![json!({ "name": "propose_automation" }), tool("grep", "Search.")]);
+        assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["propose_automation"]);
     }
 
     #[test]

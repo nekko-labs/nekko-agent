@@ -6,6 +6,7 @@ import type { Workflow } from '@nekko-agent/shared';
 
 vi.mock('../WorkflowEditor.js', () => ({ WorkflowModelField: () => null }));
 
+import { startAgentSubscription } from '../../agentSubscription.js';
 import { useStore } from '../../store.js';
 import { FlowPage } from './FlowPage.js';
 import { useFlowScope } from './flowScope.js';
@@ -28,7 +29,7 @@ describe('the flow map page', () => {
   const api = {
     listWorkflows: vi.fn(async () => ({ workflows, runs: [] })), onWorkflowsUpdated: vi.fn(() => () => {}), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}),
     listRunners: vi.fn(async () => { throw new Error('no runner here'); }), onRunnersChanged: vi.fn(() => () => {}), computerRead: vi.fn(async (_id: string, channel: string) => (channel === 'workflows:list' ? [{ id: 'x', name: 'Far away', enabled: true, shape: ['start:schedule', 'action:gmail'] }] : [])),
-    createSession: vi.fn(async () => ({ id: 'chat' })), setSessionOptions: vi.fn(async () => ({})), getSession: vi.fn(async () => ({ automationAnswers: { old: { did: 'kept' } } })), sendChat: vi.fn(async () => {}),
+    createSession: vi.fn(async () => ({ id: 'chat' })), setSessionOptions: vi.fn(async () => ({})), getSession: vi.fn(async () => ({ messages: [], automationAnswers: { old: { did: 'kept' } } }) as object), listModels: vi.fn(async (_id: string) => [{ id: 'other' }]), abortChat: vi.fn(async () => {}), subscribeAgentEvents: vi.fn(), sendChat: vi.fn(async () => {}),
     onAgentEvent: vi.fn((cb: typeof agent) => { agent = cb; return () => { agent = () => {}; }; }), updateWorkflow: vi.fn(async (id: string, p: object) => { workflows = workflows.map((w) => (w.id === id ? { ...w, ...p, updatedAt: 6 } : w)); return workflows.find((w) => w.id === id); }),
     listSessionSummaries: vi.fn(async () => []), runWorkflow: vi.fn(async () => ({ status: 'running' })),
   };
@@ -39,6 +40,8 @@ describe('the flow map page', () => {
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { q('[data-flow-ask]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
   };
+  /** What the engine saved of the answer to "x". */
+  const saved = (...messages: object[]) => api.getSession.mockResolvedValue({ messages: [{ id: 'u', role: 'user', content: 'x' }, ...messages] });
   const draft = async () => {
     await click('[data-flow-item="here/one"]');
     await type('Weekdays at 10, and tell Slack');
@@ -47,6 +50,7 @@ describe('the flow map page', () => {
   };
   beforeEach(async () => {
     vi.clearAllMocks();
+    api.getSession.mockResolvedValue({ messages: [], automationAnswers: { old: { did: 'kept' } } });
     forgetChats();
     workflows = [wf('one', 'One'), wf('two', 'Two', { steps: [{ id: 'z', name: 'Look', kind: 'shell', run: 'ls' }], lastStatus: 'failure' })];
     (window as unknown as { nekko: unknown }).nekko = api;
@@ -101,7 +105,7 @@ describe('the flow map page', () => {
     await click('[data-proposal-yes]');
     await click('.flow-acts .btn-outline');
     expect(api.updateWorkflow).toHaveBeenLastCalledWith('one', { triggers: wf('one', 'One').triggers, steps: wf('one', 'One').steps });
-    await act(async () => useFlowScope.setState({ undo: { id: 'one', name: 'One', back: { name: 'x' }, kept: '["someone else"]' }, saying: { text: '', undo: true } }));
+    await act(async () => useFlowScope.setState({ undo: { chat: 'chat', id: 'one', name: 'One', back: { name: 'x' }, kept: '["someone else"]' }, saying: { text: '', undo: true } }));
     const times = api.updateWorkflow.mock.calls.length;
     await click('.flow-acts .btn-outline');
     expect(api.updateWorkflow).toHaveBeenCalledTimes(times);
@@ -113,6 +117,31 @@ describe('the flow map page', () => {
     expect(api.updateWorkflow).not.toHaveBeenCalled();
     expect(all('[data-change]')).toHaveLength(0);
     expect(useFlowScope.getState()).toMatchObject({ draft: null, open: 'here/one' });
+  });
+  it('a change that was taken back is not asked for again by the next message', async () => {
+    await draft();
+    await click('[data-proposal-yes]');
+    await click('.flow-acts .btn-outline');
+    await type('Ask me first');
+    expect(api.sendChat).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining('I took back your last change, so leave it out.\nAsk me first') }));
+    await act(async () => agent({ type: 'done', sessionId: 'chat', messageId: 'm' }));
+    await type('And at 9');
+    expect(api.sendChat).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.not.stringContaining('took back') }));
+  });
+  it('Escape still goes out when what had the focus is gone', async () => {
+    await draft();
+    await click('[data-proposal-yes]');
+    await click('.flow-acts .btn-outline');
+    (document.activeElement as HTMLElement | null)?.blur();
+    const esc = () => act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    await esc();
+    expect(useFlowScope.getState()).toMatchObject({ saying: null, open: 'here/one' });
+    await esc();
+    expect(useFlowScope.getState().open).toBeNull();
+  });
+  it('a message with nothing tagged says where it was said', async () => {
+    await type('Ask me before it posts');
+    expect(api.sendChat).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'On my automations map:\n\nAsk me before it posts' }));
   });
   it('a new automation stands on this computer until it is turned on', async () => {
     await type('Every morning, sum up my mail');
@@ -138,6 +167,20 @@ describe('the flow map page', () => {
     expect(useFlowScope.getState()).toMatchObject({ step: null, open: 'here/one' });
     await esc();
     expect(useFlowScope.getState().open).toBeNull();
+  });
+  it('tapping the stop it waits at keeps saying what it needs, beside what the step does', async () => {
+    workflows = [wf('one', 'One', { needs: [{ kind: 'connector', id: 'gmail', label: 'Gmail', stepIds: ['b'] }] }), wf('two', 'Two')];
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    await act(async () => root.render(<FlowPage page="automations" onEdit={() => {}} onRunners={() => {}} />));
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    await click('[data-flow-item="here/one"]');
+    expect(q('[data-need="gmail"]')).not.toBeNull();
+    await click('[data-flow-stop="s:b"]');
+    expect(q('[data-need="gmail"]')).not.toBeNull();
+    expect(host.textContent).toContain('Tell me what to change here');
+    await click('[data-flow-stop="s:a"]');
+    expect(q('[data-need="gmail"]')).toBeNull();
   });
   it('a press belongs to what it started on, even when the map moved before it was let go', async () => {
     await click('[data-flow-item="here/one"]');
@@ -178,6 +221,50 @@ describe('the flow map page', () => {
     api.getSession.mockResolvedValueOnce(null as never);
     await type('And shorter');
     expect(api.createSession).toHaveBeenCalledTimes(2);
+  });
+  it('takes its own chat\'s stream, and says what the chat says', async () => {
+    const off = startAgentSubscription({ list: () => [], watch: () => () => {} });
+    await click('[data-flow-item="here/one"]');
+    await type('Run it at 9');
+    expect(api.subscribeAgentEvents).toHaveBeenLastCalledWith(['chat']);
+    saved({ id: 'a', role: 'assistant', content: 'Which days?' });
+    await act(async () => agent({ type: 'done', sessionId: 'chat', messageId: 'a' }));
+    expect(q('[data-flow-say]')?.textContent).toContain('Which days?');
+    expect(api.subscribeAgentEvents).toHaveBeenLastCalledWith([]);
+    off();
+  });
+  it('draws a draft it was not sent live from the saved chat, and says so when nothing came', async () => {
+    await click('[data-flow-item="here/one"]');
+    await type('Weekdays at 10');
+    saved({ id: 't', role: 'tool', toolResult: { toolCallId: 'c1', output: '', automation: { kind: 'change', at: 1, workflowId: 'one', name: 'One', updatedAt: 5, patch } } });
+    await act(async () => agent({ type: 'done', sessionId: 'chat', messageId: 'm' }));
+    expect(q('[data-proposal-yes]')).not.toBeNull();
+    await click('[data-proposal-no]');
+    saved();
+    await type('And shorter');
+    await act(async () => agent({ type: 'done', sessionId: 'chat', messageId: 'm' }));
+    expect(q('[data-flow-say]')?.textContent).toContain('No answer came back.');
+  });
+  it('an answer that takes long can be stopped, or watched in its chat', async () => {
+    await click('[data-flow-item="here/one"]');
+    await type('Make it quicker');
+    expect(q('[data-flow-say]')?.textContent).toContain('Open chat');
+    await click('[data-flow-stop-asking]');
+    expect(api.abortChat).toHaveBeenCalledWith('chat');
+    expect(q('[data-flow-say]')?.textContent).toContain('Stopped.');
+    await type('Try again');
+    expect(api.sendChat).toHaveBeenCalledTimes(2);
+  });
+  it('uses a model that can draft when the usual one is an agent app, and says so when there is none', async () => {
+    const claude = { id: 'cc', kind: 'claude-code', label: 'Claude Code', baseUrl: '', enabled: true, auth: 'none' }, p = useStore.getState().providers[0];
+    useStore.setState({ providers: [claude, p] as never, activeProviderId: 'cc', activeModelId: 'opus' });
+    await type('Make me a new one');
+    expect(api.sendChat).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'p', modelId: 'other' }));
+    await click('[data-flow-stop-asking]');
+    useStore.setState({ providers: [claude] as never });
+    await type('Make me another');
+    expect(host.textContent).toContain('Claude Code cannot change automations from here yet.');
+    expect(api.sendChat).toHaveBeenCalledTimes(1);
   });
   it('says so when no model is set up', async () => {
     useStore.setState({ providers: [], activeProviderId: null, activeModelId: null, refreshProviders: async () => {} } as never);
