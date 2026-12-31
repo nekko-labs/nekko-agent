@@ -799,6 +799,7 @@ pub const TOOLS: &[(&str, Level, &str)] = &[
     ("complete_session", Level::Profile, "own chat"),
     ("ask_user", Level::Profile, "own chat: asks the person in this chat"),
     ("request_secret", Level::Profile, "own chat: the person types a secret for this chat's commands"),
+    ("request_system_permission", Level::Machine, "macOS keeps one answer per app for all of Nekko Agent"),
     ("report_experiment", Level::Profile, "own chat: a training run's report"),
     ("report_artifact", Level::Profile, "own chat: a training run's report"),
     ("simulator", Level::Machine, "this computer's simulators, one set for every profile; a chat names only its own"),

@@ -149,6 +149,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | [First-run connection wizard](iphone-connection-wizard.md) on iPhone | Match the Cloud, Tailscale, and Direct Connect choices, route-specific setup, artwork, and motion. | [#3670](https://github.com/nekko-labs/nekko-agent/issues/3670) |
 | Computer controls: Cloud fleet group | Waits with Nekko Cloud (#2122); service management, the Models filter and Connect to <computer> landed (2026-11-12/13) | [#2059](https://github.com/nekko-labs/nekko-agent/issues/2059) |
 | Push notifications (chats, and CI runner alerts since #3516) | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
+| "All done" once every chat has stopped ([spec](one-updating-notification.md), 2026-12-31) | One local notification that counts finished chats, without an "All done" of its own | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
 | Nekko Cloud machines | Deferred until proven on the iPhone | [#2122](https://github.com/nekko-labs/nekko-agent/issues/2122) |
 | Apple Watch glance | No Wear OS app; needs a decision | [#2123](https://github.com/nekko-labs/nekko-agent/issues/2123) |
 | Background grace period | The keep-alive service holds the socket instead | AN-28 |
@@ -173,6 +174,12 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
+
+## System permission card (desktop, #6201)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The card before macOS asks to control another app ([spec](../desktop/system-permission-card.md)) | The ordinary approval, whose sentence names the app and says macOS asks on the Mac | Same | None: macOS can only be answered on the Mac |
 
 ## Incognito and Privacy Shield in the composer (desktop first, #2599)
 

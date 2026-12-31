@@ -15,7 +15,9 @@
 //! agent -> relay : { type:'kick', cid }           (relay closes that client)
 //! agent -> relay : { type:'welcomed', cid, deviceId } (sent before the sealed welcome;
 //!                  only this may register for pushes, which the relay can't read)
-//! agent -> relay : { type:'notify', kind, tag?, deviceId?, title, body } (content-free push trigger)
+//! agent -> relay : { type:'notify', kind, tag?, deviceId?, quiet?, title, body } (content-free push trigger)
+//! agent -> relay : { type:'notify', kind:'idle' } (nothing has worked for a minute, `finishes.rs`)
+//! relay -> agent : { type:'relay', features } (what this relay knows: 'idle')
 //! agent -> relay : { type:'dismiss', tag }        (a needs-you push was handled)
 //! agent -> relay : { type:'attention-snapshot', tags } (complete pending-chat set)
 //! agent -> relay : { type:'attention-unknown' }    (withdraw completeness)
@@ -48,6 +50,7 @@
 
 use crate::card::{CARD_CHANNEL, Cards, REFERENCE_DATE};
 use crate::e2e::{self, Ephemeral, Key};
+use crate::finishes::{Finishes, Tell};
 use crate::phone::Reader;
 use crate::phone_terminal::{Coalescer, PhoneTerminals, data_event};
 use serde_json::{Value, json};
@@ -166,6 +169,10 @@ pub struct AgentCore {
     epoch: Instant,
     /// The iPhone's Live Activity card, for the phones that asked for one.
     cards: Cards,
+    /// Finished runs, held until the chat list says whether to tell the phones.
+    finishes: Finishes,
+    /// This relay keeps finishes quiet and announces `idle` (its `relay` frame).
+    relay_idle: bool,
     clock: CardClock,
     /// The runs that wait for a yes, by run: the question last heard of (#5806).
     asking: HashMap<String, String>,
@@ -192,6 +199,8 @@ impl AgentCore {
             flow: Coalescer::from_policy(),
             epoch: Instant::now(),
             cards: Cards::default(),
+            finishes: Finishes::default(),
+            relay_idle: false,
             clock: Box::new(wall_clock),
             asking: HashMap::new(),
         }
@@ -203,16 +212,41 @@ impl AgentCore {
         self
     }
 
-    /// Whether the card needs the chat list (`sessions:summaries`) read: the
-    /// caller reads it and hands it to `set_summaries`. True once per need.
+    /// Whether the card or a finished run needs the chat list
+    /// (`sessions:summaries`) read: the caller reads it and hands it to
+    /// `set_summaries`. True once per need.
     pub fn wants_summaries(&mut self) -> bool {
-        self.cards.wants_summaries()
+        let finishes = self.finishes.wants_list();
+        self.cards.wants_summaries() || finishes
     }
 
-    /// The chat list for the card: its titles, reply lines and watches.
+    /// The chat list: titles, reply lines and watches for the card, and which
+    /// finished runs the phones hear of.
     pub fn set_summaries(&mut self, list: &Value) -> Vec<String> {
         let now = (self.clock)();
-        self.cards.set_summaries(list, now).into_iter().map(frame).collect()
+        let mut out = self.cards.set_summaries(list, now);
+        let tells = self.finishes.listed(&self.cards, now);
+        out.extend(self.finish_frames(tells));
+        out.into_iter().map(frame).collect()
+    }
+
+    /// `notify` frames for finished runs. `quiet` says an `idle` follows once
+    /// everything stopped, so the relay need not make a sound for each; a relay
+    /// that does not know `idle` would announce it as one more finished run.
+    fn finish_frames(&self, tells: Vec<Tell>) -> Vec<Value> {
+        let quiet = |mut f: Value| {
+            if self.relay_idle {
+                f["quiet"] = json!(true);
+            }
+            f
+        };
+        tells
+            .into_iter()
+            .filter_map(|t| match t {
+                Tell::Ended { chat, kind } => Some(quiet(notify_frame(kind, Some(&chat), None, None))),
+                Tell::Idle => self.relay_idle.then(|| json!({ "type": "notify", "kind": "idle" })),
+            })
+            .collect()
     }
 
     /// Share the phone gate's terminal attachments (`phone::gate_shared`).
@@ -333,6 +367,7 @@ impl AgentCore {
         let before = self.connected_devices();
         self.conns.clear();
         self.cards.reconnected();
+        self.relay_idle = false;
         self.forget_gone(before);
     }
 
@@ -354,6 +389,12 @@ impl AgentCore {
                 let cid = cid();
                 self.open_conn(&cid);
                 vec![Out::Send(self.challenge(&cid))]
+            }
+            // What the relay can do; one from before this frame says nothing.
+            Some("relay") => {
+                self.relay_idle =
+                    msg.get("features").and_then(Value::as_array).is_some_and(|f| f.iter().any(|x| x == "idle"));
+                Vec::new()
             }
             Some("client-close") => {
                 self.conns.remove(&cid());
@@ -537,6 +578,7 @@ impl AgentCore {
             out.extend(self.relay_frames(payload).into_iter().map(frame));
             let now = (self.clock)();
             out.extend(self.cards.on_event(payload, now).into_iter().map(frame));
+            self.finishes.on_event(payload, stopped(payload), now);
         }
         let mut event = json!({ "type": "event", "channel": channel, "payload": payload });
         if channel == "workflows:updated" {
@@ -642,6 +684,8 @@ impl AgentCore {
     pub fn tick_at(&mut self, now: u64) -> Vec<String> {
         let wall = (self.clock)();
         let mut out: Vec<String> = self.cards.tick(wall).into_iter().map(frame).collect();
+        let tells = self.finishes.tick(&self.cards, wall);
+        out.extend(self.finish_frames(tells).into_iter().map(frame));
         if self.flow.is_idle() {
             return out;
         }
@@ -712,10 +756,9 @@ impl AgentCore {
         ) {
             out.push(json!({ "type": "attention-unknown" }));
         }
-        match e.get("type").and_then(Value::as_str) {
-            Some("done") => out.push(notify_frame("finished", sid.as_deref(), None, None)),
-            Some("error") if !stopped(e) => out.push(notify_frame("failed", sid.as_deref(), None, None)),
-            _ => {}
+        // A chat's own end waits for the chat list (`finishes`); this one has no chat to look up.
+        if sid.is_none() && e.get("type").and_then(Value::as_str) == Some("error") && !stopped(e) {
+            out.push(notify_frame("failed", None, None, None));
         }
         let Some(activity) = self.activity_frame(e) else { return out };
         let phase = activity.get("phase").and_then(Value::as_str).unwrap_or("").to_string();
@@ -1104,6 +1147,34 @@ mod tests {
         let req = json!({ "type": "req", "id": 3, "seq": 1, "challenge": bound, "channel": "tasks:list", "args": [] });
         let out = core.on_relay(&client(&key, "c1", req), &welcome_all);
         assert!(out.is_empty(), "its old key is worth nothing now: {out:?}");
+    }
+
+    /// A finished run waits for the chat list; only a relay that knows `idle` gets quiet ones and an all done.
+    #[test]
+    fn a_finished_run_is_told_after_the_list_and_all_done_only_to_a_relay_that_knows_it() {
+        for knows in [true, false] {
+            let (core, _) = core();
+            let time = Arc::new(std::sync::Mutex::new(0.0));
+            let clock = time.clone();
+            let mut core = core.with_clock(Box::new(move || *clock.lock().unwrap()));
+            if knows {
+                core.on_relay(r#"{"type":"relay","features":["idle"]}"#, &welcome_all);
+            }
+            let done = json!({ "type": "done", "sessionId": "s1" });
+            let notify = |frames: Vec<String>| -> Vec<String> {
+                frames.into_iter().filter(|f| f.contains(r#""type":"notify""#)).collect()
+            };
+            assert!(notify(core.on_event("agent:event", &done)).is_empty(), "the list says whether to");
+            assert!(core.wants_summaries(), "with no phone wanting a card");
+            let told = notify(core.set_summaries(&json!([{ "id": "s1" }])));
+            assert_eq!(told.len(), 1);
+            let told: Value = serde_json::from_str(&told[0]).unwrap();
+            assert_eq!((&told["kind"], &told["tag"]), (&json!("finished"), &json!(activity_tag("s1"))));
+            assert_eq!(told.get("quiet"), knows.then_some(&json!(true)));
+            *time.lock().unwrap() = 60.0;
+            let idle = notify(core.tick_at(0));
+            assert_eq!(idle, if knows { vec![r#"{"type":"notify","kind":"idle"}"#.to_string()] } else { vec![] });
+        }
     }
 
     /// The phone's Live Activity card (`card.rs`): `card:set` is answered here,

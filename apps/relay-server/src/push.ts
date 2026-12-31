@@ -1,5 +1,5 @@
 import http2 from 'node:http2';
-import { createPrivateKey, sign as cryptoSign, createSign, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, sign as cryptoSign, createSign, type KeyObject } from 'node:crypto';
 
 /**
  * Relay-side push sender. The relay is the one always-on piece, so it holds the
@@ -21,21 +21,50 @@ export interface PushPayload {
   tag?: string;
   /** Current distinct waiting chats across the token's rooms, not deliveries or unread chats. */
   badge?: number;
+  /** Replaces the delivered notification with the same id instead of adding one. */
+  collapse?: string;
+  /** `passive` waits in the list, `active` lights the screen; both without a sound. Absent: with a sound. */
+  silent?: 'passive' | 'active';
+}
+
+/** Chats that ended since a phone last connected, by opaque tag; each chat counts once, as it last ended. */
+export interface Tally {
+  finished: Set<string>;
+  failed: Set<string>;
+}
+
+/**
+ * The id of a room's one "chats finished" notification. The iPhone names its own the
+ * same (`E2E.finishedId`), so either replaces the other. A hash: a room code is a credential's name.
+ */
+export const finishedId = (room: string) => createHash('sha256').update(`nekko-finished:${room.toLowerCase()}`).digest('hex').slice(0, 32);
+
+/** "7 chats finished, 1 stopped with an error." From counts only: the relay knows no names. */
+export function finishedBody({ finished, failed }: Tally, allDone = false): string {
+  const chats = (n: number) => (n === 1 ? '1 chat' : `${n} chats`);
+  const [f, e] = [finished.size, failed.size];
+  const parts = [f ? `${chats(f)} finished` : '', e ? `${f ? e : chats(e)} stopped with an error` : ''].filter(Boolean);
+  return `${allDone ? 'All done. ' : ''}${parts.join(', ')}.`;
 }
 
 /** The APNs body of an alert push: content-free, plus the kind and the chat's opaque tag (exported for tests). */
 export function alertPayload(payload: PushPayload) {
-  const aps: Record<string, unknown> = { alert: { title: payload.title, body: payload.body }, sound: 'default' };
-  if (payload.tag) aps['thread-id'] = payload.tag;
+  const aps: Record<string, unknown> = { alert: { title: payload.title, body: payload.body } };
+  if (payload.silent) aps['interruption-level'] = payload.silent;
+  else aps.sound = 'default';
+  const thread = payload.tag ?? payload.collapse;
+  if (thread) aps['thread-id'] = thread;
   if (validBadge(payload.badge)) aps.badge = payload.badge;
   return { aps, ...(payload.kind ? { kind: payload.kind } : {}), ...(payload.tag ? { tag: payload.tag } : {}) };
 }
 
 /**
- * A runner alert replaces an earlier one with the same tag: every Mac in the organization
- * sends it, from its own room, and the phone shows it once (exported for tests).
+ * What a push replaces (exported for tests). Finished chats share one per room; a runner
+ * alert replaces an earlier one with the same tag, as every Mac in the organization sends
+ * it from its own room; and a chat's newest approval or question replaces its last.
  */
-export const apnsCollapseId = (payload: PushPayload) => (payload.kind === 'runner' ? payload.tag : undefined);
+export const apnsCollapseId = (payload: PushPayload) =>
+  payload.collapse ?? (payload.kind === 'runner' || payload.kind === 'needs-you' ? payload.tag : undefined);
 
 /** A silent push that tells an iPhone to remove the delivered notification for a chat (exported for tests). */
 export function dismissPayload(tag: string, badge?: number) {

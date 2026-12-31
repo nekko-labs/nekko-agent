@@ -46,6 +46,7 @@ export const TOOL_CATEGORY_OF: Readonly<Record<string, ToolCategory>> = {
   complete_session: 'agent',
   ask_user: 'agent',
   request_secret: 'agent',
+  request_system_permission: 'agent',
   decide: 'agent',
   report_experiment: 'agent',
   report_artifact: 'agent',

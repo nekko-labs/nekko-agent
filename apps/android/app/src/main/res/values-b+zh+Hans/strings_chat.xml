@@ -199,6 +199,10 @@
     <string name="chat_notice_staying_connected">保持连接中</string>
     <string name="chat_notice_reply_ready">回复已就绪</string>
     <string name="chat_notice_reply_failed">回复失败</string>
+    <string name="chat_notice_ended_finished">%1$d 个聊天已完成</string>
+    <string name="chat_notice_ended_failed">%1$d 个聊天因错误停止</string>
+    <string name="chat_notice_ended_one_and_failed">1 个聊天已完成，%1$d 个因错误停止</string>
+    <string name="chat_notice_ended_both">%1$d 个聊天已完成，%2$d 个因错误停止</string>
     <string name="chat_notice_question_waiting">有问题待回答</string>
     <string name="chat_notice_approval_needed">需要批准</string>
     <string name="chat_notice_open_to_see">打开 Nekko 查看。</string>

@@ -306,7 +306,9 @@ export const CARD_CHANNEL = 'card:set';
  *   relay → agent : { type:'c', cid, data }        (data = client's raw frame)
  *   agent → relay : { type:'d', cid, data }        (unicast to one client)
  *   agent → relay : { type:'kick', cid }           (relay closes that client)
- *   agent → relay : { type:'notify', kind, tag?, deviceId?, title, body } (content-free push trigger)
+ *   relay → agent : { type:'relay', features }      (what this relay knows: 'idle')
+ *   agent → relay : { type:'notify', kind, tag?, deviceId?, quiet?, title, body } (content-free push trigger)
+ *   agent → relay : { type:'notify', kind:'idle' } (nothing has worked for a minute, after quiet finishes)
  *   agent → relay : { type:'dismiss', tag }        (a needs-you push was handled)
  *   agent → relay : { type:'push-remove', deviceId }
  *   agent → relay : { type:'activity', tag, phase, callId?, severity? } (per-chat Live Activity, older iPhones)

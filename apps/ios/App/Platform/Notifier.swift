@@ -112,7 +112,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    func post(_ e: AgentEvent, chatTitle: String, computer: String, hideContent: Bool, computerId: String = "") {
+    /// Chats that ended since the app was last open, by computer.
+    private var ended: [String: EndedChats] = [:]
+
+    /// `finishedId`: the relay's name for this computer's one notification about finished chats.
+    func post(_ e: AgentEvent, chatTitle: String, computer: String, hideContent: Bool, computerId: String = "", finishedId: String? = nil) {
         guard let kind = PushKind.of(e) else { return }
         let content = UNMutableNotificationContent()
         content.threadIdentifier = e.sessionId
@@ -131,6 +135,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.sound = .default
         case .done:
             content.body = "Finished on \(computer)."
+            content.interruptionLevel = .passive
         case .error(_, let message):
             if ["stopped", "aborted"].contains(message.lowercased()) { return }
             content.body = hideContent ? "Stopped with an error." : message
@@ -141,7 +146,42 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let key = "\(computerId):\(e.sessionId):\(content.categoryIdentifier):\(content.body)"
         if let last = lastPosted[key], Date().timeIntervalSince(last) < 5 { return }
         lastPosted[key] = Date()
-        submit(content, identifier: "\(computerId).\(e.sessionId).\(UUID().uuidString)")
+        guard kind == .finished || kind == .failed else {
+            submit(content, identifier: "\(computerId).\(e.sessionId).\(UUID().uuidString)")
+            return
+        }
+        // One entry per computer, replaced each time and by the relay's pushes. It names a
+        // chat while there is only one; with more it counts them, and a tap opens the list.
+        let id = finishedId ?? "nekko.finished.\(computerId)"
+        ended[computerId, default: EndedChats()].add(e.sessionId, failed: kind == .failed)
+        content.threadIdentifier = id
+        if let all = ended[computerId], all.count > 1 {
+            content.title = computer
+            content.body = Self.endedBody(all)
+            content.userInfo = ["kind": kind.rawValue, "computerId": computerId]
+        }
+        submit(content, identifier: id)
+    }
+
+    /// "7 chats finished, 1 stopped with an error": the relay's words, for more than one chat.
+    nonisolated static func endedBody(_ ended: EndedChats) -> String {
+        let (done, failed) = (ended.finished.count, ended.failed.count)
+        if failed == 0 { return String(localized: "\(done) chats finished") }
+        if done == 0 { return String(localized: "\(failed) chats stopped with an error") }
+        return done == 1 ? String(localized: "1 chat finished, \(failed) stopped with an error")
+            : String(localized: "\(done) chats finished, \(failed) stopped with an error")
+    }
+
+    /// The app is open: its chat list says what finished, and the next count starts at one.
+    func clearFinished() {
+        ended = [:]
+        Task { await Self.removeDelivered { [PushKind.finished.rawValue, PushKind.failed.rawValue].contains($0["kind"] as? String) } }
+    }
+
+    private nonisolated static func removeDelivered(_ matches: @Sendable ([AnyHashable: Any]) -> Bool) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications().filter { matches($0.request.content.userInfo) }.map(\.request.identifier)
+        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
     }
 
     /// A fleet runner alert while connected out of sight. Every Mac in the organization sends
@@ -216,12 +256,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// The approval or question for this chat was handled (here, on the computer
     /// or on another device): its needs-you notifications go, local or pushed.
     nonisolated static func dismissNeedsYou(tag: String) async {
-        let center = UNUserNotificationCenter.current()
-        let ids = await center.deliveredNotifications().filter { n in
-            let info = n.request.content.userInfo
-            return info["tag"] as? String == tag && info["kind"] as? String == PushKind.needsYou.rawValue
-        }.map(\.request.identifier)
-        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        await removeDelivered { $0["tag"] as? String == tag && $0["kind"] as? String == PushKind.needsYou.rawValue }
     }
 
     func clear(sessionId: String) {

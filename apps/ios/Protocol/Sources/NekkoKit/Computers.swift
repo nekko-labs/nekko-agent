@@ -2096,6 +2096,11 @@ public final class ComputersStore {
         return id
     }
 
+    /// What the relay calls this computer's one notification about finished chats.
+    public func finishedNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.finishedId(room: $0.room) }
+    }
+
     func secret(_ id: String) -> ComputerSecret? {
         if id.hasPrefix(Computer.accountPrefix) { return accountSecrets[id] }
         return store.get(Self.secretKey(id)).flatMap { try? JSONDecoder().decode(ComputerSecret.self, from: Data($0.utf8)) }
