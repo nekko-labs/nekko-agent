@@ -6,6 +6,8 @@
 
 In the desktop app or Local Web UI, choose the sliders beside a model on this computer’s Model Server. Change its context, parallel sessions, draft model, supported engine or advanced load controls without selecting it for the chat. These are the same saved settings as in Models, not overrides for this chat. They take effect on the next load. Use **Reload with these settings** only when you want to replace the running copy now.
 
+On iOS and Android, open the settings button beside a Model Server model and choose **Save for next load**. The paired phone needs Change access and the computer must allow **Connected devices choose model settings**. Opening and saving each require confirmation. The computer offers settings for that model’s format. An empty numeric setting uses the default. This saves the model’s settings on the computer without reloading it or changing the chat selection.
+
 Hover over a local model or focus its name with the keyboard to see its details. On touch screens, use **Details** in the editor or the info button on read-only rows. Checking details does not select the model. The file path, parameter counts, quantization, context window and saved load settings appear when available. Configured context is the saved setting, not necessarily the maximum the model supports.
 
 ## Choose a routing strategy
