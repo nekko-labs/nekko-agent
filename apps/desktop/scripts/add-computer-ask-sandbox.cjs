@@ -59,7 +59,19 @@ app.whenReady().then(async () => {
       await press.no(); await sleep(300);
       await status(3); await sleep(900);
       check('Not now is kept', (await open()) === null);
+      // The network drops: that is not a No, so nothing is kept and the app is not held up.
+      await run(`layoutFixture.bridge.fleetSetSharing = async () => { throw new Error('offline'); }; window.__orgs = [__org('d', 'Dune')]`);
+      await status(4); await sleep(900);
+      check('asks about the next one', (await open()) === 'Add this computer to Dune?');
+      await press.add(); await sleep(500);
+      check('a failed add closes and is not kept as a No', (await open()) === null && !(await run(`localStorage.getItem('nekko.fleetAsk.declined')`)).includes('|d'));
     }
+    // More organizations than fit a short window.
+    win.setContentSize(1200, 420);
+    await run(`window.__orgs = Array.from({ length: 14 }, (_, i) => __org('m' + i, 'Organization ' + (i + 1)))`);
+    await status(5); await sleep(900);
+    check('both answers stay in view in a short window', await run(`[...document.querySelectorAll('[data-add-computer] button')].every((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })`));
+    await shot('short-window');
   } catch (e) { report.errors.push(String(e.stack || e)); }
   finally {
     fs.writeFileSync(path.join(shots, `${before ? 'before' : 'after'}-report.json`), JSON.stringify(report, null, 2));
