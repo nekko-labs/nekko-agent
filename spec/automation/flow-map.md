@@ -9,7 +9,7 @@ area: automation
 
 **User intent (Philip, 2026-12-31).** On Allocation: "fit into the new map design. I'm aiming for the visual design can be used for everything." On direction: "I want to have it show horizontal flows instead of vertical. (we can make this a setting)". On Kitt: "see the details of each workflow step without it coming from kitt. Kitt should be talking in reference to the content, not be the main talker."
 
-**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data, not yet used against real computers or a real model]`.** The phone apps have a design only.
+**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data, not yet used against real computers or a real model]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. The iPhone app has a design only.
 
 - The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
 - Work: #5815 (opening one shows its flow), #5811 (the flow can be changed), #5812 (a chat beside it), part of #5799.
@@ -80,6 +80,16 @@ With the switch on, Fleet's **Allocation** tab is drawn the same way: **sizes of
 ## Narrow
 
 Under 720 px (a phone's browser, a narrow pane) it is one column: people and computers are headings, automations are rows, and the apps are a rail that stays at the right edge, so each line still ends at its app. What needs the person is the first filter. Under a finger, everything that can be tapped is at least 36 px tall. `[run 2026-12-31 in Safari on an iPhone simulator and with real taps in Chrome on an Android emulator, with made-up data]`
+
+## In the phone apps
+
+- It takes the place of the phone's Automations screen while the connected computer has **New automations** on, and is not there otherwise. **Fleet | Automations** switches between computers as headings and kinds as headings.
+- The apps are a rail at the right edge. Sliding along it lights each app's automations with a tick; letting go or tapping makes it a tag.
+- An automation opens in place. What the computer hides from phones reads **Kept on the computer**.
+- **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
+- A draft with a hidden part, or one a phone may not send, can be answered at the computer only, and says so.
+- The other computers are drawn from the last list this phone read, dimmed, with when that was. They cannot be changed until the phone is connected to them.
+- **Not there:** Undo after Keep, words that only move the map ("what uses Gmail?"), and what a stopped automation needs: the computer tells a phone that it needs the person, not why.
 
 ## Privacy
 

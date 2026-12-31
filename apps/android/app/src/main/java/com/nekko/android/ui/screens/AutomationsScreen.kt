@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nekko.android.beyond.AutomationMapController
 import com.nekko.android.beyond.AutomationsController
 import com.nekko.android.beyond.AutomationsState
 import com.nekko.android.beyond.WaitingState
@@ -77,7 +78,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, wide: Boolean = false, content: @Composable (PaddingValues) -> Unit) {
     val p = Nekko.palette
     Scaffold(
         containerColor = p.paper,
@@ -92,7 +93,7 @@ private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, conte
     ) { padding ->
         // On an open folding phone, keep the list a readable width.
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content(PaddingValues(16.dp)) }
+            Box(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize()) { content(PaddingValues(16.dp)) }
         }
     }
 }
@@ -143,7 +144,16 @@ internal class OfficeSetupDraft : ViewModel() {
  * and changing them happens on the computer.
  */
 @Composable
-fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit, onQuestion: (computerId: String, runId: String) -> Unit = { _, _ -> }) {
+fun AutomationsScreen(
+    repo: ComputersRepository,
+    prefs: PhonePrefs,
+    onBack: () -> Unit,
+    onQuestion: (computerId: String, runId: String) -> Unit = { _, _ -> },
+    /** Open the chat a message on the map went to. */
+    onOpenChat: (chatId: String) -> Unit = {},
+    /** Where the last list of each other computer is kept; the app's own when null. */
+    listCache: com.nekko.android.beyond.AutomationListCache? = null,
+) {
     val c by repo.state.collectAsStateWithLifecycle()
     val draft: OfficeSetupDraft = viewModel()
     val computerId = c.activeId
@@ -160,6 +170,27 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
     val w = rememberWaiting(repo, computerId)
     val waiting by w.state.collectAsStateWithLifecycle()
     LaunchedEffect(a) { a.load() }
+    // The map, only when the connected computer has the new Automations; otherwise the screen is as it was.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cache = listCache ?: remember(context) { runCatching { (context.applicationContext as com.nekko.android.NekkoApp).automationLists }.getOrNull() }
+    val mapOn = c.pcSettings.newAutomations && computerId != null
+    val map = remember(repo, computerId, mapOn, cache) {
+        if (mapOn) AutomationMapController(com.nekko.android.beyond.RepoMapHost(repo, computerId), cache, scope) else null
+    }
+    val online = c.conn == RelayState.ONLINE
+    LaunchedEffect(map, online) { if (online) map?.load() }
+    LaunchedEffect(map) { repo.automationChanges.collect { (id, _) -> if (id == computerId) map?.load() } }
+    val mapState = map?.state?.collectAsStateWithLifecycle()?.value
+    var stepUp by remember { mutableStateOf<com.nekko.android.ui.security.PendingStepUp?>(null) }
+    LaunchedEffect(mapState?.needsStepUp) {
+        val d = mapState?.draft
+        if (map != null && mapState?.needsStepUp == true && d != null) {
+            stepUp = com.nekko.android.ui.security.PendingStepUp(res.getString(R.string.map_step_up, computer)) { proof ->
+                if (d.proposal is com.nekko.protocol.AutomationProposal.New) map.turnOn(proof) else map.keep(proof)
+            }
+        }
+    }
+    val mic = if (map != null) rememberMapMic(repo, computer) else null
     fun run(id: String, call: suspend () -> Unit) {
         running = id
         scope.launch {
@@ -179,12 +210,24 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
         onRefresh = {
             scope.launch { a.load() }
             scope.launch { w.load() }
+            map?.let { m -> scope.launch { m.load() } }
         },
         onRunTask = { id -> run(id) { a.runTask(id) } },
         onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
         waiting = waiting,
         onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
+        mapBody = map?.let { m ->
+            {
+                AutomationMapBody(
+                    m, computer, waiting, onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
+                    onConnect = { id -> scope.launch { repo.connect(id) } }, onOpenChat = onOpenChat, mic = mic,
+                )
+            }
+        },
     )
+    stepUp?.let { pending ->
+        com.nekko.android.ui.security.StepUpSheet(repo, pending, onDone = { stepUp = null }, onDismiss = { stepUp = null; map?.clearNotice() })
+    }
     draft.forComputer(computerId)?.let { text ->
         OfficeSetupRequest(text, onEdit = { draft.update(computerId, it) }, onClose = draft::close)
     }
@@ -212,6 +255,8 @@ internal fun AutomationsContent(
     onRunWorkflow: (String) -> Unit = {},
     waiting: WaitingState = WaitingState(),
     onQuestion: (String) -> Unit = {},
+    /** The Automations map, when the computer has it: drawn in place of the list. */
+    mapBody: (@Composable () -> Unit)? = null,
 ) {
     val p = Nekko.palette
     val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
@@ -224,12 +269,16 @@ internal fun AutomationsContent(
     val tasksLabel = stringResource(R.string.settings_tasks)
     val workflowsLabel = stringResource(R.string.settings_workflows)
     val needsYou = stringResource(R.string.automation_needs_you)
-    Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh) { pad ->
+    Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh, wide = mapBody != null) { pad ->
         if (eligible && (!dismissed || examplesOpen)) {
             AutomationOfficeWelcome(pausedNote.takeIf { paused }, onDismiss = {
                 prefs.set(AutomationWelcome.dismissed, true)
                 examplesOpen = false
             }, onSetup = onSetup)
+            return@Page
+        }
+        if (mapBody != null) {
+            mapBody()
             return@Page
         }
         LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -503,4 +552,31 @@ internal fun compactNumber(n: Long): String = when {
     n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1e6).replace(".0M", "M")
     n >= 1_000 -> String.format(Locale.US, "%.1fK", n / 1e3).replace(".0K", "K")
     else -> n.toString()
+}
+
+/** The mic of the message box: the dictation the chats use (Settings → Dictation), typing the words into the box. */
+@Composable
+private fun rememberMapMic(repo: ComputersRepository, computer: String): com.nekko.android.ui.chat.MicUi? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = com.nekko.android.ui.security.LocalPhonePrefs.current
+    val on = prefs?.flow(com.nekko.android.voice.Dictation.ENABLED)?.collectAsStateWithLifecycle()?.value == true
+    val dictation = remember(prefs) {
+        prefs?.let { pr ->
+            com.nekko.android.voice.DictationController(
+                scope = scope,
+                caller = repo.caller,
+                hardware = com.nekko.android.voice.AndroidMic(context),
+                settings = { pr.get(com.nekko.android.voice.Dictation.ENGINE) to pr.get(com.nekko.android.voice.Dictation.LANGUAGE) },
+                computer = {
+                    val st = repo.state.value
+                    com.nekko.android.voice.DictationController.computerVoice(repo.caller, st.conn == RelayState.ONLINE, st.pcSettings.voiceEnabled)
+                },
+                computerName = { repo.state.value.active?.name ?: computer },
+                vocabulary = { com.nekko.android.voice.VoiceVocabulary.of(repo, pr).snapshot() },
+            )
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
+    return rememberMic(dictation.takeIf { on }, repo.state) { repo.state.value.conn == RelayState.ONLINE }
 }

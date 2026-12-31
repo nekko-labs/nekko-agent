@@ -129,8 +129,8 @@ export async function askAgent(text: string, names: Names): Promise<void> {
 
 /** Note the person's answer on the chat the draft came from, so its own copy says the same. */
 export async function noteAnswer(sessionId: string, callId: string, answer: AutomationAnswer): Promise<void> {
-  const had = (await window.nekko.getSession(sessionId))?.automationAnswers;
-  await window.nekko.setSessionOptions(sessionId, { automationAnswers: { ...had, [callId]: answer } }, { chatOnly: true });
+  // Only this one: the computer adds it to the answers the chat has.
+  await window.nekko.setSessionOptions(sessionId, { automationAnswers: { [callId]: answer } }, { chatOnly: true });
 }
 
 export const forgetChats = () => { stop?.(); chats.clear(); takenBack.clear(); };
