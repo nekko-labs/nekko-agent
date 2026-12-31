@@ -35,7 +35,7 @@ Why this and not the modes: [decision 0144](https://github.com/nekko-labs/nekko-
 
 ## Settings > Look and layout > In a chat > What shows
 
-`WhatShowsSettings.tsx`, also inside Customize > Experience. After Working steps.
+`WhatShowsSettings.tsx`, also inside Customize > Experience. After Working steps here, before it in Customize.
 
 - **A sample chat** on the left (sticky while the switches scroll; stacked above them under 760px of section width): a header (title, checkout chip, Agent Monitor, Changes with lines, Files, Logs), the hardware strip, a request, a group of working steps with a reasoning line, the reply, reply stats, a PR card and the message box as it always is (not switchable, so its controls are plain, not ringed). It is a chat with changes, a PR, a local model and agents at work, so every piece has something to show.
 - **The switches** on the right, grouped as the sample reads (Header, Conversation), then *Elsewhere in the app* in two columns below. Each row is the piece's name, one line of what it is, and a `Toggle`.
