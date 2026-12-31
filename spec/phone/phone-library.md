@@ -85,6 +85,10 @@ A visible card in Library or chat can make a still from its offline copy. Androi
 
 Android and iPhone keep using the existing paged offline sync feed. A `library-preview` can update a thumbnail without writing the file again. It must open under the current key and match a known file and its exact revision. A stale preview cannot replace the current one. File changes reset the preview counter, and old inline thumbnails still work. Unlike the desktop's deferred fetch, the phones keep the small preview bytes offline when they sync. Physical-device performance remains unverified.
 
+### Replaying a phone index (#6232)
+
+Cold restores and ordinary changes still include the pictures on each page, without another round trip. While Library is off, the phone requests only markers for separate previews and backfills from the start when enabled. During a replay from the beginning with saved pictures, a compatible server sends markers. The phone keeps matching pictures and fetches the rest in groups of at most 32 before advancing the cursor. A missing or changed response causes a normal page read from the same position. An interrupted batch leaves this page for the next sync. Old servers can still send inline records. Real-device costs remain unmeasured.
+
 ## How it works
 
 - **The records are already on their way to the phone.** Computers upload each Library file as a sealed record in the `library` sync collection. The phone's sync already pulls every collection and, until now, skipped this one.

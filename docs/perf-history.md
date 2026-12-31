@@ -235,6 +235,30 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #6230 Cold, warm and damaged Library preview reads (2026-12-31)
+Area: engine and Cloud, local HTTP bodies
+Result: cache measurement, not billed traffic
+Conditions: Windows, one `cargo test -p nekko-cloud --test library_live -- --nocapture` with two isolated clients, fake auth and fresh in-memory PGlite. Use the environment in `crates/nekko-cloud/tests/library_live.rs` including `DEV_PREVIEW_METRICS=1` on the dev API. The synthetic 11,831-byte data URL exercises sealing and storage, not pixel decoding.
+
+| Metric | Cold then warm | Corrupt then warm |
+|---|---:|---:|
+| Successful reads | 2 | 2 |
+| Network batches | 1 | 1 |
+| Batch request / response body bytes | 61 / 16,594 | 61 / 16,594 |
+
+Four successful reads and two single-item batches imply two hits and two misses. The late preview push had 16,603 request bytes and 99 response bytes, no original upload and no original history. Each client's marker pull was 178 response bytes. The dev-only meter records whole JSON bodies, including any other records on mixed pages, not HTTP headers, TLS, transit compression or production savings. Source: [#6230](https://github.com/nekko-labs/nekko-agent/issues/6230).
+### #6231 Share pending chat photos even during eviction (2026-12-31)
+Area: desktop renderer, chat
+Result: fewer duplicate host calls, with a lower retention ceiling for large photos
+Conditions: Windows, one Vitest run per version of `remoteImages.test.ts` against the original and updated fetch cache. Synthetic fetcher, no real network.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Host calls for 65 distinct URLs plus two concurrent repeats | 67 | 65 |
+| Host calls for nine sequential 4 MiB entries, then newest and oldest again | 9 | 10 |
+
+Why: active reads no longer compete with completed pictures for cache space. The oldest large picture now needs reloading after the 32 MiB source-byte limit. No claim about latency or billed bytes. Source: [#6231](https://github.com/nekko-labs/nekko-agent/issues/6231).
+
 ### #6204 Library reads two visible previews together (2026-12-31)
 Area: desktop renderer, Library
 Result: fewer original reads in a fixture, not a network or timing measurement
@@ -247,6 +271,19 @@ Conditions: hidden Windows Electron, one run each of `apps/desktop/scripts/libra
 | Pictures displayed across the Library | 6 | 6 |
 
 Why: on a host with separate previews, the two visible cards can ask for their stills together instead of reading both local copies. The fixture uses a mock bridge. Production egress, time to display and chat cache hit rates remain unmeasured. Source: [#6208](https://github.com/nekko-labs/nekko-agent/pull/6208).
+
+### #5822 Return to 200 automations (2026-12-31)
+Area: desktop renderer, Agents and Automations
+Result: stress measurement, not a product speedup
+Conditions: Windows hidden Electron at 1440 x 900, `npm run perf:automations`, ten visits per mode. Synthetic 200 workflows, one 50-step workflow, 365 daily results across the set. One slow remote computer. One run, including the first visit. All durations are two-frame UI probes, not physical-device results.
+
+| Metric | Trip 1 | Trip 10 |
+|---|---:|---:|
+| List / return to Agents, ms | 354 / 36 | 26 / 34 |
+| Map / return to Agents, ms | 45 / 29 | 32 / 36 |
+| Outstanding map reads | 2 | 2 |
+
+List and Map p90 visit times were 35 and 38 ms respectively, and both returns 34 ms. Filtering to the failing 50-step flow and opening it took 88 ms, typing a draft 34 ms. No listeners remained after return. The short hidden interval checks new reads, not GPU redraws. Block dragging and the future list and editor (#5814, #5815) are not covered. Source: [#5822](https://github.com/nekko-labs/nekko-agent/issues/5822).
 
 ### [#5957](https://github.com/nekko-labs/nekko-agent/issues/5957) Returning to Agents on iPhone (2026-12-27)
 Area: iOS, Agents list
@@ -1284,6 +1321,18 @@ Conditions: Apple M1 Max, 64 GB, macOS 27.2.1, release `nekkod` (this branch), N
 Repeat and incremental work, new path only: asking for all chats again with the daemon's per-file cache warm took 85 ms and 0.04 s CPU (500) and 225 ms and 0.17 s CPU (2,000), the cost of building the reply (same 13.44 MB and 53.77 MB), but the app asks only for chats whose `updatedAt` changed: after one chat was saved, re-reading it took 14 ms (500) and 6 ms (2,000), 0.03 MB. The old path re-fetched each changed chat whole.
 
 Why: the finder keeps only message text and file names, so the daemon now serves exactly that (no pictures, reasoning or tool output, parsed by skipping them) and caches it per chat file version. The first-25 times are within run-to-run noise of each other (a single sample each); the wins are bytes, total time, parse time and CPU. The daemon still reads and scans each changed chat file once, so cold CPU is not zero. Source: #3446.
+## Replaying the phone Library index (#6232, 2026-12-31)
+Area: Android and iOS offline Library sync
+Result: synthetic Android protocol counts, not physical-device timings
+Conditions: `CloudSyncTest` warm replay fixture on Windows, in-memory API, 34 files with independently sealed stills. First sync compared with a replay from cursor zero, then 33 changed pictures.
+
+| Metric | Cold | Warm | 33 changed on replay |
+|---|---:|---:|---:|
+| Picture payloads returned | 34 | 0 | 33 |
+| Additional preview batches | 0 | 0 | 2 |
+
+A cached replay can skip pictures. A mostly changed replay costs extra requests (32 plus one), so normal deltas and cold restores still ask for whole pages. No production bandwidth or iPhone timing claim. Source: [#6232](https://github.com/nekko-labs/nekko-agent/issues/6232).
+
 ## iPhone chat re-reads stop re-reading the runnable skills (#3388, 2026-11-26)
 Area: renderer
 Result: improvement (reads per re-read)

@@ -56,6 +56,9 @@ class CloudSyncTest {
         var profileReads = 0
         /** The account's `library-cloud` feature (#4388). */
         var libraryCloud = true
+        var previewBatches = mutableListOf<Int>()
+        var previewPayloads = 0
+        var omitPreviewBatch = false
         val keyrings = mutableMapOf<Long, Ring>()
         val devices = mutableListOf<Dev>()
         val objects = mutableListOf<Obj>()
@@ -141,9 +144,24 @@ class CloudSyncTest {
                 "GET" to "/v1/sync/pull" -> {
                     val since = query.split('&').firstOrNull { it.startsWith("since=") }?.substringAfter('=')?.toLongOrNull() ?: 0
                     val page = objects.filter { it.seq > since }.sortedBy { it.seq }
+                    val defer = "previews=defer" in query.split('&')
                     return 200 to buildJsonObject {
-                        put("objects", buildJsonArray { page.forEach { add(wire(it)) } }); put("next", page.lastOrNull()?.seq ?: since); put("more", false)
+                        if (defer) put("previewBatches", true)
+                        put("objects", buildJsonArray { page.forEach {
+                            if (defer && it.collection == "library-preview") add(JsonObject(wire(it) - "blob"))
+                            else {
+                                if (it.collection == "library-preview") previewPayloads++
+                                add(wire(it))
+                            }
+                        } })
+                        put("next", page.lastOrNull()?.seq ?: since); put("more", false)
                     }
+                }
+                "POST" to "/v1/sync/previews" -> {
+                    val ids = (b["objectIds"] as JsonArray).map { (it as JsonPrimitive).content }
+                    previewBatches.add(ids.size)
+                    val found = objects.filter { !omitPreviewBatch && it.collection == "library-preview" && it.objectId in ids }
+                    return 200 to buildJsonObject { put("objects", JsonArray(found.map(::wire))) }
                 }
                 "POST" to "/v1/sync/push" -> {
                     if (proven == null || proven != keyrings.keys.maxOrNull()) return err(403, "needs-synced-device")
@@ -945,6 +963,47 @@ class CloudSyncTest {
         sealLibrary(fake, mac, fileJson(mac.id, path, body = "New"), 3, mac.id, path)
         p.sync()
         assertTrue(files.thumbs.isEmpty())
+    }
+
+    @Test fun `warm replay skips saved stills, batches changed ones and falls back before advancing`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val secrets = MemorySecrets()
+        val key = SyncCrypto.SoftwareKey.generate()
+        val phone = libraryPhone(fake, files, key, secrets)
+        phone.verifyCode("ada@example.com", "123456")
+        phone.restore(mac.recovery.text)
+        fun preview(path: String, rev: Long) {
+            val oid = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, path))
+            val plain = """{"v":1,"fileRevision":1,"thumb":"$pngUrl"}"""
+            val kind = "library-preview"
+            fake.add(kind, oid, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, kind, oid, rev, plain.toByteArray()))
+        }
+        suspend fun replay(): CloudSync {
+            val state = Json.parseToJsonElement(secrets.items.getValue(CloudSync.STATE)) as JsonObject
+            secrets.items[CloudSync.STATE] = JsonObject(state + ("cursor" to JsonPrimitive(0))).toString()
+            return libraryPhone(fake, files, key, secrets).also { it.sync() }
+        }
+        for (i in 0..33) {
+            val path = "/$i.md"
+            sealLibrary(fake, mac, fileJson(mac.id, path), 1, mac.id, path)
+            preview(path, 1)
+        }
+        phone.sync()
+        assertEquals(34, files.thumbs.size)
+        replay()
+        assertTrue(fake.previewBatches.isEmpty())
+        assertEquals(34, fake.previewPayloads)
+        for (i in 1..33) preview("/$i.md", 2)
+        val changed = replay()
+        assertEquals(listOf(32, 1), fake.previewBatches)
+        assertEquals(33, changed.view.value.library.count { it.previewRevision == 2L })
+        preview("/0.md", 2)
+        fake.omitPreviewBatch = true
+        val repaired = replay()
+        assertEquals(34, repaired.view.value.library.count { it.previewRevision == 2L })
+        assertEquals(34, files.thumbs.size)
     }
 
     @Test fun `a thumbnail only record lists with no bytes`() = runBlocking {
