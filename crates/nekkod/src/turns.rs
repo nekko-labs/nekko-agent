@@ -1194,7 +1194,7 @@ impl Turns {
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
         let note = |answer: &str, by: Value| {
-            if let Some(detail) = detail {
+            if let Some(("webTask", detail)) = detail {
                 crate::web_task_report::report(detail, answer, &by);
             }
             shared.audit(json!({
