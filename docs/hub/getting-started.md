@@ -577,6 +577,8 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 Open **Settings > Look and layout** for the theme, fonts, motion, what the sidebar shows, mascot options, agent-wall layout, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Each Settings page is a short list of panels: click one to open it. Your own instructions to agents are under **Settings > Agents**.
 
+**Customization**, in the account menu at the foot of the sidebar, gathers the most personal choices on one page: your theme, the **tone** of replies (Default, Friendly, Professional, Concise or Explanatory, each with a sample answer), what shows in a chat, and how working steps look while a reply is being written.
+
 ### The sidebar
 
 The desktop sidebar holds **Agents**, **Automations**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.

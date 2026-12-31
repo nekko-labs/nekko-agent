@@ -2422,6 +2422,12 @@ async fn a_waiting_run_holds_nothing_survives_a_restart_and_sends_once() {
     assert_eq!(run["approval"]["text"], "Dear Sam");
     assert_eq!(run["approval"]["files"][0]["name"], "a.pdf");
     assert!(run.get("endedAt").is_none());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let paused = std::fs::metadata(dir.join("workflow-paused.json")).unwrap();
+        assert_eq!(paused.permissions().mode() & 0o777, 0o600);
+    }
     // Nothing is sent, no model turn was taken, and the call has returned.
     assert!(fake.actions.lock().unwrap().is_empty() && fake.turns.lock().unwrap().is_empty());
     // Neither the schedule nor Run starts another beside it.
