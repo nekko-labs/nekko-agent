@@ -1805,6 +1805,38 @@ async fn resume_usage_keeps_one_local_line_per_reported_call() {
     assert!(!usage.contains("private"), "{usage}");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn lightweight_recovery_leaves_oversized_image_available_for_normal_continue() {
+    let id = "s_light_image";
+    let mut session = compaction_chat(id);
+    let photo = format!("data:image/png;base64,{}", "A".repeat(32_000));
+    session["messages"] = json!([
+        { "id": "u1", "role": "user", "content": "", "images": [photo], "createdAt": 1 },
+        { "id": "a1", "role": "assistant", "content": "Partial reply", "createdAt": 2 },
+    ]);
+    let rig = turn_rig("light-image", session);
+    let model = scripted_model(vec![say_text("finished normally")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let send = async |turn: &str, lightweight| {
+        let mut spec = turn_spec(&rig, &model, turn, id, json!({"resume": true, "lightweightRecovery": lightweight}));
+        spec["opts"].as_object_mut().unwrap().remove("text");
+        spec["facts"]["imageInput"] = json!(true);
+        let (status, response) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{response}");
+        turn_record(&rig, turn, id).await
+    };
+    let _ = send("light_image", true).await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let saved = saved_session(&rig, id);
+    assert!(saved["turnFailure"]["message"].as_str().unwrap().contains("Choose Continue"));
+    assert_eq!(saved["messages"].as_array().unwrap().len(), 2);
+    let (_, end) = send("normal_image", false).await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0]["messages"].to_string().contains(&photo));
+}
+
 /// A chat with three turns on the scripted provider, for compaction.
 fn compaction_chat(id: &str) -> Value {
     let long = |s: &str| format!("{s} {}", "background detail ".repeat(30));

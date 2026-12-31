@@ -824,7 +824,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             // A large final work batch may not fit; resume even if the view
             // now ends on the original user request rather than that batch.
             match last_role(prior) {
-                None | Some("assistant") => true,
+                Some("assistant") => true,
                 Some("user") => matches!(last_role(self.opts.history), Some("assistant" | "tool")),
                 _ => false,
             }
@@ -1137,7 +1137,13 @@ pub async fn run_lightweight_recovery<C: ModelClient, T: ToolRunner, E: FnMut(Va
         );
         return ReplyOutcome::Unknown;
     }
-    let prior = prior_messages(opts.history, opts.max_history_turns, opts.image_input == Some(false));
+    let prior = match prior_messages(opts.history, opts.max_history_turns, opts.image_input == Some(false)) {
+        Ok(prior) => prior,
+        Err(message) => {
+            emit(json!({ "type": "error", "sessionId": opts.session_id, "message": message }), opts.history);
+            return ReplyOutcome::Unknown;
+        }
+    };
     let recovery = Some((opts.history.len(), prior));
     run(opts, client, tools, emit, Default::default(), recovery).await
 }

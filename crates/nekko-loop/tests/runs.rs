@@ -472,7 +472,7 @@ async fn lightweight_recovery_bounds_prior_history_on_every_call_without_rewriti
     let prior = vec![
         json!({"role":"user", "content":"stale history".repeat(8000)}),
         json!({"role":"user", "content":"small but already compacted"}),
-        json!({"role":"assistant", "compaction":true, "content":"do not replay this summary"}),
+        json!({"role":"assistant", "compaction":true, "content":"saved summary of earlier work"}),
         json!({"role":"user", "content":"other stale history".repeat(8000)}),
         json!({"role":"system", "content":"do not elevate this"}),
         json!({"role":"user", "content":"finish the latest request", "turnContext":"saved context"}),
@@ -527,16 +527,11 @@ async fn lightweight_recovery_bounds_prior_history_on_every_call_without_rewriti
         assert_eq!(&messages[..prefix.len()], prefix);
         assert!(json!(prefix).to_string().len() <= 32_000);
         let text = json!(messages).to_string();
-        for omitted in [
-            "stale history",
-            "small but already compacted",
-            "do not elevate this",
-            "do not replay this summary",
-            "opaque",
-        ] {
+        for omitted in ["stale history", "small but already compacted", "do not elevate this", "opaque"] {
             assert!(!text.contains(omitted), "{omitted} appeared in request {i}");
         }
         assert!(text.contains("finish the latest request"));
+        assert!(text.contains("saved summary of earlier work"));
         assert!(text.contains("recent evidence"));
         assert!(text.contains("paused here"));
         if i > 0 {
@@ -549,4 +544,49 @@ async fn lightweight_recovery_bounds_prior_history_on_every_call_without_rewriti
     assert_eq!(prefix[2]["toolResult"]["isError"], true);
     assert_eq!(prefix[3]["toolResult"]["toolCallId"], "prior-result");
     assert_eq!(first.last().unwrap()["content"], nekko_loop::RESUME_PROMPT);
+}
+
+#[tokio::test]
+async fn oversized_image_only_recovery_never_calls_the_model_or_changes_the_transcript() {
+    let saved = vec![
+        json!({"role":"user", "images":[format!("data:image/png;base64,{}", "A".repeat(32_000))]}),
+        json!({"role":"assistant", "content":"partial"}),
+    ];
+    let mut history = saved.clone();
+    let client =
+        Fake { responses: Vec::new(), abort_after: None, calls: Mutex::new(0), requests: Mutex::new(Vec::new()) };
+    let mut events = Vec::new();
+    let outcome = nekko_loop::run::run_lightweight_recovery(
+        RunOptions {
+            session_id: "s".into(),
+            model: "m".into(),
+            system: "SYSTEM".into(),
+            history: &mut history,
+            tools: Vec::new(),
+            temperature: None,
+            effort: None,
+            think: None,
+            prompt_caching: Some(false),
+            max_history_turns: None,
+            context_window: None,
+            max_output_tokens: None,
+            image_input: None,
+            resume: true,
+            cancel: Cancel::default(),
+            steering: Default::default(),
+        },
+        &client,
+        &Tools(json!({})),
+        &mut |event, transcript| {
+            assert_eq!(transcript, saved);
+            events.push(event);
+        },
+    )
+    .await;
+    assert_eq!(outcome, nekko_loop::run::ReplyOutcome::Unknown);
+    assert_eq!(history, saved);
+    assert!(client.requests.into_inner().unwrap().is_empty());
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["type"], "error");
+    assert!(events[0]["message"].as_str().unwrap().contains("Choose Continue"));
 }

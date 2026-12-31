@@ -430,7 +430,7 @@ A turn's working steps fold into one work group whose header says what the agent
 
 ### Continuing an interrupted reply
 
-**Continue** picks up from saved work. In an eligible desktop chat with a fixed model, **Lightweight continue** limits saved history sent with each request to 32,000 bytes, including message fields. Some history may be left out, but your transcript stays intact. This is not a limit on total input or provider charges. **Compact & Continue** summarizes older messages first, then continues in the same chat. Earlier messages remain readable, but future replies use the summary in place of those messages. Summarizing makes separate model requests and may incur charges.
+**Continue** picks up from saved work. In an eligible desktop chat with a fixed model, **Lightweight continue** limits saved history sent with each request to 32,000 bytes, including message fields. Some history may be left out, but your transcript stays intact. If your last request was only an image and it is too large, use **Continue** to keep it or send a smaller image. If the model cannot see images, choose one that can or send a text description. This is not a limit on total input or provider charges. **Compact & Continue** summarizes older messages first, then continues in the same chat. Earlier messages remain readable, but future replies use the summary in place of those messages. Summarizing makes separate model requests and may incur charges.
 
 Claude Agent and other agent apps handle their own history and keep their normal Continue action. Incognito chats do not offer Compact & Continue. If a check or compaction fails, Nekko does not try another recovery method for you.
 
