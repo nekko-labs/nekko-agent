@@ -21,7 +21,7 @@ const report = { before, source: process.env.NEKKO_TEST_SOURCE || process.cwd(),
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const picker = 'document.querySelector("[data-model-picker]")';
 const chip = 'document.querySelector("[data-model-chip-name]")';
-const toggle = `document.querySelector('[data-fusion-column] [role="switch"][aria-label="Fusion for this chat"]')`;
+const toggle = `document.querySelector('[data-fusion-column] [role="switch"][aria-label="Automatic for this chat"]')`;
 const legacy = 'document.querySelector("[data-fusion-use]")';
 const state = 'window.fusionPrimaryEvidence.state()';
 const cloud = 'document.querySelector(\'[data-model-column="cloud"]\')';
@@ -79,7 +79,7 @@ async function journey(name, width, height, left) {
     await still(win, `${name}-on`);
     await verify('new primary can be selected', model('gpt-5-mini'));
     await run(`${model('gpt-5-mini')}.click()`);
-    await verify('primary changes; expected Fusion mode and chip remain', `${state}.modelId === 'gpt-5-mini' && ${state}.mode === '${before ? 'off' : 'all'}' && !${picker} && ${chip}.textContent === '${before ? 'gpt-5-mini' : 'Fusion · gpt-5-mini'}'`);
+    await verify('primary changes; expected Fusion mode and chip remain', `${state}.modelId === 'gpt-5-mini' && ${state}.mode === '${before ? 'off' : 'all'}' && !${picker} && ${chip}.textContent === '${before ? 'gpt-5-mini' : 'Auto · gpt-5-mini'}'`);
     await still(win, `${name}-picked`);
     await run(`${chip}.closest('button').click()`);
     await verify('picker reopens', picker);

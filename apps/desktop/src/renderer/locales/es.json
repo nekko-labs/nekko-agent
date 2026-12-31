@@ -1547,8 +1547,8 @@
   "Fusion": "Fusion",
   "Fusion approach": "Enfoque de Fusion",
   "Fusion routing": "Enrutamiento de Fusion",
-  "Fusion will run your next message on {name}. {reason}": "Fusion ejecutará tu próximo mensaje en {name}. {reason}",
-  "Fusion · {provider} only": "Fusion · solo {provider}",
+  "Nekko will run your next message on {name}. {reason}": "Nekko ejecutará tu próximo mensaje en {name}. {reason}",
+  "Auto · {provider} only": "Auto · solo {provider}",
   "gated": "acceso restringido",
   "Gateway token": "Token del gateway",
   "Gemini models with a Google AI Studio key, billed apart from Google AI plans.": "Modelos Gemini con una clave de Google AI Studio, facturados aparte de los planes de Google AI.",
@@ -5059,5 +5059,13 @@
   "Members will see its name, whether it’s online and the local models it can run.": "Los miembros verán su nombre, si está en línea y los modelos locales que puede ejecutar.",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "Tus chats y archivos siguen siendo privados, y nadie más puede abrirlo ni usarlo. Con el acceso remoto activado, tus otros ordenadores pueden abrir chats aquí.",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "Se te pregunta una vez en cada ordenador. Cámbialo cuando quieras en Ajustes › Cuenta › Flota.",
-  "Organizations": "Organizaciones"
+  "Organizations": "Organizaciones",
+  "Model details: {name}": "Detalles del modelo: {name}",
+  "Parameters": "Parámetros",
+  "Active parameters": "Parámetros activos",
+  "Configured context": "Contexto configurado",
+  "Quantization": "Cuantización",
+  "Parallel slots": "Ranuras paralelas",
+  "File path": "Ruta del archivo",
+  "Model ID": "ID del modelo"
 }

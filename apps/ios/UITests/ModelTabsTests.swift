@@ -15,6 +15,17 @@ final class ModelTabsTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["modelPicker.side.cloud"].exists && app.descendants(matching: .any)["modelPicker.side.local"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["modelPicker.scope"].firstMatch.exists, "the tabs come with a search, as on the desktop")
         attach(app, "iphone-model-picker")
+        // The evidence harness is also overlaid on the revision without the info button.
+        let info = app.buttons["modelPicker.info"].firstMatch
+        if info.exists {
+            let picked = local.isSelected
+            info.tap()
+            XCTAssertTrue(app.staticTexts["qwen3:8b"].waitForExistence(timeout: 3))
+            attach(app, "iphone-model-details")
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(info.waitForExistence(timeout: 3))
+            XCTAssertEqual(local.isSelected, picked)
+        }
         let search = app.textFields["modelPicker.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()

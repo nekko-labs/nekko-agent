@@ -78,9 +78,9 @@ export function modelRowLabel(model: Pick<ModelInfo, 'id' | 'name' | 'details'>,
   const path = typeof model.details?.path === 'string' ? model.details.path : undefined;
   // Only a local server's ids are file layouts; a cloud id like `meta/llama`
   // keeps its name and its price line.
-  const pathLike = local && model.name === model.id && /[\\/]/.test(model.id);
+  const pathLike = local && /[\\/]/.test(model.name) && (model.name === model.id || model.name === path || /^(?:[A-Za-z]:[\\/]|[\\/])/.test(model.name));
   if (!pathLike) return { name: model.name, sub: path };
-  const parts = model.id.split(/[\\/]/).filter(Boolean);
+  const parts = model.name.split(/[\\/]/).filter(Boolean);
   const name = (parts.pop() ?? model.id).replace(/\.gguf$/i, '');
   return { name, sub: path ?? (parts.join('/') || undefined) };
 }
@@ -122,7 +122,7 @@ export function shouldDismissModelPickerPointer(
   popupRoot: PickerRoot | null,
 ): boolean {
   const element = target as PickerTarget | null;
-  if (element?.closest?.('[role=menu]')) return false;
+  if (element?.closest?.('[role=menu]') || element?.closest?.('[role=tooltip] [data-model-details]')) return false;
   if (target && triggerRoot?.contains?.(target as never)) return false;
   if (target && popupRoot?.contains?.(target as never)) return false;
   return true;

@@ -1547,8 +1547,8 @@
   "Fusion": "Fusion",
   "Fusion approach": "Fusion の方式",
   "Fusion routing": "Fusion のルーティング",
-  "Fusion will run your next message on {name}. {reason}": "Fusion は次のメッセージを {name} で実行します。{reason}",
-  "Fusion · {provider} only": "Fusion · {provider} のみ",
+  "Nekko will run your next message on {name}. {reason}": "Nekko は次のメッセージを {name} で実行します。{reason}",
+  "Auto · {provider} only": "Auto · {provider} のみ",
   "gated": "利用制限あり",
   "Gateway token": "ゲートウェイトークン",
   "Gemini models with a Google AI Studio key, billed apart from Google AI plans.": "Google AI Studio のキーで使う Gemini モデルです。Google AI プランとは別に請求されます。",
@@ -5059,5 +5059,13 @@
   "Members will see its name, whether it’s online and the local models it can run.": "メンバーには、名前、オンラインかどうか、実行できるローカルモデルが表示されます。",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "チャットとファイルは非公開のままで、ほかの人が開いたり使ったりすることはできません。リモートアクセスがオンの場合、あなたのほかのコンピューターからここでチャットを開けます。",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "確認はコンピューターごとに 1 回だけです。設定 › アカウント › フリートでいつでも変更できます。",
-  "Organizations": "組織"
+  "Organizations": "組織",
+  "Model details: {name}": "モデルの詳細：{name}",
+  "Parameters": "パラメーター数",
+  "Active parameters": "有効パラメーター数",
+  "Configured context": "設定したコンテキスト長",
+  "Quantization": "量子化",
+  "Parallel slots": "並列スロット数",
+  "File path": "ファイルパス",
+  "Model ID": "モデル ID"
 }
