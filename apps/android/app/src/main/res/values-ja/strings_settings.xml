@@ -608,4 +608,7 @@
     <string name="prs_in_projects">プロジェクトに追加済み</string>
     <string name="prs_pair_first">先にコンピュータをペアリングしてください。プルリクエストのチャットはコードのあるコンピュータで実行されます。</string>
     <string name="prs_menu">プルリクエスト</string>
+    <string name="settings_crash_title">Nekko Agentが予期せず終了しました</string>
+    <string name="settings_crash_detail">修正にご協力ください。送信する前にレポートを確認して編集できます。チャットの内容は含まれません。</string>
+    <string name="settings_crash_send">レポートを送信</string>
 </resources>

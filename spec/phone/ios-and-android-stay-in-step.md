@@ -34,6 +34,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | Device-held signing key | Secure Enclave | Android Keystore |
 | Dictation fallback on the phone | Apple's speech recognizer | Android's speech recognizer |
 | Stay connected in the background | Background time and grace | Keep-alive foreground service |
+| Offer [a crash report](../platform/send-feedback.md#after-an-iphone-or-android-app-crash-6254) on the next open | MetricKit's crash, native ones included | The uncaught-exception handler (Kotlin and Java only) |
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |

@@ -26445,6 +26445,46 @@
         }
       }
     },
+    "Nekko Agent stopped unexpectedly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nekko Agent wurde unerwartet beendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nekko Agent se cerró de forma inesperada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nekko Agent s’est arrêté de façon inattendue"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nekko Agentが予期せず終了しました"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nekko Agent parou inesperadamente"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nekko Agent 意外停止"
+          }
+        }
+      }
+    },
     "Nekko can do more with these": {
       "localizations": {
         "de": {
@@ -32967,6 +33007,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "听取你电脑上有多少个聊天需要你处理或正在工作。仅播报数量。"
+          }
+        }
+      }
+    },
+    "Help us fix it. You can read and change the report before you send it. None of your chats are in it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hilf uns, das zu beheben. Du kannst den Bericht vor dem Senden lesen und ändern. Keiner deiner Chats ist darin enthalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayúdanos a corregirlo. Puedes leer y cambiar el informe antes de enviarlo. No incluye ninguno de tus chats."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aidez-nous à corriger le problème. Vous pouvez lire et modifier le rapport avant de l’envoyer. Il ne contient aucune de vos discussions."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修正にご協力ください。送信する前にレポートを確認して編集できます。チャットの内容は含まれません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajude-nos a corrigir isso. Você pode ler e alterar o relatório antes de enviar. Nenhum dos seus chats está nele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助我们修复问题。发送前你可以阅读并修改报告。报告不包含你的任何聊天内容。"
           }
         }
       }
@@ -48075,6 +48155,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "立即发送"
+          }
+        }
+      }
+    },
+    "Send report": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bericht senden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer le rapport"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レポートを送信"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar relatório"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送报告"
           }
         }
       }

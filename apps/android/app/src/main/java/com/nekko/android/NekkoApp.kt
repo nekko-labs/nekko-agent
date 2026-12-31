@@ -137,6 +137,7 @@ class NekkoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.nekko.android.feedback.CrashReports.install(this)
         phoneChats = com.nekko.android.phone.PhoneChats(AndroidSecureStore(this), com.nekko.android.phone.DirectPhoneHTTP(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { chat, message ->
             haptics.onPhoneCompletion(chat, message)
         }

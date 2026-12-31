@@ -195,6 +195,7 @@ struct RootView: View {
             // SK-6 / SK-8: the step-up sheet, and the safety exits' confirmations.
             .stepUpSheet()
             .safetyExitDialogs()
+            .modifier(CrashOffer(covered: covered))
     }
 
     /// A cold launch from the control waits until the computers are loaded.

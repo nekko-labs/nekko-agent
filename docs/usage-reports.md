@@ -17,6 +17,8 @@ While reports are on, the same card (or `nekko-agent reports`) shows your **supp
 
 If Nekko Agent's engine stops unexpectedly and restarts, the app offers **Send report**, which opens Send feedback with the crash filled in. This works whether or not reports are on.
 
+The iPhone and Android apps send no usage or crash reports on their own. If one of them crashes, it offers **Send report** the next time you open it, with the kind of crash and where in the code it happened filled in, never the error's message or your chats. You can read and change it, and nothing is sent until you press Send.
+
 ## Linking reports to your account (optional)
 
 A second switch on the same card, **Link reports to my Nekko Cloud account**, is off by default. Turned on while you are signed in to Nekko Cloud, each report also carries your account id as `account_id` (never your email), so we can find your error reports and contact you about a problem. Turn it off, sign out, or turn reports off, and reports stop carrying it; turning reports off also turns this switch off.
