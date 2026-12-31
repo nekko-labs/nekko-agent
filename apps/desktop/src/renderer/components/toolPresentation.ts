@@ -21,6 +21,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   spawn_agent: 'Delegate to an agent',
   ask_user: 'Ask a question',
   request_secret: 'Ask for a secret',
+  request_system_permission: 'Ask to control an app',
   report_experiment: 'Report an experiment',
   update_plan: 'Update the plan',
   report_artifact: 'Report an artifact',

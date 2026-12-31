@@ -174,6 +174,12 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | The chat's secret box when the agent asks for a secret (`request_secret`) | Not implemented: the chat looks busy while it waits | Not implemented: the chat looks busy while it waits | [#2603](https://github.com/nekko-labs/nekko-agent/issues/2603), [#2604](https://github.com/nekko-labs/nekko-agent/issues/2604) |
 
+## System permission card (desktop, #6201)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The card before macOS asks to control another app ([spec](../desktop/system-permission-card.md)) | The ordinary approval, whose sentence names the app and says macOS asks on the Mac | Same | None: macOS can only be answered on the Mac |
+
 ## Incognito and Privacy Shield in the composer (desktop first, #2599)
 
 | Feature | iPhone | Android | Follow-up |
