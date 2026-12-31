@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ClaudeCodeStatus, ProviderConfig } from '@nekko-agent/shared';
 import { ClaudeHowItWorks, ClaudeSetup, claudeCodeScreen, claudeFlowStep, claudeInstallCommand, claudeSourceLine, claudeIdentityLine, claudeSignInCommand, claudeWizardProgress } from './ClaudeSetup.js';
@@ -108,7 +108,22 @@ describe('Claude subscription steps', () => {
       // The usual login was removed from Nekko: it comes first.
       expect(await findClaudeLogins([p('account-2')], read({ usual: signedIn }))).toEqual({ found: [{ folder: null, status: signedIn }], free: 'account-3' });
       expect(await findClaudeLogins([p('account-2')], read({}))).toEqual({ found: [], free: null });
-      expect(await findClaudeLogins([p()], async () => { throw Error('no answer'); })).toEqual({ found: [], free: 'account-2' });
+    });
+
+    it('checks the last folder and never uses an owned, signed-in, or unchecked fallback', async () => {
+      const occupied = [p(), ...Array.from({ length: 12 }, (_, i) => p(`account-${i + 2}`))];
+      expect(await findClaudeLogins(occupied, read({}))).toEqual({ found: [], free: 'account-14' });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': work }))).toEqual({
+        found: [{ folder: 'account-14', status: work }], free: undefined,
+      });
+      const probe = vi.fn(read({}));
+      expect(await findClaudeLogins([...occupied, { ...p('ACCOUNT-14'), enabled: false }], probe))
+        .toEqual({ found: [], free: undefined });
+      expect(probe).not.toHaveBeenCalled();
+      expect(await findClaudeLogins(occupied, async () => { throw new Error('no answer'); })).toEqual({ found: [], free: undefined });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': { ...signedOut, message: 'auth status did not answer' } })))
+        .toEqual({ found: [], free: undefined });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': missing }))).toEqual({ found: [], free: undefined });
     });
 
     it('never offers a login that is connected, or one login twice', () => {

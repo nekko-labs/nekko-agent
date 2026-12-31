@@ -7,7 +7,7 @@ import { BanIcon, CheckIcon, ChevronIcon, CloudIcon, GlobeIcon, LaptopIcon, Term
 import { TerminalPane } from '../TerminalPane.js';
 import { ProviderMark } from '../providers/ProviderMark.js';
 import { accountIdentity, identityLine } from '../../providerAccounts.js';
-import { ClaudeAccounts, addableLogins, signInEmail, useFoundLogins, type ClaudeFolder, type KnownIdentity } from './ClaudeAccounts.js';
+import { ClaudeAccounts, addableLogins, claudeFolderInUse, signInEmail, useFoundLogins, type ClaudeFolder, type KnownIdentity } from './ClaudeAccounts.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { ClaudeWhyLink, useClaudeCodeStatus, useClaudePolicy } from './ClaudeAgent.js';
 import { CLAUDE_CODE_APP, SubscriptionAppNotice } from '../providers/SubscriptionAppNotice.js';
@@ -268,13 +268,20 @@ export function ClaudeSetup({
 
   useEffect(() => {
     if (step !== 'code' || !auto || terminal.term) return;
+    if (adding && (flow === 'signin' || flow === 'install')) {
+      if (checking) return;
+      if (claudeFolderInUse(useStore.getState().providers, target) || !status?.installed || (!status.loggedIn && status.message)) {
+        toAccounts();
+        return;
+      }
+    }
     if (flow === 'install' || flow === 'signin') {
       void terminal.open(flow, folder, adding ? email : undefined).then((opened) => { if (!opened) setAuto(false); });
     } else if (flow === 'connect') {
       setAuto(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, auto, flow, termPurpose]);
+  }, [step, auto, flow, termPurpose, checking]);
 
   // Signed in: on to the account. Signed out again: back to Claude Code.
   useEffect(() => {
@@ -295,7 +302,11 @@ export function ClaudeSetup({
   /** The accounts there are, and a way to add another. */
   const toAccounts = () => { stopTerminal(); setTarget(undefined); setStep('accounts'); };
   /** Set up the account in `to`: straight to it when it is signed in, else sign in first. */
-  const setUp = (to: ClaudeFolder, signIn: boolean) => { setTarget(to); setAuto(signIn); setStep('code'); };
+  const setUp = (to: ClaudeFolder, signIn: boolean) => {
+    if (signIn && claudeFolderInUse(useStore.getState().providers, to)) return;
+    if (signIn && to === null) refresh();
+    setTarget(to); setAuto(signIn); setStep('code');
+  };
 
   const [saving, setSaving] = useState(false);
   const check = status?.installed && status.loggedIn && status.auth === 'subscription' ? claudeAccountCheck(status, identities) : null;
@@ -393,13 +404,15 @@ export function ClaudeSetup({
     </>;
     footer = <><span className="flex-1" /><button type="button" className="btn btn-primary" disabled={!choice} onClick={go}>{tx('Continue')}</button></>;
   } else if (step === 'accounts') {
+    const free = logins?.free;
+    const canSignIn = free !== undefined && !claudeFolderInUse(providers, free);
     body = logins
-      ? <ClaudeAccounts connected={subs} statuses={statuses} addable={addableLogins(logins.found, identities)} email={email} onEmail={setEmail}
+      ? <ClaudeAccounts connected={subs} statuses={statuses} addable={addableLogins(logins.found, identities)} canSignIn={canSignIn} email={email} onEmail={setEmail}
           onUse={(to) => setUp(to, false)} onSignedInAgain={() => { setStatusRev((n) => n + 1); void refreshProviders(); }} />
       : <div className="claude-wiz-hero"><span className="claude-spin claude-wiz-hero-spin" /><h3>{tx('Looking for your Claude accounts')}</h3><p>{tx('This takes a second.')}</p></div>;
     footer = <>
       {back(toChoose)}<span className="flex-1" />
-      <button type="button" className="btn btn-primary" disabled={!logins || (!!email.trim() && !signInEmail(email))} onClick={() => logins && setUp(logins.free, true)}>{tx('Sign in with Claude')}</button>
+      <button type="button" className="btn btn-primary" disabled={!canSignIn || (!!email.trim() && !signInEmail(email))} onClick={() => { if (canSignIn) setUp(free, true); }}>{tx('Sign in with Claude')}</button>
     </>;
   } else if (step === 'code') {
     const screen = claudeCodeScreen(flow, termPurpose);

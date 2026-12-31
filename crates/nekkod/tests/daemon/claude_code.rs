@@ -18,6 +18,16 @@ pub fn fake_claude() {
     if std::env::var(FAKE_CLAUDE).is_err() {
         return;
     }
+    if std::env::var_os("FAKE_CLAUDE_AUTH_GATE").is_some() {
+        let dir = PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR").unwrap());
+        std::fs::write(dir.join("fake-auth-started"), "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while dir.join("fake-auth-hold").exists() {
+            assert!(Instant::now() < deadline, "auth fixture was not released");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        return;
+    }
     let args = split_args(&std::env::var("FAKE_CLAUDE_ARGS").unwrap_or_default());
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let session = flag("--session-id").or_else(|| flag("--resume")).unwrap_or_default();
@@ -766,7 +776,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
     let libtest = "--exact fake_claude --nocapture --test-threads=1";
     if cfg!(windows) {
         let script = format!(
-            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nif \"%~1\"==\"auth\" if exist \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\" goto auth\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\nexit /b 0\r\n:auth\r\ntype \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\"\r\n"
+            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nif \"%~1\"==\"auth\" if exist \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\" goto auth\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\nexit /b 0\r\n:auth\r\nif exist \"%CLAUDE_CONFIG_DIR%\\fake-auth-hold\" (\r\nset {FAKE_CLAUDE}=1\r\nset FAKE_CLAUDE_AUTH_GATE=1\r\n\"{exe}\" {libtest} >nul || exit /b 1\r\n)\r\ntype \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\"\r\n"
         );
         std::fs::write(dir.join("claude.cmd"), script).unwrap();
         if cli {
@@ -776,7 +786,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
         (dir.clone(), format!("{};{system}\\System32;{system}", dir.display()))
     } else {
         let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\nif [ \"$1\" = auth ] && [ -f \"$CLAUDE_CONFIG_DIR/fake-auth.json\" ]; then exec cat \"$CLAUDE_CONFIG_DIR/fake-auth.json\"; fi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\nif [ \"$1\" = auth ] && [ -f \"$CLAUDE_CONFIG_DIR/fake-auth.json\" ]; then\n  if [ -f \"$CLAUDE_CONFIG_DIR/fake-auth-hold\" ]; then {FAKE_CLAUDE}=1 FAKE_CLAUDE_AUTH_GATE=1 \"{exe}\" {libtest} >/dev/null || exit 1; fi\n  exec cat \"$CLAUDE_CONFIG_DIR/fake-auth.json\"\nfi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
         );
         write_exec(&dir.join("claude"), &script);
         if cli {
@@ -831,6 +841,17 @@ fn rig_env(name: &str, mode: &str, cli: bool, extra: &[(&str, Option<&str>)]) ->
 
 /// [`rig_env`], with config for the daemon (a fake GitHub, say).
 fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Option<&str>)]) -> Rig {
+    rig_with_settings(name, mode, cli, daemon, extra, None)
+}
+
+fn rig_with_settings(
+    name: &str,
+    mode: &str,
+    cli: bool,
+    daemon: Value,
+    extra: &[(&str, Option<&str>)],
+    settings: Option<Value>,
+) -> Rig {
     let data = std::env::temp_dir().join(format!("nekkod-cc-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     let workspace = data.join("project");
@@ -838,6 +859,12 @@ fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Op
     std::fs::create_dir_all(&workspace).unwrap();
     let session = json!({ "id": "s_cc", "title": "cc", "messages": [], "mode": mode, "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_cc.json"), session.to_string()).unwrap();
+    let settings_dir = if let Some(settings) = settings {
+        std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        data.join("profiles/p_personal")
+    } else {
+        data.clone()
+    };
     let (bin, path) = fake_bin(name, cli);
     // An isolated config dir as well: if anything ever ran a real `claude`, it would be signed out.
     let config = data.join("claude-config").to_string_lossy().into_owned();
@@ -848,7 +875,7 @@ fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Op
     let events = record_events(d.port);
     // As in turn_rig_env: boot also writes providers, so let it finish before
     // a fixture replaces them with its Claude account's policy settings.
-    boot_settled(&data);
+    boot_settled(&settings_dir);
     Rig { t: TurnRig { data, workspace, d, events }, bin }
 }
 
@@ -1119,6 +1146,88 @@ async fn the_same_claude_account_is_not_saved_twice() {
     let mut ids: Vec<&str> = list.as_array().unwrap().iter().filter_map(|p| p["id"].as_str()).collect();
     ids.sort_unstable();
     assert_eq!(ids, ["usual", "work"], "{list}");
+}
+
+/// Both calls check against the same starting list. The slower call must
+/// revalidate against the winner instead of adding the same login again.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_saves_cannot_add_the_same_claude_login() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("concurrent-login", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&rig.data.join("claude-config"), "personal");
+    fake_plan_login(&slow_folder, "work");
+    fake_plan_login(&home.path().join(".claude-account-3"), "work");
+    write_settings(&rig, json!({ "providers": [plan_provider("usual", "")] })).await;
+
+    let (port, slow) = (rig.d.port, plan_provider("slow", "account-2"));
+    std::fs::write(slow_folder.join("fake-auth-hold"), "").unwrap();
+    let slow = tokio::spawn(async move { post(port, "providers:save", json!([slow]), Some(TOKEN)).await });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, body) = post(port, "providers:save", json!([plan_provider("first", "account-3")]), Some(TOKEN)).await;
+    std::fs::remove_file(slow_folder.join("fake-auth-hold")).unwrap();
+    assert_eq!(status, 200, "{body}");
+    let (_, refused) = slow.await.unwrap();
+    assert!(refused.to_string().contains("already connected"), "{refused}");
+    let (_, settings) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["providers"], json!([plan_provider("usual", ""), plan_provider("first", "account-3")]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_save_stays_in_its_original_profile_during_auth() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_with_settings(
+        "profile-login",
+        "guardrails",
+        true,
+        json!({}),
+        &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))],
+        Some(json!({ "experimental": { "profiles": true } })),
+    );
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&rig.data.join("claude-config"), "personal");
+    fake_plan_login(&slow_folder, "work");
+    let port = rig.d.port;
+    let (status, made) = post(port, "profiles:create", json!([{ "name": "Work", "color": 1 }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{made}");
+    let original = made["activeProfileId"].as_str().unwrap();
+    let work = made["profile"]["id"].as_str().unwrap();
+    write_settings(&rig, json!({ "providers": [plan_provider("usual", "")] })).await;
+
+    std::fs::write(slow_folder.join("fake-auth-hold"), "").unwrap();
+    let save = tokio::spawn(async move {
+        post(port, "providers:save", json!([plan_provider("new", "account-2")]), Some(TOKEN)).await
+    });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, switched) = post(port, "profiles:setActive", json!([work]), Some(TOKEN)).await;
+    std::fs::remove_file(slow_folder.join("fake-auth-hold")).unwrap();
+    assert_eq!(status, 200, "{switched}");
+    assert_eq!(switched["activeProfileId"], work);
+    let (status, body) = save.await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    let (_, from) = post(port, "settings:get", json!([{ "profileId": original }]), Some(TOKEN)).await;
+    let (_, to) = post(port, "settings:get", json!([{ "profileId": work }]), Some(TOKEN)).await;
+    assert_eq!(from["providers"], json!([plan_provider("usual", ""), plan_provider("new", "account-2")]));
+    assert_eq!(to["providers"], json!([]));
+}
+
+fn plan_provider(id: &str, account: &str) -> Value {
+    json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": { "account": account } })
+}
+
+fn fake_plan_login(dir: &Path, org: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    let login = json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "orgId": org, "subscriptionType": "max" });
+    std::fs::write(dir.join("fake-auth.json"), login.to_string()).unwrap();
+}
+
+async fn wait_for_auth_probe(dir: &Path) {
+    until("Claude Code auth check in progress", Duration::from_secs(10), || async {
+        dir.join("fake-auth-started").exists().then_some(())
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
