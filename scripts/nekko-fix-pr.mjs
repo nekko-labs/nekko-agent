@@ -115,6 +115,7 @@ export function run(cmd, args, { cwd = ROOT, input, allowFail = false, timeout, 
 }
 export const gh = (args, opts) => run('gh', args, opts);
 export const git = (args, opts) => run('git', args, opts);
+const RETRY_AFTER_MS = [60_000, 180_000];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Shared by every worktree of this clone, and never committed. */
@@ -128,17 +129,19 @@ export function nekkoCommand({ wanted = env.NEKKO_AGENT_BIN, roots = [ROOT, path
   return built ? script(built) : ['nekko-agent'];
 }
 
-/** Runs the CLI without blocking, so chats can overlap. Resolves to { code, out }. */
+/** Runs the CLI without blocking, so chats can overlap. Resolves to { code, out, err }. */
 function nekko(args, { cwd = ROOT, timeout } = {}) {
   const [cmd, ...lead] = nekkoCommand();
   // The chat runs in Nekko, not in this process: it never needs the GitHub token.
   const { GH_TOKEN: _token, GITHUB_TOKEN: _other, ...childEnv } = env;
   return new Promise((resolve) => {
-    const child = spawn(cmd, [...lead, ...args], { cwd, timeout, env: childEnv, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const child = spawn(cmd, [...lead, ...args], { cwd, timeout, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
+    let err = '';
     child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
-    child.on('error', () => resolve({ code: -1, out }));
-    child.on('close', (code) => resolve({ code, out }));
+    child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-2000); });
+    child.on('error', (e) => resolve({ code: -1, out, err: e.message }));
+    child.on('close', (code) => resolve({ code, out, err }));
   });
 }
 
@@ -151,7 +154,13 @@ async function configuredProviders() {
   }
 }
 
-/** One chat in `dir`. Returns { ok, text } or { ok: false, why }. */
+/** The CLI's exit code when the provider or model failed (overloaded, signed out), not the work. */
+const PROVIDER_FAILED = 5;
+
+/**
+ * One chat in `dir`. Returns { ok, text } or { ok: false, why, outage }. A failed
+ * provider is tried again after a pause; `outage` says it was still failing.
+ */
 export async function runChat(dir, prompt, { provider: wanted, model, approve, timeout }) {
   const provider = resolveProvider(wanted, await configuredProviders());
   if (!provider) return { ok: false, why: 'no matching enabled Nekko provider' };
@@ -169,15 +178,25 @@ export async function runChat(dir, prompt, { provider: wanted, model, approve, t
   try {
     const promptFile = path.join(scratch, 'prompt.md');
     fs.writeFileSync(promptFile, prompt, { mode: 0o600 });
-    const { code, out } = await nekko([
-      'chat', '--new', '--workspace', workspaceId, '--provider', provider, '--model', model,
+    const args = [
+      // In `dir` itself: a new chat otherwise works in a worktree of its own, and its commits never get here.
+      'chat', '--new', '--in-place', '--workspace', workspaceId, '--provider', provider, '--model', model,
       '--approve', approve, '--file', promptFile, '--timeout', String(timeout), '--quiet', '--json',
-    ], { cwd: dir, timeout: (timeout + 120) * 1000 });
+    ];
+    const ask = () => nekko(args, { cwd: dir, timeout: (timeout + 120) * 1000 });
+    let { code, out, err } = await ask();
+    for (const pause of RETRY_AFTER_MS) {
+      if (code !== PROVIDER_FAILED) break;
+      await sleep(pause);
+      ({ code, out, err } = await ask());
+    }
     let text;
     try { text = JSON.parse(out).text; } catch { /* no result object */ }
     // Exit 4 is a finished chat in which a guardrail refused a command.
     if (typeof text === 'string' && (code === 0 || code === 4)) return { ok: true, text };
-    return { ok: false, why: `the Nekko chat failed or timed out (exit ${code})` };
+    // For this computer's log only: it is never published.
+    const said = err.trim().split('\n').at(-1)?.slice(0, 300);
+    return { ok: false, outage: code === PROVIDER_FAILED, why: `the Nekko chat failed (exit ${code}${said ? `: ${said}` : ''})` };
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
     await nekko(['workspace', 'remove', workspaceId], { timeout: 60_000 });
@@ -271,9 +290,10 @@ export async function publish(payload, seen, { waitMs = 5 * 60_000 } = {}) {
 /**
  * Fixes one PR: claim, chat, seal, stage, publish. `findings` for a review;
  * `followUp` when the PR already merged and the fix starts from main.
- * Returns a short outcome for the log.
+ * Returns { text, again }: a short outcome for the log, and whether only the
+ * provider failed. With `patient`, that is not handed to a person.
  */
-export async function repair(pr, { kind, findings, followUp = false }) {
+export async function repair(pr, { kind, findings, followUp = false, patient = false }) {
   const number = pr.number;
   let instructions;
   if (env.NEKKO_FIX_INSTRUCTIONS_FILE) {
@@ -286,10 +306,10 @@ export async function repair(pr, { kind, findings, followUp = false }) {
   git(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main',
     ...(followUp ? [] : [`+refs/heads/${pr.headRefName}:refs/remotes/nekko-fix/${number}`])]);
   const head = followUp ? git(['rev-parse', 'origin/main']) : pr.headRefOid;
-  if (!followUp && git(['rev-parse', `refs/remotes/nekko-fix/${number}`]) !== head) return 'the branch moved; next pass';
+  if (!followUp && git(['rev-parse', `refs/remotes/nekko-fix/${number}`]) !== head) return { text: 'the branch moved; next pass' };
   if (pr.labels.some((l) => l.name === NEEDS_AGENT)) gh(['pr', 'edit', String(number), '--remove-label', NEEDS_AGENT], { allowFail: true });
   const said = (text) => () => comments(number).some((c) => (c.body ?? '').includes(text));
-  if (!followUp) await publish({ action: 'started', pr: number, head, kind }, said(startedMarker(head)));
+  if (!followUp && !said(startedMarker(head))()) await publish({ action: 'started', pr: number, head, kind }, said(startedMarker(head)));
 
   const dir = openWorktree(`nekko-fix-${number}`, head);
   try {
@@ -297,16 +317,17 @@ export async function repair(pr, { kind, findings, followUp = false }) {
       provider: env.NEKKO_FIX_PROVIDER || 'claude-code', model: env.NEKKO_FIX_MODEL || 'claude-sonnet-5-5',
       approve: 'yolo', timeout: Number(env.NEKKO_FIX_TIMEOUT || 3600),
     });
+    if (chat.outage && patient) return { text: `not fixed yet (${chat.why})`, again: true };
     const sealed = chat.ok ? sealCommit({ dir, head, kind, number, bot: bot() }) : { why: chat.why };
     if (!sealed.sha) {
       // A merged PR's review stays as the record; there is no branch to hold for a person.
       if (!followUp) await publish({ action: 'stuck', pr: number, head, kind }, said(`queue-repair:${NEEDS_HUMAN}:${head}`));
-      return `not fixed (${sealed.why})`;
+      return { text: `not fixed (${sealed.why})` };
     }
     stage(dir, number, sealed.sha);
     const done = await publish({ action: followUp ? 'follow-up' : 'push', pr: number, head, sha: sealed.sha, kind },
       followUp ? said('Opened #') : () => said(`Pushed ${sealed.sha.slice(0, 8)}`)() || said(`queue-repair:${NEEDS_HUMAN}:${head}`)());
-    return done ? `published ${sealed.sha.slice(0, 8)}` : `staged ${sealed.sha.slice(0, 8)}, but the workflow has not published it`;
+    return { text: done ? `published ${sealed.sha.slice(0, 8)}` : `staged ${sealed.sha.slice(0, 8)}, but the workflow has not published it` };
   } finally {
     closeWorktree(dir);
   }
@@ -328,7 +349,7 @@ export async function fixHandedOff({ dryRun = false, log = console.log } = {}) {
       const pick = pickHandoff(comments(pr.number), pr.headRefOid, APP_SLUG);
       if (pick.skip) log(`#${pr.number}: ${pick.skip}.`);
       else if (dryRun) log(`#${pr.number}: [dry-run] would repair (${pick.kind}) at ${pr.headRefOid.slice(0, 8)}.`);
-      else log(`#${pr.number}: ${pick.kind}: ${await repair(pr, pick)}.`);
+      else log(`#${pr.number}: ${pick.kind}: ${(await repair(pr, pick)).text}.`);
     } catch (e) {
       log(`#${pr.number}: ${e.message}`);
     }

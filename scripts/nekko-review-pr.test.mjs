@@ -21,11 +21,10 @@ test('a PR is reviewed once per change, not once per merge of main', () => {
   assert.ok(decide({ pr: pr(), reviews: [{ head: HEAD, patch: 'q', verdict: 'pass' }], patch: 'p' }).skip);
 });
 
-test('blocking findings are fixed once, by the computer that has them', () => {
+test('blocking findings are fixed by the computer that has them', () => {
   const at = { pr: pr(), reviews: [fail(HEAD, 'p')], patch: 'p' };
   assert.equal(decide({ ...at, findings: true }).action, 'fix');
   assert.ok(decide(at).skip);
-  assert.ok(decide({ ...at, findings: true, started: true }).skip);
   assert.ok(decide({ ...at, findings: true, pr: pr({ labels: [{ name: 'needs-human' }] }) }).skip);
 });
 
