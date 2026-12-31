@@ -27,6 +27,7 @@ mod billing;
 mod dependency_manager;
 mod energy;
 mod recovery;
+mod web_task_report;
 
 mod boot;
 mod builds;
