@@ -1,6 +1,8 @@
 <!-- spec-split -->
 # Spec, Nekko Agent
 
+Cloud operators can distinguish a running API from a usable database, investigate recent failures without customer data, and check availability independently during releases (#6228; production rollout pending).
+
 > **This is the source of truth for the project.** It describes *what* we're building and *why*, vision, users, journeys, the feature set, and what success looks like. It is **not** about stack or technical design (that's `TASKS.md`). It is a **living artifact**: every prompt that adds or changes a feature updates this file so it always describes the system as it actually is and intends to be. The verbatim origin ask lives in [original-prompt.md](../../obsurdian/projects/nekko-agent/original-prompt.md).
 
 ## Products and their names (decided 2026-10-18)

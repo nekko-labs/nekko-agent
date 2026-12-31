@@ -2,7 +2,7 @@
 # Deploy from apps/nekko-agent-api:
 #   fly apps create nekko-agent-api --org <org>          (first time)
 #   fly secrets set DATABASE_URL='<Neon pooled connection string>'
-#   fly deploy --ha=false
+#   Use Deploy cloud on main; see README for recovery.
 #
 # Fly has no spending cap, so the cost ceiling is set here: one small machine,
 # no autoscaling, no volume, no dedicated IPv4. About $3.20/month plus bandwidth.
@@ -20,6 +20,13 @@
 
 app = "nekko-agent-api"
 primary_region = "iad"   # next to Neon's aws-us-east-1
+
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[deploy]
+  strategy = "rolling"
+  max_unavailable = 1
 
 [build]
   dockerfile = "Dockerfile"
