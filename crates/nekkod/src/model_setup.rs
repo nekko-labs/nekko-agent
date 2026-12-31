@@ -1,5 +1,6 @@
 //! A paired editor sends only changed controls. Never round-trip the library row,
 //! paths, opaque run options or unrelated load settings through a phone.
+use nekko_engine::{library::dependent_weights, server::flyx_reads_gguf};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -12,7 +13,12 @@ fn format(row: &Value) -> &str {
 
 fn draft_fits(base: &Value, draft: &Value) -> bool {
     use nekko_engine::drafters::{dflash2_head, stock_dflash2_target};
-    if base["id"] == draft["id"] || draft["readable"] == false || draft["id"].as_str().is_none_or(str::is_empty) {
+    if base["id"] == draft["id"]
+        || draft["readable"] == false
+        || draft["id"].as_str().is_none_or(str::is_empty)
+        || dependent_weights(draft)
+        || !base["preset"]["adapterModelId"].is_null()
+    {
         return false;
     }
     let arch = base["architecture"].as_str().unwrap_or_default();
@@ -51,7 +57,10 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
     let base = rows
         .iter()
         .find(|r| {
-            r["id"] == id && r["readable"] != false && matches!(r["modality"].as_str(), None | Some("chat" | "vision"))
+            r["id"] == id
+                && r["readable"] != false
+                && !dependent_weights(r)
+                && matches!(r["modality"].as_str(), None | Some("chat" | "vision"))
         })
         .ok_or(MISSING)?;
     let kind = format(base);
@@ -61,6 +70,11 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
     let mut choices = Map::new();
     for e in engines.iter().filter(|e| e["installed"] == true && e["state"] == "usable") {
         let Some(key) = e["id"].as_str() else { continue };
+        if (key == "flyx" && !flyx_reads_gguf(base))
+            || (key == "bloomery" && !base["preset"]["adapterModelId"].is_null())
+        {
+            continue;
+        }
         if matches!(
             (kind, key),
             ("gguf", "llama" | "flyx" | "bloomery") | ("mlx", "mlx") | ("safetensors", "airllm") | ("basalt", "basalt")
@@ -141,6 +155,28 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
             };
             preset.insert(key.clone(), value);
         }
+        // Check the final pair, not the order of the two edits. An unrelated edit
+        // must still work when a previously configured draft is no longer installed.
+        if (changes.get("engine").is_some() || changes.get("draftModelId").is_some())
+            && preset.get("speculative") != Some(&Value::Bool(false))
+            && let Some(id) = preset.get("draftModelId").and_then(Value::as_str).filter(|s| !s.is_empty())
+        {
+            let draft = rows.iter().find(|d| d["id"] == id && draft_fits(base, d)).ok_or(INVALID)?;
+            let engine = preset.get("engine").and_then(Value::as_str).or_else(|| {
+                engines
+                    .iter()
+                    .find(|e| e["inUse"] == true)
+                    .and_then(|e| e["id"].as_str())
+                    .filter(|id| choices.contains_key(*id))
+            });
+            let dspine = draft["format"] == "safetensors";
+            if matches!(engine, Some("bloomery"))
+                || (dspine && engine != Some("flyx"))
+                || (engine == Some("flyx") && !dspine && !nekko_engine::drafters::dflash2_head(draft))
+            {
+                return Err(INVALID.into());
+            }
+        }
     }
     for field in &mut fields {
         let key = field["key"].as_str().ok_or(INVALID)?;
@@ -167,8 +203,37 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
 mod tests {
     use super::*;
     #[test]
+    fn engine_and_draft_must_work_together() {
+        let engines = [
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+        ];
+        let mut rows = [
+            json!({"id":"base","architecture":"qwen3","sizeBytes":100}),
+            json!({"id":"small","name":"Small","architecture":"qwen3","sizeBytes":10}),
+        ];
+        let draft = token("small");
+        let patch = json!({"engine":"llama","draftModelId":draft});
+        let (_, saved) = edit(&rows, &engines, "base", Some(&patch)).unwrap();
+        rows[0]["preset"] = saved;
+        assert!(edit(&rows, &engines, "base", Some(&json!({"engine":"flyx"}))).is_err());
+        let reset = json!({"engine":"flyx","draftModelId":"none"});
+        let (_, saved) = edit(&rows, &engines, "base", Some(&reset)).unwrap();
+        assert_eq!(saved["speculative"], false);
+        rows[0]["architecture"] = json!("other");
+        assert!(edit(&rows, &engines, "base", Some(&reset)).is_err());
+        rows[0]["architecture"] = json!("qwen3");
+        rows[0]["preset"]["adapterModelId"] = json!("adapter");
+        assert!(edit(&rows, &engines, "base", Some(&patch)).is_err());
+        let (_, saved) = edit(&rows, &engines, "base", Some(&json!({"threads":"2"}))).unwrap();
+        assert_eq!(saved["adapterModelId"], "adapter");
+        rows[1]["dependentWeights"] = json!(true);
+        assert!(edit(&rows, &engines, "small", None).is_err());
+    }
+
+    #[test]
     fn only_edits_advertised_fields_and_keeps_local_values_private() {
-        let rows = json!([{"id":"base","architecture":"q","sizeBytes":100,"layers":40,"preset":{"gpuLayers":0,"threads":7,"adapterModelId":"/private/adapter"}}, {"id":"/private/small","name":"/private/Small","sizeBytes":10,"architecture":"q"}]);
+        let rows = json!([{"id":"base","architecture":"q","sizeBytes":100,"layers":40,"preset":{"gpuLayers":0,"threads":7,"runOption":"/private/option"}}, {"id":"/private/small","name":"/private/Small","sizeBytes":10,"architecture":"q"}]);
         let rows = rows.as_array().unwrap();
         let (view, _) = edit(rows, &[], "base", None).unwrap();
         assert!(!view.to_string().contains("private"));
@@ -177,7 +242,7 @@ mod tests {
         let (_, preset) = edit(rows, &[], "base", Some(&patch)).unwrap();
         assert_eq!(preset["threads"], 7);
         assert_eq!(preset["draftModelId"], "/private/small");
-        assert_eq!(preset["adapterModelId"], "/private/adapter");
+        assert_eq!(preset["runOption"], "/private/option");
         for bad in [
             json!({"engine":"llama"}),
             json!({"draftModelId":"/private/small"}),
