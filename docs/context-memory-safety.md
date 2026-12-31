@@ -56,6 +56,10 @@ Do not use memory to store passwords, API keys or other secrets. The instruction
 
 Host chats and their subagents reach their own folders, plus the app data folder's `scratch` and `attachments` (under `~/.nekko/nekko-agent`). The rest of the app folder and the shared `~/.nekko` (settings, logs, memory, other chats) are not granted: reaching them asks in every mode except No restrictions. None of these is a project folder, and none changes the working directory. Claude Agent gets the chat's extra folders as additional Claude Code directories, has no jail of its own, and still uses Claude Code's permission system, with its prompts answered in Nekko's approvals. Container chats do not gain that host access. Review the active permission mode and sandbox before letting an agent operate on sensitive work.
 
+### Controlling other Mac apps
+
+When an agent's command controls another Mac app, such as exporting a document with Pages, the chat asks you first and says which app. macOS asks only after you choose **Allow**. This happens in every permission mode, including No restrictions. The answer covers every chat, and you can change it in System Settings › Privacy & Security › Automation. Nekko reads the app's name from the command, so a script kept in a file can still make macOS ask without a card.
+
 ### Deleting files
 
 A delete (`rm`, `rmdir`, `unlink`, `Remove-Item`, `del`, `rd`) runs without asking, in Guardrails and YOLO, when every path it names is inside the chat's own worktree (a chat that works in a Nekko worktree, `.git/nekko-worktrees/<name>`) or the app's scratch folder, `~/.nekko/nekko-agent/scratch`. Paths are checked with links followed. Everywhere else, including your own repository checkout and the rest of `~/.nekko` (settings, chats, memory), a delete still asks in Guardrails. YOLO never asks, in Nekko and Claude Agent chats alike. Deleting the worktree's own `.git` file, the worktree folder itself or anything outside it asks. In Claude Agent chats only absolute paths count, because Nekko cannot see where Claude Code's shell has moved to.

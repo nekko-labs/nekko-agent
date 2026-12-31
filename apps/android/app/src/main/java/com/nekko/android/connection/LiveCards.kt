@@ -13,7 +13,7 @@ import com.nekko.protocol.Transcript
 
 /**
  * The Lock Screen card (the iPhone's one Live Activity card) on Android: the
- * keep-alive Live Update notification shows the chat that most needs you,
+ * keep-alive Live Update notification says one headline and its chat,
  * built by [LiveCard] from what the phone saw of each run. Pure, so it is
  * JVM-tested; the notification is drawn by [Notices.keepAlive].
  */
@@ -38,6 +38,8 @@ object LiveCards {
         val startedAt: Double? = null,
         val finishedAt: Double? = null,
         val failed: Boolean = false,
+        /** The user was in the app after it failed. */
+        val seen: Boolean = false,
     ) {
         val finished: Boolean get() = finishedAt != null
     }
@@ -55,7 +57,8 @@ object LiveCards {
             }
             is AgentEvent.ToolCallStarted -> if (r.needsYou) r else r.copy(step = Transcript.toolLabel(e.call))
             is AgentEvent.ApprovalRequired -> r.copy(
-                step = Transcript.toolLabel(e.approval.call), needsYou = true, callId = e.approval.call.id,
+                // The kind of action only: the command itself is read in the app.
+                step = Transcript.toolVerb(e.approval.call), needsYou = true, callId = e.approval.call.id,
                 severity = e.approval.severity.name.lowercase(),
             )
             is AgentEvent.Question -> r.copy(step = e.request.questions.firstOrNull()?.question.orEmpty(), needsYou = true, callId = null, severity = null)
@@ -78,8 +81,8 @@ object LiveCards {
             val state = when {
                 activity[s.id] == Activity.NEEDS_YOU -> LiveChatState.NEEDS_YOU
                 activity[s.id] == Activity.RUNNING -> LiveChatState.WORKING
-                run?.finished == true && now - run.finishedAt!! <= LiveCard.FINISHED_TAIL -> if (run.failed) LiveChatState.FAILED else LiveChatState.DONE
                 s.watching > 0 && !s.archived -> LiveChatState.WATCHING
+                run?.finished == true && now - run.finishedAt!! <= LiveCard.FINISHED_TAIL -> if (run.failed) LiveChatState.FAILED else LiveChatState.DONE
                 else -> return@mapNotNull null
             }
             val busy = state == LiveChatState.NEEDS_YOU || state == LiveChatState.WORKING
@@ -96,7 +99,9 @@ object LiveCards {
                 },
                 reply = LiveCard.replyLine(s.lastReplyText),
                 closeWord = LiveCard.closeWord(s.id, state == LiveChatState.FAILED),
-                finishedAt = run?.finishedAt?.takeIf { !busy },
+                title = s.title,
+                seen = state == LiveChatState.FAILED && run?.seen == true,
+                finishedAt = run?.finishedAt?.takeIf { state.finished },
                 startedAt = run?.startedAt?.takeIf { busy && !run.finished },
                 callId = run?.callId?.takeIf { state == LiveChatState.NEEDS_YOU && run.needsYou },
                 severity = run?.severity?.takeIf { state == LiveChatState.NEEDS_YOU && run.needsYou },

@@ -1,3 +1,4 @@
+import { wasBlocked } from './wasBlocked.js';
 import { ASK_CANCELLED, ASK_UNATTENDED, collectSessionPrInteractions, groupByPurpose, parseAskRequest, sourcesByReply } from '@nekko-agent/shared';
 import type { PurposeCall, ToolPurpose } from '@nekko-agent/shared';
 import type { ChatMessage, ReplySource, ToolCall, ToolResult, PrEvent, PrInfo, TurnStrategy } from '@nekko-agent/shared';
@@ -402,7 +403,7 @@ export function activityRows(items: Activity[], pendingCallId?: string): Activit
   return groupByPurpose(steps, ({ item }) => item.kind !== 'tool' ? undefined : {
     name: item.call.name,
     input: item.call.input,
-    failed: item.failed,
+    failed: item.failed && !wasBlocked(item.result),
     standalone: OWN_ROW_TOOLS.has(item.call.name) || item.call.id === pendingCallId,
   }).map((r) => r.kind === 'single' ? { kind: 'step', step: r.item } : { kind: 'group', purpose: r.purpose, steps: r.items, calls: r.calls });
 }

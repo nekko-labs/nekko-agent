@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. Finished and failed replies share one notification per computer that counts the chats, so they never pile up. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -741,7 +741,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > permission) has a switch for **Approvals and questions**, **Finished replies** and **Failed
 > replies**, and sends that notification while you're out of the app. **Send a test notification**
 > shows one at once. When an approval or a question is answered elsewhere (the desktop, another phone)
-> or its run ends, its notification goes away by itself. Notifications say what happened and in which chat, never the reply, the
+> or its run ends, its notification goes away by itself. Finished and failed replies share one
+> notification: it names the chat while there is one, then counts them, and goes when you open the app. Notifications say what happened and in which chat, never the reply, the
 > command or the question; with the app lock on they don't name the chat either, and tapping one opens
 > the chat through the lock. Without push (not built yet), these only arrive while the phone is still
 > connected. If Android restricts Nekko in the background, Settings says so and opens the app's
@@ -764,17 +765,13 @@ inference or close the native apps' remaining feature and release gaps; see the
 
 **The native iPhone app** (`apps/ios`, SwiftUI) runs chats over the encrypted relay, and
 adds what only iOS can: one **Live Activity** card for all your chats on the Lock Screen and in
-the Dynamic Island (only ever one, tied to the active computer; while the app runs its counts
-cover every chat the chat list shows, and its header says so: "All computers"). The current
-[status dashboard](voice.md#from-the-status-dashboard) replaces tappable chat chips with
-Building, Need input and Done counts, primary **Talk to Nekko**, and secondary **Open app**.
-On iOS 18+ voice requires authentication; on iOS 17 it opens the list without automatic
-listening. The dashboard replaces the old focused-chat microphone and chip actions;
-review chats and approvals in the app. **Settings → Live Activities** still offers None,
-Minimal, Standard and Detailed; Minimal removes chat text from push payloads, whereas
-Standard/Detailed still permit it even though the dashboard draws counts. Native/device
-verification for the redesign remains incomplete; background push delivery requires
-APNs configuration. Separate notifications retain Allow /
+the Dynamic Island (only ever one, tied to the active computer; while the app runs it covers every
+chat the chat list shows). It says one thing: the chat that needs you, else a chat that just stopped
+with an error, else what is working, else **All done**, and it leaves 15 minutes after the last chat
+ended. For an approval, **Review** asks for Face ID, reads the command from your computer over the
+encrypted connection and shows it on the card; only then can you **Allow** it. Long or risky ones open
+in the app. **Settings → Live Activities** offers None, Minimal (counts only, no names), Standard and
+Detailed. Updates while the app is closed need a relay with APNs set up. Separate notifications retain Allow /
 Deny actions while the app is in the background (Allow asks you to unlock first); photo attachments;
 and dictation (Whisper on your computer when Nekko Voice is installed, else the iPhone's own
 speech recognition). Its pairing screen leads with Tailscale and shows whether Tailscale is on on

@@ -348,6 +348,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "workflow-runs.json",
     "workflow-cursors.json",
     "workflow-events.json",
+    "workflow-paused.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",
@@ -390,6 +391,8 @@ pub const WIPE_OWNED: &[&str] = &[
     "migration.json",
     // Which chat used which simulator, and the headers of models looked at.
     "simulators.json",
+    // The apps macOS lets Nekko Agent control.
+    "system-permissions.json",
     "catalog",
     // Files older builds wrote.
     "audit.jsonl",
@@ -849,6 +852,16 @@ mod tests {
         std::fs::write(tmp.path().join("changes/orphan.json"), "private original").unwrap();
         wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
         assert!(!tmp.path().join("changes").exists());
+    }
+
+    /// Runs that wait for a yes hold an event and what earlier steps returned (#6133).
+    #[test]
+    fn a_wipe_removes_the_runs_that_wait_for_a_yes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("workflow-paused.json");
+        std::fs::write(&file, "{\"r1\":{\"event\":\"private\"}}").unwrap();
+        wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
+        assert!(!file.exists());
     }
 
     /// One thing that can't be deleted is named, and doesn't keep the rest.

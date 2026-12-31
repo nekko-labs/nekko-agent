@@ -40,6 +40,15 @@ describe('html preview in the main process', () => {
     await expect(handler(HTML_PREVIEW_CHANNELS.probe)({ sender: { mainFrame: {} }, senderFrame: {} }, 'http://localhost:1/')).rejects.toThrow('main frame');
   });
 
+  it('serves a remote output as text without a disk path or internet permission', async () => {
+    const pages = registerHtmlPreview(() => true);
+    const source = '<p>From another computer</p>';
+    const served = await handler(HTML_PREVIEW_CHANNELS.serve)(event, '', { source, internet: true });
+    expect(pages.pageOf(served.url)?.internet).toBe(false);
+    expect(await (await fetch(served.url)).text()).toContain(source);
+    await handler(HTML_PREVIEW_CHANNELS.release)(event, served.id);
+  });
+
   it('serves on loopback, internet only for a literal true, and releases', async () => {
     registerHtmlPreview(() => true);
     const served = await handler(HTML_PREVIEW_CHANNELS.serve)(event, page(), { internet: 'yes' });

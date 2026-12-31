@@ -334,7 +334,7 @@ private struct LibraryCardPicture: View {
         _image = State(initialValue: LibraryThumbnails.shared.cached(Self.key(entry, height)))
     }
 
-    static func key(_ e: LibraryEntry, _ height: CGFloat) -> String { "\(e.id)|\(e.modifiedAt)|\(Int(height))" }
+    static func key(_ e: LibraryEntry, _ height: CGFloat) -> String { "\(e.id)|\(e.modifiedAt)|\(e.previewRevision)|\(Int(height))" }
 
     var body: some View {
         ZStack {
@@ -352,7 +352,7 @@ private struct LibraryCardPicture: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width = $0 }
         // A thumbnail can arrive separately without changing the file or its modification date.
         .task(id: "\(Self.key(entry, height))|\(Int(width))|\(file != nil)|\(url != nil)") {
-            guard image == nil, width > 0 else { return }
+            guard width > 0, image == nil || entry.previewRevision > 0 else { return }
             let box = CGSize(width: width, height: height)
             let loaded = await LibraryPictures.shared.load(entry, synced: url, file: file, key: Self.key(entry, height), box: box, scale: scale)
             if !Task.isCancelled { image = loaded }

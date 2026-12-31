@@ -33,7 +33,12 @@ function ViewportSelect({ width, onChange }: { width: string; onChange: (width: 
  * page runs live with its own folder (`ServedPreview`); otherwise its text is
  * drawn in a scriptless, network-less frame (`StaticPreview`).
  */
-export function ArtifactPreview({ source, title = tx('Design preview'), path, onTextEdit, reloadKey }: {
+type PreviewProps = {
+  /** A generated concept or an output already read from the user's other computer. No filesystem access. */
+  sourceOnly?: boolean;
+  /** Shared content starts inert and never gets folder access, even after opting in. */
+  external?: boolean;
+  staticNote?: string;
   source: string;
   title?: string;
   path?: string;
@@ -41,10 +46,39 @@ export function ArtifactPreview({ source, title = tx('Design preview'), path, on
   onTextEdit?: (edit: PreviewTextEdit) => void;
   /** Reload the served page when this changes (a save that reached the disk), instead of whenever `source` does. */
   reloadKey?: string | number;
-}) {
+};
+
+export function ArtifactPreview(props: PreviewProps) {
+  return <PreviewSession key={JSON.stringify([props.path, props.title, props.external, props.sourceOnly])} {...props} />;
+}
+
+function PreviewSession({ source, title = tx('Design preview'), path, onTextEdit, reloadKey, sourceOnly, external, staticNote }: PreviewProps) {
   useTexts();
-  const servable = !!path && isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
-  return servable ? <ServedPreview path={path} source={source} title={title} onTextEdit={onTextEdit} reloadKey={reloadKey} /> : <StaticPreview source={source} title={title} />;
+  const [stopped, setStopped] = useState(!!external || !!staticNote);
+  const [generation, reload] = useState(0);
+  const html = !!sourceOnly || (!!path && isServableHtml(path));
+  const available = html && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
+  if (!available || stopped) {
+    const note = !available && html ? tx('Interactive isolation is unavailable here. Showing a static preview.')
+      : staticNote || (external ? tx('Scripts are off for this shared or attached file.') : undefined);
+    return <StaticPreview source={source} title={title} note={note} onRun={available ? () => setStopped(false) : undefined} />;
+  }
+  const bytesOnly = sourceOnly || external;
+  return <ServedPreview key={generation} path={bytesOnly ? '' : path!} source={source} title={title}
+    onTextEdit={bytesOnly ? undefined : onTextEdit} reloadKey={bytesOnly ? undefined : reloadKey}
+    onStop={() => setStopped(true)} onReload={() => reload(n => n + 1)} />;
+}
+
+export function PreviewActions({ onStop, onReload }: { onStop: () => void; onReload: () => void }) {
+  return <div className="flex items-center gap-1">
+    <button type="button" className="btn btn-ghost" onClick={onReload} data-preview-reload>{tx('Reload')}</button>
+    <details className="relative">
+      <summary aria-label={tx('Preview options')} className="btn btn-ghost cursor-pointer list-none">•••</summary>
+      <div className="absolute right-0 z-20 mt-1 w-max rounded-lg bg-surface p-1 shadow-(--shadow-float)">
+        <button type="button" className="btn btn-ghost" onClick={onStop} data-preview-stop>{tx('Static preview')}</button>
+      </div>
+    </details>
+  </div>;
 }
 
 /**
@@ -54,7 +88,8 @@ export function ArtifactPreview({ source, title = tx('Design preview'), path, on
  * opening another file turns it off again. If the host refuses or can't
  * serve the page, the scriptless preview shows with the reason.
  */
-function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
+function ServedPreview({ path, source, title, onTextEdit, reloadKey, onStop, onReload }: {
+  onStop: () => void; onReload: () => void;
   path: string; source: string; title: string; onTextEdit?: (edit: PreviewTextEdit) => void; reloadKey?: string | number;
 }) {
   const [width, setWidth] = useState('100%');
@@ -69,7 +104,6 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
   const report = useRef(onTextEdit);
   report.current = onTextEdit;
   const canEdit = !!onTextEdit;
-  useEffect(() => { setInternet(false); setEditing(false); }, [path]);
   useEffect(() => {
     if (!editing) return;
     // Only this frame's own page is heard, and only a well-formed text change is taken from it.
@@ -84,6 +118,8 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
   // Every reload asks the server again (#3210): a page it let go of (it keeps a bounded set) comes back on
   // the next save instead of a blank frame. The frame on screen stays until the new address arrives.
   const reload = reloadKey !== undefined ? String(reloadKey) : `${source.length}:${hashText(source)}`;
+  // Disk pages reload on save; a source-only page has no save or folder.
+  const copy = path ? undefined : source;
   const shownFor = useRef('');
   useEffect(() => {
     let live = true;
@@ -92,24 +128,31 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
     const page = `${path}\n${internet}\n${editing && canEdit}`;
     if (shownFor.current !== page) { shownFor.current = page; setServed(null); }
     setFailed('');
-    window.nekko.serveHtmlPreview!(path, { internet, edit: editing && canEdit }).then((s) => {
+    const timer = setTimeout(() => {
+      live = false;
+      setFailed(tx('The isolated preview did not start in time.'));
+    }, 15000);
+    const options = copy === undefined ? { internet, edit: editing && canEdit } : { internet: false, source: copy };
+    Promise.resolve().then(() => window.nekko.serveHtmlPreview!(path, options)).then((s) => {
       if (!s?.url) throw new Error(tx('Nothing here can serve the page.'));
       if (!live) { release(s.id); return; }
       id = s.id;
       setServed(s);
-    }).catch((e) => { if (live) setFailed((e as Error).message || tx('The page could not be served.')); });
-    return () => { live = false; if (id) release(id); };
-  }, [path, internet, editing, canEdit, reload, epoch]);
+    }).catch((e) => { if (live) setFailed(e instanceof Error && e.message || tx('The page could not be served.')); })
+      .finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); live = false; if (id) release(id); };
+  }, [path, internet, editing, canEdit, reload, epoch, copy]);
   useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
-  if (failed) return <StaticPreview source={source} title={title} note={`${failed} ${tx('Showing it without its files or scripts.')}`} />;
+  if (failed) return <StaticPreview onRun={onReload} source={source} title={title} note={`${failed} ${tx('Showing it without its files or scripts.')}`} />;
   return <div className="flex h-full min-h-96 flex-col gap-2 p-3" data-served-preview>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <strong>{title}</strong>
       <ViewportSelect width={width} onChange={setWidth} />
-      <button type="button" className="ctl-toggle text-2xs" aria-pressed={internet} onClick={() => setInternet((on) => !on)} data-preview-internet
+      {path ? <button type="button" className="ctl-toggle text-2xs" aria-pressed={internet} onClick={() => setInternet((on) => !on)} data-preview-internet
         title={internet ? 'This page may load from the internet (https only). Click to block it again.' : 'Only files in this page’s folder load. Click to let it load from the internet too.'}>
         <span className="ctl-dot" /> {tx('Load from internet')}
-      </button>
+      </button> : <span className="text-ink-soft">{tx('Isolated · network blocked')}</span>}
+      <PreviewActions onStop={onStop} onReload={onReload} />
       {canEdit && (
         <button type="button" className="ctl-toggle text-2xs" aria-pressed={editing} onClick={() => setEditing((on) => !on)} data-preview-edit
           title={editing ? tx('Stop editing text in the page') : tx('Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels')}>
@@ -137,7 +180,7 @@ function hashText(text: string): number {
 }
 
 /** The page's text in a scriptless frame with no network and no app bridge. */
-function StaticPreview({ source, title, note }: { source: string; title: string; note?: string }) {
+function StaticPreview({ source, title, note, onRun }: { source: string; title: string; note?: string; onRun?: () => void }) {
   const [width, setWidth] = useState('100%');
   const [error, setError] = useState('');
   const openInteractive = async () => {
@@ -149,8 +192,8 @@ function StaticPreview({ source, title, note }: { source: string; title: string;
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <strong>{title}</strong>
       <ViewportSelect width={width} onChange={setWidth} />
-      <button className="chip chip-action" onClick={openInteractive}>{tx('Open interactive preview')}</button>
-      <span className="text-ink-faint">Isolated · network blocked</span>
+      <button className="chip chip-action" onClick={onRun ?? openInteractive}>{tx('Open interactive preview')}</button>
+      <span className="text-ink-faint">{tx('Static preview · scripts off')}</span>
     </div>
     {(note || error) && <p role="status" className="text-xs text-ink-soft">{error || note}</p>}
     <div className="min-h-96 flex-1 overflow-auto rounded-lg border border-line bg-surface-2">

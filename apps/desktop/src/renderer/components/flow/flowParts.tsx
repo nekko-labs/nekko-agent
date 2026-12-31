@@ -9,6 +9,7 @@ import { PausedItself, RunProblem, SetupNeeded } from '../AutomationRunNotes.js'
 import { RunApproval } from '../RunApproval.js';
 import { openChat, runWorkflowNow, runItem, setItemOn, stopItem } from './flowActions.js';
 import { ago, ROLES, STATES, type FlowItem, type FlowKind, type FlowState, type Stop } from './flowModel.js';
+import { LANE } from './flowLayout.js';
 import { answeredDraft, undoKept, useFlowScope, type FlowDraft, type Saying } from './flowScope.js';
 import { KittHead } from './KittHead.js';
 import { noteAnswer, stopAsking } from './kittChat.js';
@@ -33,6 +34,15 @@ export function StateWord({ state, children }: { state: FlowState; children?: Re
 export function Strip({ stops }: { stops: readonly Stop[] }) {
   const shown = stops.slice(0, 7);
   return <span className="flow-strip" aria-hidden="true">{shown.map((s) => <StopGlyph key={s.key} stop={s} size={14} />)}{stops.length > shown.length && <span>+{stops.length - shown.length}</span>}</span>;
+}
+
+/** The steps by name, from left to right, after the automation's own name. */
+export function Lane({ stops }: { stops: readonly Stop[] }) {
+  const over = stops.length - LANE.max, shown = over > 0 ? stops.slice(0, LANE.max - 1) : stops;
+  return <span className="flow-lane">
+    {shown.map((s) => <span key={s.key} className="flow-cell" data-role={s.role} data-did={s.did}><span className="flow-cell-mark"><StopGlyph stop={s} size={16} /></span><span dir="auto" title={s.name}>{s.name}</span></span>)}
+    {over > 0 && <span className="flow-cell"><span className="flow-cell-mark" aria-hidden="true">+</span><span>{tx('{n} more', { n: over + 1 })}</span></span>}
+  </span>;
 }
 
 export function StopWords({ stop }: { stop: Stop }) {
@@ -85,30 +95,34 @@ export function Problem({ item }: { item: FlowItem }) {
   </>;
 }
 
-/** What Kitt says: a few words, what can be done, or a draft in full. */
-export function Bubble({ saying, draft, children, itemKey, pose }: { saying?: Saying | null; draft?: FlowDraft | null; children?: React.ReactNode; itemKey: (workflowId: string) => string; pose?: 'happy' }) {
-  const say = useFlowScope((s) => s.say);
-  const answers = React.useMemo<AutomationProposalsValue | null>(() => (draft ? {
+/** A draft to keep or turn down, in full. */
+export function Draft({ draft, itemKey }: { draft: FlowDraft; itemKey: (workflowId: string) => string }) {
+  const answers = React.useMemo<AutomationProposalsValue>(() => ({
     messages: [],
     answer: async (callId: string, answer: AutomationAnswer) => {
       // It is saved by now. A chat that cannot be noted must not leave it looking unsaved.
       await noteAnswer(draft.sessionId, callId, answer).catch(() => {});
       await answeredDraft(draft, answer, itemKey);
     },
-  } : null), [draft, itemKey]);
+  }), [draft, itemKey]);
+  return <AutomationProposals.Provider value={answers}><AutomationProposalCard key={draft.callId} result={{ toolCallId: draft.callId, output: '', automation: draft.proposal }} onlyChanges /></AutomationProposals.Provider>;
+}
+
+/** What Kitt says, beside the message box: a few words about what is on screen, naming it. The content itself is never in here. */
+export function Bubble({ saying, about, onAbout }: { saying: Saying; about?: { name: string; stop?: Stop }; onAbout?: () => void }) {
+  const say = useFlowScope((s) => s.say);
   return (
-    <div className="flow-say" data-flow-say={draft ? 'draft' : saying ? 'words' : 'more'}>
-      <KittHead size={34} pose={saying?.busy ? 'think' : pose ?? (draft || saying?.undo ? 'happy' : 'idle')} />
+    <div className="flow-say" data-flow-say>
+      <KittHead size={34} pose={saying.busy ? 'think' : saying.undo ? 'happy' : 'idle'} />
       <div className="flow-bubble">
+        {about && <button type="button" className="flow-about" data-flow-about onClick={onAbout}>{about.stop && <StopGlyph stop={about.stop} size={13} />}<span dir="auto">{tx('About {name}', { name: about.name })}</span></button>}
         {/* Read out once it is all there, not word by word as it arrives. */}
-        {saying && (saying.text || saying.busy) && <p dir="auto" className="flow-words" role="status" aria-busy={saying.busy || undefined}>{saying.text || tx('Thinking…')}</p>}
-        {draft && <AutomationProposals.Provider value={answers}><AutomationProposalCard key={draft.callId} result={{ toolCallId: draft.callId, output: '', automation: draft.proposal }} onlyChanges /></AutomationProposals.Provider>}
-        {children}
-        {saying?.busy && saying.chat && <div className="flow-acts">
+        {(saying.text || saying.busy) && <p dir="auto" className="flow-words" role="status" aria-busy={saying.busy || undefined}>{saying.text || tx('Thinking…')}</p>}
+        {saying.busy && saying.chat && <div className="flow-acts">
           <button type="button" className="btn btn-outline" data-flow-stop-asking onClick={() => void stopAsking(saying.chat!)}>{tx('Stop')}</button>
           <button type="button" className="btn btn-ghost" onClick={() => openChat(saying.chat!)}>{tx('Open chat')}</button>
         </div>}
-        {saying && !saying.busy && (saying.undo || saying.chat) && <div className="flow-acts">
+        {!saying.busy && (saying.undo || saying.chat) && <div className="flow-acts">
           {saying.undo && <button type="button" className="btn btn-outline" onClick={() => void undoKept().catch((e) => say({ text: (e as Error).message }))}>{tx('Undo')}</button>}
           {saying.chat && <button type="button" className={`btn ${saying.asks ? 'btn-primary' : 'btn-ghost'}`} onClick={() => openChat(saying.chat!)}>{tx('Open chat')}</button>}
         </div>}

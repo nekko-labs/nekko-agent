@@ -439,7 +439,8 @@ fun NekkoNavHost(
             }
             composable(Routes.AUTOMATIONS) {
                 AutomationsScreen(repo = repo, prefs = phonePrefs, onBack = { nav.popBackStack() },
-                    onQuestion = { computer, run -> nav.navigate(Routes.automationQuestion(computer, run)) { launchSingleTop = true } })
+                    onQuestion = { computer, run -> nav.navigate(Routes.automationQuestion(computer, run)) { launchSingleTop = true } },
+                    onOpenChat = { chat -> nav.navigate(Routes.chat(chat)) { launchSingleTop = true } })
             }
             composable(Routes.AUTOMATION_QUESTION, arguments = listOf("computer", "run").map { navArgument(it) { type = NavType.StringType } }) { entry ->
                 AutomationQuestionScreen(repo, entry.arguments?.getString("computer").orEmpty(), entry.arguments?.getString("run").orEmpty(),

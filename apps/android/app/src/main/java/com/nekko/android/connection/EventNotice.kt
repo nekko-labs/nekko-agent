@@ -4,9 +4,9 @@ import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.PhoneEvent
 
 /**
- * A local notification about one computer chat. One awaiting-input notification
- * and one non-badging reply per chat: a stable [tag] deduplicates events while
- * separate notification IDs prevent a racing resolution from canceling a reply.
+ * A local notification about one computer chat. One awaiting-input notification per
+ * chat, under its [tag]; every finished or failed chat shares one non-badging
+ * notification ([Notices.TAG_ENDED]), so finished work never makes a pile.
  * Native FCM registration is not implemented (AN-6). Any future push must match
  * both the tag and category ID to replace a local alert rather than show twice.
  */

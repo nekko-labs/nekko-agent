@@ -32,6 +32,7 @@ class Notices(private val context: Context) {
     private val needsYou = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val waitingNotices = HashMap<String, EventNotice>()
     private var attentionComputer: String? = null
+    private val ended = EndedChats()
 
     /** Reconcile local notifications with actual waiting inputs, including resolutions missed offline. */
     @Synchronized fun syncAttention(computer: String?, waiting: List<EventNotice>, silent: Boolean, authoritative: Boolean = true, resolved: Set<String> = emptySet()) {
@@ -101,22 +102,25 @@ class Notices(private val context: Context) {
 
     fun post(n: EventNotice, silent: Boolean = false) {
         if (!allowed()) return
+        // One chat is named and opens; with more, the notification counts them and opens the list.
+        val counts = if (n.needsYou) null else ended.add(n.sessionId, n.event).takeIf { it.all > 1 }
         val notification = NotificationCompat.Builder(context, if (n.needsYou) CHANNEL_NEEDS_YOU else CHANNEL_REPLIES)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title(n))
-            .setContentText(text(n))
+            .setContentTitle(counts?.let(::endedTitle) ?: title(n))
+            .setContentText(if (counts == null) text(n) else context.getString(R.string.chat_notice_open_to_see))
             .setCategory(if (n.needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (n.needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             // Text is already free of content; PRIVATE still hides it on a secure lock screen.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(!n.needsYou)
             .setOngoing(n.needsYou)
-            .setOnlyAlertOnce(n.needsYou)
+            // A chat that ends while the notification is up only updates it: no second sound.
+            .setOnlyAlertOnce(true)
             .setSilent(silent)
             // Android launchers may show this as a number or just a dot. One unit per chat.
             .setNumber(if (n.needsYou) 1 else 0)
             .setBadgeIconType(if (n.needsYou) NotificationCompat.BADGE_ICON_SMALL else NotificationCompat.BADGE_ICON_NONE)
-            .setContentIntent(openChat(n.sessionId))
+            .setContentIntent(if (counts == null) openChat(n.sessionId) else openApp())
             .apply {
                 if (n.needsYou) addExtras(android.os.Bundle().apply {
                     putString(EXTRA_COMPUTER, attentionComputer)
@@ -136,10 +140,25 @@ class Notices(private val context: Context) {
         if (n.needsYou) needsYou[E2E.activityTag(n.sessionId)] = n.sessionId
         try {
             // A reply cannot replace a waiting notification, nor can a racing dismissal cancel the reply.
-            manager.notify(EventNotice.tag(n.sessionId), if (n.needsYou) ID_EVENT else ID_REPLY, notification)
+            if (n.needsYou) manager.notify(EventNotice.tag(n.sessionId), ID_EVENT, notification)
+            else manager.notify(TAG_ENDED, ID_REPLY, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the post.
         }
+    }
+
+    /** "7 chats finished, 1 stopped with an error", for more than one chat. */
+    private fun endedTitle(c: EndedChats.Counts): String = when {
+        c.failed == 0 -> context.getString(R.string.chat_notice_ended_finished, c.finished)
+        c.finished == 0 -> context.getString(R.string.chat_notice_ended_failed, c.failed)
+        c.finished == 1 -> context.getString(R.string.chat_notice_ended_one_and_failed, c.failed)
+        else -> context.getString(R.string.chat_notice_ended_both, c.finished, c.failed)
+    }
+
+    /** The app is open: its chat list says what finished, and the next count starts at one. */
+    fun clearEnded() {
+        ended.clear()
+        manager.cancel(TAG_ENDED, ID_REPLY)
     }
 
     /**
@@ -312,11 +331,14 @@ class Notices(private val context: Context) {
      * lock screen, like the iPhone's Live Activity. The user can turn that off
      * per app; it then stays an ordinary ongoing notification.
      *
-     * With a [card], all enabled privacy levels show content-free scoped totals.
-     * Voice leads the action row and opens a foreground sheet behind the app lock;
-     * Android, not this app, chooses notification action styling. No background mic.
+     * With a [card] it says one headline ([CardWords]): what needs you, a new
+     * error, work, then all done. Silent like the iPhone's card; the sound comes
+     * from the chat's own notification. A command that waits is never shown:
+     * Review opens the chat. Where Android hides sensitive content on the lock
+     * screen, the words of Minimal stand in for names and steps.
      */
-    fun keepAlive(status: KeepAlive.Status, card: LiveCardState? = null, level: LiveLevel = LiveLevel.NONE): Notification {
+    fun keepAlive(status: KeepAlive.Status, card: LiveCardState? = null, level: LiveLevel = LiveLevel.NONE,
+                  now: Double = System.currentTimeMillis() / 1000.0): Notification {
         if (card == null || level == LiveLevel.NONE) {
             return base(chip(status))
                 .setContentTitle(context.getString(R.string.chat_notice_staying_connected))
@@ -324,25 +346,25 @@ class Notices(private val context: Context) {
                 .setContentIntent(openDashboard())
                 .build()
         }
-        // Never include chat text, transcripts or focused-chat controls on the resting card.
-        val freshness = if (status.fresh) "" else "Offline or stale. Last known: "
-        return base(if (status.fresh) chip(status) else "Stale")
-            .setContentTitle(context.getString(R.string.app_name))
-            .setSubText(status.line)
-            .setContentText(freshness + StatusDashboard.summary(card))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                StatusDashboard.lines(card, context.getString(R.string.dashboard_voice_fallback), freshness).joinToString("\n")))
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openDashboard())
-            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_launcher_foreground,
-                context.getString(R.string.dashboard_talk), openVoice()).setAuthenticationRequired(true).build())
-            .addAction(0, context.getString(R.string.dashboard_open), openDashboard())
+        val hidden = drawCard(status, CardWords.of(context, card, LiveLevel.MINIMAL, now)).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
+        if (level == LiveLevel.MINIMAL) return hidden
+        return drawCard(status, CardWords.of(context, card, level, now))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden)
             .build()
     }
 
-    private fun openVoice(): PendingIntent = PendingIntent.getActivity(
-        context, 901, Intent(context, MainActivity::class.java).setAction(MainActivity.TALK_TO_NEKKO)
-            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun drawCard(status: KeepAlive.Status, words: CardWords): NotificationCompat.Builder {
+        val freshness = if (status.fresh) "" else "Offline or stale. Last known: "
+        val open = words.chatId?.let(::openChat) ?: openDashboard()
+        return base(if (status.fresh) chip(status) else "Stale")
+            .setContentTitle(words.title)
+            .setSubText(status.line)
+            .setContentText(freshness + words.line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(freshness + words.line, words.footer).filter { it.isNotEmpty() }.joinToString("\n")))
+            .setContentIntent(open)
+            .apply { words.action?.let { addAction(0, it, open) } }
+    }
 
     private fun openDashboard(): PendingIntent = PendingIntent.getActivity(
         context, 902, Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_DASHBOARD)
@@ -357,25 +379,6 @@ class Notices(private val context: Context) {
         .setOnlyAlertOnce(true)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-
-    /** [LiveCards.generic] in the phone's language. */
-    private fun generic(state: LiveChatState): String = context.getString(
-        when (state) {
-            LiveChatState.NEEDS_YOU -> R.string.chat_card_needs_you
-            LiveChatState.WORKING -> R.string.chat_card_working
-            LiveChatState.WATCHING -> R.string.chat_card_watching
-            LiveChatState.DONE -> R.string.chat_card_done
-            LiveChatState.FAILED -> R.string.chat_card_failed
-        },
-    )
-
-    /** A card step in the phone's language when it is one of [LiveCards]' own words; a tool label or question stays as it is. */
-    private fun step(step: String): String = when (step) {
-        "Writing…" -> context.getString(R.string.chat_card_writing)
-        "Thinking…" -> context.getString(R.string.chat_card_thinking)
-        "Compacting context" -> context.getString(R.string.chat_compacting)
-        else -> LiveChatState.entries.firstOrNull { LiveCards.generic(it) == step }?.let(::generic) ?: step
-    }
 
     /** [EventNotice]'s title in the phone's language: it is English, by the event's kind. */
     private fun title(n: EventNotice): String = context.getString(
@@ -525,6 +528,8 @@ class Notices(private val context: Context) {
 
         private const val EXTRA_COMPUTER = "attention.computer"
         const val TAG_TEST = "test"
+        /** The one notification about finished and failed chats. */
+        const val TAG_ENDED = "ended"
 
         /** The start of [EventNotice]'s line for a chat without a title. */
         private const val A_CHAT_ON = "A chat on "

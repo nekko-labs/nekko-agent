@@ -31,6 +31,7 @@ pub mod scope;
 pub mod secret;
 pub mod side;
 pub mod stats;
+pub mod system_permission;
 pub mod variants;
 pub mod workflow_access;
 

@@ -393,6 +393,59 @@ describe("only a device holding the keys changes them", () => {
   });
 });
 
+describe("independent Library previews", () => {
+  it("defers preview bytes, isolates accounts, and replaces only the still until the file changes", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const file = { collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: b64(4096) };
+    const preview = { ...file, collection: "library-preview", fileRevision: 1, blob: b64(500) };
+    const push = (...objects: object[]) => call(a, u.token, "POST", "/v1/sync/push", { objects });
+    const get = (objectIds: string[], token = u.token) => call(a, token, "POST", "/v1/sync/previews", { objectIds });
+    expect((await push(preview)).statusCode).toBe(409);
+    expect((await push(file)).statusCode).toBe(200);
+    expect((await push(preview)).statusCode).toBe(200);
+    const page = (await call(a, u.token, "GET", "/v1/sync/pull?previews=defer")).json();
+    expect(page.previewBatches).toBe(true);
+    expect(page.objects[0].blob).toBe(file.blob);
+    expect(page.objects[1]).not.toHaveProperty("blob");
+    expect(page.objects[1]).toMatchObject({ objectId: file.objectId, collection: "library-preview", revision: 1 });
+    expect((await call(a, u.token, "GET", "/v1/sync/pull")).json().objects[1].blob).toBe(preview.blob);
+    expect((await get([file.objectId], (await user()).token)).json().objects).toEqual([]);
+    expect((await get([file.objectId], "bad")).statusCode).toBe(401);
+    expect((await get([file.objectId, oid(), file.objectId])).json().objects).toMatchObject([{ blob: preview.blob }]);
+    expect((await push({ ...preview, revision: 2, blob: b64(600) })).statusCode).toBe(200);
+    const delta = (await call(a, u.token, "GET", `/v1/sync/pull?since=${page.next}&previews=defer`)).json();
+    expect(delta.objects).toMatchObject([{ collection: "library-preview", revision: 2 }]);
+    expect((await call(a, u.token, "GET", "/v1/sync/state")).json().usage).toMatchObject({ bytes: 4696, parts: { library: 4696, revisions: 0 } });
+    expect((await push(file)).json().results[0].status).toBe("conflict");
+    expect((await get([file.objectId])).json().objects[0].revision).toBe(2);
+    expect((await push({ ...file, revision: 2 })).statusCode).toBe(200);
+    expect((await get([file.objectId])).json().objects).toEqual([]);
+    expect((await push(preview)).statusCode).toBe(409);
+    expect((await call(a, u.token, "GET", "/v1/sync/state")).json().usage.bytes).toBe(8192);
+  });
+
+  it("bounds both directions and refuses mixed batches", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const files = Array.from({ length: 32 }, () => ({ collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: b64(500) }));
+    const previews = files.map(f => ({ ...f, collection: "library-preview", fileRevision: 1, blob: b64(16384) }));
+    const push = (objects: object[]) => call(a, u.token, "POST", "/v1/sync/push", { objects });
+    expect((await push(files)).statusCode).toBe(200);
+    for (const bad of [[...previews, previews[0]], [files[0], previews[0]], [previews[0], previews[0]], [{ ...previews[0], blob: b64(16385) }]]) {
+      expect((await push(bad)).statusCode).toBe(400);
+    }
+    expect((await push(previews)).statusCode).toBe(200);
+    const ids = files.map(f => f.objectId);
+    for (const objectIds of [[], ["invalid"], [...ids, oid()]]) {
+      expect((await call(a, u.token, "POST", "/v1/sync/previews", { objectIds })).statusCode).toBe(400);
+    }
+    expect((await call(a, u.token, "POST", "/v1/sync/previews", { objectIds: ids })).json().objects).toHaveLength(32);
+  });
+});
+
 describe("push and pull", () => {
   it("stores ciphertext only and orders changes", async () => {
     const a = app();

@@ -116,8 +116,9 @@ describe('local image cards', () => {
     let finish!: (file: unknown) => void;
     readImageThumbnail.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     renderToStaticMarkup(<LocalImageCard src="/a.png" title="Photo" />);
-    const cleanup = hooks.effects[0]();
-    if (cleanup) cleanup();
+    const cleanups = await runEffects();
+    expect(readImageThumbnail).toHaveBeenCalledTimes(2);
+    for (const cleanup of cleanups) if (cleanup) cleanup();
     finish({ imageDataUrl: 'data:image/png;base64,AAAA' });
     await Promise.resolve();
     expect(hooks.set).not.toHaveBeenCalled();
