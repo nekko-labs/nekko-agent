@@ -71,6 +71,19 @@ final class AskComputerIntentTests: XCTestCase {
         _ = try await ask.perform()
         XCTAssertNil(app.openChat)
     }
+
+    func testTheSideButtonOpensNewChatWhenThereIsNoComputerToTalkTo() async throws {
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        let appLock = app.prefs.appLock
+        defer { app.prefs.appLock = appLock; app.newChatRequested = false }
+        app.prefs.appLock = false
+        app.newChatRequested = false
+        app.talkIn = nil
+        await app.talkInNewChat()
+        XCTAssertNil(app.talkIn)
+        XCTAssertNil(app.openChat)
+    }
 }
 
 final class KeychainStoreTests: XCTestCase {

@@ -129,6 +129,10 @@ On iPhone, say **"Hey Siri, ask Nekko Agent"**. Siri asks **What should your com
 
 **Ask my computer** is also in the Shortcuts app and Spotlight, so you can put it on the Action button.
 
+### Hold the Side button (Japan)
+
+In Japan, with a Japanese Apple Account and iOS 26.2 or later, you can choose Nekko Agent for the Side button in your iPhone's Settings, in place of Siri. Hold it and Nekko Agent opens a new chat that is already listening. With the app lock on, Face ID comes first.
+
 ### Talk on iPhone
 
 Tap the microphone twice. The message box becomes the Talk bar, and the chat stays readable above it. In New chat this makes the chat first, with the model, folder and mode you picked, so everything you say is in it.

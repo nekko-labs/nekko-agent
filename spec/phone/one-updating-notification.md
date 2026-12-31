@@ -53,4 +53,4 @@ While a Live Activity card is up on the iPhone, a quiet finish only updates the 
 
 ## Not built yet
 
-The Side button and the card's microphone: Parts 4 and 5 of the design report. Siri: [native iOS](native-ios-app.md).
+The card's microphone: Part 5 of the design report. Siri and the Side button: [native iOS](native-ios-app.md).

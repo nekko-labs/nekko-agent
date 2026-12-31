@@ -52,6 +52,21 @@ struct NeedsYouIntent: AppIntent {
     }
 }
 
+/// The Side button in Japan (iOS 26.2): people there can hold it to open this app
+/// instead of Siri. Apple asks for the app in front with the microphone on, so it
+/// opens a new chat in Talk. Needs the Side Button Access entitlement.
+@available(iOS 26.2, *)
+@AppIntent(schema: .assistant.activate)
+struct TalkFromSideButtonIntent {
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await AppModel.shared.talkInNewChat()
+        return .result()
+    }
+}
+
 struct NekkoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskComputerIntent(),
@@ -78,9 +93,35 @@ extension AppModel {
         return !lock.locked
     }
 
+    /// A new chat, already listening, once the app lock is passed. With no chat to
+    /// make (no computer in reach, no model picked), New chat opens and says why.
+    func talkInNewChat() async {
+        backgroundReturn.cancel()
+        guard await passAppLock() else { return }
+        start(force: true)
+        store.resume()
+        guard let id = (try? await makeChat()) ?? nil else {
+            newChatRequested = true
+            return
+        }
+        talkIn = id
+        openChat = id
+    }
+
     /// A new chat on the active computer with its default model and `text` as
     /// the first message. Nil when no computer is paired.
     func startChat(_ text: String) async throws -> String? {
+        guard let id = try await makeChat() else { return nil }
+        let chat = ChatModel(sessionId: id, store: store)
+        await chat.reload()
+        try await chat.send(text)
+        Haptics.tap()
+        return id
+    }
+
+    /// An empty chat on the active computer with the model last picked for it, else
+    /// its default. Nil when no computer is paired.
+    private func makeChat() async throws -> String? {
         guard !store.computers.isEmpty else { return nil }
         let deadline = Date().addingTimeInterval(12)
         while store.conn != .online {
@@ -97,11 +138,6 @@ extension AppModel {
             model = String(last[r.upperBound...])
         }
         guard let provider, let model, model != autoModelId else { throw RelayError("Choose a default model on your computer first.") }
-        let id = try await store.createChat(providerId: provider, modelId: model, workspaceId: nil, mode: nil)
-        let chat = ChatModel(sessionId: id, store: store)
-        await chat.reload()
-        try await chat.send(text)
-        Haptics.tap()
-        return id
+        return try await store.createChat(providerId: provider, modelId: model, workspaceId: nil, mode: nil)
     }
 }
