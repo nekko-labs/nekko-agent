@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
@@ -13,6 +14,26 @@ export async function saveSettings(patch: Partial<AppSettings>) {
     useStore.setState({ settings: next, settingsError: null });
     useStore.getState().applyTheme();
   } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
+}
+
+/**
+ * Keep the standing instructions current while a page shows them or the tone
+ * inside them: a paired phone may have picked another tone since they were
+ * read. Read when the page opens and when the window is come back to.
+ */
+export function useFreshInstructions() {
+  useEffect(() => {
+    let gone = false;
+    const read = async () => {
+      const next = await Promise.resolve().then(() => window.nekko.getSettings()).catch(() => null);
+      const { settings } = useStore.getState();
+      if (gone || !next || !settings || next.systemInstructions === settings.systemInstructions) return;
+      useStore.setState({ settings: { ...settings, systemInstructions: next.systemInstructions } });
+    };
+    void read();
+    window.addEventListener('focus', read);
+    return () => { gone = true; window.removeEventListener('focus', read); };
+  }, []);
 }
 
 /** The in-progress surfaces under Settings > Developer > Experimental. */
