@@ -20,7 +20,8 @@ export function registerHtmlPreview(authorized: (sender: WebContents) => boolean
     check(event.sender, event.senderFrame);
     const flag = (name: 'internet' | 'controls' | 'edit') => typeof options === 'object' && options !== null && (options as Record<string, unknown>)[name] === true;
     try {
-      const served = await server.serve(path as string, { internet: flag('internet'), controls: flag('controls'), edit: flag('edit') });
+      const source = typeof options === 'object' && options !== null && 'source' in options ? options.source : undefined;
+      const served = await server.serve(path as string, { internet: flag('internet'), controls: flag('controls'), edit: flag('edit'), ...(typeof source === 'string' ? { source } : {}) });
       servedPort = served.port;
       return { id: served.id, url: `http://127.0.0.1:${served.port}${served.path}` };
     } catch (e) {

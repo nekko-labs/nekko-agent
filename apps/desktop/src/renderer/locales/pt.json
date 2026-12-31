@@ -5033,5 +5033,14 @@
   "Your settings and your look are the same on every computer that syncs.": "Seus ajustes e sua aparência são os mesmos em todos os computadores que sincronizam.",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} ainda não pode alterar automações por aqui. Adicione outro modelo em Modelos ou use Editar.",
   "Stopped.": "Interrompido.",
-  "No answer came back. The chat shows what happened.": "Nenhuma resposta voltou. O chat mostra o que aconteceu."
+  "No answer came back. The chat shows what happened.": "Nenhuma resposta voltou. O chat mostra o que aconteceu.",
+  "Interactive isolation is unavailable here. Showing a static preview.": "A prévia interativa isolada não está disponível aqui. Exibindo uma prévia estática.",
+  "Scripts are off for this shared or attached file.": "Os scripts estão desativados para este arquivo compartilhado ou anexado.",
+  "Preview options": "Opções de prévia",
+  "Static preview": "Prévia estática",
+  "The isolated preview did not start in time.": "A prévia isolada demorou demais para iniciar.",
+  "Isolated · network blocked": "Isolada · rede bloqueada",
+  "Static preview · scripts off": "Prévia estática · scripts desativados",
+  "The interactive canvas could not start. Showing a static preview.": "Não foi possível iniciar a tela interativa. Exibindo uma prévia estática.",
+  "The design is stopped.": "O design foi interrompido."
 }

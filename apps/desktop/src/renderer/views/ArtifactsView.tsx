@@ -1,3 +1,4 @@
+import { isAttachedFile } from '../sessionCache.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
@@ -426,13 +427,14 @@ export function ArtifactsView() {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('mouseup', mouse); };
   }, []);
   const openPath = selected ? version ?? selected.path : '';
-  const onCanvas = !!selected && selected.kind === 'design' && isHtml(openPath);
 
   // A file shared with you (#4728): its kept copy, found by its share or, opened before the list had it, by its path.
   const sharedEntry = selected
     ? shared.find((e) => (!!selected.shareId && e.shareId === selected.shareId) || e.path.toLowerCase() === selected.path.toLowerCase())
     : undefined;
   const sharedCopy = sharedEntry ? sharedCopies.find((c) => c.id === sharedEntry.shareId) ?? null : null;
+  const external = selected?.source === 'shared' || !!selected?.shareId || !!sharedEntry || isAttachedFile(openPath);
+  const onCanvas = !external && selected?.kind === 'design' && isHtml(openPath);
   // What asking Nekko Cloud for a newer version found, each time one is opened.
   const [copyCheck, setCopyCheck] = useState<CopyCheck | null>(null);
   const sharedId = sharedCopy?.id;
@@ -733,7 +735,7 @@ export function ArtifactsView() {
                   ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
                   // Another computer's file is a copy: it changes there, never here. So is a file shared with you, unless you may edit it.
-                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
+                  : <FilePane path={openPath} external={external} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
                     live={sharedCopy && selected.kind !== 'design' ? { id: sharedCopy.id, key: sharedCopy.key, own: false, writes: canEdit } : undefined} />}
               </div>
             </>

@@ -523,7 +523,6 @@ impl AgentCore {
         let device_id = self.conn(cid).device.clone().unwrap_or_default();
         let proof = f.get("proof").filter(|p| !p.is_null()).cloned();
         let step_up = f.get("stepUp").filter(|p| !p.is_null()).cloned();
-        self.cards.phone_call(&channel, &args, (self.clock)());
         vec![Out::Dispatch { cid: cid.to_string(), id, device_id, channel, args, proof, step_up }]
     }
 
@@ -1217,13 +1216,12 @@ mod tests {
         let titled = plain(&core.set_summaries(&json!([{ "id": "s1", "title": "List files", "updatedAt": 1 }])));
         assert_eq!(titled[0]["state"]["chats"][0]["short"], "List");
 
-        // A prompt the phone sends makes that chat's next run start a card.
-        let send =
-            json!({ "type": "req", "id": 6, "channel": "chat:send", "args": [{ "sessionId": "s2", "text": "go" }] });
-        assert!(matches!(request(&mut core, "c1", &key, 2, send).as_slice(), [Out::Dispatch { .. }]));
-        let run = json!({ "type": "text", "sessionId": "s2", "delta": "Hi" });
-        let frames = plain(&core.on_event("agent:event", &run));
-        assert_eq!(frames.last().unwrap()["type"], "card-start", "{frames:?}");
+        // Work in another chat starts a card once the list has it.
+        plain(&core.on_event("agent:event", &json!({ "type": "text", "sessionId": "s2", "delta": "Hi" })));
+        assert!(core.wants_summaries());
+        let list = json!([{ "id": "s1", "title": "List files" }, { "id": "s2", "title": "Ship it" }]);
+        let frames = plain(&core.set_summaries(&list));
+        assert!(frames.iter().any(|f| f["type"] == "card-start"), "{frames:?}");
 
         // A revoked phone stops the card.
         core.kick_device("phone-1");

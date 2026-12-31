@@ -131,3 +131,11 @@ export function __resetSessionCache(): void {
   cache.clear();
   totalBytes = 0;
 }
+
+/** A reply may link back to a file supplied as input. Do not treat that file as generated output. */
+export function isAttachedFile(path: string, sessionId?: string): boolean {
+  const normalize = (p: string) => p.replaceAll('\\', '/').toLowerCase();
+  const target = normalize(path);
+  const matches = (id: string) => cache.get(id)?.session.attachedPaths?.some(p => normalize(p) === target) === true;
+  return sessionId ? matches(sessionId) : cachedSessionIds().some(matches);
+}
