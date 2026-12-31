@@ -123,6 +123,12 @@ Use the full chat name. Missing/ambiguous names, changed messages and expired co
 
 On Android, the notification’s **Talk to Nekko** opens a foreground voice sheet behind the app lock. Unlock, then tap **Listen** explicitly. Backgrounding cancels capture; there is no background microphone. It uses the same grammar and reports a confirmed command as queued, not confirmed delivered/completed. Android phone recognition may use its provider’s network service, unlike iOS’s on-device-only phone fallback. Native tests/evidence and physical microphone/authentication checks for this redesign remain pending on both platforms.
 
+### Ask Siri to start work
+
+On iPhone, say **"Hey Siri, ask Nekko Agent"**. Siri asks **What should your computer do?** Say it, and a new chat starts on the computer you use in the app, with the model you last picked. The app stays closed: the Lock Screen card shows how it goes. Your iPhone has to be unlocked, or Siri asks you to unlock it. If your computer can't be reached, Siri says so.
+
+**Ask my computer** is also in the Shortcuts app and Spotlight, so you can put it on the Action button.
+
 ### Talk on iPhone
 
 Tap the microphone twice. The message box becomes the Talk bar, and the chat stays readable above it. In New chat this makes the chat first, with the model, folder and mode you picked, so everything you say is in it.

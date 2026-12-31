@@ -55,6 +55,14 @@ A stop is a step the browser will not take until the person has been asked. **Th
 - Reading never stops: `inspect`, `snapshot`, `extract`, `scroll`, `wait`, `screenshot`, `tabs` and `logs`. Reading a page of another site is not acting on it.
 - The prompt says what would happen in plain words: `This would spend money: click "Pay $11.40 now" on fly.io.`
 
+### Other tools during a task
+
+- While a chat has a web task, `fetch_url` to a host that is not one of the task's sites asks first, the way a site outside the task does: by the chat's mode, so YOLO does not ask. The prompt names the address and the host and says a request can carry what the agent read out.
+- Approving it lets that one request go. It does not add the host to the task.
+- A fetch to one of the task's sites, and any fetch once the task has ended, follows the usual fetch rules.
+- Checking does not count as using the task, so fetching cannot keep a task alive.
+- Not covered: a redirect from a fetched page to another host, and connectors.
+
 ## Sign-ins
 
 **User intent (Philip, 2026-12-28):** sign-ins are kept, and stay on the one computer.
@@ -109,6 +117,18 @@ Each web task prompt says what it is about, so the person reads a card and not a
 - **Paying and passwords are never one keypress away.** Y approves the other cards; on these two it does nothing. N and Esc always say no.
 - **Why not.** Under the buttons, one optional tap says no with a reason: I didn't ask for this, Wrong amount or item, I'll do it myself, Not now, I don't trust it with this. Each card offers only the reasons that can be true of it. The reason is one of these fixed five; it goes into the chat's audit trail and the agent is told in fixed words, so it can ask what was wanted instead of trying again. Anything that is not one of the five is dropped by the engine and never reaches the model.
 - A prompt the app does not recognise (a newer engine, a damaged message) shows as the plain prompt.
+
+## On the phone
+
+`[implemented 2026-12-30 in the engine's card for both phones; unit-tested, not seen on a device. The phone's own screens still show the prompt as a sentence, and cannot give a reason for a no]`
+
+A web task's prompt reaches a paired phone like any approval: a notification, the Live card, and Approve or Deny there. The card now says what kind of step is waiting in fixed words: Start a web task, Spend money, Type a password, Send or post, Delete or cancel, Run a script in a page, Use another site, Save a file, Sign in on your computer. Android shows these complete actions directly rather than treating them as tool names. End-to-end delivery to a paired phone remains unverified.
+
+- The card never carries the site, the amount, the file or the goal. It travels through the relay and the push service as plain text, so only the kind goes.
+- iPhone and Android read the same card, so both change together.
+- Signing in still happens in a window on the computer; the phone can only allow the window to open.
+
+Planned: the prompt as a card inside the phone apps, and the reasons for a no there.
 
 ## Settings > Browser
 
@@ -166,6 +186,7 @@ Implemented:
 - The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
 - The prompts as cards (`WebTaskCard.tsx`), what each is about as data (`packages/shared/src/web-task.ts`, `Approver::approve_detailed`), and the reason for a no (`Approver::decline_reason`).
 - Settings > Browser (`BrowserSettings.tsx`; the window shell's `webTask:signedInSites` and `webTask:signOut`), and the never-use list (`webTaskBlockedSites`, `web_task::blocked_site`).
+- The phone's Live card names the kind of step (`web_task_step` in `crates/nekko-remote/src/card.rs`).
 - Usage reports: one `web_task_prompt` event per prompt (`crates/nekkod/src/web_task_report.rs`).
 - Downloads: held by the bridge, asked by the engine (`Approver::approve_download`), saved to the chat's folder; the `webTaskDownloads` setting.
 
@@ -173,5 +194,5 @@ Planned, each its own change:
 
 - **Watch, Pause and Take over.** A live view of the browser beside the chat, pausing the task, and taking the window over outside a sign-in.
 - **More in usage reports.** The kind of site (never its name), a task ending, a take-over, and a PostHog dashboard for the answers and reasons.
-- **Phone.** A stop arrives as a notification and can be approved or skipped there.
+- **Cards in the phone apps.** The prompt drawn as a card on iPhone and Android, with the reasons for a no.
 - **Screen control (beta).** Off by default, limited to apps the person picks, with the same stops.

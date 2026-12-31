@@ -17,7 +17,7 @@ function host({ latest = false, privacy = true, outcome = 'done', running = true
     }),
     createSession: vi.fn(async () => ({ id: 'new', mode: 'ask' })),
     getSession: async (id: string) => ({ id, incognito, mode: 'ask' }),
-    setSessionOptions: vi.fn(async (_id: string, patch: { incognito?: boolean; mode?: string }) => {
+    setSessionOptions: vi.fn(async (_id: string, patch: { incognito?: boolean; mode?: string; gitIsolation?: boolean }) => {
       if (patch.incognito && privacy) incognito = true;
     }),
     engineStatus: async () => ({ running }),
@@ -45,6 +45,16 @@ const chat = (...args: string[]) => runCli(['chat', 'test prompt', '--json', ...
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('CLI Model Server chat history', () => {
+  it('works in the folder itself only for a new chat that asks to', async () => {
+    const { client } = host({ latest: true });
+    await chat('--new', '--in-place', '--provider', 'other');
+    expect(client.setSessionOptions).toHaveBeenCalledWith('new', { gitIsolation: false });
+    client.setSessionOptions.mockClear();
+    await chat('--new', '--provider', 'other');
+    await chat('--session', 'saved', '--in-place');
+    expect(client.setSessionOptions).not.toHaveBeenCalledWith(expect.anything(), { gitIsolation: false });
+  });
+
   it.each([[], ['--new'], ['--new', '--provider', 'paired'], ['--provider', 'other']].map(args => ({ args })))('holds only the new turn in memory: $args', async ({ args }) => {
     const { client, observed } = host({ latest: args.includes('--new') });
     await chat(...args);
