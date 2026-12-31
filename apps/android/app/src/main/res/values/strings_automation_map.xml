@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Automations map: every automation drawn with the apps it uses (spec/automation/flow-map.md). -->
+<resources>
+    <string name="map_switch_fleet">Fleet</string>
+    <string name="map_switch_automations">Automations</string>
+    <string name="map_switch_cd">Group by</string>
+    <string name="map_filters_cd">Filters</string>
+    <string name="map_filter_count">%1$s %2$d</string>
+
+    <string name="map_state_needs">Needs you</string>
+    <string name="map_state_running">Running</string>
+    <string name="map_state_waiting">Waiting</string>
+    <string name="map_state_off">Off</string>
+    <string name="map_state_ready">Ready</string>
+
+    <string name="map_kind_scheduled">Scheduled</string>
+    <string name="map_kind_event">On an event</string>
+    <string name="map_kind_hand">You start it</string>
+    <string name="map_kind_ci">CI</string>
+    <string name="map_kind_builtin">Built in</string>
+
+    <string name="map_role_start">Starts it</string>
+    <string name="map_role_agent">Agent</string>
+    <string name="map_role_app">App</string>
+    <string name="map_role_command">Command</string>
+    <string name="map_role_ask">Asks you</string>
+    <string name="map_role_automation">Automation</string>
+
+    <string name="map_start_manual">When you start it</string>
+    <string name="map_start_schedule">On a schedule</string>
+    <string name="map_start_cli">From a terminal</string>
+    <string name="map_start_slack">A message arrives</string>
+    <string name="map_start_git">Something changes in the code</string>
+    <string name="map_start_connector">Something changes in the app</string>
+    <string name="map_start_webhook">Another service calls</string>
+    <string name="map_start_app">Something new in %1$s</string>
+    <string name="map_start_daily">Every day at %1$s</string>
+    <string name="map_start_weekdays">Monday to Friday at %1$s</string>
+    <string name="map_start_days">%1$s at %2$s</string>
+    <string name="map_start_monthly">On day %1$s of every month at %2$s</string>
+    <string name="map_start_once">Once, %1$s</string>
+    <string name="map_start_every_minute">Every minute</string>
+    <string name="map_start_every_hour">Every hour</string>
+    <string name="map_start_every_minutes">Every %1$s minutes</string>
+    <string name="map_start_every_hours">Every %1$s hours</string>
+
+    <string name="map_step_prompt">An agent works on it</string>
+    <string name="map_step_skill">An agent uses a skill</string>
+    <string name="map_step_workflow">Runs another automation</string>
+    <string name="map_step_shell">Runs a command</string>
+    <string name="map_step_action">Does something in an app</string>
+    <string name="map_step_action_app">Does something in %1$s</string>
+    <string name="map_step_approve">Waits for a yes</string>
+
+    <string name="map_note_ran">Ran %1$s</string>
+    <string name="map_note_not_run">Not run yet</string>
+    <string name="map_note_running">Running</string>
+    <string name="map_note_waits_yes">Waits for your yes</string>
+    <string name="map_note_stopped_at">Stopped %1$s</string>
+    <string name="map_note_stopped">Stopped</string>
+    <string name="map_note_waits_away">Waits until you step away</string>
+    <string name="map_note_off">Off</string>
+    <string name="map_note_next">Next %1$s</string>
+
+    <string name="map_pc_here">Connected</string>
+    <string name="map_pc_on">On</string>
+    <string name="map_pc_off">Not reachable</string>
+    <string name="map_as_of">As of %1$s</string>
+    <string name="map_no_list">Nothing listed from this computer yet</string>
+    <string name="map_connect_title">Connect to %1$s?</string>
+    <string name="map_connect_body">This is what it listed last. Connect to see it now and to change it.</string>
+    <string name="map_connect">Connect</string>
+    <string name="map_cancel">Cancel</string>
+
+    <string name="map_rail_cd">Apps. Tap one to see what uses it.</string>
+    <plurals name="map_rail_app">
+        <item quantity="one">%1$s, %2$d uses it</item>
+        <item quantity="other">%1$s, %2$d use it</item>
+    </plurals>
+    <string name="map_uses">Uses %1$s</string>
+    <string name="map_row_cd">%1$s. %2$s. %3$s</string>
+
+    <string name="map_tag_remove">Remove %1$s</string>
+    <string name="map_tag_step">at %1$s</string>
+    <string name="map_none">Nothing here yet.</string>
+    <string name="map_none_matching">Nothing matches. Remove a tag to see more.</string>
+    <string name="map_fold_cd">%1$s, %2$d. Opens the list.</string>
+    <string name="map_fold_count">%1$d</string>
+
+    <string name="map_flow_loading">Reading the steps</string>
+    <string name="map_open_on_computer">Open on the computer</string>
+    <string name="map_open_on_computer_named">Open on %1$s to see the steps.</string>
+    <string name="map_flow_gone">This automation no longer exists.</string>
+    <string name="map_flow_error">The steps could not be read.</string>
+    <string name="map_kept_on_computer">Kept on the computer</string>
+    <string name="map_stop_new">New</string>
+    <string name="map_stop_removed">Removed</string>
+    <string name="map_stop_changed">Changed</string>
+    <string name="map_stop_was">Was: %1$s</string>
+    <string name="map_stop_did_running">Running now</string>
+    <string name="map_stop_did_done">Done</string>
+    <string name="map_stop_did_failed">Stopped here</string>
+    <string name="map_stop_did_asks">Asks you here</string>
+    <string name="map_stop_cd">%1$s. %2$s</string>
+    <string name="map_stop_unnamed">Unnamed step</string>
+    <string name="map_close_open">Close</string>
+
+    <string name="map_ask_hint">Ask or change anything</string>
+    <string name="map_send">Send</string>
+    <string name="map_dictate">Dictate</string>
+    <string name="map_open_chat">Open chat</string>
+    <string name="map_working">Working on it</string>
+    <string name="map_needs_answer">It needs an answer in the chat.</string>
+    <string name="map_chat_all">Automations</string>
+    <string name="map_about">About my automation "%1$s" (%2$s):</string>
+    <string name="map_about_at">About my automation "%1$s" (%2$s), at "%3$s":</string>
+    <string name="map_looking">Looking at %1$s on my automations map:</string>
+
+    <string name="map_draft_new">A new automation: %1$s</string>
+    <string name="map_draft_change">A change to %1$s</string>
+    <string name="map_draft_unnamed">Untitled</string>
+    <string name="map_undo">Undo</string>
+    <string name="map_keep">Keep</string>
+    <string name="map_not_now">Not now</string>
+    <string name="map_turn_on">Turn on</string>
+    <string name="map_at_computer">Part of this is kept on %1$s. Keep it there.</string>
+    <string name="map_refused_there">%1$s Turn it on at %2$s.</string>
+    <string name="map_stale">It was changed after this was proposed. Ask again to work from how it is now.</string>
+    <string name="map_saved">Saved. The next run uses it.</string>
+    <string name="map_is_on">It is on.</string>
+    <string name="map_lost">It may have been saved. Looking again.</string>
+    <string name="map_offline">Reconnect to keep it. A change is never sent later.</string>
+    <string name="map_not_saved">It was not saved. Try again.</string>
+    <string name="map_gone">This automation no longer exists.</string>
+    <string name="map_no_model">Choose a default model on your computer first.</string>
+    <string name="map_step_up">Confirm to change automations on %1$s.</string>
+    <string name="map_refused_plain">The computer did not accept it: %1$s</string>
+    <string name="map_draft_cd">A draft. Keep it or not.</string>
+</resources>
