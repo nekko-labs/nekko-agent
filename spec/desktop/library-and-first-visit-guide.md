@@ -124,6 +124,10 @@ Boundaries: the page's `zoomKey` report carries one of three words (`in`, `out`,
 
 Verified in the hidden, isolated `design-canvas-sandbox.cjs` journey (43 checks: the three clickable parts of a login design outlined and placed with it, a new button outlined after it appears, arrows, `1`, `0`, double-click, the dots following, and every earlier canvas check) and unit tests for the box reader, the keys and the dot spacing. Not checked: a real trackpad, a visible window, Windows, the Local Web UI in other browsers, light theme.
 
+## Load the visible previews first (#6204)
+
+On compatible Cloud servers, a late compact WebP gets its own encrypted record, not a new version of the original. A Library sync still keeps full offline copies. Visible cards and rows share requests for missing previews, at most 32 per batch with two batches in flight. Nearby tiles can prefetch at idle. A bounded per-profile cache keeps valid previews between visits. A file or preview revision change invalidates the old result. Inline previews from older records and over-limit thumbnail-only files still work. The original computer is not contacted. Network failure falls back to drawing a local copy where available.
+
 ## Designs first, real previews, and a design you can click (2026-11-13, #2723)
 
 Requested 2026-11-13: move designs to the top; previews still did not show; some designs, such as `checkout-design-v2.html`, did not render; the Interact switch was not obvious, so interaction should always be on with the canvas still showing and draggable.

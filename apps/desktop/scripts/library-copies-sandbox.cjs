@@ -21,7 +21,12 @@ app.whenReady().then(async () => {
     const folder = '/data/cloud/library/0123456789abcdef0123456789abcdef/';
     const remote = ['Expenses.md','Launch.txt','Revision.md','Forest.png','Lake.png','Original.png'].map((name, i) => ({ id: 'file'+i, deviceId:'2', device:'Laptop', path: i===5 ? '/other/'+name : folder+name, originalPath:'/other/'+name, title:name.split('.')[0], kind:i<3?'doc':'image', chat:'Travel', modifiedAt:now-i, size:1024, thumbOnly:i===5 }));
     const status = {signedIn:true, sync:{enabled:true,phase:'idle'}, library:{on:true, files:{},remote}};
-    window.reports = []; window.reads = [];
+    window.reports = []; window.reads = []; window.batches = [];
+    for (const file of remote.slice(3, 5)) Object.assign(file, {fileRevision: 1, previewRevision: 3});
+    bridge.libraryPreviews = async items => {
+      batches.push(items.map(f => f.id));
+      return Object.fromEntries(items.map(f => [f.id, picture(remote.find(r => f.id === r.id).title)]));
+    };
     const pic = document.createElement('canvas'); pic.width=600; pic.height=400;
     const pen = pic.getContext('2d');
     const picture = name => {
@@ -47,10 +52,10 @@ app.whenReady().then(async () => {
     store.getState().setView('artifacts');
   })()`);
   await sleep(4200);
-  const result = await run(`({ pictures:[...document.querySelectorAll('[data-library-tile] .library-live-image')].filter(i=>i.naturalWidth>0).length, reads, sent: reports.map(files=>files.map(f=>[f.path,f.thumbnailData?.slice(0,23),f.thumbnailData?.length])) })`);
+  const result = await run(`({ pictures:[...document.querySelectorAll('[data-library-tile] .library-live-image')].filter(i=>i.naturalWidth>0).length, reads, batches, sent: reports.map(files=>files.map(f=>[f.path,f.thumbnailData?.slice(0,23),f.thumbnailData?.length])) })`);
   console.log(JSON.stringify(result));
   const baseline = process.env.NEKKO_LIBRARY_BASELINE === '1';
   fs.writeFileSync(path.join(out, baseline ? 'before.png' : 'after.png'), (await win.capturePage(undefined,{stayHidden:true})).toPNG());
-  if (!baseline && (result.pictures !== 6 || result.reads.some(p=>p.startsWith('/other')) || !result.sent.flat().some(([p,url,n]) => p === '/work/Local.png' && url === 'data:image/webp;base64,' && n <= 12000) || result.sent.flat().some(([p]) => p !== '/work/Local.png'))) throw Error('Check previews and late local upload');
+  if (!baseline && (result.pictures !== 6 || result.batches.flat().sort().join() !== 'file3,file4' || result.reads.some(p=>p.startsWith('/other') || /Forest|Lake/.test(p)) || !result.sent.flat().some(([p,url,n]) => p === '/work/Local.png' && url === 'data:image/webp;base64,' && n <= 12000) || result.sent.flat().some(([p]) => p !== '/work/Local.png'))) throw Error('Check previews and late local upload');
   app.exit(0);
 }).catch(e => { console.error(e); app.exit(1); });
