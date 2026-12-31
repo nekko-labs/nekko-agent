@@ -418,3 +418,5 @@ Implemented in source; the Swift package tests and a simulator-destination build
 - **Not here yet.** New chat has no list (the chat does not exist to clone for); folder browsing on the computer; the one-time repositories-folder offer.
 
 - **Verification.** `swift test` in `apps/ios/Protocol` covers action parsing, `repos:list` and clone-result parsing, the clone argument's keys, the note text, the supporting-folder update, and the signed calls. The two policy-parity tests (`GitTests`, `WireTests`) need #3797's `phone-access` changes on main to pass.
+
+**Chat image gallery (#6282)** [implemented, native verification pending]. Adjacent HTTPS Markdown image paragraphs in assistant replies page inline and fullscreen on iPhone and iPad. Only public nekko-labs/nekko-agent PR media release images load automatically. Other HTTPS images require a tap per URL, not per host. Failures offer Retry. Mixed prose retains chips. Device layout and redirect behavior need simulator verification.

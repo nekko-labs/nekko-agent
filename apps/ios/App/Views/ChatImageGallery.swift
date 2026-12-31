@@ -1,0 +1,177 @@
+import SwiftUI
+import ImageIO
+import NekkoProtocol
+
+struct ChatPicture: Hashable {
+    let url: URL
+    let caption: String
+
+    static func eligible(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host?.isEmpty == false && url.user == nil && url.password == nil && url.port == nil
+    }
+
+    static func trusted(_ url: URL) -> Bool {
+        eligible(url) && url.host == "github.com" && url.query == nil && url.fragment == nil &&
+        url.path(percentEncoded: true).wholeMatch(of: #//nekko-labs/nekko-agent/releases/download/pr-media(-[0-9]+)?/pr-[0-9]+-[a-zA-Z0-9._-]+[.](png|jpe?g|webp|gif)/#) != nil
+    }
+}
+
+private final class ImageRedirect: NSObject, URLSessionTaskDelegate {
+    let origin: URL
+    init(_ origin: URL) { self.origin = origin }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let next = request.url, ChatPicture.eligible(next),
+              next.host == origin.host || (ChatPicture.trusted(origin) && next.host == "release-assets.githubusercontent.com")
+        else { completionHandler(nil); return }
+        completionHandler(request)
+    }
+}
+
+extension ChatPicture {
+    func load() async throws -> CGImage {
+        guard Self.eligible(url) else { throw URLError(.badURL) }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 25
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(from: url, delegate: ImageRedirect(url))
+        let limit = 12 * 1024 * 1024
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(limit)
+        else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String?,
+              ["public.png", "public.jpeg", "org.webmproject.webp", "com.compuserve.gif"].contains(type),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, (1...8192).contains(w),
+              let h = props[kCGImagePropertyPixelHeight] as? Int, (1...8192).contains(h),
+              w * h <= 32_000_000,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { throw URLError(.cannotDecodeContentData) }
+        return image
+    }
+}
+
+struct ChatImageGallery: View {
+    let pictures: [ChatPicture]
+    @State private var index = 0
+    @State private var expanded = false
+    @State private var allowed = Set<URL>()
+    @State private var image: CGImage?
+    @State private var loadedURL: URL?
+    @State private var failed: URL?
+    @State private var attempt = 0
+
+    var body: some View {
+        pager(full: false)
+            .fullScreenCover(isPresented: $expanded) {
+                VStack {
+                    Button("Done") { expanded = false }.padding().frame(maxWidth: .infinity, alignment: .trailing)
+                    pager(full: true)
+                }.preferredColorScheme(.dark)
+            }
+            .task(id: [index, attempt]) {
+                let item = pictures[index]
+                guard item.url != loadedURL, ChatPicture.trusted(item.url) || allowed.contains(item.url) else { return }
+                failed = nil
+                do {
+                    let result = try await item.load()
+                    try Task.checkCancellation()
+                    image = result
+                    loadedURL = item.url
+                } catch {
+                    if !Task.isCancelled { failed = item.url }
+                }
+            }
+    }
+
+    private func pager(full: Bool) -> some View {
+        VStack(spacing: 6) {
+            TabView(selection: $index) {
+                ForEach(pictures.indices, id: \.self) { i in
+                    page(pictures[i]).tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: full ? nil : 230)
+            .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            HStack {
+                Text(pictures[index].caption).lineLimit(2)
+                Spacer()
+                if pictures.count > 1 {
+                    Button { index -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                        .disabled(index == 0).accessibilityLabel("Previous image")
+                    Text("\(index + 1) / \(pictures.count)").monospacedDigit()
+                    Button { index += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                        .disabled(index == pictures.count - 1).accessibilityLabel("Next image")
+                }
+            }.font(.caption).buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private func page(_ item: ChatPicture) -> some View {
+        if loadedURL == item.url, let image {
+            Button { expanded.toggle() } label: {
+                Image(image, scale: 1, label: Text(item.caption)).resizable().scaledToFit()
+            }.buttonStyle(.plain)
+        } else if failed == item.url {
+            VStack {
+                Text("Couldn’t load image")
+                Button("Retry") { attempt += 1 }
+                Link("Open original", destination: item.url)
+            }
+        } else if !ChatPicture.trusted(item.url) && !allowed.contains(item.url) {
+            VStack {
+                Text(item.url.host ?? "").font(.caption)
+                Button("Load image") { allowed.insert(item.url); attempt += 1 }
+            }
+        } else {
+            ProgressView().accessibilityLabel("Loading image")
+        }
+    }
+}
+
+extension ChatPicture {
+    // Only consume complete image paragraphs. Keep mixed links and code in prose.
+    static func groups(_ blocks: [MarkdownBlock]) -> [Int: [ChatPicture]] {
+        var groups: [Int: [ChatPicture]] = [:]
+        var start: Int?
+        for (i, block) in blocks.enumerated() {
+            guard case .paragraph(let text) = block, text.contains("!["),
+                  let parsed = InlineMarkdown.attributed(text) else { start = nil; continue }
+            var pages: [ChatPicture] = []
+            var valid = true
+            var pendingCaption: String?
+            for run in parsed.runs {
+                let label = String(parsed[run.range].characters)
+                if let url = run.imageURL, eligible(url), run.link == nil {
+                    pages.append(Self(url: url, caption: pendingCaption ?? (label.isEmpty ? url.host ?? "Image" : label)))
+                    pendingCaption = nil
+                } else if run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true, run.link == nil, pendingCaption == nil, label.count <= 60 {
+                    pendingCaption = label
+                } else if !label.allSatisfy({ $0.isWhitespace }) { valid = false; break }
+            }
+            guard valid, pendingCaption == nil, !pages.isEmpty else { start = nil; continue }
+            let first = start ?? i
+            start = first
+            groups[first, default: []].append(contentsOf: pages)
+            if first != i { groups[i] = [] }
+        }
+        return groups
+    }
+}
