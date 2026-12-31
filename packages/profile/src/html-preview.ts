@@ -178,8 +178,7 @@ export class HtmlPreviewRefusal extends Error {
   }
 }
 
-interface Page {
-  folder: string;
+type Page = ({ folder: string } | { source: string }) & {
   /** The page's own file name, served inside the holder when contained. */
   entry: string;
   internet: boolean;
@@ -277,6 +276,18 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
       res.end(req.method === 'HEAD' ? undefined : body);
       return;
     }
+    if ('source' in page) {
+      if (parts.length !== 1 || parts[0] !== page.entry) return fail(404);
+      const body = withStorageShim(page.source);
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts",
+        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+        'Content-Length': Buffer.byteLength(body),
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
     let target = join(page.folder, ...parts);
     let real: string;
     try {
@@ -343,8 +354,22 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     return listening;
   };
 
+  async function register(page: Page) {
+    const { port } = await listen();
+    const id = randomBytes(18).toString('base64url');
+    pages.set(id, page);
+    while (pages.size > MAX_SERVED_PAGES) pages.delete(pages.keys().next().value as string);
+    return { id, port, path: `/${id}/${encodeURIComponent(page.entry)}` };
+  }
   return {
-    async serve(file, { internet, controls, edit }) {
+    async serve(file, { internet, controls, edit, source }) {
+      // These bytes may belong to another computer. Never resolve a viewer-side path for them.
+      if (source !== undefined) {
+        if (file !== '' || typeof source !== 'string' || !source || Buffer.byteLength(source) > MAX_REWRITE_BYTES) {
+          throw new HtmlPreviewRefusal('This page needs a complete HTML copy up to 5 MB.');
+        }
+        return register({ source, entry: 'index.html', internet: false, controls: false, edit: false });
+      }
       if (typeof file !== 'string' || !file || file.includes('\0')) throw new HtmlPreviewRefusal('Preview needs a file path.');
       if (!isServableHtml(file)) throw new HtmlPreviewRefusal('Only .html and .htm pages are served.');
       let real: string;
@@ -363,11 +388,7 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
       }
       const why = refusedPath(basename(real));
       if (why) throw new HtmlPreviewRefusal(why === 'hidden' ? 'Hidden pages are not served.' : 'That page is not served.');
-      const { port } = await listen();
-      const id = randomBytes(18).toString('base64url');
-      pages.set(id, { folder, entry: basename(real), internet: internet === true, controls: controls === true, edit: edit === true });
-      while (pages.size > MAX_SERVED_PAGES) pages.delete(pages.keys().next().value as string);
-      return { id, port, path: `/${id}/${encodeURIComponent(basename(real))}` };
+      return register({ folder, entry: basename(real), internet: internet === true, controls: controls === true, edit: edit === true });
     },
     release(id) {
       if (typeof id === 'string') pages.delete(id);

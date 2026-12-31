@@ -18,6 +18,9 @@ const electron = vi.hoisted(() => {
     return cancel;
   };
   class BrowserWindow {
+    constructor(options: { webPreferences: { javascript: boolean } }) {
+      if (options.webPreferences.javascript !== false) throw new Error('Thumbnail scripts must be disabled');
+    }
     webContents = { setWindowOpenHandler: () => {}, on: () => {} };
     destroyed = false;
     async loadURL() { for (const url of state.probe) state.duringLoad.push({ url, cancel: ask(url) }); }

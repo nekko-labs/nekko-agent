@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HtmlPreviewServed, PreviewCommand, PreviewState } from '@nekko-agent/shared';
 import type { DesignVersion } from '../../artifactsIndex.js';
-import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
+import { PreviewActions, SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
@@ -47,17 +47,25 @@ const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCont
  * fling never re-renders the canvas per pointer event.
  * A host that cannot serve the page shows the ordinary file pane instead.
  */
-export function DesignCanvas({ path, title, versions, onVersion }: {
+type DesignProps = {
   path: string;
   title: string;
   versions?: readonly DesignVersion[];
   onVersion: (path: string) => void;
-}) {
+};
+
+export function DesignCanvas(props: DesignProps) {
+  const [generation, reload] = useState(0);
+  return <CanvasSession key={generation} {...props} onReload={() => reload(n => n + 1)} />;
+}
+
+function CanvasSession({ path, title, versions, onVersion, onReload }: DesignProps & { onReload: () => void }) {
   useTexts();
   const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [served, setServed] = useState<HtmlPreviewServed | null>(null);
   const [failed, setFailed] = useState(false);
+  const [stopped, setStopped] = useState(false);
   // Bumped when the preview server lets the page go: the canvas serves it again (#4740).
   const [epoch, setEpoch] = useState(0);
   const [size, setSize] = useState<CanvasSize>(FRAME);
@@ -89,6 +97,7 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
   const servedFor = useRef('');
 
   useEffect(() => {
+    if (stopped || failed) return;
     let live = true;
     let id = '';
     const release = (served: string) => { void window.nekko.releaseHtmlPreview?.(served).catch(() => {}); };
@@ -101,14 +110,15 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
     }
     const serve = window.nekko.serveHtmlPreview;
     if (!serve) { setFailed(true); return; }
-    serve(path, { internet: false, controls: true }).then((s) => {
+    const timer = setTimeout(() => { if (live) setFailed(true); }, 15000);
+    Promise.resolve().then(() => serve(path, { internet: false, controls: true })).then((s) => {
       if (!s?.url) throw new Error('not served');
       if (!live) { release(s.id); return; }
       id = s.id;
       setServed(s);
-    }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; if (id) release(id); };
-  }, [path, epoch]);
+    }).catch(() => { if (live) setFailed(true); }).finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); live = false; if (id) release(id); };
+  }, [path, epoch, stopped, failed]);
   useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
 
   // The latest view and frame size, for gestures the page passes up between renders.
@@ -317,7 +327,8 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
     setDragging(false);
   };
   const linkMenu = useArtifactMenu(path, title);
-  if (failed) return <FilePane path={path} />;
+  if (failed || stopped) return <FilePane path={path} readOnly staticNote={failed
+    ? tx('The interactive canvas could not start. Showing a static preview.') : tx('The design is stopped.')} />;
 
   const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: tx('Version {n}', { n: v.version }), content: `v${v.version}` }));
   const percent = Math.round((view?.z ?? 1) * 100);
@@ -330,6 +341,7 @@ export function DesignCanvas({ path, title, versions, onVersion }: {
         {versionOptions.length > 1 && <SlideToggle label={tx('Version')} options={versionOptions} value={path} onChange={onVersion} />}
         <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>{tx('Hold Space or middle-drag to pan')}</span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <PreviewActions onStop={() => { setServed(null); setStopped(true); }} onReload={onReload} />
           <button type="button" className="ctl-toggle text-2xs" data-design-highlight aria-pressed={highlight} onClick={toggleHighlight}
             title={highlight ? tx('Stop outlining what can be clicked') : tx('Outline the links, buttons and fields in the design')}>
             <span className="ctl-dot" /> {tx('Highlight clickable')}
