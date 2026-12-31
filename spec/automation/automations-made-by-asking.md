@@ -256,7 +256,7 @@ iPhone and Android have the same features, each in its own platform's style.
 
 ### What a phone may change (#5832)
 
-**Status: implemented on the computer; tested with a simulated phone against the real daemon. The phones use it to answer a waiting step (#5806); no phone screen makes or changes an automation yet** (#5834, #5836, #5839, #5840).
+**Status: implemented on the computer; tested with a simulated phone against the real daemon. The phones use it to answer a waiting step (#5806); the Android map makes and changes them from a draft (#5836); the iPhone's does not yet** (#5834, #5839, #5840).
 
 - **One yes on the computer for each phone.** The first time a phone tries to make, change, delete or stop an automation, the computer refuses it with `automations-ask` and asks its owner. The question says that automations keep running after the phone is gone and can run commands and use connected accounts. **Not now** has the focus, so Enter is never a yes. After a no, the same phone cannot ask again for 10 minutes.
 - **What the yes does not replace.** The Change switch must be on, and every change carries a fresh signed proof. The yes is held for the key that signed the asking call; another key needs its own.
