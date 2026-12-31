@@ -116,6 +116,8 @@
 
 .flow-foot { position: absolute; inset: auto 0 16px; z-index: 4; display: flex; flex-direction: column; gap: 10px; width: min(640px, 100% - 32px); margin-inline: auto; pointer-events: none; }
 .flow-foot > * { pointer-events: auto; }
+/* The browser's strip of computer stats floats in the corner: keep Send and the zoom clear of it. */
+@media (min-width: 768px) { :root:has(.monitor-chip) .flow:not([data-narrow]) :is(.flow-foot, .flow-zoom) { bottom: 56px; } }
 .flow-ask { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-float); }
 .flow-ask:focus-within { box-shadow: 0 0 0 2px var(--ring), var(--shadow-float); }
 .flow-ask input { flex: 1; min-width: 80px; padding: 7px 4px; background: none; font-size: var(--text-sm); outline: none; }

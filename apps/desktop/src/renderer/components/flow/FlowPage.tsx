@@ -82,6 +82,15 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
     return () => seen.disconnect();
   }, []);
 
+  // Escape goes back out also when what had the focus is gone, such as Undo once it is pressed.
+  const canGoOut = !!open || tagged(tags) || !!saying || !!camera;
+  useEffect(() => {
+    if (!canGoOut) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && document.activeElement === document.body) out(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [canGoOut, out]);
+
   const items = useMemo(() => {
     const list = page === 'fleet' ? data.items : data.items.filter((i) => i.kind !== 'agent');
     if (!draft) return list;

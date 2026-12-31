@@ -11,7 +11,7 @@ import { openChat, runWorkflowNow, runItem, setItemOn, stopItem } from './flowAc
 import { ago, ROLES, STATES, type FlowItem, type FlowKind, type FlowState, type Stop } from './flowModel.js';
 import { answeredDraft, undoKept, useFlowScope, type FlowDraft, type Saying } from './flowScope.js';
 import { KittHead } from './KittHead.js';
-import { noteAnswer } from './kittChat.js';
+import { noteAnswer, stopAsking } from './kittChat.js';
 
 const KIND_ICON: Record<FlowKind, React.ComponentType<{ className?: string }>> = {
   scheduled: ClockIcon, event: BoltIcon, hand: GfPlayCircleIcon, ci: CodeIcon, builtin: ComputerIcon, agent: RobotIcon,
@@ -104,6 +104,10 @@ export function Bubble({ saying, draft, children, itemKey, pose }: { saying?: Sa
         {saying && (saying.text || saying.busy) && <p dir="auto" className="flow-words" role="status" aria-busy={saying.busy || undefined}>{saying.text || tx('Thinking…')}</p>}
         {draft && <AutomationProposals.Provider value={answers}><AutomationProposalCard key={draft.callId} result={{ toolCallId: draft.callId, output: '', automation: draft.proposal }} onlyChanges /></AutomationProposals.Provider>}
         {children}
+        {saying?.busy && saying.chat && <div className="flow-acts">
+          <button type="button" className="btn btn-outline" data-flow-stop-asking onClick={() => void stopAsking(saying.chat!)}>{tx('Stop')}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => openChat(saying.chat!)}>{tx('Open chat')}</button>
+        </div>}
         {saying && !saying.busy && (saying.undo || saying.chat) && <div className="flow-acts">
           {saying.undo && <button type="button" className="btn btn-outline" onClick={() => void undoKept().catch((e) => say({ text: (e as Error).message }))}>{tx('Undo')}</button>}
           {saying.chat && <button type="button" className={`btn ${saying.asks ? 'btn-primary' : 'btn-ghost'}`} onClick={() => openChat(saying.chat!)}>{tx('Open chat')}</button>}
