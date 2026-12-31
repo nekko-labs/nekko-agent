@@ -389,6 +389,62 @@
           "title": "Nekko Agent vs LM Studio",
           "source": "docs/hub/compare-nekko-agent-vs-lm-studio.md",
           "description": "Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench."
+        },
+        {
+          "slug": "claude-code-alternative",
+          "title": "Local Claude Code alternative",
+          "source": "docs/hub/comparisons/claude-code-alternative.md",
+          "description": "Compare hosted Claude Code, Claude Code with Ollama, and Nekko Agent with a local model on one small coding task.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "claude-alternative",
+          "title": "Claude alternative with chat import",
+          "source": "docs/hub/comparisons/claude-alternative.md",
+          "description": "Preview a Claude export, import one conversation, and decide what to carry into a new local chat.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "private-chatgpt-alternative",
+          "title": "Private, offline ChatGPT alternative",
+          "source": "docs/hub/comparisons/private-chatgpt-alternative.md",
+          "description": "Try a text task without a hosted model after setup, and check storage and tool boundaries separately.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "private-ai-for-business",
+          "title": "Private AI for business",
+          "source": "docs/hub/comparisons/private-ai-for-business.md",
+          "description": "Use a synthetic memo to check an offline workflow before introducing real business documents.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "grok-alternative",
+          "title": "Grok chat alternative",
+          "source": "docs/hub/comparisons/grok-alternative.md",
+          "description": "Decide whether to keep Grok for current information or use a local model with a document you select.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "grok-imagine-alternative",
+          "title": "Grok Imagine alternative",
+          "source": "docs/hub/comparisons/grok-imagine-alternative.md",
+          "description": "Try local still-image generation and understand how it differs from hosted image and video services.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "cursor-alternative",
+          "title": "Cursor alternative for file edits",
+          "source": "docs/hub/comparisons/cursor-alternative.md",
+          "description": "Compare editor-first coding with a local project agent that can review an edit in a diff.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "github-copilot-alternative",
+          "title": "GitHub Copilot alternative for local coding",
+          "source": "docs/hub/comparisons/github-copilot-alternative.md",
+          "description": "Compare editor suggestions with a local coding chat that explains a test you select.",
+          "layout": "comparison"
         }
       ]
     }
