@@ -5009,5 +5009,12 @@
   "Your settings and your look are the same on every computer that syncs.": "你的设置和外观在每台同步的电脑上都相同。",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} 目前还不能在这里更改自动化。请在“模型”中添加其他模型，或使用“编辑”。",
   "Stopped.": "已停止。",
-  "No answer came back. The chat shows what happened.": "没有收到回答。可在聊天中查看发生了什么。"
+  "No answer came back. The chat shows what happened.": "没有收到回答。可在聊天中查看发生了什么。",
+  "Say what to change…": "说说要改什么…",
+  "Describe the clip: what happens, how the camera moves…": "描述这段短片：发生什么，镜头怎么移动…",
+  "Say what moves in this photo…": "说说这张照片里什么在动…",
+  "What should move?": "让什么动起来？",
+  "What happens in it?": "短片里发生什么？",
+  "Last one took {time}": "上一张用了 {time}",
+  "How long the last picture with this model took on this computer": "上一张图片用这个模型在这台电脑上所用的时间"
 }

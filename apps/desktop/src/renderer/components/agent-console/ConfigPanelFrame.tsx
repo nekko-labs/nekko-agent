@@ -1,5 +1,4 @@
 import React from 'react';
-import { QuietTabs } from '../primitives/Quiet.js';
 import './configurationsPanel.css';
 
 /**
@@ -8,7 +7,7 @@ import './configurationsPanel.css';
  * with a soft fade past the panel's one fixed height) and the footer. Escape
  * folds it (spec/chat/chat-modes-and-configurations.md).
  */
-export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, saved, children }: {
+export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, saved, bare, children }: {
   kind: 'voice' | 'photo' | 'video';
   busy?: boolean;
   tasks?: React.ReactNode;
@@ -17,6 +16,8 @@ export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, saved, child
   note?: React.ReactNode;
   /** The footer's Save as configuration and saved list. */
   saved?: React.ReactNode;
+  /** Photo's and Video's stage: it fits, so nothing scrolls and no footer. */
+  bare?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -28,22 +29,9 @@ export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, saved, child
       onKeyDown={(e) => { if (e.key === 'Escape' && onFold) { e.stopPropagation(); onFold(); } }}
     >
       {tasks && <div className="config-panel-tasks">{tasks}</div>}
-      <div className="config-panel-scroll">{children}</div>
-      <footer className="config-panel-foot"><span>Applies to this chat</span>{note && <span className="min-w-0 truncate" data-config-note>{note}</span>}{saved}</footer>
+      {bare ? children : <><div className="config-panel-scroll">{children}</div>
+      <footer className="config-panel-foot"><span>Applies to this chat</span>{note && <span className="min-w-0 truncate" data-config-note>{note}</span>}{saved}</footer></>}
     </section>
-  );
-}
-
-/** A task the person does not pick: it follows what is in the box (a photo means Edit, or From a photo). */
-export function AutoTasks<T extends string>({ items, value, label }: { items: ReadonlyArray<{ value: T; label: string }>; value: T; label: string }) {
-  return (
-    <QuietTabs
-      items={items.map((i) => ({ ...i, disabled: i.value !== value, title: 'Follows whether a photo is in the box' }))}
-      value={value}
-      onChange={() => {}}
-      label={label}
-      role="radiogroup"
-    />
   );
 }
 

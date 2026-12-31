@@ -5,26 +5,35 @@ import { ImageModeControls, PHOTO_SHAPES } from './ImageModeControls.js';
 import type { Session } from '@nekko-agent/shared';
 
 describe('simple photo controls', () => {
-  it('holds the model as the panel\'s first row, then the shape, with no chip of its own', () => {
+  it('shows the frame, then the few choices, with the numbers behind More', () => {
     const html = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy={false} />);
     expect(html).toContain('data-configurations-panel="photo"');
     expect(html).toContain('aria-label="Image model"');
-    expect(html.indexOf('data-config-persona="photo"')).toBeLessThan(html.indexOf('data-config-shape'));
+    expect(html.indexOf('data-stage-frame')).toBeLessThan(html.indexOf('data-config-shape'));
     expect(html).toContain('1:1');
+    expect(html).toMatch(/aria-checked="true"[^>]*>(<[^>]+>)*Standard/);
     expect(html).not.toContain('data-configurations-trigger');
-    expect(html).not.toContain('data-photo-advanced-trigger');
-    // Advanced is a row that expands inside the panel; its numbers wait until it is opened.
     expect(html).toContain('data-photo-advanced');
     expect(html).not.toContain('type="number"');
+    expect(html).not.toContain('config-panel-scroll');
   });
-  it('follows whether a photo is in the box: Create or Edit, From words or From a photo', () => {
-    const photo = (kind: 'photo' | 'video', hasPhoto: boolean) => renderToStaticMarkup(<ImageModeControls session={{ id: 's' } as Session} onChange={() => {}} busy={false} kind={kind} hasPhoto={hasPhoto} />);
-    expect(photo('photo', false)).toMatch(/aria-checked="true"[^>]*>(<[^>]+>)*Create/);
-    expect(photo('photo', true)).toMatch(/aria-checked="true"[^>]*>(<[^>]+>)*Edit/);
-    expect(photo('video', false)).toContain('From words');
-    expect(photo('video', true)).toMatch(/aria-checked="true"[^>]*>(<[^>]+>)*From a photo/);
+  it('follows the photo in the box: an edit takes its shape, a clip starts from it', () => {
+    const render = (kind: 'photo' | 'video', photos: string[]) => {
+      const nothing = () => {};
+      return renderToStaticMarkup(<ImageModeControls session={{ id: 's' } as Session} onChange={nothing} busy={false} kind={kind}
+        stage={{ photos, onAdd: nothing, onRemove: nothing, onFirst: nothing, onPreview: nothing, onStarter: nothing, onGetEditModel: nothing }} />);
+    };
+    const edit = render('photo', ['data:image/png;base64,AA']);
+    expect(edit).toContain('aria-label="Remove the photo"');
+    expect(edit).toContain('>Background<');
+    expect(edit).not.toContain('data-config-shape');
+    const words = render('video', []);
+    expect(words).toContain('data-clip-length="2"');
+    expect(words).toContain('data-config-shape');
+    expect(words).not.toContain('data-stage-starters');
+    expect(render('video', ['data:image/png;base64,AA'])).toContain('>Slow zoom<');
     // Video has no sampling settings of its own.
-    expect(photo('video', false)).not.toContain('data-photo-advanced');
+    expect(words).not.toContain('data-photo-advanced');
   });
   it('retains custom/previous dimensions rather than silently changing them', () => {
     const html = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: { width: 1344, height: 768 } } as Session} onChange={() => {}} busy={false} />);

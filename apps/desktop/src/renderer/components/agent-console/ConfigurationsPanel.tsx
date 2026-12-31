@@ -1,9 +1,9 @@
 import React from 'react';
 import type { ChatType, Session } from '@nekko-agent/shared';
-import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
+import { DEFAULT_IMAGE_CHAT_PARAMS, clipSeconds } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
-import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
+import { ImageModeControls, ShapeGlyph, imageSizeLabel, usePictureModelName, type StagePhotos } from './ImageModeControls.js';
 import { VOICE_TASKS, VoiceConfigurations, configuredVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
 import { useMatchedConfiguration } from './SavedConfigurations.js';
 import { convertTargetName, useConvertVoices } from './VoiceConvert.js';
@@ -37,7 +37,7 @@ export function useConfigurationsOpen(session: Session | null, onChange: (s: Ses
   return [open, set];
 }
 
-/** What the folded chip says: voice and task (Voice), or model and shape (Photo, Video). */
+/** What the folded chip says: voice and task (Voice), or model and shape (Photo), model and length (Video). */
 function useSummary(session: Session): string {
   const mode = panelModeOf(session.chatType);
   const voiceList = useVoiceList(mode === 'voice');
@@ -53,6 +53,7 @@ function useSummary(session: Session): string {
     const voice = configuredVoice(v, voiceList?.voices ?? [], !!voiceList?.kokoro);
     return `${voiceName(voiceList?.voices ?? null, voice)} · ${task}`;
   }
+  if (mode === 'video') return `${model ?? 'Choose a model'} · ${clipSeconds(params.videoFrames)} s`;
   const size = `${params.width}x${params.height}`;
   const ratio = imageSizeLabel(size).split(' · ')[0];
   return `${model ?? 'Choose a model'} · ${ratio}`;
@@ -65,6 +66,8 @@ export function ConfigurationsChip({ session, open, onToggle, busy }: { session:
   // A chat whose settings equal a saved configuration is named by it.
   const saved = useMatchedConfiguration(session, panelModeOf(session.chatType));
   const summary = saved ? saved.name : detail;
+  const picture = kind !== 'voice';
+  const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
   return (
     <button
       type="button"
@@ -78,22 +81,23 @@ export function ConfigurationsChip({ session, open, onToggle, busy }: { session:
       data-configurations-open={open || undefined}
       onClick={onToggle}
     >
-      <SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
-      <span className="min-w-0 truncate">{summary}</span>
+      {picture && !open ? <ShapeGlyph size={`${params.width}x${params.height}`} /> : <SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" />}
+      {/* The open stage says it all itself. */}
+      <span className="min-w-0 truncate">{picture && open ? 'Configurations' : summary}</span>
       <span className="ctl-caret shrink-0" style={{ transform: open ? 'rotate(180deg)' : undefined }}>▾</span>
     </button>
   );
 }
 
 /** The panel for the chat's mode (Voice, Photo or Video), or nothing for Chat. */
-export function ConfigurationsPanel({ session, onChange, busy, hasPhoto, onFold }: { session: Session; onChange: (s: Session) => void; busy: boolean; hasPhoto: boolean; onFold: () => void }) {
+export function ConfigurationsPanel({ session, onChange, busy, stage, onFold }: { session: Session; onChange: (s: Session) => void; busy: boolean; stage: StagePhotos; onFold: () => void }) {
   const mode = panelModeOf(session.chatType);
   if (!mode) return null;
   return (
     <div id={`configurations-${session.id}`}>
       {mode === 'voice'
         ? <VoiceConfigurations session={session} onChange={onChange} busy={busy} onFold={onFold} />
-        : <ImageModeControls key={mode} session={session} onChange={onChange} busy={busy} kind={mode} hasPhoto={hasPhoto} onFold={onFold} />}
+        : <ImageModeControls session={session} onChange={onChange} busy={busy} kind={mode} stage={stage} onFold={onFold} />}
     </div>
   );
 }

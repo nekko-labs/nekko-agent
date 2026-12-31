@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_IMAGE_CHAT_PARAMS, type ChatMessage, type ImageCompanionStatus, type LocalModel } from '@nekko-agent/shared';
+import { PHOTO_SHAPES } from './ImageModeControls.js';
+import { detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, stepShare, stepsFor, switchedParams } from './photoStage.js';
+
+const model = (id: string) => ({ id, name: id, modality: 'image' }) as LocalModel;
+const status = (capabilities: string[], steps = 28, ready = true) => ({ capabilities, ready, label: '', files: [], missingBytes: 0, defaults: { steps, cfgScale: 1 } }) as unknown as ImageCompanionStatus;
+
+describe('the photo stage', () => {
+  it('reads detail from the steps a model was tuned for', () => {
+    expect((['quick', 'standard', 'fine'] as const).map((d) => stepsFor(d, 28))).toEqual([14, 28, 42]);
+    expect(detailOf(14, 28)).toBe('quick');
+    expect(detailOf(4, 4)).toBe('standard');
+    expect(detailOf(30, 28)).toBeNull();
+    // One step cannot be halved, and nothing passes the engine's limit.
+    expect(stepsFor('quick', 1)).toBe(1);
+    expect(detailOf(1, 1)).toBe('standard');
+    expect(stepsFor('fine', 100)).toBe(100);
+  });
+
+  it('sends an edit to a ready model that can change photos, and only when the chat\'s own cannot', () => {
+    const models = [model('qwen'), model('klein'), model('kontext')];
+    const statuses = { qwen: status(['create']), klein: status(['edit'], 20, false), kontext: status(['edit', 'create'], 4) };
+    const choice = editChoice('qwen', models, statuses);
+    expect(choice).toMatchObject({ kind: 'switched', model: { id: 'kontext' } });
+    expect(editChoice('kontext', models, statuses)).toEqual({ kind: 'own' });
+    expect(editChoice('qwen', models, { ...statuses, kontext: null })).toEqual({ kind: 'none' });
+    // A clip model starts from the photo itself.
+    expect(editChoice('wan', [model('wan')], { wan: status(['video']) })).toEqual({ kind: 'own' });
+    if (choice.kind !== 'switched') throw new Error('expected a switch');
+    const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, modelId: 'qwen', steps: 14, seed: 9 };
+    expect(switchedParams(params, statuses.qwen, choice)).toMatchObject({ modelId: 'kontext', steps: 2, cfgScale: 1, seed: 9 });
+  });
+
+  it('gives a clip the offered shape nearest its photo', () => {
+    expect(nearestShape(PHOTO_SHAPES, { width: 4000, height: 3000 }).label).toBe('Landscape');
+    expect(nearestShape(PHOTO_SHAPES, { width: 1170, height: 2532 }).label).toBe('Tall');
+  });
+
+  it('lists the chat\'s pictures with what each came from', () => {
+    const generated = { modelId: 'm', width: 1, height: 1, steps: 1, cfgScale: 1, seed: 1, ms: 18000 };
+    const messages = [
+      { id: 'a', role: 'user', content: 'a fox' }, { id: 'b', role: 'assistant', content: '', images: ['one'], generated },
+      { id: 'c', role: 'user', content: 'in snow', images: ['one'] }, { id: 'd', role: 'assistant', content: 'failed' },
+      { id: 'e', role: 'user', content: 'in rain', images: ['one'] }, { id: 'f', role: 'assistant', content: '', images: ['two'], generated },
+      { id: 'g', role: 'user', content: 'x' }, { id: 'h', role: 'assistant', content: '', images: ['nekko-blob:x'], generated },
+    ] as ChatMessage[];
+    expect(pictureVersions(messages).map((v) => [v.id, v.prompt, v.from])).toEqual([['b', 'a fox', []], ['f', 'in rain', ['one']]]);
+    expect(lastPictureTime(messages, 'm')).toBe(18);
+    expect(lastPictureTime(messages, 'other')).toBeNull();
+  });
+
+  it('reads the step a picture is on', () => {
+    expect(stepShare('Generating a 1024×1024 image · step 7 of 28')).toBe(0.25);
+    expect(stepShare('Loading the image model')).toBeNull();
+  });
+});

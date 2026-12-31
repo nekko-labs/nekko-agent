@@ -34,8 +34,8 @@ export const PHONE_MEDIA_CONFIGURATIONS = {
   /** A name: trimmed and cut to this many characters on the computer. */
   nameChars: 40,
   perMode: 24,
-  /** The settings of each mode a phone is shown (Video keeps its model and shape only). */
-  imageKeys: { photo: ['modelId', 'width', 'height', 'steps', 'cfgScale', 'seed'], video: ['modelId', 'width', 'height'] },
+  /** The settings of each mode a phone is shown (Video keeps its model, shape and length only). */
+  imageKeys: { photo: ['modelId', 'width', 'height', 'steps', 'cfgScale', 'seed'], video: ['modelId', 'width', 'height', 'videoFrames'] },
   view: ['id', 'name', 'mode', 'params'],
 } as const;
 

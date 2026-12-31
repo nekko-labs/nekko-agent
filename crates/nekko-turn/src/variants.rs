@@ -408,8 +408,16 @@ pub fn image_stage_label(stage: &str, size: &str) -> String {
     match stage {
         "loading" => "Loading the image model".into(),
         "waiting" => WAITING_LABEL.into(),
-        _ => format!("Generating a {size} image"),
+        _ => match step_of(stage) {
+            Some((n, total)) => format!("Generating a {size} image · step {n} of {total}"),
+            None => format!("Generating a {size} image"),
+        },
     }
+}
+
+/// `step:7/20` as its two numbers.
+fn step_of(stage: &str) -> Option<(&str, &str)> {
+    stage.strip_prefix("step:").and_then(|s| s.split_once('/'))
 }
 
 /// While another picture or clip on this computer finishes first (one media job at a time).
@@ -541,7 +549,7 @@ pub fn clip_stage_label(stage: &str, size: &str) -> String {
     if stage == "waiting" {
         return WAITING_LABEL.into();
     }
-    match stage.strip_prefix("step:").and_then(|s| s.split_once('/')) {
+    match step_of(stage) {
         Some((n, total)) => format!("Making a {size} clip · step {n} of {total}"),
         None => format!("Making a {size} clip"),
     }

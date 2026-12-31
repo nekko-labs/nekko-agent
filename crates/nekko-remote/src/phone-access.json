@@ -436,7 +436,8 @@
    "video": [
     "modelId",
     "width",
-    "height"
+    "height",
+    "videoFrames"
    ]
   },
   "view": [

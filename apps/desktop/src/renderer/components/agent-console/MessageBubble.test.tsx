@@ -93,7 +93,7 @@ describe('pictures of a synced chat that are not here (#3298)', () => {
   it('a generated picture still on its way keeps its size and offers no Edit', () => {
     const generated = { modelId: 'm/flux', width: 768, height: 512, steps: 4, cfgScale: 1, seed: 7, ms: 900 };
     const message = { id: 'a1', role: 'assistant' as const, content: '', createdAt: 1, images: [`nekko-blob:${'b'.repeat(64)}.png`], generated };
-    const html = renderToStaticMarkup(<MessageBubble message={message as never} chronological onEditImage={vi.fn()} />);
+    const html = renderToStaticMarkup(<MessageBubble message={message as never} chronological />);
     expect(html).toContain('data-picture-missing="coming"');
     expect(html).toContain('aspect-ratio:768 / 512');
     expect(html).not.toContain('data-edit-image');

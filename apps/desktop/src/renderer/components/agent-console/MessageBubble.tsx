@@ -19,6 +19,7 @@ import { DoneRow } from './TurnStatsLine.js';
 import { UntestedRow } from './UntestedRow.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
+import { PictureActionRow, PictureCompare, usePictures } from './PictureResult.js';
 import { useMotionAllowed, useWordFade } from './streamText.js';
 import { tx } from '../../texts.js';
 
@@ -39,7 +40,6 @@ export const MessageBubble = memo(function MessageBubble({
   onRestart,
   onImageClick,
   onImageContextMenu,
-  onEditImage,
   partRedo,
   chronological,
   cards,
@@ -67,8 +67,6 @@ export const MessageBubble = memo(function MessageBubble({
   onRestart?: (id: string) => void;
   onImageClick?: (src: string) => void;
   onImageContextMenu?: (e: React.MouseEvent, src: string) => void;
-  /** Photo chats: an Edit button under each generated picture. */
-  onEditImage?: (src: string) => void;
   /** Narration replies: redo a part and switch its versions. `redoing` is the part being read again, as `messageId:index`. */
   partRedo?: PartRedoHandlers & { redoing?: string | null };
   chronological?: boolean;
@@ -174,7 +172,7 @@ export const MessageBubble = memo(function MessageBubble({
     if (message.toolCalls?.length) {
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
-    if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
+    if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} />);
     if (message.audio?.length || message.spoken?.convert || message.voiceOver) parts.push(<Narration key="audio" message={message} entering={entering} partRedo={partRedo} />);
     if (message.transcript) parts.push(<TranscriptReply key="transcript" transcript={message.transcript} text={message.content} entering={entering} />);
     return <>{parts}</>;
@@ -515,39 +513,41 @@ function TranscriptReply({ transcript: t, text, entering }: { transcript: NonNul
   );
 }
 
-function GeneratedImages({ message, entering, onImageClick, onImageContextMenu, onEditImage }: {
+function GeneratedImages({ message, entering, onImageClick, onImageContextMenu }: {
   message: ChatMessage;
   entering: boolean;
   onImageClick?: (src: string) => void;
   onImageContextMenu?: (e: React.MouseEvent, src: string) => void;
-  /** Photo chats: put this picture in the composer to change it. */
-  onEditImage?: (src: string) => void;
 }) {
   const g = message.generated;
   const model = g?.modelId.split('/').pop();
+  // A Photo chat's own actions; anywhere else a picture is only shown.
+  const pictures = usePictures();
+  const version = pictures?.versions.get(message.id);
+  const [comparing, setComparing] = useState(false);
+  const large = version && pictures?.openIn;
+  const shape = g ? { aspectRatio: `${g.width} / ${g.height}` } : undefined;
   return (
-    <div className={`${entering ? 'fade-in ' : ''}flex flex-col items-start gap-2`}>
+    <div className={`${entering ? 'fade-in ' : ''}flex flex-col items-start gap-2`} data-picture>
       {message.images!.map((image, i) => missingPicture(image) ? (
         <PictureNotHere key={`${message.id}-${i}`} why={missingPicture(image)!} className="w-full max-w-[512px] rounded-xl"
           style={{ aspectRatio: g ? `${g.width} / ${g.height}` : '1 / 1' }} />
+      ) : comparing && !large && i === 0 && version?.from[0] ? (
+        <PictureCompare key={`${message.id}-${i}`} before={version.from[0]} after={image} className="w-full max-w-[512px]" style={shape} />
       ) : (
         <img
           key={`${message.id}-${i}`}
           src={image}
           alt={g ? `Generated ${g.video ? 'clip' : 'image'}, ${g.width}×${g.height}` : 'Generated image'}
-          className="h-auto w-full max-w-[512px] cursor-pointer rounded-xl border border-line"
-          style={g ? { aspectRatio: `${g.width} / ${g.height}` } : undefined}
-          onClick={() => onImageClick?.(image)}
+          className={`h-auto w-full ${large ? 'max-w-[200px]' : 'max-w-[512px]'} cursor-pointer rounded-xl border ${large && large.id === message.id ? 'border-accent' : 'border-line'}`}
+          style={shape}
+          onClick={() => (large ? large.choose(message.id) : onImageClick?.(image))}
           onContextMenu={(e) => onImageContextMenu?.(e, image)}
-          title="Click to preview · right-click to copy or save"
+          title={large ? 'Show it beside the chat · right-click to copy or save' : 'Click to preview · right-click to copy or save'}
+          data-picture-image
         />
       ))}
-      {onEditImage && g && !g.video && message.images!.map((image, i) => missingPicture(image) ? null : (
-        <button key={`edit-${message.id}-${i}`} type="button" className="btn btn-ghost py-0.5 text-xs" onClick={() => onEditImage(image)} data-edit-image
-          title="Attach this picture to the composer, then describe what to change">
-          Edit{message.images!.length > 1 ? ` picture ${i + 1}` : ''}
-        </button>
-      ))}
+      {version && pictures && !large && <PictureActionRow version={version} actions={pictures} comparing={comparing} onCompare={setComparing} />}
       {g && (
         <p className="text-2xs text-ink-faint">
           {model} · {g.width}×{g.height}{g.video?.frames && g.video.fps ? ` · ${g.video.frames} frames at ${g.video.fps} fps (${(g.video.frames / g.video.fps).toFixed(1)} s clip)` : g.video ? ' · clip' : ''} · {g.steps} steps · CFG {g.cfgScale} · seed {g.seed} · {(g.ms / 1000).toFixed(1)}s

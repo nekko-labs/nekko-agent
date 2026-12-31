@@ -113,13 +113,18 @@ import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { workflowText } from './WorkflowPicker.js';
-import { ChatModePicker } from './agent-console/ChatModePicker.js';
+import { ChatModePicker, choosePanelMode } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
+import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
+import { captureFlight, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
+import type { StagePhotos } from './agent-console/ImageModeControls.js';
+import { durationText } from './engine/pictureModelText.js';
 import { SubagentInheritedModelContext, SubagentParentContext } from './agent-console/SubagentCue.js';
 import { WatchSessionContext } from '../agentWatches.js';
 import { ChatProfileContext, useOtherProfileOf, useProfileSettings } from '../chatProfileSettings.js';
@@ -370,6 +375,10 @@ async function copyImageItem(item: ChatImageItem): Promise<void> {
   }
 }
 
+/** Beside a chat this wide, a Photo chat's picture gets its own canvas; the chat keeps this much. */
+const PICTURE_CANVAS_MIN_PANE = 960;
+const PICTURE_CHAT_WIDTH = 420;
+
 async function saveImageItem(item: ChatImageItem): Promise<void> {
   try {
     const { src, mime } = await imageItemData(item);
@@ -521,7 +530,7 @@ function ChatHeader({
  * only when its own data does.
  */
 const TranscriptRowView = memo(function TranscriptRowView({
-  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage, partRedo,
+  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, partRedo,
 }: {
   row: TranscriptRow;
   basePath?: string;
@@ -542,7 +551,6 @@ const TranscriptRowView = memo(function TranscriptRowView({
   onImageClick: (src: string) => void;
   onImageContextMenu: (e: React.MouseEvent, src: string) => void;
   /** Photo chats: attach a generated picture to the composer to change it. */
-  onEditImage?: (src: string) => void;
   /** Voice chats: redo a narration's part and switch its versions. */
   partRedo?: PartRedoHandlers & { redoing?: string | null };
 }) {
@@ -578,7 +586,6 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onRestart={!readOnly && !streaming && persisted && cuts.restart.has(row.message.id) ? onRestart : undefined}
         onImageClick={onImageClick}
         onImageContextMenu={onImageContextMenu}
-        onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
         partRedo={!readOnly && !streaming && row.message.role === 'assistant' && (row.message.spoken?.parts?.some((p) => p.versions?.length) || row.message.voiceOver?.lines?.some((l) => l.versions?.length)) ? partRedo : undefined}
         chronological
         cards={row.message.role === 'assistant' ? cards : null}
@@ -2140,35 +2147,50 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /** One image-chat turn: the prompt goes to the chat's image model, the picture comes back as the reply. */
-  const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void): Promise<boolean> => {
+  const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
     if (!session) return false;
-    const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
+    const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
+    // Again repeats the picture's own settings with a fresh seed; the chat's come back after.
+    let params = again?.meta
+      ? { ...kept, modelId: again.meta.modelId, steps: again.meta.steps, cfgScale: again.meta.cfgScale, seed: -1, ...(again.from.length ? {} : { width: again.meta.width, height: again.meta.height }) }
+      : kept;
     if (!params.modelId) {
       useStore.getState().pushToast('error', tx('Pick an image model below the chat first.'));
       return false;
     }
     // Photos in the composer mean edit (decision 0067); a typed prompt alone means create.
     const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
-    let images = fromDraft ? pendingImages : [];
+    let images = again ? again.from : fromDraft ? pendingImages : [];
     let size: { width: number; height: number } | undefined;
     try {
-      const [runtime, setup] = await Promise.all([
+      const [runtime, own] = await Promise.all([
         window.nekko.engineStatus(),
         window.nekko.engineImageCompanions(params.modelId),
       ]);
+      let setup = own;
+      // A photo the chat's model cannot change goes to one here that can, for this turn (the stage says so);
+      // with none, offer one rather than ignore the photo.
+      if (images.length) {
+        const library = await readPictureModels();
+        const choice = editChoice(params.modelId, library.models, { ...library.statuses, [params.modelId]: own });
+        if (choice.kind === 'none') {
+          setEditOffer(true);
+          return false;
+        }
+        if (choice.kind === 'switched') {
+          await ensureRecommendedOffload(choice.model).catch(() => false);
+          params = switchedParams(params, own, choice);
+          setup = choice.status;
+        }
+      }
       if (!runtime.diffusionInstall?.binPath || (setup && !setup.ready)) {
         useStore.getState().pushToast('info', !runtime.diffusionInstall?.binPath
           ? 'Install the image generator using the setup button below. Your prompt is kept here.'
           : 'This model needs supporting files before it can create images. Click Finish image setup below. Your prompt is kept here.');
         return false;
       }
-      // A model with no known set cannot be asked: offer one that surely edits rather than ignore the photo.
       // A video model takes a photo as its first frame.
       const can = setup?.capabilities ?? [];
-      if (images.length && !can.includes('edit') && !can.includes('video')) {
-        setEditOffer(true);
-        return false;
-      }
       if (!images.length && setup && !can.includes('create') && !can.includes('video')) {
         useStore.getState().pushToast('info', tx('This model only changes photos. Add a photo to edit, or pick a model that makes new pictures. Your prompt is kept here.'));
         return false;
@@ -2186,10 +2208,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     captureSendOrigin();
     if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     setEditOffer(false);
+    // The stage folds and its frame goes where the picture will be.
+    const folds = fromDraft && configurationsOpen;
+    const flight = folds ? captureFlight(paneRef.current?.querySelector('[data-stage-frame]')) : null;
     beginTurn(true);
-    setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }] } : prev);
+    setPictureId(null);
+    setSession((prev) => prev ? { ...prev, imageParams: params, ...(folds ? { configurationsOpen: false } : {}), messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }] } : prev);
     admitted?.();
-    await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...params, modelId: params.modelId }, ...(images.length ? { images, size } : {}) });
+    playFlight(flight, () => paneRef.current?.querySelector('[data-live-picture]') ?? null);
+    // Saved before the turn, which saves the whole chat when it ends.
+    if (folds) await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
+    try {
+      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...params, modelId: params.modelId as string }, ...(images.length ? { images, size } : {}) });
+    } finally {
+      // The turn keeps what it ran with; a model or shape used for this one picture is not the chat's choice.
+      if (params !== kept) {
+        await window.nekko.setSessionOptions(sessionId, { imageParams: kept })
+          .then((s) => { if (s) setSession((prev) => prev ? { ...prev, imageParams: s.imageParams } : prev); }).catch(() => {});
+      }
+    }
     return true;
   };
 
@@ -2830,11 +2867,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Voice, Photo and Video unfold their Configurations inside the message box; Chat keeps its popover.
   const panelMode = panelModeOf(session ? session.chatType : summaryType);
   const [configurationsOpen, setConfigurationsOpen] = useConfigurationsOpen(session ?? null, setSession);
-  // Bumped when the Photo setup lands a model, so the image controls read the library again.
-  const [imageControlsKey, setImageControlsKey] = useState(0);
   // While the Photo setup offers its choice, the empty "Choose a model" block would only say there is none.
   const [photoSetupShown, setPhotoSetupShown] = useState(false);
-  const photoReady = (s: Session) => { setSession(s); setImageControlsKey((k) => k + 1); setEditOffer(false); };
+  const photoReady = (s: Session) => { setSession(s); setEditOffer(false); };
+  // The picture the canvas shows; the newest until one is chosen.
+  const [pictureId, setPictureId] = useState<string | null>(null);
   // A photo is attached but the chat's model cannot edit: offer one that can (decision 0067).
   const [editOffer, setEditOffer] = useState(false);
   /** Photos to edit into the Photo composer: images only, scaled down, at most four in all. */
@@ -2856,7 +2893,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return next.slice(0, MAX_EDIT_PHOTOS);
     });
   }, []);
-  const editPicture = useCallback((src: string) => { void addPhotos([src]); }, [addPhotos]);
   // Redo per part: the daemon reads one part again (or switches its version), rejoins the recording and answers with the reply.
   const [redoing, setRedoing] = useState<string | null>(null);
   const partRedo = useMemo<PartRedoHandlers & { redoing: string | null }>(() => {
@@ -3730,14 +3766,75 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         onRestart={onRestart}
         onImageClick={setLightbox}
         onImageContextMenu={openImageMenu}
-        onEditImage={imageMode ? editPicture : undefined}
         partRedo={voiceMode ? partRedo : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture, voiceMode, partRedo],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, voiceMode, partRedo],
   );
+  /** Back to the stage: the picture moves from the reply (or the canvas) to the frame it is edited or animated in. */
+  const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
+    void readPhoto(src).then((photo) => {
+      // First, so the edit takes its shape and a clip starts from it.
+      setPendingImages((current) => [photo, ...current.filter((p) => p !== photo)].slice(0, MAX_EDIT_PHOTOS));
+      playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
+      composerRef.current?.focus();
+    }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
+  };
+  const versions = useMemo(() => (imageMode ? pictureVersions(session?.messages ?? []) : []), [imageMode, session?.messages]);
+  const versionById = useMemo(() => new Map(versions.map((v) => [v.id, v])), [versions]);
+  // Beside the chat only where both have room; a narrower pane keeps the picture in the reply.
+  const canvasShown = imageMode && surface === 'full' && !!session?.messages.length && !readOnly && !planRailOpen && paneWidth >= PICTURE_CANVAS_MIN_PANE && (streaming || versions.length > 0);
+  const pictureHandlers = useRef<Pick<PictureActions, 'onEdit' | 'onAnimate' | 'onAgain' | 'onSave'>>(null!);
+  pictureHandlers.current = {
+    onEdit: (v, from) => {
+      if (!configurationsOpen) setConfigurationsOpen(true);
+      pictureToStage(v.src, captureFlight(from));
+    },
+    onAnimate: (v, from) => {
+      // Copied first: the canvas goes with Photo mode.
+      const flight = captureFlight(from);
+      choosePanelMode(sessionId, 'video', session ?? undefined).then((s) => {
+        if (!s) throw new Error('This chat could not change mode.');
+        setSession(s);
+        pictureToStage(v.src, flight);
+      }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
+    },
+    onAgain: (v) => { void sendImage(v.prompt, false, undefined, v).catch((e) => turnFailed(e)); },
+    onSave: (v) => { void saveImageItem({ src: v.src }); },
+  };
+  const pictureActions = useMemo<PictureActions | null>(() => imageMode ? {
+    versions: versionById,
+    onEdit: (v, from) => pictureHandlers.current.onEdit(v, from),
+    onAnimate: (v, from) => pictureHandlers.current.onAnimate(v, from),
+    onAgain: (v) => pictureHandlers.current.onAgain(v),
+    onSave: (v) => pictureHandlers.current.onSave(v),
+    busy: streaming || readOnly || !canCompose,
+    openIn: canvasShown ? { id: pictureId ?? versions[versions.length - 1]?.id ?? null, choose: setPictureId } : undefined,
+  } : null, [imageMode, versionById, versions, streaming, readOnly, canCompose, canvasShown, pictureId]);
+  // The frame being filled: the turn's shape, over the photo it changes.
+  const asked = streaming && imageMode ? [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user') : undefined;
+  const askedPhoto = asked?.images?.[0];
+  const [askedRatio, setAskedRatio] = useState<{ src: string; ratio: number } | null>(null);
+  useEffect(() => {
+    if (askedPhoto) void photoSize(askedPhoto).then((s) => setAskedRatio({ src: askedPhoto, ratio: s.width / s.height })).catch(() => {});
+  }, [askedPhoto]);
+  const liveFrame = asked ? {
+    photo: askedPhoto,
+    ratio: askedPhoto && askedRatio?.src === askedPhoto ? askedRatio!.ratio : (session?.imageParams?.width ?? 1) / (session?.imageParams?.height ?? 1),
+  } : null;
+  // With the stage open the photo is on it, so the strip above the draft holds only what the stage does not show.
+  const stagedImages = configurationsOpen && (imageMode ? pendingImages.length : videoMode ? 1 : 0);
+  const stagePhotos: StagePhotos = {
+    photos: pendingImages,
+    onAdd: () => (imageMode ? photoInputRef : imageInputRef).current?.click(),
+    onRemove: (index) => { setPendingImages((current) => current.filter((_, i) => i !== index)); setEditOffer(false); },
+    onFirst: (index) => setPendingImages((current) => [current[index], ...current.filter((_, i) => i !== index)]),
+    onPreview: (src) => setLightbox(src),
+    onStarter: (text) => { setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text)); composerRef.current?.focus(); },
+    onGetEditModel: () => setEditOffer(true),
+  };
   // Width of the text column, for the height estimates of rows not yet measured.
-  const columnWidth = Math.max(0, (paneWidth || 800) - 60);
+  const columnWidth = Math.max(0, (canvasShown ? PICTURE_CHAT_WIDTH : paneWidth || 800) - 60);
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
   // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
@@ -3817,6 +3914,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const modelInRow = !imageMode && !voiceMode && surface !== 'composer';
   // A running chat in a pane (not the wall, not a new chat): the meter and the Incognito mark ride the row under the bar.
   const inChatPane = !cleanStart && !wallWindow && surface !== 'composer';
+  const lastTook = imageMode ? lastPictureTime(session?.messages ?? [], session?.imageParams?.modelId) : null;
   const usageGauge = showContext ? (
     <LiveContextGauge
       sessionId={sessionId}
@@ -4027,7 +4125,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onClick={() => void window.nekko.setSessionOptions(sessionId, { interpret: null }).then((s) => { if (s) { putCachedSession(s); setSession(s); } }).catch((e) => useStore.getState().pushToast('error', String(e)))}>{interpretLabel(session.interpret)} · {tx('Stop')}</button>}
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> {tx('Incognito')}</span>}
                     {(wallWindow || inChatPane) && cache && !streaming && !hasLive && <CacheChip cache={cache} tokens={ctxUsed} auth={activeProvider?.auth} />}
-                    {(wallWindow || inChatPane) && usageGauge}
+                    {/* A picture costs time here, not tokens. */}
+                    {(wallWindow || inChatPane) && !imageMode && usageGauge}
+                    {imageMode && lastTook !== null && <span className="whitespace-nowrap text-2xs text-ink-faint" title={tx('How long the last picture with this model took on this computer')} data-last-picture-time>{tx('Last one took {time}', { time: durationText(lastTook) })}</span>}
                   </div>
                 </div>
               </>;
@@ -4081,6 +4181,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ReplyChoicesChat.Provider value={replyChoices}>
     <AutomationProposals.Provider value={automationProposals}>
     <ChatImages.Provider value={chatImages}>
+    <Pictures.Provider value={pictureActions}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef}
       onDragOver={(e) => { if (acceptsDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
@@ -4095,7 +4196,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         <ContextAction onClick={() => { setAuditOpen(true); setChatMenu(null); }}><ShieldCheckIcon className="mr-2 inline h-3.5 w-3.5" />{tx('Audit trail')}</ContextAction>
       </ContextMenu>}
       {auditOpen && <AuditTrail sessionId={sessionId} incognito={Boolean(session?.incognito)} onClose={() => setAuditOpen(false)} />}
-      <section className={`relative isolate flex min-w-0 w-full flex-1 flex-col overflow-x-hidden ${cleanStart ? 'clean-start justify-center' : ''}`}>
+      <section className={`relative isolate flex min-w-0 w-full flex-1 flex-col overflow-x-hidden ${cleanStart ? 'clean-start justify-center' : ''}`} style={canvasShown ? { flex: `0 0 ${PICTURE_CHAT_WIDTH}px` } : undefined}>
         {emptyWave && <PixelWaveBackground wave={emptyWave} visible={paneShown} />}
         {/* The new-chat colour drift: three static palettes crossfaded by
             opacity alone, so the compositor does it without a repaint. */}
@@ -4201,7 +4302,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
                 {imageMode
-                  ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} />
+                  ? <ImageLiveTurn sessionId={sessionId} streaming={streaming} frame={canvasShown ? null : liveFrame} onStop={stopAvailable ? () => void stopReply() : undefined} />
                   : <LiveTurn sessionId={sessionId} held={held} prs={prs} priorPrUrls={priorPrUrls} onImageClick={setLightbox} pendingCallId={approval?.call.id} worker={workerName} />}
                 <LiveReplyStatus
                   sessionId={sessionId}
@@ -4442,7 +4543,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           surface === 'transcript' ? null : <ArchivedChatBar sessionId={sessionId} contentWidth={contentWidth} archivedAt={session?.archivedAt ?? null} />
         ) : surface === 'transcript' ? null : (
         <div ref={composerSectionRef} data-composer-panel={panel ? (panelState.hidden ? 'hidden' : 'shown') : undefined} data-panel-max={(panel && panelState.maximised && !panelState.hidden) || undefined} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
-          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? tx('Let’s get photo mode set up.') : firstChat ? firstChatGreeting(userName) : undefined} />}
+          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? tx('Let’s get photo mode set up.') : imageMode && pendingImages.length ? tx('What should change?') : videoMode ? (pendingImages.length ? tx('What should move?') : tx('What happens in it?')) : firstChat ? firstChatGreeting(userName) : undefined} />}
                     <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
             {approval && surface !== 'composer' && <ApprovalBar docked approval={approval} onDecide={approve} onChooseWebTask={chooseWebTask} computerName={computer?.name} />}
             {/* Folded away while the agent waits on the person, so it never covers the question or the approval above it (#3288). */}
@@ -4679,8 +4780,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                  {/* Attachments ride inside the composer, at the top, separated by
                     a hairline. Floated above it they covered the instrument
                     strip. */}
-                {panelMode && session && configurationsOpen && !(cleanStart && imageMode && photoSetupShown) && <ConfigurationsPanel session={session} onChange={setSession} busy={streaming} hasPhoto={pendingImages.length > 0} onFold={() => setConfigurationsOpen(false)} />}
-                {(pendingImages.length > 0 || pendingVideos.length > 0 || (session?.attachedPaths?.length ?? 0) > 0) && (
+                {panelMode && session && configurationsOpen && !(cleanStart && imageMode && photoSetupShown) && <ConfigurationsPanel session={session} onChange={setSession} busy={streaming} stage={stagePhotos} onFold={() => setConfigurationsOpen(false)} />}
+                {(pendingImages.length > Number(stagedImages) || pendingVideos.length > 0 || (session?.attachedPaths?.length ?? 0) > 0) && (
                   <div className="flex max-h-40 shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-line px-3 py-2" data-composer-attachments>
                     {pendingVideos.map((video, i) => (
                       <div key={`v-${video.slice(0, 24)}-${i}`} className="composer-media-in group relative shrink-0">
@@ -4707,7 +4808,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </button>
                       </div>
                     ))}
-                    {pendingImages.map((image, i) => (
+                    {pendingImages.map((image, i) => i < Number(stagedImages) ? null : (
                       <div key={`${image.slice(0, 24)}-${i}`} className="composer-media-in group relative shrink-0">
                         <img
                           src={image}
@@ -4771,7 +4872,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <MarkdownEditor
                     ref={composerRef}
                     className="relative min-h-[36px] w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-1 pt-3 text-sm leading-[20px] text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:block empty:before:truncate empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint"
-                    placeholder={remoteBlock ? remoteBlock : imageMode ? tx('Describe your picture: who or what, where, the light, the style…') : voiceMode ? tx('Type or paste what to say, or attach a file, video or recording') : streaming ? tx('Add a message for the agent…') : ghostSuggestion ?? tx('Message Nekko Agent…  (/ for prompts, @ to attach files)')}
+                    placeholder={remoteBlock ? remoteBlock : imageMode ? (pendingImages.length ? tx('Say what to change…') : tx('Describe your picture: who or what, where, the light, the style…')) : videoMode && !streaming ? (pendingImages.length ? tx('Say what moves in this photo…') : tx('Describe the clip: what happens, how the camera moves…')) : voiceMode ? tx('Type or paste what to say, or attach a file, video or recording') : streaming ? tx('Add a message for the agent…') : ghostSuggestion ?? tx('Message Nekko Agent…  (/ for prompts, @ to attach files)')}
                     value={draft}
                     aria-expanded={slashMenuOpen || atMenuOpen}
                     aria-activedescendant={slashMenuOpen ? slashOptionId(slashSelected) : undefined}
@@ -5083,6 +5184,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}
       </section>
+      {canvasShown && pictureActions && (
+        <PictureCanvas sessionId={sessionId} versions={versions} chosen={pictureId} live={liveFrame} actions={pictureActions} onChoose={setPictureId} onPreview={setLightbox} onMenu={openImageMenu} />
+      )}
 
       {/* The work rail, in the quarter the transcript gives back. Kept inside
           the chat pane (not the workbench's right panel) because everything in
@@ -5121,6 +5225,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         <ImageMenu x={imageMenu.x} y={imageMenu.y} item={imageMenu.item} onClose={() => setImageMenu(null)} />
       )}
     </div>
+    </Pictures.Provider>
     </ChatImages.Provider>
     </AutomationProposals.Provider>
     </ReplyChoicesChat.Provider>

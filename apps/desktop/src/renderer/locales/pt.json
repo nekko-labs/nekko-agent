@@ -5009,5 +5009,12 @@
   "Your settings and your look are the same on every computer that syncs.": "Seus ajustes e sua aparência são os mesmos em todos os computadores que sincronizam.",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} ainda não pode alterar automações por aqui. Adicione outro modelo em Modelos ou use Editar.",
   "Stopped.": "Interrompido.",
-  "No answer came back. The chat shows what happened.": "Nenhuma resposta voltou. O chat mostra o que aconteceu."
+  "No answer came back. The chat shows what happened.": "Nenhuma resposta voltou. O chat mostra o que aconteceu.",
+  "Say what to change…": "Diga o que mudar…",
+  "Describe the clip: what happens, how the camera moves…": "Descreva o clipe: o que acontece, como a câmera se move…",
+  "Say what moves in this photo…": "Diga o que se move nesta foto…",
+  "What should move?": "O que deve se mover?",
+  "What happens in it?": "O que acontece no clipe?",
+  "Last one took {time}": "A última levou {time}",
+  "How long the last picture with this model took on this computer": "Quanto tempo levou a última imagem com este modelo neste computador"
 }

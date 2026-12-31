@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { defaultStartPatch, type ChatType, type Session } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
-import { ChatIcon, CheckIcon, PhotoIcon, VideoIcon, WaveformIcon } from '../../icons.js';
-import { PhotoMenu } from './ImageModeControls.js';
+import { ChatIcon, PhotoIcon, VideoIcon, WaveformIcon } from '../../icons.js';
 import { CONFIGURATIONS_MIN_WINDOW_HEIGHT, panelModeOf } from './ConfigurationsPanel.js';
+import './photoStage.css';
 
 /**
  * The chat's mode: what the next reply is made of. It leads the composer's
@@ -40,43 +40,70 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
   return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
 }
 
+/**
+ * The mode chip. Pressed, it opens in place into the modes themselves; picking
+ * one slides the mark there and folds back to a chip. A menu to assistive
+ * technology: arrows move, Enter picks, Escape or leaving closes.
+ */
 export function ChatModePicker({ session, onChange, disabled }: { session: Session; onChange: (s: Session) => void; disabled?: boolean }) {
   const voice = useStore((s) => !!s.settings?.experimental?.voice);
   const pushToast = useStore((s) => s.pushToast);
   const current = chatModeOf(session);
+  const modes = chatModesFor(voice, current.type);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<ChatType | null>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const shown = picked ?? current.type;
+  const close = (focus: boolean) => { refocus.current = focus; setOpen(false); setPicked(null); };
+  useEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    else if (refocus.current) { refocus.current = false; chip.current?.focus(); }
+  }, [open]);
+  // The mark lands before the switch folds.
+  useEffect(() => {
+    if (!picked) return;
+    const t = setTimeout(() => close(menu.current?.contains(document.activeElement) ?? false), 200);
+    return () => clearTimeout(t);
+  }, [picked]);
+  useEffect(() => { if (disabled) close(false); }, [disabled]);
+
   const choose = (type: ChatType) => {
+    setPicked(type);
     if (type === current.type) return;
     choosePanelMode(session.id, type, session).then((s) => {
       if (!s) throw new Error('This chat could not change mode.');
       onChange(s);
     }).catch((e: Error) => pushToast('error', e.message));
   };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(true); return; }
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+    rows[(rows.indexOf(document.activeElement as HTMLElement) + step + rows.length) % rows.length]?.focus();
+  };
+
+  if (!open) {
+    return (
+      <button ref={chip} type="button" className="ctl-menu lifted-chip" aria-haspopup="menu" aria-expanded={false} aria-label={`Mode: ${current.label}`} title={`Mode: ${current.label}`}
+        disabled={disabled} data-chat-mode-trigger={current.type} onClick={() => setOpen(true)}>
+        <current.Icon className="h-3.5 w-3.5 shrink-0 text-accent" /><span className="whitespace-nowrap">{current.label}</span><span className="ctl-caret shrink-0">▾</span>
+      </button>
+    );
+  }
   return (
-    <PhotoMenu
-      label={`Mode: ${current.label}`}
-      role="menu"
-      width={300}
-      disabled={disabled}
-      className="ctl-menu lifted-chip"
-      triggerProps={{ 'data-chat-mode-trigger': current.type }}
-      trigger={<><current.Icon className="h-3.5 w-3.5 shrink-0 text-accent" /><span className="whitespace-nowrap">{current.label}</span><span className="ctl-caret shrink-0">▾</span></>}
-    >
-      {(close) => <>
-        {chatModesFor(voice, current.type).map((m) => {
-          const on = m.type === current.type;
-          return (
-            <button key={m.type} type="button" role="menuitemradio" aria-checked={on} className="photo-menu-row quiet-row" data-chat-mode-option={m.type}
-              onClick={() => { close(); choose(m.type); }}>
-              <m.Icon className={`h-4 w-4 shrink-0 ${on ? 'text-accent' : 'text-ink-soft'}`} />
-              <span className="flex min-w-0 flex-col items-start">
-                <span className={`text-xs font-medium ${on ? 'text-accent' : ''}`}>{m.label}</span>
-                <span className="text-2xs text-ink-faint">{m.detail}</span>
-              </span>
-              {on && <CheckIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
-            </button>
-          );
-        })}
-      </>}
-    </PhotoMenu>
+    <div ref={menu} role="menu" aria-label="Mode" aria-orientation="horizontal" className="mode-switch shrink-0" data-chat-mode-switch onKeyDown={onKeyDown}
+      onBlur={(e) => { if (!picked && !e.currentTarget.contains(e.relatedTarget)) close(false); }}>
+      <span className="mode-switch-pill" aria-hidden="true" style={{ width: `${100 / modes.length}%`, transform: `translateX(${modes.findIndex((m) => m.type === shown) * 100}%)` }} />
+      {modes.map((m) => (
+        <button key={m.type} type="button" role="menuitemradio" aria-checked={m.type === shown} aria-label={m.label} title={m.detail} tabIndex={m.type === shown ? 0 : -1}
+          className="mode-switch-option" data-chat-mode-option={m.type} onClick={() => choose(m.type)}>
+          <m.Icon className="h-3.5 w-3.5 shrink-0" /><span>{m.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }

@@ -130,6 +130,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | A step arriving (sign-in, a code, onboarding) | Its heading, lines, fields and buttons rise 8px and fade in one after another, 35ms apart | 260ms each |
 | Submit that waits on the network | The pressed button's label goes and it folds to a circle around a spinner (Gentleface `loader-circle`; a `clip-path`, so nothing reflows) and unfolds if it fails; other choices dim to 40% | 240ms |
 | Refused (wrong code, a field the browser rejects, a failed send) | What was refused shakes side to side from 6px, each swing smaller; the reason fades in below in `--danger-text`; a refused code tints its digits until the next edit | 280ms |
+| A picture changing place (desktop Photo) | On Send the stage's frame moves and scales to where the picture will appear; Edit and Animate bring the picture back to the stage. Reduced motion skips it. The one move longer than 8px on the desktop | 280ms |
 
 Move 8px at most. Animate `opacity` and `transform`, never blur, bounce or overshoot; a refusal's shake is the one side-to-side motion. Nothing over 300ms for anything used often; nothing on key repeat or while typing. Exits are about 25% faster than entrances. Reduced motion keeps only the fades.
 

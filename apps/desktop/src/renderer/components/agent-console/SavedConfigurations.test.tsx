@@ -5,6 +5,7 @@ import type { MediaConfiguration, Session } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { ImageModeControls } from './ImageModeControls.js';
 import { ConfigurationsChip } from './ConfigurationsPanel.js';
+import { SavedConfigurations } from './SavedConfigurations.js';
 import { VoiceConfigurations } from './VoiceConfigurations.js';
 
 // Server rendering reads the store's initial state, so that is what a test sets.
@@ -18,11 +19,11 @@ describe('Save as configuration in each panel footer', () => {
 
   it('offers the save action in Photo, Video and Voice, and no list until something is saved', () => {
     for (const html of [
-      renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy={false} />),
+      // Photo's sits behind the stage's More.
+      renderToStaticMarkup(<SavedConfigurations mode="photo" session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} />),
       renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy={false} kind="video" />),
       renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice' } as Session} onChange={() => {}} />),
     ]) {
-      expect(html).toContain('Applies to this chat');
       expect(html).toContain('data-save-configuration');
       expect(html).not.toContain('data-saved-configurations-trigger');
     }
@@ -30,7 +31,7 @@ describe('Save as configuration in each panel footer', () => {
 
   it('lists only the mode\'s own configurations behind a Saved chip', () => {
     set([photo, clip, voice]);
-    const inPhoto = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: { width: 512, height: 512 } } as Session} onChange={() => {}} busy={false} />);
+    const inPhoto = renderToStaticMarkup(<SavedConfigurations mode="photo" session={{ id: 's', imageParams: { width: 512, height: 512 } } as Session} onChange={() => {}} busy={false} />);
     expect(inPhoto).toContain('data-saved-configurations-trigger');
     expect(inPhoto).toContain('Saved · 1');
     const inVideo = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy={false} kind="video" />);

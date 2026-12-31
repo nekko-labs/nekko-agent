@@ -37,7 +37,7 @@ void (async () => {
     <main style={{ minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)', padding: '32px 24px' }}>
       <div className="mx-auto flex max-w-2xl flex-col gap-4">
         <div className="msg-user self-end rounded-2xl px-4 py-2 text-sm" style={{ background: 'var(--surface-2)' }}>Waves rolling into a quiet harbour at dusk</div>
-        <MessageBubble message={message} chronological onEditImage={() => {}} />
+        <MessageBubble message={message} chronological />
       </div>
     </main>,
   );

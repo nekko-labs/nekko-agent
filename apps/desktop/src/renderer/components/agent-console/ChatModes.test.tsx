@@ -60,6 +60,7 @@ describe('the Configurations panel', () => {
     const chip = (session: Partial<Session>) => renderToStaticMarkup(<ConfigurationsChip session={{ id: 's', ...session } as Session} open={false} onToggle={() => {}} />);
     expect(chip({ chatType: 'voice', voiceParams: { task: 'narrate' } })).toContain('System default · Narrate');
     expect(chip({ chatType: 'image', imageParams: { width: 1024, height: 576 } } as Partial<Session>)).toContain('16:9');
+    expect(chip({ chatType: 'video', imageParams: { videoFrames: 81 } } as Partial<Session>)).toContain('· 5 s');
     expect(chip({ chatType: 'voice' })).toContain('aria-expanded="false"');
   });
 });

@@ -5009,5 +5009,12 @@
   "Your settings and your look are the same on every computer that syncs.": "設定と見た目は、同期しているすべてのコンピューターで同じになります。",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name}はまだここから自動化を変更できません。「モデル」で別のモデルを追加するか、「編集」を使ってください。",
   "Stopped.": "停止しました。",
-  "No answer came back. The chat shows what happened.": "返答がありませんでした。何が起きたかはチャットで確認できます。"
+  "No answer came back. The chat shows what happened.": "返答がありませんでした。何が起きたかはチャットで確認できます。",
+  "Say what to change…": "変えたいところを書いてください…",
+  "Describe the clip: what happens, how the camera moves…": "クリップの内容を書いてください（何が起きるか、カメラの動きなど）…",
+  "Say what moves in this photo…": "この写真のどこを動かすか書いてください…",
+  "What should move?": "どこを動かしますか？",
+  "What happens in it?": "どんな場面にしますか？",
+  "Last one took {time}": "前回は{time}",
+  "How long the last picture with this model took on this computer": "このコンピュータでこのモデルが前回の画像にかかった時間"
 }

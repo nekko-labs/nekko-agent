@@ -285,6 +285,9 @@ pub async fn start_clip(
     if let Some(f) = &c.first_frame {
         request["refImages"] = json!([f]);
     }
+    if let Some(frames) = c.input.get("videoFrames").filter(|v| !v.is_null()) {
+        request["videoFrames"] = frames.clone();
+    }
     let then =
         c.input.get("then").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).unwrap_or(CLIP_THEN);
     let cancel = nekko_loop::Cancel::default();
@@ -325,8 +328,8 @@ pub async fn start_clip(
     ))
 }
 
-/// A Video chat's own choices for a clip the call left open: the model and
-/// shape its Configurations panel saved in `imageParams` (spec/chat/chat-modes-and-configurations.md).
+/// A Video chat's own choices for a clip the call left open: the model, shape
+/// and length its Configurations panel saved in `imageParams` (spec/chat/chat-modes-and-configurations.md).
 /// What the call names always wins; the chat's model counts only while it is
 /// a ready video model (`models`), and its shape only when both sides are
 /// valid. A chat that is not a Video chat adds nothing, so a Photo chat's
@@ -350,6 +353,13 @@ pub fn chat_clip_input(session: &Value, models: &[Value], input: &Value) -> Valu
         if let (Some(w), Some(h)) = (side("width"), side("height")) {
             input["size"] = json!(format!("{w}x{h}"));
         }
+    }
+    // Only a length the engine takes (4n + 1 frames, up to 121): anything else is left to its default.
+    let frames = session.pointer("/imageParams/videoFrames").and_then(Value::as_u64);
+    if input.get("videoFrames").is_none()
+        && let Some(frames) = frames.filter(|n| (1..=121).contains(n) && n % 4 == 1)
+    {
+        input["videoFrames"] = json!(frames);
     }
     input
 }
@@ -1307,6 +1317,12 @@ mod tests {
         let photo = json!({ "chatType": "image", "imageParams": { "modelId": "ltx", "width": 1024, "height": 576 } });
         assert_eq!(chat_clip_input(&photo, &models, &json!({ "prompt": "x" })), json!({ "prompt": "x" }));
         assert_eq!(chat_clip_input(&json!({ "chatType": "video" }), &models, &json!({})), json!({}));
+        // The length it was set to goes along, but never one the engine would refuse.
+        let long = |n: u64| {
+            chat_clip_input(&json!({ "chatType": "video", "imageParams": { "videoFrames": n } }), &models, &json!({}))
+        };
+        assert_eq!(long(81), json!({ "videoFrames": 81 }));
+        assert_eq!((long(80), long(125)), (json!({}), json!({})));
     }
 
     #[test]

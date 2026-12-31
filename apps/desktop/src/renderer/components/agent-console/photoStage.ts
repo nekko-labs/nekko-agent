@@ -1,0 +1,139 @@
+import type { ChatMessage, GeneratedImageMeta, ImageChatParams, ImageCompanionStatus, LocalModel } from '@nekko-agent/shared';
+import { EASE_OUT } from '../../easing.js';
+import { reducedMotionQuery } from '../../motion.js';
+import { missingPicture } from './PictureNotHere.js';
+
+/** The Photo and Video stage's rules, apart from how it draws (spec/chat/chat-modes-and-configurations.md, The stage). */
+
+/** How fine a picture is drawn, as a share of the steps its model was tuned for. */
+export const DETAILS = [
+  { value: 'quick', label: 'Quick', share: 0.5 },
+  { value: 'standard', label: 'Standard', share: 1 },
+  { value: 'fine', label: 'Fine', share: 1.5 },
+] as const;
+export type Detail = (typeof DETAILS)[number]['value'];
+
+export const stepsFor = (detail: Detail, base: number): number =>
+  Math.min(100, Math.max(1, Math.round(base * DETAILS.find((d) => d.value === detail)!.share)));
+
+/** The detail these steps amount to on a model tuned for `base`, or null for a number typed by hand. */
+export const detailOf = (steps: number, base: number): Detail | null =>
+  (['standard', 'quick', 'fine'] as const).find((d) => stepsFor(d, base) === steps) ?? null;
+
+export type EditChoice =
+  /** The chat's own model changes photos (or, for a clip model, starts from one). */
+  | { kind: 'own' }
+  /** It cannot, and this one, ready on this computer, can. */
+  | { kind: 'switched'; model: LocalModel; status: ImageCompanionStatus }
+  | { kind: 'none' };
+
+/** Which model an edit runs on, so a photo is never ignored by a model that only makes new pictures. */
+export function editChoice(modelId: string | undefined, models: LocalModel[], statuses: Record<string, ImageCompanionStatus | null>): EditChoice {
+  const can = (id: string | undefined, what: 'edit' | 'video') => !!id && !!statuses[id]?.capabilities?.includes(what);
+  if (can(modelId, 'edit') || can(modelId, 'video')) return { kind: 'own' };
+  const model = models.find((m) => m.modality === 'image' && can(m.id, 'edit') && statuses[m.id]!.ready);
+  return model ? { kind: 'switched', model, status: statuses[model.id]! } : { kind: 'none' };
+}
+
+/** The settings an edit on another model runs with: the same detail, at that model's own steps and guidance. */
+export function switchedParams(params: ImageChatParams, own: ImageCompanionStatus | null, to: { model: LocalModel; status: ImageCompanionStatus }): ImageChatParams & { modelId: string } {
+  const detail = (own && detailOf(params.steps, own.defaults.steps)) || 'standard';
+  return { ...params, modelId: to.model.id, steps: stepsFor(detail, to.status.defaults.steps), cfgScale: to.status.defaults.cfgScale };
+}
+
+/** The picture models on this computer and what each can do. */
+export async function readPictureModels(): Promise<{ models: LocalModel[]; statuses: Record<string, ImageCompanionStatus | null> }> {
+  const models = (await window.nekko.engineModels()).filter((m) => m.modality === 'image');
+  const statuses = Object.fromEntries(await Promise.all(
+    models.map(async (m) => [m.id, await window.nekko.engineImageCompanions(m.id).catch(() => null)] as const),
+  ));
+  return { models, statuses };
+}
+
+/** The offered shape closest to a photo's, so a clip that starts from it is not squeezed. */
+export function nearestShape<T extends { size: string }>(shapes: readonly T[], photo: { width: number; height: number }): T {
+  const off = (s: T) => { const [w, h] = s.size.split('x').map(Number); return Math.abs(Math.log((w / h) / (photo.width / photo.height))); };
+  return shapes.reduce((best, s) => (off(s) < off(best) ? s : best));
+}
+
+export interface PictureVersion {
+  /** The reply's message id. */
+  id: string;
+  src: string;
+  prompt: string;
+  /** The photos the reply was made from; the first is what it is compared with. */
+  from: string[];
+  meta?: GeneratedImageMeta;
+}
+
+/** Every picture this chat made, in order, with the words and photos it came from. */
+export function pictureVersions(messages: readonly ChatMessage[]): PictureVersion[] {
+  const out: PictureVersion[] = [];
+  let asked: ChatMessage | undefined;
+  for (const m of messages) {
+    if (m.role === 'user') asked = m;
+    const src = m.role === 'assistant' && m.generated ? m.images?.[0] : undefined;
+    if (!src || missingPicture(src)) continue;
+    const from = (asked?.images ?? []).filter((p) => !missingPicture(p));
+    out.push({ id: m.id, src, prompt: typeof asked?.content === 'string' ? asked.content : '', from, meta: m.generated });
+  }
+  return out;
+}
+
+/** `step 7 of 28` in a progress label, as a share; null while the model loads. */
+export function stepShare(label: string): number | null {
+  const m = /step (\d+) of (\d+)/.exec(label);
+  return m && Number(m[2]) > 0 ? Math.min(1, Number(m[1]) / Number(m[2])) : null;
+}
+
+/** The last picture's own time with this model, in words: what the next one will roughly take. */
+export function lastPictureTime(messages: readonly ChatMessage[], modelId: string | undefined): number | null {
+  const last = [...messages].reverse().find((m) => m.generated && !m.generated.video && m.generated.modelId === modelId);
+  return last?.generated && last.generated.ms > 0 ? last.generated.ms / 1000 : null;
+}
+
+const FLIGHT_MS = 280;
+
+export interface Flight { node: HTMLElement; rect: DOMRect }
+
+/** A copy of a picture or frame where it is now, or null when nothing should move. */
+export function captureFlight(el: Element | null | undefined): Flight | null {
+  if (!el || document.hidden || reducedMotionQuery().matches || typeof el.animate !== 'function') return null;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 ? { node: el.cloneNode(true) as HTMLElement, rect } : null;
+}
+
+/**
+ * Move the copy to where the picture lives next (docs/design-system.md, Motion):
+ * from the stage to the reply on Send, and back on Edit and Animate. `find` is
+ * asked each frame until the new place is drawn; when it never is, the copy just goes.
+ */
+export function playFlight(flight: Flight | null, find: () => Element | null): void {
+  if (!flight) return;
+  const { node, rect } = flight;
+  node.removeAttribute('id');
+  node.setAttribute('aria-hidden', 'true');
+  node.inert = true;
+  Object.assign(node.style, {
+    position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+    maxWidth: 'none', margin: '0', zIndex: '60', pointerEvents: 'none', animation: 'none', transformOrigin: 'top left',
+  });
+  document.body.append(node);
+  const started = performance.now();
+  const look = () => {
+    const target = find();
+    const to = target?.getBoundingClientRect();
+    if (!target || !to || to.width === 0) {
+      if (performance.now() - started < 500) requestAnimationFrame(look); else node.remove();
+      return;
+    }
+    target.animate([{ opacity: 0 }, { opacity: 0 }], FLIGHT_MS);
+    const move = node.animate([
+      { transform: 'none' },
+      { transform: `translate(${to.left - rect.left}px, ${to.top - rect.top}px) scale(${to.width / rect.width}, ${to.height / rect.height})` },
+    ], { duration: FLIGHT_MS, easing: EASE_OUT, fill: 'forwards' });
+    const done = () => node.remove();
+    move.finished.then(done, done);
+  };
+  requestAnimationFrame(look);
+}
