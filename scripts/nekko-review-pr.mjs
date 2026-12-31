@@ -135,7 +135,16 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-/** One pass at a time per clone. A lock whose process is gone is taken over. */
+/**
+ * Whether the pass that wrote this lock still runs. Windows hands process ids
+ * out again, so a live id is not enough: a running pass also touches its lock
+ * every minute. The hour allows for one long blocking command.
+ */
+export function holds(file, now = Date.now()) {
+  try { return alive(Number(fs.readFileSync(file, 'utf8'))) && now - fs.statSync(file).mtimeMs < 60 * 60_000; } catch { return false; }
+}
+
+/** One pass at a time per clone. A lock whose pass is gone is taken over. */
 function lock() {
   for (let i = 0; i < 2; i += 1) {
     try {
@@ -149,8 +158,24 @@ function lock() {
   }
   return false;
 }
-function running() {
-  try { return alive(Number(fs.readFileSync(LOCK, 'utf8'))); } catch { return false; }
+const running = () => holds(LOCK);
+
+/**
+ * Runs a Node script that outlives this process, and returns its process id.
+ * On Windows a child inherits its parent's output pipe even with stdio
+ * 'ignore'. Whoever started us then waits for the child too, and Nekko Agent
+ * ends both when the command times out. Start-Process hands no pipe on.
+ */
+export function startDetached(script, args = []) {
+  if (process.platform !== 'win32') {
+    const child = spawn(process.execPath, [script, ...args], { cwd: ROOT, detached: true, stdio: 'ignore' });
+    child.unref();
+    return child.pid;
+  }
+  const quote = (s) => `'${s.replaceAll("'", "''")}'`;
+  const argv = [script, ...args].map((a) => `"${a}"`).join(' ');
+  const command = `$ErrorActionPreference = 'Stop'; (Start-Process -FilePath ${quote(process.execPath)} -ArgumentList ${quote(argv)} -WorkingDirectory ${quote(ROOT)} -WindowStyle Hidden -PassThru).Id`;
+  return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true }));
 }
 
 const FIELDS = 'number,title,body,state,mergedAt,baseRefName,isDraft,isCrossRepository,headRefName,headRefOid,labels';
@@ -267,9 +292,7 @@ export async function pass({ dryRun = false } = {}) {
 /** Starts a pass that outlives this command, and says how the last one went. */
 function start() {
   if (running()) return console.log('A pass is still running.');
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  console.log(`Started a pass (process ${child.pid}).`);
+  console.log(`Started a pass (process ${startDetached(fileURLToPath(import.meta.url))}).`);
   console.log(fs.existsSync(LAST) ? `The last pass:\n${fs.readFileSync(LAST, 'utf8')}` : 'This is the first pass here.');
 }
 
@@ -278,6 +301,7 @@ async function main() {
   if (process.argv.includes('--start')) return start();
   if (!lock()) return console.log('A pass is still running.');
   const began = new Date();
+  setInterval(() => { try { fs.utimesSync(LOCK, new Date(), new Date()); } catch { /* the next tick tries again */ } }, 60_000).unref();
   try {
     await pass({ dryRun: process.argv.includes('--dry-run') });
   } catch (e) {

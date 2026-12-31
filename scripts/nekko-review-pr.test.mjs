@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { FIX_ROUNDS, decide, parseReview, pool, reviewPrompt } from './nekko-review-pr.mjs';
+import { FIX_ROUNDS, decide, holds, parseReview, pool, reviewPrompt } from './nekko-review-pr.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -63,4 +67,39 @@ test('the pool keeps to its limit and finishes everything', async () => {
   });
   assert.equal(most, 2);
   assert.equal(done.length, 5);
+});
+
+test('a started pass does not hold up the command that started it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nekko review's "));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const out = path.join(dir, 'out.txt');
+  const pass = path.join(dir, 'pass.mjs');
+  fs.writeFileSync(pass, `import fs from 'node:fs'; setTimeout(() => fs.writeFileSync(process.argv[2], process.env.NEKKO_TEST_MARK), 15000);`);
+  const from = path.join(dir, 'start.mjs');
+  fs.writeFileSync(from, `import { startDetached } from ${JSON.stringify(new URL('./nekko-review-pr.mjs', import.meta.url).href)}; console.log(startDetached(${JSON.stringify(pass)}, [${JSON.stringify(out)}]));`);
+  // A cmd redirect hands on a spare copy of the pipe, as Hypergate's launcher does.
+  // Node started by Node does not, so it would not show the fault.
+  const [exe, args] = process.platform === 'win32'
+    ? ['cmd.exe', ['/d', '/s', '/c', `"("${process.execPath}" "${from}") 2>&1"`]]
+    : [process.execPath, [from]];
+  const child = spawn(exe, args, {
+    env: { ...process.env, NEKKO_TEST_MARK: 'kept' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: true,
+  });
+  let printed = '';
+  for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (d) => { printed += d; });
+  await new Promise((done) => { child.on('close', done); });
+  assert.ok(Number(printed) > 0, printed);
+  assert.equal(fs.existsSync(out), false, 'the output closed only after the pass ended');
+  for (let i = 0; i < 150 && !fs.existsSync(out); i += 1) await new Promise((r) => { setTimeout(r, 200); });
+  assert.equal(fs.readFileSync(out, 'utf8'), 'kept');
+});
+
+test('a lock counts only while its process runs and keeps touching it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nekko-lock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, 'lock');
+  assert.equal(holds(lock), false);
+  fs.writeFileSync(lock, String(process.pid));
+  assert.equal(holds(lock), true);
+  assert.equal(holds(lock, Date.now() + 2 * 60 * 60_000), false, 'another program got the id');
 });
