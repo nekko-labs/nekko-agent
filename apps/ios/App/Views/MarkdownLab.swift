@@ -22,6 +22,13 @@ struct MarkdownLab: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    if ProcessInfo.processInfo.arguments.contains("-labGallery") {
+                        MarkdownText(text: """
+                        ![Before](https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-6112-dea3a2-before.png)
+
+                        ![After](https://example.invalid/after.png)
+                        """, richPreviews: true)
+                    }
                     if diagramsFirst {
                         BlockView(block: .assistant(id: "lab-diagrams", text: Self.diagrams, reasoning: nil, streaming: false, interrupted: false))
                         Text("Renderer network: \(network)").font(.caption2).accessibilityIdentifier("lab.mermaidNetwork")

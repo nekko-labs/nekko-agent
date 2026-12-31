@@ -296,6 +296,28 @@ final class MarkdownTests: XCTestCase {
         app.terminate()
     }
 
+    func testChatGalleryConsentAndRetry() {
+        let app = launchLab(theme: uiTestThemes[0], extra: ["-labGallery"])
+        defer { app.terminate() }
+        let picture = app.buttons["gallery.picture"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 15))
+        attach(app, "gallery-inline")
+        picture.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        attach(app, "gallery-fullscreen")
+        picture.swipeLeft()
+        let consent = app.buttons["Load image"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        attach(app, "gallery-consent")
+        consent.tap()
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        attach(app, "gallery-retry")
+        app.buttons["Done"].tap()
+    }
+
     // MARK: Helpers
 
     func launchLab(theme: String, extra: [String] = []) -> XCUIApplication {

@@ -33,6 +33,23 @@ private final class ImageRedirect: NSObject, URLSessionTaskDelegate {
 
 extension ChatPicture {
     func load() async throws -> CGImage {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestMarkdownLab"),
+           ProcessInfo.processInfo.arguments.contains("-labGallery") {
+            guard Self.trusted(url) else { throw URLError(.notConnectedToInternet) }
+            return try await MainActor.run {
+                let bounds = CGRect(x: 0, y: 0, width: 320, height: 200)
+                let sample = UIGraphicsImageRenderer(bounds: bounds).image { ctx in
+                    UIColor.systemIndigo.setFill()
+                    ctx.fill(bounds)
+                    UIImage(systemName: "photo")?.withTintColor(.white, renderingMode: .alwaysOriginal).draw(in: bounds.insetBy(dx: 90, dy: 44))
+                }
+                guard let image = sample.cgImage
+                else { throw URLError(.cannotDecodeContentData) }
+                return image
+            }
+        }
+        #endif
         guard Self.eligible(url) else { throw URLError(.badURL) }
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -128,7 +145,7 @@ struct ChatImageGallery: View {
         if loadedURL == item.url, let image {
             Button { expanded.toggle() } label: {
                 Image(image, scale: 1, label: Text(item.caption)).resizable().scaledToFit()
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).accessibilityIdentifier("gallery.picture")
         } else if failed == item.url {
             VStack {
                 Text("Couldn’t load image")
