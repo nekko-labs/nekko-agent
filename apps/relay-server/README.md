@@ -173,3 +173,10 @@ relay keeps those current:
 The content state carries the phase only, plus an approval's opaque call id and
 risk level so the Allow / Deny buttons work. It never carries text. A room keeps
 at most 64 activities, each for at most 12 hours.
+
+Newer apps show one card for all chats (`register-card`, and `card` /
+`card-start` from the computer; the frames are described in
+`packages/shared/src/remote.ts`). While a phone has a card up, a `quiet` finish
+goes to the card only. Errors and "All done" still notify. If APNs says the card
+is gone (410), the relay forgets its token, sends the one finished entry for what
+it held back, and starts no new card until the phone registers again.

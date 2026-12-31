@@ -32,7 +32,7 @@ class LiveCardTest {
                 chat("w", LiveChatState.WATCHING), chat("r", LiveChatState.WORKING), chat("n", LiveChatState.NEEDS_YOU),
             ),
         )!!
-        assertEquals(listOf("n", "r", "w", "d-new", "d-old", "f"), card.chats.map { it.id })
+        assertEquals(listOf("n", "f", "r", "w", "d-new", "d-old"), card.chats.map { it.id })
         assertEquals("n", card.focusId)
     }
 
@@ -49,14 +49,15 @@ class LiveCardTest {
     }
 
     @Test fun `drops old finished chats`() {
-        val card = build(listOf(chat("old", LiveChatState.DONE, 2 * 3600.0 + 60), chat("older", LiveChatState.FAILED, 5 * 3600.0), chat("ok", LiveChatState.DONE, 2 * 3600.0 - 60)))!!
-        assertEquals(listOf("ok"), card.chats.map { it.id })
+        val card = build(listOf(chat("old", LiveChatState.DONE, 2 * 3600.0 + 60), chat("older", LiveChatState.FAILED, 5 * 3600.0), chat("ok", LiveChatState.DONE, 2 * 3600.0 - 60), chat("new", LiveChatState.DONE, 900.0)))!!
+        assertEquals(listOf("new", "ok"), card.chats.map { it.id })
         assertEquals(0, card.more)
     }
 
     @Test fun `nothing left or level none is no card`() {
         assertNull(build(emptyList()))
         assertNull(build(listOf(chat("old", LiveChatState.DONE, 3 * 3600.0))))
+        assertNull("all done leaves after 15 minutes", build(listOf(chat("a", LiveChatState.DONE, 901.0))))
         assertNull(build(listOf(chat("a", LiveChatState.WORKING)), level = LiveLevel.NONE))
     }
 
@@ -150,6 +151,13 @@ class LiveCardTest {
             assertEquals((o["name"] as JsonPrimitive).content, (o["states"] as JsonArray).map { (it as JsonPrimitive).content }, s.chats.map { it.state.wire })
             val counts = (o["counts"] as? JsonObject)?.mapValues { (_, v) -> (v as JsonPrimitive).int }
             assertEquals("counts: ${o["name"]}", counts, s.counts)
+        }
+        for (c in root["headline"] as JsonArray) {
+            val o = c as JsonObject
+            val h = LiveCardState.from(o["json"]).headline(fixtureNow)
+            val name = (o["name"] as JsonPrimitive).content
+            assertEquals(name, (o["headline"] as JsonPrimitive).content, h.kind.wire)
+            assertEquals(name, (o["chat"] as? JsonPrimitive)?.contentOrNull, h.chat?.id)
         }
         for (c in root["shortTitle"] as JsonArray) {
             val (input, want) = (c as JsonArray).map { (it as JsonPrimitive).content }

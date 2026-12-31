@@ -47,6 +47,10 @@ Approvals and questions are never filtered, including a sub-agent's.
 
 A relay restart starts the count again.
 
+## With the card
+
+While a Live Activity card is up on the iPhone, a quiet finish only updates the card: [one headline](live-card-status-dashboard.md).
+
 ## Not built yet
 
-The one-card Live Activity, Allow and Deny in two steps, Siri and the Side button: Parts 2 to 5 of the design report.
+Siri and the Side button: Parts 3 to 5 of the design report.

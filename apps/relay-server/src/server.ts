@@ -64,8 +64,10 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  *     (Minimal: no title, step or reply; Standard: no reply), and ends it when
  *     the state has no chats; { type:'card-start', state } also starts a card,
  *     once, on a phone with none up and no live socket (one that is open
- *     starts its own). A push that only changes a step goes at priority 5. The card's text passes through the relay
- *     in the clear, as ActivityKit requires.
+ *     starts its own). A push that only changes a step goes at priority 5. The
+ *     card's text passes through the relay in the clear, as ActivityKit requires.
+ *     While a phone has a card up, a `quiet` finish changes the card and not the
+ *     phone's notification; Apple's 410 for the card brings the notification back.
  *
  * Hardening: pairing-key hashes compared in constant time, frame-size cap, a
  * per-connection token-bucket rate limit, client + room caps, and an optional
@@ -222,6 +224,8 @@ interface CardRegistration {
   started?: boolean;
   /** What the card last got, for the next push's priority. */
   last?: CardState;
+  /** A quiet finish went to the card alone: its notification follows if the card turns out to be gone. */
+  skipped?: true;
 }
 
 /** At most this many Live Activities per room, and how long one is kept without an end. */
@@ -407,6 +411,23 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
       const badge = badgeCount(t);
       return pushSender.send(t.token, t.platform, { ...payload, ...(badge !== undefined ? { badge } : {}) }, t.app);
     });
+  };
+  /**
+   * Apple says the phone's card is no longer up: finishes go to its one
+   * notification again, starting with the ones only the card was told. No new
+   * card is started until the phone registers again, since the user may have
+   * swiped this one away.
+   */
+  const cardGone = (code: string, r: Room, deviceId: string, reg: CardRegistration, token: string) => {
+    if (r.cards.get(deviceId) !== reg || reg.token !== token) return;
+    const skipped = reg.skipped;
+    delete reg.token;
+    delete reg.last;
+    delete reg.skipped;
+    reg.started = true;
+    if (!reg.startToken) r.cards.delete(deviceId);
+    const t = r.pushTokens.get(deviceId);
+    if (skipped && t?.ended && !deviceOnline(r, deviceId)) sendEnded(code, t, 'finished', finishedBody(t.ended), 'passive');
   };
   const updateBadges = (r: Room) => {
     const seen = new Set<string>();
@@ -734,7 +755,11 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                   sent.add(targetKey(t));
                   // An agent that never says `idle` keeps the sound, or nothing would make one.
                   const silent = ctrl.quiet !== true ? undefined : kind === 'failed' ? 'active' : 'passive';
-                  sendEnded(code, t, kind, finishedBody(countEnd(t, kind, tag)), silent);
+                  const ended = countEnd(t, kind, tag);
+                  // A card that is up says it already.
+                  const card = r.cards.get(deviceId);
+                  if (silent === 'passive' && card?.token) card.skipped = true;
+                  else sendEnded(code, t, kind, finishedBody(ended), silent);
                 } else if (t.platform === 'ios') {
                   if (sent.has(targetKey(t))) continue;
                   sent.add(targetKey(t));
@@ -801,11 +826,15 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 if (reg.token) {
                   const push: CardPush = { event: ended ? 'end' : 'update', state };
                   push.priority = cardPriority(reg.last, push);
-                  void pushSender.sendCard?.(reg.token, push, reg.app);
+                  const token = reg.token;
+                  void pushSender.sendCard?.(token, push, reg.app).then((sent) => {
+                    if (sent === 'gone') cardGone(code, r, deviceId, reg, token);
+                  });
                   reg.last = state;
                   if (ended) {
                     delete reg.token;
                     delete reg.last;
+                    delete reg.skipped;
                     if (!reg.startToken) r.cards.delete(deviceId);
                   }
                 } else if (start && !ended && !live && reg.startToken && !reg.started) {

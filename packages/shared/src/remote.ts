@@ -290,7 +290,7 @@ export const PUSH_KINDS: readonly PushKind[] = ['needs-you', 'finished', 'failed
 /** The phone channel the relay agent answers itself: a test push to the asking phone. */
 export const PUSH_TEST_CHANNEL = 'push:test';
 
-/** The phone channel the relay agent answers itself: the Live Activity card's level, focus or dismissal (crates/nekko-remote `CARD_CHANNEL`). */
+/** The phone channel the relay agent answers itself: the Live Activity card's level, focus, dismissal or "seen" (crates/nekko-remote `CARD_CHANNEL`). */
 export const CARD_CHANNEL = 'card:set';
 
 /* ------------------------------------------------------------------------- *
@@ -326,7 +326,8 @@ export const CARD_CHANNEL = 'card:set';
  * relay, with its `level` ('minimal' | 'standard' | 'detailed'; 'none' drops
  * the registration) and the computer's id and name for a started card's
  * attributes. Over the sealed connection it tells the computer its level, a
- * chip tap and a closed chat with `CARD_CHANNEL` (`{ level?, focus?, dismiss? }`,
+ * pinned chat, a closed chat and that the user was in the app (errors before
+ * that no longer lead) with `CARD_CHANNEL` (`{ level?, focus?, dismiss?, seen? }`,
  * answered by the relay agent itself). While any phone wants a card the
  * computer builds it with the app's rules (crates/nekko-remote card.rs, both
  * held to fixtures/live-card.json) and sends `card` when it changes; dates are
@@ -335,8 +336,8 @@ export const CARD_CHANNEL = 'card:set';
  * `event: 'update'` to every registered card, or `'end'` when `state.chats`
  * is empty, blanking the title, step and reply at Minimal and the reply at
  * Standard, with step and reply cut to 60 characters and the payload under
- * 4 KB. `card-start` (a run in a chat a phone sent `chat:send`/`chat:queue`
- * to in the last two hours, or one a watch woke) also pushes `event: 'start'`
+ * 4 KB. `card-start` (a run in any chat the phone's list shows, never a
+ * sub-agent's) also pushes `event: 'start'`
  * with `attributes-type: 'NekkoCardAttributes'` to each phone with no card up
  * and no open socket in the room, once until it registers again. A push that
  * only changes a step, a reply or a time goes at APNs priority 5, anything

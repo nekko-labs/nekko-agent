@@ -198,6 +198,7 @@ export function cardForLevel(state: unknown, level: CardLevel): CardState | null
     if (title) chat.title = title;
     if (date(c.finishedAt) !== undefined) chat.finishedAt = c.finishedAt;
     if (date(c.startedAt) !== undefined) chat.startedAt = c.startedAt;
+    if (c.seen === true) chat.seen = true;
     if (id(c.callId)) chat.callId = c.callId;
     if (typeof c.severity === 'string' && SEVERITIES.has(c.severity)) chat.severity = c.severity;
     chats.push(chat);
@@ -246,8 +247,12 @@ export interface PushSender {
   /** `app` is the iPhone app's bundle id when the phone named one the relay allows. */
   send(token: string, platform: 'ios' | 'android', payload: PushPayload, app?: string): Promise<void>;
   sendActivity?(token: string, push: ActivityPush, app?: string): Promise<void>;
-  /** The iPhone's one Live Activity card: `token` is its update token, or its push-to-start token for `start`. */
-  sendCard?(token: string, push: CardPush, app?: string): Promise<void>;
+  /**
+   * The iPhone's one Live Activity card: `token` is its update token, or its
+   * push-to-start token for `start`. 'gone' when Apple says that card is no
+   * longer up (swiped away, or past iOS's 8 hours).
+   */
+  sendCard?(token: string, push: CardPush, app?: string): Promise<'gone' | void>;
   /** A silent push removing a chat's delivered notification (iPhone only). */
   sendDismiss?(token: string, tag: string, app?: string, badge?: number): Promise<void>;
   /** Badge-only APNs alert, not a background wake-up. */
@@ -291,6 +296,16 @@ export function makeApnsJwt(opts: { keyP8: string; keyId: string; teamId: string
   };
 }
 
+/** A push APNs refused, with its HTTP status. */
+class ApnsError extends Error {
+  constructor(
+    readonly status: number,
+    detail: string,
+  ) {
+    super(`APNs ${status}: ${detail}`);
+  }
+}
+
 async function sendApns(
   host: string,
   jwt: string,
@@ -321,7 +336,7 @@ async function sendApns(
     req.on('data', (c) => (data += c));
     req.on('end', () => {
       client.close();
-      status >= 200 && status < 300 ? resolve() : reject(new Error(`APNs ${status}: ${data}`));
+      status >= 200 && status < 300 ? resolve() : reject(new ApnsError(status, data));
     });
     req.on('error', reject);
     req.end(JSON.stringify(body));
@@ -451,6 +466,7 @@ export function createPushSender(env: NodeJS.ProcessEnv = process.env): PushSend
         console.log(`[push] card ${push.event} sent`);
       } catch (e) {
         console.warn(`[push] card send failed: ${(e as Error).message}`);
+        if (e instanceof ApnsError && e.status === 410) return 'gone';
       }
     },
     async send(token, platform, payload, app) {
