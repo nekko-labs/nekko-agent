@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { WorkflowsSnapshot } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { GfSendIcon } from '../../gentleface-icons.js';
 import { ConnectorIcon } from '../../connectorIcons.js';
@@ -52,8 +53,9 @@ function useMeasure(host: React.RefObject<HTMLElement | null>): Measure {
  * drawing of who has which computer, what runs there and the apps it uses.
  * Tapping anything narrows it, and tags the message box with the same thing.
  */
-export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
+export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extra }: {
   page: Page;
+  snapshot?: WorkflowsSnapshot | null;
   /** How Fleet draws your computers now; without it, by whether they are on. */
   looks?: Record<string, Looks>;
   onNew?: () => void;
@@ -63,7 +65,7 @@ export function FlowPage({ page, looks, onNew, onEdit, onRunners, extra }: {
   extra?: (computer: string | undefined) => React.ReactNode;
 }) {
   useTexts();
-  const data = useFlowData(looks);
+  const data = useFlowData(looks, snapshot);
   const scope = useFlowScope();
   const { tags, open, step, saying, draft, camera, enter, tap, openItem, pickStep, out, look, drop } = scope;
   const host = useRef<HTMLDivElement>(null);

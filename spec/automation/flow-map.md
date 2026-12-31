@@ -78,6 +78,10 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - **Other people's computers** show what their organization already shares with you: the computer, whether it is on, and its CI runners. Not their automations, apps or chats.
 - Reading words like "what uses Gmail?" never leaves the computer.
 
+## Returning from Agents (#6192)
+
+Revisiting Automations while a computer is still answering should not queue another copy of the same reads. The map and the editor use one live workflow snapshot. Leaving the page stops its listeners. Once an answer settles, the next visit asks again. Implemented on desktop, pending verification on a real multi-computer account.
+
 ## Done when
 
 - [x] An app used by several automations, computers or people is on the map once, with a line from each.
