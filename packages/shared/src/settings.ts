@@ -688,6 +688,8 @@ export interface AppSettings {
    * tree field by field on load, hence the loose type here.
    */
   commandWall?: CommandWallSetting;
+  /** Fleet's Allocation (fleet-allocation.ts). Written only by `fleet:setAllocation`; absent until it is first set. */
+  fleetAllocation?: import('./fleet-allocation.js').FleetAllocation;
   /**
    * Inbound messaging channels (Telegram bot, …). Each adapter stays off until
    * enabled with an explicit allowlist of chat ids. See messaging.ts.

@@ -71,6 +71,7 @@ mod federation;
 mod feedback;
 mod fleet;
 mod fleet_alerts;
+mod fleet_allocation;
 mod fleet_setup;
 mod folder_trust;
 mod gcp;

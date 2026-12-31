@@ -371,6 +371,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.computersLobby, listener);
     return () => bus.removeListener(IpcEvents.computersLobby, listener);
   },
+  onFleetAllocation: (cb) => {
+    const listener = (_: unknown, now: import('@nekko-agent/shared').FleetAllocation) => cb(now);
+    bus.on(IpcEvents.fleetAllocationChanged, listener);
+    return () => bus.removeListener(IpcEvents.fleetAllocationChanged, listener);
+  },
   onComputersUpdated: (cb) => {
     const listener = () => cb();
     bus.on(IpcEvents.computersUpdated, listener);

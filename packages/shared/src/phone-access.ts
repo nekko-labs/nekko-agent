@@ -196,8 +196,10 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:allocation',
   'fleet:openSetup',
   'fleet:runners',
+  'fleet:setAllocation',
   'git:branches',
   'git:commit',
   'git:commitMessage',
@@ -500,6 +502,19 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  * been idle, its battery or its temperatures.
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
+/**
+ * Fleet's Allocation (#6197): `fleet:allocation` is each computer's part and where the next task of each size
+ * goes, or null while Fleet is off. `fleet:setAllocation` changes one part or who goes first: settings a tap puts
+ * back, so agent class, as the model server's are.
+ */
+export const PHONE_FLEET_READ_CHANNELS: readonly string[] = ['fleet:allocation'];
+export const PHONE_FLEET_ALLOCATION = {
+  computerView: ['form', 'hours', 'id', 'live', 'loaded', 'model', 'name', 'tier', 'when'],
+  hoursView: ['days', 'from', 'to'],
+  sizeView: ['can', 'first', 'size', 'state'],
+  changeKeys: ['hosts', 'preference'],
+  partKeys: ['hours', 'model', 'tier', 'when'],
+} as const;
 export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
 /**
  * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
@@ -518,6 +533,7 @@ export const PHONE_READ_CHANNELS: readonly string[] = [
   ...PHONE_AUTOMATION_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
+  ...PHONE_FLEET_READ_CHANNELS,
   ...PHONE_GIT_READ_CHANNELS,
   ...PHONE_FILES_READ_CHANNELS,
   ...PHONE_TERMINAL_READ_CHANNELS,
@@ -580,6 +596,7 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'workflow:run',
   // Shows Fleet setup on the computer (#5794). It carries nothing and changes nothing; the person sets it up there.
   'fleet:openSetup',
+  'fleet:setAllocation',
 ];
 /** Any paired phone, whatever its switches: which Nekko Agent version it talks to. */
 export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
@@ -633,6 +650,17 @@ export function phoneChannelClass(channel: string): PhoneChannelClass {
   if (PHONE_READ_CHANNELS.includes(channel)) return 'read';
   if (PHONE_OPEN_CHANNELS.includes(channel)) return 'open';
   return null;
+}
+
+/** `fleet:allocation` field by field: null while Fleet is off on the computer. */
+export function phoneFleetAllocationView(result: unknown): unknown {
+  if (!isObj(result)) return null;
+  const rows = (v: unknown, keys: readonly string[]) => (Array.isArray(v) ? v.filter(isObj).map((r) => pick(r, keys) as Record<string, unknown>) : []);
+  return {
+    ...(pick(result, ['preference']) as object),
+    sizes: rows(result.sizes, PHONE_FLEET_ALLOCATION.sizeView),
+    computers: rows(result.computers, PHONE_FLEET_ALLOCATION.computerView).map((c) => (own(c, 'hours') ? { ...c, hours: pick(c.hours, PHONE_FLEET_ALLOCATION.hoursView) } : c)),
+  };
 }
 
 /**
@@ -1442,6 +1470,20 @@ export function screenPhoneCall(
       }
       return {};
     }
+    case 'fleet:setAllocation': {
+      const keys = (v: unknown, allowed: readonly string[], what: string) => {
+        if (!isObj(v)) throw new PhoneAccessError('value-invalid', what);
+        for (const key of Object.keys(v)) if (!allowed.includes(key)) throw new PhoneAccessError('option-denied', key);
+        return v;
+      };
+      const change = keys(args[0], PHONE_FLEET_ALLOCATION.changeKeys, 'allocation');
+      if (own(change, 'hosts')) {
+        if (!isObj(change.hosts)) throw new PhoneAccessError('value-invalid', 'computers');
+        for (const part of Object.values(change.hosts)) keys(part, PHONE_FLEET_ALLOCATION.partKeys, 'computer');
+      }
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
+    }
     case 'engine:settings': {
       if (!isObj(args[0])) throw new PhoneAccessError('value-invalid', 'model server settings');
       for (const key of Object.keys(args[0])) {
@@ -1746,6 +1788,10 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return pick(result, PHONE_MODEL_SERVER_VIEW);
     case 'fleet:openSetup':
       return pick(result, ['shown']);
+    case 'fleet:allocation':
+      return phoneFleetAllocationView(result);
+    case 'fleet:setAllocation':
+      return { saved: true };
     case 'activity:state':
       return pick(result, PHONE_ACTIVITY_VIEW);
     case 'tasks:list':
@@ -2028,7 +2074,7 @@ export async function callFromPhone(
   if (channel === 'settings:get') callArgs = [];
   if (channel === 'system:stats' || channel === 'gpu:stats' || channel === 'engine:status') callArgs = [];
   // The computer's own idle threshold: the phone never sets it.
-  if (channel === 'activity:state') callArgs = [];
+  if (channel === 'activity:state' || channel === 'fleet:allocation') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
   if (channel === 'privacy:preview') callArgs = [args[0], args[1]];
@@ -2126,6 +2172,7 @@ export function phoneAccessPolicy() {
     engineKeys: [...PHONE_ENGINE_KEYS],
     modelServerView: [...PHONE_MODEL_SERVER_VIEW],
     activityView: [...PHONE_ACTIVITY_VIEW],
+    fleetAllocation: PHONE_FLEET_ALLOCATION,
     privacyPreview: { draftChars: PHONE_PRIVACY_PREVIEW.draftChars, findingView: [...PHONE_PRIVACY_PREVIEW.findingView] },
     modelSettingChannels: [...PHONE_MODEL_SETTING_CHANNELS],
     presetPathKeys: [...PHONE_PRESET_PATH_KEYS],

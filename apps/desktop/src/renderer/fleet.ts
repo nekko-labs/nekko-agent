@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { isCloudRelay, type CloudStatus, type ComputerStatus } from '@nekko-agent/shared';
+import { isCloudRelay, type CloudStatus, type ComputerStatus, type FleetAllocation, type FleetAllocationChange } from '@nekko-agent/shared';
 import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
 import { setHasFleet, useStore } from './store.js';
 
@@ -9,7 +9,10 @@ import { setHasFleet, useStore } from './store.js';
  * fleet and the routing preference, set on the Fleet page; which blank chats
  * send through Fleet, chosen under Run on; and the chats Fleet placed, for
  * the Tasks tab and the "Fleet chose" line. Kept in localStorage per profile:
- * it describes this computer's view of the fleet, not the account.
+ * it describes this computer's view of the fleet, not the account. The parts
+ * and the preference are also the profile's `fleetAllocation` setting, which
+ * phones change too (#6197): that one is followed, and the copy here is what
+ * an older engine, which has no such setting, goes by.
  */
 export interface Placement {
   sessionId: string;
@@ -75,6 +78,8 @@ interface FleetState extends FleetSaved {
   /** Why the last Fleet send from a chat did not go, shown above its composer. */
   refused: Record<string, string>;
   load: (profile: string) => void;
+  /** Take the parts and preference as the engine has them; with none there yet, give it the ones kept here. */
+  follow: (shared: FleetAllocation | undefined) => void;
   setPreference: (p: Preference) => void;
   setHost: (id: string, patch: Partial<Omit<Host, 'id' | 'name'>>) => void;
   choose: (sessionId: string, on: boolean) => void;
@@ -97,17 +102,32 @@ const persist = (s: FleetState) => {
   try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
 };
 
+/** Save a change for every window and phone. One that is refused goes back to what is saved. */
+function share(change: FleetAllocationChange): void {
+  window.nekko?.fleetSetAllocation?.(change).catch(() => {
+    const saved = useStore.getState().settings?.fleetAllocation;
+    if (saved) useFleet.getState().follow(saved);
+  });
+}
+
 export const useFleet = create<FleetState>((set, get) => ({
   ...EMPTY,
   profile: null,
   chosen: {},
   refused: {},
   load: (profile) => { if (get().profile !== profile) set({ ...readSaved(profile), profile, chosen: {}, refused: {} }); },
-  setPreference: (preference) => { set({ preference }); persist(get()); },
+  follow: (shared) => {
+    const { preference, hosts } = get();
+    if (shared) { set({ preference: shared.preference, hosts: shared.hosts }); persist(get()); }
+    else if (preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
+  },
+  setPreference: (preference) => { set({ preference }); persist(get()); share({ preference }); },
   setHost: (id, patch) => {
     const prev = get().hosts[id] ?? { model: '', tier: 'Standard' as Tier, dedicated: false };
     set({ hosts: { ...get().hosts, [id]: { ...prev, ...patch } } });
     persist(get());
+    // Hours taken away are said: a missing key would leave them.
+    share({ hosts: { [id]: 'hours' in patch ? { ...patch, hours: patch.hours ?? null } : patch } });
   },
   choose: (sessionId, on) => set(({ chosen, refused }) => {
     const next = { ...chosen };
@@ -185,4 +205,18 @@ export function useHasFleet(): void {
 export function useFleetProfile(): void {
   const profile = useStore((s) => s.settings?.activeProfileId ?? 'default');
   useEffect(() => { useFleet.getState().load(profile); }, [profile]);
+}
+
+/** Keep Fleet's Allocation the one the engine has, whoever changed it (mounted once, in App). */
+export function useSharedAllocation(): void {
+  const profile = useStore((s) => s.settings?.activeProfileId ?? 'default');
+  const known = useStore((s) => !!s.settings), shared = useStore((s) => s.settings?.fleetAllocation);
+  useEffect(() => {
+    if (!known) return;
+    useFleet.getState().load(profile);
+    useFleet.getState().follow(shared);
+  }, [known, profile, shared]);
+  useEffect(() => window.nekko.onFleetAllocation?.((fleetAllocation) => {
+    useStore.setState((s) => (s.settings ? { settings: { ...s.settings, fleetAllocation } } : {}));
+  }), []);
 }
