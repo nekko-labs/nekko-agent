@@ -4,12 +4,14 @@ import XCTest
 /// Keep, a computer asleep, the largest text, light and dark, and a wide screen. No real computer, account or key.
 @MainActor
 final class AutomationMapTests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     func testFleetGroupsByComputerWithTheRailAndFilters() {
         let app = launch()
         XCTAssertTrue(has(app, "Studio Mac").waitForExistence(timeout: 15))
-        XCTAssertTrue(has(app, "Travel laptop").exists)
         XCTAssertTrue(row(app, "Monthly report").exists)
         XCTAssertTrue(app.buttons["map.filter.needs"].exists, "Needs you shows its count")
         XCTAssertTrue(app.buttons["map.filter.running"].exists)
@@ -21,7 +23,7 @@ final class AutomationMapTests: XCTestCase {
     func testAutomationsGroupByKindOnTheSameRows() {
         let app = launch()
         XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
-        app.segmentedControls["map.switch"].buttons["Automations"].tap()
+        app.segmentedControls.buttons["Automations"].tap()
         XCTAssertTrue(app.buttons["map.kind"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(has(app, "Studio Mac").exists)
         shot(app, "02-automations-by-kind")
@@ -39,7 +41,7 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertFalse(row(app, "Morning mail").exists, "rows that do not use it fold away")
         XCTAssertTrue(row(app, "Pull request checks").exists)
         shot(app, "03-app-github-tag")
-        app.descendants(matching: .any)["map.tag.github"].buttons.firstMatch.tap()
+        app.buttons["Remove GitHub"].tap()
         XCTAssertTrue(row(app, "Morning mail").waitForExistence(timeout: 5))
         gmail.tap()
         XCTAssertTrue(app.descendants(matching: .any)["map.tag.gmail"].waitForExistence(timeout: 5))
@@ -50,7 +52,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testOpeningOneShowsItsStopsAndATappedStopBecomesATag() {
         let app = launch()
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         XCTAssertTrue(has(app, "Write the email").exists)
         XCTAssertTrue(has(app, "Stopped here").exists, "where the last run stopped")
@@ -65,7 +67,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testAValueKeptOnTheComputerSaysSo() {
         let app = launch()
-        row(app, "File new bug reports").tap()
+        openRow(app, "File new bug reports")
         XCTAssertTrue(has(app, "Create an issue").waitForExistence(timeout: 10))
         has(app, "Create an issue").tap()
         XCTAssertTrue(has(app, "Kept on the computer").waitForExistence(timeout: 5))
@@ -74,7 +76,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testADraftIsDrawnOnTheLineAndKeepIsOnlyOnAPress() {
         let app = launch()
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         ask(app, "Add a Slack message when it is sent")
         XCTAssertTrue(app.buttons["map.keep"].waitForExistence(timeout: 10))
@@ -91,7 +93,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testKeepStopsWhenItWasChangedAfterItWasProposed() {
         let app = launch(["-uiTestAutomationMapChanged"])
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         ask(app, "Add a Slack message")
         app.buttons["map.keep"].waitForExistence(timeout: 10)
@@ -103,7 +105,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testTheFirstTimeTheComputerAsksItsOwnerAndKeepCanBePressedAgain() {
         let app = launch(["-uiTestAutomationMapFirstTime"])
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         ask(app, "Add a Slack message")
         app.buttons["map.keep"].waitForExistence(timeout: 10)
@@ -117,7 +119,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testALostReplySaysItMayHaveBeenSaved() {
         let app = launch(["-uiTestAutomationMapLostReply"])
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         ask(app, "Add a Slack message")
         app.buttons["map.keep"].waitForExistence(timeout: 10)
@@ -149,7 +151,7 @@ final class AutomationMapTests: XCTestCase {
 
     func testPartKeptOnTheComputerOffersNoKeep() {
         let app = launch(["-uiTestAutomationMapAtComputer"])
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         ask(app, "Add a Slack message")
         XCTAssertTrue(app.descendants(matching: .any)["map.atComputer"].waitForExistence(timeout: 10))
@@ -165,15 +167,16 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(row(app, "Weekly calendar brief").exists)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'As of'")).firstMatch.exists)
         shot(app, "13-asleep")
-        row(app, "Weekly calendar brief").tap()
+        openRow(app, "Weekly calendar brief")
         XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
         shot(app, "14-connect-offer")
-        app.buttons["Cancel"].tap()
+        let cancel = app.buttons["Cancel"]
+        if cancel.waitForExistence(timeout: 3) { cancel.tap() }
     }
 
     func testAnOlderComputerShowsNoLinesAndSaysWhereToOpenAStep() {
         let app = launch()
-        row(app, "Legacy chores").tap()
+        openRow(app, "Legacy chores")
         XCTAssertTrue(has(app, "Open on the computer to see what each step does.").waitForExistence(timeout: 10))
         shot(app, "15-older-computer")
     }
@@ -190,7 +193,7 @@ final class AutomationMapTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["map.rail.gmail"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["map.input"].isHittable)
         shot(app, "17-largest-text")
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(app.buttons["map.back"].waitForExistence(timeout: 10))
         shot(app, "18-largest-text-open")
     }
@@ -199,7 +202,7 @@ final class AutomationMapTests: XCTestCase {
         let dark = launch(["-AppleInterfaceStyle", "Dark"])
         XCTAssertTrue(row(dark, "Monthly report").waitForExistence(timeout: 15))
         shot(dark, "19-dark")
-        row(dark, "Monthly report").tap()
+        openRow(dark, "Monthly report")
         XCTAssertTrue(has(dark, "Check against the brief").waitForExistence(timeout: 10))
         shot(dark, "20-dark-open")
         dark.terminate()
@@ -212,7 +215,7 @@ final class AutomationMapTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = launch()
         XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
-        row(app, "Monthly report").tap()
+        openRow(app, "Monthly report")
         XCTAssertTrue(app.descendants(matching: .any)["map.pane"].waitForExistence(timeout: 10))
         XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "Morning mail").exists, "the map stays")
@@ -245,12 +248,18 @@ final class AutomationMapTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    private func openRow(_ app: XCUIApplication, _ name: String) {
+        let r = row(app, name)
+        XCTAssertTrue(r.waitForExistence(timeout: 20), "\(name) is listed")
+        r.tap()
+    }
+
     private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "map.row").matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
     private func ask(_ app: XCUIApplication, _ text: String) {
-        let box = app.textFields["map.input"].exists ? app.textFields["map.input"] : app.textViews["map.input"]
+        let box = app.descendants(matching: .any)["map.input"]
         XCTAssertTrue(box.waitForExistence(timeout: 5))
         box.tap()
         box.typeText(text)

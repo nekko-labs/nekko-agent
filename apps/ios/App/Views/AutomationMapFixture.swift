@@ -35,16 +35,18 @@ struct AutomationMapFixture: View {
             store.changeSigner = SoftwareChangeSigner()
             store.load()
             let key = "BJ7go4GGB9flqEQfjn77eO+WT5J+xi8WJkMUlZycp+JNohWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE="
+            // The laptop is paired first so the Studio Mac, paired last, is the one that is connected and active.
+            if !ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMapOneComputer") {
+                let second = PairingLink(relayUrl: "wss://fixture.invalid", room: "cccc", key: "00112233445566778899aabbccddeeff", hostKey: String(key.dropLast(2)) + "A=", pair: nil, alts: [])
+                if let id = try? await store.pair(second) {
+                    store.rename(id, to: "Travel laptop")
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMapAsleep") {
+                        store.keepAutomationRows(.init(at: Date().addingTimeInterval(-3 * 3600), rows: MapConnection.laptopRows), for: id)
+                    }
+                }
+            }
             let link = PairingLink(relayUrl: "wss://fixture.invalid", room: "bbbb", key: "00112233445566778899aabbccddeeff", hostKey: key, pair: nil, alts: [])
             if let id = try? await store.pair(link) { store.rename(id, to: "Studio Mac") }
-            let second = PairingLink(relayUrl: "wss://fixture.invalid", room: "cccc", key: "00112233445566778899aabbccddeeff", hostKey: String(key.dropLast(2)) + "A=", pair: nil, alts: [])
-            if !ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMapOneComputer"), let id = try? await store.pair(second) {
-                store.rename(id, to: "Travel laptop")
-                if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMapAsleep") {
-                    store.keepAutomationRows(.init(at: Date().addingTimeInterval(-3 * 3600), rows: MapConnection.laptopRows), for: id)
-                }
-                store.connect(store.computers.first { $0.name == "Studio Mac" }?.id ?? id)
-            }
             for _ in 0..<20 { await Task.yield() }
             await store.refresh()
             ready = true

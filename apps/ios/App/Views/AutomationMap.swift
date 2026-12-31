@@ -58,6 +58,7 @@ struct AutomationMapView: View {
         .task(id: loadKey) { await model.load() }
         .onAppear { model.follow() }
         .onDisappear { model.unfollow() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map.screen")
     }
 
@@ -530,7 +531,7 @@ private struct MapRow: View {
                     HStack(spacing: 8) { stateLabel; whenText }
                     VStack(alignment: .leading, spacing: 2) { stateLabel; whenText }
                 }
-                .padding(.leading, 28)
+                .padding(.leading, 32)
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .padding(.vertical, 6)
