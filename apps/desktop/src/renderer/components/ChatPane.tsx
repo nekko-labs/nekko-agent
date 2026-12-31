@@ -79,7 +79,7 @@ import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../repl
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { isWatchWake, watchEventFilter } from '../agentWatches.js';
-import { useChangedOptions } from './agent-console/continueOptions.js';
+import { composerOptions, useChangedOptions } from './agent-console/continueOptions.js';
 import { EditRequestContext } from './agent-console/editRequest.js';
 import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
 import { AutomationProposals, type AutomationProposalsValue } from './AutomationProposalCard.js';
@@ -162,6 +162,7 @@ import { StatusIcon, type AgentStatus } from './WorkspaceCard.js';
 import { UsageLimitsChip } from './UsageLimitsChip.js';
 import { PaneActions, PaneMetadata, useInPaneFrame } from './PaneFrame.js';
 import { ContextWarning } from './ContextWarning.js';
+import { useCompaction, useCompactionStore } from '../compactionStatus.js';
 import { CacheChip, CacheExpiredNote, CacheGapDivider, useCacheExpired } from './CacheExpiry.js';
 import { cacheTtlLookup, chatCache, coldPrompts } from '../promptCache.js';
 import { usePrivacyPreviewFetch } from './PrivacyShield.js';
@@ -710,6 +711,18 @@ const voiceTaskNotYet = (label: string) => `${label} needs a voice model this bu
 
 // A double click or Enter can arrive while the first model pick is pending.
 const firstDraftAttempts = new Set<string>();
+// Shared by every mounted pane for this chat; locked before the first await.
+const recoveryAttempts = new Set<string>();
+type RecoveryChoice = 'lightweight' | 'compact';
+
+function recoveryOptions(session: Session) {
+  return JSON.stringify([composerOptions(session, session.providerId ?? '', session.modelId ?? ''),
+    session.autoModel, session.turnFailure, session.incognito, session.archivedAt, session.queue, session.activeRun]);
+}
+
+function sameRecoveryTranscript(before: Session, after: Session) {
+  return JSON.stringify(before.messages) === JSON.stringify(after.messages);
+}
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -2321,6 +2334,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
   const send = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+    if (recoveryAttempts.has(sessionId)) return false;
     // Saved prompts still staged in the `/` menu go into the box first; that is the whole send.
     if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
@@ -2731,32 +2745,78 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     composerRef.current?.focus();
   };
 
-  // Carry on from a reply that stopped part-way. The transcript is left exactly
-  // as it is: every step already taken, and every tool result it produced, stays
-  // and is retained for the retry.
-  const resumeRun = async () => {
-    // Resolve the model against the prompt this run is still working on, so Auto
-    // mode picks the same tier it picked when the run started.
-    const lastUser = [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user');
-    const text = lastUser?.content ?? '';
-    const brain = requireBrain(text, modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null);
-    if (!brain) return;
-    setErrorNotice(null);
-    beginResumedRun(sessionId, session?.messages.at(-1)?.id);
-    beginTurn();
+  const [recovering, setRecovering] = useState<RecoveryChoice | null>(null);
+  const latestRecovery = useRef<{ session: Session; notice: string; provider: ProviderConfig; compact: boolean } | null>(null);
+
+  // Carry on without appending a new prompt. The alternate paths use the saved
+  // route only and re-read the host before any model work and after compaction.
+  const resumeRun = async (choice?: RecoveryChoice) => {
+    if (recoveryAttempts.has(sessionId) || streamingRef.current) return;
+    const initial = latestRecovery.current;
+    if (choice && (!initial || (choice === 'compact' && !initial.compact))) return;
+    recoveryAttempts.add(sessionId);
+    if (choice) setRecovering(choice);
+    let began = false;
+    let resumedNotice = errorNotice;
     try {
+      let brain: { providerId: string; modelId: string } | null;
+      let anchor = session?.messages.at(-1)?.id;
+      if (choice && initial) {
+        const before = initial.session;
+        const changed = () => new Error(tx('The chat changed. Review it before continuing.'));
+        const options = recoveryOptions(before);
+        const readIdle = async (expected: Session) => {
+          const [fresh, running] = await Promise.all([window.nekko.getSession(sessionId), window.nekko.runningSessions()]);
+          const current = latestRecovery.current;
+          if (streamingRef.current || finalizingReply.current || getLiveRun(sessionId) || running.includes(sessionId)
+            || useCompactionStore.getState().bySession[sessionId]?.state === 'running'
+            || !current || current.notice !== initial.notice || current.provider !== initial.provider
+            || recoveryOptions(current.session) !== options
+            || (!sameRecoveryTranscript(current.session, before) && !sameRecoveryTranscript(current.session, expected))
+            || !fresh || fresh.id !== sessionId || fresh.updatedAt !== expected.updatedAt || recoveryOptions(fresh) !== options || !sameRecoveryTranscript(fresh, expected)) throw changed();
+          return fresh;
+        };
+        await readIdle(before);
+        if (choice === 'compact') {
+          const landed = await window.nekko.compactSession(sessionId);
+          const ids = new Set(before.messages.map(m => m.id));
+          const prompt = [...before.messages].reverse().find(m => m.role === 'user');
+          const added = landed?.messages.filter(m => !ids.has(m.id));
+          if (!landed || landed.id !== sessionId || added?.length !== 1 || !added[0].compaction || added[0].compaction.by
+            || !added[0].content.trim() || landed.messages.at(-1)?.id !== anchor
+            || !prompt || landed.messages.indexOf(added[0]) >= landed.messages.findIndex(m => m.id === prompt.id)
+            || !sameRecoveryTranscript(before, { ...landed, messages: landed.messages.filter(m => ids.has(m.id)) })) throw changed();
+          const fresh = await readIdle(landed);
+          putCachedSession(fresh);
+          setSession(fresh);
+          refreshCtxRef.current();
+          anchor = fresh.messages.at(-1)?.id;
+        }
+        resumedNotice = initial.notice;
+        brain = { providerId: before.providerId!, modelId: before.modelId! };
+        modelForCostRef.current = brain.modelId;
+      } else {
+        // Resolve Auto against the prompt this run is still working on.
+        const text = [...(session?.messages ?? [])].reverse().find(m => m.role === 'user')?.content ?? '';
+        brain = requireBrain(text, modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null);
+      }
+      if (!brain || streamingRef.current) return;
+      beginResumedRun(sessionId, anchor);
+      beginTurn();
+      began = true;
       await window.nekko.sendChat({
-        sessionId,
-        providerId: brain.providerId,
-        modelId: brain.modelId,
-        text: '',
-        resume: true,
+        sessionId, ...brain, text: '', resume: true,
+        ...(choice === 'lightweight' ? { lightweightRecovery: true } : {}),
       });
     } catch (error) {
-      clearLiveRun(sessionId);
-      streamingRef.current = false;
-      setStreaming(false);
+      if (began && streamingRef.current) {
+        endTurn();
+        setErrorNotice(current => current ?? resumedNotice);
+      }
       useStore.getState().pushToast('error', tx('Could not carry on: {error}', { error: String(error) }));
+    } finally {
+      recoveryAttempts.delete(sessionId);
+      if (choice) setRecovering(null);
     }
   };
 
@@ -3746,6 +3806,33 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   } : null), [messages, automationAnswers, proposalsAnswerable, sessionId]);
   // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
   const rowsReadOnly = !!preview || transcriptReadOnly(readOnly, session);
+  const compaction = useCompaction(sessionId);
+  const hasOlderTurns = useMemo(() => {
+    let prompts = 0;
+    // When the active history has fewer than three turns, the existing
+    // compaction planner may summarize the unfinished request itself.
+    const messages = session?.messages ?? [];
+    for (let i = messages.length - 1; i >= 0 && !messages[i].compaction; i--) {
+      if (messages[i].role === 'user' && ++prompts === 3) return true;
+    }
+    return false;
+  }, [session?.messages]);
+  const recoveryOffer = canContinueReply && errorNotice && session?.id === sessionId && activeProvider?.enabled
+    && activeProvider.kind !== CLAUDE_CODE_PROVIDER_KIND && activeProvider.kind !== 'acp-agent'
+    && !!modelId && modelId !== AUTO_MODEL_ID && !session.autoModel && session.modelId === modelId && session.providerId === providerId
+    && !rowsReadOnly && !computer && !remoteBlock && !otherProfile && !session.savedCopy && !session.archivedAt
+    && !session.activeRun && !session.turnFailure?.continueAt && !session.queue?.length
+    && !approval && !secretAsk && !held && !pending && !changedSinceTurn.length
+    && !imageMode && !voiceMode && !videoMode && surface !== 'transcript'
+    && (() => {
+      const interruption = describeInterruption(errorNotice, true, activeProvider.label, activeProvider.kind);
+      return interruption.continues && !interruption.signInExpired && !interruption.needsFolder;
+    })() ? { session, notice: errorNotice, provider: activeProvider, compact: !session.incognito && hasOlderTurns } : null;
+  useLayoutEffect(() => {
+    latestRecovery.current = recoveryOffer;
+    return () => { latestRecovery.current = null; };
+  }, [recoveryOffer]);
+
   const renderRow = useCallback(
     (row: TranscriptRow) => (
       <TranscriptRowView
@@ -4326,9 +4413,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           ? `${interruption.reason} ${tx('Its work so far is saved; its parent chat can resume it.')}`
                           : signedIn
                             ? <span data-notice-signed-in>{signedIn.who ? tx('Claude Code is signed in as {who}.', { who: signedIn.who }) : tx('Claude Code is signed in.')} {ctx ? tx('Retry sends your message again, approximately {n} input context tokens.', { n: ctxUsed.toLocaleString() }) : tx('Retry sends your message again.')}</span>
-                          : <>{interruption.detail} {ctx && (interruption.continues ? tx('Continuing sends approximately {n} input context tokens.', { n: ctxUsed.toLocaleString() }) : tx('Retrying sends approximately {n} input context tokens.', { n: ctxUsed.toLocaleString() }))} {tx('Provider caching and billing vary.')}</>}
+                          : <>{interruption.detail} {ctx && !recoveryOffer && (interruption.continues ? tx('Continuing sends approximately {n} input context tokens.', { n: ctxUsed.toLocaleString() }) : tx('Retrying sends approximately {n} input context tokens.', { n: ctxUsed.toLocaleString() }))} {!recoveryOffer && tx('Provider caching and billing vary.')}</>}
                       </span>
-                      <button className="shrink-0 rounded-sm p-0.5 text-ink-faint hover:text-ink" title={tx('Dismiss')} onClick={() => {
+                      <button className="shrink-0 rounded-sm p-0.5 text-ink-faint hover:text-ink" title={tx('Dismiss')} disabled={!!recovering} onClick={() => {
                         setDismissedInterruption(lastMsgId ?? null);
                         setErrorNotice(null);
                         void window.nekko.setSessionOptions(sessionId, { turnFailure: null }).catch(() => {});
@@ -4360,17 +4447,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     )}
                     {hasPrompt && (
                       <button className={`btn ${interruption.signInExpired && !signedIn || interruption.needsFolder && !session?.workspaceId ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
-                        data-notice-resume
+                        data-notice-resume disabled={!!recovering}
                         title={!interruption.continues ? tx('Retry using the saved conversation and work')
                           : changedSinceTurn.length ? tx('Continue from here with what you changed: {what}', { what: changedSinceTurn.join(', ') })
                           : tx('Continue from here')} onClick={() => void resumeRun()}>
                         {!interruption.continues ? tx('Retry') : changedSinceTurn.length ? tx('Continue with changes') : tx('Continue')}
                       </button>
                     )}
+                    {recoveryOffer && (recovering || compaction?.state !== 'running') && <>
+                      <button type="button" className="btn btn-ghost shrink-0" data-notice-lightweight disabled={!!recovering}
+                        title={tx('Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.')}
+                        onClick={() => void resumeRun('lightweight')}>{tx('Lightweight continue')}</button>
+                      {recoveryOffer.compact && <button type="button" className="btn btn-ghost shrink-0" data-notice-compact disabled={!!recovering}
+                        title={tx('Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.')}
+                        onClick={() => void resumeRun('compact')}>{tx('Compact & Continue')}</button>}
+                    </>}
                     {recoveryChoice && !settings?.automaticRecovery && (['chat', 'app'] as const).map(scope => {
                       const here = scope === 'chat';
                       if (here && recoverHere) return null;
-                      return <button key={scope} type="button" className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs"
+                      return <button key={scope} type="button" disabled={!!recovering} className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs"
                         title={tx('Continue now and retry future interruptions automatically. Provider charges may apply.')}
                         onClick={async (event) => {
                           const button = event.currentTarget;
@@ -4386,7 +4481,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         }}>{here ? tx('Auto-recover this agent') : tx('Auto-recover all agents')}</button>;
                     })}
                     {editable && (
-                      <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-edit
+                      <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-edit disabled={!!recovering}
                         title={tx('Edit your message and send it again; this reply is replaced')}
                         onClick={() => editMessage(lastPrompt.id)}>
                         {tx('Edit message')}
@@ -4399,15 +4494,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         {tx('Ask parent to resume')}
                       </button>
                     )}
-                    <ContinueAtReset resetAt={resetAt} armedAt={armedAt} now={now} onSchedule={scheduleContinue} />
+                    {!recovering && <ContinueAtReset resetAt={resetAt} armedAt={armedAt} now={now} onSchedule={scheduleContinue} />}
                     {cuts.deleteLast && !readOnly && !subagent && (
-                      <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-delete
+                      <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-delete disabled={!!recovering}
                         title={tx('Delete your last message and anything after it, then write it again (for example without the picture)')}
                         onClick={() => onDelete(cuts.deleteLast!.id)}>
                         {tx('Delete last message')}
                       </button>
                     )}
                     </div>
+                    {recovering && <span className="text-ink-soft fade-in" role="status">{recovering === 'compact' ? tx('Compacting before continuing…') : tx('Checking the chat before continuing…')}</span>}
                   </div>
                   );
                 })()}
@@ -4420,7 +4516,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     baseUsed={ctxUsed}
                     windowTokens={selectedModelInfo?.contextLength ?? ctx?.contextWindow ?? 0}
                     session={session}
-                    streaming={streaming}
+                    streaming={streaming || !!recovering}
                     onCompacted={onCompacted}
                   />
                 )}
