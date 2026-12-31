@@ -560,6 +560,7 @@
   "Browse on demand": "按需浏览",
   "Browse resources": "浏览资源",
   "Browse {source}": "浏览 {source}",
+  "Browser": "浏览器",
   "Browser caches the app rebuilds as it goes": "浏览器缓存，应用会随用随重建",
   "Browser origins (CORS)": "浏览器来源（CORS）",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "浏览和下载模型，以及安装 llama.cpp、MLX 和语音组件。",

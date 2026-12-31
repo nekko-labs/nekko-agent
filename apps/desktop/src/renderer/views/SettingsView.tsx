@@ -27,6 +27,7 @@ import { AccountPage } from '../components/account/AccountPage.js';
 import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
 import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
+import { BrowserSettings } from '../components/BrowserSettings.js';
 import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
 import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
@@ -553,6 +554,9 @@ export function SettingsView() {
                 </SettingsPanel>
                 <SettingsPanel id="connections" title={tx('Connections')} Icon={GlobeIcon} line={settings.connections?.allOff ? tx('All connections off') : tx('On')} attention={settings.connections?.allOff === true}>
                   <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>
+                </SettingsPanel>
+                <SettingsPanel id="browser" title={tx('Browser')} Icon={GlobeIcon}>
+                  <ErrorBoundary label="Browser"><BrowserSettings settings={settings} update={update} /></ErrorBoundary>
                 </SettingsPanel>
               </div>
             </SettingsGroup>

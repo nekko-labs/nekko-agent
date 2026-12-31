@@ -560,6 +560,7 @@
   "Browse on demand": "Parcourez à la demande",
   "Browse resources": "Parcourir les ressources",
   "Browse {source}": "Parcourir {source}",
+  "Browser": "Navigateur",
   "Browser caches the app rebuilds as it goes": "Caches du navigateur que l’app reconstruit au fur et à mesure",
   "Browser origins (CORS)": "Origines de navigateur (CORS)",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "La consultation et le téléchargement de modèles, et l’installation de llama.cpp, MLX et de la voix.",

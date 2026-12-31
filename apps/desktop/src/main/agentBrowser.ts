@@ -13,6 +13,7 @@ import { nativeDriver } from './agentNativeDriver.js';
 import { isAllowedNavigation } from './agentCdpTransport.js';
 import { describeLogs, runPageAction, watchPage, type PageLogEntry } from './agentBrowserActions.js';
 import { findStop, hostInSites, hostOf, navigationStop, refsFromSnapshot, stringList, type Stop } from './agentBrowserStops.js';
+import { sitesOfCookies } from '../webTaskBrowser.js';
 import { phaseRecorder, untimed, type BrowserTiming, type PhaseMark } from './agentBrowserTiming.js';
 
 export type { BrowserTiming } from './agentBrowserTiming.js';
@@ -239,7 +240,7 @@ export async function startAgentBrowser(options: {
   downloadSettleMs?: number;
   /** Called once per chat's partition: Settings > Connections' request guard. */
   guard?: (session: Electron.Session) => void;
-} = {}): Promise<{ url: string; token: string; close: () => void }> {
+} = {}): Promise<{ url: string; token: string; close: () => void; /** The sites the browser that keeps sign-ins holds something for. */ signedInSites: () => Promise<string[]>; /** Forget one site's sign-in there, or every site's. */ signOut: (site?: string) => Promise<void> }> {
   const createDriver = options.driver ?? nativeDriver;
   const token = randomBytes(32).toString('hex');
   const chats = new Map<string, ChatBrowser>();
@@ -448,20 +449,30 @@ export async function startAgentBrowser(options: {
     return state;
   };
 
+  /** Forget one site's sign-in in the kept browser, or every site's. Asked by the agent (after approval) or by Settings > Browser. */
+  const signOut = async (site?: string): Promise<void> => {
+    // Open pages hold what they loaded; close them before clearing.
+    for (const [id, chat] of [...chats]) if (chat.kept) closeChat(id);
+    const kept = keptSession();
+    if (!kept) throw new Error('The browser that keeps sign-ins is not available.');
+    if (!site) { await kept.clearStorageData(); return; }
+    const cookies = await kept.cookies.get({ domain: site });
+    await Promise.all(cookies.map((c) => kept.cookies.remove(`http${c.secure ? 's' : ''}://${(c.domain ?? site).replace(/^\./, '')}${c.path ?? '/'}`, c.name)));
+    for (const origin of [`https://${site}`, `https://www.${site}`]) await kept.clearStorageData({ origin });
+  };
+
+  /** The sites the kept browser holds something for (Settings > Browser). */
+  const signedInSites = async (): Promise<string[]> => {
+    try { return sitesOfCookies(await keptSession()?.cookies.get({}) ?? []); } catch { return []; }
+  };
+
   /** The web task requests that are not page actions: where the tab is, the sign-in hand-over, signing out. */
   async function webTask(sessionId: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const op = input.op;
     if (op === 'signOut') {
       const site = typeof input.site === 'string' && input.site ? input.site : undefined;
-      // Open pages hold what they loaded; close them before clearing.
-      for (const [id, chat] of [...chats]) if (chat.kept) closeChat(id);
-      const kept = keptSession();
-      if (!kept) throw new Error('The browser that keeps sign-ins is not available.');
-      if (!site) { await kept.clearStorageData(); return { output: 'Signed out of every site.' }; }
-      const cookies = await kept.cookies.get({ domain: site });
-      await Promise.all(cookies.map((c) => kept.cookies.remove(`http${c.secure ? 's' : ''}://${(c.domain ?? site).replace(/^\./, '')}${c.path ?? '/'}`, c.name)));
-      for (const origin of [`https://${site}`, `https://www.${site}`]) await kept.clearStorageData({ origin });
-      return { output: `Signed out of ${site}.` };
+      await signOut(site);
+      return { output: site ? `Signed out of ${site}.` : 'Signed out of every site.' };
     }
     const chat = chats.get(sessionId);
     if (op === 'downloadDrop' || op === 'downloadSave') {
@@ -691,5 +702,5 @@ export async function startAgentBrowser(options: {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Browser bridge did not start.');
   recorderUrl = `http://127.0.0.1:${address.port}${recorderPath}`;
-  return { url: `http://127.0.0.1:${address.port}/`, token, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); if (holdDir) { try { rmSync(holdDir, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ } } server.close(); } };
+  return { url: `http://127.0.0.1:${address.port}/`, token, signedInSites, signOut, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); if (holdDir) { try { rmSync(holdDir, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ } } server.close(); } };
 }

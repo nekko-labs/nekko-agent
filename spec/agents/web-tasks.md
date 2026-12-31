@@ -78,7 +78,7 @@ Limits known today:
 
 ## Downloads
 
-`[implemented 2026-12-30: holding, asking, saving, the standing choices and the buttons on the download card that set them. Seeing and undoing a choice is planned with Settings > Browser]`
+`[implemented 2026-12-30: holding, asking, saving, the standing choices and the buttons on the download card that set them. A choice is seen and taken back in Settings > Browser]`
 
 A page of a web task may start a download: an invoice, an export, a receipt.
 
@@ -93,7 +93,7 @@ Limits known today:
 
 - The kind of a file is judged by its name, not its contents. A harmful file named `.pdf` is saved like a PDF; nothing here opens or runs what it saves.
 - The file is fetched before the person answers, as a browser does while it shows its own prompt. Declining deletes it.
-- The standing choices can be set from the download card; seeing and undoing them waits for Settings > Browser.
+- A standing choice is set from the download card and taken back in Settings > Browser.
 
 ## The prompts as cards
 
@@ -109,6 +109,23 @@ Each web task prompt says what it is about, so the person reads a card and not a
 - **Paying and passwords are never one keypress away.** Y approves the other cards; on these two it does nothing. N and Esc always say no.
 - **Why not.** Under the buttons, one optional tap says no with a reason: I didn't ask for this, Wrong amount or item, I'll do it myself, Not now, I don't trust it with this. Each card offers only the reasons that can be true of it. The reason is one of these fixed five; it goes into the chat's audit trail and the agent is told in fixed words, so it can ask what was wanted instead of trying again. Anything that is not one of the five is dropped by the engine and never reaches the model.
 - A prompt the app does not recognise (a newer engine, a damaged message) shows as the plain prompt.
+
+## Settings > Browser
+
+`[implemented 2026-12-30 on the desktop: the panel is captured in a hidden window from made-up data; the list and sign out are tested against a scripted cookie jar, not a real profile]`
+
+Under Settings > Safety, a Browser panel for the agent's own browser.
+
+- **Signed-in sites.** Every site the kept browser holds something for, with Sign out for one and Sign out of all. Signing out closes the browser's open pages first. The list is read on this computer only: the Local Web UI and a phone say to open the app on the computer.
+- **Never use.** Sites a web task may not open. Like download permissions, this list stays on this computer and does not sync. A task that names one, or names a site that would cover one, does not start, and a step that would go to one mid-task is refused without asking: the agent is told the person blocked it and not to reach it another way. A site covers its subdomains. "Never use" on a signed-in site also signs it out.
+- **Downloads.** Save safe files without asking, on or off, and each "always from this site" choice with Ask again to take it back.
+- These are app settings a phone cannot change.
+
+Limits known today:
+
+- The list shows sites with a cookie in the kept browser, which is wider than "signed in": a site visited without signing in appears too.
+- The never-use list is read when a turn starts, so a site added mid-turn applies from the next message.
+- A site reached only through another tool (`fetch_url`, a connector) is not covered by Never use.
 
 ## Usage reports
 
@@ -148,14 +165,13 @@ Implemented:
 - An approval that asks in every mode for the built-in tools (`Approver::approve_always`).
 - The kept profile, the sign-in hand-over and signing out (`sign_in`, `sign_out`; `agentBrowser.ts`).
 - The prompts as cards (`WebTaskCard.tsx`), what each is about as data (`packages/shared/src/web-task.ts`, `Approver::approve_detailed`), and the reason for a no (`Approver::decline_reason`).
+- Settings > Browser (`BrowserSettings.tsx`; the window shell's `webTask:signedInSites` and `webTask:signOut`), and the never-use list (`webTaskBlockedSites`, `web_task::blocked_site`).
 - Usage reports: one `web_task_prompt` event per prompt (`crates/nekkod/src/web_task_report.rs`).
 - Downloads: held by the bridge, asked by the engine (`Approver::approve_download`), saved to the chat's folder; the `webTaskDownloads` setting.
 
 Planned, each its own change:
 
 - **Watch, Pause and Take over.** A live view of the browser beside the chat, pausing the task, and taking the window over outside a sign-in.
-- **The download choices in Settings > Browser**, to see and undo them. They can already be set from the download card.
 - **More in usage reports.** The kind of site (never its name), a task ending, a take-over, and a PostHog dashboard for the answers and reasons.
 - **Phone.** A stop arrives as a notification and can be approved or skipped there.
-- **Settings > Browser.** The sites the agent is signed in to, a rule for each (including never use), sign out of one or all, and the download choice.
 - **Screen control (beta).** Off by default, limited to apps the person picks, with the same stops.

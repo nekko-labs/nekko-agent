@@ -723,3 +723,26 @@ async fn the_reason_for_a_no_is_passed_to_the_model_in_fixed_words() {
     let out = run(&ctx2, &bridge, &browsers, click()).await;
     assert!(!out["output"].as_str().unwrap().contains("Ignore"), "{out}");
 }
+
+#[tokio::test]
+async fn a_site_the_person_blocked_is_refused_without_asking() {
+    let person = Person::new(true, true);
+    let mut ctx = ctx(&person);
+    ctx.web_task_blocked = vec!["mail.example.com".into()];
+    let browsers = Browsers::new();
+    let bridge = Scripted::new(&[stop("site", "", "mail.example.com")]);
+    // A task that names it, or would cover it, does not start.
+    for named in ["mail.example.com", "example.com"] {
+        let out = run(&ctx, &bridge, &browsers, task(json!([named]))).await;
+        assert!(failed(&out));
+        assert!(out["output"].as_str().unwrap().contains("never to use mail.example.com"), "{out}");
+    }
+    // A step that would go there mid-task stops there.
+    run(&ctx, &bridge, &browsers, task(json!(["fly.io"]))).await;
+    person.asked();
+    let out = run(&ctx, &bridge, &browsers, click()).await;
+    assert!(failed(&out));
+    assert!(out["output"].as_str().unwrap().contains("never to use mail.example.com"), "{out}");
+    assert!(person.asked().is_empty(), "nobody is asked about a blocked site");
+    assert_eq!(bridge.requests().len(), 1, "the step is not sent again");
+}

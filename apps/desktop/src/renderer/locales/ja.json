@@ -560,6 +560,7 @@
   "Browse on demand": "必要なときに見る",
   "Browse resources": "リソースを見る",
   "Browse {source}": "{source} を見る",
+  "Browser": "ブラウザー",
   "Browser caches the app rebuilds as it goes": "アプリが使いながら作り直すブラウザーキャッシュ",
   "Browser origins (CORS)": "ブラウザーのオリジン(CORS)",
   "Browsing and downloading models, and installing llama.cpp, MLX and voice.": "モデルの閲覧とダウンロード、llama.cpp、MLX、音声機能のインストールです。",

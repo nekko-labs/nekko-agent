@@ -4633,6 +4633,14 @@ fn native_context(
     ctx.workspaces = serde_json::from_value(Value::Array(ws)).ok()?;
     ctx.mode = serde_json::from_value(json!(mode)).ok()?;
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
+    // "Never use" in Settings > Browser (spec/agents/web-tasks.md).
+    ctx.web_task_blocked = settings
+        .get("webTaskBlockedSites")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter().filter_map(Value::as_str).filter_map(|s| nekko_web::web_task::normalize_site(s).ok()).collect()
+        })
+        .unwrap_or_default();
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
     // Other profiles' folders, refused in every mode and never offered for approval.

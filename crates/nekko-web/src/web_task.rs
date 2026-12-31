@@ -118,6 +118,24 @@ pub fn host_in_sites(host: &str, sites: &[String]) -> bool {
         .any(|site| host == site || (!is_ip(site) && site != "localhost" && host.ends_with(&format!(".{site}"))))
 }
 
+/// The site the person said never to use that `site` is, contains or sits
+/// under, if any: naming `fly.io` is refused when `billing.fly.io` is
+/// blocked, because the task would cover it.
+pub fn blocked_site<'a>(site: &str, blocked: &'a [String]) -> Option<&'a str> {
+    let one = [site.to_string()];
+    blocked
+        .iter()
+        .map(String::as_str)
+        .find(|b| host_in_sites(site, std::slice::from_ref(&b.to_string())) || host_in_sites(b, &one))
+}
+
+/// What the model is told about a site the person blocked.
+pub fn blocked_reason(site: &str) -> String {
+    format!(
+        "The person has told Nekko never to use {site} (Settings > Browser). Do not open it another way. Carry on without it, or tell them what you could not do."
+    )
+}
+
 /// What the bridge stopped for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopKind {
@@ -512,5 +530,16 @@ mod tests {
         let said = declined_because(StopKind::Pay, Some("wrong_item"));
         assert!(said.starts_with(&plain) && said.contains("the amount or the item is wrong"), "{said}");
         assert_eq!(DECLINE_REASONS.len(), 5);
+    }
+
+    #[test]
+    fn a_blocked_site_covers_its_subdomains_and_any_task_that_would_cover_it() {
+        let blocked = sites(&["mail.example.com", "bank.example"]);
+        assert_eq!(blocked_site("bank.example", &blocked), Some("bank.example"));
+        assert_eq!(blocked_site("www.bank.example", &blocked), Some("bank.example"));
+        assert_eq!(blocked_site("login.bank.example", &blocked), Some("bank.example"));
+        assert_eq!(blocked_site("example.com", &blocked), Some("mail.example.com"), "the task would cover it");
+        assert_eq!(blocked_site("docs.example.com", &blocked), None);
+        assert_eq!(blocked_site("fly.io", &[]), None);
     }
 }
