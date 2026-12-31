@@ -102,6 +102,8 @@ Settings > Look and layout > In a chat > **Working steps** decides how much of e
 - **Always show**: every chat shows its steps, as before.
 - **Always fold**: every chat folds them.
 
+The choice matters while a reply is being written: finished steps fold to one line either way. To see the difference, open **Customization** from the account menu and scroll to **Working steps**, where two sample chats play each choice.
+
 A folded summary still opens with a click. The setting is kept on this computer.
 
 

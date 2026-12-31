@@ -7,6 +7,21 @@ area: desktop
 
 Status: ready checkpoint for PR #2055; not yet released. Remaining visual/full-suite verification is explicitly deferred by Philip, not claimed complete.
 
+## Experience, redesigned (2026-12-31)
+
+Issue #6210.
+
+Philip asked to move themes to the top, then tone with inline illustrations of how each one feels, and to move working steps to the end with a real, visual example that animates between its states. He approved the design in nekko-brain (`nekko-designs/customize-experience-design.html`).
+
+**Status `[implemented on the desktop and Local Web UI, unit-tested and captured in a hidden window]`.** The phones keep their own Customize pages ([gaps](../phone/ios-and-android-stay-in-step.md)). The rest of this file is the page's history.
+
+- **Order:** Theme, Tone, How agents work, What shows, Working steps. The page has no introduction of its own and no rules between sections.
+- **Theme:** every palette together, seasonal and plugin ones too, with the light and dark switch on the heading's row. Custom colors is a disclosure under them, beside the link to text size and accessibility.
+- **Tone** (`ToneChoice.tsx`, `ToneArt.tsx`): five choices, each a pixel drawing of Nekko: Default with a plain speech bubble, Friendly waving with hearts, Professional with glasses, a tie and a signed page, Concise with one check mark, Explanatory pointing at a diagram. A drawing plays once when it is pointed at or picked. One sample question under them is answered in the picked tone; the replies are fixed texts, not model output. What is saved has not changed: the `<nekko-tone>` block described below. A save that fails returns to the saved tone, with the usual notice.
+- **Working steps** (`WorkingStepsExample.tsx`): the three choices over two sample chats, a coding request and any other chat. Their steps arrive one by one when the section is first scrolled to, or with **Play again**. Picking a choice opens or folds the steps in each chat, by the same rule real chats use (`stepsFolded`). The samples stay mid-reply, because that is the only time the choice shows: finished steps fold to one line in every mode, and the help line says so.
+- Both groups are radio groups: one tab stop, arrow keys, Home and End. Reduced motion shows the finished drawings and all the steps at once.
+- Settings > Look and layout keeps its plain Working steps list.
+
 ## Requested experience
 
 A destination shared by desktop and iPhone, inspired by the supplied tabbed reference: **Experience** first, then **Connectors**, then **Skills**. The reference images are design references, not implementation evidence. Experience covers presentation and agent behavior, including tone, Simple/Detailed output and monitors. A labeled Simple/Detailed sliding selector sits at the top of View options. It is not a third Custom mode.
