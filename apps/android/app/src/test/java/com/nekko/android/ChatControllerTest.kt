@@ -93,6 +93,33 @@ class ChatControllerTest {
         assertTrue(caller.calls.none { it.channel == Channels.SESSION_GET })
     }
 
+    @Test
+    fun `one load reads on until there are several prompts, and keeps what arrived when a read fails`() = runTest {
+        // Every tenth message is a prompt, the rest tool steps; the computer sends 20 a page.
+        var broken = false
+        fun page(before: Int): JsonObject {
+            val start = maxOf(0, before - 20)
+            return JsonObject(session((start until before).map { msg("$it", if (it % 10 == 0) "user" else "tool", "") }) + ("omittedMessages" to JsonPrimitive(start)))
+        }
+        val caller = object : FakeCaller({ c ->
+            val before = c.args.getOrNull(1)?.jsonPrimitive?.content?.toInt()
+            when {
+                c.channel != Channels.SESSION_PAGE -> JsonNull
+                broken && before == 100 -> error("busy")
+                else -> page(before ?: 200)
+            }
+        }) { override val sessionPages = true }
+        val chat = controller(caller)
+        chat.reload()
+        chat.loadEarlier()
+        assertEquals((120 until 200).map { "$it" }, chat.state.value.session!!.messages.map { it.id })
+        broken = true
+        chat.loadEarlier()
+        assertEquals(100, chat.state.value.session!!.omittedMessages)
+        assertTrue(chat.state.value.earlierFailed)
+        assertFalse(chat.state.value.loadingEarlier)
+    }
+
     private val approval = Approval(ToolCall("call-1", "bash", buildJsonObject { put("command", "rm -rf build") }), "deletes files", Severity.HIGH)
     private val question = AskRequest(
         "ask-1",

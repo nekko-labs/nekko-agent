@@ -166,7 +166,18 @@ export const REMOTE_IMAGE_CONCURRENCY = 4;
 export const REMOTE_IMAGE_CACHE = 60;
 
 type Fetcher = (url: string) => Promise<RemoteImage>;
-const cache = new Map<string, Promise<RemoteImage>>();
+// Retain at most 32 MiB of source images, not 60 arbitrarily large photos.
+// Queued and active reads are not LRU entries: eviction must not start a second fetch.
+const MAX_CACHED_BYTES = 32 * 1024 * 1024;
+const cache = new Map<string, RemoteImage>();
+const inFlight = new Map<string, Promise<RemoteImage>>();
+let cachedBytes = 0;
+
+function forget(url: string) {
+  const image = cache.get(url);
+  if (image) cachedBytes -= image.bytes;
+  cache.delete(url);
+}
 const waiting: Array<() => void> = [];
 let active = 0;
 let fetcher: Fetcher = (url) => window.nekko.fetchRemoteImage(url);
@@ -175,6 +186,8 @@ let fetcher: Fetcher = (url) => window.nekko.fetchRemoteImage(url);
 export function setRemoteImageFetcher(next: Fetcher | null): void {
   fetcher = next ?? ((url) => window.nekko.fetchRemoteImage(url));
   cache.clear();
+  cachedBytes = 0;
+  inFlight.clear();
 }
 
 async function slot<T>(run: () => Promise<T>): Promise<T> {
@@ -195,12 +208,21 @@ export function loadRemoteImage(url: string): Promise<RemoteImage> {
     // Refresh its place in the LRU order.
     cache.delete(url);
     cache.set(url, hit);
-    return hit;
+    return Promise.resolve(hit);
   }
-  const pending = slot(() => fetcher(url));
-  cache.set(url, pending);
-  pending.catch(() => { if (cache.get(url) === pending) cache.delete(url); });
-  while (cache.size > REMOTE_IMAGE_CACHE) cache.delete(cache.keys().next().value!);
+  const existing = inFlight.get(url);
+  if (existing) return existing;
+  const fetch = fetcher;
+  const pending = slot(() => fetch(url));
+  inFlight.set(url, pending);
+  void pending.then((image) => {
+    if (inFlight.get(url) !== pending) return;
+    inFlight.delete(url);
+    if (!Number.isSafeInteger(image.bytes) || image.bytes <= 0 || image.bytes > MAX_CACHED_BYTES) return;
+    cache.set(url, image);
+    cachedBytes += image.bytes;
+    while (cache.size > REMOTE_IMAGE_CACHE || cachedBytes > MAX_CACHED_BYTES) forget(cache.keys().next().value!);
+  }, () => { if (inFlight.get(url) === pending) inFlight.delete(url); });
   return pending;
 }
 
@@ -230,11 +252,8 @@ export function useRemoteImage(url: string | null, enabled: boolean): [RemoteIma
   }, []);
   const decodeFailed = React.useCallback(() => {
     if (!url || state.status !== 'ready') return;
-    const pending = cache.get(url);
     // Evict only the bytes this element failed to decode; a newer fetch may already be cached.
-    void pending?.then((image) => {
-      if (image === state.image && cache.get(url) === pending) cache.delete(url);
-    }, () => {});
+    if (cache.get(url) === state.image) forget(url);
     setState({ status: 'error', message: 'Could not decode the image.' });
   }, [url, state]);
   return [enabled ? state : { status: 'idle' }, retry, decodeFailed];

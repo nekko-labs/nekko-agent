@@ -59,6 +59,16 @@ import com.nekko.protocol.PcSettings
 import com.nekko.protocol.SavedTranscripts
 
 /** A turn can run for hours (long agent runs); don't time the request out. */
+/** One read of older messages. The computer sends fewer when they are large. */
+private const val EARLIER_PAGE = 100
+
+/**
+ * One load reads on until it has this many prompts: a turn's tool steps are messages too, and
+ * fold to a line, so a page alone can add nothing to read.
+ */
+private const val EARLIER_PROMPTS = 5
+private const val EARLIER_READS = 4
+
 const val TURN_TIMEOUT_MS: Long = 12L * 60 * 60 * 1000
 
 /** What [ChatController] owns: the saved session plus the live overlay. */
@@ -275,7 +285,7 @@ class ChatController(
 
     private suspend fun older(chat: Session): Session {
         val before = chat.messages.first().id
-        val page = checkNotNull(Session.from(caller.call(Channels.SESSION_PAGE, JsonPrimitive(sessionId), JsonPrimitive(before), JsonPrimitive(40))))
+        val page = checkNotNull(Session.from(caller.call(Channels.SESSION_PAGE, JsonPrimitive(sessionId), JsonPrimitive(before), JsonPrimitive(EARLIER_PAGE))))
         check(page.id == chat.id && page.messages.isNotEmpty() && page.omittedMessages + page.messages.size == chat.omittedMessages)
         return chat.copy(messages = page.messages + chat.messages, omittedMessages = page.omittedMessages)
     }
@@ -302,13 +312,30 @@ class ChatController(
         if (!initial.paged || initial.loadingEarlier || initial.savedAt != null || chat.omittedMessages == 0) return
         if (!_state.compareAndSet(initial, initial.copy(loadingEarlier = true, earlierFailed = false))) return
         try {
-            val joined = older(chat)
-            _state.update { if (it.session === chat) it.copy(session = joined) else it }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _state.update { it.copy(earlierFailed = true) }
-            if (e.message?.contains("message-gone") == true) reload()
+            var read = chat
+            var failure: Exception? = null
+            for (i in 0 until EARLIER_READS) {
+                try {
+                    read = older(read)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    break
+                }
+                val added = read.messages.dropLast(chat.messages.size)
+                if (read.omittedMessages == 0 || added.count { it.role == "user" } >= EARLIER_PROMPTS) break
+            }
+            // A running turn may have re-read the chat meanwhile: the older messages still go before the same first one.
+            _state.update {
+                val now = it.session
+                val joins = now != null && it.savedAt == null && now.omittedMessages == chat.omittedMessages && now.messages.firstOrNull()?.id == chat.messages.first().id
+                it.copy(
+                    session = if (joins) now!!.copy(messages = read.messages.dropLast(chat.messages.size) + now.messages, omittedMessages = read.omittedMessages) else now,
+                    earlierFailed = failure != null,
+                )
+            }
+            if (failure?.message?.contains("message-gone") == true) reload()
         } finally {
             _state.update { it.copy(loadingEarlier = false) }
         }

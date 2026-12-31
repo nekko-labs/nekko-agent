@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buildRelay } from './server.js';
-import type { ActivityPush, CardPush, PushSender } from './push.js';
+import { finishedId, type ActivityPush, type CardPush, type PushPayload, type PushSender } from './push.js';
 
 /** Live-socket protocol tests: real Fastify WS server + Node's global WebSocket. */
 
@@ -45,6 +45,7 @@ function connect(url: string, params: Record<string, string>): Promise<Sock> {
   const waiters: ((v: any) => void)[] = [];
   ws.addEventListener('message', (ev: any) => {
     const v = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data.toString());
+    if (v.type === 'relay') return; // Every agent hears what the relay can do; 'tells an agent…' reads it.
     const w = waiters.shift();
     w ? w(v) : queue.push(v);
   });
@@ -464,6 +465,156 @@ describe('relay v2 routing', () => {
       { token: 'b'.repeat(40), kind: 'finished', tag: undefined },
       { token: 'b'.repeat(40), kind: 'failed', tag: undefined },
     ]);
+  });
+
+  describe('one notification for finished chats', () => {
+    const phone = (n: number) => `00000000-0000-4000-8000-0000000000c${n}`;
+    const chat = (n: number) => String(n).repeat(32);
+    const settle = () => new Promise((r) => setTimeout(r, 50));
+    async function start(room: string, kinds?: string[]) {
+      const sent: PushPayload[] = [];
+      const relay = await startRelay({ pushSender: { enabled: true, send: async (_t, _p, payload) => void sent.push(payload) } });
+      const agent = await connect(relay.url, { room, role: 'agent', key: 'k' });
+      const join = async (code = room, to = agent) => {
+        const c = await connect(relay.url, { room: code, role: 'client', key: 'k' });
+        await c.next();
+        await to.next();
+        c.send({ type: 'register-push', token: 'a'.repeat(64), platform: 'ios', deviceId: phone(1), ...(kinds ? { kinds } : {}) });
+        await c.next();
+        return async () => {
+          c.ws.close();
+          await to.next();
+        };
+      };
+      return { ...relay, sent, agent, join };
+    }
+
+    it('counts chats, not runs, in one silent entry, then announces them once', async () => {
+      const { sent, agent, join } = await start('one');
+      await (await join())();
+      const ended = (kind: string, n: number) => agent.send({ type: 'notify', kind, tag: chat(n), quiet: true, title: 'SECRET', body: 'SECRET' });
+      ended('finished', 1);
+      ended('finished', 1);
+      ended('finished', 2);
+      ended('failed', 3);
+      ended('failed', 2);
+      agent.send({ type: 'notify', kind: 'idle' });
+      await settle();
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([
+        ['1 chat finished.', 'passive'],
+        ['1 chat finished.', 'passive'],
+        ['2 chats finished.', 'passive'],
+        ['2 chats finished, 1 stopped with an error.', 'active'],
+        ['1 chat finished, 2 stopped with an error.', 'active'],
+        ['All done. 1 chat finished, 2 stopped with an error.', undefined],
+      ]);
+      expect(new Set(sent.map((p) => p.collapse))).toEqual(new Set([finishedId('one')]));
+      expect(sent.every((p) => p.tag === undefined)).toBe(true);
+      expect(JSON.stringify(sent)).not.toContain('SECRET');
+    });
+
+    it('starts the count again once the phone has connected, and says nothing to one that is', async () => {
+      const { sent, agent, join } = await start('again');
+      await (await join())();
+      agent.send({ type: 'notify', kind: 'finished', tag: chat(1), quiet: true });
+      await settle();
+      const leave = await join();
+      agent.send({ type: 'notify', kind: 'finished', tag: chat(2), quiet: true });
+      agent.send({ type: 'notify', kind: 'idle' });
+      await settle();
+      expect(sent.length).toBe(1);
+      await leave();
+      agent.send({ type: 'notify', kind: 'idle' });
+      agent.send({ type: 'notify', kind: 'finished', tag: chat(3), quiet: true });
+      await settle();
+      expect(sent.map((p) => p.body)).toEqual(['1 chat finished.', '1 chat finished.']);
+    });
+
+    it('keeps each computer’s entry apart, and the sound of a computer that never says all done', async () => {
+      const { url, sent, agent, join } = await start('mac');
+      const other = await connect(url, { room: 'pc', role: 'agent', key: 'k' });
+      await (await join())();
+      await (await join('pc', other))();
+      agent.send({ type: 'notify', kind: 'finished', tag: chat(1), quiet: true });
+      await settle();
+      other.send({ type: 'notify', kind: 'finished', tag: chat(1), title: 't', body: 'b' });
+      await settle();
+      expect(sent.map((p) => [p.collapse, p.silent])).toEqual([[finishedId('mac'), 'passive'], [finishedId('pc'), undefined]]);
+    });
+
+    it('counts only the kinds a phone asked for', async () => {
+      const { sent, agent, join } = await start('failures', ['failed']);
+      await (await join())();
+      agent.send({ type: 'notify', kind: 'finished', tag: chat(1), quiet: true });
+      agent.send({ type: 'notify', kind: 'failed', tag: chat(2), quiet: true });
+      agent.send({ type: 'notify', kind: 'idle' });
+      await settle();
+      expect(sent.map((p) => p.body)).toEqual(['1 chat stopped with an error.']);
+    });
+
+    it('leaves a quiet finish to the card while one is up, and to the notification once Apple says it is gone', async () => {
+      const sent: PushPayload[] = [];
+      const cards: string[] = [];
+      let up = true;
+      const pushSender: PushSender = {
+        enabled: true,
+        send: async (_t, _p, payload) => void sent.push(payload),
+        sendCard: async (_t, push) => {
+          cards.push(push.event);
+          if (!up) return 'gone';
+        },
+      };
+      const { url } = await startRelay({ pushSender });
+      const agent = await connect(url, { room: 'card', role: 'agent', key: 'k' });
+      const c = await connect(url, { room: 'card', role: 'client', key: 'k' });
+      await c.next();
+      await agent.next();
+      c.send({ type: 'register-push', token: 'a'.repeat(64), platform: 'ios', deviceId: phone(1) });
+      await c.next();
+      c.send({ type: 'register-card', deviceId: phone(1), token: 'b'.repeat(64), startToken: 'c'.repeat(64), level: 'standard', computerId: 'm', computerName: 'Mac' });
+      await settle();
+      c.ws.close();
+      await agent.next();
+      const card = (type = 'card') => agent.send({ type, state: { chats: [{ id: 's1', state: 'working' }] } });
+      const ended = (kind: string, n: number) => agent.send({ type: 'notify', kind, tag: chat(n), quiet: true });
+
+      ended('finished', 1);
+      card();
+      await settle();
+      expect(sent).toEqual([]);
+      // An error still lights the screen, with the count the card already had; so does the last word.
+      ended('failed', 2);
+      agent.send({ type: 'notify', kind: 'idle' });
+      await settle();
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([
+        ['1 chat finished, 1 stopped with an error.', 'active'],
+        ['All done. 1 chat finished, 1 stopped with an error.', undefined],
+      ]);
+
+      // Swiped away: the finish only the card was told comes as the notification.
+      sent.length = 0;
+      up = false;
+      ended('finished', 3);
+      card();
+      await settle();
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([['2 chats finished, 1 stopped with an error.', 'passive']]);
+      ended('finished', 4);
+      await settle();
+      expect(sent.at(-1)!.body).toBe('3 chats finished, 1 stopped with an error.');
+      // And no new card until the phone registers again.
+      cards.length = 0;
+      card('card-start');
+      await settle();
+      expect(cards).toEqual([]);
+    });
+
+    it('tells an agent that it knows idle', async () => {
+      const { url } = await startRelay();
+      const ws = new WebSocket(`${url}/relay?${new URLSearchParams({ room: 'caps', role: 'agent', key: 'k' })}`);
+      openSockets.push(ws);
+      const first = await new Promise<string>((r) => ws.addEventListener('message', (ev: any) => r(String(ev.data)), { once: true }));
+      expect(JSON.parse(first)).toEqual({ type: 'relay', features: ['idle'] });
+    });
   });
 
   it('pushes a runner alert content-free to the phones that want it, without touching attention', async () => {

@@ -242,7 +242,7 @@ fun LibraryContent(
     var visiting by rememberSaveable { mutableStateOf(false) }
     var skipped by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val picture: suspend (LibraryEntry) -> ByteArray? = remember(store) { { e -> store.thumbBytes(e.key) } }
+    val picture: suspend (LibraryEntry) -> ByteArray? = remember(store) { store::picture }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val page = LibraryGate.page(view.signedIn, view.phase, view.account?.canSync == true, view.account?.libraryCloud == true, view.library.isNotEmpty(), view.synced)
@@ -472,7 +472,7 @@ private fun EntryRow(e: LibraryEntry, store: LibraryFileStore, onOpen: () -> Uni
 /** The thumbnail the computer made, in a square of [size]; a kind glyph when there is none. */
 @Composable
 private fun Thumbnail(e: LibraryEntry, store: LibraryFileStore, size: Int) =
-    LibraryPicture(e, { store.thumbBytes(it.key) }, Modifier.size(size.dp).clip(RoundedCornerShape(8.dp)))
+    LibraryPicture(e, store::picture, Modifier.size(size.dp).clip(RoundedCornerShape(8.dp)))
 
 // ---- What Library needs ----
 

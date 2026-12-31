@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import com.nekko.android.NekkoApp
 import com.nekko.android.R
 import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.Notice
+import com.nekko.android.ui.components.ProfileMark
 import com.nekko.android.ui.components.RowDivider
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.components.Tone
@@ -201,6 +203,9 @@ fun AccountScreen(
 
             // Profile: email and display name.
             SectionHeader(stringResource(R.string.cloud_account_header))
+            v.look?.let { look ->
+                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) { ProfileMark(look, size = 72.dp) }
+            }
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
                 AccountInfoRow("Email", account.email)
                 account.displayName?.takeIf { it.isNotBlank() }?.let { name ->

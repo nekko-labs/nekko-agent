@@ -18,6 +18,7 @@ Nekko does work around your repositories: it keeps ready PRs merging, fixes the 
 - **Nekko Cloud decides, it doesn't run.** Cloud keeps the triggers (GitHub events, schedules, a tap on the phone), the rules that say what each one starts, and the record of every run. It never checks out your code, runs your scripts or skills, or calls a model.
 - **The work runs where you already pay for it:** in your repo's GitHub Actions, or on a computer in your fleet running Nekko with your own models and keys. A rule names where it runs and what to do when that place is unavailable.
 - **Stuck PRs fix themselves.** A ready PR that conflicts with main or whose checks stay red first gets the mechanical repair on GitHub Actions. If it needs judgment, a worker fixes it, pushes to the branch, and posts a status update. If no worker can, or the retry budget is spent, the PR is labelled `needs-human`.
+- **Every PR gets a review.** `[implemented for this repo, #6262]` A scheduled task on a team computer reads each ready PR and posts one review as the bot. It fixes what the review calls blocking and pushes to the PR's branch, or opens a draft follow-up PR when the PR merged first. After two rounds it asks a person. The review is advice and never holds up a merge. How to run it: [Review every PR](../../docs/runbooks/review-every-pr.md).
 - **Updates keep arriving.** When an engine runtime Nekko ships releases a new version, Cloud notices and starts the update workflow, which opens a PR as the bot.
 - **One place to see it.** The Automations tab lists Cloud rules and their runs beside scheduled tasks and CI runners, on the desktop and the phones. `[planned, phase 5]`
 
@@ -41,3 +42,7 @@ Cloud dispatch is planned. It can route the repair kind and head to an authorize
 3. Fleet computers as a target, with the token broker: Fix PR and `/nekko review` go live.
 4. Fleet CI runners on the App (0064 P4).
 5. The Automations tab shows Cloud rules and runs; users write rules for their own repos.
+
+## Nekko Labs repository pilot: fleet review (#6134)
+
+[Implemented, not deployed](../../docs/runbooks/fleet-review.md): scheduled Shell steps on opted-in computers share review work by PR head. Dedicated worker accounts post comment reviews; the App reports their result. This repository-only pilot is separate from mention routing and does not yet provision team Automations automatically. Live distribution, large patch coverage and required-check enforcement remain unverified. Manual approval is not required (#4012).

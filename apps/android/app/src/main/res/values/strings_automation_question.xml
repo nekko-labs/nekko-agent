@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answering a waiting automation (#5806). -->
+<resources>
+    <string name="automation_notice_title">An automation needs your yes</string>
+    <string name="automation_notice_text">Open Nekko Agent to see what it asks.</string>
+    <string name="automation_needs_you">Needs you</string>
+    <string name="automation_unnamed">An automation</string>
+    <string name="automation_see_question">See what it asks</string>
+    <string name="automation_waits">Waiting for your yes</string>
+    <string name="automation_waits_there">Waiting for your yes. Answer it on %1$s.</string>
+    <string name="automation_waiting_for_you">Waiting for you</string>
+    <string name="automation_needs_yes">It needs your yes</string>
+    <string name="automation_file_changed">A file changed after it asked, so it asks again.</string>
+    <string name="automation_will_use">What it will use</string>
+    <string name="automation_deadline">Nothing more happens until you answer. Without an answer it stops on %1$s.</string>
+    <string name="automation_open">Open</string>
+    <string name="automation_changed">What it asks about has changed. Look again before you answer.</string>
+    <string name="automation_look_again">Look again</string>
+    <string name="automation_no">Not now</string>
+    <string name="automation_yes">Yes, go on</string>
+    <string name="automation_block_hidden">Part of this looks like a password or key, so it stays on %1$s. You can’t say yes to it from here. Answer it on %1$s.</string>
+    <string name="automation_block_size">A file is too big to show here in full, so you can’t say yes from here. Answer it on %1$s.</string>
+    <string name="automation_block_kind">This phone can’t open %1$s, so you can’t say yes from here. Answer it on %2$s.</string>
+    <string name="automation_block_other">This phone can’t show all of it, so you can’t say yes from here. Answer it on %1$s.</string>
+    <string name="automation_expired">Its time to answer has passed</string>
+    <string name="automation_expired_detail">It did not go on.</string>
+    <string name="automation_gone">It’s no longer waiting</string>
+    <string name="automation_gone_detail">It was already answered, or it stopped.</string>
+    <string name="automation_answer_on">Answer it on %1$s</string>
+    <string name="automation_needs_newer">Answering from a phone needs a newer Nekko Agent on %1$s.</string>
+    <string name="automation_read_failed">Couldn’t read the question</string>
+    <string name="automation_try_again">Try again</string>
+    <string name="automation_not_sent">Your answer didn’t go through</string>
+    <string name="automation_step_up">Let the waiting automation go on, on %1$s</string>
+</resources>

@@ -19,6 +19,7 @@
 //! produced, key order included where the result is saved to a chat file.
 
 pub mod ask;
+pub mod automation_tool;
 pub mod catalog;
 pub mod decide;
 pub mod delegate;
@@ -30,6 +31,7 @@ pub mod scope;
 pub mod secret;
 pub mod side;
 pub mod stats;
+pub mod system_permission;
 pub mod variants;
 pub mod workflow_access;
 

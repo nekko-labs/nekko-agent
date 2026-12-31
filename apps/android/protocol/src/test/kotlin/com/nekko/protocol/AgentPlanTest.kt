@@ -136,6 +136,35 @@ class AgentPlanTest {
         assertNull(AgentPlan.openByDefault(plan.take(2), mapOf("s1" to task)))
     }
 
+    private fun ending(successful: Boolean = true) =
+        TurnDetails("a", TurnStats("p", "m", null, 1.0, 1.0, null, null, null, 1000.0, 1.0, "complete"), successful)
+
+    @Test fun theLineSaysWhatTheChatIsDoing() {
+        assertEquals(AgentPlan.Moment.WORKING, AgentPlan.moment(running = true, held = false, ended = null))
+        assertEquals(AgentPlan.Moment.HELD, AgentPlan.moment(running = true, held = true, ended = null))
+        assertEquals(AgentPlan.Moment.WORKING, AgentPlan.moment(running = true, held = false, ended = ending()))
+        assertEquals(AgentPlan.Moment.DONE, AgentPlan.moment(running = false, held = false, ended = ending()))
+        assertEquals(AgentPlan.Moment.IDLE, AgentPlan.moment(running = false, held = false, ended = ending(successful = false)))
+        assertEquals(AgentPlan.Moment.IDLE, AgentPlan.moment(running = false, held = false, ended = null))
+    }
+
+    @Test fun onlyAStepMarkedActiveIsNamedAndOnlyWhileATurnRuns() {
+        val plan = listOf(PlanStep("1", "Read", PlanStep.Status.DONE), PlanStep("2", "Check", PlanStep.Status.ACTIVE), PlanStep("3", "Ship", PlanStep.Status.PENDING))
+        assertEquals("2", AgentPlan.named(plan, AgentPlan.Moment.WORKING)?.id)
+        assertEquals("2", AgentPlan.named(plan, AgentPlan.Moment.HELD)?.id)
+        assertNull(AgentPlan.named(plan, AgentPlan.Moment.DONE))
+        assertNull(AgentPlan.named(plan, AgentPlan.Moment.IDLE))
+        assertNull(AgentPlan.named(listOf(plan[0], plan[2]), AgentPlan.Moment.WORKING))
+    }
+
+    @Test fun theEndingBelongsToTheLastBlock() {
+        val reply = Block.Assistant("a", "Done.", at = 2)
+        val footers = mapOf("a" to ending())
+        assertEquals("a", AgentPlan.ending(listOf(reply), footers)?.id)
+        assertNull(AgentPlan.ending(listOf(reply, Block.User("u2", "And now?", 3)), footers))
+        assertNull(AgentPlan.ending(emptyList(), footers))
+    }
+
     @Test fun pausedAfterAnInterruptedReply() {
         val messages = listOf(msg("u", "user", "go", at = 1), msg("a", "assistant", at = 2, interrupted = true))
         assertTrue(AgentPlan.paused(messages, running = false))

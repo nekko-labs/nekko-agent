@@ -1,4 +1,4 @@
-//! The person's look syncs between two computers (#4335), against the local
+//! The profile's settings sync between two computers (#4335), against the local
 //! Nekko Cloud dev stack. Skipped unless `NEKKO_CLOUD_ITEST_URL` is set:
 //!
 //!   cd apps/nekko-agent-api && PORT=4337 DEV_CODE=123456 npm run dev:local
@@ -22,12 +22,6 @@ impl Look {
     }
     fn set(&self, field: &str, v: Value) {
         self.0.lock().unwrap().values.insert(field.into(), v);
-    }
-    fn follow(&self, field: &str) {
-        self.0.lock().unwrap().device_only.retain(|f| f != field);
-    }
-    fn pinned(&self) -> Vec<String> {
-        self.0.lock().unwrap().device_only.clone()
     }
 }
 
@@ -95,7 +89,7 @@ async fn sign_in(d: &Device, email: &str) {
 }
 
 #[tokio::test]
-async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
+async fn a_profile_is_the_same_on_every_computer_and_a_joining_one_takes_it() {
     let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else {
         eprintln!("NEKKO_CLOUD_ITEST_URL not set; skipping");
         return;
@@ -114,22 +108,24 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     desk.set("spendingLimits", json!({"monthlyBudgetUsd":10}));
     desk.set("pieces", json!({ "model": "hide", "cost": "show" }));
     desk.set("theme", json!({ "mode": "dark", "preset": "midnight" }));
+    desk.set("setting:language", json!("de"));
     // The laptop already has its own theme, and its pieces were never changed.
     laptop.set("theme", json!({ "mode": "light", "preset": "paper" }));
     let (a, b) = (device(&url, "Desk", desk.clone()), device(&url, "Laptop", laptop.clone()));
 
     sign_in(&a, &email).await;
     let recovery = call(&a, "sync:turnOn", json!([])).await.unwrap()["recoveryKey"].as_str().unwrap().to_owned();
-    assert_eq!(a.cloud.status()["sync"]["kinds"]["prefs"], true, "on with sync");
+    assert!(a.cloud.status()["sync"]["kinds"].get("prefs").is_none(), "no switch: a profile is never split");
+    assert!(call(&a, "sync:setKind", json!(["prefs", false])).await.is_err());
     call(&a, "sync:now", json!([])).await.unwrap();
 
-    // Joining: the pieces it never changed follow; its own theme is pinned, so nothing changes on its screen.
+    // Joining: it takes the profile's settings, its own theme included.
     sign_in(&b, &email).await;
     call(&b, "sync:restore", json!([recovery])).await.unwrap();
     call(&b, "sync:now", json!([])).await.unwrap();
     assert_eq!(laptop.get("pieces"), desk.get("pieces"));
-    assert_eq!(laptop.get("theme"), Some(json!({ "mode": "light", "preset": "paper" })));
-    assert_eq!(laptop.pinned(), vec!["theme"]);
+    assert_eq!(laptop.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
+    assert_eq!(laptop.get("setting:language"), Some(json!("de")));
     assert!(b.cloud.status()["sync"]["prefsVersion"].as_u64().unwrap() >= 1);
 
     assert_eq!(laptop.get("spendingLimits"), desk.get("spendingLimits"));
@@ -145,13 +141,13 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     updated.keys.insert(tag.clone(), 4.0);
     updated.keys.insert(other.clone(), 3.0);
     *laptop.1.lock().unwrap() = Some(updated);
-    // A change on the laptop reaches the desk; its pinned theme doesn't.
+    // A change on the laptop reaches the desk.
     laptop.set("pieces", json!({ "model": "show" }));
     laptop.set("theme", json!({ "mode": "light", "preset": "sunrise" }));
     call(&b, "sync:now", json!([])).await.unwrap();
     call(&a, "sync:now", json!([])).await.unwrap();
     assert_eq!(desk.get("pieces"), Some(json!({ "model": "show" })));
-    assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
+    assert_eq!(desk.get("theme"), Some(json!({ "mode": "light", "preset": "sunrise" })));
 
     assert_eq!(a.cloud.peer_spending("2026-12").get("openai"), Some(&7.0));
     let split = a.cloud.peer_key_spending("2026-12");
@@ -181,13 +177,6 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     }
     *desk.1.lock().unwrap() = None;
     assert!(a.cloud.peer_spending("2026-12").is_empty());
-    // The laptop follows its theme again: it takes the desk's, and the desk keeps it.
-    laptop.follow("theme");
-    call(&b, "sync:now", json!([])).await.unwrap();
-    call(&a, "sync:now", json!([])).await.unwrap();
-    assert_eq!(laptop.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
-    assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
-    // And from then on it follows like any field.
     desk.set("theme", json!({ "mode": "dark", "preset": "ember" }));
     call(&a, "sync:now", json!([])).await.unwrap();
     call(&b, "sync:now", json!([])).await.unwrap();
@@ -195,13 +184,6 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
 
     // Back to defaults on the desk: the laptop goes back too.
     desk.compare_set("pieces", desk.get("pieces").as_ref(), None).unwrap();
-    call(&a, "sync:now", json!([])).await.unwrap();
-    call(&b, "sync:now", json!([])).await.unwrap();
-    assert_eq!(laptop.get("pieces"), None);
-
-    // Turned off on the desk: its changes stay there.
-    call(&a, "sync:setKind", json!(["prefs", false])).await.unwrap();
-    desk.set("pieces", json!({ "effort": "hide" }));
     call(&a, "sync:now", json!([])).await.unwrap();
     call(&b, "sync:now", json!([])).await.unwrap();
     assert_eq!(laptop.get("pieces"), None);

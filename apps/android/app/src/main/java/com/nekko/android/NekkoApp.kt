@@ -114,6 +114,9 @@ class NekkoApp : Application() {
     lateinit var haptics: AndroidHaptics
         private set
     private lateinit var chatLists: ChatListFiles
+    /** What each other computer last listed of its automations, for the Automations map; removed with the computer. */
+    lateinit var automationLists: com.nekko.android.data.AutomationListFiles
+        private set
     /** Saved chats and chat lists are encoded and written here, not on the main thread (#3413). */
     private val saveQueue = com.nekko.protocol.BackgroundIO("nekko-saved-copies")
     /** The fingerprint or screen lock for Change actions, through whichever activity is on screen. */
@@ -190,6 +193,7 @@ class NekkoApp : Application() {
             onForget = { id ->
                 newChatDefaults.forget(id)
                 paneLayouts.forget(id)
+                automationLists.remove(id)
             },
             // The account's computers connect with no pairing (decision 0128).
             accountReach = cloud.view.map { it.reach }.stateIn(appScope, SharingStarted.Eagerly, emptyList()),
@@ -203,6 +207,7 @@ class NekkoApp : Application() {
             },
         )
         chatLists = ChatListFiles(this, saveQueue)
+        automationLists = com.nekko.android.data.AutomationListFiles(this, saveQueue)
         if (phonePrefs.get(ChatListFiles.ENABLED)) computers.chatListCache = chatLists
         if (phonePrefs.get(OfflineFileStore.KEEP_TRANSCRIPTS)) computers.setKeepTranscripts(true)
         appLock = AppLock(enabled = phonePrefs.get(AppLock.ENABLED), persist = { phonePrefs.set(AppLock.ENABLED, it) })

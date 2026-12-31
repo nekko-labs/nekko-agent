@@ -12,6 +12,7 @@ import {
   unloadModel,
 } from './local-models.js';
 import { VERSION } from './version.js';
+import { directoryTool, searchConnectors } from './connector-directory.js';
 
 /**
  * MCP stdio server exposing Nekko Agent to other tools (Claude Code, Codex, …).
@@ -43,6 +44,7 @@ export function toolApproval(value: unknown): ApprovalPolicy {
 }
 
 const TOOLS = [
+  { name: 'nekko-agent_connectors_search', ...directoryTool },
   {
     name: 'nekko-agent_chat',
     description:
@@ -298,6 +300,10 @@ const TOOLS = [
 
 async function callTool(client: Client, name: string, args: Record<string, any>, signal?: AbortSignal): Promise<string> {
   switch (name) {
+    case 'nekko-agent_connectors_search': {
+      const names = args.live === true ? (await client.listTools()).map(t => t.name).filter(n => n.startsWith('mcp__')) : [];
+      return JSON.stringify(searchConnectors(args, names));
+    }
     case 'nekko-agent_chat': {
       const approve = toolApproval(args.approve);
       let sessionId = args.sessionId as string | undefined;

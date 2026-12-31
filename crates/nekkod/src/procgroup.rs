@@ -577,6 +577,17 @@ pub fn reap_leftovers(run_dir: &Path) {
     let _ = run_dir;
 }
 
+static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The daemon was told to stop: from here, a child that ends was ended by us.
+pub fn begin_stop() {
+    STOPPING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn stopping() -> bool {
+    STOPPING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// End everything this daemon started that is still running, then drop the
 /// record: the last step of a shutdown.
 pub fn sweep(grace: Duration) {

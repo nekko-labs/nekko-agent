@@ -20,6 +20,13 @@ pub fn find_action(op: &str) -> Option<Option<&'static str>> {
         .map(|a| a.get("connector").and_then(Value::as_str))
 }
 
+/// Whether the action sends something to other people that cannot be taken back (`sends` in the catalog).
+pub fn action_sends(op: &str) -> bool {
+    CATALOG["actions"].as_array().into_iter().flatten().any(|a| {
+        a.get("op").and_then(Value::as_str) == Some(op) && a.get("sends").and_then(Value::as_bool) == Some(true)
+    })
+}
+
 /// A connector's label (`CONNECTOR_CATALOG`), else its kind.
 pub fn connector_label(kind: &str) -> String {
     CATALOG["connectors"]

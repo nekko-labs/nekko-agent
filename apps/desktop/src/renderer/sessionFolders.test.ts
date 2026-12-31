@@ -83,6 +83,28 @@ describe('adding a folder to a chat', () => {
     expect(useStore.getState().activeProjectId).toBe('keep');
   });
 
+  it('clones a repository on the chat\'s other computer, with ids that computer knows', async () => {
+    const result: any = { workspaces: [], folderId: 'w9', path: '/srv/app' };
+    const api = { ...setup(null, []), cloneRepo: vi.fn(), computerRead: vi.fn(async (): Promise<any> => result), computerCatalog: vi.fn(async () => ({ providers: [], workspaces: [] })) };
+    (globalThis as any).window.nekko = api;
+    const repo = { provider: 'github' as const, fullName: 'me/app', cloneUrl: 'https://github.com/me/app.git', webUrl: '' };
+    await addRepoToChat('@gomi:s1', {}, repo);
+    expect(api.computerRead).toHaveBeenCalledWith('gomi', 'repos:clone', [repo, { sessionId: 's1' }]);
+    expect(api.setSessionWorkspace).toHaveBeenCalledWith('@gomi:s1', '@gomi:w9');
+    expect(api.cloneRepo).not.toHaveBeenCalled();
+    // Its repositories folder is chosen there: this computer's folder question would save the wrong one.
+    api.computerRead.mockResolvedValueOnce({ needsFolder: true, suggested: '/srv/nekko-repos' });
+    await expect(addRepoToChat('@gomi:s1', {}, repo)).rejects.toThrow('Choose its Repositories folder there first');
+  });
+
+  it('says what to do about a relative path or a computer that is too old', async () => {
+    const api = { ...setup(null, []), computerRead: vi.fn(async () => { throw new Error('Not allowed from a paired phone (channel-denied): workspace:addByPath'); }) };
+    (globalThis as any).window.nekko = api;
+    await expect(addRemoteFolderToChat('@gomi:s1', {}, 'gomi', '~/code/app')).rejects.toThrow('Type the full path');
+    expect(api.computerRead).not.toHaveBeenCalled();
+    await expect(addRemoteFolderToChat('@gomi:s1', {}, 'gomi', '/srv/app')).rejects.toThrow('Update Nekko Agent on that computer');
+  });
+
   it('does nothing when the picker is cancelled', async () => {
     const api = setup(null, [folder('a')]);
     expect(await addFolderToChat('s', { workspaceId: 'a' }, 'primary')).toBeNull();

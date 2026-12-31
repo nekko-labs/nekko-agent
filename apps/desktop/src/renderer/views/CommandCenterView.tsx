@@ -12,6 +12,7 @@ import type { AgentEvent, AutomationTask, PendingInput, SessionSummary, UsageSum
 import { AUTO_MODEL_ID, defaultStartPatch } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { addCreatedSession, useStore } from '../store.js';
+import { startWithSetup } from '../lastSetup.js';
 import { createChatIn, newChatFolders, terminalFolder } from '../newChatFolders.js';
 import { putCachedSession } from '../sessionCache.js';
 import { newAgentSetup } from '../newAgentSetup.js';
@@ -42,6 +43,7 @@ import {
   applySnap,
   DEFAULT_ASPECT,
   openWallPane,
+  replaceWallChat,
   agentZoneTints,
   loadWallState,
   nextAgent,
@@ -383,6 +385,12 @@ export function CommandCenterView() {
   // not create a second orphan. Clear it only after configuration or deletion.
   const unfinishedChat = useRef<Awaited<ReturnType<typeof window.nekko.createSession>> | null>(null);
   const newChat = async (selection?: AgentWindowSelection, projectId?: string): Promise<string> => {
+    if (!unfinishedChat.current && !projectId && (!selection || (selection.chatType === 'multimodal' && !selection.workspaceIds && !selection.computerId && !selection.providerId && !selection.modelId))) {
+      const chat = await startWithSetup(useStore.getState());
+      putCachedSession(chat);
+      addCreatedSession(chat);
+      return chat.id;
+    }
     // A chat started with no folder choice (the toolbar, the agent list, a
     // window's split, an image chat) gets the starred folders and repositories.
     if (!selection?.workspaceIds && !selection?.computerId) {
@@ -508,12 +516,13 @@ export function CommandCenterView() {
   useEffect(() => {
     if (!focusRequest || !listsReady) return;
     useStore.setState({ focusRequest: null });
-    const { sessionId, keepLayout } = focusRequest;
+    const { sessionId, keepLayout, replaces } = focusRequest;
     const chat = sessions.find((s) => s.id === sessionId);
     if (!chat) { useStore.getState().pushToast('error', 'That chat no longer exists.'); return; }
     if (chat.archivedAt) { setArchivedId(chat.id); return; }
     setArchivedId(null);
-    setWall((w) => {
+    setWall((was) => {
+      const w = replaces ? replaceWallChat(was, replaces, chat.id) : was;
       const opened = tabsView ? openChatTab(w, chat.id) : openWallPane(w, 'chat', chat.id);
       return keepLayout || opened.layout.mode === 'focus' ? opened : { ...opened, layout: { ...opened.layout, mode: 'focus' } };
     });

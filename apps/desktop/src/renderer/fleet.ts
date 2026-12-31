@@ -62,8 +62,8 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
       placements: Array.isArray(raw?.placements) ? raw.placements.slice(0, KEEP_PLACEMENTS) : [],
       queue: Array.isArray(raw?.queue) ? raw.queue.filter(isQueued) : [],
       forms: raw?.forms && typeof raw.forms === 'object' ? raw.forms : {},
-      // Someone who set computers up before setup existed has seen enough.
-      setupSeen: raw?.setupSeen === true || (!!raw?.hosts && typeof raw.hosts === 'object' && Object.keys(raw.hosts).length > 0),
+      // Someone who set computers up before setup existed has seen enough. A saved answer wins: Settings > Developer can take it back.
+      setupSeen: typeof raw?.setupSeen === 'boolean' ? raw.setupSeen : (!!raw?.hosts && typeof raw.hosts === 'object' && Object.keys(raw.hosts).length > 0),
     };
   } catch { return { ...EMPTY }; }
 }
@@ -87,6 +87,8 @@ interface FleetState extends FleetSaved {
   setForms: (said: Record<string, Form>) => void;
   /** Setup was offered, opened or skipped: the next visit doesn't open it. */
   seeSetup: () => void;
+  /** Settings > Developer: `false` makes the next visit a first one, whatever is set up. */
+  markSetup: (seen: boolean) => void;
 }
 
 const persist = (s: FleetState) => {
@@ -132,7 +134,8 @@ export const useFleet = create<FleetState>((set, get) => ({
     return item;
   },
   setForms: (said) => { if (Object.entries(said).some(([id, form]) => get().forms[id] !== form)) { set({ forms: { ...get().forms, ...said } }); persist(get()); } },
-  seeSetup: () => { if (!get().setupSeen) { set({ setupSeen: true }); persist(get()); } },
+  seeSetup: () => get().markSetup(true),
+  markSetup: (setupSeen) => { if (get().setupSeen !== setupSeen) { set({ setupSeen }); persist(get()); } },
 }));
 
 /** The hosts Fleet may use: computers with a model chosen on the Fleet page. */

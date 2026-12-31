@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workflow, WorkflowRun } from '@nekko-agent/shared';
-import { decideNotification, decideReminderNotice, decideRunNotice, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
+import { decideNotification, decideReminderNotice, decideRunNotice, runNoticeKey, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
 
 const wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'> = {
   id: 'w1',
@@ -20,11 +20,36 @@ describe('workflow run notices', () => {
     expect(decideRunNotice(failed, wf, ctx)).toEqual({
       sessionId: 'run:r1',
       kind: 'run-failed',
-      title: 'Nightly dependency check failed',
-      body: 'At "Check for outdated packages": Command failed: npm outdated',
+      title: 'Nightly dependency check stopped',
+      body: 'It stopped at "Check for outdated packages".',
       link: 'nekko-agent://workflow/run?workflow=w1&run=r1',
     });
-    expect(decideRunNotice(run({ status: 'failure', message: 'Interrupted: Nekko Agent stopped.' }), wf, ctx)?.body).toBe('Interrupted: Nekko Agent stopped.');
+    expect(decideRunNotice(run({ status: 'failure', message: 'Run failed: fatal: no ref' }), wf, ctx)?.body).toBe('It stopped before it was done.');
+  });
+
+  it('tells the first of several failures, then once that it paused, whatever it tells about its runs', () => {
+    const nth = (failStreak: number, more = {}) => ({ ...failed, failStreak, ...more });
+    expect(decideRunNotice(nth(1), wf, ctx)).toMatchObject({ title: 'Nightly dependency check stopped' });
+    expect(decideRunNotice(nth(2), wf, ctx)).toBeNull();
+    expect(decideRunNotice(nth(2), { ...wf, notify: 'always' }, ctx)).not.toBeNull();
+    for (const notify of ['off', 'failure', 'always'] as const) {
+      expect(decideRunNotice(nth(3, { pausedIt: true }), { ...wf, notify }, ctx)).toMatchObject({ title: 'Nightly dependency check paused itself', body: 'It failed 3 times in a row.' });
+    }
+  });
+
+  it('says a known reason in plain words, without the raw text', () => {
+    const reason = { kind: 'signIn' as const, need: { kind: 'hypergate' as const, id: 'gmail', label: 'Gmail', stepIds: ['a'] } };
+    const notice = decideRunNotice({ ...failed, reason, message: '"Check" is signed out of Gmail. Sign in again to carry on.' }, wf, ctx);
+    expect(notice).toMatchObject({ title: 'Nightly dependency check needs you', body: '"Check" is signed out of Gmail. Sign in again to carry on.' });
+  });
+
+  it('asks what a waiting run asks even when told to stay quiet, and once per question', () => {
+    const approval = { stepId: 'b', text: 'Hi', files: [], hash: 'h1', askedAt: 5, expiresAt: 9 };
+    const asks = run({ status: 'waiting', endedAt: undefined, approval });
+    expect(decideRunNotice(asks, { ...wf, notify: 'off' }, ctx)).toMatchObject({ kind: 'run-waiting', title: 'Nightly dependency check needs your yes', body: 'Write it up' });
+    expect(runNoticeKey(asks, 5)).toBe('r1:h1');
+    expect(runNoticeKey(asks, 6)).toBeNull();
+    expect(runNoticeKey({ ...asks, status: 'running' }, 0)).toBeNull();
   });
 
   it('leaves a failure to the chat it was made in, unless asked to tell', () => {

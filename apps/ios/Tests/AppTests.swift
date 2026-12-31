@@ -57,6 +57,22 @@ final class CompactChatPathTests: XCTestCase {
     }
 }
 
+@MainActor
+final class AskComputerIntentTests: XCTestCase {
+    func testSiriStartsWorkBehindAnUnlockedPhoneWithoutOpeningTheApp() async throws {
+        XCTAssertFalse(AskComputerIntent.openAppWhenRun)
+        XCTAssertEqual(AskComputerIntent.authenticationPolicy, .requiresAuthentication)
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        app.openChat = nil
+        var ask = AskComputerIntent()
+        ask.message = "Check why the build failed"
+        // Answers with nothing paired, instead of throwing or waiting for the app lock.
+        _ = try await ask.perform()
+        XCTAssertNil(app.openChat)
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     /// Report the Security framework's actual status, not only a nil read from
     /// SecureStore. In particular, unsigned simulator builds can lack access.
@@ -768,7 +784,7 @@ final class ChatStatusIconTests: XCTestCase {
 @MainActor
 final class LiveCardViewTests: XCTestCase {
     static let chats = [
-        LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Needs your approval: Run npm test", reply: "Want me to run the tests?", closeWord: "Nice", finishedAt: nil, callId: "c1", severity: "low", startedAt: .now.addingTimeInterval(-75), title: "Billing page redesign"),
+        LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Run", reply: "Want me to run the tests?", closeWord: "Nice", finishedAt: nil, callId: "c1", severity: "low", startedAt: .now.addingTimeInterval(-75), title: "Billing page redesign"),
         LiveChat(id: "b", short: "Login", state: .working, step: "Fixing merge conflicts", reply: "Got it. Working on it now.", closeWord: "Cool", finishedAt: nil, callId: nil, severity: nil, startedAt: .now.addingTimeInterval(-754), title: "Fix the login redirect loop on Safari"),
         LiveChat(id: "c", short: "iOS LA", state: .watching, step: "Watching PR #1211…", reply: "PR is up. Watching CI.", closeWord: "Perfect", finishedAt: nil, callId: nil, severity: nil, title: "iOS Live Activity rows"),
         LiveChat(id: "d", short: "Docs", state: .done, step: "Done 12 min ago", reply: "Docs page added.", closeWord: "Looks good", finishedAt: .now, callId: nil, severity: nil, title: "Docs for the relay"),
@@ -790,7 +806,25 @@ final class LiveCardViewTests: XCTestCase {
         return card
     }
 
-    /// The default focus is "a", which waits on a tool approval.
+    static let working = crowd.filter { $0.state == .working || $0.state == .done }
+    static let allDone: [LiveChat] = {
+        var list = crowd.filter { $0.state == .done } + [chats[4]]
+        list[list.count - 1].seen = true
+        return list
+    }()
+    static let highRisk: LiveCardState = {
+        var state = card(.standard)
+        state.chats[0].severity = "high"
+        return state
+    }()
+
+    static func reviewed(_ phase: CardReview.Phase, _ text: String = "") -> LiveCardState {
+        var state = card(.standard)
+        state.review = CardReview(callId: "c1", phase: phase, text: text)
+        return state
+    }
+
+    /// "a" waits on a tool approval, so it is the headline unless a case leaves it out.
     static let cases: [(String, LiveLevel, LiveCardState)] = [
         ("minimal", .minimal, card(.minimal)),
         ("standard", .standard, card(.standard)),
@@ -804,6 +838,20 @@ final class LiveCardViewTests: XCTestCase {
         ("crowd", .standard, card(.standard, chats: crowd)),
         ("crowd-detailed", .detailed, card(.detailed, chats: crowd)),
         ("one-chat", .standard, card(.standard, chats: [chats[1]])),
+        ("question", .standard, card(.standard, chats: [crowd.last!, chats[1]])),
+        ("high-risk", .standard, highRisk),
+        ("reviewing", .standard, reviewed(.reading)),
+        ("reviewed", .standard, reviewed(.ready, "npm test")),
+        ("reviewed-longest", .standard, reviewed(.ready, String(repeating: "w", count: 26) + " " + String(repeating: "w", count: 26) + " " + String(repeating: "w", count: 26))),
+        ("review-changed", .standard, reviewed(.changed)),
+        ("review-too-long", .standard, reviewed(.tooLong)),
+        ("failed", .standard, card(.standard, chats: Array(chats[1...]))),
+        ("failed-minimal", .minimal, card(.minimal, chats: Array(chats[1...]))),
+        ("working-crowd", .standard, card(.standard, chats: working)),
+        ("working-crowd-minimal", .minimal, card(.minimal, chats: working)),
+        ("watching", .standard, card(.standard, chats: [chats[2]])),
+        ("all-done", .standard, card(.standard, chats: allDone)),
+        ("all-done-minimal", .minimal, card(.minimal, chats: allDone)),
         ("processing", .detailed, LiveCardState(chats: [], focusId: nil, more: 0, listening: true, heard: "Processing…", counts: [:])),
         ("empty-voice", .minimal, LiveCardState(chats: [], focusId: nil, more: 0, listening: true, heard: "", counts: [:])),
         ("voice-result", .standard, LiveCardState(chats: [], focusId: nil, more: 0, listening: false,
@@ -813,16 +861,16 @@ final class LiveCardViewTests: XCTestCase {
                                                 counts: ["working": 9999, "needsYou": 1234, "done": 5678, "watching": 999, "failed": 42])),
     ]
 
-    func framed(_ state: LiveCardState, _ level: LiveLevel) -> some View {
-        LiveCardView(state: state, level: level, interactive: false)
+    func framed(_ state: LiveCardState, _ level: LiveLevel, stale: Bool = false) -> some View {
+        LiveCardView(state: state, level: level, interactive: false, computerName: "Mac", stale: stale)
             .padding(14)
             .frame(width: 360)
             .background(LiveCardView.wash)
             .background(LiveCardView.background)
     }
 
-    func png(_ state: LiveCardState, _ level: LiveLevel) throws -> Data {
-        try XCTUnwrap(ImageRenderer(content: framed(state, level)).uiImage?.pngData())
+    func png(_ state: LiveCardState, _ level: LiveLevel, stale: Bool = false) throws -> Data {
+        try XCTUnwrap(ImageRenderer(content: framed(state, level, stale: stale)).uiImage?.pngData())
     }
 
     func testFitsTheLockScreenAtEveryLevel() throws {
@@ -851,46 +899,55 @@ final class LiveCardViewTests: XCTestCase {
                        try XCTUnwrap(ImageRenderer(content: expected).uiImage?.pngData()))
     }
 
-    /// Compare pixels with deliberately different private text. Every enabled
-    /// level is a count dashboard, even when its payload still carries details.
-    func testEveryLevelShowsNoChatText() throws {
-        var real = Self.card(.detailed)
-        // A ticking elapsed time could differ between the two renders.
-        for i in real.chats.indices { real.chats[i].startedAt = nil }
-        var other = real
-        for i in other.chats.indices {
-            other.chats[i].short = "Zebra"
-            other.chats[i].title = "Zebra crossing at noon"
-            other.chats[i].step = "Something else entirely"
-            other.chats[i].reply = "A different reply"
-        }
-        for level in [LiveLevel.minimal, .standard, .detailed] {
-            XCTAssertEqual(try png(real, level), try png(other, level), "\(level) must hide chat text")
+    /// Compare pixels with deliberately different private text: Minimal draws none of it.
+    func testMinimalShowsNoChatText() throws {
+        for chats in [Self.chats, Array(Self.chats[1...]), [Self.chats[1]]] {
+            let real = Self.card(.detailed, chats: chats)
+            var other = real
+            for i in other.chats.indices {
+                other.chats[i].short = "Zebra"
+                other.chats[i].title = "Zebra crossing at noon"
+                other.chats[i].step = "Something else entirely"
+                other.chats[i].reply = "A different reply"
+            }
+            XCTAssertNotEqual(try png(real, .standard), try png(other, .standard), "Standard names the chat")
+            func blanked(_ state: LiveCardState) -> LiveCardState { buildCard(chats: state.chats, previous: nil, pinnedFocus: nil, level: .minimal, now: .now)! }
+            XCTAssertEqual(try png(blanked(real), .minimal), try png(blanked(other), .minimal))
         }
     }
 
-    func testDashboardCountsEveryChatIncludingClippedDetails() {
+    /// The command is on the card only after Review, only for that call, and not once the card is stale.
+    func testTheCommandShowsOnlyForTheCallThatWasReviewed() throws {
+        let resting = Self.card(.standard)
+        let reviewed = Self.reviewed(.ready, "npm test")
+        XCTAssertNotEqual(try png(reviewed, .standard), try png(resting, .standard))
+        var other = reviewed
+        other.review?.callId = "another"
+        XCTAssertEqual(try png(other, .standard), try png(resting, .standard), "another call's text is never drawn")
+        XCTAssertEqual(try png(reviewed, .standard, stale: true), try png(resting, .standard, stale: true), "a stale card hides it")
+    }
+
+    func testATapOpensTheChatInTheHeadline() {
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.standard)).absoluteString, "nekko-agent://chat/a")
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.minimal, chats: Array(Self.chats[1...]))).absoluteString, "nekko-agent://chat/e", "the error")
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.standard, chats: Self.allDone)), LiveCardView.chatsURL)
+    }
+
+    func testCountsIncludeEveryChatPastTheCardsEight() {
         for level in [LiveLevel.minimal, .standard, .detailed] {
             let card = Self.card(level, chats: Self.crowd)
             XCTAssertLessThan(card.chats.count, Self.crowd.count)
             for status in [LiveChatState.working, .needsYou, .done, .watching, .failed] {
-                XCTAssertEqual(LiveCardView.count(status, in: card), Self.crowd.filter { $0.state == status }.count)
+                XCTAssertEqual(card.count(status), Self.crowd.filter { $0.state == status }.count)
             }
         }
+        var legacy = LiveCardState(chats: Self.chats, focusId: "a", more: 4, listening: false, heard: "")
+        XCTAssertEqual(legacy.count(.working), 1, "without totals the card's own chats count")
+        legacy.counts = ["working": 12, "failed": -1]
+        XCTAssertEqual([legacy.count(.working), legacy.count(.needsYou), legacy.count(.failed)], [12, 0, 0])
     }
 
-    func testDashboardLegacyCountsIncludeAllCachedChatsAndClampInvalidTotals() {
-        var card = LiveCardState(chats: Self.chats, focusId: "a", more: 4, listening: false, heard: "")
-        for status in [LiveChatState.working, .needsYou, .done, .watching, .failed] {
-            XCTAssertEqual(LiveCardView.count(status, in: card), 1)
-        }
-        card.counts = ["working": 12, "failed": -1]
-        XCTAssertEqual(LiveCardView.count(.working, in: card), 12)
-        XCTAssertEqual(LiveCardView.count(.needsYou, in: card), 0)
-        XCTAssertEqual(LiveCardView.count(.failed, in: card), 0)
-    }
-
-    /// Protocol fallback remains generic even though the dashboard draws counts.
+    /// Protocol fallback remains generic.
     func testMinimalNeedsYouLineIsGeneric() {
         XCTAssertEqual(LiveChatState.needsYou.phaseLine, "Needs you")
     }
@@ -1123,14 +1180,92 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(started.count, 1, "a dismissed chat stays off until it runs again")
     }
 
-    func testAFinishedChatLeavesAfterTwoHours() throws {
+    func testTheCardLeavesFifteenMinutesAfterTheLastFinish() throws {
         summaries = [chat("a", "Billing fix")]
         let r = make()
         r.onEvent(.done(sessionId: "a", messageId: nil))
         r.refresh()
         let card = try XCTUnwrap(started.first)
-        r.refresh(now: Date().addingTimeInterval(LiveCardRules.finishedTail + 5))
+        r.refresh(now: Date().addingTimeInterval(LiveCardRules.doneTail - 5))
+        XCTAssertFalse(card.ended)
+        r.refresh(now: Date().addingTimeInterval(LiveCardRules.doneTail + 5))
         XCTAssertTrue(card.ended)
+    }
+
+    func testAnErrorLeadsUntilTheAppWasOpened() throws {
+        summaries = [chat("a", "Billing fix"), chat("b", "Login page")]
+        activity = ["a": .running]
+        let r = make()
+        XCTAssertFalse(r.markSeen(), "nothing new to have seen")
+        r.onEvent(.error(sessionId: "b", message: "boom"))
+        r.refresh(now: Date().addingTimeInterval(1), urgent: true)
+        defer { r.endAll() }
+        let card = try XCTUnwrap(started.last)
+        XCTAssertEqual(card.state.headline(at: Date()).chat?.id, "b")
+        XCTAssertTrue(r.markSeen(now: Date().addingTimeInterval(2)))
+        XCTAssertEqual(card.state.headline(at: Date()).chat?.id, "a")
+        XCTAssertEqual(card.state.count(.failed), 1, "still counted")
+        XCTAssertFalse(r.markSeen())
+    }
+
+    private func waiting(_ id: String, _ command: String = "npm test") -> Approval {
+        Approval(call: ToolCall(id: id, name: "bash", input: ["command": .string(command)]), reason: "", severity: .low)
+    }
+
+    /// Review's text stays through rebuilds, for its call and its minute only.
+    func testTheReviewedCallStaysOnlyForItsCallAndItsMinute() throws {
+        summaries = [chat("a", "Billing fix")]
+        activity = ["a": .needsYou]
+        let r = make()
+        defer { r.endAll() }
+        r.onEvent(.approvalRequired(sessionId: "a", approval: waiting("1")))
+        r.refresh()
+        let card = try XCTUnwrap(started.first)
+        let ready = CardReview(callId: "1", phase: .ready, text: "npm test")
+        r.review(ready, in: "a")
+        r.refresh(urgent: true)
+        XCTAssertEqual(card.state.review, ready, "a rebuild keeps it")
+        r.refresh(now: Date().addingTimeInterval(RunActivities.reviewSeconds + 1), urgent: true)
+        XCTAssertNil(card.state.review, "gone after a minute")
+        r.review(ready, in: "a")
+        r.waiting("a", on: waiting("2", "rm -rf /"))
+        r.refresh(urgent: true)
+        XCTAssertNil(card.state.review, "another call waits now")
+        XCTAssertEqual(card.state.chats.first?.callId, "2")
+        r.review(CardReview(callId: "2", phase: .ready, text: "ls"), in: "a")
+        r.answered("a", "2")
+        XCTAssertNil(card.state.review)
+        XCTAssertNil(card.state.chats.first?.callId, "an answered call can't be answered again")
+    }
+
+    /// A Lock Screen tap can start the app long after the approval's event: the pushed call stays answerable.
+    func testACallTheAppNeverHeardOfStaysOnTheCard() throws {
+        summaries = [chat("a", "Billing fix")]
+        activity = ["a": .needsYou]
+        let r = make()
+        defer { r.endAll() }
+        let pushed = LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Run", reply: "", closeWord: "", finishedAt: nil,
+                              callId: "1", severity: "medium")
+        let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level),
+                            LiveCardState(chats: [pushed], focusId: "a", more: 0, listening: false, heard: "", counts: ["needsYou": 1]))
+        started = [card]
+        r.adopt(card)
+        r.refresh(urgent: true)
+        XCTAssertEqual(card.state.chats.map(\.callId), ["1"])
+        XCTAssertEqual(card.state.chats.map(\.severity), ["medium"])
+        XCTAssertEqual(card.state.chats.map(\.step), ["Run"])
+    }
+
+    func testAPushKeepsTheReviewOnlyWhileItsCallWaits() {
+        var local = LiveCardState(chats: [LiveCardViewTests.chats[0]], focusId: "a", more: 0, listening: false, heard: "")
+        var pushed = local
+        pushed.more = 2
+        local.review = CardReview(callId: "c1", phase: .ready, text: "npm test")
+        let kept = SystemCard.keepingLocal(pushed: pushed, local: local)
+        XCTAssertEqual(kept?.review, local.review)
+        XCTAssertEqual(kept?.more, 2)
+        pushed.chats[0].callId = "c2"
+        XCTAssertNil(SystemCard.keepingLocal(pushed: pushed, local: local), "another call: the push stands")
     }
 
     /// Reconnecting empties `activity` and the list load restores only needs-you:
@@ -1430,13 +1565,13 @@ final class RunActivitiesTests: XCTestCase {
         var pushed = local
         pushed.listening = false
         pushed.more = 3
-        let kept = SystemCard.keepingVoice(pushed: pushed, local: local)
+        let kept = SystemCard.keepingLocal(pushed: pushed, local: local)
         XCTAssertEqual(kept?.listening, true)
         XCTAssertEqual(kept?.more, 3, "the rest is the push")
-        XCTAssertNil(SystemCard.keepingVoice(pushed: local, local: local), "nothing to put back")
+        XCTAssertNil(SystemCard.keepingLocal(pushed: local, local: local), "nothing to put back")
         local.listening = false
         local.heard = "Sent: Fix it."
-        XCTAssertNil(SystemCard.keepingVoice(pushed: pushed, local: local), "after the send a push may replace it")
+        XCTAssertNil(SystemCard.keepingLocal(pushed: pushed, local: local), "after the send a push may replace it")
     }
 
     func testOrdinaryPushedContentReplacesCachedCardWithoutEcho() {

@@ -122,6 +122,28 @@ object AgentPlan {
     /** Finished (done or skipped) steps, for "1 of 4 done". */
     fun finished(plan: List<PlanStep>): Int = plan.count { it.squeezed }
 
+    /**
+     * What the plan's line says about the chat right now. [WORKING]: a turn runs, so the active steps
+     * pulse. [HELD]: it runs but waits on the person, is compacting, or the computer is out of touch,
+     * so they rest. [DONE]: the last reply finished well.
+     */
+    enum class Moment { WORKING, HELD, DONE, IDLE }
+
+    /** [ended]: the saved ending of the chat's last block ([ending]); a turn that runs is never done. */
+    fun moment(running: Boolean, held: Boolean, ended: TurnDetails?): Moment = when {
+        running -> if (held) Moment.HELD else Moment.WORKING
+        ended?.successful == true -> Moment.DONE
+        else -> Moment.IDLE
+    }
+
+    /** The saved ending of the last thing in the chat. A newer prompt or unsaved reply has none yet. */
+    fun ending(blocks: List<Block>, footers: Map<String, TurnDetails>): TurnDetails? =
+        blocks.lastOrNull()?.let { footers[it.id] }
+
+    /** The step to name while a turn runs: one the agent marked active, never a guess from the pending ones. */
+    fun named(plan: List<PlanStep>, moment: Moment): PlanStep? =
+        if (moment == Moment.WORKING || moment == Moment.HELD) plan.firstOrNull { it.status == PlanStep.Status.ACTIVE } else null
+
     /** The open plan's one finished step that starts open: the last one with results (a PR, or a check's evidence). */
     fun openByDefault(plan: List<PlanStep>, links: Map<String, PlanStepLinks>): String? =
         plan.lastOrNull { it.squeezed && (links[it.id]?.prs?.isNotEmpty() == true || it.verification?.safeEvidence != null) }?.id

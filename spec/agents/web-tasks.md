@@ -140,7 +140,7 @@ While a chat has a web task open, a strip above the composer names the site the 
 
 `[implemented 2026-12-30 in the engine's card for both phones; unit-tested, not seen on a device. The phone's own screens still show the prompt as a sentence, and cannot give a reason for a no]`
 
-A web task's prompt reaches a paired phone like any approval: a notification, the Live card, and Approve or Deny there. The card now says what kind of step is waiting in fixed words: Start a web task, Spend money, Type a password, Send or post, Delete or cancel, Run a script in a page, Use another site, Save a file, Sign in on your computer.
+A web task's prompt reaches a paired phone like any approval: a notification, the Live card, and Approve or Deny there. The card now says what kind of step is waiting in fixed words: Start a web task, Spend money, Type a password, Send or post, Delete or cancel, Run a script in a page, Use another site, Save a file, Sign in on your computer. Android shows these complete actions directly rather than treating them as tool names. End-to-end delivery to a paired phone remains unverified.
 
 - The card never carries the site, the amount, the file or the goal. It travels through the relay and the push service as plain text, so only the kind goes.
 - iPhone and Android read the same card, so both change together.
@@ -155,7 +155,7 @@ Planned: the prompt as a card inside the phone apps, and the reasons for a no th
 Under Settings > Safety, a Browser panel for the agent's own browser.
 
 - **Signed-in sites.** Every site the kept browser holds something for, with Sign out for one and Sign out of all. Signing out closes the browser's open pages first. The list is read on this computer only: the Local Web UI and a phone say to open the app on the computer.
-- **Never use.** Sites a web task may not open. A task that names one, or names a site that would cover one, does not start, and a step that would go to one mid-task is refused without asking: the agent is told the person blocked it and not to reach it another way. A site covers its subdomains. "Never use" on a signed-in site also signs it out.
+- **Never use.** Sites a web task may not open. Like download permissions, this list stays on this computer and does not sync. A task that names one, or names a site that would cover one, does not start, and a step that would go to one mid-task is refused without asking: the agent is told the person blocked it and not to reach it another way. A site covers its subdomains. "Never use" on a signed-in site also signs it out.
 - **Downloads.** Save safe files without asking, on or off, and each "always from this site" choice with Ask again to take it back.
 - These are app settings a phone cannot change.
 

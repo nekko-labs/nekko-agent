@@ -239,6 +239,7 @@ impl Tasks {
 
     /// The task `input` asks for, with its chat made. Not saved.
     pub async fn build(&self, input: &Value) -> Result<Value, String> {
+        crate::draft::check_task(input)?;
         let title =
             input.get("title").and_then(Value::as_str).ok_or("Cannot read properties of undefined (reading 'trim')")?;
         let title = match nekko_js::trim(title) {

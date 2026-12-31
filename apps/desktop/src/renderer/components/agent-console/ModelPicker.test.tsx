@@ -405,3 +405,31 @@ describe('provider curation', () => {
     } finally { useStore.setState({ settings: prev }); }
   });
 });
+
+describe('a chat on another computer', () => {
+  // As that computer gives its providers out: no auth, token reference or key.
+  const wire = [
+    { id: '@gomi:a', kind: 'chatgpt', label: 'ChatGPT', enabled: true, account: { signedIn: true, email: 'me@home.example' } },
+    { id: '@gomi:b', kind: 'chatgpt', label: 'ChatGPT', enabled: true, account: { signedIn: true, email: 'me@work.example' } },
+    { id: '@gomi:cc', kind: 'claude-code', label: 'Claude', enabled: true, account: { signedIn: true, email: 'me@home.example', scope: 'personal', name: 'Personal', plan: 'max' } },
+  ];
+  it('shows its accounts, plans and usage as for this one', async () => {
+    Object.assign(window, { nekko: { listComputers: async () => [{ id: 'gomi', name: 'Gomi' }], computerCatalog: async () => ({ providers: wire, workspaces: [] }) } });
+    const limits = (usedPercent: number): SubscriptionLimits => ({ updatedAt: Date.now(), windows: [{ id: 'w', label: 'Weekly', scope: 'weekly', usedPercent, status: 'allowed', resetAt: Date.now() + 60000 }] }) as unknown as SubscriptionLimits;
+    quota.byToken = { '@gomi:a': limits(41), '@gomi:cc': limits(73) };
+    try {
+      await useStore.getState().refreshComputers();
+      const providers = useStore.getState().computerCatalogs.gomi.providers;
+      const models = [{ id: 'gpt-6', providerId: '@gomi:a', name: 'GPT 6' }];
+      const show = (id: string, open: boolean) => renderToStaticMarkup(<ModelPicker expanded={open} open={open} providers={providers} providerId={id} modelId="gpt-6" models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+      const out = show('@gomi:a', true);
+      expect(out).toContain('41% used');
+      expect(out).toContain('me@work.example · Subscription');
+      expect(out).toContain('Included in plan');
+      expect(out).not.toContain('aria-disabled="true"');
+      expect(show('@gomi:cc', true)).toContain('73% used');
+      expect(show('@gomi:cc', true)).toContain('Personal · Max · me@home.example');
+      expect(show('@gomi:a', false)).toContain('data-model-chip-account="true">me@home.example</span>');
+    } finally { quota.byToken = {}; useStore.setState({ computers: [], computerCatalogs: {} }); }
+  });
+});

@@ -195,6 +195,11 @@ impl OAuth {
         o::status(&key, token.as_ref(), if token.is_some() { "success" } else { "missing" }, None, o::now_ms())
     }
 
+    /// The email a signed-in provider uses, from the saved sign-in.
+    pub fn account_email(&self, provider_id: &str) -> Option<String> {
+        self.provider_status(provider_id).get("accountEmail").and_then(Value::as_str).map(str::to_string)
+    }
+
     async fn begin(self: &Arc<Self>, provider: &str) -> Result<Value, String> {
         if !o::provider_offered(provider) {
             return Err(o::CLAUDE_SIGN_IN_UNAVAILABLE.into());

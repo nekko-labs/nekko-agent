@@ -131,6 +131,27 @@ public enum AgentPlan {
     /// Finished (done or skipped) steps, for "1 of 4 done".
     public static func finished(_ plan: [PlanStep]) -> Int { plan.filter(\.squeezed).count }
 
+    /// What the plan's line says about the chat right now.
+    /// `working`: a turn runs, so the active steps pulse. `held`: it runs but waits on the person, is
+    /// compacting, or the computer is out of touch, so they rest. `done`: the last reply finished well.
+    public enum Moment: Equatable, Sendable { case working, held, done, idle }
+
+    /// `ended`: the saved ending of the chat's last block (`ending`); a turn that runs is never done.
+    public static func moment(running: Bool, held: Bool, ended: TurnDetails?) -> Moment {
+        if running { return held ? .held : .working }
+        return ended?.successful == true ? .done : .idle
+    }
+
+    /// The saved ending of the last thing in the chat. A newer prompt or unsaved reply has none yet.
+    public static func ending(_ blocks: [Block], _ footers: [String: TurnDetails]) -> TurnDetails? {
+        blocks.last.flatMap { footers[$0.id] }
+    }
+
+    /// The step to name while a turn runs: one the agent marked active, never a guess from the pending ones.
+    public static func named(_ plan: [PlanStep], _ moment: Moment) -> PlanStep? {
+        moment == .working || moment == .held ? plan.first { $0.status == .active } : nil
+    }
+
     /// The open plan's one finished step that starts open: the last one, in plan
     /// order, with results for the user (a PR, or a check's evidence link).
     /// Every other finished step starts squeezed to its title.

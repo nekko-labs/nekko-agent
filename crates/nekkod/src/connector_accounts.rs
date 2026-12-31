@@ -67,6 +67,7 @@ impl Clients {
         put("atlassian", env_or("NEKKO_ATLASSIAN_CLIENT_ID", option_env!("NEKKO_ATLASSIAN_CLIENT_ID")));
         put("linear", env_or("NEKKO_LINEAR_CLIENT_ID", option_env!("NEKKO_LINEAR_CLIENT_ID")));
         put("trello", env_or("NEKKO_TRELLO_APP_KEY", option_env!("NEKKO_TRELLO_APP_KEY")));
+        put("slack", env_or("NEKKO_SLACK_CLIENT_ID", option_env!("NEKKO_SLACK_CLIENT_ID")));
         put("discord", env_or("NEKKO_DISCORD_CLIENT_ID", option_env!("NEKKO_DISCORD_CLIENT_ID")));
         Clients {
             ids,
@@ -98,6 +99,8 @@ struct Listener {
 struct Session {
     provider: String,
     products: Vec<String>,
+    /// A sign-in that only adds "Save drafts and send email" to this account (#6107).
+    compose_for: Option<String>,
     scopes: Vec<String>,
     verifier: String,
     state: String,
@@ -172,6 +175,10 @@ pub fn served_entries(settings: &Value) -> Vec<Value> {
         .collect()
 }
 
+fn signed_out_of(workspace: &str) -> String {
+    format!("Nekko is signed out of Slack ({workspace}). Sign in again under Connectors.")
+}
+
 /// Selections must be `{ key: [ids] }`.
 fn clean_selection(v: &Value) -> Result<Map<String, Value>, String> {
     let obj = v.as_object().ok_or("A selection is a list of ids for each kind of thing.")?;
@@ -208,8 +215,8 @@ fetch('/callback/fragment',{method:'POST',headers:{'content-type':'application/j
 history.replaceState(null,'',location.pathname);\
 </script></body></html>";
 
-/// One product's change from an update: its kind, whether it is on, and its new selection.
-type ProductEdit = (String, Option<bool>, Option<Map<String, Value>>);
+/// One product's change from an update: its kind, whether it is on, its new selection, and (Gmail) whether it may compose.
+type ProductEdit = (String, Option<bool>, Option<Map<String, Value>>, Option<bool>);
 
 enum Source {
     Code(String),
@@ -340,7 +347,14 @@ impl ConnectorAccounts {
                 out.insert(k.into(), v.clone());
             }
         }
-        out.insert("products".into(), account.get("products").cloned().unwrap_or(json!({})));
+        let mut products = account.get("products").cloned().unwrap_or(json!({}));
+        // Whether Google has already allowed drafts and sending, so turning it on again needs no sign-in.
+        if token.is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE))
+            && let Some(g) = products.get_mut("gmail").and_then(Value::as_object_mut)
+        {
+            g.insert("composeGranted".into(), json!(true));
+        }
+        out.insert("products".into(), products);
         out.insert("status".into(), json!(status));
         if let Some(m) = message {
             out.insert("message".into(), json!(m));
@@ -395,8 +409,26 @@ impl ConnectorAccounts {
             .and_then(Value::as_array)
             .map(|l| l.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        let scopes = a::request_scopes(&provider, &products)?;
         let opts = args.get(2).cloned().unwrap_or(Value::Null);
+        // Adding "Save drafts and send email" asks for that one scope, for one existing Google account.
+        let compose_for = match opts.get("access").and_then(Value::as_str) {
+            None | Some("") | Some("read") => None,
+            Some("compose") => {
+                let id = opts.get("accountId").and_then(Value::as_str).filter(|i| !i.is_empty());
+                let acct = id.and_then(|i| self.account(i)).filter(|acct| acct["provider"] == "google");
+                let acct = acct.ok_or("Save drafts and send email is added to a connected Google account.")?;
+                if !serves(&acct, "gmail") {
+                    return Err("Turn Gmail on for this account first.".into());
+                }
+                id.map(str::to_string)
+            }
+            Some(_) => return Err("access must be read or compose.".into()),
+        };
+        let (products, scopes) = if compose_for.is_some() {
+            (Vec::new(), a::compose_scopes())
+        } else {
+            (products.clone(), a::request_scopes(&provider, &products)?)
+        };
         let mut hint = opts.get("loginHint").and_then(Value::as_str).filter(|h| !h.is_empty()).map(str::to_string);
         if let Some(id) = opts.get("accountId").and_then(Value::as_str).filter(|i| !i.is_empty()) {
             let existing = self.account(id).filter(|acct| acct["provider"] == provider);
@@ -412,6 +444,7 @@ impl ConnectorAccounts {
             Session {
                 provider: provider.clone(),
                 products,
+                compose_for,
                 scopes: scopes.clone(),
                 verifier,
                 state: String::new(),
@@ -419,13 +452,26 @@ impl ConnectorAccounts {
                 listener: None,
             },
         );
-        let Some(port) = self.listen(&session_id).await else {
+        let ports: &[u16] = match spec.redirect {
+            a::Redirect::LoopbackPorts(_, ports) => ports,
+            _ => &[0],
+        };
+        let Some(port) = self.listen(&session_id, ports).await else {
             self.close(&session_id);
+            if ports != [0] {
+                return Err(format!(
+                    "Another program is using the addresses {} sends you back to (ports {}). Close it, then try again.",
+                    spec.label,
+                    ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
+                ));
+            }
             return Err("Could not open a local listener for the sign-in callback. Check nothing else is saturating the port range, then try again.".into());
         };
         let random = o::generate_state();
         let (state, redirect_uri) = match spec.redirect {
-            a::Redirect::Loopback(host) => (random, format!("http://{host}:{port}/callback")),
+            a::Redirect::Loopback(host) | a::Redirect::LoopbackPorts(host, _) => {
+                (random, format!("http://{host}:{port}/callback"))
+            }
             a::Redirect::Relay => (format!("{port}.{random}"), a::RELAY_URI.to_string()),
         };
         if let Some(s) = lock(&self.sessions).get_mut(&session_id) {
@@ -473,10 +519,17 @@ impl ConnectorAccounts {
         true
     }
 
-    /// Bind loopback on a free port (IPv6 too when it can, since `localhost`
+    /// Bind loopback on the first of `ports` that is free, 0 being any (IPv6 too when it can, since `localhost`
     /// may resolve to either) and serve the callback until the session closes.
-    async fn listen(self: &Arc<Self>, id: &str) -> Option<u16> {
-        let v4 = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.ok()?;
+    async fn listen(self: &Arc<Self>, id: &str, ports: &[u16]) -> Option<u16> {
+        let mut bound = None;
+        for port in ports {
+            bound = tokio::net::TcpListener::bind(("127.0.0.1", *port)).await.ok();
+            if bound.is_some() {
+                break;
+            }
+        }
+        let v4 = bound?;
         let port = v4.local_addr().ok()?.port();
         let v6 = tokio::net::TcpListener::bind(("::1", port)).await.ok();
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -664,6 +717,16 @@ impl ConnectorAccounts {
                 None => acct["account"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&who.account)),
             }
         });
+        if let Some(target) = &session.compose_for {
+            // The browser may have signed in as someone else: nothing changes, and nothing is kept.
+            if existing.as_ref().and_then(|e| e["id"].as_str()) != Some(target.as_str()) {
+                let want = self.account(target).and_then(|x| x["account"].as_str().map(str::to_string));
+                return Err(format!(
+                    "That was a different Google account. Sign in as {} to allow this.",
+                    want.unwrap_or_else(|| "the account you chose".into())
+                ));
+            }
+        }
         let merged = existing.is_some();
         let id = existing
             .as_ref()
@@ -708,6 +771,8 @@ impl ConnectorAccounts {
                 },
             ));
         }
+        // The person's yes to composing is only recorded when Google granted it.
+        let compose = session.compose_for.is_some().then(|| a::has_scope(&all_scopes, a::GMAIL_COMPOSE));
         let (idc, keyc, whoc) = (id.clone(), token_key.clone(), who.clone());
         self.settings.edit_list("connectorAccounts", Vec::new(), move |list| {
             let at = list.iter().position(|x| x["id"] == idc.as_str());
@@ -729,6 +794,21 @@ impl ConnectorAccounts {
             }
             if !entry["products"].is_object() {
                 entry["products"] = json!({});
+            }
+            if let Some(granted) = compose {
+                let gmail = &mut entry["products"]["gmail"];
+                if !gmail.is_object() {
+                    *gmail = json!({});
+                }
+                if granted {
+                    gmail["compose"] = json!(true);
+                    if let Some(m) = gmail.as_object_mut() {
+                        m.remove("composeMissing");
+                    }
+                } else {
+                    gmail["compose"] = json!(false);
+                    gmail["composeMissing"] = json!("declined");
+                }
             }
             for (kind, mut state) in products {
                 // A product signed in again keeps what was chosen inside it.
@@ -793,6 +873,10 @@ impl ConnectorAccounts {
                         None => m.remove("expiresAt"),
                     };
                     m.insert("obtainedAt".into(), o::num(now));
+                    // What the grant covers now: a permission taken back on the service's page is gone here too.
+                    if !grant.scope.is_empty() {
+                        m.insert("scopes".into(), json!(grant.scope));
+                    }
                 }
                 self.token_set(&key, next).await?;
                 Ok(grant.access)
@@ -857,17 +941,38 @@ impl ConnectorAccounts {
                 None | Some(Value::Null) => None,
                 Some(v) => Some(clean_selection(v)?),
             };
+            let compose = match change.get("compose") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_bool().ok_or("compose must be true or false.")?),
+            };
+            if compose.is_some() && kind != "gmail" {
+                return Err(format!("{kind} has no drafts or sending to turn on."));
+            }
+            if compose == Some(true) {
+                if account.pointer("/products/gmail/on").and_then(Value::as_bool) != Some(true) {
+                    return Err("Turn Gmail on for this account first.".into());
+                }
+                // The switch only records a yes to something Google has been asked and agreed to.
+                let key = Self::token_key(&account);
+                let granted = self
+                    .token_get(&key)
+                    .await
+                    .is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE));
+                if !granted {
+                    return Err("Google has not allowed this yet. Turn it on to sign in and allow it.".into());
+                }
+            }
             if on == Some(true) {
                 let missing = account.pointer(&format!("/products/{kind}/missing")).and_then(Value::as_str);
                 if missing == Some("declined") || account.pointer(&format!("/products/{kind}")).is_none() {
                     return Err(format!("{kind} was not allowed in this sign-in. Reconnect the account and allow it."));
                 }
             }
-            edits.push((kind.clone(), on, selection));
+            edits.push((kind.clone(), on, selection, compose));
         }
         self.settings.edit_list("connectorAccounts", Vec::new(), |list| {
             let Some(entry) = list.iter_mut().find(|x| x["id"] == account_id) else { return false };
-            for (kind, on, selection) in edits {
+            for (kind, on, selection, compose) in edits {
                 let product = &mut entry["products"][&kind];
                 if !product.is_object() {
                     *product = json!({});
@@ -877,6 +982,12 @@ impl ConnectorAccounts {
                 }
                 if let Some(sel) = selection {
                     product["selection"] = Value::Object(sel);
+                }
+                if let Some(c) = compose {
+                    product["compose"] = json!(c);
+                    if c && let Some(m) = product.as_object_mut() {
+                        m.remove("composeMissing");
+                    }
                 }
             }
             true
@@ -890,7 +1001,13 @@ impl ConnectorAccounts {
             if let Some(token) = self.token_get(&key).await {
                 // Revoke where the service offers it; forgetting the token does not wait on that.
                 let provider = account["provider"].as_str().unwrap_or("");
-                let revoked = token["refreshToken"].as_str().or(token["accessToken"].as_str()).unwrap_or("");
+                let kept = |k: &str| token[k].as_str();
+                // Slack ends an access token; Google takes either, and the refresh token ends more.
+                let revoked = match provider {
+                    "slack" => kept("accessToken"),
+                    _ => kept("refreshToken").or(kept("accessToken")),
+                };
+                let revoked = revoked.unwrap_or("");
                 if !revoked.is_empty() {
                     a::revoke(self.http.as_ref(), provider, revoked).await;
                 }
@@ -935,6 +1052,176 @@ impl ConnectorAccounts {
             });
         }
         out
+    }
+
+    /// The token for one Gmail draft or send, and only when the person has turned "Save drafts and send
+    /// email" on for that account and Google has granted it (#6107). `wanted` names the account (its email,
+    /// or its id); without it the one account that has the permission is used. Every refusal says what to do.
+    /// Nothing here is reachable from a chat tool or a phone: only the automation engine calls it.
+    pub async fn gmail_compose(self: &Arc<Self>, wanted: Option<&str>) -> Result<(String, String), String> {
+        let wanted = wanted.map(str::trim).filter(|w| !w.is_empty());
+        let gmail: Vec<Value> = accounts_of(&self.settings.get())
+            .into_iter()
+            .filter(|x| x["provider"] == "google" && serves(x, "gmail"))
+            .collect();
+        if gmail.is_empty() {
+            return Err("No Gmail account is connected. Connect one under Connectors, then turn on \"Save drafts and send email\" for it.".into());
+        }
+        let name = |x: &Value| x["account"].as_str().unwrap_or("").to_string();
+        let pool: Vec<Value> = match wanted {
+            Some(w) => {
+                let hit: Vec<Value> =
+                    gmail.iter().filter(|x| name(x).eq_ignore_ascii_case(w) || x["id"] == w).cloned().collect();
+                if hit.is_empty() {
+                    return Err(format!(
+                        "No connected Gmail account matches \"{}\".",
+                        w.chars().take(80).collect::<String>()
+                    ));
+                }
+                hit
+            }
+            None => gmail.clone(),
+        };
+        let mut allowed: Vec<Value> = Vec::new();
+        for x in &pool {
+            if x.pointer("/products/gmail/compose").and_then(Value::as_bool) != Some(true) {
+                continue;
+            }
+            let granted = self
+                .token_get(&Self::token_key(x))
+                .await
+                .is_some_and(|t| a::has_scope(t["scopes"].as_str().unwrap_or(""), a::GMAIL_COMPOSE));
+            if granted {
+                allowed.push(x.clone());
+            }
+        }
+        let chosen = match allowed.len() {
+            1 => allowed.remove(0),
+            0 if pool.len() == 1 => {
+                return Err(format!(
+                    "{} can only read email. Turn on \"Save drafts and send email\" for it under Connectors.",
+                    name(&pool[0])
+                ));
+            }
+            0 => {
+                let names: Vec<String> = pool.iter().map(name).collect();
+                return Err(format!(
+                    "None of your Gmail accounts ({}) has \"Save drafts and send email\" turned on. Turn it on for one under Connectors.",
+                    names.join(", ")
+                ));
+            }
+            _ => {
+                let names: Vec<String> = allowed.iter().map(name).collect();
+                return Err(format!(
+                    "More than one Gmail account can save drafts and send ({}). Name one in the step's Account field.",
+                    names.join(", ")
+                ));
+            }
+        };
+        let id = chosen["id"].as_str().unwrap_or("").to_string();
+        let token = self.fresh_token(&id).await?;
+        Ok((name(&chosen), token))
+    }
+
+    /// A Slack account's token. An error says whether the sign-in is lost, and is then in the words the
+    /// automation engine knows that by.
+    async fn slack_token(self: &Arc<Self>, id: &str, name: &str) -> Result<String, (bool, String)> {
+        match self.fresh_token(id).await {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                let key = self.account(id).map(|x| Self::token_key(&x)).unwrap_or_default();
+                let lost = self.token_get(&key).await.is_none_or(|t| t.get("failure").is_some());
+                Err((lost, if lost { signed_out_of(name) } else { format!("Slack: {e}") }))
+            }
+        }
+    }
+
+    /// The signed-in Slack workspaces that are on, as `(id, name)`.
+    fn slack_accounts(&self) -> Vec<(String, String)> {
+        let text = |x: &Value, k: &str| x[k].as_str().unwrap_or("").to_string();
+        accounts_of(&self.settings.get())
+            .iter()
+            .filter(|x| x["provider"] == "slack" && serves(x, "slack"))
+            .map(|x| (text(x, "id"), text(x, "account")))
+            .collect()
+    }
+
+    /// An automation's `slack.postMessage` through a signed-in workspace, so it is the person who posts.
+    /// `account` names the workspace; without it there must be only one. No chat tool or phone reaches this.
+    pub async fn slack_post(self: &Arc<Self>, params: &Value, ctx: &Value) -> Value {
+        let fail = |m: String| json!({ "output": m, "isError": true });
+        let all = self.slack_accounts();
+        let wanted = params["account"].as_str().map(str::trim).filter(|w| !w.is_empty());
+        let hits: Vec<&(String, String)> = match wanted {
+            Some(w) => all.iter().filter(|(id, name)| id == w || name.eq_ignore_ascii_case(w)).collect(),
+            None => all.iter().collect(),
+        };
+        let (id, name) = match (hits.as_slice(), wanted) {
+            ([one], _) => *one,
+            ([], Some(w)) => {
+                return fail(format!(
+                    "No signed-in Slack workspace matches \"{}\".",
+                    w.chars().take(80).collect::<String>()
+                ));
+            }
+            ([], None) => return fail("The Slack connector isn't connected. Connect it under Connectors.".into()),
+            _ => {
+                let names: Vec<&str> = hits.iter().map(|(_, n)| n.as_str()).collect();
+                return fail(format!(
+                    "You are signed in to more than one Slack workspace ({}). Name one in the step's Workspace field.",
+                    names.join(", ")
+                ));
+            }
+        };
+        let token = match self.slack_token(id, name).await {
+            Ok(t) => t,
+            Err((_, e)) => return fail(e),
+        };
+        let config = json!({ "token": token });
+        let out =
+            nekko_connectors::run_action(self.http.as_ref(), "slack.postMessage", Some(&config), params, ctx).await;
+        let out = out.value();
+        if out["isError"] == true && nekko_connectors::slack_signed_out(out["output"].as_str().unwrap_or("")) {
+            self.note_refused(id).await;
+            return fail(signed_out_of(name));
+        }
+        out
+    }
+
+    /// New messages in a trigger's channel, from every signed-in workspace that has it. A workspace that did
+    /// not answer holds the shared cursor, so its messages are not passed over; one signed out does not.
+    pub async fn slack_poll(self: &Arc<Self>, settings: &Value, cursor: f64) -> Result<Value, String> {
+        let (mut events, mut next, mut read) = (Vec::new(), cursor, false);
+        // Why a workspace had nothing to read; told only when none had.
+        let mut passed: Option<String> = None;
+        for (id, name) in self.slack_accounts() {
+            let token = match self.slack_token(&id, &name).await {
+                Ok(t) => t,
+                Err((true, e)) => {
+                    passed = Some(e);
+                    continue;
+                }
+                Err((false, e)) => return Err(e),
+            };
+            match nekko_connectors::poll(self.http.as_ref(), "slack", &token, settings, cursor).await {
+                Ok(got) => {
+                    read = true;
+                    events.extend(got["events"].as_array().cloned().unwrap_or_default());
+                    next = next.max(got["nextCursor"].as_f64().unwrap_or(cursor));
+                }
+                Err(e) if nekko_connectors::slack_signed_out(&e) => {
+                    self.note_refused(&id).await;
+                    passed = Some(signed_out_of(&name));
+                }
+                // The channel is another workspace's.
+                Err(e) if e.contains("not found") || e.contains("channel_not_found") => passed = passed.or(Some(e)),
+                Err(e) => return Err(e),
+            }
+        }
+        match passed {
+            Some(e) if !read => Err(e),
+            _ => Ok(json!({ "events": events, "nextCursor": o::num(next) })),
+        }
     }
 
     /// A read that the service refused as unauthorised: the sign-in is no longer good.

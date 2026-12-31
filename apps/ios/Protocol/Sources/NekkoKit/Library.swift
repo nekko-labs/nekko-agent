@@ -30,12 +30,13 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
     public let size: Int64
     /// Over the sync limit on its computer: only the row and thumbnail came.
     public let thumbOnly: Bool
-    public let hasThumb: Bool
+    public internal(set) var hasThumb: Bool
+    public internal(set) var previewRevision: Int64 = 0
     /// The name the file is kept under on the phone (its extension tells Quick Look what it is).
     public let fileName: String
 
     public init(id: String, deviceId: String, device: String, path: String, title: String, kind: String, chat: String,
-                modifiedAt: Double, size: Int64, thumbOnly: Bool, hasThumb: Bool, fileName: String) {
+                modifiedAt: Double, size: Int64, thumbOnly: Bool, hasThumb: Bool, fileName: String, previewRevision: Int64 = 0) {
         self.id = id
         self.deviceId = deviceId
         self.device = device
@@ -47,6 +48,7 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         self.size = size
         self.thumbOnly = thumbOnly
         self.hasThumb = hasThumb
+        self.previewRevision = previewRevision
         self.fileName = fileName
     }
 

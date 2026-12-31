@@ -93,6 +93,13 @@ app.whenReady().then(async () => {
     await sleep(800);
     await check('a transcript ending on a tool result offers Continue with no record', `${notice}?.textContent.includes('Reply interrupted') && !!${button('Continue')}`);
     await capture('cut-off');
+    for (const [label, patch] of [['Continue', []], ['Auto-recover this agent', [{ recoveryChatIds: ['alpha'] }]], ['Auto-recover all agents', [{ automaticRecovery: true }]]]) {
+      await run(`${button(label)}?.click()`);
+      await sleep(500);
+      await check(`${label} saves only the selected scope and continues once`, `JSON.stringify(integration.calls().filter(c => c.settings).map(c => c.settings)) === '${JSON.stringify(patch)}' && integration.calls().filter(c => c.sendChat?.resume).length === 1`);
+      await run('integration.cutOff()');
+      await sleep(800);
+    }
     await run(`${notice}.querySelector('button[title=Dismiss]').click()`);
     await sleep(400);
     await check('Dismiss hides the inferred notice', `!${notice}`);

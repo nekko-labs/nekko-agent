@@ -8,9 +8,9 @@
  * decoration's frame. Measured on the speed contract, these alone added a
  * third to the composer's keypress latency while a reply streamed.
  *
- * Their steps are 15 fps or slower, so this clock pauses them and moves them
- * on itself, `DECOR_HZ` times a second: the same frames, drawn at the same
- * moments to within a tick, and an idle main thread in between. While the
+ * About 15 fps is all they need, so this clock pauses them and moves them on
+ * itself, `DECOR_HZ` times a second, with an idle main thread in between. The
+ * live reply's shimmer and icons have no steps of their own: the tick is their step. While the
  * window is hidden or unfocused (appActivity.ts) the clock stops, and they
  * hold their frame as before.
  */
@@ -23,10 +23,11 @@ export const DECOR_ANIMATIONS: ReadonlySet<string> = new Set([
   'pixel-quiet-hop', 'pixel-quiet-open', 'pixel-quiet-blink',
   'wall-needs-you-pulse',
   'pulse',
+  'live-label-flow', 'reply-thought-bob', 'reply-thought-pulse', 'reply-terminal-scroll',
 ]);
 
-/** Twice the fastest decoration's step rate (the beam's 15 fps). */
-export const DECOR_HZ = 30;
+/** About the fastest decoration's step rate. Every tick redraws the window, so all of them move together on it. */
+export const DECOR_HZ = 15;
 
 /** The slice of a CSS animation the clock drives. */
 export interface DecorAnimation {

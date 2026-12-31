@@ -57,6 +57,15 @@
    "connector": "teams"
   },
   {
+   "op": "gmail.createDraft",
+   "connector": null
+  },
+  {
+   "op": "gmail.sendDraft",
+   "connector": null,
+   "sends": true
+  },
+  {
    "op": "webhook.post",
    "connector": null
   }

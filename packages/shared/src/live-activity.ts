@@ -244,6 +244,7 @@ const TOOL_VERBS: Record<string, string> = {
   spawn_agent: 'Delegating',
   ask_user: 'Asking',
   request_secret: 'Waiting for',
+  request_system_permission: 'Asking for',
   web_search: 'Searching',
   fetch_url: 'Fetching',
   update_plan: 'Planning',

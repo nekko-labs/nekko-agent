@@ -25,17 +25,58 @@ app.whenReady().then(async () => {
     await shot('agents');
     await run("document.querySelector('[aria-label=\"Agent panel view options\"]').click()");
     await shot('view-options');
-    const customize = await run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Customize…')?.textContent");
-    if (customize) {
-      await run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Customize…').click()");
+    // The event the account menu's Customize sends.
+    await run("document.querySelector('[aria-label=\"Agent panel view options\"]').click(); window.dispatchEvent(new Event('nekko:customize'))");
+    // The app rests its animations while its window is unfocused, as this hidden one always is.
+    await run("delete document.documentElement.dataset.appInactive");
+    await sleep(400);
+    if (!(await run("!!document.querySelector('.customize-experience')"))) throw new Error('Customize did not open');
+    {
+      await run("document.querySelector('.customize-experience [title=Nekko]').click()");
       await shot('experience');
-      await run("document.querySelector('[aria-label=\"Detailed: every control\"]').click()");
-      report.detailedSaved = await run("localStorage.getItem('nekko.chatMode') === 'expert'");
-      await shot('experience-detailed');
-      await run("document.querySelector('[aria-label=\"Agent tone\"]').value = 'Concise'; document.querySelector('[aria-label=\"Agent tone\"]').dispatchEvent(new Event('change', {bubbles:true}))");
-      await sleep(300);
-      report.toneSaved = await run("layoutFixture.store.getState().settings.systemInstructions?.includes('<nekko-tone>')");
-      if (!report.detailedSaved || !report.toneSaved) throw new Error('Mode/tone persistence failed');
+      // Works against the page before 2026-12-31 too (a select, and Working steps first), for the before captures.
+      const redesigned = await run("!!document.querySelector('[data-tone]')");
+      const panel = "document.querySelector('.customize-panel')";
+      await run(redesigned ? "document.querySelector('[data-tone=Friendly]').click()" : "(() => { const s = document.querySelector('[aria-label=\"Agent tone\"]'); s.value = 'Friendly'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await sleep(1200);
+      report.toneSaved = await run("layoutFixture.store.getState().settings.systemInstructions?.includes('<nekko-tone>\\nFriendly')");
+      if (!report.toneSaved) throw new Error('Tone was not saved');
+      report.toneMotion = await run("[...document.querySelectorAll('[data-tone=Friendly] .tone-step')].map(p => getComputedStyle(p).opacity + ' ' + p.getAnimations().map(a => a.playState + a.currentTime))");
+      if (report.toneMotion.some(t => !t.startsWith('1'))) throw new Error('The picked tone did not finish drawing');
+      await shot('experience-friendly');
+      if (redesigned) {
+        await run("document.querySelector('[data-tone=Friendly]').focus()");
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
+        await sleep(1200);
+        report.arrowPicked = await run("document.activeElement.dataset.tone + ' ' + document.activeElement.getAttribute('aria-checked')");
+        if (report.arrowPicked !== 'Professional true') throw new Error('The arrow key did not pick the next tone');
+        const open = () => run("[...document.querySelectorAll('.steps-chat')].map(c => Math.round(c.querySelector('.steps-fold').getBoundingClientRect().height))");
+        const frames = [];
+        const record = async ms => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) frames.push((await win.capturePage({ x: 180, y: 380, width: 920, height: 490 }, { stayHidden: true })).resize({ width: 920 }).toPNG()); };
+        await run(`${panel}.scrollTo(0, 1e6)`);
+        await sleep(150);
+        await record(5200);
+        await shot('steps-smart');
+        report.steps = { smart: await open() };
+        for (const steps of ['show', 'fold', 'smart']) {
+          await run(`document.querySelector('[data-steps=${steps}]').click()`);
+          await record(1500);
+          report.steps[steps] = await open();
+          if (steps !== 'smart') await shot(`steps-${steps}`);
+        }
+        if (JSON.stringify(report.steps.fold) !== '[0,0]' || report.steps.smart[1] !== 0 || !report.steps.smart[0] || !report.steps.show[1]) throw new Error('Working steps did not fold as chosen');
+        require('./evidence-gif.cjs')(path.join(out, 'steps.gif'), frames, 10);
+        report.overflow = await run(`${panel}.scrollWidth - ${panel}.clientWidth`);
+        win.setContentSize(400, 900);
+        await sleep(400);
+        for (const [i, y] of [0, 560, 1e6].entries()) { await run(`${panel}.scrollTo(0, ${y})`); await shot(`narrow-${i}`); }
+        report.narrowOverflow = await run(`${panel}.scrollWidth - ${panel}.clientWidth`);
+        win.setContentSize(1280, 900);
+        await run(`${panel}.scrollTo(0, 0); document.querySelector('.customize-theme .theme-mode-toggle').click()`);
+        await sleep(2000);
+        await shot('experience-light');
+        report.lightInk = await run("[...document.querySelectorAll('.customize-page .quiet-row span.font-medium')].slice(0, 1).map(e => getComputedStyle(e).color + ' ' + getComputedStyle(document.body).color)");
+      }
       for (const tab of ['Connectors', 'Skills', 'Experience']) {
         await run(`document.getElementById('customize-${tab}').click()`);
         await shot(`tab-${tab.toLowerCase()}`);

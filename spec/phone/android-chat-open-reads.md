@@ -20,7 +20,12 @@ Opening a chat, and the chat catching up after a turn, should not make the compu
 The [computer contract](../desktop/connected-computers.md#what-a-computer-may-do) is negotiated per connection. Only a welcome listing `session:page` enables it. Otherwise the chat still calls `session:get`, without probing an unsupported channel.
 
 - Opening reads `session:page [id]` (about 40 messages, subject to the byte limit). Saved copies remain read-only until a live response arrives.
-- Scrolling to the top or choosing **Load earlier messages** asks for `[id, firstMessageId, 40]`. A failed read offers a retry. The earlier page has to end at the current boundary.
+- Older messages load by themselves while scrolling back (from four rows below the top), or with **Load earlier messages** `[2026-12-31 (#6223); emulator-tested, not on a physical phone]`:
+  - One load asks for `[id, firstMessageId, 100]` and reads on until five more prompts are in, the chat starts, or it has read four times. A turn's tool steps are messages too and fold to a line, so one page alone can add nothing to read. The computer sends fewer at a time when messages are large.
+  - Loading goes on while the reader is still at the top afterwards.
+  - The reader's place is held by the first message drawn as itself. A steps line or a group of calls changes when earlier steps join it, so it cannot hold the place.
+  - A failed read keeps what did arrive and offers a retry. A re-read of the chat meanwhile (a turn saving its steps) does not lose the load.
+  - An earlier page has to end at the current boundary.
 - A turn refresh reads the newest page. Longer turns can request additional pages while fewer than 300 messages have arrived. Previously shown messages are kept only when the same id meets the new page at the same position. The offline copy saves the recent read rather than the entire scrollback.
 - The first retained message replaces the loading button as the scroll anchor. One short final reply reserves the button height. Verify that the visible row stays in place as older messages arrive, including while streaming and on reconnect.
 
