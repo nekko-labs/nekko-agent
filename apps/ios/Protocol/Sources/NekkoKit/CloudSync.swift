@@ -292,7 +292,8 @@ public final class CloudSync {
         .array(entries.map { e in
             .object(["id": .string(e.id), "deviceId": .string(e.deviceId), "device": .string(e.device), "path": .string(e.path),
                      "title": .string(e.title), "kind": .string(e.kind), "chat": .string(e.chat), "modifiedAt": .double(e.modifiedAt),
-                     "size": .int(e.size), "thumbOnly": .bool(e.thumbOnly), "hasThumb": .bool(e.hasThumb), "fileName": .string(e.fileName)])
+                     "size": .int(e.size), "thumbOnly": .bool(e.thumbOnly), "hasThumb": .bool(e.hasThumb), "fileName": .string(e.fileName),
+                     "previewRevision": .int(e.previewRevision)])
         })
     }
 
@@ -303,7 +304,7 @@ public final class CloudSync {
             return LibraryEntry(id: id, deviceId: deviceId, device: e.str("device") ?? "", path: path, title: e.str("title") ?? "", kind: kind,
                                 chat: e.str("chat") ?? "", modifiedAt: e.dbl("modifiedAt") ?? 0, size: e.long("size") ?? 0,
                                 thumbOnly: e.flag("thumbOnly"), hasThumb: e.flag("hasThumb"),
-                                fileName: e.str("fileName") ?? LibraryRecord.safeName(path))
+                                fileName: e.str("fileName") ?? LibraryRecord.safeName(path), previewRevision: e.long("previewRevision") ?? 0)
         }
     }
 
@@ -864,6 +865,23 @@ public final class CloudSync {
     func apply(_ o: JSONValue, accountId: String, into byId: inout [String: Chat], backfillReach: Bool = false) throws {
         guard let collection = o.str("collection"), let oid = o.str("objectId"), let rev = o.long("revision"), rev >= 1,
               let kid = o.long("keyId").flatMap({ UInt32(exactly: $0) }), kid == state.keyId, o.str("blob") != nil else { return }
+        // Preview updates use the same opaque id but a separate counter. Never
+        // write the file or advance its revision for an independently sealed still.
+        if collection == "library-preview" {
+            guard libraryEnabled, let libraryFiles, let parent = state.revisions[oid],
+                  let index = libraryEntries.firstIndex(where: { $0.id == oid }),
+                  !libraryEntries[index].thumbOnly, libraryEntries[index].previewRevision < rev,
+                  let blob = o.str("blob"), blob.utf8.count <= 22_000, let kr = keyring(kid),
+                  let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: blob),
+                  let v = try? JSONValue.parse(plain), v.long("v") == 1, v.long("fileRevision") == parent,
+                  let url = v.str("thumb"), url.utf8.count <= 12_000, let image = LibraryRecord.thumbnail(url),
+                  libraryFiles.writeThumbnail(oid, data: image) else { return }
+            libraryEntries[index].hasThumb = true
+            libraryEntries[index].previewRevision = rev
+            libraryDirty = true
+            return
+        }
         if let seen = state.revisions[oid] {
             if seen > rev { return }
             let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"

@@ -168,7 +168,8 @@ const ACCOUNT_FIRST_READ: Duration = Duration::from_secs(4);
 /// `account`, who its login is (`AccountIdentity::view`), so every client,
 /// phones included, can show one email's personal plan and organization seat
 /// as two accounts. A login never read is read now, briefly; an old read is
-/// shown and refreshed in the background.
+/// shown and refreshed in the background. A ChatGPT plan carries the email it
+/// signed in with, so another computer can tell two of them apart.
 async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     // (id, where its login is kept: claude_policy::status_key).
     let claude: Vec<(String, String)> = list
@@ -195,10 +196,16 @@ async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     for p in &mut list {
         let Some(id) = p.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
         let key = claude.iter().find(|(i, _)| *i == id).map(|(_, key)| key);
-        let account = key.and_then(|key| ctx.claude_policy.account_view(key));
+        let account = match key {
+            Some(key) => ctx.claude_policy.account_view(key).map(|(view, _)| view),
+            None if p.get("kind").and_then(Value::as_str) == Some("chatgpt") => {
+                ctx.active_oauth().account_email(&id).map(|email| json!({ "signedIn": true, "email": email }))
+            }
+            None => None,
+        };
         if let Some(o) = p.as_object_mut() {
             o.remove("account");
-            if let Some((view, _)) = account {
+            if let Some(view) = account {
                 o.insert("account".into(), view);
             }
         }

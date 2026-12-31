@@ -214,6 +214,7 @@ class CloudSync(
     private var reachDirty = false
     /** The Library files' index (metadata only; bytes and thumbnails are files kept by [library]). */
     private var libraryEntries: Map<String, LibraryEntry> = emptyMap()
+    private val previewKeys = mutableMapOf<String, String>()
     private var libraryDirty = false
     /** Each share's id and key, so Copy link gives the same link every time. Sealed in their own slot, and gone with the account's keys. */
     private var shareRecords: Map<String, ShareRecord> = emptyMap()
@@ -238,6 +239,8 @@ class CloudSync(
         joinCode = if (state.waiting) secrets.get(JOIN_CODE) else null
         chats = decodeChats(files?.load())
         libraryEntries = LibraryRecords.decodeIndex(library?.loadIndex()).associateBy { it.key }
+        previewKeys.clear()
+        libraryEntries.values.forEach { file -> file.objectId?.let { previewKeys[it] = file.key } }
         shareRecords = ShareRecord.decode(secrets.get(SHARES))
         reachRecords = secrets.get(REACH)?.let { runCatching { (json.parseToJsonElement(it) as JsonObject).mapValues { e -> (e.value as JsonPrimitive).content } }.getOrNull() } ?: emptyMap()
         publish()
@@ -274,6 +277,7 @@ class CloudSync(
     /** Delete every Library file, thumbnail and the index from this phone. */
     private suspend fun clearLibrary() {
         libraryEntries = emptyMap()
+        previewKeys.clear()
         libraryDirty = false
         library?.clear()
     }
@@ -872,6 +876,32 @@ class CloudSync(
         val rev = o.long("revision")?.takeIf { it >= 1 } ?: return
         val kid = o.epoch("keyId")?.takeIf { it == state.keyId } ?: return
         val blob = o.str("blob") ?: return
+        // The preview and file share an opaque id, not a revision sequence.
+        if (collection == "library-preview") {
+            val files = library ?: return
+            if (!libraryOn() || blob.length > 22_000) return
+            val kr = keyring(kid) ?: return
+            val parent = state.revisions[oid] ?: return
+            // Upgrade previously indexed files once without downloading their originals.
+            if (oid !in previewKeys) {
+                for (entry in libraryEntries.values) {
+                    if (entry.objectId != null) continue
+                    val local = LibraryRecords.localId(entry.deviceId, entry.path)
+                    previewKeys[SyncCrypto.objectId(kr, "library", local)] = entry.key
+                }
+            }
+            val entry = libraryEntries[previewKeys[oid] ?: return] ?: return
+            if (rev <= entry.previewRevision || entry.thumbOnly) return
+            val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+            val v = runCatching { json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return
+            if (v.long("v") != 1L || v.long("fileRevision") != parent) return
+            val url = v.str("thumb")?.takeIf { it.length <= 12_000 } ?: return
+            val thumb = LibraryRecords.thumbBytes(url) ?: return
+            files.putThumbnail(entry.key, thumb)
+            libraryEntries = libraryEntries + (entry.key to entry.copy(hasThumb = true, previewRevision = rev, objectId = oid))
+            libraryDirty = true
+            return
+        }
         val backfillChat = !state.chatGroupsBackfilled && collection == "chat"
         state.revisions[oid]?.let { if (it > rev || (it == rev && !backfillChat)) return }
         val kr = keyring(kid) ?: return
@@ -949,11 +979,13 @@ class CloudSync(
                         is LibraryRecord.File -> {
                             // The bytes go to disk now and are not kept in memory.
                             files.put(rec.entry.key, rec.data, rec.thumb)
-                            libraryEntries = libraryEntries + (rec.entry.key to rec.entry)
+                            previewKeys[oid] = rec.entry.key
+                            libraryEntries = libraryEntries + (rec.entry.key to rec.entry.copy(objectId = oid))
                         }
                         is LibraryRecord.Deleted -> {
                             val key = LibraryRecords.key(rec.deviceId, rec.path)
                             files.remove(key)
+                            previewKeys.remove(oid)
                             libraryEntries = libraryEntries - key
                         }
                     }

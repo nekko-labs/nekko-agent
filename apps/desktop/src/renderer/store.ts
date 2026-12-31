@@ -847,6 +847,14 @@ function shallowSame(a: SessionSummary, b: SessionSummary): boolean {
 let settingsRetry: ReturnType<typeof setTimeout> | null = null;
 let settingsRetries = 0;
 
+/**
+ * Another computer's provider as its list gives it out has no `auth` or token
+ * reference. ChatGPT is always a plan, so it says so here, its id standing in
+ * for the reference (limits read by it, see `limitsKeyFor`).
+ */
+const asSubscription = (p: ProviderConfig): ProviderConfig =>
+  p.kind === 'chatgpt' && !p.tokenKey ? { ...p, auth: 'subscription', tokenKey: p.id } : p;
+
 export const useStore = create<UiState>((set, get) => ({
   archiveTipSessionId: null,
   ciRunnersFocus: false,
@@ -1088,7 +1096,7 @@ export const useStore = create<UiState>((set, get) => ({
     for (const c of computers) {
       if (get().computerCatalogs[c.id]) continue;
       const catalog = await window.nekko.computerCatalog(c.id);
-      if (catalog) set((s) => ({ computerCatalogs: { ...s.computerCatalogs, [c.id]: catalog } }));
+      if (catalog) set((s) => ({ computerCatalogs: { ...s.computerCatalogs, [c.id]: { ...catalog, providers: catalog.providers.map(asSubscription) } } }));
     }
   },
 

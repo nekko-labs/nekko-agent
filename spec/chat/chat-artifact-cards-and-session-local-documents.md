@@ -42,6 +42,10 @@ Implemented candidate, visual review pending: assistant replies expose explicit 
 
 **Status:** implemented in the shared desktop renderer; see the linked PR for isolated verification and remaining gates.
 
+## Visible image cards first (#6204)
+
+Desktop and shared renderer: prioritize local raster image cards in view and prefetch nearby cards at idle. Batch and reuse local stills by profile and file revision; do not start a Cloud upload or bypass sandbox, external URL approval, or incognito boundaries. Preserve the original read on open, copy or save. Already attached pictures still use the chat store's existing picture sync, not a second Library upload.
+
 ## Embedded raster images in Android replies (#4535)
 
 Small, supported raster images embedded in Markdown paragraphs or list items appear on their own rows, in message order. The image reserves enough height that it cannot cover nearby prose, inline preview chips, or the next paragraph. Unsupported images fall back to alt text; rendering does not fetch remote content or read files from the paired computer. Verified on an offline Android API 36 emulator with a mixed reply containing a remote image chip and an embedded bitmap.

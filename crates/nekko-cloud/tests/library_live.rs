@@ -136,6 +136,27 @@ async fn a_library_file_made_on_one_computer_appears_on_the_other() {
     call(&a, "sync:now", json!([])).await.unwrap();
     assert!(remote(&a).is_empty());
 
+    // A late still crosses the network independently of the design. A cached
+    // copy is encrypted, and a stale preview request cannot read a new file.
+    let thumb = "data:image/webp;base64,UklGRg==";
+    let mut late = files[0].clone();
+    late["thumbnailData"] = json!(thumb);
+    call(&a, "library:sync", json!([[late]])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    let marked = remote(&b).into_iter().find(|f| f["id"] == copy["id"]).unwrap();
+    assert!(marked.get("thumbnailData").is_none());
+    assert_eq!(marked["fileRevision"], 1);
+    assert_eq!(marked["previewRevision"], 1);
+    let requested = json!([[marked]]);
+    let id = copy["id"].as_str().unwrap();
+    for _ in 0..2 {
+        let response = call(&b, "library:previews", requested.clone()).await.unwrap();
+        assert_eq!(response[id], thumb);
+    }
+    let cache = b.dir.path().join("cloud/library/.previews");
+    let cached = std::fs::read_dir(cache).unwrap().next().unwrap().unwrap().path();
+    assert!(!std::fs::read_to_string(cached).unwrap().contains(thumb));
     // A changes the design: B's copy follows. Saving the report again unchanged uploads nothing.
     std::fs::write(&design, "<h1>Checkout, second pass</h1>").unwrap();
     let before = std::fs::read(&report).unwrap();
@@ -146,6 +167,7 @@ async fn a_library_file_made_on_one_computer_appears_on_the_other() {
     let copy = remote(&b).into_iter().find(|f| f["originalPath"] == design.to_string_lossy().as_ref()).unwrap();
     assert_eq!(std::fs::read_to_string(copy["path"].as_str().unwrap()).unwrap(), "<h1>Checkout, second pass</h1>");
     assert_eq!(remote(&b).len(), 3);
+    assert_eq!(call(&b, "library:previews", requested).await.unwrap(), json!({}));
 
     // A deletes the report: it leaves B too, copy and all.
     std::fs::remove_file(&report).unwrap();

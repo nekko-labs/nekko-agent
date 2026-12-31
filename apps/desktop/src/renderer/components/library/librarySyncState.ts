@@ -57,6 +57,7 @@ export function remoteEntries(remote: readonly LibraryRemoteFile[]): ArtifactEnt
       at: r.modifiedAt,
       source: 'cloud' as const,
       cloudPreview: rasterThumbnail(r.thumbnailData),
+      previewRequest: r.fileRevision && r.previewRevision ? { id: r.id, fileRevision: r.fileRevision, previewRevision: r.previewRevision } : undefined,
       hasCloudCopy: hasPreviewCopy(r),
       device: r.device || 'another computer',
     };

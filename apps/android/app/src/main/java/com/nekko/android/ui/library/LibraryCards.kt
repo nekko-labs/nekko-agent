@@ -323,7 +323,7 @@ internal fun LibraryPicture(e: LibraryEntry, picture: suspend (LibraryEntry) -> 
     BoxWithConstraints(modifier.background(p.surface2), contentAlignment = Alignment.Center) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val key = "${e.key}|${e.modifiedAt}|$w|$h"
+        val key = "${e.key}|${e.modifiedAt}|${e.previewRevision}|$w|$h"
         val ready = remember(key) { LibraryThumbnails.cached(key) }
         var image by remember(key) { mutableStateOf<ImageBitmap?>(ready) }
         LaunchedEffect(key) { if (image == null && e.hasThumb) image = LibraryThumbnails.load(context, key, w, h) { picture(e) } }

@@ -1,6 +1,7 @@
 /** Subscription limit state and per-model list-price estimates. */
 
-import type { ProviderConfig } from './models.js';
+import { computerIdOf } from './computers.js';
+import { isLocalProvider, type ProviderConfig } from './models.js';
 import familyPrices from './model-pricing-families.json' with { type: 'json' };
 import snapshot from './model-pricing-snapshot.json' with { type: 'json' };
 
@@ -35,8 +36,13 @@ const API_KEY_HEADER_LIMIT_KINDS: ReadonlySet<ProviderConfig['kind']> = new Set(
  * usage its own Claude Code printed, answered where the Claude policy allows.
  * Everything else is null, which the UI reports distinctly rather than
  * showing an empty read.
+ *
+ * A provider on another computer (`@computer:provider`) reads by its own id:
+ * its token reference and key never leave that computer, which finds the
+ * limits key itself and answers with nothing when there is none.
  */
 export function limitsKeyFor(provider: ProviderConfig): string | null {
+  if (computerIdOf(provider.id)) return isLocalProvider(provider.kind) ? null : provider.id;
   if (provider.kind === 'claude-code') return `${CLAUDE_CODE_LIMITS_PREFIX}${provider.id}`;
   if (provider.auth === 'subscription' && provider.tokenKey) return provider.tokenKey;
   if (provider.apiKey && (API_KEY_LIMIT_KINDS.has(provider.kind) || API_KEY_HEADER_LIMIT_KINDS.has(provider.kind))) {
