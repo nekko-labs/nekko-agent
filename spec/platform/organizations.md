@@ -35,7 +35,7 @@ The Fleet page has the same fleet on its **Team** tab, and **My team or company*
 - Nothing is shared until **Add this computer**. It opens with **Not now** focused, so typing on never says yes.
 - With several organizations it lists them, none picked. One computer can be in all of them, some or none.
 - **Not now**, and turning the switch off in Settings, are kept on that computer for that account and organization. The switch stays in Settings > Account > Fleet.
-- An Add that fails is not a No: it says why, goes away, and asks again the next time the app opens. If the computer is added but its details have not reached the organization yet, it says so and the daemon keeps trying.
+- Escape acts like **Not now** only while the prompt is idle. While Add is in progress, both answers and Escape are disabled. An Add that fails is not a No: it says why, goes away, and asks again the next time the app opens. If the computer is added but its details have not reached the organization yet, it says so and the daemon keeps trying.
 - However many organizations it lists, the answers stay in view and the list scrolls.
 - It waits for setup, the updates offer and the network question.
 - It never asks when adding would fail. A member whose account has no organization key yet (see the hand-off under Planned, [#5858](https://github.com/nekko-labs/nekko-agent/issues/5858)) is asked once the key arrives.
