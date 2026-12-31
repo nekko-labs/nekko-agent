@@ -296,6 +296,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
       if (!installId) throw new Error('This computer has no engine to download yet. Models can still use a server you run.');
       const res = await window.nekko.engineInstall(installId);
       if (!res.ok) throw new Error(res.message);
+      useModelsSetup.setState({ engineJobId: res.jobId });
     } catch (e) { engineRequested = false; fail('engine', (e as Error).message); }
   }
   // Picks unticked since setup started (Back, then a change of mind): stop their downloads.
@@ -370,8 +371,8 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   }, []);
 
   const rows = useMemo(
-    () => (c ? setupRows({ chosen: c, cloudIds: cloudIds.current ?? s.cloud, providers, jobs, models: data.models, engineReady: !!data.status?.install.binPath, serversSaved: c.servers.filter((v) => providers.some((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl)).map((v) => v.id), failures: s.failures }) : []),
-    [c, s.cloud, s.failures, providers, jobs, data.models, data.status],
+    () => (c ? setupRows({ chosen: c, cloudIds: cloudIds.current ?? s.cloud, providers, jobs, models: data.models, engineReady: !!data.status?.install.binPath, engineJobId: s.engineJobId, serversSaved: c.servers.filter((v) => providers.some((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl)).map((v) => v.id), failures: s.failures }) : []),
+    [c, s.cloud, s.failures, s.engineJobId, providers, jobs, data.models, data.status],
   );
 
   const failed = useMemo(() => failedRows(rows), [rows]);

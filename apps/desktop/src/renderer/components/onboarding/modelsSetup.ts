@@ -290,6 +290,8 @@ export interface ModelsSetupState {
   setKnown: (found: FoundModel[], servers: FoundServer[]) => void;
   /** Why a row's request failed (an engine that would not install, a download that was refused). */
   failures: Record<string, string>;
+  /** The queued engine install, kept across step remounts and setup replay. */
+  engineJobId?: string;
   toggleFound: (id: string, on: boolean) => void;
   toggleServer: (id: string, on: boolean) => void;
   togglePick: (pick: LocalPick) => void;
@@ -424,6 +426,7 @@ export interface SetupInputs {
   models: Pick<LocalModel, 'path'>[];
   /** The engine that runs downloaded and found files is installed. */
   engineReady: boolean;
+  engineJobId?: string;
   /** Servers saved this run. */
   serversSaved: string[];
   failures: Record<string, string>;
@@ -433,8 +436,10 @@ export interface SetupInputs {
 export function setupRows(i: SetupInputs): SetupRow[] {
   const rows: SetupRow[] = [];
   // A model file with no engine to run it is no more ready than one that never arrived.
-  const engineFailed = i.engineReady ? undefined : i.failures.engine;
-  const engineJob = groupDownloads(i.jobs.filter((j) => j.kind === 'engine')).find((g) => isActive(g.state));
+  const engineJobs = i.jobs.filter((j) => j.kind === 'engine' && (!i.engineJobId || j.id === i.engineJobId));
+  const failedInstall = i.engineJobId ? engineJobs.find((j) => j.state === 'failed') : undefined;
+  const engineFailed = i.engineReady ? undefined : i.failures.engine ?? (failedInstall ? stoppedReason(failedInstall.message || 'The engine install stopped.') : undefined);
+  const engineJob = groupDownloads(engineJobs).find((g) => isActive(g.state));
   for (const g of groupFound(i.chosen.found)) {
     const key = `found:${g.provider}`;
     const n = g.models.length;
