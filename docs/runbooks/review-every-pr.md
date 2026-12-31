@@ -20,7 +20,7 @@ It leaves drafts, `hold`, stacked layers and forks alone. The review is advice: 
 
 ## Set it up
 
-The computer needs this repo's checkout with the CLI built (`npm install`, `npm run build:web`), Nekko Agent running, and Hypergate's GitHub credential with write access to the repo. Read one review without posting it:
+The computer needs this repo's checkout with the CLI built (`npm install`, `npm run build:core`, `npm run build -w nekko-agent`), Nekko Agent running, and Hypergate's GitHub credential with write access to the repo. Read one review without posting it:
 
 ```bash
 PR=123 NEKKO_REVIEW_PROVIDER=<provider id> NEKKO_REVIEW_MODEL=<model> \
@@ -49,6 +49,7 @@ cd ~/code/nekko-agent && git fetch -q origin main &&
 
 ## When something looks wrong
 
-- The log and the last pass are in `.git/nekko-review/` of the main checkout.
+- The log and the last pass are in `.git/nekko-review/` of the main checkout. The log says why a chat failed; GitHub never does.
+- A busy or signed-out provider is tried three times in a pass. A review waits for the next pass, and its fix for up to four, before a person is asked.
 - To stop it, turn the task off. To stop it on one PR, add `hold`.
 - A PR marked `needs-human` starts again on the next push.

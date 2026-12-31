@@ -26,20 +26,22 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMON_DIR, NEEDS_HUMAN, REPO, ROOT, closeWorktree, comments, fixHandedOff, gh, git, openWorktree, publish, repair, runChat, startedMarker } from './nekko-fix-pr.mjs';
-import { MAX_FINDINGS, botReviews, followUpBranch, reviewBody, verdictOf } from './nekko-review-publish.mjs';
+import { COMMON_DIR, NEEDS_HUMAN, REPO, ROOT, closeWorktree, comments, fixHandedOff, gh, git, openWorktree, publish, repair, runChat } from './nekko-fix-pr.mjs';
+import { MAX_FINDINGS, botReviews, reviewBody, verdictOf } from './nekko-review-publish.mjs';
 
 /** Rounds of review fixes on one PR before a person has to look. */
 export const FIX_ROUNDS = 2;
+/** Passes that try one fix while the model provider is failing, before a person is asked. */
+const FIX_PASSES = 4;
 const env = process.env;
 
 /**
  * What one PR needs. Pure: everything it reads is passed in.
  *   pr: gh's PR fields; reviews: botReviews(); patch: id of its changes;
- *   findings: this computer still has the blocking findings for this head;
- *   started: a fix was already begun for this head
+ *   findings: this computer still has the blocking findings for this head,
+ *   which it keeps until the fix was tried
  */
-export function decide({ pr, reviews, patch, findings = false, started = false }) {
+export function decide({ pr, reviews, patch, findings = false }) {
   const labels = pr.labels.map((l) => l.name);
   if (pr.baseRefName !== 'main') return { skip: 'not into main' };
   if (pr.isCrossRepository) return { skip: 'from a fork' };
@@ -49,7 +51,7 @@ export function decide({ pr, reviews, patch, findings = false, started = false }
   const here = reviews.find((r) => r.head === pr.headRefOid);
   if (!here && !reviews.some((r) => r.patch === patch)) return { action: 'review' };
   if (here?.verdict !== 'fail') return { skip: 'reviewed' };
-  if (started || labels.includes(NEEDS_HUMAN)) return { skip: 'reviewed, and already being fixed' };
+  if (labels.includes(NEEDS_HUMAN)) return { skip: 'reviewed, and waiting for a person' };
   if (!findings) return { skip: 'reviewed; another computer has the findings' };
   const rounds = new Set(reviews.filter((r) => r.verdict === 'fail').map((r) => r.patch)).size;
   if (rounds > FIX_ROUNDS) return { action: 'stuck', why: `still failing after ${FIX_ROUNDS} rounds of fixes` };
@@ -194,7 +196,7 @@ async function review(pr, { base, patch }, { dryRun }) {
   const verdict = `${count('blocking')} blocking, ${count('minor')} smaller`;
   if (dryRun) return log(`#${pr.number}: [dry-run] ${verdict}\n\n${reviewBody({ head: pr.headRefOid, patch, ...result, merged: pr.state === 'MERGED' })}\n`);
   if (verdictOf(result.findings) === 'fail') {
-    fs.writeFileSync(findingsFile(pr), JSON.stringify(result.findings.filter((f) => f.severity === 'blocking')));
+    fs.writeFileSync(findingsFile(pr), JSON.stringify({ tries: 0, findings: result.findings.filter((f) => f.severity === 'blocking') }));
   }
   const posted = await publish({ action: 'review', pr: pr.number, head: pr.headRefOid, patch, ...result }, () => reviewsOf(pr).some((r) => r.head === pr.headRefOid));
   log(`#${pr.number}: reviewed at ${pr.headRefOid.slice(0, 8)}: ${verdict}${posted ? '' : ', but the review is not on GitHub yet'}.`);
@@ -209,11 +211,7 @@ function look(pr) {
   const changes = changesOf(pr);
   if (changes.moved) return { skip: 'the branch moved; next pass' };
   const findings = fs.existsSync(findingsFile(pr));
-  // Only a PR with something to fix costs a second read.
-  const started = findings && (pr.state === 'MERGED'
-    ? git(['ls-remote', 'origin', `refs/heads/${followUpBranch(pr.number)}`]) !== ''
-    : comments(pr.number).some((c) => c.user?.login === `${slug}[bot]` && (c.body ?? '').includes(startedMarker(pr.headRefOid))));
-  return { ...decide({ pr, reviews, patch: changes.patch, findings, started }), ...changes };
+  return { ...decide({ pr, reviews, patch: changes.patch, findings }), ...changes };
 }
 
 async function fix(pr, step) {
@@ -223,10 +221,12 @@ async function fix(pr, step) {
       () => comments(pr.number).some((c) => (c.body ?? '').includes(`queue-repair:${NEEDS_HUMAN}:${pr.headRefOid}`)));
     log(`#${pr.number}: ${step.why}; handed to a person.`);
   } else {
-    const findings = JSON.parse(fs.readFileSync(file, 'utf8'));
-    log(`#${pr.number}: review fixes: ${await repair(pr, { kind: 'review', findings, followUp: pr.state === 'MERGED' })}.`);
+    const { tries, findings } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const outcome = await repair(pr, { kind: 'review', findings, followUp: pr.state === 'MERGED', patient: tries + 1 < FIX_PASSES });
+    log(`#${pr.number}: review fixes: ${outcome.text}.`);
+    if (outcome.again) return fs.writeFileSync(file, JSON.stringify({ tries: tries + 1, findings }));
   }
-  // One try per reviewed commit, whatever came of it.
+  // Otherwise one try per reviewed commit, whatever came of it.
   fs.rmSync(file, { force: true });
 }
 
