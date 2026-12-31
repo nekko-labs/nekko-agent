@@ -368,6 +368,51 @@ enum Out {
     Event(Value),
     /// The loop has ended: nothing more for the forwarder.
     End,
+    /// The daemon is stopping: save the reply as far as it got, answer, and
+    /// take nothing more.
+    Cut(oneshot::Sender<()>),
+}
+
+/// What the reply has streamed since the newest checkpoint: only the engine's
+/// loop holds it, and a daemon that is stopping does not wait for that.
+#[derive(Default)]
+struct Unsaved {
+    text: String,
+    reasoning: String,
+}
+
+impl Unsaved {
+    fn note(&mut self, session_id: &str, e: &Value) {
+        if str_at(e, "sessionId").is_some_and(|id| id != session_id) {
+            return;
+        }
+        let delta = str_at(e, "delta").unwrap_or_default();
+        match str_at(e, "type") {
+            Some("text") => self.text.push_str(delta),
+            Some("reasoning") => self.reasoning.push_str(delta),
+            // Saved with the transcript, or dropped for another try.
+            Some("step" | "steered" | "done" | "error" | "retry") => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    /// The reply as a stopped one is kept (`end_interrupted`, nekko-loop).
+    fn message(&self) -> Option<Value> {
+        let (text, reasoning) = (js::trim(&self.text), js::trim(&self.reasoning));
+        if text.is_empty() && reasoning.is_empty() {
+            return None;
+        }
+        let mut m = Turns::steering_message(&match text {
+            "" => nekko_loop::INTERRUPTED_NOTE.to_string(),
+            text => format!("{text}\n\n{}", nekko_loop::INTERRUPTED_NOTE),
+        });
+        m["role"] = json!("assistant");
+        if !reasoning.is_empty() {
+            m["reasoning"] = json!(reasoning);
+        }
+        m["interrupted"] = json!(true);
+        Some(m)
+    }
 }
 
 /// Billing identity captured by admission for the actual route.
@@ -411,6 +456,8 @@ struct Shared {
     cancel: Cancel,
     /// A new user message is what stopped the turn, so its end is no failure.
     interrupted: Arc<std::sync::atomic::AtomicBool>,
+    /// The daemon's stop saved the reply as far as it got ([`Out::Cut`]).
+    cut: Arc<std::sync::atomic::AtomicBool>,
     steering: Steering,
     events: mpsc::UnboundedSender<Out>,
     /// The transcript at the newest checkpoint the forwarder has not saved yet.
@@ -954,6 +1001,18 @@ impl Turns {
         })
         .await
         .unwrap_or(false)
+    }
+
+    /// The daemon is stopping: every running reply is saved as far as it got,
+    /// still marked running, so the next launch shows it as interrupted. The
+    /// turns are not stopped here: that would start what is queued behind them.
+    pub async fn save_cut_replies(&self, within: Duration) {
+        let turns: Vec<Arc<Shared>> = lock(&self.running).values().cloned().collect();
+        let saved = turns.iter().filter(|s| !s.cancel.is_cancelled()).filter_map(|shared| {
+            let (tx, rx) = oneshot::channel();
+            shared.events.send(Out::Cut(tx)).ok().map(|()| rx)
+        });
+        let _ = tokio::time::timeout(within, futures_util::future::join_all(saved)).await;
     }
 
     /// `turn:abort`: stop a turn by id; true when there was one.
@@ -1620,6 +1679,7 @@ impl Turns {
             stores,
             cancel: Cancel::default(),
             interrupted: Arc::default(),
+            cut: Arc::default(),
             steering: Arc::default(),
             events: tx,
             latest: Arc::default(),
@@ -2431,6 +2491,7 @@ impl Turns {
                 last_error: shared.last_error.clone(),
                 cancel: shared.cancel.clone(),
                 interrupted: shared.interrupted.clone(),
+                cut: shared.cut.clone(),
                 latest: shared.latest.clone(),
                 phase: shared.phase.clone(),
             },
@@ -3353,7 +3414,8 @@ impl Turns {
             .map(|message| if stopped { "Stopped".to_string() } else { message });
         // A reply our own stop cut off did not fail: with `activeRun` left on it,
         // the next launch marks it interrupted, as after a crash (boot.rs).
-        let restarting = failure.is_some() && !stopped && crate::procgroup::stopping();
+        let restarting =
+            shared.cut.load(Ordering::SeqCst) || (failure.is_some() && !stopped && crate::procgroup::stopping());
         if !restarting && let Some(obj) = lock(session).as_object_mut() {
             let run = obj.remove("activeRun");
             if failure.is_some() && shared.interrupted.load(Ordering::SeqCst) {
@@ -4149,6 +4211,8 @@ struct Forward {
     cancel: Cancel,
     /// [`Shared::interrupted`]
     interrupted: Arc<std::sync::atomic::AtomicBool>,
+    /// [`Shared::cut`]
+    cut: Arc<std::sync::atomic::AtomicBool>,
     /// [`Shared::latest`]: the transcript a checkpoint saves, taken by the
     /// first checkpoint that finds it; one that finds it taken saves the chat
     /// as it stands, which already has that newer transcript.
@@ -4166,6 +4230,7 @@ struct Forward {
 async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option<Value> {
     let mut last_stop = None;
     let mut deltas = Deltas::default();
+    let mut unsaved = Unsaved::default();
     // A step's save still being written.
     let mut saving: Option<tokio::task::JoinHandle<()>> = None;
     // When the chat's deferred checkpoint save is due to be written.
@@ -4195,6 +4260,22 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
         }
         let (event, snapshot) = match out {
             None | Some(Out::End) => break,
+            Some(Out::Cut(saved)) => {
+                f.cut.store(true, Ordering::SeqCst);
+                if let Some(save) = saving.take() {
+                    let _ = save.await;
+                }
+                if let Some(reply) = unsaved.message()
+                    && let Some(Value::Array(messages)) = lock(&f.session).get_mut("messages")
+                {
+                    messages.push(reply);
+                }
+                f.store.discard_deferred(&f.session_id);
+                save_due = None;
+                persist(&f.store, &f.session, f.incognito).await;
+                let _ = saved.send(());
+                break;
+            }
             Some(Out::Event(mut e)) => {
                 deltas.flush(&f.hub);
                 shed_images(&f.store, &mut e).await;
@@ -4203,6 +4284,7 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 continue;
             }
             Some(Out::Loop(mut e, s)) => {
+                unsaved.note(&f.session_id, &e);
                 if str_at(&e, "type") == Some("error") {
                     if !f.provider_id.is_empty() {
                         e["providerId"] = json!(f.provider_id);
@@ -7485,6 +7567,29 @@ mod tests {
         let todos = vec![json!({ "id": "todo_1", "title": "New", "status": "active" })];
         let plan = claude_code_plan(Some(&json!(plan)), PlanCall::Replace(todos), 6).unwrap();
         assert_eq!(titles(&plan), [pair("New", "active")]);
+    }
+
+    #[test]
+    fn a_reply_the_stop_cuts_off_keeps_only_what_no_checkpoint_has() {
+        let mut u = Unsaved::default();
+        let e = |kind: &str, chat: &str, delta: &str| json!({ "type": kind, "sessionId": chat, "delta": delta });
+        u.note("s", &e("text", "s", "saved with its step"));
+        u.note("s", &e("step", "s", ""));
+        assert!(u.message().is_none());
+        u.note("s", &e("reasoning", "s", "hmm"));
+        u.note("s", &e("text", "s", "half "));
+        u.note("s", &e("text", "sub-agent", "not this chat's"));
+        u.note("s", &e("tool_result", "s", ""));
+        u.note("s", &e("text", "s", "a reply"));
+        let m = u.message().unwrap();
+        assert_eq!(m["content"], format!("half a reply\n\n{}", nekko_loop::INTERRUPTED_NOTE));
+        assert_eq!(
+            (&m["role"], &m["reasoning"], &m["interrupted"]),
+            (&json!("assistant"), &json!("hmm"), &json!(true))
+        );
+        // Another try starts the reply over.
+        u.note("s", &e("retry", "s", ""));
+        assert!(u.message().is_none());
     }
 
     #[test]
