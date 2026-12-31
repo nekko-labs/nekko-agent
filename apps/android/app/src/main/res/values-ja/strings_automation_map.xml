@@ -9,6 +9,7 @@
     <string name="map_state_running">実行中</string>
     <string name="map_state_waiting">待機中</string>
     <string name="map_state_off">オフ</string>
+    <string name="map_state_draft">まだオンになっていません</string>
     <string name="map_state_ready">準備完了</string>
     <string name="map_kind_scheduled">スケジュール</string>
     <string name="map_kind_event">イベント時</string>
@@ -32,6 +33,7 @@
     <string name="map_start_daily">毎日 %1$s</string>
     <string name="map_start_weekdays">月曜から金曜の %1$s</string>
     <string name="map_start_days">%1$s の %2$s</string>
+    <string name="map_start_range">%1$s〜%2$s %3$s</string>
     <string name="map_start_monthly">毎月 %1$s 日の %2$s</string>
     <string name="map_start_once">1 回だけ、%1$s</string>
     <string name="map_start_every_minute">毎分</string>
@@ -114,4 +116,10 @@
     <plurals name="map_rail_app">
         <item quantity="other">%1$s、%2$d 件が使用</item>
     </plurals>
+    <string name="map_on_map">オートメーションのマップについて:</string>
+    <string name="map_took_back">前回の変更は取り消したので、含めないでください。</string>
+    <string name="map_stop">停止</string>
+    <string name="map_stopped">停止しました。</string>
+    <string name="map_no_answer">返答がありませんでした。チャットで何が起きたか確認できます。</string>
+    <string name="map_cannot_draft">%1$s では、ここからオートメーションを変更できません。コンピュータに別のモデルを追加してください。</string>
 </resources>

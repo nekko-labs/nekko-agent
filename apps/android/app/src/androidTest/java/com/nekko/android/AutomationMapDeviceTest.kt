@@ -65,6 +65,7 @@ class AutomationMapDeviceTest {
     private val options = CopyOnWriteArrayList<String>()
     @Volatile private var flowUpdatedAt = 5L
     @Volatile private var many = 0
+    @Volatile private var silent = false
     @Volatile private var draftJson: String? = null
     private lateinit var repo: ComputersRepository
 
@@ -127,7 +128,7 @@ class AutomationMapDeviceTest {
             Channels.MODELS_LIST -> WireJson.parseToJsonElement("""[{"id":"claude-opus-4-7","name":"Claude Opus 4.7"}]""")
             Channels.CHAT_SEND -> {
                 sent += args.joinToString("|")
-                events.emit(Events.AGENT_EVENT to WireJson.parseToJsonElement("""{"type":"text","sessionId":"s1","delta":"Here is what I would change."}"""))
+                if (!silent) events.emit(Events.AGENT_EVENT to WireJson.parseToJsonElement("""{"type":"text","sessionId":"s1","delta":"Here is what I would change."}"""))
                 draftJson?.let {
                     events.emit(Events.AGENT_EVENT to WireJson.parseToJsonElement("""{"type":"tool_result","sessionId":"s1","result":{"toolCallId":"c1","output":"drafted","automation":$it}}"""))
                 }
@@ -246,21 +247,44 @@ class AutomationMapDeviceTest {
         assertTrue(signed[0], signed[0].startsWith("workflow:update"))
         compose.waitUntil(20_000) { options.any { it.contains("automationAnswers") } }
         compose.onNodeWithTag("map.keep").assertDoesNotExist()
+        // The model's old words go; what stays is the notice and Open chat.
+        compose.onNodeWithText("Here is what I would change.").assertDoesNotExist()
+        awaitText("Saved. The next run uses it.")
+        compose.onNodeWithTag("map.open_chat").assertExists()
         shots("map-kept")
     }
 
     @Test fun aNewAutomationIsARowAtTheTopAndTurnedOn() {
         draftJson = fresh
         open()
+        compose.onNodeWithTag("map.input").performClick()
         compose.onNodeWithTag("map.input").performTextInput("Make a Friday digest")
+        // Let the keyboard come up, and look at the gap above it.
+        Thread.sleep(2_500)
+        shots("map-keyboard")
         compose.onNodeWithTag("map.send").performClick()
         awaitTag("map.keep")
         compose.onNodeWithTag("map.row.draft").assertExists()
+        // Not "Ready" with a check mark: it is not on yet.
+        compose.onNodeWithText("Not turned on yet", substring = true).assertExists()
+        compose.onNodeWithText("No answer came back", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Ready").assertDoesNotExist()
         shots("map-new")
         compose.onNodeWithTag("map.keep").performClick()
         compose.waitUntil(20_000) { signed.isNotEmpty() }
         assertTrue(signed[0], signed[0].startsWith("workflow:create"))
         assertTrue(signed[0], signed[0].contains("\"enabled\":true"))
+    }
+
+    @Test fun aTurnThatEndsWithNothingSaysSo() {
+        silent = true
+        open()
+        compose.onNodeWithTag("map.input").performTextInput("Hello")
+        compose.onNodeWithTag("map.send").performClick()
+        awaitText("No answer came back. The chat shows what happened.")
+        compose.onNodeWithText("Done.", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("map.open_chat").assertExists()
+        shots("map-no-answer")
     }
 
     @Test fun aChangeNotKeptWhenItWasChangedMeanwhile() {

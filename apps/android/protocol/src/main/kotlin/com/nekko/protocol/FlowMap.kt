@@ -30,7 +30,7 @@ enum class StopRole { START, AGENT, APP, ASK, COMMAND, AUTOMATION }
 enum class Say {
     // starts
     START_MANUAL, START_SCHEDULE, START_CLI, START_SLACK, START_GIT, START_CONNECTOR, START_WEBHOOK, START_APP,
-    START_DAILY, START_WEEKDAYS, START_DAYS, START_MONTHLY, START_ONCE, START_EVERY_MINUTE, START_EVERY_HOUR, START_EVERY_MINUTES, START_EVERY_HOURS,
+    START_DAILY, START_WEEKDAYS, START_RANGE, START_DAYS, START_MONTHLY, START_ONCE, START_EVERY_MINUTE, START_EVERY_HOUR, START_EVERY_MINUTES, START_EVERY_HOURS,
     // steps
     STEP_PROMPT, STEP_SKILL, STEP_WORKFLOW, STEP_SHELL, STEP_ACTION, STEP_ACTION_APP, STEP_APPROVE,
     // what a row says about itself
@@ -217,10 +217,15 @@ object FlowModel {
         return when {
             day == "*" && week == "*" -> Words(Say.START_DAILY, listOf(time))
             day == "*" && week == "1-5" -> Words(Say.START_WEEKDAYS, listOf(time))
-            day == "*" && Regex("[0-6](,[0-6])*").matches(week) -> {
-                // 0 is Sunday in cron.
-                val days = week.split(',').map { DayOfWeek.of(if (it == "0") 7 else it.toInt()).getDisplayName(TextStyle.FULL, locale) }
-                Words(Say.START_DAYS, listOf(listed(days), time))
+            day == "*" && Regex("[0-7](,[0-7])*").matches(week) -> {
+                // Monday first, 0 and 7 are Sunday: a week reads Monday to Sunday, and Saturday sits with Sunday.
+                val days = week.split(',').map { if (it == "0") 7 else it.toInt() }.toSortedSet().toList()
+                fun name(d: Int) = DayOfWeek.of(d).getDisplayName(TextStyle.FULL, locale)
+                when {
+                    days.size == 7 -> Words(Say.START_DAILY, listOf(time))
+                    days.size > 2 && days.last() - days.first() == days.size - 1 -> Words(Say.START_RANGE, listOf(name(days.first()), name(days.last()), time))
+                    else -> Words(Say.START_DAYS, listOf(listed(days.map(::name)), time))
+                }
             }
             week == "*" && Regex("\\d+").matches(day) -> Words(Say.START_MONTHLY, listOf(day, time))
             else -> null
@@ -497,6 +502,8 @@ data class ScopeWords(
     val about: (name: String, id: String) -> String,
     val aboutAt: (name: String, id: String, step: String) -> String,
     val looking: (what: String) -> String,
+    /** What starts a message with nothing tagged or open: a chat does not know where it was said. */
+    val onMap: () -> String,
 )
 
 object FlowScope {
@@ -508,6 +515,6 @@ object FlowScope {
         val picked = listOfNotNull(
             tags.computer?.let(computerName), tags.app?.let(appName), tags.kind?.let(kindName), tags.state?.let(stateName),
         )
-        return if (picked.isEmpty()) text else "${words.looking(picked.joinToString(", "))}\n\n$text"
+        return "${if (picked.isEmpty()) words.onMap() else words.looking(picked.joinToString(", "))}\n\n$text"
     }
 }

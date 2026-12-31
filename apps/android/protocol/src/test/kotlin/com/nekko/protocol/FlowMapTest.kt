@@ -50,6 +50,13 @@ class FlowMapTest {
         assertEquals(Say.START_WEEKDAYS, FlowModel.cronWords("0 10 * * 1-5", en)?.say)
         assertEquals(listOf("Monday, Wednesday"), FlowModel.cronWords("0 8 * * 1,3", en)?.args?.take(1))
         assertEquals(listOf("Sunday"), FlowModel.cronWords("0 8 * * 0", en)?.args?.take(1))
+        // Days that follow each other read as a range, Monday first; Sunday sits after Saturday.
+        val six = FlowModel.cronWords("0 9 * * 1,2,3,4,5,6", en)!!
+        assertEquals(Say.START_RANGE, six.say)
+        assertEquals(listOf("Monday", "Saturday"), six.args.take(2))
+        assertEquals(listOf("Saturday", "Sunday"), FlowModel.cronWords("0 9 * * 0,6", en)?.args?.take(1)?.single()?.split(" and ", ", "))
+        assertEquals(Say.START_DAILY, FlowModel.cronWords("0 9 * * 0,1,2,3,4,5,6", en)?.say)
+        assertEquals(Say.START_DAYS, FlowModel.cronWords("0 9 * * 1,3,5", en)?.say)
         assertNull(FlowModel.cronWords("*/5 * * * *", en))
         assertNull(FlowModel.cronWords("99 9 * * *", en))
     }
@@ -256,7 +263,7 @@ class FlowMapTest {
 
     // ---- the words sent with a message ----
 
-    private val words = ScopeWords({ n, i -> "About $n ($i):" }, { n, i, s -> "About $n ($i), at $s:" }, { w -> "Looking at $w:" })
+    private val words = ScopeWords({ n, i -> "About $n ($i):" }, { n, i, s -> "About $n ($i), at $s:" }, { w -> "Looking at $w:" }, { "On my automations map:" })
     private fun scoped(text: String, tags: Tags = Tags(), item: FlowItem? = null, step: String? = null) =
         FlowScope.withScope(text, tags, item, step, { if (it == "mini") "Build mini" else null }, FlowApps::name, { it.id }, { it.id }, words)
 
@@ -267,7 +274,7 @@ class FlowMapTest {
 
     @Test fun `a message with tags says what was tagged and an untagged one is as typed`() {
         assertEquals("Looking at Build mini, Gmail, running:\n\nwhy", scoped("why", Tags(computer = "mini", app = "gmail", state = FlowState.RUNNING)))
-        assertEquals("why", scoped("why"))
+        assertEquals("On my automations map:\n\nwhy", scoped("why"))
     }
 
     // ---- the saved copy ----

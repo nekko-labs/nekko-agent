@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,7 +178,7 @@ internal fun draftItem(p: AutomationProposal.New, computerId: String): FlowItem 
         .map { ((it["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()) to null as String? }
     return FlowItem(
         key = DRAFT_KEY, id = DRAFT_KEY, kind = if (starts.isEmpty()) FlowKind.HAND else FlowModel.kindOf(starts), title = p.name, computerId = computerId,
-        state = FlowState.READY, note = Words(Say.NOTE_NOT_RUN), stops = stops, apps = FlowModel.appsOf(stops), enabled = false,
+        state = FlowState.OFF, note = Words(Say.NOTE_OFF), stops = stops, apps = FlowModel.appsOf(stops), enabled = false,
     )
 }
 
@@ -519,10 +521,33 @@ internal fun AppMark(app: String, size: Dp = 32.dp, modifier: Modifier = Modifie
         "clickup" -> R.drawable.connector_clickup
         "trello" -> R.drawable.connector_trello
         "todoist" -> R.drawable.connector_todoist
+        "slack" -> R.drawable.connector_slack
+        "gmail" -> R.drawable.connector_gmail
+        "gdrive" -> R.drawable.connector_gdrive
+        "gdocs" -> R.drawable.connector_gdocs
+        "gcal" -> R.drawable.connector_gcal
+        "discord" -> R.drawable.connector_discord
+        "teams" -> R.drawable.connector_teams
+        "gitea" -> R.drawable.connector_gitea
+        "forgejo" -> R.drawable.connector_forgejo
+        "azure" -> R.drawable.connector_azure
+        "outlook" -> R.drawable.connector_outlook
+        "outlookcal" -> R.drawable.connector_outlookcal
+        "onedrive" -> R.drawable.connector_onedrive
+        "applenotes" -> R.drawable.connector_applenotes
+        "applereminders" -> R.drawable.connector_applereminders
+        "tasksfile" -> R.drawable.connector_tasksfile
+        else -> null
+    }
+    // Marks drawn in the theme's ink, as the desktop draws them: the rest keep their own colours.
+    val tint = when (app) {
+        "github", "linear" -> p.ink
+        "azure" -> p.accent
+        "outlook", "outlookcal", "onedrive", "applenotes", "applereminders", "tasksfile" -> p.inkSoft
         else -> null
     }
     Box(modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(p.surface2), contentAlignment = Alignment.Center) {
-        if (res != null) Image(painterResource(res), null, Modifier.size(size * 0.6f), colorFilter = if (app == "github" || app == "linear") ColorFilter.tint(p.ink) else null)
+        if (res != null) Image(painterResource(res), null, Modifier.size(size * 0.6f), colorFilter = tint?.let { ColorFilter.tint(it) })
         else Text(FlowApps.name(app).take(1).uppercase(), color = p.ink, fontWeight = FontWeight.Bold, style = TextStyle(fontSize = (size.value * 0.46f).sp))
     }
 }
@@ -628,10 +653,14 @@ private fun AutomationMapRow(
 ) {
     val p = Nekko.palette
     val faded = lit != null && lit !in apps && apps.isNotEmpty()
-    val stateWord = stringResource(stateRes(item.state))
+    val stateWord = if (item.key == DRAFT_KEY) stringResource(R.string.map_state_draft) else stringResource(stateRes(item.state))
     val kindWord = stringResource(kindRes(item.kind))
-    val note = wordsText(item.note)
-    val next = item.next?.takeIf { it.say != Say.NOTE_OFF }?.let { wordsText(it) }
+    // A state is said once: the note and the start are left out when they only say it again.
+    val restates = (item.state == FlowState.RUNNING && (item.note.say == Say.NOTE_RUNNING || item.note.say == Say.NOTE_STARTED)) ||
+        (item.state == FlowState.OFF && item.note.say == Say.NOTE_OFF)
+    val note = if (restates) null else wordsText(item.note)
+    val next = item.next?.takeIf { it.say != Say.NOTE_OFF && !(it.say == Say.START_SCHEDULE && item.kind == FlowKind.SCHEDULED) }?.let { wordsText(it) }
+        ?.takeIf { it != note && it != stateWord && it != kindWord }
     val uses = if (apps.isEmpty()) null else stringResource(R.string.map_uses, apps.joinToString(", ") { FlowApps.name(it) })
     val asOf = if (dimmed) computer?.asOf?.let { stringResource(R.string.map_as_of, momentText(it)) } else null
     val spoken = listOfNotNull(item.title, kindWord, stateWord, note, next, asOf, uses).joinToString(". ")
@@ -650,7 +679,7 @@ private fun AutomationMapRow(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stateWord, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = stateColor(item.state, p))
                 Text(kindWord, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-                Text(note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                 if (next != null && item.state != FlowState.RUNNING) Text(next, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                 if (page == FlowPage.AUTOMATIONS && computer != null) Text(computer.name, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 if (asOf != null) Text(asOf, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
@@ -677,7 +706,7 @@ private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, co
         )
         stops.forEachIndexed { i, stop ->
             StopRow(stop, first = i == 0, last = i == stops.lastIndex, selected = s.step == stop.key, onClick = { c.pickStep(stop.key) })
-            s.saying?.takeIf { it.atStop == stop.key }?.let { Box(Modifier.padding(start = 40.dp, bottom = 8.dp)) { SayingBubble(it, onOpenChat) } }
+            s.saying?.takeIf { it.atStop == stop.key }?.let { Box(Modifier.padding(start = 40.dp, bottom = 8.dp)) { SayingBubble(it, onOpenChat) { c.stop() } } }
         }
     }
 }
@@ -763,15 +792,21 @@ private fun StopRow(stop: Stop, first: Boolean, last: Boolean, selected: Boolean
 }
 
 @Composable
-private fun SayingBubble(say: com.nekko.android.beyond.Saying, onOpenChat: (String) -> Unit) {
+private fun SayingBubble(say: com.nekko.android.beyond.Saying, onOpenChat: (String) -> Unit, onStop: () -> Unit) {
     val p = Nekko.palette
     Surface(shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp), color = p.surface, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().testTag("map.saying")) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (say.busy && say.text.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
-                Text(stringResource(R.string.map_working), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+                Text(stringResource(R.string.map_working), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.weight(1f))
+                TextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp).testTag("map.stop")) { Text(stringResource(R.string.map_stop), color = p.accent, fontWeight = FontWeight.SemiBold) }
             }
-            val body = if (say.asks && say.text.isEmpty()) stringResource(R.string.map_needs_answer) else say.text
+            val body = when (say.note) {
+                com.nekko.android.beyond.SayNote.CANNOT_DRAFT -> stringResource(R.string.map_cannot_draft, say.name.orEmpty())
+                com.nekko.android.beyond.SayNote.NO_ANSWER -> stringResource(R.string.map_no_answer)
+                com.nekko.android.beyond.SayNote.STOPPED -> stringResource(R.string.map_stopped)
+                null -> if (say.asks && say.text.isEmpty()) stringResource(R.string.map_needs_answer) else say.text
+            }
             if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium, color = if (say.error) p.danger else p.ink)
             say.chatId?.let { chat -> TextButton(onClick = { onOpenChat(chat) }, modifier = Modifier.heightIn(min = 48.dp).testTag("map.open_chat")) { Text(stringResource(R.string.map_open_chat), color = p.accent, fontWeight = FontWeight.SemiBold) } }
         }
@@ -787,9 +822,12 @@ private fun send(c: AutomationMapController, s: MapState, text: String, res: and
         about = { n, i -> res.getString(R.string.map_about, n, i) },
         aboutAt = { n, i, st -> res.getString(R.string.map_about_at, n, i, st) },
         looking = { w -> res.getString(R.string.map_looking, w) },
+        onMap = { res.getString(R.string.map_on_map) },
     )
+    // A draft that was turned down: said once, or the model drafts it again.
+    val lead = if (c.tookBack(s.open ?: "map")) res.getString(R.string.map_took_back) + "\n" else ""
     val scoped = FlowScope.withScope(
-        t, s.tags, item, step, { id -> s.computers.firstOrNull { it.id == id }?.name }, FlowApps::name,
+        lead + t, s.tags, item, step, { id -> s.computers.firstOrNull { it.id == id }?.name }, FlowApps::name,
         { res.getString(kindRes(it)) }, { res.getString(stateRes(it)) }, words,
     )
     c.ask(scoped, item?.title ?: res.getString(R.string.map_chat_all), s.open ?: "map")
@@ -812,11 +850,12 @@ private fun BottomDock(
     onSend: () -> Unit,
 ) {
     val p = Nekko.palette
-    Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp).padding(bottom = 10.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The page already stands clear of the navigation bar, so only what the keyboard adds beyond it is made room for.
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)).padding(horizontal = 12.dp).padding(bottom = 10.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The reply and the notice scroll inside a share of the screen, so the map and the box always keep room.
             if (maxUpper > 0.dp) Column(Modifier.heightIn(max = maxUpper).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            s.saying?.takeIf { it.atStop == null || s.openItem == null && s.open != DRAFT_KEY }?.let { SayingBubble(it, onOpenChat) }
+            s.saying?.takeIf { it.atStop == null || s.openItem == null && s.open != DRAFT_KEY }?.let { SayingBubble(it, onOpenChat) { c.stop() } }
             s.notice?.let { n ->
                 Text(noticeText(n, computer), style = MaterialTheme.typography.bodyMedium, color = if (n.kind == com.nekko.android.beyond.MapNotice.SAVED || n.kind == com.nekko.android.beyond.MapNotice.ON) p.success else p.ink, modifier = Modifier.testTag("map.notice"))
             }

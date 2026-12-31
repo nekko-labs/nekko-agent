@@ -9,6 +9,7 @@
     <string name="map_state_running">Em execução</string>
     <string name="map_state_waiting">Aguardando</string>
     <string name="map_state_off">Desligada</string>
+    <string name="map_state_draft">Ainda não ativada</string>
     <string name="map_state_ready">Pronta</string>
     <string name="map_kind_scheduled">Agendada</string>
     <string name="map_kind_event">Por um evento</string>
@@ -32,6 +33,7 @@
     <string name="map_start_daily">Todos os dias às %1$s</string>
     <string name="map_start_weekdays">De segunda a sexta às %1$s</string>
     <string name="map_start_days">%1$s às %2$s</string>
+    <string name="map_start_range">De %1$s a %2$s às %3$s</string>
     <string name="map_start_monthly">No dia %1$s de cada mês às %2$s</string>
     <string name="map_start_once">Uma vez, %1$s</string>
     <string name="map_start_every_minute">A cada minuto</string>
@@ -116,4 +118,10 @@
         <item quantity="other">%1$s, %2$d usam</item>
         <item quantity="many">%1$s, %2$d usam</item>
     </plurals>
+    <string name="map_on_map">No meu mapa de automações:</string>
+    <string name="map_took_back">Desfiz sua última alteração, então deixe-a de fora.</string>
+    <string name="map_stop">Parar</string>
+    <string name="map_stopped">Parado.</string>
+    <string name="map_no_answer">Nenhuma resposta chegou. O chat mostra o que aconteceu.</string>
+    <string name="map_cannot_draft">%1$s ainda não pode alterar automações daqui. Adicione outro modelo no seu computador.</string>
 </resources>

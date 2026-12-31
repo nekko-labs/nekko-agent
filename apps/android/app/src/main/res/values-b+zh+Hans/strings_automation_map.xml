@@ -9,6 +9,7 @@
     <string name="map_state_running">运行中</string>
     <string name="map_state_waiting">等待中</string>
     <string name="map_state_off">已关闭</string>
+    <string name="map_state_draft">尚未开启</string>
     <string name="map_state_ready">就绪</string>
     <string name="map_kind_scheduled">定时</string>
     <string name="map_kind_event">由事件触发</string>
@@ -32,6 +33,7 @@
     <string name="map_start_daily">每天 %1$s</string>
     <string name="map_start_weekdays">周一至周五 %1$s</string>
     <string name="map_start_days">%1$s %2$s</string>
+    <string name="map_start_range">%1$s至%2$s %3$s</string>
     <string name="map_start_monthly">每月 %1$s 日 %2$s</string>
     <string name="map_start_once">仅一次，%1$s</string>
     <string name="map_start_every_minute">每分钟</string>
@@ -114,4 +116,10 @@
     <plurals name="map_rail_app">
         <item quantity="other">%1$s，%2$d 项在使用</item>
     </plurals>
+    <string name="map_on_map">关于我的自动化地图：</string>
+    <string name="map_took_back">我撤回了你上一次的更改，请不要再包含它。</string>
+    <string name="map_stop">停止</string>
+    <string name="map_stopped">已停止。</string>
+    <string name="map_no_answer">没有收到回复。聊天中可查看发生了什么。</string>
+    <string name="map_cannot_draft">%1$s 暂时无法在此更改自动化。请在电脑上添加其他模型。</string>
 </resources>

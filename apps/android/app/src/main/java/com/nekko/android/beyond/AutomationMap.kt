@@ -65,6 +65,9 @@ interface MapHost {
 
     /** Send [text] to the chat and wait for the turn to end. */
     suspend fun send(chatId: String, text: String)
+
+    /** Stop the answer a chat is working on (`chat:abort`, a plain call). */
+    suspend fun abort(chatId: String)
     suspend fun session(chatId: String): Session?
 
     /** Write what the person did with a draft on the chat (`session:setOptions`, not a change). */
@@ -82,7 +85,16 @@ data class Saying(
     /** It cannot go on until something is answered in its chat. */
     val asks: Boolean = false,
     val error: Boolean = false,
+    /** A fixed phrase the screen says in its own words, in place of [text]. */
+    val note: SayNote? = null,
+    /** The model's name, for [SayNote.CANNOT_DRAFT]. */
+    val name: String? = null,
 )
+
+enum class SayNote { CANNOT_DRAFT, NO_ANSWER, STOPPED }
+
+/** The model a new chat would open on is an agent app, which brings its own tools and cannot draft; no other model is set up. */
+class CannotDraft(val label: String) : Exception("$label cannot change automations from here yet.")
 
 /** What the map tells the person beside a draft. The screen says each in its own words. */
 enum class MapNotice { STALE, LOST, OFFLINE, NOT_SAVED, GONE, NO_MODEL, SAVED, ON, NEEDS_ANSWER, REFUSED }
@@ -149,7 +161,8 @@ class AutomationMapController(
     private var flowRead = 0
 
     init {
-        scope.launch { host.events.collect(::onEvent) }
+        // Unconfined: an event is handled as it arrives, so every word and draft is in before the turn's call returns.
+        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { host.events.collect(::onEvent) }
     }
 
     // ---- the list ----
@@ -234,7 +247,7 @@ class AutomationMapController(
         return true
     }
 
-    private fun dismissLocal() = _state.update { it.copy(draft = null, notice = null, saying = null, open = if (it.open == DRAFT_KEY) null else it.open, flow = if (it.open == DRAFT_KEY) null else it.flow) }
+    private fun dismissLocal() = _state.update { it.copy(draft = null, notice = null, saying = it.saying?.chatId?.let { c -> Saying(chatId = c) }, open = if (it.open == DRAFT_KEY) null else it.open, flow = if (it.open == DRAFT_KEY) null else it.flow) }
 
     fun pickStep(key: String) = _state.update { it.copy(step = if (it.step == key) null else key, saying = null) }
 
@@ -291,12 +304,14 @@ class AutomationMapController(
         _state.update { it.copy(saying = Saying(busy = true, atStop = at), notice = null) }
         turn = scope.launch {
             try {
-                val chat = chats[topic]?.takeIf { host.session(it) != null } ?: host.createChat(title).also { chats[topic] = it }
+                val chat = (_state.value.draft?.chatId ?: chats[topic])?.takeIf { host.session(it) != null } ?: host.createChat(title).also { chats[topic] = it }
                 _state.update { st -> if (st.saying != null) st.copy(saying = st.saying.copy(chatId = chat)) else st }
                 host.send(chat, text)
                 finished(chat, place)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: CannotDraft) {
+                _state.update { st -> st.copy(saying = Saying(atStop = at, chatId = chats[topic], error = true, note = SayNote.CANNOT_DRAFT, name = e.label)) }
             } catch (e: Exception) {
                 val noModel = e.message?.contains("default model") == true
                 _state.update { st -> st.copy(saying = Saying(text = e.message.orEmpty(), atStop = at, chatId = chats[topic], error = true), notice = if (noModel) Notice(MapNotice.NO_MODEL) else st.notice) }
@@ -304,7 +319,23 @@ class AutomationMapController(
         }
     }
 
+    /** Stop the answer while it is being thought: the chat is told to stop and the bubble says so. */
+    fun stop() {
+        val say = _state.value.saying ?: return
+        if (!say.busy) return
+        turn?.cancel()
+        _state.update { it.copy(saying = Saying(atStop = say.atStop, chatId = say.chatId, note = SayNote.STOPPED)) }
+        say.chatId?.let { chat -> scope.launch { try { host.abort(chat) } catch (e: CancellationException) { throw e } catch (_: Exception) { } } }
+    }
+
+    /** Chats whose last draft the person turned down: the next message there says so once, or the model drafts it again. */
+    private val takenBack = mutableSetOf<String>()
+
+    /** True once for what is being talked about, if its last draft was turned down. */
+    fun tookBack(topic: String): Boolean = (_state.value.draft?.chatId ?: chats[topic])?.let { takenBack.remove(it) } == true
+
     private suspend fun finished(chat: String, place: String?) {
+        proposing?.join()
         val session = host.session(chat)
         val answered = session?.automationAnswers.orEmpty()
         // A draft the events missed is read from the chat again.
@@ -319,9 +350,10 @@ class AutomationMapController(
         _state.update { s ->
             val text = plainReply(words)
             val keep = s.saying
+            // Words with no draft say what happened; no words and no draft say that nothing came back.
             if (s.draft != null) s.copy(saying = Saying(text = text, atStop = keep?.atStop, chatId = chat))
             else if (keep?.error == true || keep?.asks == true) s
-            else s.copy(saying = Saying(text = text, atStop = keep?.atStop, chatId = chat))
+            else s.copy(saying = Saying(text = text, atStop = keep?.atStop, chatId = chat, note = if (text.isEmpty()) SayNote.NO_ANSWER else null))
         }
     }
 
@@ -331,7 +363,7 @@ class AutomationMapController(
         when (e) {
             is AgentEvent.Text -> {
                 words += e.delta
-                _state.update { s -> s.saying?.let { s.copy(saying = it.copy(text = plainReply(words), busy = true)) } ?: s }
+                _state.update { s -> s.saying?.let { s.copy(saying = it.copy(text = plainReply(words), busy = true, note = null)) } ?: s }
             }
             is AgentEvent.ToolCallStarted -> words = ""
             is AgentEvent.ToolResultReady -> e.result.automation?.let { propose(chat, e.result.toolCallId, it) }
@@ -345,9 +377,12 @@ class AutomationMapController(
 
     // ---- a draft comes back ----
 
+    /** A draft being drawn: the end of a turn waits for it. */
+    private var proposing: Job? = null
+
     private fun propose(chat: String, callId: String, proposal: AutomationProposal) {
         if (_state.value.draft?.callId == callId) return
-        scope.launch {
+        proposing = scope.launch {
             if (_state.value.draft?.callId == callId) return@launch
             val key = when (proposal) {
                 is AutomationProposal.New -> DRAFT_KEY
@@ -373,6 +408,7 @@ class AutomationMapController(
     fun dismiss() {
         val d = _state.value.draft ?: return
         dismissLocal()
+        takenBack += d.chatId
         scope.launch { noteAnswer(d, AutomationAnswer(AutomationAnswer.DISMISSED)) }
     }
 
@@ -402,7 +438,7 @@ class AutomationMapController(
                         }
                         if (!saved) return@launch notice(MapNotice.NOT_SAVED)
                         noteAnswer(d, AutomationAnswer(AutomationAnswer.KEPT, p.workflowId))
-                        _state.update { it.copy(draft = null, notice = null, saying = it.saying?.copy(busy = false)) }
+                        _state.update { it.copy(draft = null, notice = null, saying = it.saying?.chatId?.let { c -> Saying(chatId = c) }) }
                         _state.update { it.copy(notice = Notice(MapNotice.SAVED)) }
                         load()
                     }
@@ -438,7 +474,7 @@ class AutomationMapController(
                 noteAnswer(d, AutomationAnswer(AutomationAnswer.ON, id))
                 load()
                 val opened = id?.let { w -> _state.value.items.firstOrNull { it.id == w && !it.remote }?.key }
-                _state.update { it.copy(draft = null, open = opened, flow = null, notice = Notice(MapNotice.ON), saying = null) }
+                _state.update { it.copy(draft = null, open = opened, flow = null, notice = Notice(MapNotice.ON), saying = it.saying?.chatId?.let { c -> Saying(chatId = c) }) }
                 opened?.let { openFlow(it) }
             } catch (e: CancellationException) {
                 throw e

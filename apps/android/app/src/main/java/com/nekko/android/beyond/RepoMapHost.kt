@@ -29,22 +29,40 @@ class RepoMapHost(private val repo: ComputersRepository, private val computerId:
     override suspend fun change(channel: String, args: List<JsonElement>, stepUp: StepUpProof?): JsonElement =
         repo.changeOn(computerId.orEmpty(), channel, args, stepUp)
 
+    /** The model a chat here opens on, found once: the default one, or when that is an agent app, the first other one set up. */
+    private var chosen: Pair<String, String>? = null
+
+    private suspend fun brain(): Pair<String, String> {
+        chosen?.let { return it }
+        val s = repo.state.value
+        val provider = s.defaults.defaultProviderId
+        val model = s.defaults.defaultModelId
+        // The kind is known only when the computer listed that provider; an unlisted one is used as it is, not guessed at.
+        val kind = s.providers.firstOrNull { it.id == provider }?.kind
+        if (provider != null && model != null && kind !in OWN_TOOLS) return (provider to model).also { chosen = it }
+        for (p in s.providers) {
+            if (!p.enabled || p.kind in OWN_TOOLS) continue
+            val first = runCatching { repo.loadModels(p.id) }.getOrNull()?.firstOrNull() ?: continue
+            return (p.id to first.id).also { chosen = it }
+        }
+        s.providers.firstOrNull { it.id == provider && it.kind in OWN_TOOLS }?.let { throw CannotDraft(it.label) }
+        throw IllegalStateException("Choose a default model on your computer first.")
+    }
+
     override suspend fun createChat(title: String): String {
-        val defaults = repo.state.value.defaults
-        val provider = defaults.defaultProviderId
-        val model = defaults.defaultModelId
-        if (provider == null || model == null) throw IllegalStateException("Choose a default model on your computer first.")
+        val (provider, model) = brain()
         val id = repo.createChat(NewChatSpec(provider, model, mode = "ask"), stillHere = { check(repo.state.value.activeId == computerId) { "This belongs to another computer." } })
         runCatching { repo.renameChat(id, title) }
         return id
     }
 
     override suspend fun send(chatId: String, text: String) {
-        val defaults = repo.state.value.defaults
-        val provider = defaults.defaultProviderId
-        val model = defaults.defaultModelId
-        if (provider == null || model == null) throw IllegalStateException("Choose a default model on your computer first.")
+        val (provider, model) = brain()
         caller.callWithTimeout(TURN_TIMEOUT_MS, Channels.CHAT_SEND, sendOptions(chatId, provider, model, text))
+    }
+
+    override suspend fun abort(chatId: String) {
+        caller.call(Channels.CHAT_ABORT, JsonPrimitive(chatId))
     }
 
     override suspend fun session(chatId: String): Session? = Session.from(caller.call(Channels.SESSION_GET, JsonPrimitive(chatId)))
@@ -57,5 +75,8 @@ class RepoMapHost(private val repo: ComputersRepository, private val computerId:
 
     private companion object {
         const val TURN_TIMEOUT_MS = 30 * 60_000L
+
+        /** Agent apps bring their own tools, so their chats cannot draft an automation. */
+        val OWN_TOOLS = setOf("claude-code", "acp-agent")
     }
 }

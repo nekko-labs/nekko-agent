@@ -9,6 +9,7 @@
     <string name="map_state_running">En ejecución</string>
     <string name="map_state_waiting">En espera</string>
     <string name="map_state_off">Apagada</string>
+    <string name="map_state_draft">Aún sin activar</string>
     <string name="map_state_ready">Lista</string>
     <string name="map_kind_scheduled">Programada</string>
     <string name="map_kind_event">Por un evento</string>
@@ -32,6 +33,7 @@
     <string name="map_start_daily">Cada día a las %1$s</string>
     <string name="map_start_weekdays">De lunes a viernes a las %1$s</string>
     <string name="map_start_days">%1$s a las %2$s</string>
+    <string name="map_start_range">De %1$s a %2$s a las %3$s</string>
     <string name="map_start_monthly">El día %1$s de cada mes a las %2$s</string>
     <string name="map_start_once">Una vez, %1$s</string>
     <string name="map_start_every_minute">Cada minuto</string>
@@ -116,4 +118,10 @@
         <item quantity="other">%1$s, %2$d la usan</item>
         <item quantity="many">%1$s, %2$d la usan</item>
     </plurals>
+    <string name="map_on_map">En mi mapa de automatizaciones:</string>
+    <string name="map_took_back">Retiré tu último cambio, así que déjalo fuera.</string>
+    <string name="map_stop">Detener</string>
+    <string name="map_stopped">Detenido.</string>
+    <string name="map_no_answer">No llegó ninguna respuesta. El chat muestra lo que pasó.</string>
+    <string name="map_cannot_draft">%1$s aún no puede cambiar automatizaciones desde aquí. Añade otro modelo en tu ordenador.</string>
 </resources>

@@ -6,6 +6,7 @@ import com.nekko.android.beyond.DRAFT_KEY
 import com.nekko.android.beyond.MapComputer
 import com.nekko.android.beyond.MapHost
 import com.nekko.android.beyond.MapNotice
+import com.nekko.android.beyond.SayNote
 import com.nekko.protocol.AgentEvent
 import com.nekko.protocol.Channels
 import com.nekko.protocol.FlowPage
@@ -96,8 +97,12 @@ class AutomationMapControllerTest {
             changes += channel to args
             return changeReply
         }
-        override suspend fun createChat(title: String): String { chats++; return "chat$chats" }
-        override suspend fun send(chatId: String, text: String) { sent += chatId to text }
+        var cannotDraft: String? = null
+        val aborted = mutableListOf<String>()
+        override suspend fun abort(chatId: String) { aborted += chatId }
+        override suspend fun createChat(title: String): String { cannotDraft?.let { throw com.nekko.android.beyond.CannotDraft(it) }; chats++; return "chat$chats" }
+        var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun send(chatId: String, text: String) { sent += chatId to text; hold?.await() }
         override suspend fun session(chatId: String) = session
         override suspend fun setOptions(chatId: String, options: JsonObject) { this.options += options }
         override val events = bus
@@ -351,5 +356,57 @@ class AutomationMapControllerTest {
         cache.save("tower", SavedAutomations(1, emptyList(), emptyList()))
         cache.remove("tower")
         assertNull(cache.load("tower"))
+    }
+
+    @Test fun `after Keep or Not now the old words go and Open chat stays`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host().apply { session = Session.from(json("""{"id":"chat1","title":"t","messages":[]}""")) }
+        val c = opened(host)
+        c.open("here/report")
+        c.ask("x", "t", "here/report")
+        host.bus.emit(AgentEvent.Text("chat1", "Here is a change."))
+        host.bus.emit(draft(proposal = change))
+        c.keep()
+        val said = c.state.value.saying
+        assertEquals("", said?.text)
+        assertEquals("chat1", said?.chatId)
+        c.ask("again", "t", "here/report")
+        host.bus.emit(AgentEvent.Text("chat1", "Another."))
+        host.bus.emit(draft("c2", change))
+        c.dismiss()
+        assertEquals("", c.state.value.saying?.text)
+        assertEquals("chat1", c.state.value.saying?.chatId)
+    }
+
+    @Test fun `a draft turned down is said once in the next message about it`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host()
+        val c = opened(host)
+        c.ask("make one", "Automations", "map")
+        host.bus.emit(draft(proposal = fresh))
+        c.dismiss()
+        assertTrue(c.tookBack("map"))
+        assertFalse(c.tookBack("map"))
+    }
+
+    @Test fun `a model that cannot draft is said in the bubble and a chat that ends with nothing says so`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host().apply { cannotDraft = "Claude Code" }
+        val c = opened(host)
+        c.ask("x", "t", "map")
+        assertEquals(SayNote.CANNOT_DRAFT, c.state.value.saying?.note)
+        assertEquals("Claude Code", c.state.value.saying?.name)
+        val host2 = Host()
+        val c2 = opened(host2)
+        c2.ask("x", "t", "map")
+        assertEquals(SayNote.NO_ANSWER, c2.state.value.saying?.note)
+    }
+
+    @Test fun `Stop while it is thinking tells the chat to stop`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host().apply { hold = kotlinx.coroutines.CompletableDeferred() }
+        val c = opened(host)
+        c.ask("x", "t", "map")
+        assertTrue(c.state.value.saying?.busy == true)
+        c.stop()
+        assertEquals(listOf("chat1"), host.aborted)
+        assertEquals(SayNote.STOPPED, c.state.value.saying?.note)
+        assertEquals("chat1", c.state.value.saying?.chatId)
     }
 }

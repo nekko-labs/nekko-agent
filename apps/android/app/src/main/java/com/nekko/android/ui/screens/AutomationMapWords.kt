@@ -76,6 +76,7 @@ internal fun wordsText(w: Words): String {
         Say.START_APP -> stringResource(R.string.map_start_app, app(0))
         Say.START_DAILY -> stringResource(R.string.map_start_daily, a.getOrNull(0).orEmpty())
         Say.START_WEEKDAYS -> stringResource(R.string.map_start_weekdays, a.getOrNull(0).orEmpty())
+        Say.START_RANGE -> stringResource(R.string.map_start_range, a.getOrNull(0).orEmpty(), a.getOrNull(1).orEmpty(), a.getOrNull(2).orEmpty())
         Say.START_DAYS -> stringResource(R.string.map_start_days, a.getOrNull(0).orEmpty(), a.getOrNull(1).orEmpty())
         Say.START_MONTHLY -> stringResource(R.string.map_start_monthly, a.getOrNull(0).orEmpty(), a.getOrNull(1).orEmpty())
         Say.START_ONCE -> stringResource(R.string.map_start_once, w.at?.let { momentText(it) }.orEmpty())

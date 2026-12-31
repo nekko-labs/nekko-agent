@@ -10,6 +10,7 @@
     <string name="map_state_running">Running</string>
     <string name="map_state_waiting">Waiting</string>
     <string name="map_state_off">Off</string>
+    <string name="map_state_draft">Not turned on yet</string>
     <string name="map_state_ready">Ready</string>
 
     <string name="map_kind_scheduled">Scheduled</string>
@@ -36,6 +37,7 @@
     <string name="map_start_daily">Every day at %1$s</string>
     <string name="map_start_weekdays">Monday to Friday at %1$s</string>
     <string name="map_start_days">%1$s at %2$s</string>
+    <string name="map_start_range">%1$s to %2$s at %3$s</string>
     <string name="map_start_monthly">On day %1$s of every month at %2$s</string>
     <string name="map_start_once">Once, %1$s</string>
     <string name="map_start_every_minute">Every minute</string>
@@ -127,4 +129,10 @@
     <string name="map_gone">This automation no longer exists.</string>
     <string name="map_no_model">Choose a default model on your computer first.</string>
     <string name="map_step_up">Confirm to change automations on %1$s.</string>
+    <string name="map_on_map">On my automations map:</string>
+    <string name="map_took_back">I took back your last change, so leave it out.</string>
+    <string name="map_stop">Stop</string>
+    <string name="map_stopped">Stopped.</string>
+    <string name="map_no_answer">No answer came back. The chat shows what happened.</string>
+    <string name="map_cannot_draft">%1$s cannot change automations from here yet. Add another model on your computer.</string>
 </resources>
