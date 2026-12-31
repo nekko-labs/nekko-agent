@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isServableHtml, type HtmlPreviewServed } from '@nekko-agent/shared';
+import { usePreview } from './usePreview.js';
+import { isServableHtml, type LibraryPreviewRequest, type HtmlPreviewServed } from '@nekko-agent/shared';
 import type { ArtifactKind } from '../../artifactsIndex.js';
 import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { ArtifactPreview } from './ArtifactPreview.js';
@@ -40,6 +41,7 @@ type Props = {
   revision?: string | number;
   enabled: boolean;
   thumbnailData?: string | null;
+  previewRequest?: LibraryPreviewRequest;
   /** A synced HTML copy may be captured offline, never run in a live tile. */
   offlineCopy?: boolean;
   className?: string;
@@ -49,12 +51,13 @@ type Props = {
 
 export function TilePreview(props: Props) {
   // Drop old pixels, timers and served URLs when the version or source changes.
-  return <Preview key={JSON.stringify([props.path, props.revision, props.thumbnailData === undefined, props.offlineCopy, props.enabled])} {...props} />;
+  return <Preview key={JSON.stringify([props.path, props.revision, props.thumbnailData === undefined, props.offlineCopy, props.enabled, props.previewRequest])} {...props} />;
 }
 
-function Preview({ kind, path, ext, revision, enabled, thumbnailData, offlineCopy, className = '', mover, badge }: Props) {
+function Preview({ kind, path, ext, revision, enabled, thumbnailData: fallback, previewRequest, offlineCopy, className = '', mover, badge }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   const seen = useSeen(box, enabled);
+  const thumbnailData = usePreview(box, enabled, previewRequest, fallback);
   const local = thumbnailData === undefined;
   const html = local && enabled && isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
   const pictureKind = thumbnailKind(path);

@@ -21,6 +21,7 @@ mod project_icon_publish;
 pub const CHANNELS: &[&str] = &[
     "file:read",
     "file:imageThumbnail",
+    "file:imageThumbnails",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -784,6 +785,30 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             blocking(move || files::read_file(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
         }
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
+        "file:imageThumbnails" => {
+            // The same local-only decode and semaphore as the single-image route.
+            // Four chat cards can already mean 2 MB of high-resolution stills.
+            let paths = args.first().and_then(Value::as_array).filter(|a| a.len() <= 4).ok_or("Invalid image batch")?;
+            let paths = paths.clone();
+            let data = ws.scope.dir().to_path_buf();
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            blocking(move || {
+                Value::Array(
+                    paths
+                        .into_iter()
+                        .map(|item| {
+                            crate::kept_files::thumbnail(
+                                &data,
+                                item["path"].as_str().unwrap_or_default(),
+                                item["chat"].as_str().unwrap_or_default(),
+                            )
+                            .unwrap_or(Value::Null)
+                        })
+                        .collect(),
+                )
+            })
+            .await
+        }
         "file:imageThumbnail" => {
             let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
             let data = ws.scope.dir().to_path_buf();

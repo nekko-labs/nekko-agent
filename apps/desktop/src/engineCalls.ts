@@ -82,6 +82,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     syncSetKind: (kind, on) => call(IpcChannels.syncSetKind, kind, on),
     syncDeleteAll: () => call(IpcChannels.syncDeleteAll),
     librarySync: (files) => call(IpcChannels.librarySync, files),
+    libraryPreviews: (items) => call(IpcChannels.libraryPreviews, items),
     orgList: () => call(IpcChannels.orgList),
     orgCreate: (name) => call(IpcChannels.orgCreate, name),
     orgGet: (orgId) => call(IpcChannels.orgGet, orgId),
@@ -316,6 +317,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     readFile: (path, opts?: { copy: true } | { kept: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
+    readImageThumbnails: (items) => call(IpcChannels.fileImageThumbnails, items),
 
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),
     listDir: (path) => call(IpcChannels.dirList, path),

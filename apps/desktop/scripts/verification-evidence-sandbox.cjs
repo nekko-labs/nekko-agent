@@ -57,6 +57,7 @@ app.whenReady().then(async () => {
         if (${thumbnailOnly}) await new Promise(resolve => setTimeout(resolve, 350));
         return { content:'', binary: true, truncated: false, imageDataUrl: p.endsWith('before.png') ? ${JSON.stringify(raster ? rasterUrl('Before', 1920) : '')} : ${JSON.stringify(raster ? rasterUrl('After', 1920) : '')} };
       };
+      f.bridge.readImageThumbnails = async items => Promise.all(items.map(item => f.bridge.readImageThumbnail(item.path)));
       f.bridge.readImageThumbnail = async p => {
         window.evidenceReads.previews.push(p);
         return { content:'', binary: true, truncated: false, imageDataUrl: p.endsWith('before.png') ? ${JSON.stringify(raster ? rasterUrl('Before',  760) : '')} : ${JSON.stringify(raster ? rasterUrl('After', 760) : '')} };
