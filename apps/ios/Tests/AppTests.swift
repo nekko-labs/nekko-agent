@@ -72,6 +72,12 @@ final class AskComputerIntentTests: XCTestCase {
         XCTAssertNil(app.openChat)
     }
 
+    func testSiriKnowsTheAppAsNekko() throws {
+        let names = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "INAlternativeAppNames") as? [[String: String]])
+        XCTAssertTrue(names.contains { $0["INAlternativeAppName"] == "Nekko" })
+        XCTAssertLessThanOrEqual(names.count, 3, "Apple reads at most three")
+    }
+
     func testTheSideButtonOpensNewChatWhenThereIsNoComputerToTalkTo() async throws {
         let app = AppModel.shared
         try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")

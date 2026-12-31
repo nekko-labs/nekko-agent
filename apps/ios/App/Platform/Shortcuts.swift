@@ -67,10 +67,14 @@ struct TalkFromSideButtonIntent {
     }
 }
 
+/// `applicationName` is "Nekko Agent" or a short name from Info.plist (`INAlternativeAppNames`), so "Hey Nekko" works.
+/// A phrase can't carry the message itself: Apple allows only an `AppEntity` or `AppEnum` in one, so Siri asks for it.
 struct NekkoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskComputerIntent(),
-                    phrases: ["Ask \(.applicationName)", "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
+                    phrases: ["Ask \(.applicationName)", "\(.applicationName)", "Hey \(.applicationName)", "Hi \(.applicationName)", "Hello \(.applicationName)",
+                              "Yo \(.applicationName)", "OK \(.applicationName)", "Tell \(.applicationName)", "Talk to \(.applicationName)",
+                              "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
                     shortTitle: "Ask my computer",
                     systemImageName: "desktopcomputer")
         AppShortcut(intent: NeedsYouIntent(),
