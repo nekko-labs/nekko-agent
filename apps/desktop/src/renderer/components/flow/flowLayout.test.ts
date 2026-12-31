@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraFor, FOLD_AT, GAP, LANE, layoutFlow, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
+import { cameraFor, FOLD_AT, GAP, LANE, layoutFlow, PANEL, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
 import type { FlowComputer, FlowItem, FlowPerson } from './flowModel.js';
 
 const measure = (t: string) => t.length * 7;
@@ -72,6 +72,29 @@ describe('the flow map', () => {
     expect(row.w).toBe(LANE.name + 3 * LANE.stop);
     expect(row.x + row.w).toBeLessThan(l.spineX);
     expect(layoutFlow(base({ across: true })).lanes).toBe(false);
+  });
+  it('Automations stands each computer and its automations on one panel, with a line between them', () => {
+    const items = [item('one', 'a1', 'a', ['gmail']), item('two', 'a1', 'a', [], { stops }), item('three', 'a1', 'a'), item('four', 'b1', 'b')];
+    for (const across of [true, false]) for (const open of across ? [null] : [null, 'two']) {
+      const l = layoutFlow(base({ page: 'automations', across, open, items }));
+      expect(l.panels.map((p) => [p.id, p.rules.length])).toEqual([['a1', 2], ['b1', 0]]);
+      for (const p of l.panels) {
+        const rows = l.rows.filter((r) => r.item.computer === p.id), art = l.computers.find((c) => c.id === p.id)!;
+        for (const r of rows) {
+          expect(r.x).toBeGreaterThanOrEqual(p.x + PANEL.pad);
+          expect(r.x + r.w).toBeLessThanOrEqual(p.x + p.w - PANEL.pad);
+          expect(r.y).toBeGreaterThanOrEqual(p.y);
+          expect(r.y + r.h).toBeLessThanOrEqual(p.y + p.h);
+        }
+        expect(art.x).toBeGreaterThanOrEqual(p.x + PANEL.pad);
+        expect(rows.slice(1).map((r) => r.y - p.y)).toEqual(p.rules);
+      }
+    }
+    expect(layoutFlow(base({ items })).panels).toEqual([]);
+  });
+  it('keeps no room for apps when nothing uses one', () => {
+    const l = layoutFlow(base({ page: 'automations', across: true, people: [person('a')], items: [item('one', 'a1', 'a')] }));
+    expect(l.width).toBe(l.panels[0].w);
   });
   it('lights what matches and only the tagged app\'s lines', () => {
     const l = layoutFlow(base({ scoped: true, app: 'gmail', lit: (i) => i.key === 'two' }));
