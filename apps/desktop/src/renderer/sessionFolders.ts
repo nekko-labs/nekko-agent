@@ -1,4 +1,4 @@
-import { REPO_PROVIDERS, computerIdOf, sameFolderPath, type ConnectorConfig, type RemoteRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
+import { REPO_PROVIDERS, computerIdOf, sameFolderPath, type ConnectorConfig, type RemoteRepo, type RepoCloneResult, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
 import { LAST_FOLDER_KEY, useStore } from './store.js';
 
 /**
@@ -118,18 +118,36 @@ export async function addFolderToChat(
   return updated;
 }
 
+/** A connected computer's catalog is read once per run: re-read it so a new folder there is listed. */
+async function refreshCatalog(computerId: string): Promise<void> {
+  const catalog = await window.nekko.computerCatalog(computerId);
+  if (catalog) useStore.setState((s) => ({ computerCatalogs: { ...s.computerCatalogs, [computerId]: catalog } }));
+}
+
+/** A connected computer's name, for a sentence about it. */
+export const computerLabel = (computerId: string) => useStore.getState().computers?.find((c) => c.id === computerId)?.name ?? 'that computer';
+
+/** `computerRead`, saying what to do when that computer's version (before decision 0204) still refuses the call. */
+export async function readComputer(computerId: string, channel: Parameters<typeof window.nekko.computerRead>[1], args: unknown[]): Promise<unknown> {
+  try { return await window.nekko.computerRead(computerId, channel, args); }
+  catch (e) {
+    if (!String(e).includes('channel-denied')) throw e;
+    throw new Error(`Update Nekko Agent on ${computerLabel(computerId)} to add folders and repositories to its chats from here.`);
+  }
+}
+
 /**
  * Add a folder by its path on another computer (`computerId`) and wire it into
  * the chat that runs there. The native picker only browses this computer, so the
  * path is typed; that computer's own gate decides whether it may be added.
  */
 export async function addRemoteFolderToChat(sessionId: string, session: ChatFolders, computerId: string, path: string): Promise<Session | null> {
-  const added = await window.nekko.computerRead(computerId, 'workspace:addByPath', [path]);
+  // That computer saves the path as it is typed: `~` or a relative one would be a folder that isn't there.
+  if (!/^(\/|\\\\|[a-z]:[\\/])/i.test(path)) throw new Error('Type the full path, such as /Users/me/project.');
+  const added = await readComputer(computerId, 'workspace:addByPath', [path]);
   const raw = (Array.isArray(added) ? added as WorkspaceFolder[] : []).find((w) => sameFolderPath(w.path, path));
   if (!raw) throw new Error(`${path} could not be added on that computer.`);
-  // Its catalog is read once per run: re-read it so the new folder is listed.
-  const catalog = await window.nekko.computerCatalog(computerId);
-  if (catalog) useStore.setState((s) => ({ computerCatalogs: { ...s.computerCatalogs, [computerId]: catalog } }));
+  await refreshCatalog(computerId);
   return applyFolderSelection(sessionId, withIncluded(session, `@${computerId}:${raw.id}`));
 }
 
@@ -168,7 +186,18 @@ export async function addRepoToChat(
   session: ChatFolders,
   repo: Pick<RemoteRepo, 'provider' | 'fullName' | 'cloneUrl' | 'webUrl'>,
 ): Promise<{ session: Session | null; path: string }> {
-  const result = await window.nekko.cloneRepo({ provider: repo.provider, fullName: repo.fullName, cloneUrl: repo.cloneUrl, webUrl: repo.webUrl }, { sessionId });
+  const pick = { provider: repo.provider, fullName: repo.fullName, cloneUrl: repo.cloneUrl, webUrl: repo.webUrl };
+  const computerId = computerIdOf(sessionId);
+  if (computerId) {
+    // That computer clones it, with its own account, onto its own drive.
+    const there = await readComputer(computerId, 'repos:clone', [pick, { sessionId: sessionId.slice(computerId.length + 2) }]) as RepoCloneResult;
+    if (there.needsFolder) throw new Error(`${repo.fullName} isn't on ${computerLabel(computerId)} yet. Choose its Repositories folder there first, in Settings > General.`);
+    if (there.sandbox) return { session: await window.nekko.getSession(sessionId), path: SANDBOX_REPO_PLACE };
+    await refreshCatalog(computerId);
+    if (!there.folderId) return { session: null, path: there.path };
+    return { session: await applyFolderSelection(sessionId, withIncluded(session, `@${computerId}:${there.folderId}`)), path: there.path };
+  }
+  const result = await window.nekko.cloneRepo(pick, { sessionId });
   if (result.needsFolder) throw new RepoFolderNeeded(result.suggested);
   if (result.sandbox) return { session: result.session, path: SANDBOX_REPO_PLACE };
   await useStore.getState().refreshSettings();

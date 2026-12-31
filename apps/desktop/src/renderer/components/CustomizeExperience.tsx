@@ -2,11 +2,12 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { saveSettings, openSettingsGroup } from '../settingsIndex.js';
 import { Modal } from './primitives/Modal.js';
-import { WorkingStepsChoice } from './WorkingStepsSetting.js';
+import { WorkingStepsExample } from './WorkingStepsExample.js';
+import { ToneChoice } from './ToneChoice.js';
 import { ThemePresetPicker } from './ThemePresetPicker.js';
 import { WhatShowsSettings } from './WhatShowsSettings.js';
-import { CloseIcon } from '../icons.js';
-import { readTone, withTone, TONES } from '../experienceTone.js';
+import { ChevronDownIcon, CloseIcon } from '../icons.js';
+import { useT } from '../i18n.js';
 import './customizeExperience.css';
 import { msg, tx, useTexts } from '../texts.js';
 
@@ -52,44 +53,45 @@ export function CustomizeExperience() {
 
 export function ExperienceControls({ onSettings }: { onSettings: (group: string) => void }) {
   useTexts();
+  const tr = useT();
   const settings = useStore(s => s.settings);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
   if (!settings) return <p role="status">{tx('Loading preferences…')}</p>;
-  const tone = readTone(settings.systemInstructions ?? '');
-  return <div className="customize-content">
-    <h2 className="text-2xl font-medium">{tx('Make Nekko work your way')}</h2>
-    <p className="mt-2 text-sm text-ink-soft">{tx('Choose what you see and how your agents work. The same capabilities, with the details you want.')}</p>
-    <section className="customize-section">
-      <h3>{tx('Working steps')}</h3>
-      <p>{tx('Smart shows the steps when the agent works on a project and folds them in conversations.')}</p>
-      <WorkingStepsChoice />
+  return <div className="customize-content customize-page">
+    <section className="customize-theme">
+      <h3>{tr('settings.theme')}</h3>
+      <ThemePresetPicker settings={settings} update={patch => void saveSettings(patch)} showLabel={false} large
+        beside={<button type="button" className="customize-link text-sm" onClick={() => onSettings('accessibility')}>{tx('Text size and accessibility →')}</button>} />
     </section>
-    <section className="customize-section">
+    <section>
       <h3>{tx('Tone')}</h3>
-      <p>{tx('A communication preference, sent with your existing standing instructions. Safety rules and permissions stay the same.')}</p>
-      <select aria-label={tx('Agent tone')} className="input mt-3" value={tone} disabled={saving} onChange={async e => {
-        const nextTone = e.target.value as keyof typeof TONES;
-        setSaving(true); setError('');
-        try { await saveSettings({ systemInstructions: withTone(settings.systemInstructions ?? '', nextTone) }); }
-        catch (e) { setError(e instanceof Error ? e.message : tx('Could not save tone. Try again.')); }
-        finally { setSaving(false); }
-      }}>{Object.keys(TONES).map(name => <option key={name} value={name}>{tx(name)}</option>)}</select>
-      {error && <p role="alert" className="text-danger">{error}</p>}
+      <p>{tx('How replies sound. What Nekko can do stays the same.')}</p>
+      <ToneChoice />
     </section>
-    <section className="customize-section">
-      <h3>{tx('Visual experience')}</h3>
-      <ThemePresetPicker settings={settings} update={async patch => { await saveSettings(patch); useStore.getState().applyTheme(); }} showLabel={false} />
-      <button className="btn btn-ghost mt-3" onClick={() => onSettings('accessibility')}>{tx('Text size and accessibility →')}</button>
-    </section>
-    <section className="customize-section">
+    <section>
       <h3>{tx('How agents work')}</h3>
-      <p>{tx('Choose when agents ask first, how they delegate, and your standing instructions. Permission changes use the existing confirmation flow.')}</p>
-      <button className="btn btn-outline mt-3" onClick={() => onSettings('agents')}>{tx('Agent behavior →')}</button>
-      <button className="btn btn-ghost mt-3" onClick={() => onSettings('general')}>{tx('Standing instructions →')}</button>
+      <div className="-mx-3 mt-(--q-inline)">
+        <SettingsLink title={tx('Agent behavior')} detail={tx('When agents ask first and how they delegate')} onClick={() => onSettings('agents')} />
+        <SettingsLink title={tx('Standing instructions')} detail={tx('What every agent should know')} onClick={() => onSettings('general')} />
+      </div>
     </section>
-    <section className="customize-section">
+    <section>
       <WhatShowsSettings />
     </section>
+    <section>
+      <h3>{tx('Working steps')}</h3>
+      <p>{tx('What you see while a reply is being written. Finished steps fold to one line.')}</p>
+      <WorkingStepsExample />
+    </section>
   </div>;
+}
+
+/** A row that opens a page of Settings. */
+function SettingsLink({ title, detail, onClick }: { title: string; detail: string; onClick: () => void }) {
+  return <button type="button" className="quiet-row py-(--q-inline)" onClick={onClick}>
+    <span className="min-w-0 flex-1">
+      <span className="block text-sm font-medium">{title}</span>
+      <span className="mt-(--q-tight) block text-xs text-ink-faint">{detail}</span>
+    </span>
+    <ChevronDownIcon className="h-4 w-4 shrink-0 -rotate-90 text-ink-soft" aria-hidden />
+  </button>;
 }

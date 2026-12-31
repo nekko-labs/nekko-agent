@@ -7,20 +7,23 @@ import { useVisibleInterval } from '../visibleInterval.js';
 import { Group, QuietTabs, Row } from '../components/primitives/Quiet.js';
 import { StatusDot } from '../components/primitives/Badge.js';
 import { openSettingsPage } from '../settingsPage.js';
-import { Routing } from '../components/FleetSetup.js';
+import { AllocationMap } from '../components/fleet/AllocationMap.js';
+import { ComputerPart, RoutingPart } from '../components/fleet/AllocationParts.js';
 import { FleetGuide } from '../components/fleet/FleetGuide.js';
 import { goToGuide, useFleetGuide } from '../components/fleet/openFleetSetup.js';
 import { TeamFleet } from '../components/cloud/OrganizationSettings.js';
 import { ComputerArt } from '../components/fleet/ComputerArt.js';
 import { kindOf } from '../components/fleet/fleetArt.js';
+import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
 import { FleetMap, type MapComputer } from '../components/fleet/FleetMap.js';
-import { FleetPanel, liveWord, nameOf, partLine, TakesWork, totalOf, type Total } from '../components/fleet/FleetPanel.js';
+import { FleetPanel, liveWord, nameOf, partLine, totalOf, type Total } from '../components/fleet/FleetPanel.js';
 import { ART, liveOf, useAnswers, useFleetWork, type FleetRow, type Live } from '../components/fleet/fleetRows.js';
+import type { FlowItem } from '../components/flow/flowModel.js';
 import { whenOf, WhenIcon } from '../components/fleet/WhenPicker.js';
 import { hoursLine } from '../fleetHours.js';
 import { UserIcon } from '../icons.js';
 import { tx, useTexts } from '../texts.js';
-import { here, loaded, seen, tiers, writable, type Activity, type Form, type Tier } from './fleetRouting.js';
+import { here, loaded, seen, writable, type Activity, type Form } from './fleetRouting.js';
 
 /**
  * Fleet management (#5130): which computers take Fleet work and how much,
@@ -72,32 +75,41 @@ export function FleetView() {
   const openAllocation = (id: string) => { setFocus(id); setTab('allocation'); };
 
   const map = tab === 'map' && !guide;
-  const dots: MapComputer[] = map ? rows.map((r) => ({
+  // The flow map takes the place of the dots and the panel beside them, with the rest of the new automations (#5815).
+  const flow = useFlowMap();
+  const dots: MapComputer[] = map && !flow ? rows.map((r) => ({
     id: r.id, name: nameOf(r), kind: r.kind, state: ART[r.live], person: r.live === 'person',
     word: r.live === 'working' && work.now[r.id]?.[0]?.title || liveWord(r.live),
     waiting: (work.automations[r.id] ?? []).filter((a) => a.waitingSince).length, dim: !!only && totalOf(r.live) !== only,
   })) : [];
 
+  const drawn = JSON.stringify(flow ? rows.map((r) => [r.id, r.kind, ART[r.live], ['free', 'working', 'unknown'].includes(r.live) ? '' : liveWord(r.live)]) : []);
+  const drawnAs = useMemo(() => Object.fromEntries((JSON.parse(drawn) as [string, FleetRow['kind'], (typeof ART)[Live], string][]).map(([id, kind, art, note]) => [id, { kind, art, ...(note ? { note } : {}) }])), [drawn]);
+  const editItem = (i: FlowItem) => { useStore.setState({ workflowFocus: { workflowId: i.id, runId: '', edit: true } }); useStore.getState().setView('workflows'); };
+  const openRunners = () => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); };
+
   return <div className="fleet-page h-full overflow-y-auto" data-fleet-page>
-    <div className={`mx-auto flex min-w-0 flex-col px-5 ${map ? 'fleet-page-map h-full pt-8 pb-5' : 'max-w-3xl py-8'}`}>
+    <div className={`mx-auto flex min-w-0 flex-col px-5 ${map || (flow && tab === 'allocation' && !guide) ? 'fleet-page-map h-full pt-8 pb-5' : 'max-w-3xl py-8'}`}>
       <div className="mb-3 flex items-center gap-2">
         <h1 className="view-title flex items-center gap-2"><FleetColorIcon className="h-6 w-6" /> Fleet</h1>
         <button type="button" className="btn ml-auto" aria-pressed={!!guide} data-fleet-setup-open onClick={() => goToGuide(guide ? null : Object.values(fleet.hosts).some((h) => h.model) ? 'computers' : 'open')}>Set up</button>
         <button type="button" className="btn" onClick={() => openSettingsPage('phone')}>Add computer</button>
       </div>
       {guide ? <FleetGuide step={guide} found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: looks[p.id]?.activity }))} onClose={(to) => { goToGuide(null); setTab(to ?? 'map'); }} /> : <>
-      <QuietTabs<Tab> label="Fleet" value={tab} onChange={setTab} className="mb-5" items={[
+      <QuietTabs<Tab> label="Fleet" value={tab} onChange={(t) => { if (flow && t === 'allocation') setFocus(''); setTab(t); }} className="mb-5" items={[
         { value: 'map', label: tx('Map') }, { value: 'computers', label: 'Computers' },
         { value: 'allocation', label: 'Allocation' }, { value: 'tasks', label: 'Tasks' },
         // A fleet shared with people: its computers, members and invitations.
         ...(shared || tab === 'team' ? [{ value: 'team' as const, label: tx('Team') }] : []),
       ]} />
-      {tab === 'map' && <div className="fleet-map-row">
+      {tab === 'map' && flow && <FlowPage page="fleet" looks={drawnAs} onEdit={editItem} onRunners={openRunners}
+        extra={(id) => id && rows.some((r) => r.id === id) ? <button type="button" className="btn" onClick={() => openAllocation(id)}>{tx('Allocation')}</button> : null} />}
+      {tab === 'map' && !flow && <div className="fleet-map-row">
         <FleetMap computers={dots} chosen={chosen} onChoose={(id) => { setChosen(id); if (id) setOnly(null); }} />
         <FleetPanel rows={rows} chosen={chosen} work={work} queue={fleet.queue} only={only} onOnly={setOnly} onChoose={setChosen} onAllocation={openAllocation} onTasks={() => setTab('tasks')} />
       </div>}
       {tab === 'computers' && <Computers rows={rows} onOpen={openAllocation} />}
-      {tab === 'allocation' && <Allocation rows={rows} focus={focus} setFocus={setFocus} models={models} />}
+      {tab === 'allocation' && (flow ? <AllocationMap rows={rows} focus={focus} onFocus={setFocus} models={models} /> : <Allocation rows={rows} focus={focus} setFocus={setFocus} models={models} />)}
       {tab === 'team' && <TeamFleet />}
       {tab === 'tasks' && <Tasks placements={fleet.placements} queue={fleet.queue} />}
       </>}
@@ -144,34 +156,14 @@ function Computers({ rows, onOpen }: { rows: FleetRow[]; onOpen: (id: string) =>
 }
 
 function Allocation({ rows, focus, setFocus, models }: { rows: FleetRow[]; focus: string; setFocus: (id: string) => void; models: Record<string, string[] | undefined> }) {
-  const { preference, setPreference, setHost } = useFleet();
   const r = rows.find((x) => x.id === focus);
-  const h = r?.host ?? { model: '', tier: 'Standard' as Tier, dedicated: false };
-  const list = r ? models[r.id] : undefined;
   return <div className="flex max-w-xl flex-col gap-10">
-    <Group title="Routing" label="Routing">
-      <Routing value={preference} onChange={setPreference} />
-      {preference !== 'Balanced' && <p className="mt-2 flex items-center gap-2 text-xs" role="status" data-fleet-bottleneck>
-        <span style={{ color: 'var(--warning-text)' }}>Favoring one group can queue work on it while the others sit idle.</span>
-        <button type="button" className="font-medium text-accent hover:underline" onClick={() => setPreference('Balanced')}>Use Balanced</button>
-      </p>}
-    </Group>
+    <Group title="Routing" label="Routing"><RoutingPart /></Group>
     <Group title="Computer" actions={<select className="quiet-field text-xs" aria-label="Computer" value={focus} onChange={(e) => setFocus(e.target.value)}>
       <option value="">Choose a computer</option>
       {rows.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
     </select>}>
-      {!r ? <p className="text-xs text-ink-faint">Choose a computer to set its part in the fleet.</p> : <>
-        <div className="mb-2"><LiveWord live={r.live} /></div>
-        <Row title="Model" stacked detail="Loaded in its Model Server" trailing={<select className="quiet-field text-xs" aria-label={`${r.name} model`} value={h.model} onChange={(e) => setHost(r.id, { model: e.target.value })}>
-          <option value="">{!r.online ? 'Offline' : !list ? 'Checking…' : list.length ? 'None' : 'No model loaded'}</option>
-          {h.model && !list?.includes(h.model) && <option value={h.model}>{h.model} (not loaded)</option>}
-          {list?.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>} />
-        <Row title="Largest task" trailing={<QuietTabs<Tier> role="radiogroup" label="Largest task" value={h.tier} onChange={(tier) => setHost(r.id, { tier })} items={tiers.map((t) => ({ value: t, label: t }))} />} />
-        <h4 className="mt-4 mb-2 text-sm font-medium">{tx('Takes work')}</h4>
-        <TakesWork row={r} />
-        <p className="mt-2 text-xs text-ink-faint">When someone uses it, it takes no new Fleet work.</p>
-      </>}
+      {!r ? <p className="text-xs text-ink-faint">Choose a computer to set its part in the fleet.</p> : <><div className="mb-2"><LiveWord live={r.live} /></div><ComputerPart row={r} models={models[r.id]} /></>}
     </Group>
   </div>;
 }

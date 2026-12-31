@@ -195,6 +195,8 @@ pub async fn choices(
         }
         // Mail has nothing to pick: it reads the inbox.
         "gmail" | "outlook" => Ok(Vec::new()),
+        // Slack reads the channels the person is in or can see; there is nothing to narrow yet.
+        "slack" => Ok(Vec::new()),
         other => Err(format!("{other} has nothing to choose.")),
     }
 }
@@ -576,9 +578,16 @@ pub async fn fetch(http: &dyn Http, r: &Read<'_>) -> Result<Value, String> {
                 .map(|g| item(g.get("id"), st(g.get("name")), "Discord server".into(), None, String::new()))
                 .collect()
         }
+        // Slack searches with its own words (`from:`, `in:`), so what it found is not filtered again.
+        "slack" => return crate::connectors::slack_fetch(http, token, r.query).await.map_err(slack_refusal),
         other => return Err(format!("{other} is not read through an account.")),
     };
     Ok(Value::Array(keep_matching(items, r.query)))
+}
+
+/// Slack answers 200 to a token it no longer takes; the callers know a lost sign-in by its 401.
+fn slack_refusal(e: String) -> String {
+    if crate::connectors::slack_signed_out(&e) { "Slack 401".into() } else { e }
 }
 
 async fn jira(http: &dyn Http, r: &Read<'_>) -> Result<Value, String> {

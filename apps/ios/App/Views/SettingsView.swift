@@ -115,7 +115,7 @@ struct ComputerConnectionToggle: View {
     }
 }
 
-/// The account row atop Settings: an avatar, who you are on Nekko Cloud, and one line on
+/// The account row atop Settings: the profile's cat or picture, who you are on Nekko Cloud, and one line on
 /// sync. A tap opens the account and sync. Signed out, it invites you to sign in.
 struct ProfileRow: View {
     @Environment(CloudSync.self) private var cloud
@@ -123,12 +123,10 @@ struct ProfileRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarBadge(size: 56) {
-                if let email = cloud.account?.email, let first = email.first {
-                    Text(String(first).uppercased()).font(.title2.weight(.semibold)).foregroundStyle(palette.accent)
-                } else {
-                    CatMark().frame(width: 28, height: 28).foregroundStyle(palette.inkSoft)
-                }
+            if let look = cloud.look {
+                ProfileMark(look: look, size: 56)
+            } else {
+                AvatarBadge(size: 56) { CatMark().frame(width: 28, height: 28).foregroundStyle(palette.inkSoft) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title3.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)

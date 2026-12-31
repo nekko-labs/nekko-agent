@@ -199,6 +199,9 @@ struct ChatView: View {
                     // Working steps: Smart shows coding steps and folds other conversations.
                     let reasoning = prefs.shows("thinking")
                     let foldsSteps = prefs.workingSteps.folded(coding: isCodingChat(chat))
+                    let planMoment = PlanLine.moment(chat)
+                    // The plan's line says Done for the last reply, so that reply's own line leaves it out.
+                    let planEnding = planMoment == .done && PlanLine.shows(chat, store, prefs) ? AgentPlan.ending(chat.blocks, chat.turnDetails)?.id : nil
                     let items = foldsSteps
                         ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
                                                voices: rowCache.voices, reasoning: reasoning, unconfirmed: chat.sync != .synced, wasRunning: chat.wasRunning)
@@ -208,7 +211,7 @@ struct ChatView: View {
                         case .strategy(_, let strategy):
                             TurnStrategyView(strategy: strategy)
                         case .details(let details, let showsStatus):
-                            TurnDetailsView(details: details, showsStatus: showsStatus)
+                            TurnDetailsView(details: details, showsStatus: showsStatus && details.id != planEnding)
                         case .summary(let turn, let status):
                             StepsSummaryRow(status: status, open: openSteps.contains(turn)) {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
@@ -266,13 +269,15 @@ struct ChatView: View {
                             .id("waiting-\(item.id)")
                     }
                     // Before the first foldable step, or when steps are shown in full, use the standalone status.
+                    // A plan that names the step being worked says it already.
                     let stepsLineRunning = items.contains { if case .summary(_, let status) = $0 { status.active } else { false } }
                     if chat.sync != .synced {
                         // Steps shown in full have no line of their own to say it.
                         if chat.wasRunning && !foldsSteps {
                             Text("Was working").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44).id("working")
                         }
-                    } else if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
+                    } else if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning
+                                && !(planMoment == .working && prefs.planDisplay != .hidden && AgentPlan.named(PlanLine.plan(chat, store), planMoment) != nil) {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         Text(working).font(.footnote).modifier(ActivityInk(active: true))
@@ -295,7 +300,7 @@ struct ChatView: View {
                     }
                     StoppedReplyRow(chat: chat)
                     // The agent's plan is the last thing in the chat, after the activity row and the reply.
-                    PlanLine(chat: chat, didChange: { if atBottom { settleAtEnd(proxy) } })
+                    PlanLine(chat: chat, moment: planMoment, didChange: { if atBottom { settleAtEnd(proxy) } })
                         .id(chat.session?.id)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
@@ -1758,6 +1763,7 @@ struct Composer: View {
             }
             }
         }
+        .modifier(SwipeHidesKeyboard(editor: editor, focused: $focused))
         .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
         .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,

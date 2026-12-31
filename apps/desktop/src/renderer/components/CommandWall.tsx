@@ -1069,7 +1069,7 @@ export function CommandWall({
           pane={pane}
           title={title}
           // The window's number (it tells tiled windows apart, so not in Focus), then Nekko (the agent's own icon) wearing its status badge; a terminal shows its prompt icon first.
-          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} bare title={tx('Profile: {name}', { name: owner.name })} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
+          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} title={tx('Profile: {name}', { name: owner.name })} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
             : terminal ? <>{iconOf(pane.kind)}<span data-agent-status><WallMascot status={terminalStatus(terminal)} label={status?.label} /></span></> : iconOf(pane.kind)}
           badge={
             <>

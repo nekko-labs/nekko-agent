@@ -26,11 +26,13 @@ function securityContract(source) {
   const end = source.indexOf('private func attach', start);
   assert.ok(start >= 0 && end > start, 'the actual signed-action journey is present');
   const body = source.slice(start, end);
-  assert.ok(body.includes('[(0, "Building"), (1, "Need input"), (0, "Done")]'));
+  assert.ok(body.includes('["Release notes needs you", "Wants to use slack: post_message"]'));
   assert.ok(body.includes('card.descendants(matching: .any).matching(NSPredicate('));
-  assert.ok(body.includes('label CONTAINS %@ AND label MATCHES %@'));
-  assert.ok(body.includes('XCTAssertTrue(metric.exists'));
-  assert.ok(body.includes('XCTAssertTrue(card.staticTexts["Open app"].exists'));
+  assert.ok(body.includes('label CONTAINS %@'));
+  assert.ok(body.includes('XCTAssertTrue(line.exists'));
+  assert.ok(body.includes('XCTAssertTrue(card.staticTexts["Open"].exists'));
+  assert.ok(body.includes('XCTAssertFalse(card.staticTexts["Allow"].exists'));
+  assert.ok(body.includes('XCTAssertFalse(card.staticTexts["Review"].exists'));
   assert.ok(body.includes('XCTAssertFalse(card.staticTexts["Always allow"].exists'));
   assert.ok(body.includes('XCTAssertFalse(card.buttons["approval.alwaysAllow"].exists'));
   assert.ok(body.includes('XCTAssertTrue(ran, "the link ran the card\'s own Always allow")'));
@@ -62,10 +64,10 @@ test('online readiness, yielding poll, actual result and visible banner remain r
   }
 });
 
-test('the dashboard evidence checks counts and handoff, not only container presence', () => {
+test('the card evidence checks its headline and handoff, not only container presence', () => {
   securityContract(security);
-  for (const required of ['(1, "Need input")', 'XCTAssertTrue(metric.exists',
-    'XCTAssertTrue(card.staticTexts["Open app"].exists']) {
+  for (const required of ['"Release notes needs you"', 'XCTAssertTrue(line.exists',
+    'XCTAssertTrue(card.staticTexts["Open"].exists', 'XCTAssertFalse(card.staticTexts["Allow"].exists']) {
     assert.throws(() => securityContract(security.replace(required, '// removed')));
   }
 });

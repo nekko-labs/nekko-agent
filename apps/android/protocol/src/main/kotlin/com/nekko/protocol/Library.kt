@@ -35,6 +35,8 @@ data class LibraryEntry(
     /** Over 8 MB on its computer: only the thumbnail came. */
     val thumbOnly: Boolean,
     val hasThumb: Boolean,
+    val previewRevision: Long = 0,
+    val objectId: String? = null,
 ) {
     /** What a row calls it: the title, else the file's name. */
     val name: String get() = title.ifBlank { path.substringAfterLast('/').substringAfterLast('\\') }
@@ -50,6 +52,7 @@ sealed interface LibraryRecord {
 interface LibraryFiles {
     /** Save [data] (null: none, drop any copy) and [thumb] (null: none) for [key]. */
     suspend fun put(key: String, data: ByteArray?, thumb: ByteArray?)
+    suspend fun putThumbnail(key: String, thumb: ByteArray)
     suspend fun remove(key: String)
     /** Everything: files, thumbnails and the index. */
     suspend fun clear()
@@ -130,6 +133,7 @@ object LibraryRecords {
                 put("key", e.key); put("deviceId", e.deviceId); put("device", e.device); put("path", e.path); put("title", e.title)
                 put("kind", e.kind); put("chat", e.chat); put("modifiedAt", e.modifiedAt); put("size", e.size)
                 put("thumbOnly", e.thumbOnly); put("hasThumb", e.hasThumb)
+                put("previewRevision", e.previewRevision); e.objectId?.let { put("objectId", it) }
             })
         }
     }.toString()
@@ -143,7 +147,7 @@ object LibraryRecords {
             val kind = o.str("kind")?.takeIf { it in KINDS } ?: return@mapNotNull null
             LibraryEntry(
                 key(deviceId, path), deviceId, o.str("device").orEmpty(), path, o.str("title").orEmpty(), kind, o.str("chat").orEmpty(),
-                o.dbl("modifiedAt") ?: 0.0, o.long("size") ?: 0, o.bool("thumbOnly") ?: false, o.bool("hasThumb") ?: false,
+                o.dbl("modifiedAt") ?: 0.0, o.long("size") ?: 0, o.bool("thumbOnly") ?: false, o.bool("hasThumb") ?: false, o.long("previewRevision") ?: 0, o.str("objectId"),
             )
         }
     }

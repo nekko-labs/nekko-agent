@@ -69,7 +69,10 @@ jobs:
         with:
           # The container is part of the key: build scripts from a newer glibc would not run in it.
           key: ${{ matrix.target }}-${{ matrix.container || matrix.os }}
+      # The Slack app's public client ID (not a secret). Unset, Slack keeps its key form.
       - run: cargo build -p nekkod --release --locked --target ${{ matrix.target }}
+        env:
+          NEKKO_SLACK_CLIENT_ID: ${{ vars.NEKKO_SLACK_CLIENT_ID }}
       - name: Collect the binary and the libraries it loads from beside itself
         shell: bash
         run: |

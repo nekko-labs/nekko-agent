@@ -134,6 +134,25 @@ app.whenReady().then(async () => {
     }
   }
 
+  // A catalog longer than the picker: one scroller, with the last model and the footer reachable in it.
+  for (const [width, height] of [[1200, 900], [1200, 480], [1200, 380], [800, 480], [390, 700]]) {
+    const win = await open({ mode: 'all', many: '1' }, 'dark', width, height);
+    const run = (s) => win.webContents.executeJavaScript(s);
+    await run(`document.querySelector('[data-fusion-models-row]').click()`);
+    await wait(win, "document.querySelector('[data-fusion-models-foot]')");
+    await run(`(() => { const list = document.querySelector('[data-fusion-models-foot]').previousElementSibling; list.scrollTop = list.scrollHeight; })()`);
+    await capture(win, `models-long-dark-${width}x${height}`);
+    if (width >= 600) await check(win, `${width}x${height}: the last model and the footer are in view with one scroller`, `(() => {
+      const column = document.querySelector('[data-model-fusion]');
+      const foot = document.querySelector('[data-fusion-models-foot]');
+      const last = [...document.querySelectorAll('[data-fusion-model]')].at(-1).getBoundingClientRect();
+      return column.scrollHeight <= column.clientHeight + 1
+        && last.bottom <= foot.previousElementSibling.getBoundingClientRect().bottom + 0.5
+        && foot.getBoundingClientRect().bottom <= column.getBoundingClientRect().bottom + 0.5;
+    })()`);
+    win.destroy();
+  }
+
   // The chip in the composer.
   for (const [name, query, label] of [['fusion', { mode: 'all' }, "'Fusion'"], ['provider', { mode: 'provider' }, "'Fusion · ChatGPT only'"]]) {
     const win = await open(query, 'light', 600, 220);

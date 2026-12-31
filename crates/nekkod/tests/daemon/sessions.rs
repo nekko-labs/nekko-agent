@@ -1646,6 +1646,7 @@ async fn delete_everything_leaves_nothing_personal_and_nothing_comes_back() {
         "scratch/notes.md",
         "voice-library/v1/reference.wav",
         "simulators.json",
+        "system-permissions.json",
         "catalog/gguf-headers/a.json",
         "remote-hello-keys.json",
         "reply-review.json",

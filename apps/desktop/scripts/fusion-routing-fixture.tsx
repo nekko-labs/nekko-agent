@@ -25,7 +25,7 @@ const local = query.get('local') ?? 'strong';
 const shownProviders = local === 'none' ? providers.slice(0, 1) : providers;
 const catalogs: Record<string, ModelInfo[]> = {
   // More than eight models in all, so the picker shows its search field.
-  cloud: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini', 'o3'].map((id) => ({ id, providerId: 'cloud', name: id })),
+  cloud: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini', 'o3', ...(query.get('many') ? Array.from({ length: 14 }, (_, n) => `gpt-5.${n + 1}`) : [])].map((id) => ({ id, providerId: 'cloud', name: id })),
   local: localModels[local] ?? [],
 };
 let current = { providers: shownProviders, favoriteModels: [], workspaces: [], orchestration: { strategy: 'balanced', maxDepth: 2, maxParallel: 2, subagentModel: 'auto' } } as AppSettings;

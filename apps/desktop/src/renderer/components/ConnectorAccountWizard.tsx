@@ -13,6 +13,7 @@ import { CopyIcon, ExternalIcon, PlusIcon } from '../icons.js';
 import { GfCloseIcon } from '../gentleface-icons.js';
 import { saveDraft } from '../composerDrafts.js';
 import { useStore } from '../store.js';
+import { msg, tx } from '../texts.js';
 import { Modal, StatusDot } from './primitives/index.js';
 import { QuietTabs } from './primitives/index.js';
 import { Avatar, Foot, PickRow } from './ConnectorAccountParts.js';
@@ -20,12 +21,12 @@ import { ConnectorAccountChoices } from './ConnectorAccountChoices.js';
 import { KeySteps, type SetupStage, firstStage, type useConnectorSetup } from './ConnectorGrid.js';
 import {
   CHOOSABLE, PRODUCT_BLURB, PROVIDER_BLURB, countWord, declinedOf, kindLabel, keyKindsOf, newProductsFor, noSignInReason,
-  canSignIn, onProducts, ordinalLine, providerMeta, selectionSummary, selectedIds, suggestedPrompts,
+  canSignIn, onProducts, ordinalLine, providerMeta, selectionSummary, selectedIds, servedByAccount, suggestedPrompts,
 } from '../connectorAccounts.js';
 
 type Setup = ReturnType<typeof useConnectorSetup>;
 
-type Step = 'service' | 'products' | 'account' | 'browser' | 'attention' | 'choose' | 'done' | 'keys';
+type Step = 'service' | 'about' | 'products' | 'account' | 'browser' | 'attention' | 'choose' | 'done' | 'keys';
 
 /** Where the wizard opens. Nothing opens it at "browser" without products to ask for. */
 export interface WizardStart {
@@ -41,11 +42,11 @@ export interface WizardStart {
 /** The bar's slots for a service: service, products (when it has several), sign-in, choose, done. */
 export function stepSlots(provider: AccountProvider | undefined): ('service' | 'products' | 'signin' | 'choose' | 'done')[] {
   const several = !provider || providerMeta(provider).products.length > 1;
-  return ['service', ...(several ? ['products' as const] : []), 'signin', 'choose', 'done'];
+  return ['service', ...(several ? ['products' as const] : []), 'signin', ...(provider === 'slack' ? [] : ['choose' as const]), 'done'];
 }
 
 const SLOT_OF: Record<Step, 'service' | 'products' | 'signin' | 'choose' | 'done' | null> = {
-  service: 'service', products: 'products', account: 'signin', browser: 'signin', attention: 'signin',
+  service: 'service', about: 'signin', products: 'products', account: 'signin', browser: 'signin', attention: 'signin',
   choose: 'choose', done: 'done', keys: null,
 };
 
@@ -94,6 +95,8 @@ export function ConnectorAccountWizard({
   const available = provider ? canSignIn(provider, providers) : true;
 
   function firstAfterService(p: AccountProvider): Step {
+    // Slack can also post, as the person: that is said before their browser opens.
+    if (p === 'slack') return 'about';
     return providerMeta(p).products.length > 1 ? 'products' : 'browser';
   }
 
@@ -230,7 +233,8 @@ export function ConnectorAccountWizard({
     const m = providerMeta(p);
     setProducts(m.products.length === 1 ? m.products : []);
     if (!canSignIn(p, providers)) return go('keys');
-    if (providerMeta(p).products.length > 1) go('products'); else enterBrowser();
+    const first = firstAfterService(p);
+    if (first === 'browser') enterBrowser(); else go(first);
   };
 
   const afterProducts = () => {
@@ -318,7 +322,27 @@ export function ConnectorAccountWizard({
                 );
               })}
             </div>
-            <Foot left={<span className="text-xs text-ink-faint">GitHub, Slack and others are in Settings › Connectors and tools</span>} />
+            <Foot left={<span className="text-xs text-ink-faint">GitHub, GitLab and others are in Settings › Connectors and tools</span>} />
+          </>
+        )}
+
+        {step === 'about' && meta && (
+          <>
+            <h3 className="text-base font-semibold">{tx('What Nekko can do in Slack')}</h3>
+            <p className="mt-1 text-xs text-ink-faint">{tx('Slack asks you to allow this next.')}</p>
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto" data-slack-about>
+              {SLACK_ABOUT.map(([title, detail]) => (
+                <div key={title} className="px-3 py-2">
+                  <div className="text-sm font-medium">{tx(title)}</div>
+                  <div className="mt-1 text-xs text-ink-soft">{tx(detail)}</div>
+                </div>
+              ))}
+            </div>
+            <Foot
+              left={<button className="btn btn-ghost" onClick={back}>{tx('Back')}</button>}
+              right={<button className="btn btn-primary" onClick={() => enterBrowser()}><ExternalIcon className="h-3.5 w-3.5" />{tx('Sign in with Slack')}</button>}
+            />
+            <KeyLink text={tx('Post as an app with a bot token instead')} onClick={() => go('keys')} />
           </>
         )}
 
@@ -452,7 +476,7 @@ export function ConnectorAccountWizard({
                   <ConnectorIcon kind={k} size={20} />
                   <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 'var(--q-tight)' }}>
                     <span className="truncate text-sm font-medium">{kindLabel(k)}</span>
-                    <span className="truncate text-xs text-ink-faint">{CHOOSABLE.has(k) ? selectionSummary(k, selectedIds(account, k)) : 'Everything'}</span>
+                    <span className="truncate text-xs text-ink-faint">{k === 'slack' ? tx('Reads what you can see. Posts as you') : CHOOSABLE.has(k) ? selectionSummary(k, selectedIds(account, k)) : 'Everything'}</span>
                   </span>
                   <span className="flex items-center gap-1 text-xs text-ink-soft"><StatusDot tone="success" size={6} />Connected</span>
                 </div>
@@ -486,6 +510,13 @@ export function ConnectorAccountWizard({
   );
 }
 
+/** What a Slack sign-in allows, said before the browser opens (#6123). */
+const SLACK_ABOUT: [string, string][] = [
+  [msg('Read'), msg('The channels you can see, and search in everything you can search, direct messages included.')],
+  [msg('Post as you'), msg("Only when a step in your automation says so. The message has your name on it, not Nekko's.")],
+  [msg('No ping for you'), msg('Slack does not notify you about your own messages. To be pinged, use a bot token.')],
+];
+
 /** The products the sign-in asked for, in the service's order. */
 function askedList(products: ConnectorKind[], account: ConnectorAccount): ConnectorKind[] {
   const all = providerMeta(account.provider).products;
@@ -493,10 +524,10 @@ function askedList(products: ConnectorKind[], account: ConnectorAccount): Connec
 }
 
 /** "Use a key instead", under a sign-in step. */
-function KeyLink({ onClick }: { onClick: () => void }) {
+function KeyLink({ onClick, text = 'Use a key instead' }: { onClick: () => void; text?: string }) {
   return (
     <button type="button" className="mt-3 self-center text-xs text-ink-soft hover:text-ink hover:underline" onClick={onClick}>
-      Use a key instead
+      {text}
     </button>
   );
 }
@@ -598,10 +629,11 @@ function KeyStage({
   const rp = setup.rowProps(kind);
   const stage: SetupStage = rp.stage === 'closed' ? firstStage(kind) : rp.stage;
   const label = kindLabel(kind);
+  const keyed = rp.connected && !servedByAccount(rp.config);
   return (
     <>
       <h3 className="text-base font-semibold">{kinds.length > 1 ? 'Use a key' : `Use ${keyNoun(kind)}`}</h3>
-      <p className="mt-1 text-xs text-ink-faint">{available ? `Connect ${providerMeta(provider).label} with a key instead of signing in.` : reason}</p>
+      <p className="mt-1 text-xs text-ink-faint">{available ? (provider === 'slack' ? tx('Messages come from your Slack app, not from you, and Slack notifies you about them.') : `Connect ${providerMeta(provider).label} with a key instead of signing in.`) : reason}</p>
       {kinds.length > 1 && (
         <QuietTabs
           className="mt-3" label="Connector" value={kind} onChange={setKind}
@@ -609,7 +641,7 @@ function KeyStage({
         />
       )}
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto" data-key-steps={kind}>
-        {rp.connected ? (
+        {keyed ? (
           <p className="flex items-center gap-2 px-3 py-2 text-sm"><StatusDot tone="success" size={6} />{label} is connected with a key.</p>
         ) : (
           <KeySteps
@@ -621,7 +653,7 @@ function KeyStage({
       </div>
       <Foot
         left={onBack ? <button className="btn btn-ghost" onClick={onBack}>Back</button> : <button className="btn btn-ghost" onClick={onClose}>Close</button>}
-        right={rp.connected ? <button className="btn btn-primary" onClick={onClose}>Done</button> : undefined}
+        right={keyed ? <button className="btn btn-primary" onClick={onClose}>Done</button> : undefined}
       />
     </>
   );
@@ -630,7 +662,7 @@ function KeyStage({
 /** "a bot token", "an API key": what the key step is called. */
 function keyNoun(kind: ConnectorKind): string {
   switch (kind) {
-    case 'discord': return 'a bot token';
+    case 'discord': case 'slack': return 'a bot token';
     case 'teams': return 'a webhook or token';
     case 'jira': return 'an API token';
     case 'trello': return 'a key and token';

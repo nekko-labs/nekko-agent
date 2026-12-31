@@ -1,3 +1,4 @@
+import { ImageChoices, useImageSource } from './ImageSource.js';
 import React from 'react';
 import { Modal } from './primitives/index.js';
 import { CloseIcon } from '../icons.js';
@@ -24,10 +25,12 @@ export function PhotoViewer({ items, index: start, trusted, onClose, onMenu, onC
   const [allowed, setAllowed] = React.useState<Set<string>>(() => new Set());
   const item = items[index];
   const many = items.length > 1;
+  const source = useImageSource(item.url);
+  const ignored = source.choice === 'ignore';
   const needsFetch = !item.src && !!item.url;
-  const mayLoad = needsFetch && (trusted(item.url!) || allowed.has(item.url!));
+  const mayLoad = !ignored && needsFetch && (source.choice === 'always' || trusted(item.url!) || allowed.has(item.url!));
   const [state, retry] = useRemoteImage(needsFetch ? item.url! : null, mayLoad);
-  const src = item.src ?? (state.status === 'ready' ? state.image.dataUrl : undefined);
+  const src = ignored ? undefined : item.src ?? (state.status === 'ready' ? state.image.dataUrl : undefined);
   const shown: ChatImageItem = { ...item, src };
   const go = React.useCallback((delta: number) => setIndex((i) => (i + delta + items.length) % items.length), [items.length]);
 
@@ -55,7 +58,7 @@ export function PhotoViewer({ items, index: start, trusted, onClose, onMenu, onC
           </span>
           <button className={pill} disabled={!src} onClick={() => onCopy(shown)}>{tx('Copy')}</button>
           <button className={pill} disabled={!src} onClick={() => onSave(shown)}>{tx('Save…')}</button>
-          {item.url && <button className={pill} onClick={(e) => onMenu(e, shown)} aria-label={tx('More image actions')}>{tx('More…')}</button>}
+          {item.url && !ignored && <button className={pill} onClick={(e) => onMenu(e, shown)} aria-label={tx('More image actions')}>{tx('More…')}</button>}
           <button className={pill} aria-label={tx('Close image')} onClick={onClose}><CloseIcon className="h-4 w-4" /> {tx('Close')}</button>
         </div>
         <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
@@ -78,8 +81,8 @@ export function PhotoViewer({ items, index: start, trusted, onClose, onMenu, onC
                 <span className="text-xs text-ink-faint">{state.message}</span>
                 <button className="btn btn-ghost h-8 px-3 text-xs" onClick={retry}>{tx('Retry')}</button>
               </> : !mayLoad && item.url ? <>
-                <span>Loading this image contacts {imageHost(item.url)}.</span>
-                <button className="btn btn-primary h-8 px-3 text-xs" onClick={() => setAllowed((s) => new Set(s).add(item.url!))}>{tx('Load image')}</button>
+                <span>{ignored ? 'Images blocked from ' : 'Loading this image contacts '}{source.host || imageHost(item.url)}.</span>
+                <ImageChoices source={source} load={() => setAllowed((s) => new Set(s).add(item.url!))} />
               </> : <span>{tx('Loading image…')}</span>}
             </div>
           )}

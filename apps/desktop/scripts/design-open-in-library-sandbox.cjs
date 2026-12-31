@@ -115,14 +115,9 @@ app.whenReady().then(async () => {
 
     await check(`[${card('Checkout, second pass')}, ${card('Checkout, first pass')}].every(c => c && [...c.querySelectorAll('button')].map(b => b.textContent.trim()).join('|') === 'Open in chat|Open in Library')`, 'a-design-card-offers-chat-and-library-and-no-interactive-button');
 
-    // The card runs the page itself: served offline with its folder, in the served-page sandbox, taking the pointer.
-    const liveFrame = `${card('Checkout, second pass')}.querySelector('[data-render-live] iframe')`;
-    await check(`!!${liveFrame} && ${liveFrame}.src === ${js(urls[`${file('checkout-design-v2.html')}|false`].url)} && ${liveFrame}.getAttribute('sandbox') === 'allow-scripts allow-forms allow-modals' && getComputedStyle(${liveFrame}).pointerEvents !== 'none' && ${liveFrame}.tabIndex !== -1`, 'card-runs-the-page-live-and-clickable');
-    // Library's tiles (visited above) ask with the canvas script; the card's own request is the one without it, and its frame shows that page.
-    await check(`layoutFixture.asked.some(a => a.p === ${js(file('checkout-design-v2.html'))} && a.controls === false)`, 'card-page-served-without-the-canvas-script');
-    const cardPage = win.webContents.mainFrame.framesInSubtree.find(f => f.url === urls[`${file('checkout-design-v2.html')}|false`].url);
-    report.checks['card-page-scripts-run'] = !!cardPage && await cardPage.executeJavaScript('document.body.dataset.ran') === 'yes';
-    if (!report.checks['card-page-scripts-run']) throw Error('card-page-scripts-run');
+    // The card is a scriptless thumbnail. Only the opened canvas should run.
+    const stillFrame = `${card('Checkout, second pass')}.querySelector('[data-render-thumb] iframe')`;
+    await check(`!!${stillFrame} && ${stillFrame}.hasAttribute('srcdoc') && ${stillFrame}.getAttribute('sandbox') === '' && getComputedStyle(${stillFrame}).pointerEvents === 'none' && ${stillFrame}.tabIndex === -1`, 'card-is-an-inert-thumbnail');
 
     // Open in Library: Library, the design on its canvas, filling the page. The guide waits for a visit of its own.
     await press('Checkout, second pass', 'Open in Library'); await sleep(2800);

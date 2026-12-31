@@ -341,6 +341,8 @@ export interface AppSettings {
   claudePlanFeaturesApproved?: boolean;
   /** Default off: continuing a model request after internet restoration can incur charges. */
   autoResumeOnInternetRestore?: boolean;
+  automaticRecovery?: boolean;
+  recoveryChatIds?: string[];
   voice?: import('./voice.js').VoiceSettings;
   /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
   installForFiles?: boolean;

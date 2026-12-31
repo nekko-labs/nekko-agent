@@ -4,8 +4,7 @@ import SwiftUI
 /// Settings → Live Activities: how much the card shows, under the real card
 /// (`LiveCardView`, the widget's own view) built the way a push builds it at the
 /// chosen level (`buildCard`), so the preview cannot drift from what is sent.
-/// The card draws counts at every level (decision 0070); Standard and Detailed
-/// differ in what rides along in the state, which the lines under the preview list.
+/// Minimal says how many; Standard adds the chat's name and step; Detailed its latest line.
 struct LiveActivitySettingsView: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
@@ -17,21 +16,6 @@ struct LiveActivitySettingsView: View {
                 LockScreenPreview(level: prefs.liveActivityLevel)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
-                if !sent.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(sent, id: \.id) { chat in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: [chat.title, chat.step].filter { !$0.isEmpty }.joined(separator: " · "))
-                                if !chat.reply.isEmpty {
-                                    Text(verbatim: chat.reply).foregroundStyle(palette.inkSoft)
-                                }
-                            }
-                        }
-                    }
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
-                }
             }
             .animation(.easeInOut(duration: 0.2), value: prefs.liveActivityLevel)
             Section {
@@ -52,22 +36,16 @@ struct LiveActivitySettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The chats as the push carries them at this level, with text (none at Minimal).
-    private var sent: [LiveChat] {
-        guard let card = LiveCardState.sampleCard(level: prefs.liveActivityLevel) else { return [] }
-        return card.chats.filter { !$0.title.isEmpty || !$0.step.isEmpty || !$0.reply.isEmpty }.prefix(2).map { $0 }
-    }
-
     private var footer: LocalizedStringKey? {
         switch prefs.liveActivityLevel {
         case .none:
             return "No card on the Lock Screen or in the Dynamic Island."
         case .minimal:
-            return "Agent counts only. No chat text is sent. Talk to Nekko asks you to unlock first. Say status, or send to a named chat and confirm the exact message. iOS 17 opens the app for voice."
+            return "How many chats need you, work or finished. No chat text is sent, and you answer in the app."
         case .standard:
-            return "The same counts. The relay and Apple’s push service also carry each chat’s name and current step, listed under the preview; the card does not draw them. Choose Minimal to send none."
+            return "Also the chat’s name and what it is doing, which pass through the relay and Apple’s push service. Commands never do: Review reads one from your computer, encrypted, after you unlock."
         case .detailed:
-            return "The same counts. The relay and Apple’s push service also carry each chat’s name, current step and latest reply, listed under the preview; the card does not draw them. Choose Minimal to send none."
+            return "Also the chat’s latest reply. Names, steps and replies pass through the relay and Apple’s push service. Commands never do: Review reads one from your computer, encrypted, after you unlock."
         }
     }
 }
@@ -118,8 +96,8 @@ private struct LockScreenPreview: View {
 }
 
 extension LiveCardState {
-    /// The Settings preview and the debug sample: one chat waiting on an approval and one working as
-    /// rows, two more counted under them.
+    /// The Settings preview and the debug sample: one chat waiting on an approval, one working,
+    /// one watching and one done.
     static let sample = sampleCard(level: .detailed)!
 
     /// The sample as a push builds it at `level` (nil at None), so Minimal has no
@@ -129,7 +107,7 @@ extension LiveCardState {
     }
 
     private static var sampleChats: [LiveChat] { [
-        LiveChat(id: "billing", short: "Billing", state: .needsYou, step: "Run npm test", reply: "Want me to run the tests first?",
+        LiveChat(id: "billing", short: "Billing", state: .needsYou, step: "Run", reply: "Want me to run the tests first?",
                  closeWord: "Nice", finishedAt: nil, callId: "sample", severity: "low", startedAt: Date().addingTimeInterval(-754),
                  title: "Billing page redesign"),
         LiveChat(id: "login", short: "Login", state: .working, step: "Fixing merge conflicts", reply: "Got it. Working on it now.",

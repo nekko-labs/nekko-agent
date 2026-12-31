@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, verify as cryptoVerify, createVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, makeApnsJwt, makeFcmAssertion } from './push.js';
+import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, finishedId, makeApnsJwt, makeFcmAssertion } from './push.js';
 
 describe('alert and dismissal payloads', () => {
   it('carry the kind and the opaque chat tag, never content', () => {
@@ -15,9 +15,26 @@ describe('alert and dismissal payloads', () => {
     expect(dismissPayload('b'.repeat(32))).toEqual({ aps: { 'content-available': 1 }, dismiss: 'b'.repeat(32) });
   });
 
-  it('collapses a runner alert by its tag, and nothing else', () => {
+  it('stays silent when asked, and still lights the screen for a failure', () => {
+    const collapse = finishedId('Room-1');
+    expect(alertPayload({ title: 't', body: 'b', kind: 'finished', collapse, silent: 'passive' })).toEqual({
+      aps: { alert: { title: 't', body: 'b' }, 'interruption-level': 'passive', 'thread-id': collapse },
+      kind: 'finished',
+    });
+    expect(alertPayload({ title: 't', body: 'b', silent: 'active' }).aps).toEqual({ alert: { title: 't', body: 'b' }, 'interruption-level': 'active' });
+  });
+
+  it('names a room’s finished entry as the iPhone does', () => {
+    // The same vector as `E2ETests.testFinishedId`.
+    expect(finishedId('Room-1')).toBe('d23305248c71d638358c5cdd55e13c4a');
+    expect(finishedId('room-1')).toBe(finishedId('Room-1'));
+  });
+
+  it('replaces a room’s finished entry, a chat’s last approval and a runner’s last alert', () => {
     const tag = 'f'.repeat(32);
     expect(apnsCollapseId({ title: 'CI runner alert', body: 'b', kind: 'runner', tag })).toBe(tag);
+    expect(apnsCollapseId({ title: 't', body: 'b', kind: 'needs-you', tag })).toBe(tag);
+    expect(apnsCollapseId({ title: 't', body: 'b', kind: 'finished', collapse: 'c' })).toBe('c');
     expect(apnsCollapseId({ title: 't', body: 'b', kind: 'finished', tag })).toBeUndefined();
     expect(apnsCollapseId({ title: 't', body: 'b', kind: 'runner' })).toBeUndefined();
   });
@@ -143,6 +160,8 @@ describe('the Live Activity card', () => {
     const card = cardForLevel(odd, 'detailed')!;
     expect(card.chats).toEqual([{ ...chat('a'), finishedAt: 800000000.5 }]);
     expect(card).toEqual({ chats: card.chats, more: 0, listening: false, heard: '' });
+    // An error the user has seen: a flag, not text, so every level keeps it. Only `true` counts.
+    expect(cardForLevel({ chats: [chat('a', { seen: true }), chat('b', { seen: 'yes' })] }, 'minimal')!.chats.map((c) => c.seen)).toEqual([true, undefined]);
     expect(cardForLevel(null, 'detailed')).toBeNull();
     expect(cardForLevel({ chats: 'x' }, 'detailed')).toBeNull();
   });

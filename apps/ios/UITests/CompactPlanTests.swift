@@ -1,12 +1,12 @@
 import XCTest
 
-/// The plan is a line at the end of the chat (`phone-plan-in-chat-design-v2.html`): "Plan" and one
-/// line per step, folded; every step beneath it, opened.
+/// The plan is a line at the end of the chat (`phone-plan-in-chat-design-v3.html`): "Plan" and one
+/// line per step, folded; every step beneath it, opened. A running turn names its step; a finished one says Done.
 @MainActor
 final class CompactPlanTests: XCTestCase {
-    private func launch(display: String = "balanced") -> XCUIApplication {
+    private func launch(display: String = "balanced", _ flags: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestTurnDetails", "-planFixture", "-planDisplay", display, "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"]
+        app.launchArguments = ["-uiTestTurnDetails", "-planFixture", "-planDisplay", display, "-splash", "NO", "-appLock", "NO", "-onboarded", "YES"] + flags
         app.launch()
         return app
     }
@@ -53,6 +53,38 @@ final class CompactPlanTests: XCTestCase {
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: step(app, "ship"))
         waitForExpectations(timeout: 5)
+    }
+
+    func testARunningTurnNamesItsStep() {
+        let app = launch(["-planRunning"])
+        let row = app.buttons["chat.planRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertEqual(row.label, "Plan, 1 of 5 steps done. In progress: Check the totals")
+        XCTAssertFalse(app.staticTexts["Working…"].exists, "the plan names the step, so the status line does not repeat it")
+        shot("plan-running")
+        row.tap()
+        XCTAssertTrue(step(app, "check").waitForExistence(timeout: 5))
+        XCTAssertTrue(step(app, "check").label.hasSuffix("In progress"))
+        XCTAssertTrue(step(app, "compare").label.hasSuffix("not done"))
+        shot("plan-running-open")
+    }
+
+    func testAFinishedTurnSaysDoneBesideThePlanOnly() {
+        let app = launch(["-planDone"])
+        let row = app.buttons["chat.planRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertEqual(row.label, "Plan, 5 of 5 steps done. Done")
+        let details = app.descendants(matching: .any)["turn.details.reply"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5), "the reply keeps its metrics")
+        XCTAssertFalse(details.label.hasPrefix("Done"), "Done is said once")
+        shot("plan-done")
+    }
+
+    private func shot(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
     }
 
     func testPlanDisplayPreference() {

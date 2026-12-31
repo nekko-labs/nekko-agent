@@ -41,3 +41,7 @@ Cloud dispatch is planned. It can route the repair kind and head to an authorize
 3. Fleet computers as a target, with the token broker: Fix PR and `/nekko review` go live.
 4. Fleet CI runners on the App (0064 P4).
 5. The Automations tab shows Cloud rules and runs; users write rules for their own repos.
+
+## Nekko Labs repository pilot: fleet review (#6134)
+
+[Implemented, not deployed](../../docs/runbooks/fleet-review.md): scheduled Shell steps on opted-in computers share review work by PR head. Dedicated worker accounts post comment reviews; the App reports their result. This repository-only pilot is separate from mention routing and does not yet provision team Automations automatically. Live distribution, large patch coverage and required-check enforcement remain unverified. Manual approval is not required (#4012).

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -25,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nekko.android.R
-import com.nekko.android.connection.StatusDashboard
+import com.nekko.android.connection.CardWords
 import com.nekko.protocol.LiveCard
 import com.nekko.protocol.LiveCardState
 import com.nekko.protocol.LiveChat
@@ -46,7 +47,7 @@ object LiveCardSample {
     fun running(now: Double): Int = chats(now).count { !it.state.finished }
 
     private fun chats(now: Double) = listOf(
-        LiveChat(id = "billing", short = "Billing", state = LiveChatState.NEEDS_YOU, step = "Run npm test", reply = "Want me to run the tests first?",
+        LiveChat(id = "billing", short = "Billing", state = LiveChatState.NEEDS_YOU, step = "Run", reply = "Want me to run the tests first?",
             closeWord = "Nice", startedAt = now - 754, callId = "sample", severity = "low", title = "Billing page redesign"),
         LiveChat(id = "login", short = "Login", state = LiveChatState.WORKING, step = "Fixing merge conflicts", reply = "Got it. Working on it now.",
             closeWord = "Cool", startedAt = now - 312, title = "Fix the login redirect"),
@@ -58,7 +59,7 @@ object LiveCardSample {
 /**
  * A dark lock screen with the Lock Screen card drawn as [com.nekko.android.connection.Notices.keepAlive]
  * builds it at [level]: the plain "Staying connected" notification at None,
- * else the content-free totals with Talk and Open. The level change cross-fades
+ * else the headline and its one button ([CardWords]). The level change cross-fades
  * in 0.2 s, like the iPhone's Settings preview.
  */
 @Composable
@@ -91,10 +92,11 @@ fun LockScreenCardPreview(level: LiveLevel, modifier: Modifier = Modifier) {
                     tag = "settings.card.preview.plain",
                 )
             } else {
+                val words = CardWords.of(LocalContext.current, card, shown, now)
                 NotificationDrawing(
-                    title = stringResource(R.string.app_name),
-                    lines = StatusDashboard.lines(card, stringResource(R.string.dashboard_voice_fallback)),
-                    actions = listOf(stringResource(R.string.dashboard_talk), stringResource(R.string.dashboard_open)),
+                    title = words.title,
+                    lines = listOf(words.line, words.footer).filter { it.isNotEmpty() },
+                    actions = listOfNotNull(words.action),
                     tag = "settings.card.preview.card",
                 )
             }

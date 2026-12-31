@@ -490,6 +490,19 @@ private fun ChatScreenContent(
     val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
         transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
     }
+    // What the plan's line says. Waiting on the person or out of touch, nothing claims to be moving.
+    val planSteps by vm.plan.collectAsStateWithLifecycle()
+    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+    val planEnding = com.nekko.protocol.AgentPlan.ending(chat.blocks, chat.footers)
+    val planMoment = com.nekko.protocol.AgentPlan.moment(
+        running = chat.running,
+        held = chat.approval != null || chat.question != null || chat.compacting || chat.savedAt != null || chat.sendsLater != null || chat.blocked != null,
+        ended = planEnding.takeIf { chat.error == null },
+    )
+    // The plan says Done for the last reply, so that reply's own line leaves it out.
+    val doneOnPlan = planEnding?.id.takeIf {
+        planMoment == com.nekko.protocol.AgentPlan.Moment.DONE && planSteps.isNotEmpty() && planMode != com.nekko.android.data.PlanDisplay.HIDDEN
+    }
     // LazyColumn normally follows the first visible key. At the very top that
     // key belongs to the loading button, which disappears when the page arrives.
     var earlierAnchor by remember(list) { mutableStateOf<Pair<Any, Int>?>(null) }
@@ -824,7 +837,7 @@ private fun ChatScreenContent(
                                     when {
                                         // A finished reply's metrics and, when it completed, its check (#2112).
                                         row is TranscriptRow.Strategy -> com.nekko.android.ui.chat.TurnStrategyRow(row.strategy)
-                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details)
+                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details, showsStatus = row.details.id != doneOnPlan)
                                         row is TranscriptRow.Steps -> StepsLine(row.steps.steps, row.steps.running, row.steps.durationMs, row.steps.open) {
                                             openTurns = if (row.steps.open) openTurns - row.steps.turn else openTurns + row.steps.turn
                                         }
@@ -908,9 +921,7 @@ private fun ChatScreenContent(
                                         )
                                     }
                                     // The agent's plan is the last line of the chat, after the activity row and the reply.
-                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
-                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode, moment = planMoment) }
                                 }
                             }
                         }

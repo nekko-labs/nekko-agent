@@ -2,6 +2,7 @@ import type { LibraryFileSync, LibraryRemoteFile, LibrarySyncFile, LibrarySyncSt
 import type { StatusTone } from '../../tokens.js';
 import { ARTIFACT_KINDS, artifactKind, type ArtifactEntry, type ArtifactKind } from '../../artifactsIndex.js';
 import { tx } from '../../texts.js';
+import { rasterThumbnail } from './thumbnailCache.js';
 
 /**
  * Library on Nekko Cloud (#2748), the app's half: which files the engine is
@@ -27,7 +28,16 @@ export function syncFilesOf(entries: readonly ArtifactEntry[]): LibrarySyncFile[
 }
 
 /** Changes only when what the engine would be told changes. */
-export const syncKey = (files: readonly LibrarySyncFile[]) => files.map((f) => `${f.path}\t${f.title}\t${f.kind}\t${f.chat}`).join('\n');
+export const syncKey = (files: readonly LibrarySyncFile[]) => JSON.stringify(files);
+
+/** Only the engine's local copy can stand in for a missing preview. A thumbnail-only
+ * record exposes the other device's original path, which must never be read here. */
+export function hasPreviewCopy(r: LibraryRemoteFile): boolean {
+  const path = r.path.replaceAll('\\', '/');
+  return !r.thumbOnly && path !== r.originalPath.replaceAll('\\', '/')
+    && /^(?:[A-Za-z]:)?\/(?!\/)/.test(path) && !path.split('/').includes('..')
+    && /\/cloud\/library\/[a-f0-9]{32}\/[^/:]+$/.test(path);
+}
 
 const KINDS = new Set<string>(ARTIFACT_KINDS.map((k) => k.id));
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -46,6 +56,9 @@ export function remoteEntries(remote: readonly LibraryRemoteFile[]): ArtifactEnt
       sessionTitle: r.chat,
       at: r.modifiedAt,
       source: 'cloud' as const,
+      cloudPreview: rasterThumbnail(r.thumbnailData),
+      previewRequest: r.fileRevision && r.previewRevision ? { id: r.id, fileRevision: r.fileRevision, previewRevision: r.previewRevision } : undefined,
+      hasCloudCopy: hasPreviewCopy(r),
       device: r.device || 'another computer',
     };
   });

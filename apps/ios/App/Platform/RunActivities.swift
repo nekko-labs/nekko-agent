@@ -87,6 +87,12 @@ final class RunActivities {
     private var sentTo: (id: String, reply: String)?
     /// When the mic said something with no reply to wait for ("Not sent: ..."): it leaves after `noteSeconds`.
     private var noteAt: Date?
+    /// The call Review put on the card leaves it after this, whether or not it was answered.
+    static let reviewSeconds: TimeInterval = 60
+    private var reviewUntil: Date?
+    private var reviewExpiry: Task<Void, Never>?
+    /// When the user last had the app open: errors before it no longer lead the card.
+    private var seenAt: Date?
     static let noteSeconds: TimeInterval = 60
     private var lastUpdate: Date?
     private var expiry: Task<Void, Never>?
@@ -189,6 +195,58 @@ final class RunActivities {
         if !listening, state.chats.isEmpty { refresh(now: now, urgent: true) }
     }
 
+    /// What Review found (`AppModel.reviewCall`), on the card at once and for a minute at most; nil takes it off.
+    func review(_ review: CardReview?, in sessionId: String, now: Date = Date()) {
+        reviewExpiry?.cancel()
+        reviewExpiry = nil
+        reviewUntil = review.map { _ in now.addingTimeInterval(Self.reviewSeconds) }
+        guard let card else { return }
+        var state = card.state
+        state.review = review
+        if let review, let i = state.chats.firstIndex(where: { $0.id == sessionId }) { state.chats[i].callId = review.callId }
+        card.update(state)
+        lastUpdate = now
+        guard review != nil else { return }
+        reviewExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((Self.reviewSeconds + 1) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.refresh(urgent: true)
+        }
+    }
+
+    /// The call a chat waits on, read from the computer rather than heard as an
+    /// event: a card can wake the app long after the event went by.
+    func waiting(_ sessionId: String, on approval: Approval, now: Date = Date()) {
+        var run = runs[sessionId].flatMap { $0.finished == nil ? $0 : nil } ?? Run(startedAt: now, lastEventAt: now)
+        run.lastEventAt = now
+        run.step = Transcript.toolVerb(approval.call)
+        run.callId = approval.call.id
+        run.severity = approval.severity.rawValue
+        run.alwaysAllow = ChatModel.offersAlwaysAllow(approval.call)
+        runs[sessionId] = run
+    }
+
+    /// The call was answered, here or elsewhere: nothing on the card may answer it again.
+    func answered(_ sessionId: String, _ callId: String) {
+        if runs[sessionId]?.callId == callId { runs[sessionId]?.callId = nil }
+        if var state = card?.state, let i = state.chats.firstIndex(where: { $0.id == sessionId && $0.callId == callId }) {
+            state.chats[i].callId = nil
+            state.chats[i].step = ""
+            card?.update(state)
+        }
+        review(nil, in: sessionId)
+        refresh(urgent: true)
+    }
+
+    /// The user has been in the app: errors up to now are seen. True when one was new to them.
+    @discardableResult
+    func markSeen(now: Date = Date()) -> Bool {
+        let new = (card?.state.chats ?? []).contains { $0.state == .failed && !$0.seen }
+        seenAt = now
+        if new { refresh(now: now, urgent: true) }
+        return new
+    }
+
     /// Starts, updates or ends the card to match the chats now.
     func refresh(now: Date = Date(), urgent: Bool = false) {
         runs = runs.filter { _, run in run.finishedAt.map { now.timeIntervalSince($0) <= LiveCardRules.finishedTail } ?? true }
@@ -202,7 +260,8 @@ final class RunActivities {
         }
         reconcile()
         let level = level()
-        let chats: [LiveChat], computerId: String, computerName: String
+        var chats: [LiveChat]
+        let computerId: String, computerName: String
         var cached: LiveCardState?
         let scope: String?
         if let src = source() {
@@ -226,17 +285,31 @@ final class RunActivities {
         // A card's level (and computer) is fixed for its life: a change starts a new one.
         if let card, card.attributes != attributes { end() }
         let previous = card?.state ?? swiped
+        // A waiting call this run of the app never heard of: what the computer's push said of it stays.
+        for i in chats.indices where chats[i].state == .needsYou && chats[i].callId == nil && runs[chats[i].id] == nil {
+            guard let known = previous?.chats.first(where: { $0.id == chats[i].id && $0.state == .needsYou }) else { continue }
+            chats[i].callId = known.callId
+            chats[i].step = known.step
+            chats[i].severity = known.severity
+            chats[i].alwaysAllow = known.alwaysAllow
+        }
         guard level != .none else { end(); return }
         var rebuilt = buildCard(chats: chats, previous: previous, pinnedFocus: pinnedFocus, level: level, now: now)
         // The cache carries only a clipped subset. Hidden chats still count, and
         // local capture/dispatch owns the card even after its last chat expires.
-        if rebuilt == nil, cached.map({ $0.more > 0 || $0.counts?.values.contains(where: { $0 > 0 }) == true }) == true || previous?.listening == true {
+        let hiddenWork = cached.map { c in
+            c.counts.map { n in [LiveChatState.needsYou, .working, .watching].contains { (n[$0.rawValue] ?? 0) > 0 } } ?? (c.more > 0)
+        } ?? false
+        if rebuilt == nil, hiddenWork || previous?.listening == true {
             rebuilt = LiveCardState(chats: [], focusId: nil, more: 0,
                                     listening: previous?.listening ?? false, heard: previous?.heard ?? "", counts: [:])
         }
         guard var state = rebuilt else { end(); return }
         state.scope = scope
         state.listeningSince = state.listening ? previous?.listeningSince : nil
+        // Review's text stays only for the call it was read from, and only for its minute.
+        if let review = previous?.review, let until = reviewUntil, now < until,
+           state.chats.contains(where: { $0.state == .needsYou && $0.callId == review.callId }) { state.review = review }
         if let cached {
             state.more += cached.more
             state.counts = cached.counts
@@ -378,6 +451,8 @@ final class RunActivities {
         expiry?.cancel()
         trailing?.cancel()
         trailing = nil
+        reviewExpiry?.cancel()
+        reviewUntil = nil
     }
 
     /// Every chat the card would list now, before its level trims it: CarPlay's Work tab.
@@ -406,24 +481,26 @@ final class RunActivities {
                 else { return nil }
             }
             let finished = state == .done || state == .failed
+            let seen = state == .failed && (run?.finishedAt).flatMap { at in seenAt.map { at <= $0 } } == true
             let title = s.title.isEmpty ? "Chat" : s.title
             return LiveChat(id: s.id, short: shortTitle(title), state: state, step: step,
                             reply: replyLine(s.lastReplyText), closeWord: closeWord(for: s.id, failed: state == .failed),
                             finishedAt: finished ? run?.finishedAt : nil,
                             callId: state == .needsYou ? live?.callId : nil, severity: state == .needsYou ? live?.severity : nil,
                             startedAt: live?.startedAt, title: title,
-                            alwaysAllow: state == .needsYou && live?.alwaysAllow == true)
+                            alwaysAllow: state == .needsYou && live?.alwaysAllow == true, seen: seen)
         }
     }
 
-    /// Ends the card on time when its last finished chat's two hours are up (while the app runs).
+    /// Rebuilds the card on time (while the app runs) when a finished chat's two hours are up,
+    /// and 15 minutes after a finish, when an error stops leading or the card leaves.
     private func scheduleExpiry(_ state: LiveCardState, now: Date) {
         expiry?.cancel()
         expiry = nil
         // An expired chat retained by voice must not schedule a zero-delay
         // refresh forever. Only future deadlines can wake the card again.
         let deadlines = (runs.values.compactMap(\.finishedAt) + state.chats.compactMap(\.finishedAt))
-            .map { $0.addingTimeInterval(LiveCardRules.finishedTail + 1) }
+            .flatMap { [$0.addingTimeInterval(LiveCardRules.doneTail + 1), $0.addingTimeInterval(LiveCardRules.finishedTail + 1)] }
             .filter { $0 > now }
         guard let at = deadlines.min() else { return }
         expiry = Task { @MainActor [weak self] in
@@ -444,7 +521,7 @@ struct CardContent {
         // A card the phone built from every computer's chats (`scope`) is ahead of
         // one computer's push while the app runs to see it; suspended, the push stands.
         if state.scope != nil, pushed.scope == nil { return state }
-        let kept = SystemCard.keepingVoice(pushed: pushed, local: state)
+        let kept = SystemCard.keepingLocal(pushed: pushed, local: state)
         state = kept ?? pushed
         return kept
     }
@@ -487,15 +564,21 @@ final class SystemCard: CardActivity {
 
     deinit { observers.cancelAll() }
 
-    /// A pushed card says listening false and heard "" (the computer can't know): while the
-    /// mic listens, the push's chats with this phone's listening and heard. Nil when nothing to put back.
-    static func keepingVoice(pushed: LiveCardState, local: LiveCardState) -> LiveCardState? {
-        guard local.listening, pushed.listening != local.listening || pushed.heard != local.heard else { return nil }
+    /// A pushed card says listening false and heard "", and carries no reviewed call (the
+    /// computer can't know): while the mic listens, or the same call still waits, the push's
+    /// chats with what is this phone's own. Nil when nothing to put back. This runs only while
+    /// the app does: on a phone iOS has suspended, the push stands and hides the command.
+    static func keepingLocal(pushed: LiveCardState, local: LiveCardState) -> LiveCardState? {
         var kept = pushed
-        kept.listening = local.listening
-        kept.heard = local.heard
-        kept.listeningSince = local.listeningSince
-        return kept
+        if local.listening {
+            kept.listening = local.listening
+            kept.heard = local.heard
+            kept.listeningSince = local.listeningSince
+        }
+        if let review = local.review, pushed.chats.contains(where: { $0.state == .needsYou && $0.callId == review.callId }) {
+            kept.review = review
+        }
+        return kept == pushed ? nil : kept
     }
 
     func update(_ state: LiveCardState) {
@@ -523,6 +606,8 @@ final class SystemCard: CardActivity {
             // Do not renew a microphone claim on an unrelated chat update.
             return state.listeningSince?.addingTimeInterval(Dictation.maxSeconds + 2) ?? .now
         }
+        // iOS redraws a stale card without the command, even if the app is gone by then.
+        if state.review != nil { return .now.addingTimeInterval(RunActivities.reviewSeconds) }
         return Date().addingTimeInterval(15 * 60)
     }
 

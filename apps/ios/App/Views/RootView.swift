@@ -15,6 +15,8 @@ enum Route: Hashable {
     case pair
     case connection
     case automations
+    /// What one waiting run asks, and the answer (#5806).
+    case automationQuestion(String)
     case usage
     case files
     case logs
@@ -162,6 +164,12 @@ struct RootView: View {
                 guard let id else { return }
                 app.openComputer = nil
                 open(.computer(id))
+            }
+            // The notification of a waiting automation: its question, once the app is unlocked.
+            .onChange(of: app.openQuestion, initial: true) { _, id in
+                guard let id else { return }
+                app.openQuestion = nil
+                open(.automationQuestion(id))
             }
             .onChange(of: app.openChat, initial: true) { _, id in
                 guard let id else { return }
@@ -332,6 +340,7 @@ struct RouteView: View {
         case .pair: PairView { path.removeAll() }
         case .connection: ConnectionView()
         case .automations: AutomationsView()
+        case .automationQuestion(let id): AutomationQuestionView(runId: id)
         case .usage: UsageView()
         case .files: FoldersView()
         case .logs: LogsView()

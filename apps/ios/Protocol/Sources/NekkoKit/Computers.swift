@@ -225,6 +225,8 @@ public final class ComputersStore {
     public var onComputerEvent: ((String, AgentEvent) -> Void)?
     /// A fleet runner alert from a computer: its id, title and body (`Events.runnerAlert`).
     public var onRunnerAlert: ((_ computerId: String, _ id: String, _ title: String, _ body: String) -> Void)?
+    /// An automation on a computer waits for the owner's yes. Says nothing about which one or what it asks.
+    public var onAutomationWaiting: ((_ computerId: String) -> Void)?
     /// Each listed chat's pull requests (`pr:sessionList`) for its row: only chats whose transcript names one.
     public private(set) var rowPrs: [String: [PullRequest]] = [:]
     /// When each chat's row PRs were asked for, and the links it named then.
@@ -397,6 +399,8 @@ public final class ComputersStore {
     private var terminalListeners: [UUID: (TerminalEvent) -> Void] = [:]
     /// Screens following the active computer's notebook (`Events.notebookChanged`, Next up).
     private var notebookListeners: [UUID: (JSONValue) -> Void] = [:]
+    /// Screens following the active computer's automations (`Events.workflowsUpdated`).
+    private var automationListeners: [UUID: () -> Void] = [:]
     private var pushToken: String?
     /// Whose drafts and outbox are loaded.
     private var offlineComputer: String?
@@ -752,6 +756,15 @@ public final class ComputersStore {
 
     public func unsubscribeNotebook(_ id: UUID) { notebookListeners[id] = nil }
 
+    /// Every time an automation or a run changes on the active computer.
+    public func subscribeAutomations(_ f: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        automationListeners[id] = f
+        return id
+    }
+
+    public func unsubscribeAutomations(_ id: UUID) { automationListeners[id] = nil }
+
     // MARK: Pairing
 
     /// Read the paired computers and connect to `preferredId` when still paired,
@@ -1072,6 +1085,11 @@ public final class ComputersStore {
                 for f in notebookListeners.values { f(payload) }
                 return
             }
+            if channel == Events.workflowsUpdated {
+                for f in automationListeners.values { f() }
+                if AutomationWorkflow.list(payload["workflows"]).contains(where: \.waits) { onAutomationWaiting?(computerId) }
+                return
+            }
             if channel == Events.limitsUpdated {
                 limitsChanged()
                 return
@@ -1359,11 +1377,13 @@ public final class ComputersStore {
     /// A chip tap (`focus`) or the close button under a finished chat (`dismiss`) on
     /// the card, so the card the computer pushes shows the same. A computer from
     /// before `card:set` refuses it; the card on this phone has it either way.
-    public func cardAction(focus: String? = nil, dismiss: String? = nil) async {
+    /// `seen`: the user was in the app, so errors up to now stop leading the card.
+    public func cardAction(focus: String? = nil, dismiss: String? = nil, seen: Bool = false) async {
         guard let c = client else { return }
         var args: [String: JSONValue] = [:]
         if let focus { args["focus"] = .string(focus) }
         if let dismiss { args["dismiss"] = .string(dismiss) }
+        if seen { args["seen"] = .bool(true) }
         _ = try? await c.call(Channels.cardSet, [.object(args)], timeout: 15)
     }
 
@@ -2075,6 +2095,11 @@ public final class ComputersStore {
         let id = newId()
         store.set(Self.deviceKey, id)
         return id
+    }
+
+    /// What the relay calls this computer's one notification about finished chats.
+    public func finishedNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.finishedId(room: $0.room) }
     }
 
     func secret(_ id: String) -> ComputerSecret? {

@@ -38,6 +38,10 @@ class LibraryFileStore(context: Context, private val onForget: suspend () -> Uni
         }
     }
 
+    override suspend fun putThumbnail(key: String, thumb: ByteArray) = withContext(Dispatchers.IO) {
+        write(this@LibraryFileStore.thumb(key), thumb)
+    }
+
     override suspend fun remove(key: String) = withContext(Dispatchers.IO) {
         file(key).delete()
         thumb(key).delete()
