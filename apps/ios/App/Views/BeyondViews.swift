@@ -10,6 +10,7 @@ struct AutomationsView: View {
     @State private var model: AutomationsModel?
     @State private var waiting: WaitingAutomationsModel?
     @State private var map: AutomationMapModel?
+    @State private var allocation: FleetAllocationModel?
     @State private var running: String?
     @State private var failed: String?
 
@@ -29,7 +30,7 @@ struct AutomationsView: View {
                     showExamples = false
                 }
             } else if let map, map.enabled {
-                AutomationMapView(model: map, waiting: waiting, mic: !ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMap"))
+                AutomationMapView(model: map, waiting: waiting, allocation: allocation, mic: !ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMap"))
             } else {
                 automationList
             }
@@ -41,6 +42,7 @@ struct AutomationsView: View {
             if model == nil { model = AutomationsModel(store: store) }
             if waiting == nil { waiting = WaitingAutomationsModel(store: store) }
             if map == nil { map = AutomationMapModel(store: store) }
+            if allocation == nil { allocation = FleetAllocationModel(store: store) }
             waiting?.follow()
             await load()
         }

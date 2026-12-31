@@ -177,7 +177,9 @@ fun AutomationsScreen(
     val map = remember(repo, computerId, mapOn, cache) {
         if (mapOn) AutomationMapController(com.nekko.android.beyond.RepoMapHost(repo, computerId), cache, scope) else null
     }
+    val allocation = remember(map) { map?.let { com.nekko.android.beyond.FleetAllocationController(com.nekko.android.beyond.RepoMapHost(repo, computerId), { repo.state.value.active?.name.orEmpty() }, scope) } }
     val online = c.conn == RelayState.ONLINE
+    LaunchedEffect(allocation, online) { if (online) allocation?.load() }
     LaunchedEffect(map, online) { if (online) map?.load() }
     LaunchedEffect(map) { repo.automationChanges.collect { (id, _) -> if (id == computerId) map?.load() } }
     val mapState = map?.state?.collectAsStateWithLifecycle()?.value
@@ -211,6 +213,7 @@ fun AutomationsScreen(
             scope.launch { a.load() }
             scope.launch { w.load() }
             map?.let { m -> scope.launch { m.load() } }
+            allocation?.let { m -> scope.launch { m.load() } }
         },
         onRunTask = { id -> run(id) { a.runTask(id) } },
         onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
@@ -220,7 +223,7 @@ fun AutomationsScreen(
             {
                 AutomationMapBody(
                     m, computer, waiting, onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
-                    onConnect = { id -> scope.launch { repo.connect(id) } }, onOpenChat = onOpenChat, mic = mic,
+                    onConnect = { id -> scope.launch { repo.connect(id) } }, onOpenChat = onOpenChat, mic = mic, allocation = allocation,
                 )
             }
         },

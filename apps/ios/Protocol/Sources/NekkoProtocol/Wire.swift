@@ -91,6 +91,9 @@ public enum Channels {
     public static let fleetRunners = "fleet:runners"
     /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
     public static let fleetOpenSetup = "fleet:openSetup"
+    /// Fleet's Allocation (#6197): read, and one change to it. Agent class: logged, no proof.
+    public static let fleetAllocation = "fleet:allocation"
+    public static let fleetSetAllocation = "fleet:setAllocation"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -204,7 +207,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup, fleetAllocation, fleetSetAllocation,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,

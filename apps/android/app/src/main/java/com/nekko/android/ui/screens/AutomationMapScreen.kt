@@ -125,10 +125,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.nekko.android.R
 import com.nekko.android.beyond.AutomationMapController
 import com.nekko.android.beyond.DRAFT_KEY
+import com.nekko.android.beyond.FleetAllocationController
 import com.nekko.android.beyond.MapState
 import com.nekko.android.beyond.WaitingState
 import com.nekko.android.ui.chat.MicUi
@@ -163,6 +166,8 @@ import com.nekko.protocol.StopRole
 import com.nekko.protocol.TagKind
 import com.nekko.protocol.Tags
 import com.nekko.protocol.Words
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The map shows rows folded to headings past this many (spec: more than 40). */
@@ -267,6 +272,7 @@ internal fun AutomationMapBody(
     onOpenChat: (String) -> Unit,
     mic: MicUi?,
     modifier: Modifier = Modifier,
+    allocation: FleetAllocationController? = null,
 ) {
     val s by c.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
@@ -275,7 +281,32 @@ internal fun AutomationMapBody(
     var text by rememberSaveable { mutableStateOf("") }
     var openGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var connectTo by remember { mutableStateOf<FlowComputer?>(null) }
+    // Allocation takes the place of the rows, as a filter does: the switch and the filters stay.
+    var allocating by rememberSaveable { mutableStateOf(false) }
+    val alloc = allocation?.state?.collectAsStateWithLifecycle()?.value
+    val offered = s.page == FlowPage.FLEET && alloc?.allocation != null
+    val shown = alloc?.allocation.takeIf { allocating && offered }
+    val chip: (@Composable () -> Unit)? = if (!offered) null else {
+        {
+            FilterChipButton(shown != null, "map.filter.allocation", { allocating = !allocating }) {
+                Text(stringResource(R.string.alloc_title), style = MaterialTheme.typography.bodyMedium, color = if (shown != null) p.ink else p.inkSoft)
+            }
+        }
+    }
+    // From Allocation, a filter goes back to the rows it filters; one that was already on stays on.
+    val filter: (TagKind, Any) -> Unit = { kind, v ->
+        val back = shown != null && v == (if (kind == TagKind.STATE) s.tags.state else s.tags.kind)
+        allocating = false
+        if (!back) c.tap(kind, v)
+    }
     BackHandler(enabled = s.open != null || s.tags.any || s.draft != null || s.saying != null || s.step != null) { c.out() }
+    // Last, so it goes first: back leaves Allocation before anything under it.
+    BackHandler(enabled = shown != null) { allocating = false }
+    // Someone starts using a computer, or a task ends: as often as the desktop looks.
+    if (shown != null && allocation != null) LifecycleResumeEffect(allocation) {
+        val job = lifecycleScope.launch { while (true) { allocation.load(); delay(15_000) } }
+        onPauseOrDispose { job.cancel() }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize().testTag("map.body")) {
         val wide = maxWidth >= 720.dp
@@ -284,10 +315,14 @@ internal fun AutomationMapBody(
             val compact = this@BoxWithConstraints.maxHeight < 480.dp
             if (compact) Row(verticalAlignment = Alignment.CenterVertically) {
                 SwitchRow(s.page) { c.page(it) }
-                FilterRow(s, c, Modifier.weight(1f))
+                FilterRow(s, c, filter, chip, rows = shown == null, modifier = Modifier.weight(1f))
             } else {
                 SwitchRow(s.page) { c.page(it) }
-                FilterRow(s, c)
+                FilterRow(s, c, filter, chip, rows = shown == null)
+            }
+            if (shown != null && allocation != null) {
+                AllocationBody(shown, alloc?.notice, computerName, allocation::change, Modifier.weight(1f))
+                return@Column
             }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 MapPane(
@@ -360,21 +395,22 @@ private fun stateGlyph(s: FlowState): StatusGlyph = when (s) {
 
 /** One scrolling row of filters: Needs you, Running, Waiting with their counts (hidden at zero), then the kinds present. */
 @Composable
-private fun FilterRow(s: MapState, c: AutomationMapController, modifier: Modifier = Modifier.fillMaxWidth()) {
+private fun FilterRow(s: MapState, c: AutomationMapController, tap: (TagKind, Any) -> Unit, first: (@Composable () -> Unit)?, rows: Boolean, modifier: Modifier = Modifier.fillMaxWidth()) {
     val p = Nekko.palette
     val cd = stringResource(R.string.map_filters_cd)
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).semantics { contentDescription = cd }.testTag("map.filters"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        first?.invoke()
         listOf(FlowState.NEEDS, FlowState.RUNNING, FlowState.WAITING).forEach { st ->
             val n = c.count(st, s)
-            val on = s.tags.state == st
-            if (n > 0 || on) FilterChipButton(on, "map.filter.${st.id}", { c.tap(TagKind.STATE, st) }) {
+            val on = rows && s.tags.state == st
+            if (n > 0 || on) FilterChipButton(on, "map.filter.${st.id}", { tap(TagKind.STATE, st) }) {
                 StatusGlyphIcon(stateGlyph(st), stateColor(st, p), size = 16.dp)
                 Text(stringResource(R.string.map_filter_count, stringResource(stateRes(st)), n), style = MaterialTheme.typography.bodyMedium, color = if (on) p.ink else p.inkSoft)
             }
         }
         FlowKind.entries.filter { k -> s.items.any { it.kind == k } }.forEach { k ->
-            val on = s.tags.kind == k
-            FilterChipButton(on, "map.filter.${k.id}", { c.tap(TagKind.KIND, k) }) {
+            val on = rows && s.tags.kind == k
+            FilterChipButton(on, "map.filter.${k.id}", { tap(TagKind.KIND, k) }) {
                 Text(stringResource(kindRes(k)), style = MaterialTheme.typography.bodyMedium, color = if (on) p.ink else p.inkSoft)
             }
         }
