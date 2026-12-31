@@ -125,7 +125,7 @@ export const MessageBubble = memo(function MessageBubble({
                 const missing = missingPicture(image);
                 return missing
                   ? <PictureNotHere key={`missing-${i}`} why={missing} className="h-12 w-12 rounded-md" />
-                  : <img key={`${image.slice(0, 24)}-${i}`} src={image} alt={`Attached image ${i + 1}`} className="h-12 w-12 rounded-md object-cover" />;
+                  : <img decoding="async" key={`${image.slice(0, 24)}-${i}`} src={image} alt={`Attached image ${i + 1}`} className="h-12 w-12 rounded-md object-cover" />;
               })}
             </div>
           ) : null}
@@ -218,6 +218,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <img
                   key={`${image.slice(0, 24)}-${i}`}
                   src={image}
+                  loading="lazy" decoding="async"
                   alt={`Attached image ${i + 1}`}
                   className="h-[104px] w-[104px] cursor-pointer rounded-lg object-cover"
                   onClick={() => onImageClick?.(image)}
@@ -533,6 +534,7 @@ function GeneratedImages({ message, entering, onImageClick, onImageContextMenu, 
       ) : (
         <img
           key={`${message.id}-${i}`}
+          loading={g ? 'lazy' : 'eager'} decoding="async"
           src={image}
           alt={g ? `Generated ${g.video ? 'clip' : 'image'}, ${g.width}×${g.height}` : 'Generated image'}
           className="h-auto w-full max-w-[512px] cursor-pointer rounded-xl border border-line"

@@ -103,6 +103,23 @@ describe('loadRemoteImage', () => {
     expect(peak).toBe(REMOTE_IMAGE_CONCURRENCY);
   });
 
+  it('shares queued and active host reads even if more than a cache of images is requested', async () => {
+    const fetcher = vi.fn(async (u: string) => image(u));
+    setRemoteImageFetcher(fetcher);
+    const urls = Array.from({ length: REMOTE_IMAGE_CACHE + 5 }, (_, i) => `https://a.example/${i}.png`);
+    await Promise.all([...urls, urls[0], urls[4]].map(loadRemoteImage));
+    expect(fetcher).toHaveBeenCalledTimes(urls.length);
+  });
+
+  it('evicts older large images before the count cap', async () => {
+    const fetcher = vi.fn(async (u: string) => ({ ...image(u), bytes: 4 * 1024 * 1024 }));
+    setRemoteImageFetcher(fetcher);
+    for (let i = 0; i < 9; i++) await loadRemoteImage(`https://a.example/${i}.png`);
+    await loadRemoteImage('https://a.example/8.png');
+    await loadRemoteImage('https://a.example/0.png');
+    expect(fetcher).toHaveBeenCalledTimes(10);
+  });
+
   it('keeps a bounded cache', async () => {
     const fetcher = vi.fn(async (u: string) => image(u));
     setRemoteImageFetcher(fetcher);
