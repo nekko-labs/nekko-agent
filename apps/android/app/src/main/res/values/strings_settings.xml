@@ -661,4 +661,7 @@
     <string name="prs_in_projects">In Projects</string>
     <string name="prs_pair_first">Pair a computer first: chats about a pull request run on a computer, where the code is.</string>
     <string name="prs_menu">Pull requests</string>
+    <string name="settings_crash_title">Nekko Agent stopped unexpectedly</string>
+    <string name="settings_crash_detail">Help us fix it. You can read and change the report before you send it. None of your chats are in it.</string>
+    <string name="settings_crash_send">Send report</string>
 </resources>

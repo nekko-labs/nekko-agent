@@ -615,4 +615,7 @@
     <string name="prs_in_projects">In Projekten</string>
     <string name="prs_pair_first">Kopple zuerst einen Computer: Chats zu einem Pull Request laufen auf einem Computer, wo der Code ist.</string>
     <string name="prs_menu">Pull Requests</string>
+    <string name="settings_crash_title">Nekko Agent wurde unerwartet beendet</string>
+    <string name="settings_crash_detail">Hilf uns, das zu beheben. Du kannst den Bericht vor dem Senden lesen und ändern. Keiner deiner Chats ist darin enthalten.</string>
+    <string name="settings_crash_send">Bericht senden</string>
 </resources>

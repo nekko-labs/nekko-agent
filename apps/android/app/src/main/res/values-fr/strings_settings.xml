@@ -615,4 +615,7 @@
     <string name="prs_in_projects">Dans Projets</string>
     <string name="prs_pair_first">Associez d’abord un ordinateur : les discussions sur une pull request tournent sur un ordinateur, là où est le code.</string>
     <string name="prs_menu">Pull requests</string>
+    <string name="settings_crash_title">Nekko Agent s’est arrêté de façon inattendue</string>
+    <string name="settings_crash_detail">Aidez-nous à corriger le problème. Vous pouvez lire et modifier le rapport avant de l’envoyer. Il ne contient aucune de vos discussions.</string>
+    <string name="settings_crash_send">Envoyer le rapport</string>
 </resources>

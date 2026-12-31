@@ -615,4 +615,7 @@
     <string name="prs_in_projects">已在项目中</string>
     <string name="prs_pair_first">请先配对一台电脑：拉取请求相关的聊天在代码所在的电脑上运行。</string>
     <string name="prs_menu">拉取请求</string>
+    <string name="settings_crash_title">Nekko Agent 意外停止</string>
+    <string name="settings_crash_detail">帮助我们修复问题。发送前你可以阅读并修改报告。报告不包含你的任何聊天内容。</string>
+    <string name="settings_crash_send">发送报告</string>
 </resources>

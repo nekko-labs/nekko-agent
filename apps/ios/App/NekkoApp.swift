@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         guard !NativeFixtureRoute.isolated else { return true }
         OutboxRefresh.register()
+        CrashReports.shared.start()
         // The folding-phone layout's hinge (none on today's iPhones; faked in the UI tests).
         Hinge.install()
         return true
