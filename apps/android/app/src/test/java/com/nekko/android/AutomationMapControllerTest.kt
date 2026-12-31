@@ -63,6 +63,9 @@ class AutomationMapControllerTest {
         var online = true
         var flowUpdatedAt = 5L
         var flowRefusal: String? = null
+        var flowReply: JsonElement? = null
+        var runs = 0
+        var runHold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var changeFailure: Exception? = null
         var changeReply: JsonElement = json("""{"id":"report"}""")
         val changes = mutableListOf<Pair<String, List<JsonElement>>>()
@@ -86,7 +89,8 @@ class AutomationMapControllerTest {
             when (c.channel) {
                 Channels.TASKS_LIST -> json(tasks)
                 Channels.WORKFLOWS_LIST -> json(workflows)
-                Channels.AUTOMATIONS_FLOW -> flowRefusal?.let { throw RelayException("no", PhoneRefusal(it, c.channel)) } ?: flow(flowUpdatedAt)
+                Channels.AUTOMATIONS_FLOW -> flowRefusal?.let { throw RelayException("no", PhoneRefusal(it, c.channel)) } ?: flowReply ?: flow(flowUpdatedAt)
+                Channels.WORKFLOW_RUN -> { runs++; runHold?.await(); JsonNull }
                 else -> error(c.channel)
             }
         }
@@ -408,5 +412,45 @@ class AutomationMapControllerTest {
         assertEquals(listOf("chat1"), host.aborted)
         assertEquals(SayNote.STOPPED, c.state.value.saying?.note)
         assertEquals("chat1", c.state.value.saying?.chatId)
+    }
+
+    @Test fun `one that paused itself is turned back on by one signed change and nothing else of it is sent`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host().apply {
+            flowReply = json("""{"workflow":{"id":"report","name":"Monthly report","enabled":false,"autoPaused":{"at":2,"failures":3,"since":1},"triggers":[],"steps":[]},"runs":[]}""")
+        }
+        val c = opened(host)
+        c.open("here/report")
+        c.turnBackOn()
+        assertEquals(listOf(Channels.WORKFLOW_UPDATE to listOf<JsonElement>(JsonPrimitive("report"), json("""{"enabled":true}"""))), host.changes)
+        assertEquals(MapNotice.ON, c.state.value.notice?.kind)
+        assertFalse(c.state.value.draftBusy)
+    }
+
+    @Test fun `one that did not pause itself is not turned on from there and offline nothing is sent`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host()
+        val c = opened(host)
+        c.open("here/report")
+        c.turnBackOn()
+        assertTrue(host.changes.isEmpty())
+        host.flowReply = json("""{"workflow":{"id":"report","name":"Monthly report","autoPaused":{"at":2,"failures":3},"triggers":[],"steps":[]},"runs":[]}""")
+        c.open("here/report")
+        c.open("here/report")
+        host.online = false
+        c.turnBackOn()
+        assertTrue(host.changes.isEmpty())
+        assertEquals(MapNotice.OFFLINE, c.state.value.notice?.kind)
+    }
+
+    @Test fun `Run now pressed twice before the computer answers starts it once`() = runTest(UnconfinedTestDispatcher()) {
+        val host = Host().apply { runHold = kotlinx.coroutines.CompletableDeferred() }
+        val c = opened(host)
+        val item = c.state.value.items.first { it.id == "report" }
+        c.runNow(item)
+        c.runNow(item)
+        assertEquals(1, host.runs)
+        host.runHold!!.complete(Unit)
+        c.runNow(item)
+        assertEquals(1, host.runs)
+        assertTrue(item.key in c.state.value.started)
     }
 }

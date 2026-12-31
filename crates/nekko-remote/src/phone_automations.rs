@@ -390,8 +390,8 @@ fn mask(s: &str) -> String {
 }
 
 /// Output and errors: without keys, then cut.
-fn clean(s: &str) -> String {
-    crate::hello::cut16(&mask(s), limit("outputChars")).to_string()
+fn clean(s: &str, max: usize) -> String {
+    crate::hello::cut16(&mask(s), max).to_string()
 }
 
 /// A webhook's address is itself the key to it, so only the host is shown.
@@ -553,34 +553,110 @@ fn shown(w: &Value, keys: &[String]) -> Value {
     Value::Object(out)
 }
 
-fn run_view(r: &Value) -> Value {
-    let words = |o: &mut Map<String, Value>, keys: &[&str]| {
+/// The kinds a need and a stop's reason may have. Any other word is dropped.
+const NEEDS: &[&str] = &["connector", "hypergate", "model"];
+const REASONS: &[&str] = &["setup", "signIn", "network", "circles", "busy", "interrupted"];
+const NEEDS_KEPT: usize = 20;
+
+/// One thing an automation is missing: what kind it is, the name a person knows
+/// it by (never its value) and the steps that wait for it. `app` only for a
+/// connector the phone can draw.
+fn need_view(n: &Value, apps: &[String]) -> Option<Value> {
+    let kind = n["kind"].as_str().filter(|k| NEEDS.contains(k))?;
+    let mut out = json!({ "kind": kind });
+    if let Some(l) = n["label"].as_str().filter(|l| !l.trim().is_empty()) {
+        let l = if secretish(l) { HIDDEN_TEXT.into() } else { clean(l, limit("nameChars")) };
+        out["label"] = json!(l);
+    }
+    if let Some(id) = n["id"].as_str().filter(|id| kind == "connector" && apps.iter().any(|a| a == id)) {
+        out["app"] = json!(id);
+    }
+    if n["access"] == true {
+        out["access"] = json!(true);
+    }
+    let steps = n["stepIds"].as_array().into_iter().flatten().filter(|s| id_ok(s)).take(limit("steps"));
+    out["stepIds"] = Value::Array(steps.cloned().collect());
+    Some(out)
+}
+
+fn reason_view(r: &Value, apps: &[String]) -> Option<Value> {
+    let mut out = json!({ "kind": r["kind"].as_str().filter(|k| REASONS.contains(k))? });
+    if let Some(need) = need_view(&r["need"], apps) {
+        out["need"] = need;
+    }
+    Some(out)
+}
+
+/// Why an automation needs its person, in fixed words only, for a list another
+/// computer or phone may read: `paused`, `needs:<kind>[:<app>]`, `run:<reason>`.
+/// No name of a key, an account or a step is in it ([`flow_view`] names them).
+pub(crate) fn why(w: &Value, runs: &[Value], apps: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if w["autoPaused"].is_object() && w["enabled"] != true {
+        out.push("paused".into());
+    }
+    for n in w["needs"].as_array().into_iter().flatten().take(NEEDS_KEPT) {
+        let Some(n) = need_view(n, apps) else { continue };
+        let app = n["app"].as_str().map(|a| format!(":{a}")).unwrap_or_default();
+        let word = format!("needs:{}{app}", n["kind"].as_str().unwrap_or_default());
+        if !out.contains(&word) {
+            out.push(word);
+        }
+    }
+    if w["lastStatus"] == "failure" {
+        let last = runs.iter().find(|r| r["workflowId"] == w["id"] && r["status"] != "queued");
+        if let Some(kind) = last.and_then(|r| r["reason"]["kind"].as_str()).filter(|k| REASONS.contains(k)) {
+            out.push(format!("run:{kind}"));
+        }
+    }
+    out
+}
+
+/// `newest`: all the engine kept of its output; an older run only a taste.
+fn run_view(r: &Value, newest: bool, apps: &[String]) -> Value {
+    let words = |o: &mut Map<String, Value>, keys: &[&str], max: usize| {
         for k in keys {
             if let Some(Value::String(s)) = o.get(*k) {
-                let s = clean(s);
+                let s = clean(s, max);
                 o.insert((*k).into(), json!(s));
             }
         }
     };
     let mut out = crate::phone_views::pick_keys(r, &policy().run);
-    words(&mut out, &["message", "triggerLabel"]);
+    words(&mut out, &["message", "triggerLabel"], limit("outputChars"));
+    if let Some(reason) = reason_view(&r["reason"], apps) {
+        out.insert("reason".into(), reason);
+    }
+    let max = limit(if newest { "lastOutputChars" } else { "outputChars" });
     let steps = r["steps"].as_array().map_or(&[][..], Vec::as_slice);
     let steps = &steps[steps.len().saturating_sub(limit("runSteps"))..];
     let steps = steps.iter().map(|s| {
         let mut o = crate::phone_views::pick_keys(s, &policy().step_run);
-        words(&mut o, &["output", "error"]);
+        words(&mut o, &["output", "error"], max);
         Value::Object(o)
     });
     out.insert("steps".into(), Value::Array(steps.collect()));
     Value::Object(out)
 }
 
-/// `automations:flow`: the automation and its newest runs, or null.
+/// `automations:flow`: the automation, what it needs, and its newest runs, or null.
 pub fn flow_view(snapshot: &Value, id: &str) -> Value {
     let Some(w) = find(snapshot, id) else { return Value::Null };
+    let apps = &crate::phone::policy().views.shape_apps;
+    let mut shown = workflow_view(w);
+    let needs = w["needs"].as_array().into_iter().flatten().take(NEEDS_KEPT);
+    let needs: Vec<Value> = needs.filter_map(|n| need_view(n, apps)).collect();
+    if !needs.is_empty() {
+        shown["needs"] = Value::Array(needs);
+    }
+    if w["autoPaused"].is_object() {
+        let paused = crate::phone_views::pick_keys(&w["autoPaused"], &["at".into(), "failures".into(), "since".into()]);
+        shown["autoPaused"] = Value::Object(paused.into_iter().filter(|(_, v)| v.is_number()).collect());
+    }
     let runs = snapshot["runs"].as_array().into_iter().flatten();
-    let runs = runs.filter(|r| r["workflowId"].as_str() == Some(id)).take(limit("runs")).map(run_view);
-    json!({ "workflow": workflow_view(w), "runs": runs.collect::<Vec<_>>() })
+    let runs = runs.filter(|r| r["workflowId"].as_str() == Some(id)).take(limit("runs"));
+    let runs = runs.enumerate().map(|(i, r)| run_view(r, i == 0, apps));
+    json!({ "workflow": shown, "runs": runs.collect::<Vec<_>>() })
 }
 
 /* ------------------------------ a run that waits for a yes ------------------------------ */
@@ -948,4 +1024,58 @@ pub fn new_secret() -> String {
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).expect("the OS random source is available");
     raw.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod needs_tests {
+    use super::*;
+
+    fn snapshot() -> Value {
+        let long = "x".repeat(5000);
+        json!({ "workflows": [{
+            "id": "a", "name": "Invoice", "enabled": false, "lastStatus": "failure", "steps": [], "triggers": [],
+            "autoPaused": { "at": 9, "failures": 3, "since": 4, "runId": "r1" },
+            "needs": [
+                { "kind": "hypergate", "id": "gmail-app-password", "label": "gmail-app-password", "stepIds": ["send"] },
+                { "kind": "connector", "id": "gmail", "label": "Gmail", "access": true, "stepIds": ["read", "send"] },
+                { "kind": "connector", "id": "mine", "label": "password=hunter22", "stepIds": [] },
+                { "kind": "other", "id": "x", "label": "x", "stepIds": [] },
+            ],
+        }], "runs": [
+            { "id": "q", "workflowId": "a", "status": "queued", "steps": [] },
+            { "id": "r2", "workflowId": "a", "status": "failure", "reason": { "kind": "signIn", "need": { "kind": "connector", "id": "gmail", "label": "Gmail", "stepIds": [] }, "raw": "secret" }, "steps": [{ "stepId": "s", "output": long }] },
+        ] })
+    }
+
+    #[test]
+    fn a_list_says_why_in_fixed_words_and_the_flow_names_it() {
+        let s = snapshot();
+        let row = &crate::phone_views::workflows(&s, &crate::phone::policy().views, true)[0];
+        assert_eq!(
+            row["why"],
+            json!(["paused", "needs:hypergate", "needs:connector:gmail", "needs:connector", "run:signIn"])
+        );
+        assert!(!row.to_string().contains("password"));
+        let f = flow_view(&s, "a");
+        assert_eq!(
+            f["workflow"]["needs"],
+            json!([
+                { "kind": "hypergate", "label": "gmail-app-password", "stepIds": ["send"] },
+                { "kind": "connector", "label": "Gmail", "app": "gmail", "access": true, "stepIds": ["read", "send"] },
+                { "kind": "connector", "label": "[hidden]", "stepIds": [] },
+            ])
+        );
+        assert_eq!(f["workflow"]["autoPaused"], json!({ "at": 9, "failures": 3, "since": 4 }));
+        assert_eq!(f["runs"][1]["reason"]["kind"], "signIn");
+        assert_eq!(f["runs"][1]["reason"]["need"]["label"], "Gmail");
+        assert!(!f.to_string().contains("hunter22") && !f.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn only_the_newest_run_carries_all_its_output() {
+        let mut s = snapshot();
+        assert_eq!(flow_view(&s, "a")["runs"][1]["steps"][0]["output"].as_str().map(str::len), Some(600));
+        s["runs"].as_array_mut().unwrap().remove(0);
+        assert_eq!(flow_view(&s, "a")["runs"][0]["steps"][0]["output"].as_str().map(str::len), Some(4000));
+    }
 }

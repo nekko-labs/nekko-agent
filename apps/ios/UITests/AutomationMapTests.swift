@@ -294,6 +294,107 @@ final class AutomationMapTests: XCTestCase {
         app.buttons["map.send"].tap()
     }
 
+    // MARK: What a stopped automation needs, and every step in full
+
+    func testAMissingKeySaysWhatItIsAndWhereToConnectIt() {
+        let app = launch(["-uiTestAutomationMapNeeds"])
+        let invoice = row(app, "Send the monthly invoice")
+        XCTAssertTrue(invoice.waitForExistence(timeout: 15))
+        XCTAssertTrue(invoice.label.contains("Needs a key or a sign-in"), "a list does not name the key: \(invoice.label)")
+        XCTAssertFalse(invoice.label.contains("gmail-app-password"))
+        XCTAssertFalse(row(app, "News digest").label.contains("Needs you"), "a lost connection is nobody's to put right")
+        shot(app, "30-needs-list")
+        invoice.tap()
+        XCTAssertTrue(has(app, "2 things to connect").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "gmail-app-password").exists)
+        XCTAssertTrue(has(app, "Connect it on Studio Mac.").exists)
+        XCTAssertTrue(has(app, "Allow it on Studio Mac.").exists)
+        shot(app, "31-needs-open")
+    }
+
+    func testOneThatPausedItselfIsTurnedBackOnByAPress() {
+        let app = launch(["-uiTestAutomationMapNeeds"])
+        openRow(app, "Nightly backup")
+        XCTAssertTrue(has(app, "It paused itself after 5 failed runs in a row").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "It stopped at \"Copy the photos\"").exists)
+        shot(app, "32-paused-itself")
+        app.buttons["map.turnBackOn"].tap()
+        XCTAssertTrue(has(app, "It is on.").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["map.turnBackOn"].exists)
+    }
+
+    func testAnAccountToSignInToAgainIsNamed() {
+        let app = launch(["-uiTestAutomationMapNeeds"])
+        openRow(app, "Sort the inbox")
+        XCTAssertTrue(has(app, "Gmail needs you to sign in again").waitForExistence(timeout: 10))
+        XCTAssertTrue(has(app, "Sign in to Gmail on Studio Mac.").exists)
+        shot(app, "33-sign-in")
+    }
+
+    func testATappedStepShowsAllItDoesAndAllItMade() {
+        let app = launch()
+        openRow(app, "Monthly report")
+        XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
+        has(app, "Check against the brief").tap()
+        XCTAssertTrue(has(app, "qwen3-14b").waitForExistence(timeout: 5), "the model it uses")
+        XCTAssertTrue(has(app, "15m").exists || has(app, "15 min").exists, "when it gives up")
+        let made = app.staticTexts["map.stop.output"].firstMatch
+        XCTAssertTrue(made.exists)
+        XCTAssertTrue(made.label.hasSuffix("That is all of it."), "nothing is cut")
+        sleep(1)
+        XCTAssertTrue(has(app, "Compare the numbers with the brief").isHittable, "a long one starts at its top")
+        shot(app, "34-step-in-full")
+        app.swipeUp()
+        shot(app, "35-step-output")
+    }
+
+    /// A step at the bottom of the screen opens where it can be read, not below the message box.
+    func testALowStepIsBroughtIntoView() {
+        let app = launch()
+        openRow(app, "Monthly report")
+        let low = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "map.stop", "Write the email")).firstMatch
+        XCTAssertTrue(low.waitForExistence(timeout: 10))
+        low.tap()
+        let full = app.descendants(matching: .any)["map.stop.full"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        sleep(1)
+        shot(app, "37-low-step")
+        let box = app.descendants(matching: .any)["map.input"].firstMatch
+        XCTAssertTrue(box.exists)
+        XCTAssertLessThan(full.frame.minY + 60, box.frame.minY, "its first lines are above the message box")
+    }
+
+    func testTheNeedsReadAtTheLargestText() {
+        let app = launch(["-uiTestAutomationMapNeeds", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openRow(app, "Send the monthly invoice")
+        XCTAssertTrue(has(app, "2 things to connect").waitForExistence(timeout: 10))
+        shot(app, "36-needs-largest-text")
+    }
+
+    /// An iPad, both ways up: the list and what is open stand side by side, and every step is there in full without a tap.
+    func testAnIPadShowsEveryStepBesideTheList() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's own layout")
+        for (turn, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = turn
+            let app = launch()
+            XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
+            shot(app, "40-ipad-list-\(name)")
+            openRow(app, "Monthly report")
+            XCTAssertTrue(has(app, "Check against the brief").waitForExistence(timeout: 10))
+            XCTAssertTrue(row(app, "Morning mail").exists, "the list stays")
+            XCTAssertTrue(app.staticTexts["map.stop.output"].firstMatch.exists, "in full, untapped")
+            shot(app, "41-ipad-open-\(name)")
+            ask(app, "Run it at 10 instead")
+            XCTAssertTrue(app.buttons["map.keep"].waitForExistence(timeout: 10))
+            shot(app, "42-ipad-draft-\(name)")
+            app.terminate()
+        }
+        let app = launch(["-uiTestAutomationMapNeeds"])
+        openRow(app, "Nightly backup")
+        XCTAssertTrue(app.buttons["map.turnBackOn"].waitForExistence(timeout: 10))
+        shot(app, "43-ipad-needs")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)", "-uiTestAutomationMap"] + (extra.contains("-theme") ? [] : ["-theme", "computer"]) + extra
