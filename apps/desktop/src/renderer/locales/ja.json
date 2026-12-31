@@ -1537,8 +1537,8 @@
   "Fusion": "Fusion",
   "Fusion approach": "Fusion の方式",
   "Fusion routing": "Fusion のルーティング",
-  "Fusion will run your next message on {name}. {reason}": "Fusion は次のメッセージを {name} で実行します。{reason}",
-  "Fusion · {provider} only": "Fusion · {provider} のみ",
+  "Nekko will run your next message on {name}. {reason}": "Nekko は次のメッセージを {name} で実行します。{reason}",
+  "Auto · {provider} only": "Auto · {provider} のみ",
   "gated": "利用制限あり",
   "Gateway token": "ゲートウェイトークン",
   "Gemini models with a Google AI Studio key, billed apart from Google AI plans.": "Google AI Studio のキーで使う Gemini モデルです。Google AI プランとは別に請求されます。",
@@ -5043,5 +5043,13 @@
   "Isolated · network blocked": "隔離環境 · ネットワーク遮断中",
   "Static preview · scripts off": "静的プレビュー · スクリプト無効",
   "The interactive canvas could not start. Showing a static preview.": "インタラクティブキャンバスを起動できなかったため、静的プレビューを表示しています。",
-  "The design is stopped.": "デザインを停止しました。"
+  "The design is stopped.": "デザインを停止しました。",
+  "Model details: {name}": "モデルの詳細：{name}",
+  "Parameters": "パラメーター数",
+  "Active parameters": "有効パラメーター数",
+  "Configured context": "設定したコンテキスト長",
+  "Quantization": "量子化",
+  "Parallel slots": "並列スロット数",
+  "File path": "ファイルパス",
+  "Model ID": "モデル ID"
 }

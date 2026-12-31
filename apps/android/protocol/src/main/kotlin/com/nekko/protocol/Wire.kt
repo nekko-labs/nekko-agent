@@ -939,6 +939,8 @@ data class ModelInfo(
     val details: Map<String, String> = emptyMap(),
     /** Native effort reported for this model; null when the provider did not report it. */
     val effort: ModelEffort? = null,
+    /** Only load settings intended for the model picker, never the full provider configuration. */
+    val loadSettings: Map<String, String> = emptyMap(),
 ) {
     /** "8B", from the details a model server or the Nekko engine gives. */
     val parameters: String? get() = details["parameterSize"] ?: details["params"]
@@ -953,6 +955,9 @@ data class ModelInfo(
                 sizeBytes = o.long("sizeBytes")?.takeIf { it > 0 },
                 contextLength = o.long("contextLength")?.takeIf { it > 0 },
                 details = details,
+                loadSettings = o["config"].obj().orEmpty().filterKeys {
+                    it in setOf("contextTokens", "gpuLayers", "kvCacheDtype", "parallelSlots", "draftModelId", "speculative")
+                }.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap(),
                 effort = ModelEffort.from(o["effort"]),
             )
         } ?: emptyList()

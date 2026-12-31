@@ -1537,8 +1537,8 @@
   "Fusion": "Fusion",
   "Fusion approach": "Approche de Fusion",
   "Fusion routing": "Routage de Fusion",
-  "Fusion will run your next message on {name}. {reason}": "Fusion enverra votre prochain message à {name}. {reason}",
-  "Fusion · {provider} only": "Fusion · {provider} uniquement",
+  "Nekko will run your next message on {name}. {reason}": "Nekko enverra votre prochain message à {name}. {reason}",
+  "Auto · {provider} only": "Auto · {provider} uniquement",
   "gated": "accès restreint",
   "Gateway token": "Jeton de passerelle",
   "Gemini models with a Google AI Studio key, billed apart from Google AI plans.": "Les modèles Gemini avec une clé Google AI Studio, facturés à part des abonnements Google AI.",
@@ -5043,5 +5043,13 @@
   "Isolated · network blocked": "Isolé · réseau bloqué",
   "Static preview · scripts off": "Aperçu statique · scripts désactivés",
   "The interactive canvas could not start. Showing a static preview.": "Impossible de démarrer le canevas interactif. Un aperçu statique s’affiche.",
-  "The design is stopped.": "Le design est arrêté."
+  "The design is stopped.": "Le design est arrêté.",
+  "Model details: {name}": "Détails du modèle : {name}",
+  "Parameters": "Paramètres",
+  "Active parameters": "Paramètres actifs",
+  "Configured context": "Contexte configuré",
+  "Quantization": "Quantification",
+  "Parallel slots": "Emplacements parallèles",
+  "File path": "Chemin du fichier",
+  "Model ID": "ID du modèle"
 }

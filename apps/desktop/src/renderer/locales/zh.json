@@ -1537,8 +1537,8 @@
   "Fusion": "Fusion",
   "Fusion approach": "Fusion 策略",
   "Fusion routing": "Fusion 路由",
-  "Fusion will run your next message on {name}. {reason}": "Fusion 会用 {name} 运行你的下一条消息。{reason}",
-  "Fusion · {provider} only": "Fusion · 仅 {provider}",
+  "Nekko will run your next message on {name}. {reason}": "Nekko 会用 {name} 运行你的下一条消息。{reason}",
+  "Auto · {provider} only": "Auto · 仅 {provider}",
   "gated": "受限访问",
   "Gateway token": "网关令牌",
   "Gemini models with a Google AI Studio key, billed apart from Google AI plans.": "使用 Google AI Studio 密钥调用 Gemini 模型，与 Google AI 方案分开计费。",
@@ -5043,5 +5043,13 @@
   "Isolated · network blocked": "已隔离 · 网络已阻止",
   "Static preview · scripts off": "静态预览 · 已禁用脚本",
   "The interactive canvas could not start. Showing a static preview.": "无法启动交互式画布，已显示静态预览。",
-  "The design is stopped.": "设计已停止运行。"
+  "The design is stopped.": "设计已停止运行。",
+  "Model details: {name}": "模型详情：{name}",
+  "Parameters": "参数量",
+  "Active parameters": "激活参数量",
+  "Configured context": "已配置的上下文长度",
+  "Quantization": "量化",
+  "Parallel slots": "并行槽位",
+  "File path": "文件路径",
+  "Model ID": "模型 ID"
 }
