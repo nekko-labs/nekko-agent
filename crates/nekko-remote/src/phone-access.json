@@ -1950,6 +1950,7 @@
    "runs": 20,
    "runSteps": 100,
    "outputChars": 600,
+   "lastOutputChars": 4000,
    "waitingRuns": 100,
    "approvalFileBytes": 4194304,
    "approvalTextBytes": 200000,
