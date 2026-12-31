@@ -5033,5 +5033,14 @@
   "Your settings and your look are the same on every computer that syncs.": "你的设置和外观在每台同步的电脑上都相同。",
   "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} 目前还不能在这里更改自动化。请在“模型”中添加其他模型，或使用“编辑”。",
   "Stopped.": "已停止。",
-  "No answer came back. The chat shows what happened.": "没有收到回答。可在聊天中查看发生了什么。"
+  "No answer came back. The chat shows what happened.": "没有收到回答。可在聊天中查看发生了什么。",
+  "Interactive isolation is unavailable here. Showing a static preview.": "此处无法提供隔离的交互式预览，已显示静态预览。",
+  "Scripts are off for this shared or attached file.": "此共享文件或附件已禁用脚本。",
+  "Preview options": "预览选项",
+  "Static preview": "静态预览",
+  "The isolated preview did not start in time.": "隔离预览启动超时。",
+  "Isolated · network blocked": "已隔离 · 网络已阻止",
+  "Static preview · scripts off": "静态预览 · 已禁用脚本",
+  "The interactive canvas could not start. Showing a static preview.": "无法启动交互式画布，已显示静态预览。",
+  "The design is stopped.": "设计已停止运行。"
 }
