@@ -4833,6 +4833,7 @@
   "Nekko found no file that lets {name} see photos. Pick a model that can.": "Nekko no encontró ningún archivo que permita a {name} ver fotos. Elige un modelo que pueda.",
   "Every day at {time}": "Todos los días a las {time}",
   "Monday to Friday at {time}": "De lunes a viernes a las {time}",
+  "{first} to {last} at {time}": "De {first} a {last} a las {time}",
   "{days} at {time}": "{days} a las {time}",
   "On day {day} of every month at {time}": "El día {day} de cada mes a las {time}",
   "Once, {when}": "Una vez, {when}",
@@ -4960,9 +4961,10 @@
   "About my automation \"{name}\" ({id}), at \"{step}\":": "Sobre mi automatización «{name}» ({id}), en «{step}»:",
   "About my automation \"{name}\" ({id}):": "Sobre mi automatización «{name}» ({id}):",
   "Looking at {what} on my automations map:": "Mirando {what} en mi mapa de automatizaciones:",
+  "On my automations map:": "En mi mapa de automatizaciones:",
+  "I took back your last change, so leave it out.": "He deshecho tu último cambio, así que no lo incluyas.",
   "Choose a model first, then I can change automations for you.": "Primero elige un modelo y podré cambiar automatizaciones por ti.",
   "I need an answer from you in the chat.": "Necesito que respondas en el chat.",
-  "Done.": "Hecho.",
   "CI runner": "Runner de CI",
   "Waits for a job": "Espera un trabajo",
   "When a job is queued": "Cuando hay un trabajo en cola",
@@ -4983,5 +4985,8 @@
   "Your icon and colour are the same on every device where you sign in.": "Tu icono y tu color son los mismos en todos los dispositivos donde inicias sesión.",
   "Your theme, text, side bar and layout are the same on every computer that syncs.": "El tema, el texto, la barra lateral y el diseño son los mismos en todos los ordenadores que se sincronizan.",
   "Turn on Sync to have the same theme, text, side bar and layout on every computer.": "Activa la sincronización para tener el mismo tema, texto, barra lateral y diseño en todos los ordenadores.",
-  "Your settings and your look are the same on every computer that syncs.": "Tus ajustes y tu aspecto son los mismos en todos los ordenadores que se sincronizan."
+  "Your settings and your look are the same on every computer that syncs.": "Tus ajustes y tu aspecto son los mismos en todos los ordenadores que se sincronizan.",
+  "{name} cannot change automations from here yet. Add another model in Models, or use Edit.": "{name} todavía no puede cambiar automatizaciones desde aquí. Añade otro modelo en Modelos o usa Editar.",
+  "Stopped.": "Detenido.",
+  "No answer came back. The chat shows what happened.": "No llegó ninguna respuesta. El chat muestra qué pasó."
 }

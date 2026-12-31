@@ -75,6 +75,9 @@ pub fn git_env(dir: &str, args: &[&str], env: &[(String, String)]) -> Vec<(Strin
     let mut config: Vec<(String, String)> = Vec::new();
     let mut set = |k: &str, v: &str| config.push((k.to_string(), v.to_string()));
     set("core.fsmonitor", "false");
+    if cfg!(windows) && command == "worktree" {
+        set("core.longpaths", "true");
+    }
     set("core.pager", "cat");
     set("log.showSignature", "false");
     set("protocol.ext.allow", "never");

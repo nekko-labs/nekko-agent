@@ -108,6 +108,24 @@ fn told(v: &Value) -> String {
     if secretish(&s) { HIDDEN.into() } else { s }
 }
 
+/// A step's name and kind, as the agent is shown them.
+fn listed(s: &Value) -> String {
+    let name = match told(&s["name"]) {
+        hidden if hidden == HIDDEN => told(&s["id"]),
+        name => name,
+    };
+    let kind = match s["kind"].as_str() {
+        Some("approve") => "ask_me, waits for the user's yes".into(),
+        _ => nekko_js::display(&s["kind"]),
+    };
+    format!("{name} ({kind})")
+}
+
+/// What a step does, as the agent is shown it.
+fn shown(run: &Value) -> String {
+    cut(&told(run), 600)
+}
+
 fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -514,7 +532,9 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         // By its name, or by its id when the name was hidden from the agent.
         let kept = s.name.as_deref().and_then(|n| {
             let by = |k: &str| old.iter().find(|o| o.get(k).and_then(Value::as_str).is_some_and(|have| same(have, n)));
-            by("name").or_else(|| by("id"))
+            // Or as it was listed, with its kind behind it: read as a new step, it would lose
+            // everything the agent is not shown, such as where an action posts.
+            by("name").or_else(|| by("id")).or_else(|| old.iter().find(|o| same(&listed(o), n)))
         });
         let name = match (&s.name, &s.run) {
             (Some(n), _) => cut(n, MAX_NAME),
@@ -529,6 +549,14 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         }
         // The agent wrote back what it was shown for a hidden text: the step stays as it is.
         if kept.is_some() && s.run.as_deref() == Some(HIDDEN) {
+            s.run = None;
+        }
+        // It wrote back what it was shown, word for word: nothing about the step changed. An action
+        // or a skill cannot be rewritten here, so without this, listing it again would be refused.
+        if !s.asks
+            && let Some(k) = kept.filter(|k| k["kind"] != json!("approve"))
+            && s.run.as_deref().is_some_and(|r| r.trim() == shown(&k["run"]).trim())
+        {
             s.run = None;
         }
         if s.run.as_deref().is_some_and(|r| r.contains(HIDDEN)) {
@@ -812,13 +840,11 @@ where
     }
     let draft = Value::Object(draft);
     let mut text = format!(
-        "The user now sees a card with this draft:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that they turn it on with the button on the card.",
+        "The user now sees this draft, with a button to turn it on:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that it starts once they turn it on. Do not say where the draft or its button is: it can be in this chat or on their Automations map.",
         describe(zone, &draft)
     );
     if let Some(why) = ctx.refused {
-        text.push_str(&format!(
-            " This chat's model cannot run it ({why}), so they also pick another model on the card."
-        ));
+        text.push_str(&format!(" This chat's model cannot run it ({why}), so they also pick another model there."));
     }
     let mut proposal = json!({ "kind": "new", "at": crate::json::num(ctx.now), "draft": draft });
     if let Some(why) = ctx.refused {
@@ -953,7 +979,7 @@ where
     }
     let name = told(&wf["name"]);
     let text = format!(
-        "The user now sees a card with this change to {name:?}:\n{}\nIt is not saved. In one or two sentences, say what changes and that they keep it with the button on the card.",
+        "The user now sees this change to {name:?}, with a button to keep it:\n{}\nIt is not saved. In one or two sentences, say what changes and that nothing changes until they keep it. Do not say where the change or its button is: it can be in this chat or on their Automations map.",
         describe(zone, &Value::Object(after))
     );
     let proposal = json!({
@@ -1059,15 +1085,7 @@ where
         _ => "changes things: no".to_string(),
     });
     for (i, s) in wf["steps"].as_array().into_iter().flatten().enumerate() {
-        let name = match told(&s["name"]) {
-            hidden if hidden == HIDDEN => told(&s["id"]),
-            name => name,
-        };
-        let kind = match s["kind"].as_str() {
-            Some("approve") => "ask_me, waits for the user's yes".into(),
-            _ => nekko_js::display(&s["kind"]),
-        };
-        out.push(format!("step {}: {name} ({kind}): {}", i + 1, cut(&told(&s["run"]), 600)));
+        out.push(format!("step {}: {}: {}", i + 1, listed(s), shown(&s["run"])));
     }
     out.join("\n")
 }

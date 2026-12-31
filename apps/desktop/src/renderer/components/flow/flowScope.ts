@@ -30,7 +30,7 @@ export interface FlowDraft {
   /** The automation it changes, as it was when this was drafted. */
   before?: Workflow;
 }
-export interface FlowUndo { id: string; name: string; back: Partial<NewWorkflow>; kept: string }
+export interface FlowUndo { chat: string; id: string; name: string; back: Partial<NewWorkflow>; kept: string }
 
 /** The key of the item a new automation is drawn as until it is turned on. */
 export const DRAFT_KEY = 'draft';
@@ -87,6 +87,9 @@ export const useFlowScope = create<FlowScope>((set, get) => ({
   },
 }));
 
+/** Chats whose last change the person did not want. The next message says so, or the agent would draft it again. */
+export const takenBack = new Set<string>();
+
 /** What puts an automation back as it was before a kept change: only the fields that change touched. */
 export function undoOf(before: Workflow, patch: object): Partial<NewWorkflow> {
   const was = before as unknown as Record<string, unknown>;
@@ -98,6 +101,7 @@ const picked = (wf: Workflow, keys: string[]) => JSON.stringify(keys.map((k) => 
 export async function answeredDraft(draft: FlowDraft, answer: AutomationAnswer, itemKey: (workflowId: string) => string): Promise<void> {
   const { proposal, before, sessionId } = draft;
   if (answer.did === 'dismissed') {
+    takenBack.add(sessionId);
     useFlowScope.setState((s) => ({ draft: null, saying: null, open: s.open === DRAFT_KEY ? null : s.open, camera: null }));
     return;
   }
@@ -109,7 +113,7 @@ export async function answeredDraft(draft: FlowDraft, answer: AutomationAnswer, 
   const back = proposal.kind === 'change' && before && saved ? undoOf(before, proposal.patch) : null;
   useFlowScope.setState({
     draft: null, step: null,
-    undo: back && saved ? { id: saved.id, name: saved.name, back, kept: picked(saved, Object.keys(back)) } : null,
+    undo: back && saved ? { chat: sessionId, id: saved.id, name: saved.name, back, kept: picked(saved, Object.keys(back)) } : null,
     saying: { text: tx('Saved. The next run uses it.'), chat: sessionId, undo: !!back },
   });
 }
@@ -124,5 +128,6 @@ export async function undoKept(): Promise<void> {
     return;
   }
   const saved = await window.nekko.updateWorkflow(undo.id, undo.back as Partial<Workflow>);
+  if (saved) takenBack.add(undo.chat);
   useFlowScope.setState(saved ? { undo: null, saying: { text: tx('Back to how it was.') } } : { saying: { text: tx('It was not saved. Try again.') } });
 }

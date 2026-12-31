@@ -44,6 +44,7 @@ import { STATUS } from '../tokens.js';
 import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
 import { useShown } from '../simpleMode.js';
+import { readWorkflows, readRunners } from '../components/flow/flowReads.js';
 import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
 import { useFlowScope } from '../components/flow/flowScope.js';
 import { QuietTabs } from '../components/primitives/Quiet.js';
@@ -136,8 +137,11 @@ export function WorkflowsView() {
   const [focusRun, setFocusRun] = useState<{ workflowId: string; runId: string } | null>(null);
 
   useEffect(() => {
-    void window.nekko.listWorkflows().then((next) => { setSnapshot(next); setLoaded(true); }).catch(() => setLoadFailed(true));
-    return window.nekko.onWorkflowsUpdated((next) => { setSnapshot(next); setLoaded(true); });
+    let initial = true;
+    const show = (next: WorkflowsSnapshot) => { setSnapshot(next); setLoaded(true); setLoadFailed(false); };
+    void readWorkflows().then((next) => { if (initial) show(next); }, () => { if (initial) setLoadFailed(true); });
+    const off = window.nekko.onWorkflowsUpdated((next) => { initial = false; show(next); });
+    return () => { initial = false; off(); };
   }, []);
 
   useEffect(() => {
@@ -152,7 +156,9 @@ export function WorkflowsView() {
   }, [systemFocus]);
 
   // A connected runner makes the section relevant; so does a daemon with no runner channel (not a Mac), whose page says where runners live.
-  useEffect(() => watchRunnerPresence(window.nekko, setRunners), []);
+  useEffect(() => {
+    if (!mapped) return watchRunnerPresence({ listRunners: readRunners, onRunnersChanged: window.nekko.onRunnersChanged }, setRunners);
+  }, [mapped]);
 
   // Re-read each time a sheet opens: a plugin enabled meanwhile shows up.
   const sheetOpen = !!(creating || editing || setup);
@@ -279,7 +285,7 @@ export function WorkflowsView() {
       {mapped ? <>
         <div className="flow-automations-head"><h1 className="view-title">{tx('Automations')}</h1>{tabs}</div>
         {paused && <AutomationsPausedLine onResume={() => void togglePaused(false)} />}
-        <FlowPage page="automations" onNew={() => setPicking(true)} onRunners={() => { setSection('ci'); setListed(true); }}
+        <FlowPage page="automations" snapshot={loaded || loadFailed ? snapshot : null} onNew={() => setPicking(true)} onRunners={() => { setSection('ci'); setListed(true); }}
           onEdit={(i) => { const wf = workflows.find((w) => w.id === i.id); if (wf) setEditing(wf); }} />
       </> : <>
       {/* Automations' sections, then the scheduled tasks list's filters */}

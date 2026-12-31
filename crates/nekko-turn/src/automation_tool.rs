@@ -19,7 +19,7 @@ pub fn offers_automations(session: &Value) -> bool {
 
 /// The system prompt's line for a chat that has the tool: without it a small
 /// model does the work now, or sets a watch that ends with the chat.
-pub const AUTOMATION_INSTRUCTIONS: &str = "When the user wants something done later, repeatedly or whenever something happens (every morning, each Friday, in 30 minutes, tomorrow at 9, when a pull request opens), do not do it now and do not use agent_watch, start_process or cron for it: call propose_automation with what they said. When they want to change something that already runs by itself, call it with `change`. agent_watch is only for your own unfinished work in this chat. If they did not say when or what, ask; never make up a time, a day or a repository.";
+pub const AUTOMATION_INSTRUCTIONS: &str = "When the user wants something done later, repeatedly or whenever something happens (every morning, each Friday, in 30 minutes, tomorrow at 9, when a pull request opens), do not do it now and do not use agent_watch, start_process or cron for it: call propose_automation with what they said. When they want to change something that already runs by itself, or ask about it, call it with `change`: alone, its name or id returns it as it is now. Read it there, never by searching chats or asking the user what it does. agent_watch is only for your own unfinished work in this chat. If they did not say when or what, ask; never make up a time, a day or a repository.";
 
 /// The automation a chat looks into after a run of it stopped (`workflow:look`).
 pub fn fixes(session: &Value) -> Option<&str> {
@@ -39,12 +39,12 @@ pub const FIX_INSTRUCTIONS: &str = "This chat looks into why one of the user's a
 pub fn propose_automation_tool() -> Value {
     json!({
         "name": PROPOSE_AUTOMATION,
-        "description": "The way to set up anything that happens later by itself: every morning, each Friday, every 15 minutes, tomorrow at 9, whenever a pull request opens. Also changes one the user has (\"make my X run at 9\"). Use it for these instead of agent_watch, a background process or cron, which stop with this chat. It shows the user a card with your draft and does nothing else: nothing is saved, turned on or run until they press its button, so never say it is on. Call it at once with everything the user said, times included. Leave out what they did not say; the result tells you what to ask. Not for work to do now.",
+        "description": "The way to set up anything that happens later by itself: every morning, each Friday, every 15 minutes, tomorrow at 9, whenever a pull request opens. Also changes one the user has (\"make my X run at 9\"). Use it for these instead of agent_watch, a background process or cron, which stop with this chat. It shows the user your draft and does nothing else: nothing is saved, turned on or run until they press its button, so never say it is on. Call it at once with everything the user said, times included. Leave out what they did not say; the result tells you what to ask. Not for work to do now.",
         "parameters": {
             "type": "object",
             "properties": {
                 "name": { "type": "string", "description": "Short name, 2 to 5 words." },
-                "change": { "type": "string", "description": "Only to change an existing automation: its name. Then give only the fields that change. Alone, it returns that automation as it is now, which you need before changing steps." },
+                "change": { "type": "string", "description": "Only to change an existing automation: its name or id. Then give only the fields that change. Alone, it returns that automation as it is now, which you need before changing steps." },
                 "start": { "type": "string", "enum": ["once", "minutes", "hours", "daily", "weekdays", "weekly", "monthly", "pr_opened", "pr_updated", "checks_failed"], "description": "What starts it. daily, weekdays, weekly and monthly need time. minutes and hours need every. pr_opened, pr_updated and checks_failed need repo." },
                 "every": { "type": "integer", "description": "With minutes or hours: every this many." },
                 "in_minutes": { "type": "integer", "description": "With once: this many minutes from now." },
