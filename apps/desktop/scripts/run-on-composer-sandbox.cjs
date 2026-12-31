@@ -1,4 +1,4 @@
-// Run on in a new chat's composer: the chip after the model, its menu, and the Mode
+// Run on in a new chat's composer: the chip between + and the mode, its menu, and the Mode
 // panel's Run on tiles, with a connected Desktop. Real ChatPane via the layout fixture's
 // showFolderComposer; synthetic bridge only. Hidden, off-screen, non-focusable; renderer input only.
 //   NEKKO_LAYOUT_SANDBOX=run-on-composer-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -64,8 +64,8 @@ app.whenReady().then(async () => {
     const row = '[data-composer-mode-row]';
     await wait(row);
     if (!before) await wait('[data-run-on]');
-    check('Run on chip immediately follows the model', before || await run(`(()=>{const r=document.querySelector('[data-run-on]'), f=document.querySelector('[data-model-trigger]');return !!r&&!!f&&f.closest('div.flex')?.nextElementSibling===r})()`));
-    await shot('1-composer-row', crop([await rectOf('.composer')], 12));
+    check('Run on stands between + and the mode, on the bar', before || await run(`(()=>{const at=s=>document.querySelector(s)?.getBoundingClientRect(), r=at('[data-run-on]'), m=at('[data-chat-mode-trigger]'), t=at('[data-model-trigger]');return !!r&&!!m&&!!t&&r.right<=m.left&&m.left-r.right<16&&Math.abs(r.top-m.top)<2&&r.bottom<=t.top})()`));
+    await shot('1-composer-row', crop([await rectOf('.composer'), await rectOf(row)], 12));
     if (!before) {
       await click('[data-run-on]');
       await wait('[data-run-on-menu]'); await sleep(400);
